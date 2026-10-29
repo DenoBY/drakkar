@@ -26,11 +26,13 @@ struct GroupFinishTests {
     private func setup(
         change: [String: String] = ["api": "api\n", "web": "web\n"],
         rootFiles: [String: String] = [:],
+        rootSync: [String]? = nil,
         serviceRunner: (any ProcessRunner)? = nil
     ) async throws -> Setup {
         let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"], serviceRunner: serviceRunner)
         for (path, text) in rootFiles { try disk.write(path, text, in: disk.repo("ivroshe")) }
         let root = await disk.open(disk.repo("ivroshe"))
+        if let rootSync { root.updatePreferences { $0.syncPaths = rootSync } }
         await root.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
@@ -224,6 +226,30 @@ struct GroupFinishTests {
 
         let root = setup.disk.repo("ivroshe").appending(path: "CLAUDE.md")
         #expect(try String(contentsOf: root, encoding: .utf8) == "root rules\nand the workspace's\n")
+        guard case .groupFinished(let report)? = setup.review.notice else {
+            Issue.record("No notice: \(String(describing: setup.review.notice))")
+            return
+        }
+        #expect(report.succeeded)
+    }
+
+    @Test("Merge carries the edits of a synced folder of a root without git back into it")
+    func carriesRootSyncedFolder() async throws {
+        let setup = try await setup(rootFiles: ["notes/todo.md": "todo\n"], rootSync: ["notes"])
+        let notes = setup.model.path.appending(path: "notes")
+        #expect(!RootFileLinks.isLink("notes", in: setup.model.path, root: setup.disk.repo("ivroshe")))
+        try Data("todo\nand the workspace's\n".utf8).write(to: notes.appending(path: "todo.md"))
+        try Data("new\n".utf8).write(to: notes.appending(path: "new.md"))
+        let root = setup.disk.repo("ivroshe").appending(path: "notes")
+        // Until the merge the root's folder has none of it.
+        #expect(try String(contentsOf: root.appending(path: "todo.md"), encoding: .utf8) == "todo\n")
+
+        _ = try await merge(setup)
+
+        #expect(
+            try String(contentsOf: root.appending(path: "todo.md"), encoding: .utf8) == "todo\nand the workspace's\n"
+        )
+        #expect(try String(contentsOf: root.appending(path: "new.md"), encoding: .utf8) == "new\n")
         guard case .groupFinished(let report)? = setup.review.notice else {
             Issue.record("No notice: \(String(describing: setup.review.notice))")
             return

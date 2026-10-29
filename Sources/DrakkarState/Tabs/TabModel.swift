@@ -308,6 +308,9 @@ package final class WorkspaceModel: Identifiable {
     /// (``WorkspaceGroup/id``); `nil` for any other copy.
     package internal(set) var groupID: UUID?
     /// The workspace's block of ports, as its marker says; `nil` for the main checkout and other copies.
+    ///
+    /// For a workspace of several repositories and its projects' worktrees, the workspace's whole block, as
+    /// its folder's panes get it: each project's own ten stays in its marker, for its setup and teardown.
     package internal(set) var ports: PortBlock?
     /// Branch checked out there.
     package internal(set) var branch: String?
@@ -442,7 +445,7 @@ package final class WorkspaceModel: Identifiable {
         if groupID != group { groupID = group }
         // Listed before the hook wrote its marker, a project's copy in such a copy went by its project's folder.
         if marker.createdBy == .subagent, folderName != marker.name { folderName = marker.name }
-        if let block = marker.ports { update(ports: block) }
+        if let block = marker.groupPorts ?? marker.ports { update(ports: block) }
         if markerID != marker.id { markerID = marker.id }
         if markerBranch != marker.branch { markerBranch = marker.branch }
         if markerParentID != marker.parentID { markerParentID = marker.parentID }

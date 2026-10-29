@@ -349,6 +349,8 @@ struct SettingsOption: Identifiable {
     var detail: String?
     /// False for a choice shown in `text-disabled` that a click does not pick.
     var isEnabled = true
+    /// A divider under the choice in the open list, such as under a folder over its projects.
+    var isSeparated = false
 }
 
 /// A dropdown field; its list opens under it, like the branch menu.
@@ -367,6 +369,12 @@ struct SettingsSelect: View {
     var ticksCurrent = false
     /// Labels in the mono font, such as hook events.
     var monoLabels = false
+    /// Notes in the caption font, such as `no setup`, rather than in mono.
+    var captionNotes = false
+    /// The field as wide as its choice, at most `width`; a longer label is cut in the middle.
+    var hugsLabel = false
+    /// The open list's right edge under the field's, for a field at the right of its row.
+    var listAlignsTrailing = false
     @Binding var isOpen: Bool
     var pick: (String) -> Void
     /// The height of the open list's rows as laid out, for its scroll view.
@@ -378,6 +386,14 @@ struct SettingsSelect: View {
     }
 
     var body: some View {
+        if hugsLabel {
+            HugWidth(maxWidth: width) { field }
+        } else {
+            field
+        }
+    }
+
+    private var field: some View {
         Button {
             isOpen.toggle()
         } label: {
@@ -386,10 +402,11 @@ struct SettingsSelect: View {
                     .font(labelFont)
                     .foregroundStyle(Theme.Color.textPrimary.color)
                     .lineLimit(1)
+                    .truncationMode(hugsLabel ? .middle : .tail)
                 Spacer(minLength: 0)
                 // Settings › Flows shows a choice's note only in the list.
                 if !ticksCurrent, let note = current?.note {
-                    Text(note).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
+                    Text(note).font(noteFont).foregroundStyle(Theme.Color.textMuted.color).fixedSize()
                 }
                 SettingsIcon(data: Icon.chevronDown.pathData)
                     .icon(
@@ -399,12 +416,13 @@ struct SettingsSelect: View {
                     )
             }
             .padding(.horizontal, DesignTokens.Space.s10)
-            .frame(width: width, height: height)
+            .frame(width: hugsLabel ? nil : width, height: height)
+            .frame(maxWidth: hugsLabel ? .infinity : nil)
             .modifier(SettingsFieldBackground(highlighted: isOpen))
             .contentShape(Rectangle())
         }
         .settingsButtonStyle()
-        .overlay(alignment: .topLeading) {
+        .overlay(alignment: listAlignsTrailing ? .topTrailing : .topLeading) {
             if isOpen {
                 list.offset(y: height + DesignTokens.Space.s4)
             }
@@ -453,7 +471,7 @@ struct SettingsSelect: View {
                                 Spacer(minLength: 0)
                                 if let note = option.note {
                                     Text(note)
-                                        .font(fonts.monoSmall)
+                                        .font(noteFont)
                                         .foregroundStyle((isOn ? Theme.Color.textBody : Theme.Color.textMuted).color)
                                 }
                             }
@@ -471,6 +489,11 @@ struct SettingsSelect: View {
                         }
                         .settingsButtonStyle(enabled: option.isEnabled)
                         .disabled(!option.isEnabled)
+                        if option.isSeparated {
+                            Theme.Color.borderDivider.color.frame(height: 1)
+                                .padding(.vertical, DesignTokens.Space.s4)
+                                .padding(.horizontal, DesignTokens.Space.s6)
+                        }
                     }
                 }
                 .onGeometryChange(for: CGFloat.self) {
@@ -512,6 +535,10 @@ struct SettingsSelect: View {
         monoLabels ? fonts.mono : compact ? fonts.field : fonts.body
     }
 
+    private var noteFont: Font {
+        captionNotes ? fonts.font(DesignTokens.Text.caption) : fonts.monoSmall
+    }
+
     private var tickColor: RGBA {
         ticksCurrent ? Theme.Color.textBody : Theme.Color.accentText
     }
@@ -520,6 +547,25 @@ struct SettingsSelect: View {
     private static func rowHeight(_ option: SettingsOption, wraps: Bool = false) -> CGFloat {
         guard option.detail != nil else { return Metrics.menuRowHeight }
         return wraps ? Metrics.menuRowHeight : SettingsMetrics.menuDetailRowHeight
+    }
+}
+
+/// Lays out its one view as wide as it wants, at most `maxWidth` and the width offered: narrower, it is
+/// offered that width and cuts its text.
+private struct HugWidth: Layout {
+    var maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        return view.sizeThatFits(ProposedViewSize(width: width(of: view, offered: proposal), height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+
+    private func width(of view: LayoutSubview, offered: ProposedViewSize) -> CGFloat {
+        min(view.sizeThatFits(.unspecified).width, maxWidth, offered.width ?? .infinity)
     }
 }
 

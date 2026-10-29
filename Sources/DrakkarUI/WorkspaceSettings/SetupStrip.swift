@@ -27,6 +27,8 @@ struct SetupStripActions {
     var showOutput: (SetupFailure, PendingWorkspaceCommands.Command) -> Void
     var dismiss: () -> Void
     var askClaude: () -> Void
+    /// Ask claude to fix on the Setup failed strip.
+    var askToFix: () -> Void
     var dontShowAgain: () -> Void
 }
 
@@ -48,6 +50,7 @@ final class SetupStrip: Surface {
     private let startAnyway = ChromeButton("Start claude anyway", style: .secondary)
     private let runAgain = ChromeButton("Run again", style: .primary)
     private let askClaude = ChromeButton("Ask claude to set up", style: .link)
+    private let askToFix = ChromeButton("Ask ✻ claude to fix", style: .secondary)
     private let dontShow = ChromeButton("Don't show again", style: .link)
     private var status: WorkspaceSetupStatus?
 
@@ -65,10 +68,12 @@ final class SetupStrip: Surface {
         startAnyway.onPress = { [weak self] in self?.actions?.startAnyway() }
         runAgain.onPress = { [weak self] in self?.actions?.runAgain() }
         askClaude.onPress = { [weak self] in self?.actions?.askClaude() }
+        askToFix.accentsAgentMark = true
+        askToFix.onPress = { [weak self] in self?.actions?.askToFix() }
         dontShow.onPress = { [weak self] in self?.actions?.dontShowAgain() }
         [
-            sign, dot, title, meta, detail, runSkipped, close, showOutput, edit, startAnyway, runAgain, askClaude,
-            dontShow,
+            sign, dot, title, meta, detail, runSkipped, close, askToFix, showOutput, edit, startAnyway, runAgain,
+            askClaude, dontShow,
         ]
         .forEach(addSubview)
     }
@@ -83,6 +88,7 @@ final class SetupStrip: Surface {
         let isWarning = status == .sharedDatabase
         title.use(isWarning ? DesignTokens.Text.small : DesignTokens.Text.bodyStrong)
         title.color = isWarning ? Theme.Color.textBody : Theme.Color.textPrimary
+        askToFix.isHidden = true
         switch status {
         case .sharedDatabase:
             title.stringValue = ".env is copied as is — this workspace uses the same database as main."
@@ -98,20 +104,10 @@ final class SetupStrip: Surface {
             meta.stringValue = WorkspaceConfig.relativePath
             detail.stringValue = skipped.isRunning ? "running…" : "\(skipped.summary) did not run."
             runSkipped.isEnabled = !skipped.isRunning
-        case .failed(let failure), .stopped(let failure):
-            let time = failure.date.formatted(date: .omitted, time: .shortened)
-            if case .stopped = status {
-                title.stringValue = "Setup stopped"
-                meta.stringValue = time
-            } else {
-                title.stringValue = "Setup failed"
-                meta.stringValue = failure.code.map { "(code \($0)) · \(time)" } ?? "(did not start) · \(time)"
-            }
-            detail.stringValue =
-                failure.isRunning
-                ? "running again…" : failure.agentRuns ? "claude runs without it." : "claude was not started."
-            startAnyway.isHidden = failure.agentRuns
-            [runAgain, startAnyway, showOutput].forEach { $0.isEnabled = !failure.isRunning }
+        case .failed(let failure):
+            showSetup(failure, stopped: false)
+        case .stopped(let failure):
+            showSetup(failure, stopped: true)
         case .fullSetupFailed(let failure), .fullSetupStopped(let failure):
             let time = failure.date.formatted(date: .omitted, time: .shortened)
             if case .fullSetupStopped = status {
@@ -140,6 +136,23 @@ final class SetupStrip: Surface {
         [showOutput, edit, runAgain].forEach { $0.isHidden = skipped }
         if skipped { startAnyway.isHidden = true }
         needsLayout = true
+    }
+
+    /// Fills the Setup failed strip, or Setup stopped with `stopped`; a workspace of several repositories
+    /// names the projects that failed: `api, web · (code 1) · 15:04`.
+    private func showSetup(_ failure: SetupFailure, stopped: Bool) {
+        let time = failure.date.formatted(date: .omitted, time: .shortened)
+        let projects = failure.projects.isEmpty ? [] : [failure.projects.joined(separator: ", ")]
+        title.stringValue = stopped ? "Setup stopped" : "Setup failed"
+        // Several projects that ended differently name no single code.
+        let code = failure.code.map { "(code \($0))" } ?? (failure.projects.count > 1 ? nil : "(did not start)")
+        meta.stringValue = (projects + (stopped ? [time] : [code, time].compactMap(\.self))).joined(separator: " · ")
+        detail.stringValue =
+            failure.isRunning
+            ? "running again…" : failure.agentRuns ? "claude runs without it." : "claude was not started."
+        startAnyway.isHidden = failure.agentRuns
+        askToFix.isHidden = stopped
+        [runAgain, startAnyway, showOutput, askToFix].forEach { $0.isEnabled = !failure.isRunning }
     }
 
     /// The run a Setup or Full setup failed or stopped strip shows, `nil` for the other strips.
@@ -173,8 +186,8 @@ final class SetupStrip: Surface {
             close.frame = NSRect(x: right - size, y: (height - size) / 2, width: size, height: size)
             right -= size + SetupStripMetrics.gap
         }
-        for button in [dontShow, askClaude, runAgain, startAnyway, runSkipped, edit, showOutput] where !button.isHidden
-        {
+        for button in [dontShow, askClaude, runAgain, startAnyway, runSkipped, edit, showOutput, askToFix]
+        where !button.isHidden {
             let width = button.intrinsicContentSize.width
             let buttonHeight = SetupStripMetrics.buttonHeight
             button.frame = NSRect(x: right - width, y: (height - buttonHeight) / 2, width: width, height: buttonHeight)

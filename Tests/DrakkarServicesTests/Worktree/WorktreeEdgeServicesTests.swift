@@ -90,7 +90,8 @@ struct WorktreeEdgeServicesTests {
             plan: steps,
             in: fixture.repo.url,
             preferences: ProjectPreferences(root: fixture.repo.url),
-            trash: nil
+            trash: nil,
+            projects: nil
         )
         #expect(result.completed)
         let after = try await TempRepository.client.worktrees(in: fixture.repo.url)

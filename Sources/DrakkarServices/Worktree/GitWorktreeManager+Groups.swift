@@ -9,7 +9,10 @@ private struct AddedGroup: Sendable {
     let folder: URL
     /// Each chosen project's worktree, in the order added.
     let worktrees: [URL]
+    /// The workspace's block: ten ports in a row for each project of the folder.
     let ports: PortBlock?
+    /// Each chosen project's ten, by ``WorktreeGroupPath/key(_:)`` of its main checkout.
+    let projectPorts: [String: PortBlock]
 }
 
 extension GitWorktreeManager {
@@ -75,13 +78,21 @@ extension GitWorktreeManager {
         }
         let rootKey = WorktreeGroupPath.key(options.root)
         var root = CreatedWorkspace(workspace: workspace(folder), ports: added.ports)
-        // The root's copy list, setup and teardown are its window's, never a workspace's: they would run in
-        // the folder every project shares. Only its agent files and `.drakkar/` come along.
+        let leaving = options.allProjects + [location]
+        // Before the links: what the folder takes as its own must not land in a link to the root.
         if options.projects.contains(where: { WorktreeGroupPath.key($0.project) == rootKey }) {
-            // Before the links: they must not land in a link to the root.
+            // The root repository's copy list, setup and teardown are its window's, never a workspace's: they
+            // would run in the folder every project shares. Only its agent files and `.drakkar/` come along.
             root.failedCopies += await provideOwnRootFiles(
                 options.root,
                 into: folder,
+                preferences: options.rootPreferences
+            )
+        } else {
+            root.failedCopies += await provideRootFiles(
+                options.root,
+                into: folder,
+                leaving: leaving,
                 preferences: options.rootPreferences
             )
         }
@@ -89,18 +100,12 @@ extension GitWorktreeManager {
             root.failedCopies += try await linkRootFiles(
                 options.root,
                 into: folder,
-                leaving: options.allProjects + [location]
+                leaving: leaving,
+                preferences: options.rootPreferences
             )
         } catch {
             root.failedCopies.append(
                 FailedCopy(path: options.root.path(percentEncoded: false), reason: error.localizedDescription)
-            )
-        }
-        if !options.projects.contains(where: { WorktreeGroupPath.key($0.project) == rootKey }) {
-            root.failedCopies += await provideRootFiles(
-                options.root,
-                into: folder,
-                preferences: options.rootPreferences
             )
         }
         var members: [CreatedWorkspace] = []
@@ -109,10 +114,12 @@ extension GitWorktreeManager {
             let path = WorkspaceGroup.memberFolder(of: project.project, root: options.root, in: folder)
             let result = await prepare(
                 workspace(path),
-                ports: added.ports,
+                ports: added.projectPorts[WorktreeGroupPath.key(project.project)],
                 in: project.project,
                 preferences: project.preferences,
-                progress: counting(copied)
+                progress: counting(copied),
+                // The setups run once the folder's store asked "Run this setup?" for all of them at once.
+                runsSetup: false
             )
             copied.files += result.copied.files
             copied.bytes += result.copied.bytes
@@ -131,13 +138,14 @@ extension GitWorktreeManager {
     package func addGroupProject(
         _ project: GroupProjectOptions,
         to group: WorkspaceGroup,
-        ports: PortBlock?
+        place: Int,
+        projects: [String]
     ) async throws -> CreatedWorkspace {
         guard try await gitCall({ try await git.hasCommits(in: project.project) }) else {
             throw WorktreeError.needsFirstCommit
         }
         let path = WorkspaceGroup.memberFolder(of: project.project, root: group.root, in: group.folder)
-        try await addGate.run {
+        let given = try await addGate.run { () async throws -> (ports: PortBlock?, groupPorts: PortBlock?) in
             guard try await !gitCall({ try await git.branchExists(group.branch, in: project.project) }) else {
                 throw WorktreeError.branchTaken(group.branch)
             }
@@ -153,16 +161,51 @@ extension GitWorktreeManager {
                 createdBy: group.createdBy
             )
             marker.parentID = await markerID(of: project.parent)
-            marker.ports = ports
+            // In the gate: an Add alongside then sees the ten written here.
+            let ports = await addedProjectPorts(in: group, place: place, project: project)
+            marker.ports = ports.own
+            // The shared ten of a workspace made before blocks stays the only one, as in its other markers.
+            if ports.group != ports.own { marker.groupPorts = ports.group }
             try await addWorktree(at: path, project: project.project, marker: marker)
+            return (marker.ports, ports.group)
         }
         return await prepare(
             Workspace(name: group.name, path: path, branch: group.branch, isMain: false),
-            ports: ports,
+            ports: given.ports,
+            groupPorts: given.groupPorts,
+            projects: projects,
             in: project.project,
             preferences: project.preferences,
             progress: nil
         )
+    }
+
+    /// The ten ports of a project added to `group` and the workspace's block, as its projects' markers keep
+    /// them: the ten at `place` in the block when no project holds it, else another free ten of the block,
+    /// else a new ten outside it; a workspace made before such blocks shares its one block.
+    private func addedProjectPorts(
+        in group: WorkspaceGroup,
+        place: Int,
+        project: GroupProjectOptions
+    ) async -> (own: PortBlock?, group: PortBlock?) {
+        var markers: [DrakkarWorktreeMarker] = []
+        for member in group.members {
+            // A member whose marker cannot be read only costs its ten being known as held.
+            if let marker = try? await self.markers.read(in: member.worktree) { markers.append(marker) }
+        }
+        guard let first = markers.first(where: { $0.groupPortBase != nil }) else {
+            let shared = markers.lazy.compactMap(\.ports).first
+            return (shared, shared)
+        }
+        guard let block = first.groupPorts else { return (nil, nil) }
+        let size = ports.blockSize
+        let held = markers.compactMap(\.ports)
+        let tens = (0..<(block.count / size)).map { block.part($0, size: size) }
+        let preferred = tens.indices.contains(place) ? [tens[place]] : []
+        if let free = (preferred + tens).first(where: { ten in !held.contains(where: ten.overlaps) }) {
+            return (free, block)
+        }
+        return (await allocatePorts(for: [project.project], layout: project.layout), block)
     }
 
     package func setGroupID(_ id: UUID?, of worktree: URL) async throws {
@@ -196,10 +239,16 @@ extension GitWorktreeManager {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             }
         }
-        // One block for the whole workspace: its agent and the projects' servers run side by side in it.
-        let ports = await allocatePorts(for: projects.map(\.project), layout: options.layout)
+        // One block for the whole workspace, ten ports for each project of the folder by its place: a project
+        // added later finds its ten free, and each setup knows where its neighbours listen.
+        let places = Self.portPlaces(of: options)
+        let ports = await allocatePorts(for: projects.map(\.project), layout: options.layout, count: places.count)
+        var projectPorts: [String: PortBlock] = [:]
         var added: [(project: URL, worktree: URL)] = []
         for project in projects {
+            let key = WorktreeGroupPath.key(project.project)
+            projectPorts[key] = places[key].flatMap { place in ports.map { $0.part(place, size: self.ports.blockSize) }
+            }
             let path = WorkspaceGroup.memberFolder(of: project.project, root: options.root, in: folder)
             do {
                 var marker = Self.marker(
@@ -216,7 +265,8 @@ extension GitWorktreeManager {
                 marker.parentID = await markerID(of: project.parent)
                 marker.paneID = options.paneID
                 marker.sessionID = options.sessionID
-                marker.ports = ports
+                marker.ports = projectPorts[key]
+                marker.groupPorts = ports
                 try await addWorktree(at: path, project: project.project, marker: marker)
                 added.append((project.project, path))
             } catch {
@@ -233,7 +283,25 @@ extension GitWorktreeManager {
                 )
             }
         }
-        return AddedGroup(name: name, branch: branch, folder: folder, worktrees: added.map(\.worktree), ports: ports)
+        return AddedGroup(
+            name: name,
+            branch: branch,
+            folder: folder,
+            worktrees: added.map(\.worktree),
+            ports: ports,
+            projectPorts: projectPorts
+        )
+    }
+
+    /// The place of each project of the folder in the workspace's block, by ``WorktreeGroupPath/key(_:)``:
+    /// the folder's order, then a chosen project the folder does not list.
+    private static func portPlaces(of options: GroupWorkspaceOptions) -> [String: Int] {
+        var places: [String: Int] = [:]
+        for project in options.allProjects + options.projects.map(\.project) {
+            let key = WorktreeGroupPath.key(project)
+            if places[key] == nil { places[key] = places.count }
+        }
+        return places
     }
 
     /// True when git lists a worktree of `project` at `path` on `branch`: one a refused `worktree add` made.

@@ -407,6 +407,11 @@ package final class AppStore {
         projects.first { PathKey.normalized($0.project.root) == PathKey.normalized(root) }
     }
 
+    /// The open project at `root`, else the hidden member of an open folder of several that reads it.
+    package func projectOrMember(at root: URL) -> ProjectStore? {
+        project(at: root) ?? stores(at: root).first
+    }
+
     /// The window that holds `project`.
     package func window(of project: ProjectStore) -> WindowModel? {
         windows.first { $0.projects.contains { $0 === project } }
@@ -1277,6 +1282,7 @@ package final class AppStore {
         preferences.removeAll { PathKey.normalized($0.root) == key }
         if !entry.isEmpty { preferences.append(entry) }
         scheduleSave()
+        dropNotSetUpNotice(of: entry)
     }
 
     private func save() async {

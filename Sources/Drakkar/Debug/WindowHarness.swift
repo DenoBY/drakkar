@@ -14,8 +14,9 @@ import Synchronization
 /// main, close, closepane (Close the pane? over a shell running `npm run dev`), closepane-live (⌘W
 /// on real shells, see `closeLivePanes`), closetab, closetab-two, closeothers (see `askToCloseTabs`), ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken, nwname,
 /// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, multi, multi-nw, multi-add, multi-added,
-/// multi-branch, multi-log (a folder of several repositories, see `multiRepo(in:)`), gitlog, gitlog-sessions,
-/// gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
+/// multi-branch, multi-log, multi-runsetup, multi-setupfailed (a folder of several repositories, see
+/// `multiRepo(in:)`), gitlog,
+/// gitlog-sessions, gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
 /// picker-long, notices, tabdrag (the main checkout's claude tab dragged over a shell tab), ctxpane,
 /// movetab, moveto, dragstart, dragnew, dragtab, dragother, dropleft, dropswap, drophover, dropopened,
 /// worktrees (agents' copies, a missing workspace and EXTERNAL, closed),
@@ -1017,10 +1018,12 @@ final class WindowHarness {
     // MARK: - A folder of several repositories
 
     /// `ivroshe` without git, holding five repositories and three workspaces of its own (``DemoMultiRepo``):
-    /// multi (the sidebar), multi-nw (New workspace with api and web checked, web from develop), multi-add
+    /// multi (the sidebar), multi-nw (New workspace with api, web and docs checked, web from develop, docs
+    /// without a setup), multi-add
     /// (payments-v2's row menu with Add project › open), multi-added (infra added: the notice), multi-branch
-    /// (the branch menu with admin's submenu open: admin is on legacy-ui) and multi-log (the Git log of every
-    /// project, an api commit picked).
+    /// (the branch menu with admin's submenu open: admin is on legacy-ui), multi-log (the Git log of every
+    /// project, an api commit picked), multi-runsetup ("Run this setup?" of a new workspace of api and web) and
+    /// multi-setupfailed (the same workspace with api's setup failed: the Setup failed strip).
     private func multiRepo(in window: WindowModel?) async {
         DemoMultiRepo.makeFolders(in: root)
         let ivroshe = await store.open(path(DemoMultiRepo.rootName), in: window)
@@ -1037,7 +1040,8 @@ final class WindowHarness {
         else { return }
         switch state {
         case "multi-nw":
-            let projects = [("api", "main"), ("web", "develop")].map { name, base in
+            saveMultiRepoSettings(ivroshe)
+            let projects = [("api", "main"), ("web", "develop"), ("docs", "main")].map { name, base in
                 GroupProject(projectRoot: path("\(DemoMultiRepo.rootName)/\(name)"), base: base)
             }
             controller.newWorkspace(filledWith: NewWorkspaceRequest(agent: .claude, projects: projects))
@@ -1061,10 +1065,125 @@ final class WindowHarness {
             pressMenuItem("admin", in: nsWindow)
         case "multi-log":
             await showRootLog(ivroshe)
+        case "multi-runsetup", "multi-setupfailed":
+            await makeAuthWorkspace(ivroshe)
         default:
-            break
+            showMultiRepoSettings(ivroshe, in: controller)
         }
     }
+
+    /// "Run this setup?" of a new workspace `auth` of api and web, each set up from its own
+    /// `.drakkar/workspace.json` not approved yet.
+    private func askMultiRepoSetup(_ ivroshe: ProjectStore) async {
+        let compose = "docker compose -p $DRAKKAR_WORKSPACE_KEY"
+        let files: [(project: String, json: [String: String])] = [
+            (
+                "api",
+                [
+                    "setup": "\(compose) up -d app\n\(compose) exec app php artisan migrate",
+                    "teardown": "\(compose) down",
+                ]
+            ),
+            ("web", ["setup": "npm ci"]),
+        ]
+        for (project, settings) in files {
+            let folder = path("\(DemoMultiRepo.rootName)/\(project)/.drakkar")
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            FileManager.default.createFile(
+                atPath: folder.appending(path: "workspace.json").path(percentEncoded: false),
+                contents: Self.json(settings).map { Data($0.utf8) }
+            )
+        }
+        let projects = files.map { GroupProject(projectRoot: path("\(DemoMultiRepo.rootName)/\($0.project)")) }
+        await ivroshe.newWorkspace(
+            NewWorkspaceRequest(branchType: "feature", branchName: "auth", agent: .claude, projects: projects)
+        )
+        await settle()
+    }
+
+    /// The new workspace `auth` of api and web: waiting for "Run this setup?" in multi-runsetup, behind the
+    /// Setup failed strip in multi-setupfailed.
+    private func makeAuthWorkspace(_ ivroshe: ProjectStore) async {
+        if state == "multi-setupfailed" {
+            await failMultiRepoSetup(ivroshe)
+        } else {
+            await askMultiRepoSetup(ivroshe)
+        }
+    }
+
+    /// A new workspace `auth` of api and web whose api setup exits with code 1: its claude waits behind the
+    /// Setup failed strip.
+    private func failMultiRepoSetup(_ ivroshe: ProjectStore) async {
+        saveMultiRepoSettings(ivroshe)
+        let output =
+            "$ docker compose -p $DRAKKAR_WORKSPACE_KEY up -d app\n"
+            + "$ docker compose -p $DRAKKAR_WORKSPACE_KEY exec app php artisan migrate\n"
+            + "SQLSTATE[HY000] [1049] Unknown database 'app_local_auth'\n"
+        await demo.setSetup(.finished(ProcessResult(status: 1, stdout: Data(output.utf8))), of: "api")
+        let projects = ["api", "web"].map { GroupProject(projectRoot: path("\(DemoMultiRepo.rootName)/\($0)")) }
+        await ivroshe.newWorkspace(
+            NewWorkspaceRequest(branchType: "feature", branchName: "auth", agent: .claude, projects: projects)
+        )
+        await settle()
+    }
+
+    /// Workspace settings of the folder: multi-wssettings on the folder itself, as its menu opens them;
+    /// multi-wssettings-api on api; multi-wssettings-list on api with the project list open.
+    private func showMultiRepoSettings(_ ivroshe: ProjectStore, in controller: ProjectWindowController) {
+        guard state.hasPrefix("multi-wssettings") else { return }
+        saveMultiRepoSettings(ivroshe)
+        let api = ivroshe.members.first { $0.project.name == "api" }
+        let shown = state == "multi-wssettings" ? ivroshe : api ?? ivroshe
+        controller.showWorkspaceSettings(for: shown, opensList: state == "multi-wssettings-list")
+    }
+
+    /// Saves the Workspace settings of the folder and its projects: api, web and admin have a setup, docs and
+    /// infra none; the folder copies `.idea/` and syncs `notes/`.
+    private func saveMultiRepoSettings(_ ivroshe: ProjectStore) {
+        let files = FileManager.default
+        for folder in [".idea", "notes"] {
+            try? files.createDirectory(
+                at: ivroshe.project.root.appending(path: folder),
+                withIntermediateDirectories: true
+            )
+        }
+        ivroshe.saveWorkspaceSettings(
+            setup: nil,
+            teardown: nil,
+            copy: [".idea/"],
+            sync: ["notes"],
+            shown: ivroshe.workspaceSettings()
+        )
+        for member in ivroshe.members {
+            let setup = Self.memberSetups[member.project.name]
+            member.saveWorkspaceSettings(
+                setup: setup?.setup,
+                teardown: nil,
+                fullSetup: setup?.fullSetup.map { .set($0) } ?? .clear,
+                copy: setup?.copy ?? [],
+                shown: member.workspaceSettings()
+            )
+        }
+    }
+
+    /// A project's setup, full setup and copy list in the Workspace settings states of the folder.
+    private struct MemberSetup {
+        var setup: String
+        var fullSetup: String?
+        var copy: [String]
+    }
+
+    /// The settings of the folder's projects in the Workspace settings states, by project.
+    private static let memberSetups: [String: MemberSetup] = [
+        "api": MemberSetup(
+            setup: "docker compose -p $DRAKKAR_WORKSPACE_KEY up -d app\n"
+                + "docker compose -p $DRAKKAR_WORKSPACE_KEY exec app php artisan migrate",
+            fullSetup: "php artisan migrate:fresh --seed",
+            copy: [".env", "vendor/"]
+        ),
+        "web": MemberSetup(setup: "npm ci", copy: ["node_modules/"]),
+        "admin": MemberSetup(setup: "npm ci", copy: ["node_modules/"]),
+    ]
 
     /// Presses the row `title` of the menus open in `window`, a submenu's included.
     private func pressMenuItem(_ title: String, in window: NSWindow) {
@@ -1186,6 +1305,11 @@ private final class DemoServices: Sendable {
 
     func setFullSetup(_ outcome: SetupOutcome?, hangs: Bool) async {
         await worktrees.setFullSetup(outcome, hangs: hangs)
+    }
+
+    /// Makes the setup of the project folder `project` end with `outcome` in any workspace.
+    func setSetup(_ outcome: SetupOutcome?, of project: String) async {
+        await worktrees.setSetup(outcome, of: project)
     }
 }
 
@@ -1433,6 +1557,15 @@ private actor DemoWorktrees: WorktreeManager {
 
     func setCreateSetup(_ outcome: SetupOutcome?) { createSetup = outcome }
 
+    /// How a setup run in a workspace ends, by the project folder's name; none runs for the others.
+    private var setups: [String: SetupOutcome] = [:]
+
+    func setSetup(_ outcome: SetupOutcome?, of project: String) { setups[project] = outcome }
+
+    /// The worktrees of the workspaces of several repositories made here, by the project folder's name: its
+    /// store lists them, so their setups run.
+    private var madeGroupWorktrees: [String: [ClassifiedWorktree]] = [:]
+
     private var fullSetupOutcome: SetupOutcome?
     /// True to keep the full setup running until it is stopped.
     private var fullSetupHangs = false
@@ -1452,9 +1585,19 @@ private actor DemoWorktrees: WorktreeManager {
         return "ws-\(number)"
     }
 
-    func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? { nil }
+    func setup(
+        _ workspace: URL,
+        in project: URL,
+        preferences: ProjectPreferences,
+        projects: [String]?
+    ) async -> SetupOutcome? { setups[project.lastPathComponent] }
 
-    func fullSetup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? {
+    func fullSetup(
+        _ workspace: URL,
+        in project: URL,
+        preferences: ProjectPreferences,
+        projects: [String]?
+    ) async -> SetupOutcome? {
         if fullSetupHangs {
             try? await Task.sleep(for: .seconds(3600))
             return .cancelled()
@@ -1472,10 +1615,56 @@ private actor DemoWorktrees: WorktreeManager {
         return "ws-\(number)"
     }
 
+    /// Makes the folder and a folder per chosen project, as git would, without running anything.
+    func createGroup(
+        _ options: GroupWorkspaceOptions,
+        progress: (@Sendable (CopyProgress) -> Void)?,
+        added: (@Sendable (URL) -> Void)?
+    ) async throws(GroupCreationError) -> CreatedGroup {
+        let name = options.name ?? "ws-4"
+        let folder = root.appending(
+            path: "\(DemoMultiRepo.location)/\(DemoMultiRepo.rootName)/\(name)",
+            directoryHint: .isDirectory
+        )
+        let workspace = { (path: URL) in Workspace(name: name, path: path, branch: options.branch, isMain: false) }
+        var members: [CreatedWorkspace] = []
+        for project in options.orderedProjects {
+            let path = folder.appending(path: project.project.lastPathComponent, directoryHint: .isDirectory)
+            try? FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
+            let marker = DrakkarWorktreeMarker(
+                id: UUID(),
+                projectRoot: project.project.path(percentEncoded: false),
+                name: name,
+                branch: options.branch ?? name,
+                base: project.base,
+                groupID: options.id
+            )
+            madeGroupWorktrees[project.project.lastPathComponent, default: []].append(
+                ClassifiedWorktree(
+                    worktree: Worktree(path: path, head: "c63e1a2", branch: options.branch ?? name),
+                    kind: .workspace,
+                    parent: project.project,
+                    marker: marker
+                )
+            )
+            members.append(CreatedWorkspace(workspace: workspace(path)))
+        }
+        added?(folder)
+        return CreatedGroup(
+            name: name,
+            branch: options.branch ?? name,
+            folder: folder,
+            ports: nil,
+            root: CreatedWorkspace(workspace: workspace(folder)),
+            members: members
+        )
+    }
+
     func addGroupProject(
         _ project: GroupProjectOptions,
         to group: WorkspaceGroup,
-        ports: PortBlock?
+        place: Int,
+        projects: [String]
     ) async throws -> CreatedWorkspace {
         let path = group.folder.appending(path: project.project.lastPathComponent, directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
@@ -1532,7 +1721,8 @@ private actor DemoWorktrees: WorktreeManager {
         plan steps: [RemovalStep],
         in project: URL,
         preferences: ProjectPreferences,
-        trash: TrashRequest?
+        trash: TrashRequest?,
+        projects: [String]?
     ) async -> RemovalResult {
         RemovalResult()
     }
@@ -1546,7 +1736,10 @@ private actor DemoWorktrees: WorktreeManager {
 
 extension DemoWorktrees: WorktreeInventory {
     func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
-        if let entries = DemoMultiRepo.entries(of: repository, demo: root) { return Inventory(entries: entries) }
+        if let entries = DemoMultiRepo.entries(of: repository, demo: root) {
+            let made = madeGroupWorktrees[repository.standardizedFileURL.lastPathComponent] ?? []
+            return Inventory(entries: entries + made)
+        }
         let gone = missing
         var entries = try await workspaces(in: repository).map { workspace in
             ClassifiedWorktree(

@@ -158,15 +158,32 @@ extension AppStore {
     }
 
     /// Shows `notice` in its window; an older notice of an agent's save in the same project goes, as
-    /// its Undo would find the settings changed since.
+    /// its Undo would find the settings changed since, and so does its "aren’t set up": the save set it up.
     func showWorkspaceNotice(_ notice: WorkspaceNotice) {
         if case .agentSaved = notice.kind {
             workspaceNotices.removeAll { old in
-                guard case .agentSaved = old.kind else { return false }
-                return PathKey.normalized(old.project) == PathKey.normalized(notice.project)
+                switch old.kind {
+                case .agentSaved, .notSetUp: PathKey.normalized(old.project) == PathKey.normalized(notice.project)
+                case .undoFailed: false
+                }
             }
         }
         workspaceNotices.append(notice)
+    }
+
+    /// Takes away the "aren’t set up" notice of the project `entry` is about once `entry` sets it up:
+    /// Done in Workspace settings, Nothing to set up, or an agent's save on this Mac.
+    func dropNotSetUpNotice(of entry: ProjectPreferences) {
+        let key = PathKey.normalized(entry.root)
+        let isNotice = { (notice: WorkspaceNotice) in
+            guard case .notSetUp = notice.kind else { return false }
+            return PathKey.normalized(notice.project) == key
+        }
+        // Reads the disk: only while such a notice is up.
+        guard workspaceNotices.contains(where: isNotice),
+            ProjectWorkspaceSettings.isSetUp(project: entry.root, preferences: entry)
+        else { return }
+        workspaceNotices.removeAll(where: isNotice)
     }
 
     /// Shows "Workspaces of … aren’t set up" after `agent` made workspaces in `project` never set up.
@@ -175,12 +192,20 @@ extension AppStore {
     /// restart, while the project is still not set up.
     ///
     /// - Parameters:
-    ///   - project: The project the workspaces were made in.
+    ///   - project: The project the workspaces were made in, or a project of a folder of several repositories
+    ///     they took.
+    ///   - shown: The project whose window shows the notice, the folder of `project`; `nil` for `project`.
     ///   - agent: The agent that made them.
     ///   - made: The names of the new workspaces, such as `login-form`.
     ///   - notCopied: What they did not get.
-    func showNotSetUp(_ project: ProjectStore, agent: AgentKind, made: [String], notCopied: [NotCopiedEntry]) {
-        guard let window = window(of: project),
+    func showNotSetUp(
+        _ project: ProjectStore,
+        in shown: ProjectStore? = nil,
+        agent: AgentKind,
+        made: [String],
+        notCopied: [NotCopiedEntry]
+    ) {
+        guard let window = window(of: shown ?? project),
             notSetUpNoticed.insert(PathKey.normalized(project.project.root)).inserted
         else { return }
         showWorkspaceNotice(

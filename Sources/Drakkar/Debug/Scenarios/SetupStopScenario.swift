@@ -10,9 +10,11 @@ import Foundation
 /// setup and no right-click menu; the × makes ws-1 with Setup stopped, claude not started and the row
 /// "setup stopped". Run again shows "setting up · …" with the × and Stop setup first in the full menu;
 /// Stop setup stops it again. Run again once more, then Delete workspace… names the running setup and
-/// Delete anyway stops it and deletes the workspace.
+/// Delete anyway stops it and deletes the workspace. Then a setup that fails: Ask ✻ claude to fix on the
+/// Setup failed strip opens a workspace setup tab in the main checkout with the failure in its request.
 enum SetupStopScenario {
     static let command = "echo dev server ready on :$PORT; sleep 600"
+    static let failing = "echo no database for $DRAKKAR_WORKSPACE; exit 1"
 
     static let scenario = Scenario(
         block: .workspaces,
@@ -20,11 +22,14 @@ enum SetupStopScenario {
             "Sources/DrakkarUI/WorkspaceSettings/SetupStrip.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar.swift",
             "Sources/DrakkarServices/Worktree/GitWorktreeManager.swift",
+            "Sources/DrakkarUI/WorkspaceSettings/SetupAssistant.swift",
+            "Sources/DrakkarState/Project/ProjectStore+SetupFix.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "shop's setup never ends: ws-1's creating… row has a × and no menu; the × makes it with Setup "
             + "stopped and no claude; Run again shows setting up · … with the × and Stop setup first in its menu; "
-            + "Delete workspace… during the setup names it, stops it and deletes ws-1"
+            + "Delete workspace… during the setup names it, stops it and deletes ws-1; a failing setup's Ask ✻ "
+            + "claude to fix opens a workspace setup tab in the main checkout naming the failure"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -137,6 +142,70 @@ enum SetupStopScenario {
             _ = try s.ui.label("\(name) deleted", in: window)
             try s.check(project.runningSetup(at: workspace.path) == nil, "no setup running", got: "still running")
         }
+        try await askToFix(repo: repo, project: project, window: window, s: s)
+    }
+
+    /// A setup that fails holds the next workspace's claude behind Setup failed; Ask ✻ claude to fix opens a
+    /// workspace setup tab of its own in the main checkout with the failure in its request, the strip kept.
+    private static func askToFix(repo: URL, project: ProjectStore, window: NSWindow, s: ScenarioContext) async throws {
+        try await s.prepare("shop's setup now fails: \(failing)") {
+            let shown = project.workspaceSettings()
+            try s.check(
+                project.saveWorkspaceSettings(setup: failing, teardown: nil, copy: shown.copy, shown: shown),
+                "the setup saved",
+                got: "refused"
+            )
+        }
+        var made: WorkspaceModel?
+        try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
+            try s.user.press("n", .command, in: window)
+        } expect: {
+            let workspace = try s.found(project.workspaces.first, "the new workspace")
+            guard case .failed = project.setupStatus(at: workspace.path) else {
+                throw ScenarioCheckFailure(
+                    expected: "Setup failed",
+                    actual: String(describing: project.setupStatus(at: workspace.path))
+                )
+            }
+            _ = try s.ui.label("Setup failed", in: window)
+            _ = try s.ui.button("Ask ✻ claude to fix", in: window)
+            made = workspace
+        }
+        await s.shot("setup-failed", of: window)
+        let workspace = try s.found(made, "the new workspace")
+
+        try await s.step("Click Ask ✻ claude to fix", within: .seconds(30)) {
+            try s.user.press(try s.ui.button("Ask ✻ claude to fix", in: window))
+        } expect: {
+            let tab = try s.found(project.activeTab, "an active tab")
+            try ScenarioCheckFailure.requireEqual(project.title(of: tab), "workspace setup", "the new tab's title")
+            try s.check(
+                project.workspace(of: tab).isMain,
+                "the tab in the main checkout",
+                got: tab.workspacePath.path()
+            )
+            let pane = try s.runningClaude(in: project)
+            let command = pane.command?.command ?? ""
+            try s.check(
+                command.contains("Setup of shop failed in \(workspace.name) (code 1)."),
+                "the request naming the failure",
+                got: command
+            )
+            try s.check(
+                command.contains("no database for \(workspace.path.lastPathComponent)"),
+                "the setup's output in the request",
+                got: command
+            )
+            try s.check(
+                project.tab(for: workspace)?.agentPane == nil,
+                "\(workspace.name)'s own tab still without claude",
+                got: "a claude there"
+            )
+            guard case .failed = project.setupStatus(at: workspace.path) else {
+                throw ScenarioCheckFailure(expected: "Setup failed kept", actual: "gone")
+            }
+        }
+        await s.shot("ask-to-fix", of: window)
     }
 
     /// The × of `row` that stops its setup, while it shows.

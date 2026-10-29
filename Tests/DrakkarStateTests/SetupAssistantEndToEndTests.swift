@@ -128,6 +128,89 @@ struct SetupAssistantEndToEndTests {
         #expect(Self.injected(in: repo).isEmpty)
     }
 
+    // MARK: A folder of several repositories
+
+    @Test("A project of a folder of several asks in the folder's main checkout; its request reaches claude whole")
+    func fromFolderProject() async throws {
+        let disk = try await Self.started(["xyz/auth", "xyz/xyz-backend"])
+        let root = disk.repo("xyz")
+        let folder = await disk.open(root)
+        let backend = try #require(folder.members.first { $0.project.name == "xyz-backend" })
+        let window = try #require(backend.owner)
+        #expect(window === folder)
+        let request =
+            WorkspaceSetupGuide.request(project: "xyz-backend", folder: "xyz")
+            + "\n\nProjects of xyz by place:\n0 auth\n1 xyz-backend\n\nCurrent settings: {\"setup\":null}"
+
+        let pane = window.startSetupAssistant(prompt: request)
+
+        let tab = try #require(folder.tab(of: pane))
+        #expect(folder.activeTab === tab)
+        #expect(tab.customTitle == "workspace setup")
+        #expect(PathKey.normalized(tab.workspacePath) == PathKey.normalized(root))
+        #expect(backend.tabs.isEmpty)
+        #expect(disk.app.projects.count == 1)
+        #expect(await eventually { pane.command != nil })
+        #expect(pane.command?.directory == folder.main.path)
+        let words = try Self.shellWords(of: try #require(pane.command?.command))
+        #expect(words.last == request)
+        #expect(words.dropLast().last == "--")
+
+        let all =
+            WorkspaceSetupGuide.request(allProjectsOf: "xyz") + "\n\nProjects of xyz by place, with their "
+            + "current settings:\n0 auth: not read yet\n1 xyz-backend: not read yet"
+        let second = folder.startSetupAssistant(prompt: all)
+        #expect(await eventually { second.command != nil })
+        #expect(try Self.shellWords(of: try #require(second.command?.command)).last == all)
+        #expect(folder.tabs.filter { $0.customTitle == "workspace setup" }.count == 2)
+        #expect(Self.injected(in: disk.base).isEmpty)
+        #expect(Self.injected(in: root).isEmpty)
+    }
+
+    @Test(
+        "Ask claude to fix in a workspace of several opens in the folder's main checkout; the workspace keeps its strip"
+    )
+    func fixInFolder() async throws {
+        let disk = try await Self.started(["xyz/auth", "xyz/xyz-backend"])
+        let root = disk.repo("xyz")
+        let folder = await disk.open(root)
+        let backend = try #require(folder.members.first { $0.project.name == "xyz-backend" })
+        backend.updatePreferences { $0.setupCommand = "echo \"Unknown database 'app_auth'\" >&2; exit 1" }
+        await folder.newWorkspace(
+            NewWorkspaceRequest(
+                branchType: "feature",
+                branchName: "login",
+                agent: .claude,
+                projects: [
+                    GroupProject(projectRoot: disk.repo("xyz/auth")),
+                    GroupProject(projectRoot: disk.repo("xyz/xyz-backend")),
+                ]
+            )
+        )
+        let model = try #require(folder.workspaces.first { $0.groupID != nil })
+        let workspaceTab = try #require(folder.tab(for: model))
+        let fix = try #require(folder.setupFix(at: model.path))
+        #expect(fix.workspace == folder.toolName(of: model))
+        #expect(fix.folderOfSeveral)
+        #expect(fix.projects.map(\.name) == ["xyz-backend"])
+        #expect(fix.projects.first?.code == 1)
+        #expect(fix.projects.first?.output == "Unknown database 'app_auth'")
+        #expect(fix.projects.first?.settings?.setup == backend.workspaceSettings().setup)
+
+        let pane = folder.startSetupAssistant(prompt: Self.hostilePrompt)
+        let tab = try #require(folder.tab(of: pane))
+        #expect(tab !== workspaceTab)
+        #expect(tab.customTitle == "workspace setup")
+        #expect(PathKey.normalized(tab.workspacePath) == PathKey.normalized(root))
+        #expect(backend.tabs.isEmpty)
+        // The workspace's own pane stays its agent's, behind the strip.
+        #expect(workspaceTab.orderedPanes.map(\.kind) == [.shell])
+        guard case .failed = folder.setupStatus(at: model.path) else {
+            Issue.record("expected the Setup failed strip to stay")
+            return
+        }
+    }
+
     // MARK: Failure paths
 
     @Test("When claude is missing, choosing it starts the setup tab with the request, not a blank session")

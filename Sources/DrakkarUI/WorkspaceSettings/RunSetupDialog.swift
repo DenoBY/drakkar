@@ -3,7 +3,7 @@ import DrakkarCore
 import DrakkarState
 
 /// Sizes of "Run this setup?" (560 wide, body `gap: 12px`, label to field 6) and Show output.
-private enum RunSetupMetrics {
+enum RunSetupMetrics {
     static let width = Scale.length(560)
     static let outputWidth = Scale.length(640)
     static let bodyInsets = NSEdgeInsets(
@@ -186,7 +186,7 @@ enum RunSetupDialog {
     }
 
     /// `command` without surrounding blanks, `nil` when nothing is left.
-    private static func nonEmpty(_ command: String?) -> String? {
+    static func nonEmpty(_ command: String?) -> String? {
         let trimmed = command?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? nil : command
     }
@@ -262,7 +262,7 @@ enum RunSetupDialog {
     }
 
     /// `before`, then `path` in mono, then `after`, in the intro's style.
-    private static func introText(_ before: String, _ path: String = "", _ after: String = "") -> NSAttributedString {
+    static func introText(_ before: String, _ path: String = "", _ after: String = "") -> NSAttributedString {
         let body: [NSAttributedString.Key: Any] = [
             .font: DesignTokens.Text.small.nsFont, .foregroundColor: Theme.Color.textBody.nsColor,
         ]
@@ -277,7 +277,7 @@ enum RunSetupDialog {
 }
 
 /// Parts stacked with the dialog's insets, `gap: 12px`.
-private final class SetupDialogBody: FlippedView, DialogBody {
+final class SetupDialogBody: FlippedView, DialogBody {
     private let parts: [NSView]
     /// The part that takes the extra height of a dialog made taller: the output or the setup command.
     private let stretching: NSView?
@@ -318,7 +318,7 @@ private final class SetupDialogBody: FlippedView, DialogBody {
         }
     }
 
-    private static func height(of part: NSView, width: CGFloat) -> CGFloat {
+    static func height(of part: NSView, width: CGFloat) -> CGFloat {
         if let label = part as? TextLabel { return label.fittingHeight(width: width) }
         if let body = part as? any DialogBody { return body.height(forWidth: width) }
         return part.fittingSize.height
@@ -326,7 +326,7 @@ private final class SetupDialogBody: FlippedView, DialogBody {
 }
 
 /// `Setup`, `Full setup` or `Teardown` over its command in a read-only field.
-private final class LabeledCode: FlippedView, DialogBody {
+final class LabeledCode: FlippedView, DialogBody {
     private let label: TextLabel
     private let field = Surface(
         background: Theme.Color.surfaceTerminal,
@@ -335,8 +335,9 @@ private final class LabeledCode: FlippedView, DialogBody {
     )
     private let code: TextLabel
 
-    init(label: String, code: String) {
-        self.label = TextLabel(label, style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    /// `labelColor` is muted on the dialog's body, body text in a project's box.
+    init(label: String, code: String, labelColor: RGBA = Theme.Color.textMuted) {
+        self.label = TextLabel(label, style: DesignTokens.Text.small, color: labelColor)
         self.code = TextLabel(code, font: CodeFont.field, color: Theme.Color.textPrimary).wraps()
         super.init(frame: .zero)
         addSubview(self.label)

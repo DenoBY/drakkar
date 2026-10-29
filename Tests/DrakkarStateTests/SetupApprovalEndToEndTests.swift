@@ -448,6 +448,152 @@ struct SetupApprovalEndToEndTests {
         return project
     }
 
+    // MARK: - A folder of several repositories
+
+    /// `ivroshe` without git holding `api`, `web` and `docs`: api and web set up from their own
+    /// `.drakkar/workspace.json`, docs with none; opened.
+    private func folder() async throws -> (disk: DiskWorkspaces, root: ProjectStore) {
+        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"])
+        try configure(disk, "api", setup: "echo api >> ran.txt", teardown: "true")
+        try configure(disk, "web", setup: "echo web >> ran.txt")
+        let root = await disk.open(disk.repo("ivroshe"))
+        return (disk, root)
+    }
+
+    private func configure(_ disk: DiskWorkspaces, _ project: String, setup: String, teardown: String? = nil) throws {
+        let data = try JSONEncoder().encode(WorkspaceConfig(setup: setup, teardown: teardown))
+        let text = try #require(String(bytes: data, encoding: .utf8))
+        try disk.write(".drakkar/workspace.json", text, in: disk.repo("ivroshe/\(project)"))
+    }
+
+    /// Makes the workspace `name` of every project of the folder; returns its row.
+    private func groupWorkspace(
+        _ name: String,
+        in disk: DiskWorkspaces,
+        _ root: ProjectStore
+    ) async throws -> WorkspaceModel {
+        let projects = ["api", "web", "docs"].map { GroupProject(projectRoot: disk.repo("ivroshe/\($0)")) }
+        await root.newWorkspace(
+            NewWorkspaceRequest(branchType: "feature", branchName: name, agent: .shell, projects: projects)
+        )
+        #expect(root.workspaceError == nil)
+        return try #require(root.workspaces.first { $0.branch == "feature/\(name)" })
+    }
+
+    /// The setup runs noted in the worktree of `project` of `model`.
+    private func ran(_ name: String, in model: WorkspaceModel, of root: ProjectStore) throws -> String? {
+        let group = try #require(root.workspaceGroup(of: model))
+        let project = try #require(root.repository.projects.first { $0.name == name })
+        return read("ran.txt", in: try #require(group.member(of: project.path)).worktree)
+    }
+
+    @Test(
+        "A folder's new workspace asks once for every project's file; Run runs each in order, then the agent; the next does not ask"
+    )
+    func groupAsksOnce() async throws {
+        let (disk, root) = try await folder()
+        let model = try await groupWorkspace("login", in: disk, root)
+        let question = try #require(root.groupSetupApproval)
+        #expect(question.workspace == model.path)
+        #expect(question.projects.map(\.name) == ["api", "web"])
+        #expect(question.projects.map(\.commands.setup) == ["echo api >> ran.txt", "echo web >> ran.txt"])
+        #expect(question.projects.map(\.origin) == [.repository, .repository])
+        #expect(root.groupSetup(at: model.path)?.phase == .waitingForApproval)
+        #expect(root.agentStage(of: model) == .waitingForSetupApproval)
+        #expect(root.isPreparing(model))
+        #expect(root.tabs(for: model).isEmpty)
+        #expect(try ran("api", in: model, of: root) == nil)
+
+        await root.approveGroupSetup(at: model.path)
+        #expect(root.groupSetupApprovals.isEmpty)
+        #expect(try ran("api", in: model, of: root) == "api\n")
+        #expect(try ran("web", in: model, of: root) == "web\n")
+        #expect(root.groupSetup(at: model.path) == nil)
+        #expect(root.tabs(for: model).count == 1)
+        // Allowed in each project's own data.
+        for name in ["api", "web"] {
+            let store = try #require(root.members.first { $0.project.name == name })
+            #expect(store.workspaceSettings().isApproved)
+        }
+
+        let next = try await groupWorkspace("signup", in: disk, root)
+        #expect(root.groupSetupApproval == nil)
+        #expect(try ran("api", in: next, of: root) == "api\n")
+        #expect(root.tabs(for: next).count == 1)
+    }
+
+    @Test(
+        "Skip runs none of the projects asked about, an allowed one still runs; the next workspace skips without asking"
+    )
+    func groupSkip() async throws {
+        let (disk, root) = try await folder()
+        let docs = try #require(root.members.first { $0.project.name == "docs" })
+        docs.updatePreferences { $0.setupCommand = "echo docs >> ran.txt" }
+        let model = try await groupWorkspace("login", in: disk, root)
+        #expect(try #require(root.groupSetupApproval).projects.map(\.name) == ["api", "web"])
+
+        await root.skipGroupSetup(at: model.path)
+        #expect(root.groupSetupApprovals.isEmpty)
+        #expect(try ran("api", in: model, of: root) == nil)
+        #expect(try ran("web", in: model, of: root) == nil)
+        #expect(try ran("docs", in: model, of: root) == "docs\n")
+        #expect(root.tabs(for: model).count == 1)
+
+        let next = try await groupWorkspace("signup", in: disk, root)
+        #expect(root.groupSetupApproval == nil)
+        #expect(try ran("api", in: next, of: root) == nil)
+        #expect(try ran("docs", in: next, of: root) == "docs\n")
+    }
+
+    @Test("Two workspaces waiting on the same commands: Run on the first runs the second too, without asking it")
+    func groupAnswerSettlesOthers() async throws {
+        let (disk, root) = try await folder()
+        let first = try await groupWorkspace("login", in: disk, root)
+        let second = try await groupWorkspace("signup", in: disk, root)
+        #expect(root.groupSetupApprovals.map(\.workspace) == [first.path, second.path])
+
+        await root.approveGroupSetup(at: first.path)
+        #expect(root.groupSetupApprovals.isEmpty)
+        #expect(try ran("web", in: second, of: root) == "web\n")
+        #expect(root.tabs(for: second).count == 1)
+    }
+
+    @Test(
+        "A project's scripts changed after its setup was picked: the folder asks, not the project's store; Run runs it, then the agent"
+    )
+    func groupAsksWhenScriptsChange() async throws {
+        let (disk, root) = try await folder()
+        let model = try await groupWorkspace("login", in: disk, root)
+        await root.approveGroupSetup(at: model.path)
+        #expect(root.tabs(for: model).count == 1)
+        let group = try #require(root.workspaceGroup(of: model))
+        let targets = await root.groupSetupTargets(of: group)
+        #expect(targets.map(\.name) == ["api", "web"])
+        // A script of api's .drakkar/ changes once its setup was picked: the approval no longer holds.
+        try disk.write(".drakkar/seed.sh", "echo seed\n", in: disk.repo("ivroshe/api"))
+
+        let runs = await root.runGroupSetup(at: model.path, projects: targets, waiter: .agent(.shell, runs: false))?
+            .value
+        #expect(runs?.map { $0.run?.result } == [.notApproved, .succeeded])
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        #expect(api.setupApprovals.isEmpty)
+        let question = try #require(root.groupSetupApproval)
+        #expect(question.projects.map(\.name) == ["api"])
+        #expect(question.runs == ["api"])
+        #expect(!question.agentRuns)
+        #expect(root.groupSetup(at: model.path)?.phase == .waitingForApproval)
+        #expect(try ran("web", in: model, of: root) == "web\nweb\n")
+        // The agent waits for the answer.
+        #expect(root.tabs(for: model).count == 1)
+
+        await root.approveGroupSetup(at: model.path)
+        #expect(root.groupSetupApprovals.isEmpty)
+        #expect(try ran("api", in: model, of: root) == "api\napi\n")
+        #expect(try ran("web", in: model, of: root) == "web\nweb\n")
+        #expect(root.groupSetup(at: model.path) == nil)
+        #expect(root.tabs(for: model).count == 2)
+    }
+
     /// Writes `.drakkar/workspace.json` with the commands and the scripts next to it in the main checkout.
     private func configure(
         _ disk: DiskWorkspaces,

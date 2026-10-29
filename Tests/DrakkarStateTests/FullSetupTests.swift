@@ -60,6 +60,44 @@ struct FullSetupTests {
         }
     }
 
+    @Test("An agent started despite a failed setup is told the project is not set up, before the full setup's lines")
+    func failedSetupInInstructions() async throws {
+        let fixture = try await workspaceWithFullSetup()
+        let (project, workspace) = (fixture.project, fixture.workspace)
+        let key = PathKey.normalized(workspace.path)
+        let line = "Setup of \(project.project.name) failed — it can't be run in this workspace."
+        let results: [(WorkspaceCommandRun.Result, [String])] = [
+            (.failed(status: 2), [line]),
+            (.couldNotStart(reason: "no shell"), [line]),
+            (.keptChanges(path: ".drakkar/setup.sh"), [line]),
+            (.cancelled, [line]),
+            (.notApproved, []),
+            (.succeeded, []),
+        ]
+        for (result, lines) in results {
+            let run = WorkspaceCommandRun(command: "make", started: Date(), duration: 1, result: result, output: "")
+            project.services.workspaceRuns.record(run, as: .setup, in: key)
+            #expect(AgentWorkspaceBroker.failedSetupLines(of: workspace, in: project) == lines, "\(result)")
+        }
+        #expect(AgentWorkspaceBroker.failedSetupLines(of: project.main, in: project).isEmpty)
+
+        let failed = WorkspaceCommandRun(
+            command: "make",
+            started: Date(),
+            duration: 1,
+            result: .failed(status: 2),
+            output: ""
+        )
+        project.services.workspaceRuns.record(failed, as: .setup, in: key)
+        let agent = try #require(project.tab(for: workspace)?.agentPane).agentID
+        let instructions = try #require(
+            await AgentWorkspaceBroker(app: fixture.harness.store).instructions(forAgent: agent)
+        )
+        let failedAt = try #require(instructions.range(of: line))
+        let fullAt = try #require(instructions.range(of: "This workspace is set up light"))
+        #expect(failedAt.lowerBound < fullAt.lowerBound)
+    }
+
     @Test("A failed full setup leaves claude running with no shell tab; Run again runs it, as does a later Run")
     func failedThenAgain() async throws {
         let fixture = try await workspaceWithFullSetup()

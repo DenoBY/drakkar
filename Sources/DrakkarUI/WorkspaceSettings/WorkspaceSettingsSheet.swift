@@ -12,9 +12,12 @@ import SwiftUI
 /// settings back to this Mac?" over the card first. Edits `.drakkar/workspace.json` took over from keep
 /// the card open with Reload. While the card is open, ``ProjectStore/workspaceSettingsOpenCount`` counts
 /// it: an agent's save shows no notice then, and the card reads it again, with the box with Allow.
+///
+/// In the window of a folder of several repositories the title lists the folder and its projects; each one
+/// picked shows its own settings, and Done keeps the edits of all (``WorkspaceSettingsSelection``).
 @MainActor
 final class WorkspaceSettingsSheet {
-    private let form: WorkspaceSettingsForm
+    private let selection: WorkspaceSettingsSelection
     private let card: WorkspaceSettingsCard
     private var hosting: NSHostingView<AnyView>?
     private weak var host: OverlayHost?
@@ -24,36 +27,37 @@ final class WorkspaceSettingsSheet {
     private var openSelf: WorkspaceSettingsSheet?
     private let askClaude: (ProjectStore) -> Void
     private let onDone: (() -> Void)?
-    /// The project counted in ``ProjectStore/workspaceSettingsOpenCount`` while the card is open.
-    private weak var counted: ProjectStore?
 
     /// Creates the card for `project`.
     ///
     /// - Parameters:
-    ///   - project: The project whose settings it edits.
-    ///   - askClaude: Types the setup request into the project's claude; the card has closed by then.
+    ///   - project: The project whose settings it edits; a repository of a folder of several is shown in
+    ///     the folder's list.
+    ///   - askClaude: Types the setup request about the project shown into a claude; the card has closed
+    ///     by then.
     ///   - onDone: Runs after Done (Close in Project) saved and closed the card, such as making the
     ///     workspace the user asked for before setting up; Cancel, Esc and Ask claude do not run it.
     init(project: ProjectStore, askClaude: @escaping (ProjectStore) -> Void, onDone: (() -> Void)? = nil) {
-        form = WorkspaceSettingsForm(project: project)
+        selection = WorkspaceSettingsSelection(project: project)
         card = WorkspaceSettingsCard()
         self.askClaude = askClaude
         self.onDone = onDone
         card.onCancel = { [weak self] in self?.close(saving: false) }
     }
 
+    /// The form shown.
+    private var form: WorkspaceSettingsForm { selection.form }
+
     /// Shows the card over `window`.
     func show(in window: NSWindow) {
         guard let host = OverlayHost.of(window) else { return }
         self.host = host
         openSelf = self
-        if let project = form.project {
-            project.workspaceSettingsOpenCount += 1
-            counted = project
-        }
+        selection.startCounting()
         host.present(card, scrim: true, dismissOnOutsideClick: nil, focus: card)
         // The card grows with the copy list and shrinks to fit a short window.
         loop = ObservationLoop { [weak self] in self?.render() }
+        // Follows the project picked: its file is read again when it is shown.
         reloadLoop = ObservationLoop { [weak self] in
             guard let self, let project = form.project else { return }
             _ = project.workspaceConfigRevision
@@ -61,11 +65,17 @@ final class WorkspaceSettingsSheet {
         }
     }
 
+    /// Opens the project list in the title, when the card has one.
+    func openProjectList() {
+        selection.isMenuOpen = !selection.choices.isEmpty
+    }
+
     /// Sizes the card to its content, at most the window less a margin; the body scrolls beyond that.
     private func render() {
         guard let host else { return }
         // A copy of the content that does not scroll tells the height it wants; reading the form here
         // makes the loop run again when a line or a pattern is added.
+        let form = form
         _ = (
             form.setup, form.fullSetup, form.teardown, form.copyRows, form.suggestions, form.snapshot,
             form.languageServersAllowed, form.drakkarFolder, form.sharing, form.failedTeardowns
@@ -90,8 +100,8 @@ final class WorkspaceSettingsSheet {
 
     private func view(scrolls: Bool) -> AnyView {
         AnyView(
-            WorkspaceSettingsView(
-                form: form,
+            WorkspaceSettingsContent(
+                selection: selection,
                 scrolls: scrolls,
                 done: { [weak self] in self?.done() },
                 cancel: { [weak self] in self?.close(saving: false) },
@@ -104,11 +114,12 @@ final class WorkspaceSettingsSheet {
         )
     }
 
-    /// Done, or Close in Project: the settings are kept and the project counts as set up, edited or not.
+    /// Done, or Close in Project: the settings are kept and every project shown counts as set up, edited
+    /// or not.
     private func done() {
-        let project = form.project
+        let projects = selection.shownForms.compactMap(\.project)
         guard close(saving: true) else { return }
-        project?.markWorkspaceSetupAnswered()
+        for project in projects { project.markWorkspaceSetupAnswered() }
         onDone?()
     }
 
@@ -117,13 +128,12 @@ final class WorkspaceSettingsSheet {
     /// - Returns: False when the card stays open: the repository's file took over, and the card says so.
     @discardableResult
     private func close(saving: Bool) -> Bool {
-        if saving, !form.save() { return false }
+        if saving, !selection.save() { return false }
         loop = nil
         reloadLoop = nil
         host?.dismiss(card)
         host = nil
-        counted?.workspaceSettingsOpenCount -= 1
-        counted = nil
+        selection.stopCounting()
         openSelf = nil
         return true
     }
@@ -223,7 +233,7 @@ final class WorkspaceSettingsSheet {
 
     private func ask() {
         let project = form.project
-        guard form.save() else { return }
+        guard selection.save() else { return }
         close(saving: false)
         if let project { askClaude(project) }
     }

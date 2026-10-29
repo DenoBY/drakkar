@@ -456,10 +456,100 @@ struct WorkspaceSettingsToolTests {
         let notBool = await call(["workspace": name, "full": "yes"])
         #expect(notBool.isError && notBool.text.contains("`full` must be true or false"), "\(notBool.text)")
         let unknown = await call(["workspace": name, "fast": true])
-        #expect(unknown.isError && unknown.text.contains("and full"), "\(unknown.text)")
+        #expect(unknown.isError && unknown.text.contains("full and project"), "\(unknown.text)")
         let none = await call(["workspace": name, "full": true])
         #expect(none.isError && none.text.contains("has no full setup command"), "\(none.text)")
         #expect(fixture.harness.worktrees.fullSetupRuns.withLock { $0 }.isEmpty)
+    }
+
+    // MARK: - A folder of several repositories
+
+    /// A folder of several repositories on disk, opened, and its main checkout's agent.
+    private struct Folder {
+        let disk: DiskWorkspaces
+        let root: ProjectStore
+        let tools: DrakkarTools
+        /// The pane of the agent in the folder's main checkout.
+        let agent: String
+    }
+
+    /// `ivroshe` without git holding `api` and `web`, opened, with a shell pane in its main checkout standing
+    /// for its agent.
+    private func folderOnDisk() async throws -> Folder {
+        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"])
+        await disk.app.start(launchDirectory: nil)
+        let root = await disk.open(disk.repo("ivroshe"))
+        let pane = try #require(root.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
+        return Folder(disk: disk, root: root, tools: DrakkarTools(app: disk.app), agent: pane.agentID)
+    }
+
+    @Test("With project the agent's commands wait in that project's settings; the notice is the folder window's")
+    func savesProjectOfFolder() async throws {
+        let folder = try await folderOnDisk()
+        let (disk, root, tools, agent) = (folder.disk, folder.root, folder.tools, folder.agent)
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        let revision = api.workspaceConfigRevision
+        let saved = await tools.call(
+            tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
+            arguments: ["project": "API", "setup": "npm ci"],
+            agentID: agent
+        )
+        #expect(!saved.isError, "\(saved.text)")
+        #expect(api.workspaceSettings().setup == "npm ci")
+        #expect(disk.app.preferences(for: api.project.root).pendingCommands?.waiting == [.setup])
+        #expect(disk.app.preferences(for: root.project.root).pendingCommands == nil)
+        #expect(api.workspaceConfigRevision == revision + 1)
+        let notice = try #require(disk.app.workspaceNotices.first)
+        #expect(notice.windowID == disk.app.window(of: root)?.id)
+        #expect(PathKey.normalized(notice.project) == PathKey.normalized(api.project.root))
+        #expect(notice.title == "Workspaces set up · api")
+
+        let unknown = await tools.call(
+            tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
+            arguments: ["project": "docs", "setup": "make"],
+            agentID: agent
+        )
+        #expect(unknown.isError)
+        #expect(unknown.text == "docs is not a project of ivroshe: its projects are api and web.")
+        #expect(disk.app.workspaceNotices.count == 1)
+    }
+
+    @Test("The folder without git takes no commands and only first-level entries; a first-level one is saved")
+    func plainFolderSettings() async throws {
+        let folder = try await folderOnDisk()
+        let (disk, root, tools, agent) = (folder.disk, folder.root, folder.tools, folder.agent)
+        func save(_ arguments: [String: LSPAny]) async -> MCPToolResult {
+            await tools.call(
+                tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
+                arguments: arguments,
+                agentID: agent
+            )
+        }
+        let commands = await save(["setup": "make"])
+        #expect(commands.isError)
+        #expect(
+            commands.text
+                == "ivroshe has no setup, full setup or teardown of its own: its workspaces only copy or sync its "
+                + "files. Pass project to save a project's commands: api and web."
+        )
+        let nested = await save(["copy": [".idea/", "config/local.yml"]])
+        #expect(nested.isError)
+        #expect(nested.text.hasPrefix("Nothing was saved: config/local.yml: \(PlainRootCopies.nestedReason)."))
+        #expect(disk.app.preferences(for: root.project.root).copyPaths == nil)
+
+        let firstLevel = await save(["copy": [".idea/", ["path": "notes", "mode": "sync"]]])
+        #expect(!firstLevel.isError, "\(firstLevel.text)")
+        #expect(root.workspaceSettings().copy == [".idea/"])
+    }
+
+    @Test("project in a project of one repository is refused unless it names that project")
+    func projectOfOneRepository() async throws {
+        let fixture = try await fixture(root: try projectFolder())
+        let other = await fixture.save(["project": "web", "setup": "npm ci"])
+        #expect(other.isError)
+        #expect(other.text.hasPrefix("`project` is only for a folder of several repositories;"))
+        let own = await fixture.save(["project": .string(fixture.project.project.name), "setup": "npm ci"])
+        #expect(!own.isError, "\(own.text)")
     }
 
     // MARK: - Helpers

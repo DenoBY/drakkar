@@ -51,6 +51,16 @@ struct PortBlockAllocatorTests {
         }
     }
 
+    @Test("Several blocks in a row start at an aligned port and skip a run that overlaps a taken block")
+    func severalInARow() throws {
+        let block = try allocator.allocate(3, taken: [PortBlock(base: 41010, count: 10)]) { _ in true }
+        #expect(block == PortBlock(base: 41020, count: 30))
+        #expect(block.part(2, size: 10) == PortBlock(base: 41040, count: 10))
+        #expect(throws: PortAllocationError.exhausted) {
+            try allocator.allocate(4, taken: [PortBlock(base: 41010, count: 10)]) { _ in true }
+        }
+    }
+
     @Test("A block shows as its first and last port")
     func label() {
         #expect(PortBlock(base: 41010, count: 10).label == "41010–41019")
@@ -62,5 +72,14 @@ struct PortBlockAllocatorTests {
         let variables = WorkspaceEnvironment.variables(ports: PortBlock(base: 41020, count: 10))
         #expect(variables == ["PORT": "41020", "DRAKKAR_PORT_BASE": "41020", "DRAKKAR_PORT_COUNT": "10"])
         #expect(WorkspaceEnvironment.variables(ports: nil).isEmpty)
+    }
+
+    @Test("A workspace of several repositories names its projects one per line and where its block starts")
+    func groupEnvironment() {
+        #expect(WorkspaceEnvironment.variables(projects: ["my app", "web"]) == ["DRAKKAR_PROJECTS": "my app\nweb"])
+        #expect(WorkspaceEnvironment.variables(projects: nil).isEmpty)
+        let block = PortBlock(base: 41020, count: 30)
+        #expect(WorkspaceEnvironment.variables(groupPorts: block) == ["DRAKKAR_GROUP_PORT_BASE": "41020"])
+        #expect(WorkspaceEnvironment.variables(groupPorts: nil).isEmpty)
     }
 }

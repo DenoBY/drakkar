@@ -67,6 +67,8 @@ struct GroupAgentToolsTests {
         #expect(await eventuallyOnDisk { fixture.root.creatingWorkspaces.isEmpty })
         for member in fixture.root.members { await member.refreshGit() }
         let model = try #require(fixture.root.workspaces.first { fixture.root.toolName(of: $0) == name })
+        // Listed before its projects' setups ran: its agent starts once they ended.
+        #expect(await eventuallyOnDisk { !fixture.root.tabs(for: model).isEmpty })
         let group = try #require(fixture.root.workspaceGroup(of: model))
         #expect(entry["path"] == .string(WorkspaceEnvironment.path(of: group.folder)))
         return (model, group)
@@ -132,7 +134,7 @@ struct GroupAgentToolsTests {
         #expect(
             add.text
                 == "Added web to form at \(WorkspaceEnvironment.path(of: web.worktree)), on branch feature/form from "
-                + "main. Its agent may edit it now."
+                + "main. Its agent may edit it now.\nIt has no setup."
         )
         #expect(try await fixture.disk.git("rev-parse", "--abbrev-ref", "HEAD", in: web.worktree) == "feature/form")
 
@@ -142,6 +144,295 @@ struct GroupAgentToolsTests {
         let main = await fixture.call(DrakkarMCPTools.addWorkspaceProject, ["project": "docs"])
         #expect(main.isError)
         #expect(main.text.hasPrefix("`workspace` is required in the main checkout"))
+    }
+
+    /// Gives each project named a setup of its own that notes each run in its folder, as the user's own.
+    private func setUp(_ projects: [String], _ fixture: Fixture, command: String = "echo ran >> runs.txt") throws {
+        for name in projects {
+            let store = try #require(fixture.root.members.first { $0.project.name == name })
+            store.updatePreferences { entry in
+                entry.setupCommand = command
+                entry.workspaceSetupAnswered = true
+            }
+        }
+    }
+
+    /// The runs a project's setup noted in its worktree of `group`.
+    private func runs(of project: String, in group: WorkspaceGroup, _ fixture: Fixture) throws -> [String] {
+        let worktree = try #require(group.member(of: fixture.disk.repo("ivroshe/\(project)"))).worktree
+        let text = (try? String(contentsOf: worktree.appending(path: "runs.txt"), encoding: .utf8)) ?? ""
+        return text.split(separator: "\n").map(String.init)
+    }
+
+    @Test("run_workspace_setup in a workspace of several runs each project's setup in its folder, never the folder's")
+    func runsGroupSetup() async throws {
+        let fixture = try await rootOnDisk()
+        try setUp(["api", "web"], fixture)
+        // The folder's own settings never run in a workspace's folder.
+        fixture.root.updatePreferences { $0.setupCommand = "touch folder-ran" }
+        let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
+        #expect(try runs(of: "api", in: group, fixture) == ["ran"])
+        let tools = DrakkarTools(app: fixture.disk.app)
+        let own = try #require(fixture.root.addTab(in: model.path, kind: .shell, start: nil).orderedPanes.first)
+
+        let all = await tools.call(
+            tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
+            arguments: [:],
+            agentID: own.agentID
+        )
+        #expect(!all.isError, "\(all.text)")
+        let answer = try json(all)
+        #expect(answer["workspace"] == "form")
+        #expect(answer["projects"]?.arrayValue?.map { $0["project"] } == ["api", "web"])
+        #expect(answer["projects"]?.arrayValue?.map { $0["result"] } == ["succeeded", "succeeded"])
+        #expect(try runs(of: "api", in: group, fixture) == ["ran", "ran"])
+        #expect(try runs(of: "web", in: group, fixture) == ["ran", "ran"])
+        #expect(!fixture.disk.exists(group.folder.appending(path: "folder-ran")))
+        #expect(fixture.root.groupSetup(at: model.path) == nil)
+
+        let one = await tools.call(
+            tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
+            arguments: ["workspace": "form", "project": "web"],
+            agentID: fixture.agent
+        )
+        #expect(!one.isError, "\(one.text)")
+        #expect(try json(one)["projects"]?.arrayValue?.map { $0["project"] } == ["web"])
+        #expect(try runs(of: "api", in: group, fixture) == ["ran", "ran"])
+        #expect(try runs(of: "web", in: group, fixture) == ["ran", "ran", "ran"])
+
+        let absent = await tools.call(
+            tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
+            arguments: ["workspace": "form", "project": "docs"],
+            agentID: fixture.agent
+        )
+        #expect(absent.isError)
+        #expect(absent.text == "docs is not in form; its projects are api and web. add_workspace_project adds it.")
+        let unknown = await tools.call(
+            tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
+            arguments: ["workspace": "form", "project": "shop"],
+            agentID: fixture.agent
+        )
+        #expect(unknown.text == "shop is not a project of ivroshe: its projects are api, docs and web.")
+    }
+
+    @Test("A failed project's setup does not stop the next; the folder keeps which failed until a run passes")
+    func groupSetupFailure() async throws {
+        let fixture = try await rootOnDisk()
+        try setUp(["web"], fixture)
+        try setUp(["api"], fixture, command: "echo broken >&2; exit 3")
+        let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
+        let tools = DrakkarTools(app: fixture.disk.app)
+        // Its agent waits behind the Setup failed strip.
+        #expect(fixture.root.agentStage(of: model) == .setupFailed)
+        #expect(fixture.root.tab(for: model)?.orderedPanes.map(\.kind) == [.shell])
+
+        let result = await tools.call(
+            tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
+            arguments: ["workspace": "form"],
+            agentID: fixture.agent
+        )
+        #expect(!result.isError, "\(result.text)")
+        let projects = try #require(try json(result)["projects"]?.arrayValue)
+        #expect(projects.map { $0["result"] } == ["failed with exit status 3", "succeeded"])
+        #expect(projects.first?["output"] == "broken")
+        #expect(try runs(of: "web", in: group, fixture) == ["ran", "ran"])
+        let state = try #require(fixture.root.groupSetup(at: model.path))
+        #expect(state.phase == .failed)
+        #expect(state.projects == ["api", "web"])
+        #expect(state.failures.map(\.project) == ["api"])
+
+        try setUp(["api"], fixture)
+        let again = await tools.call(
+            tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
+            arguments: ["workspace": "form", "project": "api"],
+            agentID: fixture.agent
+        )
+        #expect(!again.isError, "\(again.text)")
+        #expect(fixture.root.groupSetup(at: model.path) == nil)
+        // The run that passed from the main checkout, as Ask claude to fix makes it, starts the waiting agent.
+        #expect(fixture.root.setupStatus(at: model.path) == nil)
+        #expect(fixture.root.tab(for: model)?.orderedPanes.map(\.kind) == [.claude])
+    }
+
+    @Test("A full setup the agent runs in a workspace of several shows on the folder's row; Stop full setup stops it")
+    func groupFullSetupStops() async throws {
+        let fixture = try await rootOnDisk()
+        try setUp(["api", "web"], fixture)
+        let api = try #require(fixture.root.members.first { $0.project.name == "api" })
+        let web = try #require(fixture.root.members.first { $0.project.name == "web" })
+        api.updatePreferences { $0.fullSetupCommand = "sleep 20" }
+        web.updatePreferences { $0.fullSetupCommand = "echo full > full.txt" }
+        let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
+        let tools = DrakkarTools(app: fixture.disk.app)
+        tools.workspaceSettings.setupAnswerLimit = .milliseconds(300)
+
+        let result = await tools.call(
+            tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
+            arguments: ["workspace": "form", "full": true],
+            agentID: fixture.agent
+        )
+        #expect(!result.isError && result.text.contains("still runs"), "\(result.text)")
+        #expect(fixture.root.runsFullSetup(at: model.path))
+        #expect(fixture.root.rowNote(for: model) == "full setup…")
+        #expect(fixture.root.runsCommand(at: model.path))
+        let again = await tools.call(
+            tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
+            arguments: ["workspace": "form", "full": true],
+            agentID: fixture.agent
+        )
+        #expect(again.text == "form's full setup is already running; call workspace_settings once it ends.")
+
+        let clock = ContinuousClock()
+        let stopped = clock.now
+        await fixture.root.stopSetup(at: model.path)
+        #expect(clock.now - stopped < .seconds(10))
+        #expect(!fixture.root.runsFullSetup(at: model.path))
+        #expect(!fixture.root.runsCommand(at: model.path))
+        let apiWorktree = try #require(group.member(of: fixture.disk.repo("ivroshe/api"))).worktree
+        let webWorktree = try #require(group.member(of: fixture.disk.repo("ivroshe/web"))).worktree
+        #expect(!api.runsFullSetup(at: apiWorktree) && !web.runsFullSetup(at: webWorktree))
+        // web's full setup, still to run, does not.
+        #expect(!fixture.disk.exists(webWorktree.appending(path: "full.txt")))
+        let logged = [(api, apiWorktree), (web, webWorktree)].map { (store: ProjectStore, worktree: URL) in
+            store.services.workspaceRuns.lastRuns(in: PathKey.normalized(worktree))?.fullSetup?.result
+        }
+        #expect(logged == [WorkspaceCommandRun.Result.cancelled, .cancelled])
+    }
+
+    @Test("add_workspace_project tells how the added project's setup went and whose setup ran before it")
+    func addTellsSetup() async throws {
+        let fixture = try await rootOnDisk()
+        try setUp(["api", "web"], fixture)
+        _ = try await group(fixture, "form", projects: ["api"])
+        let add = await fixture.call(DrakkarMCPTools.addWorkspaceProject, ["project": "web", "workspace": "form"])
+        #expect(!add.isError, "\(add.text)")
+        let lines = add.text.split(separator: "\n").map(String.init)
+        #expect(lines.count == 3)
+        #expect(lines[1] == "Its setup succeeded.")
+        #expect(
+            lines[2]
+                == "The setup of api ran before web was in form, and Drakkar does not run it again: if one of them "
+                + "connects to web, run its setup again with run_workspace_setup and its name in project."
+        )
+    }
+
+    @Test("workspace_settings in the folder sums up each project: place, ports, setup, commands and last runs")
+    func folderSummary() async throws {
+        let fixture = try await rootOnDisk()
+        try setUp(["web"], fixture)
+        _ = try await group(fixture, "form", projects: ["api", "web"])
+        let tools = DrakkarTools(app: fixture.disk.app)
+        let result = await tools.call(
+            tool: WorkspaceSettingsMCPTools.workspaceSettings,
+            arguments: [:],
+            agentID: fixture.agent
+        )
+        #expect(!result.isError, "\(result.text)")
+        let answer = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        #expect(answer["folder"]?["name"] == "ivroshe")
+        #expect(answer["guide"] == nil)
+        let projects = try #require(answer["projects"]?.arrayValue)
+        #expect(projects.map { $0["project"] } == ["api", "docs", "web"])
+        #expect(projects.map { $0["place"] } == [0, 1, 2])
+        #expect(projects[2]["ports"]?.stringValue?.hasPrefix("$DRAKKAR_GROUP_PORT_BASE + 20 to") == true)
+        #expect(projects[0]["setup"] == .null && projects[2]["setup"] == "echo ran >> runs.txt")
+        #expect(projects[2]["commands"] == "the user's own: they run without asking")
+        #expect(projects[2]["workspaces"]?.arrayValue?.first?["workspace"] == "form")
+        #expect(projects[2]["workspaces"]?.arrayValue?.first?["setup"]?["result"] == "succeeded")
+        #expect(projects[1]["workspaces"] == [])
+
+        let web = await tools.call(
+            tool: WorkspaceSettingsMCPTools.workspaceSettings,
+            arguments: ["project": "web"],
+            agentID: fixture.agent
+        )
+        let settings = try JSONDecoder().decode(LSPAny.self, from: Data(web.text.utf8))
+        #expect(settings["settings"]?["setup"] == "echo ran >> runs.txt")
+        #expect(settings["workspaces"]?.arrayValue?.first?["setup"]?["result"] == "succeeded")
+    }
+
+    @Test(
+        "create_workspaces answers waiting_for_setup_approval while Run this setup? asks for a project; Run starts the agent"
+    )
+    func waitsForSetupApproval() async throws {
+        let fixture = try await rootOnDisk()
+        try fixture.disk.write(
+            ".drakkar/workspace.json",
+            #"{"setup": "echo ran >> runs.txt"}"#,
+            in: fixture.disk.repo("ivroshe/api")
+        )
+        let result = await fixture.call(
+            DrakkarMCPTools.createWorkspaces,
+            ["tasks": [Self.task("form", projects: ["api", "web"])]]
+        )
+        #expect(!result.isError, "\(result.text)")
+        #expect(try json(result).arrayValue?.first?["status"] == "waiting_for_setup_approval")
+        #expect(await eventuallyOnDisk { fixture.root.creatingWorkspaces.isEmpty })
+        let model = try #require(fixture.root.workspaces.first { fixture.root.toolName(of: $0) == "form" })
+        let group = try #require(fixture.root.workspaceGroup(of: model))
+        #expect(try #require(fixture.root.groupSetupApproval).projects.map(\.name) == ["api"])
+        #expect(fixture.root.tabs(for: model).isEmpty)
+        let status = await fixture.call(DrakkarMCPTools.workspaceStatus, ["workspace": "form"])
+        #expect(status.text.contains("waiting_for_approval"), "\(status.text)")
+
+        await fixture.root.approveGroupSetup(at: model.path)
+        #expect(try runs(of: "api", in: group, fixture) == ["ran"])
+        #expect(!fixture.root.tabs(for: model).isEmpty)
+        #expect(fixture.root.agentStage(of: model) == .agentStarted)
+    }
+
+    @Test("create_workspaces names the chosen projects not set up, not the folder")
+    func notSetUpByProject() async throws {
+        let fixture = try await rootOnDisk()
+        try setUp(["web"], fixture)
+        let result = await fixture.call(
+            DrakkarMCPTools.createWorkspaces,
+            ["tasks": [Self.task("form", projects: ["api", "web"])]]
+        )
+        #expect(!result.isError, "\(result.text)")
+        let lines = result.text.split(separator: "\n").map(String.init)
+        #expect(lines.contains { $0.hasPrefix("Workspaces of api aren't set up:") })
+        #expect(lines.contains { $0.hasSuffix("asks you to with save_workspace_settings and project api.") })
+        #expect(!lines.contains { $0.hasPrefix("Workspaces of web") || $0.hasPrefix("Workspaces of ivroshe") })
+        #expect(await eventuallyOnDisk { fixture.root.creatingWorkspaces.isEmpty })
+    }
+
+    @Test(
+        "A project's aren’t set up notice in the folder's window goes once that project is set up: by the agent's save with project, or Nothing to set up"
+    )
+    func notSetUpNoticeGoesOnceSetUp() async throws {
+        let fixture = try await rootOnDisk()
+        let app = fixture.disk.app
+        let created = await fixture.call(
+            DrakkarMCPTools.createWorkspaces,
+            ["tasks": [Self.task("form", projects: ["api", "web"])]]
+        )
+        #expect(!created.isError, "\(created.text)")
+        #expect(await eventuallyOnDisk { fixture.root.creatingWorkspaces.isEmpty })
+        let titles = { app.workspaceNotices.map(\.title) }
+        #expect(titles() == ["Workspaces of api aren’t set up", "Workspaces of web aren’t set up"])
+        #expect(app.workspaceNotices.allSatisfy { $0.windowID == app.window(of: fixture.root)?.id })
+
+        let saved = await DrakkarTools(app: app).call(
+            tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
+            arguments: ["project": "api", "setup": "npm ci"],
+            agentID: fixture.agent
+        )
+        #expect(!saved.isError, "\(saved.text)")
+        #expect(titles() == ["Workspaces of web aren’t set up", "Workspaces set up · api"])
+
+        let web = try #require(fixture.root.members.first { $0.project.name == "web" })
+        web.markWorkspaceSetupAnswered()
+        #expect(titles() == ["Workspaces set up · api"])
+    }
+
+    @Test("A notice from the main checkout of a folder without git names the folder once")
+    func folderNoticeTitle() async throws {
+        let fixture = try await rootOnDisk()
+        let tab = try #require(fixture.root.mainTabs.first)
+        #expect(fixture.root.noticeTitle(of: tab) == "ivroshe")
+        fixture.root.rename(tab, to: "Refunds")
+        #expect(fixture.root.noticeTitle(of: tab) == "ivroshe · Refunds")
     }
 
     @Test("A workspace's agent learns its projects and the read-only rest; list_workspaces counts each project")

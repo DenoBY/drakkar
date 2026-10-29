@@ -35,8 +35,8 @@ extension AppStore {
         scheduleSave()
     }
 
-    /// Brings back a workspace of several repositories after Undo of its Delete: its record, the links to
-    /// the root's files in its folder and, without git in the root, its copies of the root's synced files.
+    /// Brings back a workspace of several repositories after Undo of its Delete: its record, without git in
+    /// the root its copies of the root's files, and the links to the rest of them in its folder.
     ///
     /// Only a whole one comes back: a member that stayed in the trash, or was erased instead, leaves the
     /// others ordinary workspaces of their projects, as a rolled back creation does.
@@ -49,11 +49,23 @@ extension AppStore {
         }
         // The location holds `<root key>/<name>`.
         let location = group.folder.deletingLastPathComponent().deletingLastPathComponent()
+        let leaving = workspaceGroupProjects(of: group.root) + [location]
+        let preferences = preferences(for: group.root)
+        // Before the links, as at creation: what the folder takes as its own must not land in a link.
+        if group.member(of: group.root) == nil {
+            _ = await services.worktrees.provideRootFiles(
+                group.root,
+                into: group.folder,
+                leaving: leaving,
+                preferences: preferences
+            )
+        }
         do {
             let failed = try await services.worktrees.linkRootFiles(
                 group.root,
                 into: group.folder,
-                leaving: workspaceGroupProjects(of: group.root) + [location]
+                leaving: leaving,
+                preferences: preferences
             )
             for failure in failed {
                 Self.groupLog.error(
@@ -62,13 +74,6 @@ extension AppStore {
             }
         } catch {
             Self.groupLog.error("Linking the root's files failed: \(String(describing: error), privacy: .private)")
-        }
-        if group.member(of: group.root) == nil {
-            _ = await services.worktrees.provideRootFiles(
-                group.root,
-                into: group.folder,
-                preferences: preferences(for: group.root)
-            )
         }
         keepGroup(group)
     }

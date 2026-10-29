@@ -94,9 +94,18 @@ package final class ProjectStore: Identifiable {
     /// The first command of each full setup running, by normalized path; apart from ``runningSetups``,
     /// as a full setup neither keeps the workspace preparing nor holds the agent that made it.
     package internal(set) var runningFullSetups: [String: String] = [:]
+    /// How the setup of the projects of each workspace of several repositories of this folder goes, by the
+    /// normalized path of the workspace's folder: running, waiting for "Run this setup?" or failed.
+    package internal(set) var groupSetups: [String: GroupSetupState] = [:]
+    /// "Run this setup?" of new workspaces of several repositories of this folder, one per workspace, in the
+    /// order they came.
+    package internal(set) var groupSetupApprovals: [GroupSetupApproval] = []
     /// Each running setup or full setup of a listed workspace, by normalized path; Stop setup and
     /// Delete cancel it.
     @ObservationIgnored var setupTasks: [String: Task<WorkspaceCommandRun?, Never>] = [:]
+    /// The run of the setups of the projects of each workspace of several repositories, by the normalized
+    /// path of the workspace's folder; Stop setup cancels it.
+    @ObservationIgnored var groupSetupTasks: [String: Task<[GroupSetupRun], Never>] = [:]
     /// The worktree service's part of each creation, by ``PendingWorkspace/id``; Stop setup cancels it
     /// once its setup started.
     @ObservationIgnored var creationTasks: [PendingWorkspace.ID: Task<CreatedWorkspace, any Error>] = [:]
@@ -444,6 +453,7 @@ package final class ProjectStore: Identifiable {
         if let command = runningSetups[PathKey.normalized(workspace.path)] {
             return command.isEmpty ? "setting up" : "setting up · \(command)"
         }
+        if let group = groupSetupNote(at: workspace.path) { return group }
         // The agent runs on during a full setup: its "needs you" comes first.
         if let full = fullSetupNote(at: workspace.path), status(of: workspace) != .needsYou { return full }
         // Its agent starts after "Run this setup?"; until then the row reads as still being made.
@@ -454,8 +464,10 @@ package final class ProjectStore: Identifiable {
     /// True while a workspace is still being made ready: its setup runs, or its agent waits for "Run this
     /// setup?"; its row has a grey ring and no counts.
     package func isPreparing(_ workspace: WorkspaceModel) -> Bool {
-        runningSetups[PathKey.normalized(workspace.path)] != nil
-            || (waitsForApproval(workspace.path) && tabs(for: workspace).isEmpty)
+        let key = PathKey.normalized(workspace.path)
+        guard runningSetups[key] == nil else { return true }
+        let setsUp = waitsForApproval(workspace.path) || groupSetups[key]?.phase == .running
+        return setsUp && tabs(for: workspace).isEmpty
     }
 
     /// The second line of a workspace row with several tabs: `needs you · 2 tabs`.

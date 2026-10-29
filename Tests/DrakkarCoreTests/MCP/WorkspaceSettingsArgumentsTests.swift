@@ -108,13 +108,20 @@ struct WorkspaceSettingsArgumentsTests {
     @Test("The tool is listed with a closed schema and known to the protocol")
     func definition() throws {
         let tools = WorkspaceSettingsMCPTools.definitions()
-        #expect(tools.map(\.name) == ["save_workspace_settings", "workspace_settings", "run_workspace_setup"])
+        #expect(
+            tools.map(\.name) == [
+                "save_workspace_settings", "workspace_settings", "run_workspace_setup", "try_workspace_setup",
+                "workspace_setup_guide",
+            ]
+        )
         #expect(Set(tools.map(\.name)) == WorkspaceSettingsMCPTools.names)
         let tool = try #require(tools.first)
         #expect(tool.inputSchema["additionalProperties"] == false)
         #expect(tool.inputSchema.value(atPath: "properties.setup.type") == "string")
         #expect(tool.inputSchema.value(atPath: "properties.teardown.type") == "string")
         #expect(tool.inputSchema.value(atPath: "properties.full_setup.type") == "string")
+        #expect(tool.inputSchema.value(atPath: "properties.project.type") == "string")
+        #expect(tool.description.contains("Read workspace_setup_guide first."))
         let entries = tool.inputSchema.value(atPath: "properties.copy.items.anyOf")?.arrayValue ?? []
         #expect(entries.first?["type"] == "string")
         #expect(entries.last?.value(atPath: "properties.mode.enum") == ["copy", "sync"])
@@ -133,7 +140,7 @@ struct WorkspaceSettingsArgumentsTests {
         )
     }
 
-    @Test("workspace_settings is read-only and takes nothing; run_workspace_setup takes a workspace and full")
+    @Test("workspace_settings is read-only and takes project; run_workspace_setup takes workspace, full, project")
     func readAndRunDefinitions() throws {
         let tools = Dictionary(uniqueKeysWithValues: WorkspaceSettingsMCPTools.definitions().map { ($0.name, $0) })
         let read = try #require(tools[WorkspaceSettingsMCPTools.workspaceSettings])
@@ -141,18 +148,55 @@ struct WorkspaceSettingsArgumentsTests {
         #expect(read.description.contains("check, review or diagnose"))
         #expect(read.description.contains("tell the user what you would change before you fix it"))
         #expect(read.inputSchema["additionalProperties"] == false)
-        #expect(read.inputSchema["properties"] == [:])
+        #expect(read.inputSchema.value(atPath: "properties.project.type") == "string")
+        #expect(!read.description.contains("guide"))
         let run = try #require(tools[WorkspaceSettingsMCPTools.runWorkspaceSetup])
         #expect(run.description.contains("fix or check the workspace setup"))
         #expect(run.description.contains("only a setup the user allowed"))
         #expect(run.inputSchema.value(atPath: "properties.workspace.type") == "string")
         #expect(run.inputSchema.value(atPath: "properties.full.type") == "boolean")
+        #expect(run.inputSchema.value(atPath: "properties.project.type") == "string")
         #expect(run.inputSchema["additionalProperties"] == false)
         let body = Data(
             #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"workspace_settings","arguments":{}}}"#
                 .utf8
         )
         #expect(MCPProtocol.step(for: body) == .callTool(id: .number(2), name: "workspace_settings", arguments: [:]))
+    }
+
+    @Test(
+        "try_workspace_setup takes only project and runs only when asked; workspace_setup_guide is read-only and says when"
+    )
+    func trialAndGuideDefinitions() throws {
+        let tools = Dictionary(uniqueKeysWithValues: WorkspaceSettingsMCPTools.definitions().map { ($0.name, $0) })
+        let trial = try #require(tools[WorkspaceSettingsMCPTools.tryWorkspaceSetup])
+        #expect(trial.inputSchema.value(atPath: "properties.project.type") == "string")
+        #expect(trial.inputSchema["additionalProperties"] == false)
+        #expect(trial.description.contains("setup-trial-N"))
+        #expect(trial.description.contains("call again"))
+        #expect(
+            trial.description.contains(
+                "Use only when the user asks you to set up or fix workspaces, or Drakkar's setup request does"
+            )
+        )
+        let guide = try #require(tools[WorkspaceSettingsMCPTools.workspaceSetupGuide])
+        #expect(guide.description.hasPrefix("Read-only:"))
+        #expect(guide.description.contains("Read it before saving or changing workspace settings."))
+        #expect(guide.inputSchema["properties"] == [:])
+        #expect(guide.inputSchema["additionalProperties"] == false)
+    }
+
+    @Test("project names a project of a folder of several: trimmed, blank or null for none, never alone")
+    func projectArgument() throws {
+        #expect(try parsed(["project": " api ", "setup": "npm ci"]).project == "api")
+        #expect(try parsed(["project": "  ", "setup": "npm ci"]).project == nil)
+        #expect(try parsed(["project": .null, "setup": "npm ci"]).project == nil)
+        #expect(failure(["project": "api"]) == "Pass at least one of setup, full_setup, teardown or copy.")
+        #expect(
+            failure(["project": 3, "setup": "npm ci"])
+                == "`project` must be a string: a project's name, as workspace_info lists it."
+        )
+        #expect(try WorkspaceSettingsArguments.project(nil).get() == nil)
     }
 
     @Test("The copy description says .drakkar/ is left out and presets left out keep their mode")

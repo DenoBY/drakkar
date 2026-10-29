@@ -67,26 +67,72 @@ extension AgentWorkspaceBroker {
         }
         if made { text += "\n" + Self.reportsNote }
         if made, let leftBehind = call.leftBehind { text += "\n" + leftBehind }
-        if made, let notSetUp = await notSetUpNote(in: project, made: entries, by: info.agent) {
-            text += "\n" + notSetUp
+        if made {
+            let chosen = zip(tasks, states).filter { $0.1.isMade }.flatMap { $0.0.projects.map(\.name) }
+            for note in await notSetUpNotes(in: project, chosen: chosen, made: entries, by: info.agent) {
+                text += "\n" + note
+            }
         }
         return MCPToolResult(text: text, isError: !made)
     }
 
+    /// The lines that say which workspaces made in `project` are not set up: in a folder of several
+    /// repositories one for each project of `chosen` that is not, as each has its own settings.
+    private func notSetUpNotes(
+        in project: ProjectStore,
+        chosen: [String],
+        made entries: [LSPAny],
+        by agent: AgentKind
+    ) async -> [String] {
+        let stores = Self.rootProjects(of: project) == nil ? [project] : Self.chosenStores(chosen, in: project)
+        var notes: [String] = []
+        for store in stores {
+            if let note = await notSetUpNote(in: store, window: project, made: entries, by: agent) {
+                notes.append(note)
+            }
+        }
+        return notes
+    }
+
+    /// The stores of the projects `names` of the folder of several repositories `project`, each once, in the
+    /// folder's order; the folder's own root, which is no setup of the workspaces, left out.
+    private static func chosenStores(_ names: [String], in project: ProjectStore) -> [ProjectStore] {
+        let wanted = Set(names.map { $0.lowercased() })
+        return project.repository.projects.compactMap { root in
+            guard !root.isRoot, wanted.contains(root.name.lowercased()) else { return nil }
+            return project.projectStore(at: root.path)
+        }
+    }
+
     /// The line that says the workspaces of `project` are not set up and what they did not get, `nil`
-    /// when they are set up; the first time while Drakkar runs, the project's window offers to set them up.
-    private func notSetUpNote(in project: ProjectStore, made entries: [LSPAny], by agent: AgentKind) async -> String? {
+    /// when they are set up; the first time while Drakkar runs, the window of `window` offers to set them up.
+    ///
+    /// - Parameters:
+    ///   - project: The project, or the project of a folder of several repositories, whose settings count.
+    ///   - window: The project whose window shows the offer: `project` itself, or its folder.
+    ///   - entries: The answer's entries of the workspaces made.
+    ///   - agent: The agent that asked.
+    /// - Returns: The line, or `nil` when the workspaces are set up.
+    private func notSetUpNote(
+        in project: ProjectStore,
+        window: ProjectStore,
+        made entries: [LSPAny],
+        by agent: AgentKind
+    ) async -> String? {
         guard !project.isWorkspaceSetUp else { return nil }
         let notCopied = await project.services.workspaceFiles.notCopied(
             in: project.project.root,
             copy: project.workspaceSettings().copy
         )
         let made = entries.compactMap { $0["workspace"]?.stringValue }
-        app?.showNotSetUp(project, agent: agent, made: made, notCopied: notCopied)
+        app?.showNotSetUp(project, in: window, agent: agent, made: made, notCopied: notCopied)
         let missing = notCopied.isEmpty ? "" : "; not copied: \(NotCopiedEntry.list(notCopied))"
+        let ask =
+            project === window
+            ? "save_workspace_settings" : "save_workspace_settings and project \(project.project.name)"
         return "Workspaces of \(project.project.name) aren't set up: "
             + "they get only the branch and synced files\(missing). "
-            + "The user sets them up in Drakkar's Workspace settings, or asks you to with save_workspace_settings."
+            + "The user sets them up in Drakkar's Workspace settings, or asks you to with \(ask)."
     }
 
     /// The line that tells the caller its workspaces report back by themselves.
@@ -220,6 +266,7 @@ extension AgentWorkspaceBroker {
         case .setupFailed: return "setup_failed"
         case .setupStopped: return "setup_stopped"
         case .agentStarted:
+            if store.groupSetup(at: workspace.path)?.phase == .running { return "setting_up" }
             switch store.setupStatus(at: workspace.path) {
             case .skipped(let setup) where setup.isRunning: return "setting_up"
             case .failed(let failure) where failure.isRunning: return "setting_up"

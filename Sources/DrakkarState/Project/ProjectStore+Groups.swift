@@ -25,6 +25,21 @@ extension ProjectStore {
         }
     }
 
+    /// `$DRAKKAR_PROJECTS` of the workspace of several repositories whose folder, or one of whose projects'
+    /// worktrees, is at `path`: its projects as its record names them now, in the folder's order; `nil` for
+    /// any other place.
+    func groupProjectNames(at path: URL) -> [String]? {
+        let root = owner ?? self
+        let key = PathKey.normalized(path)
+        guard
+            let group = root.workspaceGroups.first(where: { group in
+                PathKey.normalized(group.folder) == key
+                    || group.members.contains { PathKey.normalized($0.worktree) == key }
+            })
+        else { return nil }
+        return group.projectNames(in: root.repository.projects.map(\.path))
+    }
+
     /// The workspace of several repositories one of whose projects' worktrees is at `path`, as its row
     /// model; `nil` when no workspace has a project there.
     func groupWorkspace(withMemberAt path: URL) -> WorkspaceModel? {
@@ -132,7 +147,7 @@ extension ProjectStore {
         }
     }
 
-    /// The block of ports the projects' markers keep, `nil` until a member store read one.
+    /// The workspace's block of ports as the projects' markers keep it, `nil` until a member store read one.
     private func memberPorts(of group: WorkspaceGroup) -> PortBlock? {
         for member in members {
             for model in member.workspaces where model.groupID == group.id {
@@ -212,6 +227,10 @@ extension ProjectStore {
     /// Creates a workspace of this folder of several repositories: its folder, a worktree of each project
     /// `request.projects` names on one new branch, and the agent's tab in the folder; all of them or none.
     ///
+    /// Once the worktrees are there, the projects' setups run one after another, then the agent starts; when
+    /// a project's commands need the user's answer first, one "Run this setup?" for all of them waits in
+    /// ``groupSetupApprovals`` and this returns (``setUpNewGroup(_:request:)``).
+    ///
     /// A root that is a repository is always in it: its worktree is the folder. The name is the next `ws-N`
     /// free in every project; the branch must be free in every chosen one. The projects left out are read
     /// from the root. When any project refuses, what the others made is removed again; nothing is shown,
@@ -219,8 +238,7 @@ extension ProjectStore {
     ///
     /// - Parameters:
     ///   - request: Branch, task, the agent and the projects with their bases.
-    ///   - onAdded: Called with the folder once every worktree is added, while files are still copied and
-    ///     setups run.
+    ///   - onAdded: Called with the folder once every worktree is added, while files are still copied.
     /// - Returns: The workspace's row, or why nothing was made; `.refused` carries the card.
     package func createGroupWorkspace(
         _ request: NewWorkspaceRequest,
@@ -265,7 +283,13 @@ extension ProjectStore {
                 },
                 added: Self.hop(onAdded)
             )
-            return .success(adoptGroup(created, options: options, request: request, pending: pending.id))
+            let model = adoptGroup(created, options: options, request: request, pending: pending.id)
+            // Listed now: the projects' stores list a worktree only once its name is no longer held, and its
+            // setup runs only in a listed one.
+            releaseWorkspaceName(name)
+            reservedName = nil
+            await setUpNewGroup(model, request: request)
+            return .success(model)
         } catch {
             // Its id stays unsaved: a list read before the rollback may still name a worktree of it, even once
             // Try again made the same folder again.
@@ -359,7 +383,10 @@ extension ProjectStore {
         return nil
     }
 
-    /// Keeps the record, lists the workspace and starts its agent in the folder.
+    /// Keeps the record and lists the workspace, its agent's task held until its setups ran, and shows what
+    /// went wrong with its copies.
+    ///
+    /// - Returns: The workspace's row.
     private func adoptGroup(
         _ created: CreatedGroup,
         options: GroupWorkspaceOptions,
@@ -399,21 +426,16 @@ extension ProjectStore {
         followRequesterSession(of: model)
         creatingWorkspaces.removeAll { $0.id == pending }
         reportProblems(of: created)
-        holdTask(of: request, for: model)
-        for member in created.members {
-            if let run = member.setupRun {
-                services.workspaceRuns.record(run, as: .setup, in: PathKey.normalized(member.workspace.path))
-            }
-        }
-        // The folder runs no setup of its own: the root's is its window's, the projects' ran in their folders.
-        finishSetup(nil, run: nil, in: folder, agent: request.agent, agentRuns: false)
+        // A trial starts no agent: its runs answer `try_workspace_setup`.
+        if !request.setupTrial { holdTask(of: request, for: model) }
         for member in members { member.scheduleRefresh() }
         scheduleRefresh()
         syncGroupModels()
         return model
     }
 
-    /// Shows what the copies and the projects' setups of a new workspace of several repositories did wrong.
+    /// Shows what the copies of a new workspace of several repositories did wrong; its projects' setups,
+    /// which run after, show on its Setup failed strip.
     private func reportProblems(of created: CreatedGroup) {
         var problems: [String] = []
         if !created.root.failedCopies.isEmpty {
@@ -458,7 +480,7 @@ extension ProjectStore {
 
     /// Adds a project of this folder of several repositories to one of its workspaces, without asking: a
     /// worktree at `<folder>/<project>` on the workspace's branch, made from the project's main branch,
-    /// with the workspace's ports, then the project's copy and setup.
+    /// with its ten ports of the workspace's block, then the project's copy and setup.
     ///
     /// A notice says where the worktree came from, or what its setup did wrong.
     ///
@@ -497,7 +519,16 @@ extension ProjectStore {
         }
         let created: CreatedWorkspace
         do {
-            created = try await services.worktrees.addGroupProject(options, to: group, ports: workspace.ports)
+            let folderProjects = repository.projects.map(\.path)
+            created = try await services.worktrees.addGroupProject(
+                options,
+                to: group,
+                place: folderProjects.firstIndex { PathKey.normalized($0) == key } ?? folderProjects.count,
+                projects: WorkspaceGroup.projectNames(
+                    of: group.members.map(\.project) + [project.path],
+                    in: folderProjects
+                )
+            )
         } catch WorktreeError.branchTaken(let branch) {
             return .failure(.branchName(.takenIn(branch: branch, repository: project.name)))
         } catch {

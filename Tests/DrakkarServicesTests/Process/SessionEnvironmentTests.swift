@@ -25,12 +25,14 @@ struct SessionEnvironmentTests {
         )
     }
 
-    @Test("drops a workspace's variables, so another place never looks like that workspace")
+    @Test("drops a workspace's variables, its projects and group block too, so another place never looks like it")
     func dropsWorkspaceVariables() {
         let launching = WorkspaceEnvironment.variables(name: "ws-1")
             .merging(WorkspaceEnvironment.variables(ports: PortBlock(base: 41000, count: 10))) { _, port in port }
             .merging([WorkspaceEnvironment.agentWorktrees: "/w/agents/ws-1", "PATH": "/usr/bin"]) { _, own in own }
-        #expect(launching.count == 8)
+            .merging(WorkspaceEnvironment.variables(projects: ["api", "web"])) { _, own in own }
+            .merging(WorkspaceEnvironment.variables(groupPorts: PortBlock(base: 41000, count: 30))) { _, own in own }
+        #expect(launching.count == 10)
         #expect(SessionEnvironment.cleaned(launching) == ["PATH": "/usr/bin"])
     }
 

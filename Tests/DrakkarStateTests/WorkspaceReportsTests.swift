@@ -828,6 +828,77 @@ struct WorkspaceReportsTests {
         #expect(entry.report.text?.contains("npm ERR! missing") == true)
     }
 
+    @Test("A child of several repositories waiting for Run this setup? holds its creator as preparing, with no report")
+    func groupWaitsForApproval() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"])
+        try disk.write(".drakkar/workspace.json", #"{"setup": "true"}"#, in: disk.repo("ivroshe/api"))
+        await disk.app.start(launchDirectory: nil)
+        let root = await disk.open(disk.repo("ivroshe"))
+        let creator = try #require(root.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let result = await AgentWorkspaceBroker(app: disk.app).call(
+            tool: DrakkarMCPTools.createWorkspaces,
+            arguments: [
+                "tasks": [["task": "Build the form", "name": "form", "type": "feature", "projects": ["api", "web"]]]
+            ],
+            agentID: creator.agentID
+        )
+        #expect(!result.isError, "\(result.text)")
+        #expect(await eventuallyOnDisk { root.groupSetupApproval != nil })
+        let model = try #require(root.workspaces.first { root.toolName(of: $0) == "form" })
+        let waiting = try #require(WorkspaceHolds.read(in: [root]).children.first { $0.name == "form" })
+        #expect(waiting.isPreparing)
+        #expect(disk.app.workspaceReports.isEmpty)
+
+        await root.approveGroupSetup(at: model.path)
+        let started = try #require(WorkspaceHolds.read(in: [root]).children.first { $0.name == "form" })
+        #expect(!started.isPreparing)
+        #expect(!started.agents.isEmpty)
+    }
+
+    @Test("A child of several repositories whose project's setup fails reports setup_failed with that project's output")
+    func groupSetupFailure() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"])
+        await disk.app.start(launchDirectory: nil)
+        let root = await disk.open(disk.repo("ivroshe"))
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        api.updatePreferences { entry in
+            entry.setupCommand = "echo SQLSTATE unknown database >&2; exit 1"
+            entry.workspaceSetupAnswered = true
+        }
+        let creator = try #require(root.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let broker = AgentWorkspaceBroker(app: disk.app)
+        let result = await broker.call(
+            tool: DrakkarMCPTools.createWorkspaces,
+            arguments: [
+                "tasks": [["task": "Build the form", "name": "form", "type": "feature", "projects": ["api", "web"]]]
+            ],
+            agentID: creator.agentID
+        )
+        #expect(!result.isError, "\(result.text)")
+        #expect(await eventuallyOnDisk { disk.app.workspaceReports.count == 1 })
+        let entry = try #require(disk.app.workspaceReports.values.first)
+        #expect(entry.report.outcome == .setupFailed)
+        #expect(entry.report.text?.contains("SQLSTATE unknown database") == true)
+        let model = try #require(root.workspaces.first { root.toolName(of: $0) == "form" })
+        #expect(root.groupSetup(at: model.path)?.phase == .failed)
+        #expect(root.agentStage(of: model) == .setupFailed)
+        // A repeated call answers with the workspace as it is now.
+        let again = await broker.call(
+            tool: DrakkarMCPTools.createWorkspaces,
+            arguments: [
+                "tasks": [["task": "Build the form", "name": "form", "type": "feature", "projects": ["api", "web"]]]
+            ],
+            agentID: creator.agentID
+        )
+        #expect(again.text.contains("\"status\":\"setup_failed\""), "\(again.text)")
+        let status = await broker.call(
+            tool: DrakkarMCPTools.workspaceStatus,
+            arguments: ["workspace": "form"],
+            agentID: creator.agentID
+        )
+        #expect(status.text.contains("SQLSTATE unknown database"), "\(status.text)")
+    }
+
     @Test("Closing a creator that waits only for its workspaces asks, names them, and keeps it on Keep running")
     func closeAsks() async throws {
         let creator = try await creator()

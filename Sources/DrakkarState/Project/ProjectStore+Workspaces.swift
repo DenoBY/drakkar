@@ -197,6 +197,14 @@ extension ProjectStore {
         followRequesterSession(of: model)
         creatingWorkspaces.removeAll { $0.id == pending }
         reportProblems(of: created)
+        if request.setupTrial {
+            // A trial starts no agent and asks nothing: its run answers `try_workspace_setup`.
+            if let run = created.setupRun {
+                services.workspaceRuns.record(run, as: .setup, in: PathKey.normalized(created.workspace.path))
+            }
+            scheduleRefresh()
+            return model
+        }
         holdTask(of: request, for: model)
         finishSetup(created.setup, run: created.setupRun, in: created.workspace.path, agent: agent, agentRuns: false)
         noteSharedDatabase(in: created.workspace.path, agent: agent)

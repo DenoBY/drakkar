@@ -304,7 +304,8 @@ extension ReviewStore {
             _ = try await project.services.worktrees.linkRootFiles(
                 group.root,
                 into: group.folder,
-                leaving: project.repository.projects.map(\.path) + [location]
+                leaving: project.repository.projects.map(\.path) + [location],
+                preferences: project.app?.preferences(for: group.root) ?? ProjectPreferences(root: group.root)
             )
         } catch {
             Self.log.error("Linking the root's files again failed: \(String(describing: error), privacy: .private)")
@@ -334,7 +335,8 @@ extension ReviewStore {
                 plan: steps,
                 in: removal.projectRoot,
                 preferences: preferences,
-                trash: trash
+                trash: trash,
+                projects: group.projectNames(in: project.repository.projects.map(\.path))
             )
         }
         if removal.snapshot.members.contains(where: { store.runsCommand(at: $0.path) }) {
@@ -399,15 +401,23 @@ extension ReviewStore {
     }
 
     /// The files in the folder of a root without git that are neither a project's worktree, a link to the root
-    /// nor Drakkar's copy of the root's synced files or `.drakkar/`.
+    /// nor Drakkar's copy of the root's files: its synced files, `.drakkar/` and the entries its copy list
+    /// copied, while unchanged.
     ///
     /// - Throws: The error of reading the folder.
     private func keptFiles(in group: WorkspaceGroup) async throws -> [String] {
         guard let project else { return [] }
-        let names = try await project.services.worktrees.groupFolderEntries(group.folder, root: group.root)
+        let worktrees = project.services.worktrees
+        let names = try await worktrees.groupFolderEntries(group.folder, root: group.root)
         let members = Set(group.members.map { $0.worktree.standardizedFileURL.lastPathComponent })
-        // Drakkar's copies of the root's own files go with the folder, unless edited.
-        let own = Set([".DS_Store", DrakkarFolder.name, PlainWorkspaceNotes.name] + AgentFileSet.claude.roots)
+        let synced = await project.services.agentFiles.record(of: group.folder)?.roots ?? []
+        // Drakkar's copies of the root's own files go with the folder, unless edited: a synced file's edits are
+        // settled in Review, an edited copy is someone's work and keeps the folder.
+        let own = Set(
+            [".DS_Store", DrakkarFolder.name, PlainWorkspaceNotes.name] + AgentFileSet.claude.roots
+                + synced.map { String($0.prefix { $0 != "/" }) }
+                + (await worktrees.unchangedRootCopies(in: group.folder))
+        )
         return names.filter { !own.contains($0) && !members.contains($0) }
     }
 

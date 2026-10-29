@@ -63,7 +63,7 @@ struct WorkspaceSettingsReadToolTests {
 
     // MARK: - workspace_settings
 
-    @Test("On this Mac: the commands, the copy list with its modes and presets, what Drakkar brings itself, the guide")
+    @Test("On this Mac: the commands, the copy list with its modes and presets, what Drakkar brings itself; no rules")
     func thisMac() async throws {
         let fixture = try await fixture { disk in
             try disk.write(".gitignore", "CLAUDE.md\n", in: disk.repo())
@@ -98,7 +98,9 @@ struct WorkspaceSettingsReadToolTests {
         #expect(settings["commands"] == "the user's own: they run without asking")
         #expect(settings["waiting_for_allow"] == nil)
         #expect(answer["workspaces"] == [])
-        #expect(answer["guide"]?.stringValue == WorkspaceSetupGuide.rules)
+        // The rules are workspace_setup_guide's.
+        #expect(answer["guide"] == nil)
+        #expect(answer.objectValue?.keys.sorted() == ["settings", "workspaces"])
     }
 
     @Test("A setup the agent saved waits for Allow, and the answer says which command and who saved it")

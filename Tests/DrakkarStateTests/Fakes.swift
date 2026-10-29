@@ -371,13 +371,23 @@ final class FakeWorktrees: WorktreeManager, Sendable {
     /// A slow look for a free name: holds an answer already read.
     let slowName = FakeHold()
 
-    func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? {
+    func setup(
+        _ workspace: URL,
+        in project: URL,
+        preferences: ProjectPreferences,
+        projects: [String]?
+    ) async -> SetupOutcome? {
         setupRuns.withLock { $0.append(workspace) }
         if let endless = setupRunsUntilStopped.withLock({ $0 }) { return await Self.runUntilStopped(endless.output) }
         return setupResult.withLock { $0 }
     }
 
-    func fullSetup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? {
+    func fullSetup(
+        _ workspace: URL,
+        in project: URL,
+        preferences: ProjectPreferences,
+        projects: [String]?
+    ) async -> SetupOutcome? {
         fullSetupRuns.withLock { $0.append(workspace) }
         if let output = fullSetupRunsUntilStopped.withLock({ $0 }) { return await Self.runUntilStopped(output) }
         return fullSetupResult.withLock { $0 }
@@ -497,7 +507,8 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         plan steps: [RemovalStep],
         in project: URL,
         preferences: ProjectPreferences,
-        trash: TrashRequest?
+        trash: TrashRequest?,
+        projects: [String]?
     ) async -> RemovalResult {
         RemovalResult(steps: steps.map { RemovalStepResult(step: $0, outcome: .done) })
     }

@@ -175,8 +175,8 @@ struct WorkspaceHolds {
                 let isPreparing =
                     project.runningSetups[PathKey.normalized(workspace.path)] != nil
                     || project.waitsForApproval(workspace.path)
-                var setupFailed = false
-                if case .failed = project.setupStatus(at: workspace.path) { setupFailed = true }
+                    || project.groupSetup(at: workspace.path)?.phase == .running
+                let setupFailed = project.agentStage(of: workspace) == .setupFailed
                 let agents = project.tabs(for: workspace).flatMap(\.orderedPanes).filter { $0.kind == .claude }
                 let child = Child(
                     keys: [Self.key(root: root, folder: workspace.folderName)],

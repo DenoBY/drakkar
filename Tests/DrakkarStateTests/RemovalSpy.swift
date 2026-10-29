@@ -45,12 +45,22 @@ final class RemovalSpy: WorktreeManager {
         try await inner.create(options, in: project, layout: layout, preferences: preferences, reports: reports)
     }
 
-    func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? {
-        await inner.setup(workspace, in: project, preferences: preferences)
+    func setup(
+        _ workspace: URL,
+        in project: URL,
+        preferences: ProjectPreferences,
+        projects: [String]?
+    ) async -> SetupOutcome? {
+        await inner.setup(workspace, in: project, preferences: preferences, projects: projects)
     }
 
-    func fullSetup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? {
-        await inner.fullSetup(workspace, in: project, preferences: preferences)
+    func fullSetup(
+        _ workspace: URL,
+        in project: URL,
+        preferences: ProjectPreferences,
+        projects: [String]?
+    ) async -> SetupOutcome? {
+        await inner.fullSetup(workspace, in: project, preferences: preferences, projects: projects)
     }
 
     func workspaces(in project: URL) async throws -> [Workspace] {
@@ -61,10 +71,11 @@ final class RemovalSpy: WorktreeManager {
         plan steps: [RemovalStep],
         in project: URL,
         preferences: ProjectPreferences,
-        trash: TrashRequest?
+        trash: TrashRequest?,
+        projects: [String]?
     ) async -> RemovalResult {
         if let hook = beforeRemove.withLock({ $0 }) { await hook(project) }
-        return await inner.remove(plan: steps, in: project, preferences: preferences, trash: trash)
+        return await inner.remove(plan: steps, in: project, preferences: preferences, trash: trash, projects: projects)
     }
 
     func restore(_ trashed: [TrashedWorktree]) async -> [RestoreFailure] {
@@ -109,9 +120,10 @@ final class RemovalSpy: WorktreeManager {
     func addGroupProject(
         _ project: GroupProjectOptions,
         to group: WorkspaceGroup,
-        ports: PortBlock?
+        place: Int,
+        projects: [String]
     ) async throws -> CreatedWorkspace {
-        try await inner.addGroupProject(project, to: group, ports: ports)
+        try await inner.addGroupProject(project, to: group, place: place, projects: projects)
     }
 
     func setGroupID(_ id: UUID?, of worktree: URL) async throws {
@@ -126,12 +138,26 @@ final class RemovalSpy: WorktreeManager {
         try await inner.setRequester(paneID: paneID, sessionID: sessionID, of: worktree)
     }
 
-    func rootFileNames(_ root: URL, leaving: [URL]) async throws -> [String] {
-        try await inner.rootFileNames(root, leaving: leaving)
+    func rootFileNames(_ root: URL, leaving: [URL], preferences: ProjectPreferences) async throws -> [String] {
+        try await inner.rootFileNames(root, leaving: leaving, preferences: preferences)
     }
 
-    func linkRootFiles(_ root: URL, into folder: URL, leaving: [URL]) async throws -> [FailedCopy] {
-        try await inner.linkRootFiles(root, into: folder, leaving: leaving)
+    func linkRootFiles(
+        _ root: URL,
+        into folder: URL,
+        leaving: [URL],
+        preferences: ProjectPreferences
+    ) async throws -> [FailedCopy] {
+        try await inner.linkRootFiles(root, into: folder, leaving: leaving, preferences: preferences)
+    }
+
+    func provideRootFiles(
+        _ root: URL,
+        into folder: URL,
+        leaving: [URL],
+        preferences: ProjectPreferences
+    ) async -> [FailedCopy] {
+        await inner.provideRootFiles(root, into: folder, leaving: leaving, preferences: preferences)
     }
 
     func unlinkRootFiles(_ root: URL, in folder: URL) async throws {
@@ -144,6 +170,10 @@ final class RemovalSpy: WorktreeManager {
 
     func groupFolderEntries(_ folder: URL, root: URL) async throws -> [String] {
         try await inner.groupFolderEntries(folder, root: root)
+    }
+
+    func unchangedRootCopies(in folder: URL) async -> [String] {
+        await inner.unchangedRootCopies(in: folder)
     }
 
     func removeOwnRootCopies(in folder: URL, roots: [String]) async throws {

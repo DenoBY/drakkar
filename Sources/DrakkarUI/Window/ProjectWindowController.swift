@@ -24,6 +24,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private var presentedDialog: (ProjectDialog, DialogView)?
     /// "Run this setup?" on screen and the question it answers.
     private var presentedSetup: RunSetupSheet?
+    /// "Run this setup?" of a new workspace of several repositories, with the question it answers.
+    private var presentedGroupSetup: (approval: GroupSetupApproval, dialog: DialogView)?
     private lazy var agentNotices = AgentNoticeStack(window: window, store: store)
     private lazy var flowNotices = FlowNoticeStack(window: window, flows: store.flows, hooks: hooks)
     private lazy var hookNotice = HookNoticeStack(window: window, store: store)
@@ -168,6 +170,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     private func updateSetupApproval(_ project: ProjectStore?) {
         let wanted = project?.setupApproval
+        // One question at a time: a workspace's of this project first, then one of its folder's workspaces.
+        updateGroupSetupApproval(wanted == nil ? project : nil)
         // The same question by its commands: a workspace joining it updates the sheet instead of
         // closing and opening it again.
         if let presentedSetup, let wanted, presentedSetup.approval.hash == wanted.hash {
@@ -182,20 +186,39 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         presentedSetup = sheet
     }
 
+    private func updateGroupSetupApproval(_ project: ProjectStore?) {
+        let wanted = project?.groupSetupApproval
+        if presentedGroupSetup?.approval == wanted { return }
+        presentedGroupSetup?.dialog.close()
+        presentedGroupSetup = nil
+        guard let project, let wanted, let window else { return }
+        let dialog = RunSetupDialog.make(group: wanted, project: project)
+        dialog.show(in: window)
+        presentedGroupSetup = (wanted, dialog)
+    }
+
     /// Shows the Workspace settings of `project` over this window.
     ///
     /// - Parameters:
-    ///   - project: The project whose settings it shows.
+    ///   - project: The project whose settings it shows: this window's, or a repository of its folder of
+    ///     several, picked in the folder's list.
     ///   - onDone: Runs once Done closed the sheet, such as making a workspace held back until the
     ///     project was set up; Cancel and Esc do not run it.
-    package func showWorkspaceSettings(for project: ProjectStore, onDone: (() -> Void)? = nil) {
+    ///   - opensList: Opens the project list of a folder of several repositories, as the window harness
+    ///     shows it.
+    package func showWorkspaceSettings(
+        for project: ProjectStore,
+        onDone: (() -> Void)? = nil,
+        opensList: Bool = false
+    ) {
         guard let window else { return }
-        WorkspaceSettingsSheet(
+        let sheet = WorkspaceSettingsSheet(
             project: project,
             askClaude: { project in SetupAssistant.ask(in: project) },
             onDone: onDone
         )
-        .show(in: window)
+        sheet.show(in: window)
+        if opensList { sheet.openProjectList() }
     }
 
     private func showNotice(_ project: ProjectStore?) {
@@ -337,9 +360,10 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             // Re-check after await: the project may have closed or another one been selected meanwhile.
             guard let self, let window = self.window, self.model.selectedProject === project else { return }
             let dialog = NewGroupWorkspaceDialog(project: project, form: form, suggestedName: name, filledWith: request)
-            dialog.onOpenWorkspaceSettings = { [weak self, weak project] in
-                guard let self, let project else { return }
-                self.showWorkspaceSettings(for: project)
+            dialog.onOpenWorkspaceSettings = { [weak self, weak project] folder in
+                guard let self, let member = project?.rootRepositories.first(where: { $0.project.path == folder })
+                else { return }
+                self.showWorkspaceSettings(for: member.store)
             }
             dialog.onEditBranchTypes = { [weak self] in self?.hooks.openSettings?("git") }
             dialog.show(in: window)

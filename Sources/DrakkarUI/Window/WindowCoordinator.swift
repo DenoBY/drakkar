@@ -114,11 +114,13 @@ package final class WindowCoordinator {
         }.first ?? controllers.values.first
     }
 
-    /// Shows a project's Workspace settings over its window and brings the window forward.
+    /// Shows a project's Workspace settings over its window and brings the window forward; a repository of
+    /// a folder of several shows in the folder's window, picked in its list.
     package func openWorkspaceSettings(for project: ProjectStore) {
-        guard let controller = controllers.values.first(where: { $0.model.projects.contains { $0 === project } })
+        let shown = project.owner ?? project
+        guard let controller = controllers.values.first(where: { $0.model.projects.contains { $0 === shown } })
         else { return }
-        bringForward(project, in: controller)
+        bringForward(shown, in: controller)
         controller.showWorkspaceSettings(for: project)
     }
 

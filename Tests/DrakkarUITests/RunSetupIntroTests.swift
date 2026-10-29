@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarServices
 import Foundation
 import Testing
 
@@ -95,5 +96,45 @@ struct RunSetupIntroTests {
             RunSetupDialog.runsText(for: approval, in: "ws-4")
                 == " Drakkar runs the full setup in ws-4 now, while claude runs, and the teardown before Delete."
         )
+    }
+
+    private static func project(_ name: String, origin: SetupOrigin) -> GroupSetupQuestionProject {
+        GroupSetupQuestionProject(
+            name: name,
+            root: URL(filePath: "/tmp/xyz/\(name)"),
+            commands: commands,
+            origin: origin,
+            changedFiles: []
+        )
+    }
+
+    @Test("A folder's workspace names each project's file when every project's commands come from it")
+    func groupNamesFiles() {
+        let approval = GroupSetupApproval(
+            workspace: Self.workspace,
+            agent: .claude,
+            projects: [Self.project("xyz-backend", origin: .repository), Self.project("admin", origin: .repository)]
+        )
+        #expect(
+            RunSetupDialog.groupIntroText(for: approval, workspace: "auth").string
+                == "These commands come from .drakkar/workspace.json in these projects, not from you. Drakkar runs "
+                + "each in its project's folder of auth before claude starts, and the teardown before Delete."
+        )
+        #expect(RunSetupDialog.file(of: approval.projects[0]) == "xyz-backend/.drakkar/workspace.json")
+    }
+
+    @Test("A folder's workspace with an agent's commands among them names no file for them")
+    func groupAgentNamesNoFile() {
+        let approval = GroupSetupApproval(
+            workspace: Self.workspace,
+            agent: .claude,
+            projects: [Self.project("xyz-backend", origin: .repository), Self.project("admin", origin: .agent(.claude))]
+        )
+        #expect(
+            RunSetupDialog.groupIntroText(for: approval, workspace: "auth").string.hasPrefix(
+                "Check these commands before they run. Drakkar runs each in its project's folder of auth"
+            )
+        )
+        #expect(RunSetupDialog.file(of: approval.projects[1]) == nil)
     }
 }

@@ -65,23 +65,34 @@ package actor PortLedger {
         return repositories
     }
 
-    /// Returns the first block that overlaps none of `taken` and whose ports are all free.
+    /// Returns the first run of `count` blocks in a row that overlaps none of `taken` and whose ports are all
+    /// free, as one block.
     ///
-    /// - Parameter taken: Blocks the workspaces' markers hold.
-    /// - Returns: The block.
-    /// - Throws: `PortAllocationError.exhausted` when no block is left.
-    package func allocate(taken: [PortBlock]) throws(PortAllocationError) -> PortBlock {
-        try allocator.allocate(taken: taken, isFree: probe.isFree)
+    /// - Parameters:
+    ///   - count: How many blocks in a row.
+    ///   - taken: Blocks the workspaces' markers hold.
+    /// - Returns: The run.
+    /// - Throws: `PortAllocationError.exhausted` when no such run is left.
+    package func allocate(_ count: Int = 1, taken: [PortBlock]) throws(PortAllocationError) -> PortBlock {
+        try allocator.allocate(count, taken: taken, isFree: probe.isFree)
+    }
+
+    /// The ports of one block, such as one project's of a workspace of several repositories.
+    package nonisolated var blockSize: Int {
+        allocator.blockSize
     }
 }
 
 /// Reads the blocks of ports that Drakkar's markers hold.
 enum PortMarkers {
-    /// Returns the blocks in the markers of every worktree of the repositories with these common dirs.
+    /// Returns the blocks in the markers of every worktree of the repositories with these common dirs: each
+    /// one's own and the whole block of a workspace of several repositories, whose tens of projects not in
+    /// it yet are held too.
     static func blocks(commonDirs: Set<URL>) -> [PortBlock] {
         commonDirs.flatMap { commonDir in
-            GitWorktreeInventory.gitdirs(commonDir: commonDir).values.compactMap {
-                WorktreeMarkerStore.read(gitdir: $0)?.ports
+            GitWorktreeInventory.gitdirs(commonDir: commonDir).values.flatMap { gitdir -> [PortBlock] in
+                guard let marker = WorktreeMarkerStore.read(gitdir: gitdir) else { return [] }
+                return [marker.ports, marker.groupPorts].compactMap(\.self)
             }
         }
     }

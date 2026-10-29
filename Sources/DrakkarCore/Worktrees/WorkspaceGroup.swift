@@ -75,6 +75,29 @@ package struct WorkspaceGroup: Sendable, Hashable, Codable, Identifiable {
         return members.first { WorktreeClassifier.directoryPath($0.project) == key }
     }
 
+    /// Returns the names of the workspace's projects in the order of the folder, `$DRAKKAR_PROJECTS`.
+    ///
+    /// - Parameter folderProjects: Every project of the folder in its order, the root's own first.
+    /// - Returns: The names; a project the folder no longer has comes last, in the record's order.
+    package func projectNames(in folderProjects: [URL]) -> [String] {
+        Self.projectNames(of: members.map(\.project), in: folderProjects)
+    }
+
+    /// Returns the names of `projects`, each a project's main checkout, in the order of `folderProjects`;
+    /// those not in it come last, in their own order.
+    package static func projectNames(of projects: [URL], in folderProjects: [URL]) -> [String] {
+        let place = Dictionary(
+            folderProjects.enumerated().map { (WorktreeClassifier.directoryPath($1), $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let ordered = projects.enumerated().sorted { lhs, rhs in
+            let left = place[WorktreeClassifier.directoryPath(lhs.element)] ?? folderProjects.count + lhs.offset
+            let right = place[WorktreeClassifier.directoryPath(rhs.element)] ?? folderProjects.count + rhs.offset
+            return left < right
+        }
+        return ordered.map { $0.element.standardizedFileURL.lastPathComponent }
+    }
+
     /// Returns true for the workspace's folder and anything inside it.
     package func contains(_ path: URL) -> Bool {
         WorktreeClassifier.directoryPath(path).hasPrefix(WorktreeClassifier.directoryPath(folder))

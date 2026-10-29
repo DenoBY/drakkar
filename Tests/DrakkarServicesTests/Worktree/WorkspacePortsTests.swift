@@ -116,6 +116,31 @@ struct WorkspacePortsTests {
         #expect(await manager.assignPorts(to: [path], in: repo.url, layout: layout).isEmpty)
     }
 
+    @Test("The whole block a marker of a workspace of several repositories keeps is taken, not only its project's ten")
+    func groupBlockIsTaken() async throws {
+        let manager = manager()
+        let (repo, layout) = try await project(manager)
+        let first = try await create(manager, repo, layout)
+        var marker = try #require(try await manager.markers.read(in: first.workspace.path))
+        marker.groupID = UUID()
+        marker.groupPorts = PortBlock(base: 41000, count: 30)
+        try await manager.markers.write(marker, in: first.workspace.path)
+
+        let second = try await create(manager, repo, layout)
+
+        #expect(second.ports == PortBlock(base: 41030, count: 10))
+    }
+
+    @Test("A block of several tens is given as one run of free aligned tens")
+    func severalTens() async throws {
+        let manager = manager()
+        let (repo, layout) = try await project(manager)
+        _ = try await create(manager, repo, layout)
+        let url = repo.url
+        let run = await manager.addGate.run { await manager.allocatePorts(for: [url], layout: layout, count: 3) }
+        #expect(run == PortBlock(base: 41010, count: 30))
+    }
+
     @Test("A project of a workspace of a folder without git, in <root key>/<name>/<project>, counts its repository")
     func groupMembersCount() async throws {
         let repo = try await TempRepository()

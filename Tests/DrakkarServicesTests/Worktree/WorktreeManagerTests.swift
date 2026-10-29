@@ -469,7 +469,12 @@ struct WorktreeManagerTests {
         #expect(second.setup?.succeeded == true)
         #expect(project.repo.exists("ran.txt", in: second.workspace.path))
 
-        let later = await manager.setup(first.workspace.path, in: project.url, preferences: project.preferences)
+        let later = await manager.setup(
+            first.workspace.path,
+            in: project.url,
+            preferences: project.preferences,
+            projects: nil
+        )
         #expect(later?.succeeded == true)
         #expect(project.repo.exists("ran.txt", in: first.workspace.path))
     }
@@ -485,13 +490,13 @@ struct WorktreeManagerTests {
         #expect(!project.repo.exists("full.txt", in: path))
         let ports = try #require(created.ports)
 
-        let outcome = await manager.fullSetup(path, in: project.url, preferences: project.preferences)
+        let outcome = await manager.fullSetup(path, in: project.url, preferences: project.preferences, projects: nil)
         #expect(outcome?.succeeded == true)
         let key = try #require(WorkspaceEnvironment.variables(for: path)[WorkspaceEnvironment.key])
         #expect(project.repo.read("full.txt", in: path) == "\(key) \(ports.base) \(ports.base)")
 
         project.preferences.fullSetupCommand = nil
-        #expect(await manager.fullSetup(path, in: project.url, preferences: project.preferences) == nil)
+        #expect(await manager.fullSetup(path, in: project.url, preferences: project.preferences, projects: nil) == nil)
     }
 
     @Test("A full setup from .drakkar/workspace.json runs once approved with the setup; changed, it asks again")
@@ -503,7 +508,7 @@ struct WorktreeManagerTests {
         )
         try await project.repo.commitAll("workspace settings")
         let path = try await create(in: project).workspace.path
-        let unapproved = await manager.fullSetup(path, in: project.url, preferences: project.preferences)
+        let unapproved = await manager.fullSetup(path, in: project.url, preferences: project.preferences, projects: nil)
         guard case .needsApproval("touch full.txt", let asked, _) = unapproved else {
             Issue.record("expected a question")
             return
@@ -512,7 +517,7 @@ struct WorktreeManagerTests {
         #expect(!project.repo.exists("full.txt", in: path))
 
         try approve(&project)
-        let approved = await manager.fullSetup(path, in: project.url, preferences: project.preferences)
+        let approved = await manager.fullSetup(path, in: project.url, preferences: project.preferences, projects: nil)
         #expect(approved?.succeeded == true)
         #expect(project.repo.exists("full.txt", in: path))
         #expect(!project.repo.exists("setup.txt", in: path))
@@ -521,13 +526,13 @@ struct WorktreeManagerTests {
             ".drakkar/workspace.json",
             #"{"setup": "touch setup.txt", "fullSetup": "touch other.txt"}"#
         )
-        let changed = await manager.fullSetup(path, in: project.url, preferences: project.preferences)
+        let changed = await manager.fullSetup(path, in: project.url, preferences: project.preferences, projects: nil)
         guard case .needsApproval("touch other.txt", _, _) = changed else {
             Issue.record("expected a question")
             return
         }
         #expect(!project.repo.exists("other.txt", in: path))
-        let setup = await manager.setup(path, in: project.url, preferences: project.preferences)
+        let setup = await manager.setup(path, in: project.url, preferences: project.preferences, projects: nil)
         guard case .needsApproval = setup else {
             Issue.record("expected a question")
             return
@@ -665,7 +670,7 @@ struct WorktreeManagerTests {
         let path = try await create(in: project).workspace.path
         try project.repo.write(".drakkar/setup.sh", "echo agent > which.txt\n", in: path)
 
-        let outcome = await manager.setup(path, in: project.url, preferences: project.preferences)
+        let outcome = await manager.setup(path, in: project.url, preferences: project.preferences, projects: nil)
         #expect(outcome == .keptChanges(path: ".drakkar/setup.sh"))
         #expect(project.repo.read(".drakkar/setup.sh", in: path) == "echo agent > which.txt\n")
     }
@@ -681,7 +686,7 @@ struct WorktreeManagerTests {
         let path = try await create(in: project).workspace.path
         try project.repo.write(".drakkar/setup.sh", "echo agent > which.txt\n", in: path)
 
-        let outcome = await manager.setup(path, in: project.url, preferences: project.preferences)
+        let outcome = await manager.setup(path, in: project.url, preferences: project.preferences, projects: nil)
         #expect(outcome == .keptChanges(path: ".drakkar/setup.sh"))
         #expect(project.repo.read(".drakkar/setup.sh", in: path) == "echo agent > which.txt\n")
     }
@@ -698,7 +703,7 @@ struct WorktreeManagerTests {
         try project.repo.write(".drakkar/setup.sh", "echo two > which.txt\n")
         try approve(&project)
 
-        let outcome = await manager.setup(path, in: project.url, preferences: project.preferences)
+        let outcome = await manager.setup(path, in: project.url, preferences: project.preferences, projects: nil)
         #expect(outcome == .keptChanges(path: ".drakkar/setup.sh"))
         #expect(project.repo.read(".drakkar/setup.sh", in: path) == "echo one > which.txt\n")
     }
@@ -745,7 +750,8 @@ struct WorktreeManagerTests {
             plan: [.teardown(path), .remove(path, force: .dirty, confirmed: confirmed)],
             in: project.url,
             preferences: project.preferences,
-            trash: TrashRequest(root: project.root, batch: UUID())
+            trash: TrashRequest(root: project.root, batch: UUID()),
+            projects: nil
         )
         #expect(result.completed)
         #expect(result.steps.first?.outcome == .teardownAtPurge)
@@ -784,7 +790,8 @@ struct WorktreeManagerTests {
             plan: [.teardown(path)],
             in: project.url,
             preferences: project.preferences,
-            trash: nil
+            trash: nil,
+            projects: nil
         )
         #expect(result.steps.first?.outcome == .teardown(.keptChanges(path: ".drakkar/teardown.sh")))
         #expect(!FileManager.default.fileExists(atPath: mark.path(percentEncoded: false)))
@@ -798,7 +805,7 @@ struct WorktreeManagerTests {
         try project.repo.write(".drakkar/setup.sh", "echo newer > which.txt\n")
         try approve(&project)
 
-        let outcome = await manager.setup(path, in: project.url, preferences: project.preferences)
+        let outcome = await manager.setup(path, in: project.url, preferences: project.preferences, projects: nil)
         #expect(outcome?.succeeded == true)
         #expect(project.repo.read("which.txt", in: path) == "newer\n")
     }
@@ -814,7 +821,7 @@ struct WorktreeManagerTests {
         #expect(project.repo.read("which.txt", in: path) == "main\n")
 
         try project.repo.write(".drakkar/setup.sh", "echo agent > which.txt\n", in: path)
-        let outcome = await manager.setup(path, in: project.url, preferences: project.preferences)
+        let outcome = await manager.setup(path, in: project.url, preferences: project.preferences, projects: nil)
         #expect(outcome?.succeeded != true)
         #expect(project.repo.read(".drakkar/setup.sh", in: path) == "echo agent > which.txt\n")
     }
@@ -966,7 +973,8 @@ struct WorktreeManagerTests {
             plan: [.teardown(path), .remove(path, force: .none), .keepBranch("ws-1", uniqueCommits: 2)],
             in: project.url,
             preferences: project.preferences,
-            trash: nil
+            trash: nil,
+            projects: nil
         )
         #expect(result.steps.map(\.failed) == [true, false, false])
         #expect(result.steps.first?.run?.result == .failed(status: 3))
@@ -987,7 +995,13 @@ struct WorktreeManagerTests {
         try project.repo.write("dirty.txt", "x", in: path)
 
         let steps: [RemovalStep] = [.remove(path, force: .none), .deleteBranch("ws-1", force: true)]
-        let result = await manager.remove(plan: steps, in: project.url, preferences: project.preferences, trash: nil)
+        let result = await manager.remove(
+            plan: steps,
+            in: project.url,
+            preferences: project.preferences,
+            trash: nil,
+            projects: nil
+        )
         #expect(result.steps.count == 1)
         #expect(result.steps.first?.failed == true)
         #expect(result.skipped == [.deleteBranch("ws-1", force: true)])
@@ -1006,7 +1020,8 @@ struct WorktreeManagerTests {
             plan: [.remove(path, force: .none)],
             in: project.url,
             preferences: project.preferences,
-            trash: trash
+            trash: trash,
+            projects: nil
         )
         #expect(refused.steps.first?.failed == true)
         #expect(refused.trashed.isEmpty)
@@ -1016,7 +1031,8 @@ struct WorktreeManagerTests {
             plan: [.remove(path, force: .dirty, confirmed: ["late.txt"])],
             in: project.url,
             preferences: project.preferences,
-            trash: trash
+            trash: trash,
+            projects: nil
         )
         #expect(forced.completed)
         #expect(forced.trashed.count == 1)
@@ -1034,7 +1050,8 @@ struct WorktreeManagerTests {
             plan: [.remove(path, force: .dirty, confirmed: ["seen.txt"])],
             in: project.url,
             preferences: project.preferences,
-            trash: TrashRequest(root: project.root, batch: UUID())
+            trash: TrashRequest(root: project.root, batch: UUID()),
+            projects: nil
         )
         guard case .failed(let reason) = result.steps.first?.outcome else {
             Issue.record("expected the removal to stop, got \(String(describing: result.steps.first))")
@@ -1054,7 +1071,8 @@ struct WorktreeManagerTests {
             plan: [.teardown(path), .remove(path, force: .none)],
             in: project.url,
             preferences: project.preferences,
-            trash: nil
+            trash: nil,
+            projects: nil
         )
         guard case .failed(let reason) = result.steps.last?.outcome else {
             Issue.record("expected the removal to stop, got \(String(describing: result.steps.last))")
@@ -1079,7 +1097,8 @@ struct WorktreeManagerTests {
             plan: [.teardown(path), .remove(path, force: .none)],
             in: project.url,
             preferences: project.preferences,
-            trash: TrashRequest(root: project.root, batch: UUID())
+            trash: TrashRequest(root: project.root, batch: UUID()),
+            projects: nil
         )
         #expect(result.completed)
         #expect(!FileManager.default.fileExists(atPath: path.path(percentEncoded: false)))
@@ -1103,7 +1122,8 @@ struct WorktreeManagerTests {
             ],
             in: project.url,
             preferences: project.preferences,
-            trash: nil
+            trash: nil,
+            projects: nil
         )
         #expect(result.completed)
         let list = try await TempRepository.client.worktrees(in: project.url)

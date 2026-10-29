@@ -91,7 +91,9 @@ struct GroupAgentTests {
         }
     }
 
-    @Test("The workspace's tab runs in its folder with its ports, its copies' folder and the projects left out to read")
+    @Test(
+        "The workspace's tab runs in its folder with its block of ports, its projects, its copies' folder and the projects left out to read"
+    )
     func launch() async throws {
         let fixture = try await fixture()
         let (root, group, tab) = (fixture.root, fixture.group, fixture.tab)
@@ -99,8 +101,14 @@ struct GroupAgentTests {
         let environment = root.workspaceEnvironment(of: tab)
         #expect(environment[WorkspaceEnvironment.group] == WorkspaceEnvironment.path(of: group.folder))
         #expect(environment[WorkspaceEnvironment.workspace] == "ws-1")
-        #expect(environment[WorkspaceEnvironment.port] != nil)
         #expect(environment[WorkspaceEnvironment.agentWorktrees]?.hasSuffix("/agents/ws-1") == true)
+        // The folder's panes get the whole block, ten ports for each project of the folder, and its projects.
+        let block = try #require(fixture.model.ports)
+        #expect(block.count == 30)
+        #expect(environment[WorkspaceEnvironment.port] == String(block.base))
+        #expect(environment[WorkspaceEnvironment.portCount] == "30")
+        #expect(environment[WorkspaceEnvironment.groupPortBase] == String(block.base))
+        #expect(environment[WorkspaceEnvironment.projects] == "api\nweb")
         let docs = fixture.disk.repo("ivroshe/docs")
         #expect(root.additionalDirectories(of: tab).map(PathKey.normalized) == [PathKey.normalized(docs)])
 
@@ -165,7 +173,11 @@ struct GroupAgentTests {
         let (disk, root, group) = (fixture.disk, fixture.root, fixture.group)
         send(fixture, .sessionStart)
         send(fixture, .subagentStart, subagent: "g1")
+        // A file of the folder's own, such as its copy of the root's notes, is the workspace's: edits land there.
+        try disk.write("plan.md", "plan\n", in: fixture.model.path)
         let copy = try await makeCopy(fixture, name: "agent-g1")
+        #expect(RootFileLinks.isLink("plan.md", in: copy, root: fixture.model.path))
+        #expect(RootFileLinks.isLink("compose.yml", in: copy, root: disk.repo("ivroshe")))
         let environment = root.workspaceEnvironment(of: fixture.tab)
         #expect(
             WorkspaceEnvironment.path(of: copy) == (environment[WorkspaceEnvironment.agentWorktrees] ?? "")

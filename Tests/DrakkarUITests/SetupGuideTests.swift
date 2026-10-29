@@ -24,4 +24,17 @@ struct SetupGuideTests {
         #expect(prompt.hasPrefix(WorkspaceSetupGuide.request + "\n\nCurrent settings: {"))
         #expect(prompt.contains("\n\n" + WorkspaceSetupGuide.rules + "\n\nCurrent settings: "))
     }
+
+    @Test("A folder's requests are the guide's rules, then the folder's; workspace_settings of a project keeps its own")
+    func folderRequestsAddFolderRules() {
+        for request in [
+            WorkspaceSetupGuide.request(project: "xyz-backend", folder: "xyz"),
+            WorkspaceSetupGuide.request(allProjectsOf: "xyz"),
+        ] {
+            #expect(request.hasPrefix("Set up Drakkar workspaces for "))
+            #expect(request.hasSuffix(".\n\n" + WorkspaceSetupGuide.rules + "\n\n" + WorkspaceSetupGuide.folderRules))
+        }
+        #expect(!WorkspaceSetupGuide.request.contains(WorkspaceSetupGuide.folderRules))
+        #expect(!WorkspaceSetupGuide.rules.contains("Projects of a folder"))
+    }
 }

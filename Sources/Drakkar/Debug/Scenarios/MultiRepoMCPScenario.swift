@@ -9,6 +9,9 @@ import Foundation
 /// projects and the read-only rest, `add_workspace_project` brings one more in, `merge_workspace` merges every
 /// project with commits into its own branch or none of them, and once merged it goes by itself.
 ///
+/// On the way (`MultiRepoMCPScenario+Settings.swift`) the folder's claude saves api's setup with `project`,
+/// tries it with `try_workspace_setup`, and the workspace's claude runs it with `run_workspace_setup`.
+///
 /// The stand-in claude makes each call itself (`mcp <tool> <arguments>` in `Scripts/fake-claude.sh`) with
 /// its pane's address, token and agent id, so the whole path runs: HookServer, the broker, the folder's store.
 enum MultiRepoMCPScenario {
@@ -39,12 +42,22 @@ enum MultiRepoMCPScenario {
             "Sources/DrakkarServices/Worktree/GitWorktreeManager+Groups.swift",
             "Sources/DrakkarServices/Worktree/GitWorktreeManager+Trash.swift",
             "Sources/Drakkar/Debug/Scenarios/MultiRepoScenario.swift",
+            "Sources/Drakkar/Debug/Scenarios/MultiRepoMCPScenario+Settings.swift",
+            "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker.swift",
+            "Sources/DrakkarState/Agents/AppStore+WorkspaceNotices.swift",
+            "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Run.swift",
+            "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Try.swift",
+            "Sources/DrakkarState/Project/ProjectStore+GroupSetup.swift",
             "Scripts/fake-claude.sh",
         ).adding(Scenarios.tabs),
         summary:
             "claude in a folder of api, web and infra: create_workspaces naming a project the folder lacks is "
             + "refused with the projects listed, with projects api and web makes \(name) of their worktrees; its "
             + "claude reads both and infra read-only in workspace_info, add_workspace_project infra adds it; "
+            + "the folder's claude saves api's setup with save_workspace_settings and project, which takes away api's "
+            + "aren't set up notice, Show and Allow "
+            + "allow it, try_workspace_setup runs it in setup-trial-1 and deletes that; run_workspace_setup from "
+            + "\(name)'s claude runs it in api's folder of \(name); "
             + "merge_workspace stops on a conflict in web with nothing merged and names web, then merges api and web "
             + "each into its own main under the agent's title; delete_workspace from the folder's claude waits for "
             + "that agent; once it stops, the merged \(name) goes in every project by itself"
@@ -126,6 +139,12 @@ enum MultiRepoMCPScenario {
                 )
             }
             try s.check(project.tab(for: workspace)?.agentPane != nil, "an agent of \(name)", got: "none")
+            let notSetUp = s.app.store.workspaceNotices.map(\.title)
+            try s.check(
+                notSetUp.contains("Workspaces of api aren’t set up"),
+                "the notice that api isn't set up",
+                got: "\(notSetUp)"
+            )
             made = workspace
         }
         let workspace = try s.found(made, "the workspace \(name)")
@@ -183,6 +202,7 @@ enum MultiRepoMCPScenario {
             try s.check(last.contains(#""read_only":[]"#), "no read-only project left", got: s.tail(screen))
         }
 
+        try await settingsTools(project: project, workspace: workspace, main: main, window: window, s: s)
         try await merge(root: root, project: project, workspace: workspace, window: window, s: s)
 
         let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(name)")

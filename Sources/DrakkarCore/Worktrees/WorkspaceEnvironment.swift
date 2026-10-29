@@ -24,8 +24,15 @@ package enum WorkspaceEnvironment {
     /// The folder of a workspace of a folder of several repositories, where its agent runs: the
     /// `worktree-create` hook makes a copy of every project of it for a subagent started anywhere inside.
     package static let group = "DRAKKAR_WORKSPACE_GROUP"
+    /// The projects of a workspace of a folder of several repositories, one name per line, in the folder's order.
+    package static let projects = "DRAKKAR_PROJECTS"
+    /// The first port of the block of a workspace of a folder of several repositories, where each project's
+    /// ten ports follow in the folder's order; a project's setup has its own ten in `PORT`.
+    package static let groupPortBase = "DRAKKAR_GROUP_PORT_BASE"
     /// The variables Drakkar sets per workspace.
-    private static let names: Set<String> = [workspace, index, key, port, portBase, portCount, agentWorktrees, group]
+    private static let names: Set<String> = [
+        workspace, index, key, port, portBase, portCount, agentWorktrees, group, projects, groupPortBase,
+    ]
 
     /// Returns whether Drakkar sets `name` per workspace; its own environment never holds one, so each
     /// workspace, the main checkout and other worktrees get only their own.
@@ -55,6 +62,19 @@ package enum WorkspaceEnvironment {
     package static func variables(ports: PortBlock?) -> [String: String] {
         guard let ports else { return [:] }
         return [port: String(ports.base), portBase: String(ports.base), portCount: String(ports.count)]
+    }
+
+    /// Returns `DRAKKAR_PROJECTS` of a workspace of several repositories: the projects' names in the
+    /// folder's order; empty when no record names them.
+    package static func variables(projects names: [String]?) -> [String: String] {
+        guard let names else { return [:] }
+        return [projects: names.joined(separator: "\n")]
+    }
+
+    /// Returns `DRAKKAR_GROUP_PORT_BASE` of the block of a workspace of several repositories; empty without one.
+    package static func variables(groupPorts: PortBlock?) -> [String: String] {
+        guard let groupPorts else { return [:] }
+        return [groupPortBase: String(groupPorts.base)]
     }
 
     /// `name` lower-cased with everything but ASCII letters and digits turned into `_`.

@@ -228,6 +228,290 @@ struct GroupWorkspaceTests {
     }
 
     @Test(
+        "A project's setup gets the record's projects and its own ten of the workspace's block: at creation, Add and Run again"
+    )
+    func setupKnowsProjectsAndPorts() async throws {
+        let (disk, root) = try await plainRoot()
+        let prints =
+            #"printf '%s|%s|%s|%s' "$DRAKKAR_PROJECTS" "$PORT" "$DRAKKAR_GROUP_PORT_BASE" "$DRAKKAR_PORT_COUNT" > env.txt"#
+        for member in root.members { member.updatePreferences { $0.setupCommand = prints } }
+        await root.newWorkspace(request(disk, ["web", "api"], in: "ivroshe"))
+        #expect(root.workspaceError == nil)
+        let model = try groupModel(in: root)
+        let block = try #require(model.ports)
+        #expect(block.count == 30)
+        var group = try #require(disk.app.workspaceGroups.first)
+        let env = { (project: String) throws -> String? in
+            let worktree = try #require(group.member(of: disk.repo("ivroshe/\(project)"))).worktree
+            return try? String(contentsOf: worktree.appending(path: "env.txt"), encoding: .utf8)
+        }
+        // The folder's order is api, docs, web: docs keeps its ten for a later Add.
+        #expect(try env("api") == "api\nweb|\(block.base)|\(block.base)|10")
+        #expect(try env("web") == "api\nweb|\(block.base + 20)|\(block.base)|10")
+
+        guard case .success = await root.addProject(disk.repo("ivroshe/docs"), to: model) else {
+            Issue.record("expected docs to be added")
+            return
+        }
+        group = try #require(disk.app.workspaceGroups.first)
+        #expect(try env("docs") == "api\ndocs\nweb|\(block.base + 10)|\(block.base)|10")
+
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        await api.refreshGit()
+        let worktree = try #require(group.member(of: disk.repo("ivroshe/api"))).worktree
+        _ = await api.runSetup(in: worktree, agent: .shell, agentRuns: false)
+        #expect(try env("api") == "api\ndocs\nweb|\(block.base)|\(block.base)|10")
+    }
+
+    @Test(
+        "A project's failed setup does not stop the next one; the agent waits behind Setup failed naming it, no notice"
+    )
+    func failedSetupHoldsAgent() async throws {
+        let (disk, root) = try await plainRoot()
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        let web = try #require(root.members.first { $0.project.name == "web" })
+        api.updatePreferences { $0.setupCommand = "echo no database >&2; exit 3" }
+        web.updatePreferences { $0.setupCommand = "echo ran > ran.txt" }
+        var asked = request(disk, ["api", "web"], in: "ivroshe")
+        asked.agent = .claude
+        await root.newWorkspace(asked)
+        let model = try groupModel(in: root)
+        let group = try #require(disk.app.workspaceGroups.first)
+        let worktree = try #require(group.member(of: disk.repo("ivroshe/web"))).worktree
+        #expect(disk.exists(worktree.appending(path: "ran.txt")))
+        #expect(root.groupSetup(at: model.path)?.phase == .failed)
+        #expect(root.groupSetup(at: model.path)?.failures.map(\.project) == ["api"])
+        guard case .failed(let failure) = root.setupStatus(at: model.path) else {
+            Issue.record("expected Setup failed, got \(String(describing: root.setupStatus(at: model.path)))")
+            return
+        }
+        #expect(failure.projects == ["api"])
+        #expect(failure.code == 3)
+        #expect(!failure.agentRuns)
+        #expect(failure.output == "no database")
+        #expect(root.notice == nil)
+        #expect(root.agentStage(of: model) == .setupFailed)
+        let tab = try #require(root.tab(for: model))
+        #expect(tab.orderedPanes.map(\.kind) == [.shell])
+        #expect(root.setupStrip(in: tab)?.pane.id == failure.shellPaneID)
+
+        // Run again runs only the project that failed; once it passes the strip goes and the agent starts.
+        api.updatePreferences { $0.setupCommand = "echo fixed > fixed.txt" }
+        try FileManager.default.removeItem(at: worktree.appending(path: "ran.txt"))
+        await root.runFailedSetupAgain(in: model.path)
+        let apiWorktree = try #require(group.member(of: disk.repo("ivroshe/api"))).worktree
+        #expect(disk.exists(apiWorktree.appending(path: "fixed.txt")))
+        #expect(!disk.exists(worktree.appending(path: "ran.txt")))
+        #expect(root.setupStatus(at: model.path) == nil)
+        #expect(root.groupSetup(at: model.path) == nil)
+        #expect(tab.orderedPanes.map(\.kind) == [.claude])
+    }
+
+    @Test(
+        "Several failed projects: the strip names them all, a code only when they share it; a pass of one leaves the other"
+    )
+    func severalFailedProjects() async throws {
+        let (disk, root) = try await plainRoot()
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        let web = try #require(root.members.first { $0.project.name == "web" })
+        api.updatePreferences { $0.setupCommand = "echo api broke; exit 3" }
+        web.updatePreferences { $0.setupCommand = "echo web broke; exit 4" }
+        await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
+        let model = try groupModel(in: root)
+        guard case .failed(let failure) = root.setupStatus(at: model.path) else {
+            Issue.record("expected Setup failed")
+            return
+        }
+        #expect(failure.projects == ["api", "web"])
+        #expect(failure.code == nil)
+        #expect(failure.output == "api:\napi broke\n\nweb:\nweb broke")
+
+        // api alone runs and passes: web still fails, and the strip names it alone.
+        api.updatePreferences { $0.setupCommand = "true" }
+        let group = try #require(root.workspaceGroup(of: model))
+        let targets = await root.groupSetupTargets(of: group, only: ["api"])
+        _ = await root.runGroupSetup(at: model.path, projects: targets)?.value
+        #expect(root.groupSetup(at: model.path)?.failures.map(\.project) == ["web"])
+        guard case .failed(let left) = root.setupStatus(at: model.path) else {
+            Issue.record("expected Setup failed for web")
+            return
+        }
+        #expect(left.projects == ["web"])
+        #expect(left.code == 4)
+        #expect(!left.agentRuns)
+        #expect(root.tab(for: model)?.orderedPanes.map(\.kind) == [.shell])
+    }
+
+    @Test(
+        "Stop setup on the row stops the running project's setup and the ones after it: Setup stopped names them, no claude"
+    )
+    func stopGroupSetup() async throws {
+        let (disk, root) = try await plainRoot()
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        let web = try #require(root.members.first { $0.project.name == "web" })
+        api.updatePreferences { $0.setupCommand = "echo started; sleep 20" }
+        web.updatePreferences { $0.setupCommand = "echo ran > ran.txt" }
+        var asked = request(disk, ["api", "web"], in: "ivroshe")
+        asked.agent = .claude
+        let creation = Task { await root.newWorkspace(asked) }
+        let group = try await {
+            #expect(await eventually { disk.app.workspaceGroups.first != nil })
+            return try #require(disk.app.workspaceGroups.first)
+        }()
+        let apiWorktree = try #require(group.member(of: disk.repo("ivroshe/api"))).worktree
+        let webWorktree = try #require(group.member(of: disk.repo("ivroshe/web"))).worktree
+        #expect(await eventually { api.runningSetup(at: apiWorktree) != nil })
+        let model = try groupModel(in: root)
+        // The row offers Stop setup: its × and the menu item.
+        #expect(root.runningSetup(at: model.path) == "echo started; sleep 20")
+
+        let clock = ContinuousClock()
+        let stopped = clock.now
+        await root.stopSetup(at: model.path)
+        await creation.value
+        #expect(clock.now - stopped < .seconds(10))
+
+        #expect(!disk.exists(webWorktree.appending(path: "ran.txt")))
+        #expect(root.runningSetup(at: model.path) == nil)
+        #expect(api.runningSetup(at: apiWorktree) == nil && web.runningSetup(at: webWorktree) == nil)
+        #expect(!root.runsCommand(at: model.path))
+        #expect(root.groupSetup(at: model.path)?.phase == .failed)
+        #expect(root.groupSetup(at: model.path)?.failures.map(\.project) == ["api", "web"])
+        guard case .stopped(let stop) = root.setupStatus(at: model.path) else {
+            Issue.record("expected Setup stopped, got \(String(describing: root.setupStatus(at: model.path)))")
+            return
+        }
+        #expect(stop.projects == ["api", "web"])
+        #expect(!stop.agentRuns && !stop.isRunning)
+        let tab = try #require(root.tab(for: model))
+        #expect(tab.orderedPanes.map(\.kind) == [.shell])
+        #expect(root.setupStrip(in: tab)?.pane.id == stop.shellPaneID)
+        #expect(
+            AgentWorkspaceBroker.failedSetupLines(of: model, in: root) == [
+                "Setup of api failed — it can't be run in this workspace.",
+                "Setup of web failed — it can't be run in this workspace.",
+            ]
+        )
+
+        // Run again from Setup stopped runs both; once they pass the agent starts.
+        api.updatePreferences { $0.setupCommand = "true" }
+        await root.runFailedSetupAgain(in: model.path)
+        #expect(disk.exists(webWorktree.appending(path: "ran.txt")))
+        #expect(root.setupStatus(at: model.path) == nil)
+        #expect(root.groupSetup(at: model.path) == nil)
+        #expect(tab.orderedPanes.map(\.kind) == [.claude])
+    }
+
+    @Test(
+        "Run again for a project whose commands wait for Allow asks the folder's Run this setup? first; Run runs them"
+    )
+    func runAgainAsksForWaitingCommands() async throws {
+        let (disk, root) = try await plainRoot()
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        let web = try #require(root.members.first { $0.project.name == "web" })
+        api.updatePreferences { $0.setupCommand = "exit 3" }
+        web.updatePreferences { $0.setupCommand = "true" }
+        var asked = request(disk, ["api", "web"], in: "ivroshe")
+        asked.agent = .claude
+        await root.newWorkspace(asked)
+        let model = try groupModel(in: root)
+        #expect(root.groupSetup(at: model.path)?.failures.map(\.project) == ["api"])
+        // An agent saves a fix for api: it waits for the user's Allow.
+        api.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: "echo fixed > fixed.txt",
+                teardown: nil
+            )
+        }
+
+        await root.runFailedSetupAgain(in: model.path)
+        let question = try #require(root.groupSetupApproval)
+        #expect(question.workspace == model.path)
+        #expect(question.projects.map(\.name) == ["api"])
+        #expect(question.projects.first?.origin == .agent(.claude))
+        #expect(question.runs == ["api"])
+        #expect(api.setupApprovals.isEmpty)
+        #expect(root.agentStage(of: model) == .waitingForSetupApproval)
+        let tab = try #require(root.tab(for: model))
+        #expect(tab.orderedPanes.map(\.kind) == [.shell])
+
+        await root.approveGroupSetup(at: model.path)
+        let worktree = try #require(root.workspaceGroup(of: model)?.member(of: disk.repo("ivroshe/api"))).worktree
+        #expect(disk.exists(worktree.appending(path: "fixed.txt")))
+        #expect(root.groupSetupApprovals.isEmpty)
+        #expect(root.setupStatus(at: model.path) == nil)
+        #expect(root.groupSetup(at: model.path) == nil)
+        #expect(tab.orderedPanes.map(\.kind) == [.claude])
+    }
+
+    @Test(
+        "A project's setup that cannot start is no pass: Setup failed names it and holds the agent, its run says why"
+    )
+    func unstartedSetupFails() async throws {
+        let (disk, root) = try await plainRoot()
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        api.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "touch ran", teardown: nil)
+        }
+        var asked = request(disk, ["api", "web"], in: "ivroshe")
+        asked.agent = .claude
+        await root.newWorkspace(asked)
+        let model = try groupModel(in: root)
+        #expect(try #require(root.groupSetupApproval).projects.map(\.name) == ["api"])
+        let worktree = try #require(root.workspaceGroup(of: model)?.member(of: disk.repo("ivroshe/api"))).worktree
+        await api.refreshGit()
+        // api's store does not let its setup start there, as when it has not listed the worktree yet.
+        let key = PathKey.normalized(worktree)
+        api.runningSetups[key] = "busy"
+
+        await root.approveGroupSetup(at: model.path)
+        #expect(!disk.exists(worktree.appending(path: "ran")))
+        #expect(root.groupSetup(at: model.path)?.failures.map(\.project) == ["api"])
+        guard case .failed(let failure) = root.setupStatus(at: model.path) else {
+            Issue.record("expected Setup failed, got \(String(describing: root.setupStatus(at: model.path)))")
+            return
+        }
+        #expect(failure.projects == ["api"])
+        #expect(!failure.agentRuns)
+        #expect(failure.output.contains("did not start"), "\(failure.output)")
+        let tab = try #require(root.tab(for: model))
+        #expect(tab.orderedPanes.map(\.kind) == [.shell])
+        guard case .couldNotStart = api.services.workspaceRuns.lastRuns(in: key)?.setup?.result else {
+            Issue.record("expected a setup that could not start in api's run log")
+            return
+        }
+
+        api.runningSetups[key] = nil
+        await root.runFailedSetupAgain(in: model.path)
+        #expect(disk.exists(worktree.appending(path: "ran")))
+        #expect(root.setupStatus(at: model.path) == nil)
+        #expect(tab.orderedPanes.map(\.kind) == [.claude])
+    }
+
+    @Test("Start claude anyway starts the agent and drops the failed projects; its instructions name them")
+    func startAnyway() async throws {
+        let (disk, root) = try await plainRoot()
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        let web = try #require(root.members.first { $0.project.name == "web" })
+        api.updatePreferences { $0.setupCommand = "exit 1" }
+        web.updatePreferences { $0.setupCommand = "true" }
+        var asked = request(disk, ["api", "web"], in: "ivroshe")
+        asked.agent = .claude
+        await root.newWorkspace(asked)
+        let model = try groupModel(in: root)
+        root.startAgentDespiteSetup(in: model.path)
+        #expect(root.setupStatus(at: model.path) == nil)
+        #expect(root.groupSetup(at: model.path) == nil)
+        #expect(root.agentStage(of: model) == .agentStarted)
+        #expect(root.tab(for: model)?.orderedPanes.map(\.kind) == [.claude])
+        #expect(
+            AgentWorkspaceBroker.failedSetupLines(of: model, in: root)
+                == ["Setup of api failed — it can't be run in this workspace."]
+        )
+    }
+
+    @Test(
         "An edit in a project's worktree of a workspace reaches that project's store from the folder's stream",
         arguments: [false, true]
     )
@@ -401,6 +685,92 @@ struct GroupWorkspaceTests {
         #expect(disk.exists(group.folder.appending(path: "compose.yml")))
         for member in group.members { #expect(disk.exists(member.worktree)) }
         #expect(try groupModel(in: root).groupID == group.id)
+    }
+
+    /// `ivroshe` without git that copies `.idea/` into its workspaces and syncs `notes/`, with a workspace of
+    /// `api` and `web`.
+    private func rootWithCopies() async throws -> (disk: DiskWorkspaces, root: ProjectStore) {
+        let (disk, root) = try await plainRoot()
+        let folder = disk.repo("ivroshe")
+        try disk.write(".idea/workspace.xml", "<project/>\n", in: folder)
+        try disk.write("notes/todo.md", "todo\n", in: folder)
+        root.updatePreferences { entry in
+            entry.copyPaths = [".idea/"]
+            entry.syncPaths = ["notes"]
+        }
+        await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
+        #expect(root.workspaceError == nil)
+        for member in root.members { await member.refreshGit() }
+        return (disk, root)
+    }
+
+    /// Returns true when `name` in `folder` is there and no link.
+    private static func isOwnEntry(_ name: String, in folder: URL) -> Bool {
+        var info = stat()
+        return lstat(folder.appending(path: name).path(percentEncoded: false), &info) == 0
+            && (info.st_mode & S_IFMT) != S_IFLNK
+    }
+
+    @Test("A root without git gives its workspace its own .idea and notes; Delete takes them, Undo brings them back")
+    func copiesRootFilesWithUndo() async throws {
+        let (disk, root) = try await rootWithCopies()
+        let group = try #require(disk.app.workspaceGroups.first)
+        for name in [".idea", "notes"] {
+            #expect(Self.isOwnEntry(name, in: group.folder), "\(name) is not a copy of its own")
+        }
+        #expect(RootFileLinks.isLink("compose.yml", in: group.folder, root: disk.repo("ivroshe")))
+        let review = disk.center.store(for: root)
+        let facts = try #require(try await review.groupDeleteFacts(of: try groupModel(in: root)))
+        #expect(facts.keptFiles.isEmpty)
+        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        #expect(!disk.exists(group.folder))
+        #expect(disk.exists(disk.repo("ivroshe").appending(path: ".idea/workspace.xml")))
+        #expect(disk.exists(disk.repo("ivroshe").appending(path: "notes/todo.md")))
+
+        guard case .deleted(_, _, _, _, let undo?) = review.notice else {
+            Issue.record("expected a Delete notice with Undo, got \(String(describing: review.notice))")
+            return
+        }
+        await review.undoDelete(undo)
+        for name in [".idea", "notes"] {
+            #expect(Self.isOwnEntry(name, in: group.folder), "\(name) is not a copy of its own after Undo")
+        }
+        #expect(RootFileLinks.isLink("compose.yml", in: group.folder, root: disk.repo("ivroshe")))
+        #expect(await disk.removals.unchangedRootCopies(in: group.folder) == [".idea"])
+    }
+
+    @Test("An edited copy of the root's file keeps the folder: Delete names and leaves it, the agent's Delete refuses")
+    func editedRootCopyStays() async throws {
+        let (disk, root) = try await rootWithCopies()
+        let group = try #require(disk.app.workspaceGroups.first)
+        let edited = group.folder.appending(path: ".idea/workspace.xml")
+        try Data("<project edited/>\n".utf8).write(to: edited)
+        let model = try groupModel(in: root)
+        let review = disk.center.store(for: root)
+
+        let refused = await review.deleteGroupForAgent(model, caller: "another-pane")
+        #expect(
+            refused.outcome
+                == .refused("Files no project holds are in its folder: .idea. Ask the user to delete it from Review.")
+        )
+        #expect(disk.app.workspaceGroups.first?.id == group.id)
+
+        let facts = try #require(try await review.groupDeleteFacts(of: model))
+        #expect(facts.keptFiles == [".idea"])
+        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        #expect(try String(contentsOf: edited, encoding: .utf8) == "<project edited/>\n")
+        #expect(!disk.exists(group.folder.appending(path: "notes")))
+        #expect(!disk.exists(group.folder.appending(path: "api")))
+        guard case .deleted(let title, let detail, _, _, _)? = review.notice else {
+            Issue.record("expected a Delete notice, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(title == "Deleted \(model.name); its folder stays")
+        #expect(detail == "Not deleted: .idea")
+        #expect(
+            try String(contentsOf: disk.repo("ivroshe").appending(path: ".idea/workspace.xml"), encoding: .utf8)
+                == "<project/>\n"
+        )
     }
 
     @Test("Delete measures each project against its base: one merged into a base not checked out goes at its tip")

@@ -24,9 +24,9 @@ struct GroupWorktreesTests {
         }
     }
 
-    private func root(isRepository: Bool = false) async throws -> Root {
+    private func root(isRepository: Bool = false, projects: [String] = ["api", "web", "docs"]) async throws -> Root {
         let folder = try await TempRepository(initialise: isRepository)
-        for name in ["api", "web", "docs"] {
+        for name in projects {
             let project = folder.url.appending(path: name, directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
             try await TempRepository.git(["init", "--quiet", "--initial-branch=main"], in: project)
@@ -51,10 +51,13 @@ struct GroupWorktreesTests {
         projects names: [String],
         bases: [String: String] = [:],
         rootSetup: String? = nil,
-        rootCopy: [String]? = nil
+        rootCopy: [String]? = nil,
+        rootSync: [String]? = nil,
+        setup: String? = nil
     ) async throws -> GroupWorkspaceOptions {
         var rootPreferences = ProjectPreferences(root: root.url, setupCommand: rootSetup)
         rootPreferences.copyPaths = rootCopy
+        rootPreferences.syncPaths = rootSync
         var projects: [GroupProjectOptions] = []
         for name in names {
             let project = name.isEmpty ? root.url : root.project(name)
@@ -63,7 +66,7 @@ struct GroupWorktreesTests {
                     project: project,
                     layout: try await manager.layout(for: project, settings: root.settings),
                     base: bases[name] ?? "main",
-                    preferences: name.isEmpty ? rootPreferences : ProjectPreferences(root: project)
+                    preferences: name.isEmpty ? rootPreferences : ProjectPreferences(root: project, setupCommand: setup)
                 )
             )
         }
@@ -74,7 +77,61 @@ struct GroupWorktreesTests {
             layout: try await manager.groupLayout(for: root.url, isRepository: isRepository, settings: root.settings),
             rootPreferences: rootPreferences,
             projects: projects,
-            allProjects: (isRepository ? [root.url] : []) + ["api", "web", "docs"].map(root.project)
+            allProjects: (isRepository ? [root.url] : []) + NestedRepositories.firstLevel(in: root.url)
+        )
+    }
+
+    /// Prints what setup and teardown learn of the workspace: its projects, `PORT`, where the block starts and
+    /// how many ports the project has.
+    private static let printsEnvironment =
+        #"printf '%s|%s|%s|%s' "$DRAKKAR_PROJECTS" "$PORT" "$DRAKKAR_GROUP_PORT_BASE" "$DRAKKAR_PORT_COUNT" > env.txt"#
+
+    /// Makes a repository with one commit on the root's first level, as one cloned there later.
+    private func addRepository(_ name: String, to root: Root) async throws -> URL {
+        let project = root.project(name)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        try await TempRepository.git(["init", "--quiet", "--initial-branch=main"], in: project)
+        try root.folder.write("README.md", "\(name)\n", in: project)
+        try await root.folder.commitAll("init", in: project)
+        return project
+    }
+
+    private func groupRecord(_ created: CreatedGroup, _ options: GroupWorkspaceOptions) -> WorkspaceGroup {
+        WorkspaceGroup(
+            id: options.id,
+            name: created.name,
+            branch: created.branch,
+            root: options.root,
+            folder: created.folder,
+            members: options.orderedProjects.map { project in
+                WorkspaceGroup.Member(
+                    project: project.project,
+                    worktree: WorkspaceGroup.memberFolder(of: project.project, root: options.root, in: created.folder),
+                    base: project.base
+                )
+            }
+        )
+    }
+
+    private func add(
+        _ name: String,
+        to group: WorkspaceGroup,
+        _ root: Root,
+        place: Int,
+        projects: [String],
+        setup: String? = nil
+    ) async throws -> CreatedWorkspace {
+        let project = root.project(name)
+        return try await manager.addGroupProject(
+            GroupProjectOptions(
+                project: project,
+                layout: try await manager.layout(for: project, settings: root.settings),
+                base: "main",
+                preferences: ProjectPreferences(root: project, setupCommand: setup)
+            ),
+            to: group,
+            place: place,
+            projects: projects
         )
     }
 
@@ -111,9 +168,9 @@ struct GroupWorktreesTests {
             let marker = try await manager.markers.read(in: worktree)
             #expect(marker?.groupID == options.id)
             #expect(marker?.name == "ws-1")
-            #expect(marker?.ports == created.ports)
+            #expect(marker?.groupPorts == created.ports)
         }
-        #expect(created.ports != nil)
+        #expect(created.ports?.count == 30)
         #expect(created.members.map(\.workspace.path.lastPathComponent) == ["api", "web"])
         #expect(try await worktreeCount(root.project("docs")) == 1)
         // The root's setup is its window's: it does not run in the folder.
@@ -264,7 +321,12 @@ struct GroupWorktreesTests {
         let folder = root.location.appending(path: "ivroshe/ws-9", directoryHint: .isDirectory)
         let leaving = ["api", "web", "docs"].map(root.project) + [root.location]
 
-        let failed = try await manager.linkRootFiles(root.url, into: folder, leaving: leaving)
+        let failed = try await manager.linkRootFiles(
+            root.url,
+            into: folder,
+            leaving: leaving,
+            preferences: ProjectPreferences(root: root.url)
+        )
 
         #expect(failed.isEmpty)
         #expect(RootFileLinks.isLink("compose.yml", in: folder, root: root.url))
@@ -285,29 +347,21 @@ struct GroupWorktreesTests {
         #expect(root.folder.exists("compose.yml"))
     }
 
-    @Test("A project added later gets a worktree in the folder on the workspace's branch, with its ports")
+    @Test(
+        "A project added later gets a worktree in the folder on the workspace's branch, with the ten of its place in the block"
+    )
     func addsProject() async throws {
         let root = try await root()
         let options = try await options(root, projects: ["api"])
         let created = try await manager.createGroup(options, progress: nil, added: nil)
-        let group = WorkspaceGroup(
-            id: options.id,
-            name: created.name,
-            branch: created.branch,
-            root: root.url,
-            folder: created.folder,
-            members: []
-        )
-        let docs = root.project("docs")
-        let added = try await manager.addGroupProject(
-            GroupProjectOptions(
-                project: docs,
-                layout: try await manager.layout(for: docs, settings: root.settings),
-                base: "main",
-                preferences: ProjectPreferences(root: docs)
-            ),
-            to: group,
-            ports: created.ports
+        let block = try #require(created.ports)
+        let added = try await add(
+            "docs",
+            to: groupRecord(created, options),
+            root,
+            place: 1,
+            projects: ["api", "docs"],
+            setup: Self.printsEnvironment
         )
         #expect(added.workspace.path.lastPathComponent == "docs")
         #expect(
@@ -315,7 +369,240 @@ struct GroupWorktreesTests {
         )
         let marker = try await manager.markers.read(in: added.workspace.path)
         #expect(marker?.groupID == options.id)
-        #expect(marker?.ports == created.ports)
+        #expect(marker?.ports == block.part(1, size: 10))
+        #expect(marker?.groupPorts == block)
+        #expect(
+            root.folder.read("env.txt", in: added.workspace.path) == "api\ndocs|\(block.base + 10)|\(block.base)|10"
+        )
+    }
+
+    @Test("A project the folder got after the workspace was made takes a ten of its own outside the full block")
+    func addsNewRepository() async throws {
+        let root = try await root()
+        let options = try await options(root, projects: ["api", "docs", "web"])
+        let created = try await manager.createGroup(options, progress: nil, added: nil)
+        let block = try #require(created.ports)
+        _ = try await addRepository("zeta", to: root)
+
+        let added = try await add("zeta", to: groupRecord(created, options), root, place: 3, projects: [])
+
+        let marker = try #require(try await manager.markers.read(in: added.workspace.path))
+        let own = try #require(marker.ports)
+        #expect(own.count == 10)
+        #expect(!own.overlaps(block))
+        #expect(marker.groupPorts == block)
+    }
+
+    /// Runs the setup that prints the environment in the worktree of `project` in `created`, as the folder's
+    /// store does once the user answered for it.
+    private func runSetup(of project: String, in created: CreatedGroup, _ root: Root, projects: [String]) async {
+        let outcome = await manager.setup(
+            created.folder.appending(path: project, directoryHint: .isDirectory),
+            in: root.project(project),
+            preferences: ProjectPreferences(root: root.project(project), setupCommand: Self.printsEnvironment),
+            projects: projects
+        )
+        #expect(outcome?.succeeded == true)
+    }
+
+    @Test(
+        "Each project's setup gets the chosen projects in the folder's order, its own ten ports and where the block starts"
+    )
+    func setupEnvironment() async throws {
+        let root = try await root()
+        // Asked in another order than the folder's: api, docs, web.
+        let options = try await options(root, projects: ["web", "api"], setup: Self.printsEnvironment)
+        let created = try await manager.createGroup(options, progress: nil, added: nil)
+        let block = try #require(created.ports)
+        #expect(block.count == 30)
+        #expect(created.root.ports == block)
+        let (api, web) = (created.folder.appending(path: "api"), created.folder.appending(path: "web"))
+        // The creation runs no setup: the folder's store runs them once the user answered "Run this setup?".
+        #expect(created.members.allSatisfy { $0.setup == nil })
+        #expect(root.folder.read("env.txt", in: api) == nil)
+        for project in ["api", "web"] {
+            await runSetup(of: project, in: created, root, projects: ["api", "web"])
+        }
+        #expect(root.folder.read("env.txt", in: api) == "api\nweb|\(block.base)|\(block.base)|10")
+        // docs, not chosen, keeps its place: a later Add finds its ten free.
+        #expect(root.folder.read("env.txt", in: web) == "api\nweb|\(block.base + 20)|\(block.base)|10")
+        #expect(try await manager.markers.read(in: web)?.ports == block.part(2, size: 10))
+        #expect(
+            created.members.first { $0.workspace.path.lastPathComponent == "web" }?.ports == block.part(2, size: 10)
+        )
+    }
+
+    @Test("A project whose name has a space is one line of DRAKKAR_PROJECTS")
+    func nameWithSpace() async throws {
+        let root = try await root(projects: ["my app", "web"])
+        let options = try await options(root, projects: ["my app", "web"], setup: Self.printsEnvironment)
+        let created = try await manager.createGroup(options, progress: nil, added: nil)
+        let block = try #require(created.ports)
+        await runSetup(of: "my app", in: created, root, projects: ["my app", "web"])
+        let app = created.folder.appending(path: "my app", directoryHint: .isDirectory)
+        #expect(root.folder.read("env.txt", in: app) == "my app\nweb|\(block.base)|\(block.base)|10")
+    }
+
+    @Test("Run again takes the project's ten from its marker, even once a new repository comes first in the folder")
+    func rerunKeepsTen() async throws {
+        let root = try await root()
+        let options = try await options(root, projects: ["web"], setup: Self.printsEnvironment)
+        let created = try await manager.createGroup(options, progress: nil, added: nil)
+        let block = try #require(created.ports)
+        _ = try await addRepository("aaa", to: root)
+        let web = created.folder.appending(path: "web", directoryHint: .isDirectory)
+
+        let outcome = await manager.setup(
+            web,
+            in: root.project("web"),
+            preferences: ProjectPreferences(root: root.project("web"), setupCommand: Self.printsEnvironment),
+            projects: ["web"]
+        )
+
+        #expect(outcome?.succeeded == true)
+        #expect(root.folder.read("env.txt", in: web) == "web|\(block.base + 20)|\(block.base)|10")
+    }
+
+    @Test("A workspace made before blocks of the folder gives every project, and one added, its one shared block")
+    func oldSharedBlock() async throws {
+        let root = try await root()
+        let options = try await options(root, projects: ["api", "web"], setup: Self.printsEnvironment)
+        let created = try await manager.createGroup(options, progress: nil, added: nil)
+        let shared = PortBlock(base: try #require(created.ports).base, count: 10)
+        for name in ["api", "web"] {
+            let worktree = created.folder.appending(path: name, directoryHint: .isDirectory)
+            var marker = try #require(try await manager.markers.read(in: worktree))
+            marker.ports = shared
+            marker.groupPorts = nil
+            try await manager.markers.write(marker, in: worktree)
+        }
+        let web = created.folder.appending(path: "web", directoryHint: .isDirectory)
+
+        let outcome = await manager.setup(
+            web,
+            in: root.project("web"),
+            preferences: ProjectPreferences(root: root.project("web"), setupCommand: Self.printsEnvironment),
+            projects: ["api", "web"]
+        )
+        let added = try await add("docs", to: groupRecord(created, options), root, place: 1, projects: [])
+
+        #expect(outcome?.succeeded == true)
+        #expect(root.folder.read("env.txt", in: web) == "api\nweb|\(shared.base)|\(shared.base)|10")
+        let marker = try #require(try await manager.markers.read(in: added.workspace.path))
+        #expect(marker.ports == shared)
+        #expect(marker.groupPortBase == nil)
+    }
+
+    @Test("Delete freezes the teardown's projects and the project's ten with the trashed worktree")
+    func teardownEnvironment() async throws {
+        let root = try await root()
+        let options = try await options(root, projects: ["api", "web"])
+        let created = try await manager.createGroup(options, progress: nil, added: nil)
+        let block = try #require(created.ports)
+        let web = created.folder.appending(path: "web", directoryHint: .isDirectory)
+
+        let result = await manager.remove(
+            plan: [.teardown(web), .remove(web, force: .none)],
+            in: root.project("web"),
+            preferences: ProjectPreferences(root: root.project("web"), teardownCommand: "true"),
+            trash: TrashRequest(root: root.location, batch: UUID()),
+            projects: ["api", "web"]
+        )
+
+        let environment = try #require(result.trashed.first?.teardown?.environment)
+        #expect(environment[WorkspaceEnvironment.projects] == "api\nweb")
+        #expect(environment[WorkspaceEnvironment.port] == String(block.base + 20))
+        #expect(environment[WorkspaceEnvironment.groupPortBase] == String(block.base))
+        #expect(environment[WorkspaceEnvironment.portCount] == "10")
+    }
+
+    /// Returns true when `name` in `folder` is a folder or file of its own, not a link.
+    private func isOwnEntry(_ name: String, in folder: URL) -> Bool {
+        var info = stat()
+        return lstat(folder.appending(path: name).path(percentEncoded: false), &info) == 0
+            && (info.st_mode & S_IFMT) != S_IFLNK
+    }
+
+    @Test(
+        "A root without git gives the folder its own copy of what its copy list matches and of its synced lines, not links; a line below the first level is refused"
+    )
+    func copiesAndSyncsRootFiles() async throws {
+        let root = try await root()
+        try root.folder.write(".idea/workspace.xml", "<project/>\n")
+        try root.folder.write(".env", "TOKEN=1\n")
+        try root.folder.write("notes/todo.md", "todo\n")
+        try root.folder.write("config/app.yml", "app: 1\n")
+        try root.folder.write("config/local.yml", "local: 1\n")
+        let options = try await options(
+            root,
+            projects: ["api"],
+            rootCopy: [".idea/", ".env*", "config/local.yml", ".claude/settings.local.json"],
+            rootSync: ["notes"]
+        )
+        let created = try await manager.createGroup(options, progress: nil, added: nil)
+        let folder = created.folder
+        for name in [".idea", ".env", "notes"] {
+            #expect(isOwnEntry(name, in: folder), "\(name) is a link")
+        }
+        #expect(
+            try String(contentsOf: folder.appending(path: ".idea/workspace.xml"), encoding: .utf8) == "<project/>\n"
+        )
+        #expect(try String(contentsOf: folder.appending(path: "notes/todo.md"), encoding: .utf8) == "todo\n")
+        #expect(RootFileLinks.isLink("compose.yml", in: folder, root: root.url))
+        // The rest of config/ would be missing beside a copy of one of its files: the folder stays a link.
+        #expect(RootFileLinks.isLink("config", in: folder, root: root.url))
+        #expect(
+            created.root.failedCopies == [FailedCopy(path: "config/local.yml", reason: PlainRootCopies.nestedReason)]
+        )
+        #expect(await AgentFilesSync(git: TempRepository.client).record(of: folder)?.roots.contains("notes") == true)
+        #expect(
+            try await manager.rootFileNames(
+                root.url,
+                leaving: options.allProjects + [root.location],
+                preferences: options.rootPreferences
+            ) == ["compose.yml", "config"]
+        )
+    }
+
+    @Test(
+        "Copies of the root's files go with the folder while they are as copied; an edited one stays and is not taken again"
+    )
+    func removesUnchangedRootCopies() async throws {
+        let root = try await root()
+        try root.folder.write(".idea/workspace.xml", "<project/>\n")
+        try root.folder.write(".env", "TOKEN=1\n")
+        let options = try await options(root, projects: ["api"], rootCopy: [".idea/", ".env"])
+        let created = try await manager.createGroup(options, progress: nil, added: nil)
+        let folder = created.folder
+        #expect(await manager.unchangedRootCopies(in: folder) == [".env", ".idea"])
+        try root.folder.write(".idea/workspace.xml", "<project edited/>\n", in: folder)
+        #expect(await manager.unchangedRootCopies(in: folder) == [".env"])
+
+        try await manager.removeOwnRootCopies(in: folder, roots: [])
+        #expect(!root.folder.exists(".env", in: folder))
+        #expect(!root.folder.exists(PlainWorkspaceNotes.name, in: folder))
+        #expect(
+            try String(contentsOf: folder.appending(path: ".idea/workspace.xml"), encoding: .utf8)
+                == "<project edited/>\n"
+        )
+        #expect(
+            try String(contentsOf: root.url.appending(path: ".idea/workspace.xml"), encoding: .utf8) == "<project/>\n"
+        )
+
+        // As after Undo: the edited copy is left as it is and never counts as Drakkar's.
+        let failed = await manager.provideRootFiles(
+            root.url,
+            into: folder,
+            leaving: options.allProjects + [root.location],
+            preferences: options.rootPreferences
+        )
+        #expect(failed.isEmpty)
+        #expect(isOwnEntry(".env", in: folder))
+        #expect(
+            try String(contentsOf: folder.appending(path: ".idea/workspace.xml"), encoding: .utf8)
+                == "<project edited/>\n"
+        )
+        #expect(await manager.unchangedRootCopies(in: folder) == [".env"])
     }
 
     @Test("A root without git gives the folder its own CLAUDE.md and .claude; Carry takes their edits back to the root")

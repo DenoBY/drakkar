@@ -272,6 +272,9 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
     /// True when the agent's tab opens in the background, named after the workspace, with `task`
     /// already sent: an agent's child workspace.
     package var startsWithTask: Bool
+    /// True for a trial workspace of `try_workspace_setup`: no agent starts and nothing asks "Run this
+    /// setup?"; its marker says so.
+    package var setupTrial = false
 
     package init(
         branchType: String? = nil,

@@ -56,11 +56,13 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         if let ports = workspace.ports {
             lines.append("Its ports are \(ports.label): PORT=\(ports.base), DRAKKAR_PORT_BASE and DRAKKAR_PORT_COUNT.")
         }
+        lines += Self.failedSetupLines(of: workspace, in: project)
         lines += fullSetupLines(of: workspace, in: project)
         // A workspace's projects are told with where it edits.
         if workspace.isMain, Self.rootProjects(of: project) != nil {
             lines.append(Self.projectsLine(project.repository.projects, readOnly: []))
         }
+        lines.append(Self.guideLine)
         lines.append(
             "Drakkar's tools create workspaces, each with its own agent, when the user asks to split work or hand a "
                 + "task off, and show how each one gets on. Once your turn ends, each workspace you created reports "
@@ -69,6 +71,32 @@ final class AgentWorkspaceBroker: MCPToolHandler {
                 + "it. A workspace the user continues later reports again."
         )
         return lines.joined(separator: "\n")
+    }
+
+    /// The instructions' line that sends an agent to the guide before it changes workspace settings.
+    static let guideLine =
+        "Before saving or changing workspace settings, read \(WorkspaceSettingsMCPTools.workspaceSetupGuide)."
+
+    /// The lines that tell an agent started despite a failed setup which project is not set up.
+    ///
+    /// One per project of a workspace of several repositories whose last setup failed there, by the run log; the
+    /// project itself in a workspace of one. Nothing in the main checkout.
+    static func failedSetupLines(of workspace: WorkspaceModel, in project: ProjectStore) -> [String] {
+        guard !workspace.isMain else { return [] }
+        let runs = project.services.workspaceRuns
+        var places = [(name: project.project.name, path: workspace.path)]
+        if let group = project.workspaceGroup(of: workspace) {
+            places = project.repository.projects.compactMap { member in
+                guard !member.isRoot, let worktree = group.member(of: member.path)?.worktree else { return nil }
+                return (member.name, worktree)
+            }
+        }
+        return places.compactMap { place in
+            guard let run = runs.lastRuns(in: PathKey.normalized(place.path))?.setup, !run.succeeded,
+                run.result != .notApproved
+            else { return nil }
+            return "Setup of \(place.name) failed — it can't be run in this workspace."
+        }
     }
 
     /// What the instructions say of the project's full setup in a workspace.

@@ -17,21 +17,16 @@ private enum GroupFormMetrics {
     /// The base select of a checked row: `height: 26px; min-width: 120px`.
     static let baseHeight = Scale.length(26)
     static let baseMinWidth = Scale.length(120)
-    /// The Folder preview: `padding: 8px 10px`, a 22-point line, the divider `margin: 6px 0`.
-    static let previewPadding = Scale.length(8)
-    static let previewInset = Scale.length(10)
-    static let previewLine = Scale.length(22)
-    static let previewIcon: CGFloat = 13
-    static let previewGap = Scale.length(8)
-    static let previewDivider = Scale.length(6)
+    /// Between `Folder` and the workspace's path.
+    static let folderGap = Scale.length(12)
 }
 
 /// The New workspace form of a folder of several repositories (⌘N, ⇧⌘N): agent, one branch for every
-/// project, the projects to check with the base of each, and a preview of the workspace's folder.
+/// project, the projects to check with the base of each, and where the workspace's folder goes.
 @MainActor
 final class NewGroupWorkspaceDialog {
-    /// Opens the folder's Workspace settings, from "Setup, teardown, copy: each project's own".
-    var onOpenWorkspaceSettings: (() -> Void)?
+    /// Opens the Workspace settings of the project in the given folder, from `· no setup` in its row.
+    var onOpenWorkspaceSettings: ((URL) -> Void)?
     /// Opens Settings at the branch types, from "Edit types…" in the type menu.
     var onEditBranchTypes: (() -> Void)?
 
@@ -78,10 +73,10 @@ final class NewGroupWorkspaceDialog {
             self?.create.isEnabled = canCreate
             self?.create.toolTip = canCreate ? nil : "Check a project"
         }
-        body.onOpenWorkspaceSettings = { [weak self] in
+        body.onOpenWorkspaceSettings = { [weak self] folder in
             let open = self?.onOpenWorkspaceSettings
             self?.close()
-            open?()
+            open?(folder)
         }
         body.onEditBranchTypes = { [weak self] in
             let open = self?.onEditBranchTypes
@@ -119,10 +114,11 @@ final class NewGroupWorkspaceDialog {
 }
 
 /// The fields of the New workspace form of a folder of several repositories.
-private final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
+final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
     var onResize: (() -> Void)?
     var onValidity: ((Bool) -> Void)?
-    var onOpenWorkspaceSettings: (() -> Void)?
+    /// Opens the Workspace settings of the project in the given folder.
+    var onOpenWorkspaceSettings: ((URL) -> Void)?
     var onEditBranchTypes: (() -> Void)?
     let nameField = FieldBox(placeholder: "")
     private(set) var form: GroupWorkspaceForm
@@ -166,21 +162,11 @@ private final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDele
         border: Theme.Color.borderControl,
         cornerRadius: DesignTokens.Radius.sm
     )
-    private var projectRows: [GroupProjectRow] = []
+    private(set) var projectRows: [GroupProjectRow] = []
     private let projectsHint = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
 
     private let folderLabel = TextLabel("Folder", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let folderPath = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let preview = FolderPreview()
-
-    private let settingsIcon = IconView(.gear, size: NewWorkspaceMetrics.settingsIcon, color: Theme.Color.textMuted)
-    private let settingsText = TextLabel(
-        "Setup, teardown, copy: each project's own",
-        style: DesignTokens.Text.small,
-        color: Theme.Color.textBody
-    )
-    private let settingsLink = ChromeButton("Workspace settings…", style: .link)
-    private let settingsSource = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
 
     init(project: ProjectStore, form: GroupWorkspaceForm, suggestedName: String) {
         self.project = project
@@ -196,9 +182,6 @@ private final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDele
         projectsCount.alignment = .right
         folderPath.alignment = .right
         folderPath.lineBreakMode = .byTruncatingHead
-        settingsLink.textFont = DesignTokens.Text.small.nsFont
-        settingsLink.onPress = { [weak self] in self?.onOpenWorkspaceSettings?() }
-        settingsSource.alignment = .right
         agents.onChange = { [weak self] index in
             self?.agent = index == 0 ? .claude : .shell
             self?.update()
@@ -213,6 +196,7 @@ private final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDele
         projectRows = form.projects.enumerated().map { index, formProject in
             let row = GroupProjectRow(formProject, isFirst: index == 0)
             row.onToggle = { [weak self] in self?.toggle(formProject.name) }
+            row.onOpenSettings = { [weak self] in self?.onOpenWorkspaceSettings?(formProject.path) }
             row.onPickBase = { [weak self, weak row] in
                 guard let row else { return }
                 self?.showBaseMenu(of: formProject, from: row)
@@ -222,8 +206,7 @@ private final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDele
         projectRows.forEach(projectsBox.addSubview)
         [
             agentLabel, agents, branchLabel, branchNote, typeButton, slash, nameField, noName, problemDot, problemText,
-            useFree, projectsLabel, projectsCount, projectsBox, projectsHint, folderLabel, folderPath, preview,
-            settingsIcon, settingsText, settingsLink, settingsSource,
+            useFree, projectsLabel, projectsCount, projectsBox, projectsHint, folderLabel, folderPath,
         ]
         .forEach(addSubview)
         update()
@@ -404,20 +387,17 @@ private final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDele
         projectsCount.stringValue = form.countNote
         for row in projectRows {
             guard let formProject = form.projects.first(where: { $0.name == row.name }) else { continue }
-            row.show(isChecked: form.isChecked(formProject), base: form.base(of: formProject))
+            row.show(
+                isChecked: form.isChecked(formProject),
+                base: form.base(of: formProject),
+                lacksSetup: form.lacksSetup(formProject)
+            )
         }
         projectsHint.attributedStringValue = hintText()
         folderPath.stringValue =
             form.folder(named: suggestedName).map {
                 ($0.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
             } ?? ""
-        preview.show(
-            form.preview(branch: branch),
-            leftOut: form.leftOut.map(\.name),
-            agent: agent,
-            root: form.root
-        )
-        settingsSource.stringValue = form.setupNote
         refreshValidity()
         needsLayout = true
     }
@@ -606,29 +586,12 @@ private final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDele
         set(projectsHint, NSRect(x: inset, y: y, width: inner, height: hintHeight))
         y += hintHeight + Dims.groupGap
 
-        // Folder.
+        // Folder: where the workspace's folder goes, on one line.
         let folderLabelWidth = folderLabel.fittingWidth
         set(folderLabel, NSRect(x: inset, y: y, width: folderLabelWidth, height: Dims.line))
-        let pathX = inset + folderLabelWidth + GroupFormMetrics.previewGap
+        let pathX = inset + folderLabelWidth + GroupFormMetrics.folderGap
         set(folderPath, NSRect(x: pathX, y: y, width: max(0, width - inset - pathX), height: Dims.line))
-        y += Dims.line + Dims.labelGap
-        let previewHeight = preview.height(forWidth: inner)
-        set(preview, NSRect(x: inset, y: y, width: inner, height: previewHeight))
-        y += previewHeight + Dims.groupGap
-
-        // Setup, teardown, copy.
-        let lineHeight = Dims.settingsLine
-        let iconTop = (lineHeight - Dims.settingsIcon) / 2
-        set(settingsIcon, NSRect(x: inset, y: y + iconTop, width: Dims.settingsIcon, height: Dims.settingsIcon))
-        let textX = inset + Dims.settingsIcon + Dims.settingsGap
-        let textWidth = settingsText.fittingWidth
-        set(settingsText, NSRect(x: textX, y: y, width: textWidth, height: lineHeight))
-        let linkX = textX + textWidth + Dims.settingsGap
-        let linkWidth = settingsLink.intrinsicContentSize.width
-        set(settingsLink, NSRect(x: linkX, y: y, width: linkWidth, height: lineHeight))
-        let sourceX = linkX + linkWidth + Dims.settingsGap
-        set(settingsSource, NSRect(x: sourceX, y: y + 1, width: max(0, width - inset - sourceX), height: Dims.line))
-        y += lineHeight
+        y += Dims.line
         return y + Dims.bottom
     }
 
@@ -644,12 +607,16 @@ private final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDele
     }
 }
 
-/// A project of the form: its checkbox, `api  on main`, and `from [main ▾]` once checked or `read in place`.
-private final class GroupProjectRow: Surface {
+/// A project of the form: its checkbox, `api  on main`, `· no setup` once checked without a setup, and
+/// `from [main ▾]` once checked or `read in place`.
+final class GroupProjectRow: Surface {
     var onToggle: (() -> Void)?
     var onPickBase: (() -> Void)?
+    /// Opens the project's Workspace settings, from `· no setup`.
+    var onOpenSettings: (() -> Void)?
     let name: String
     let baseSelect = FormSelect(icon: .branch, iconColor: Theme.Color.statusRemote)
+    let noSetup = MutedLink("· no setup")
     private let isRoot: Bool
     private var isChecked = false
     private let box = Surface(cornerRadius: DesignTokens.Radius.xs)
@@ -676,7 +643,10 @@ private final class GroupProjectRow: Surface {
         box.addSubview(tick)
         baseSelect.onPress = { [weak self] in self?.onPickBase?() }
         baseSelect.setAccessibilityLabel("Base of \(project.name)")
-        [box, icon, title, branch, from, readInPlace, baseSelect].forEach(addSubview)
+        noSetup.onPress = { [weak self] in self?.onOpenSettings?() }
+        noSetup.toolTip = "Open Workspace settings of \(project.name)"
+        noSetup.setAccessibilityLabel("No setup: open Workspace settings of \(project.name)")
+        [box, icon, title, branch, noSetup, from, readInPlace, baseSelect].forEach(addSubview)
         showsPointingHand = !isRoot
     }
 
@@ -685,8 +655,9 @@ private final class GroupProjectRow: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows whether the project is checked and, when it is, the base its worktree starts from.
-    func show(isChecked: Bool, base: String) {
+    /// Shows whether the project is checked and, when it is, the base its worktree starts from and whether
+    /// it runs no setup there.
+    func show(isChecked: Bool, base: String, lacksSetup: Bool) {
         self.isChecked = isChecked
         // The root is always in: its box is ticked and cannot be cleared.
         box.background =
@@ -699,6 +670,7 @@ private final class GroupProjectRow: Surface {
         baseMeasure.stringValue = base
         [from, baseSelect].forEach { $0.isHidden = !isChecked }
         readInPlace.isHidden = isChecked
+        noSetup.isHidden = !lacksSetup
         needsLayout = true
     }
 
@@ -737,10 +709,18 @@ private final class GroupProjectRow: Surface {
             place(readInPlace, x: right - width, height: height, width: width)
             right -= width + Dims.rowGap
         }
-        let titleWidth = min(title.fittingWidth, max(0, right - x))
+        // `· no setup` keeps its width; `on main` gives way first.
+        let markWidth = noSetup.isHidden ? 0 : noSetup.fittingWidth + Dims.branchGap
+        let titleWidth = min(title.fittingWidth, max(0, right - x - markWidth))
         place(title, x: x, height: height, width: titleWidth)
         let branchX = x + titleWidth + Dims.branchGap
-        place(branch, x: branchX, height: height, width: max(0, min(branch.fittingWidth, right - branchX)))
+        let branchWidth = max(0, min(branch.fittingWidth, right - branchX - markWidth))
+        place(branch, x: branchX, height: height, width: branchWidth)
+        if !noSetup.isHidden {
+            // The row's height, not the text's: an easy target that a click on the row around it cannot miss.
+            let markX = branchX + branchWidth + Dims.branchGap
+            noSetup.frame = NSRect(x: markX, y: 0, width: noSetup.fittingWidth, height: height)
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -763,122 +743,5 @@ private final class GroupProjectRow: Surface {
         guard !isRoot, let onToggle else { return false }
         onToggle()
         return true
-    }
-}
-
-/// The Folder preview: a line per checked project's worktree and per link to the root's files, then what
-/// stays out of the folder.
-private final class FolderPreview: Surface {
-    /// The views of one line: icon, `api/`, `worktree · ws-4 from main`.
-    private struct Line {
-        let icon: IconView
-        let name: TextLabel
-        let note: TextLabel
-    }
-
-    private var lines: [Line] = []
-    private let divider = Surface(background: Theme.Color.borderDivider)
-    private let outIcon = IconView(.reveal, size: GroupFormMetrics.previewIcon, color: Theme.Color.textMuted)
-    private let outText = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
-    private var shown: [GroupFolderLine] = []
-
-    init() {
-        super.init(
-            background: Theme.Color.surfaceTerminal,
-            border: Theme.Color.borderDivider,
-            cornerRadius: DesignTokens.Radius.sm
-        )
-        [divider, outIcon, outText].forEach(addSubview)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    /// Shows `preview` and the projects `leftOut`, as the agent `agent` reads them.
-    func show(_ preview: [GroupFolderLine], leftOut: [String], agent: AgentKind, root: String) {
-        if preview != shown {
-            shown = preview
-            lines.forEach { line in [line.icon, line.name, line.note].forEach { $0.removeFromSuperview() } }
-            lines = preview.map { line in
-                let icon =
-                    line.kind == .worktree
-                    ? IconView(.folder, size: GroupFormMetrics.folderIcon, color: Theme.Color.textMuted)
-                    : IconView(.link, size: GroupFormMetrics.previewIcon, color: Theme.Color.textMuted)
-                let name = TextLabel(line.name, style: DesignTokens.Text.monoSmall, color: Theme.Color.textPrimary)
-                let note = TextLabel(line.note, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-                note.lineBreakMode = .byTruncatingTail
-                [icon, name, note].forEach(addSubview)
-                return Line(icon: icon, name: name, note: note)
-            }
-        }
-        let hasOut = !leftOut.isEmpty
-        [divider, outIcon, outText].forEach { $0.isHidden = !hasOut }
-        guard hasOut else { return }
-        let font = DesignTokens.Text.small.nsFont
-        let muted = Theme.Color.textMuted.nsColor
-        let reads = agent == .claude ? "claude reads them in place, read-only" : "open them in \(root)"
-        let text = NSMutableAttributedString(
-            string: "Not in the folder — \(reads): ",
-            attributes: [.font: font, .foregroundColor: muted]
-        )
-        text.append(
-            NSAttributedString(
-                string: leftOut.joined(separator: ", "),
-                attributes: [.font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: Theme.Color.textBody.nsColor]
-            )
-        )
-        outText.attributedStringValue = text
-        needsLayout = true
-    }
-
-    private var outTextX: CGFloat {
-        GroupFormMetrics.previewInset + GroupFormMetrics.previewIcon + GroupFormMetrics.previewGap
-    }
-
-    func height(forWidth width: CGFloat) -> CGFloat {
-        typealias Dims = GroupFormMetrics
-        var height = Dims.previewPadding * 2 + Dims.previewLine * CGFloat(lines.count)
-        if !outText.isHidden {
-            height += Dims.previewDivider * 2 + 1
-            height += outText.fittingHeight(width: width - outTextX - Dims.previewInset)
-        }
-        return height
-    }
-
-    override func layout() {
-        super.layout()
-        typealias Dims = GroupFormMetrics
-        var y = Dims.previewPadding
-        let x = Dims.previewInset
-        let right = bounds.width - Dims.previewInset
-        for line in lines {
-            line.icon.frame = NSRect(
-                x: x,
-                y: y + (Dims.previewLine - Dims.folderIcon) / 2,
-                width: Dims.folderIcon,
-                height: Dims.folderIcon
-            )
-            let nameX = x + Dims.folderIcon + Dims.previewGap
-            let nameWidth = min(line.name.fittingWidth, max(0, right - nameX))
-            place(line.name, x: nameX, top: y, height: Dims.previewLine, width: nameWidth)
-            let noteX = nameX + nameWidth + Dims.previewGap
-            place(line.note, x: noteX, top: y, height: Dims.previewLine, width: max(0, right - noteX))
-            y += Dims.previewLine
-        }
-        guard !outText.isHidden else { return }
-        y += Dims.previewDivider
-        divider.frame = NSRect(x: x, y: y, width: right - x, height: 1)
-        y += 1 + Dims.previewDivider
-        let textWidth = right - outTextX
-        let textHeight = outText.fittingHeight(width: textWidth)
-        outIcon.frame = NSRect(
-            x: x,
-            y: y + (DesignTokens.Text.small.lineHeight - Dims.previewIcon) / 2,
-            width: Dims.previewIcon,
-            height: Dims.previewIcon
-        )
-        outText.frame = NSRect(x: outTextX, y: y, width: textWidth, height: textHeight)
     }
 }
