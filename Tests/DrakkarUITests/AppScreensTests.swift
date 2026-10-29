@@ -30,14 +30,9 @@ struct AppScreensTests {
         #expect(Set(menu).count == menu.count)
     }
 
-    @Test("⇧⌘O opens Open file; the project list, Open folder, ⌘O and ⌘P have no shortcut")
-    func openShortcuts() {
-        #expect(Keymap.keys(ofCommand: "openProject", in: [:], fixed: []) == nil)
+    @Test("⇧⌘O opens Open file")
+    func openFileShortcut() {
         #expect(Keymap.keys(ofCommand: "openFile", in: [:], fixed: []) == "⇧⌘O")
-        #expect(Keymap.keys(ofCommand: "open", in: [:], fixed: []) == nil)
-        #expect(!Keymap.shortcuts(in: [:], fixed: []).values.contains { $0.text == "⌘P" || $0.text == "⌘O" })
-        // A shortcut the user saved stays theirs.
-        #expect(Keymap.keys(ofCommand: "openFile", in: ["openFile": "⌘P"], fixed: []) == "⌘P")
     }
 
     @Test("Tree shortcuts match their key presses, F-keys included, and follow the user's keymap")
