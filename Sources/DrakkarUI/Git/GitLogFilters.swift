@@ -216,6 +216,7 @@ package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
         list.onPick = { [weak self] id, x in self?.pick(id, x: x) }
         list.itemActions = { [weak self] index in self?.painter.actions(index) ?? [] }
         list.onAction = { [weak self] id, _ in self?.disclose(id) }
+        list.onHover = { [weak self] id in self?.hover(id) }
         addSubview(list)
         searchField.font = Typography.row
         searchField.textColor = Theme.Color.textPrimary.nsColor
@@ -275,12 +276,21 @@ package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
         }
         list.footer = makeFooter(content.footer)
         let redraw = painter.show(content.rows)
-        list.show(painter.items, selectedID: painter.selectedID, redraw: redraw)
+        if let hovered = hoveredID, !painter.hasRow(hovered) { hoveredID = nil }
+        list.show(painter.items, selectedID: hoveredID, redraw: redraw)
         resizeToContent()
         needsLayout = true
     }
 
     private lazy var searchRow = SearchRow(field: searchField)
+
+    /// The row under the pointer, lit as a menu lights it; the choice that is on keeps only its ✓.
+    private var hoveredID: String?
+
+    private func hover(_ id: String?) {
+        hoveredID = id
+        list.show(painter.items, selectedID: id)
+    }
 
     private func pick(_ id: String, x: CGFloat?) {
         switch painter.row(id) {
@@ -489,14 +499,13 @@ private enum PopoverLine: Equatable {
 /// Draws the rows of a filter popover: a divider, a group label, a choice, or a path with a checkbox.
 private final class PopoverRowPainter {
     private(set) var items: [DrawnListItem] = []
-    /// The first choice that is on: the list's selected-row fill is its fill.
-    private(set) var selectedID: String?
     private var rows: [PopoverRow] = []
     private var lines: [PopoverLine] = []
     private var indexByID: [String: Int] = [:]
     private let label = TextStamp(style: DesignTokens.Text.labelCaps)
     private let title = TextStamp(font: Typography.row)
     private let note = TextStamp(style: DesignTokens.Text.monoSmall)
+    private let tick = TextStamp(style: DesignTokens.Text.small)
 
     /// Takes the rows; true when they look different from the last ones.
     func show(_ rows: [PopoverRow]) -> Bool {
@@ -507,7 +516,6 @@ private final class PopoverRowPainter {
         var items: [DrawnListItem] = []
         items.reserveCapacity(lines.count)
         var indexByID: [String: Int] = [:]
-        selectedID = nil
         for (index, line) in lines.enumerated() {
             switch line {
             case .divider:
@@ -519,7 +527,6 @@ private final class PopoverRowPainter {
                 let id = "\(index):\(look.title)"
                 items.append(.row(id, height: FilterMetrics.optionRow, label: look.title))
                 indexByID[id] = index
-                if look.isOn, selectedID == nil { selectedID = id }
             case .tick(let look):
                 let id = "\(index):\(look.title)"
                 items.append(.row(id, height: FilterMetrics.optionRow, label: look.title))
@@ -539,11 +546,18 @@ private final class PopoverRowPainter {
         indexByID[id].map { rows[$0] }
     }
 
+    /// True while the rows have the row `id`.
+    func hasRow(_ id: String) -> Bool {
+        indexByID[id] != nil
+    }
+
     /// The note of a choice, or the state of a path, as VoiceOver reads it after the name.
     func spokenValue(_ index: Int) -> String? {
         switch lines[index] {
         case .option(let look):
-            return look.note
+            // The list's selection is the row under the pointer; the choice that is on says so itself.
+            let words = [look.isOn ? "selected" : nil, look.note].compactMap(\.self)
+            return words.isEmpty ? nil : words.joined(separator: ", ")
         case .tick(let look):
             return [look.isOn ? "checked" : "not checked", look.note].compactMap(\.self).joined(separator: ", ")
         case .check(let look):
@@ -571,12 +585,6 @@ private final class PopoverRowPainter {
             let x = rect.minX + DesignTokens.Space.s8
             label.draw(x: x, top: rect.minY, height: rect.height, width: rect.maxX - x, in: view)
         case .option(let look):
-            // A second choice that is on, such as a tag named as the chosen branch, gets its fill here.
-            if look.isOn, !isSelected {
-                let radius = DesignTokens.Radius.sm
-                Theme.Color.surfaceSelected.nsColor.setFill()
-                NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            }
             drawOption(look, in: rect, view: view)
         case .tick(let look):
             drawTick(look, in: rect, view: view)
@@ -610,10 +618,14 @@ private final class PopoverRowPainter {
         typealias Dims = FilterMetrics
         var x = rect.minX + DesignTokens.Space.s8
         if look.isOn {
-            GitIconView.draw(.check, color: Theme.Color.accent, in: Self.square(Dims.checkMark, x: x, in: rect))
+            // The ✓ of the menus of Settings and Workspace settings.
+            tick.set("✓", color: Theme.Color.textBody)
+            tick.draw(x: x, top: rect.minY, height: rect.height, width: Dims.checkMark, in: view)
         }
         x += Dims.checkMark + DesignTokens.Space.s8
-        GitIconView.draw(look.icon, color: look.iconColor, in: Self.square(Dims.icon, x: x, in: rect))
+        // A favourite's star and the current favourite's tag are solid, as in the branch menu.
+        let fill = look.icon == .star || look.icon == .currentBranchFavourite ? look.iconColor : nil
+        GitIconView.draw(look.icon, color: look.iconColor, fill: fill, in: Self.square(Dims.icon, x: x, in: rect))
         x += Dims.checkMark + DesignTokens.Space.s8
         let right = rect.maxX - DesignTokens.Space.s8
         var noteWidth: CGFloat = 0

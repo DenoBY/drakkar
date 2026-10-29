@@ -10,6 +10,8 @@ private enum LogPanelMetrics {
     static let treeIndent = Scale.length(16)
     static let treeIcon: CGFloat = 16
     static let treeChevron: CGFloat = 10
+    /// A row's fill stands this far in from the tree's edges, rounded, as the sidebar's rows do.
+    static let treeRowInset = Scale.length(4)
     /// The filter bar: 34 tall per line, `padding: 0 8px`, chips 4 apart both ways, text field 110 to 220 wide.
     static let filterBar = Scale.length(34)
     static let filterGap = Scale.length(4)
@@ -736,6 +738,23 @@ final class GitLogPanel: FlippedView {
         query.isEmpty || text.localizedCaseInsensitiveContains(query)
     }
 
+    /// The icon of a ref in the Branch popover, as the branch menu marks it: the tag of the current branch,
+    /// the starred tag when it is a favourite too, a star for a favourite, else the branch or the tag.
+    static func refIcon(isTag: Bool, isCurrent: Bool, favourite: Bool) -> GitIcon {
+        if isTag { return .tag }
+        switch (favourite, isCurrent) {
+        case (true, true): return .currentBranchFavourite
+        case (true, false): return .star
+        case (false, true): return .currentBranch
+        case (false, false): return .branch
+        }
+    }
+
+    /// The accent for the current branch and favourites, the remote purple for the others.
+    static func refIconColor(isTag: Bool, isCurrent: Bool, favourite: Bool) -> RGBA {
+        !isTag && (favourite || isCurrent) ? Theme.Color.accentText : Theme.Color.statusRemote
+    }
+
     private func branchContent(_ query: String) -> PopoverContent {
         let current = store.filters.branch
         var rows: [PopoverRow] = [
@@ -760,9 +779,13 @@ final class GitLogPanel: FlippedView {
                 rows.append(
                     .option(
                         title: ref.name,
-                        icon: kind == .tag ? .tag : (favourite ? .star : .branch),
-                        iconColor: favourite ? Theme.Color.accentText : Theme.Color.statusRemote,
-                        note: ref.isCurrent ? "HEAD" : nil,
+                        icon: Self.refIcon(isTag: ref.kind == .tag, isCurrent: ref.isCurrent, favourite: favourite),
+                        iconColor: Self.refIconColor(
+                            isTag: ref.kind == .tag,
+                            isCurrent: ref.isCurrent,
+                            favourite: favourite
+                        ),
+                        note: nil,
                         isOn: current == ref.name
                     ) { [weak self] in self?.pickBranch(ref.name, in: nil) }
                 )
@@ -826,9 +849,13 @@ final class GitLogPanel: FlippedView {
                 rows.append(
                     .option(
                         title: ref.name,
-                        icon: ref.kind == .tag ? .tag : (favourite ? .star : .branch),
-                        iconColor: favourite ? Theme.Color.accentText : Theme.Color.statusRemote,
-                        note: ref.isCurrent ? "HEAD" : nil,
+                        icon: Self.refIcon(isTag: ref.kind == .tag, isCurrent: ref.isCurrent, favourite: favourite),
+                        iconColor: Self.refIconColor(
+                            isTag: ref.kind == .tag,
+                            isCurrent: ref.isCurrent,
+                            favourite: favourite
+                        ),
+                        note: nil,
                         isOn: isOn
                     ) { [weak self] in self?.pickBranch(ref.name, in: name) }
                 )
@@ -1312,10 +1339,11 @@ package final class BranchTree: FlippedView, ClipWidthDocument {
     func resize(width: CGFloat) {
         self.width = width
         for (index, view) in views.enumerated() {
+            let inset = LogPanelMetrics.treeRowInset
             view.frame = NSRect(
-                x: 0,
+                x: inset,
                 y: CGFloat(index) * LogPanelMetrics.treeRow,
-                width: width,
+                width: max(0, width - inset * 2),
                 height: LogPanelMetrics.treeRow
             )
         }
@@ -1383,8 +1411,15 @@ private final class TreeRowView: ClickableSurface {
     private let detail: TextLabel?
     /// The ⌃-click opened the menu; its mouse-up must not filter.
     private var isMenuClick = false
+    private let isSelected: Bool
+    /// The pointer is over the row: a fainter fill than the selected rows'.
+    private var isHovered = false {
+        didSet { restyle() }
+    }
+    private var hoverArea: NSTrackingArea?
 
     init(row: BranchTree.Row, isSelected: Bool) {
+        self.isSelected = isSelected
         self.row = row
         chevron =
             row.group == nil
@@ -1401,7 +1436,10 @@ private final class TreeRowView: ClickableSurface {
         title = TextLabel(row.title, style: DesignTokens.Text.small, color: color)
         if row.isProject { title.font = DesignTokens.Text.title.resized(to: DesignTokens.Text.small.size) }
         detail = row.detail.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted) }
-        super.init(background: isSelected ? Theme.Color.surfaceSelected : nil)
+        super.init(
+            background: isSelected ? Theme.Color.surfaceSelected : nil,
+            cornerRadius: DesignTokens.Radius.sm
+        )
         if let chevron { addSubview(chevron) }
         if let icon { addSubview(icon) }
         addSubview(title)
@@ -1436,6 +1474,31 @@ private final class TreeRowView: ClickableSurface {
         }
     }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self
+        )
+        addTrackingArea(area)
+        hoverArea = area
+        isHovered = isMouseInside
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+    }
+
+    private func restyle() {
+        background = isSelected ? Theme.Color.surfaceSelected : (isHovered ? Theme.Color.surfaceSelectedInactive : nil)
+    }
+
     // ⌃-click is the Mac's right click: open the menu on the way down and swallow the mouse-up.
     override func mouseDown(with event: NSEvent) {
         isMenuClick = event.modifierFlags.contains(.control) && onMenu != nil
@@ -1457,7 +1520,9 @@ private final class TreeRowView: ClickableSurface {
     override func layout() {
         super.layout()
         typealias Dims = LogPanelMetrics
-        let columns = BranchTree.columns(depth: row.depth)
+        // The columns count from the tree's edge; the row stands in from it.
+        let edge = BranchTree.columns(depth: row.depth)
+        let columns = (chevron: edge.chevron - Dims.treeRowInset, icon: edge.icon - Dims.treeRowInset)
         let size = Dims.treeIcon
         if let chevron {
             let side = Dims.treeChevron

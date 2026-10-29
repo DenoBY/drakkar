@@ -240,7 +240,7 @@ struct FilterPopoverTests {
             ]
         )
         #expect(shown.element("main")?.accessibilityValue() as? String == "HEAD")
-        #expect(shown.element("All branches")?.isAccessibilitySelected() == true)
+        #expect(shown.element("All branches")?.accessibilityValue() as? String == "selected")
         #expect(shown.canvas?.accessibilityLabel() == "Branch")
         withExtendedLifetime(shown.window) {}
     }
@@ -278,19 +278,37 @@ struct FilterPopoverTests {
         withExtendedLifetime(shown.window) {}
     }
 
-    @Test("The chosen branch reads as selected and carries the fill; All branches no longer does")
+    @Test("The chosen branch reads as selected with no fill of its own; the fill follows the pointer, as in a menu")
     func chosen() throws {
         let shown = try show("Branch", content: Self.branchContent)
         shown.choices.branch = "origin/main"
         shown.popover.rebuild()
         shown.settle()
-        #expect(shown.element("origin/main")?.isAccessibilitySelected() == true)
-        #expect(shown.element("All branches")?.isAccessibilitySelected() == false)
+        #expect(shown.element("origin/main")?.accessibilityValue() as? String == "selected")
+        #expect(shown.element("All branches")?.accessibilityValue() == nil)
         let list = try #require(shown.list)
         let fill = try #require(list.subviews.first.flatMap { ($0 as? NSScrollView)?.documentView?.subviews.first })
-        let row = try #require(shown.element("origin/main")?.accessibilityFrameInParentSpace())
+        #expect(fill.isHidden)
         let canvas = try #require(shown.canvas)
+        let row = try #require(shown.element("feature/cart")?.accessibilityFrameInParentSpace())
+        let point = canvas.convert(NSPoint(x: row.midX, y: row.midY), to: nil)
+        let move = try #require(
+            NSEvent.mouseEvent(
+                with: .mouseMoved,
+                location: point,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: shown.window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 0,
+                pressure: 0
+            )
+        )
+        canvas.mouseMoved(with: move)
         #expect(!fill.isHidden && fill.frame == row.offsetBy(dx: 0, dy: canvas.frame.minY))
+        canvas.mouseExited(with: move)
+        #expect(fill.isHidden)
         withExtendedLifetime(shown.window) {}
     }
 

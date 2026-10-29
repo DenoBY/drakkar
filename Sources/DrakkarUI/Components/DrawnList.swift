@@ -75,6 +75,12 @@ final class DrawnList: NSView {
         get { canvas.onAction }
         set { canvas.onAction = newValue }
     }
+    /// Runs when the pointer comes onto a row that can be picked, with its id, and `nil` when it leaves
+    /// the rows: a list that lights the row under the pointer, as a menu does, selects it here.
+    var onHover: ((_ id: String?) -> Void)? {
+        get { canvas.onHover }
+        set { canvas.onHover = newValue }
+    }
     /// The width the rows, the header and the footer get: the list's, less a legacy scroller.
     var rowWidth: CGFloat { scroll.contentSize.width }
     private let scroll = ChromeScrollView()
@@ -203,6 +209,12 @@ private final class DrawnListCanvas: NSView, NSViewToolTipOwner {
     var itemActions: ((Int) -> [String])?
     var onAction: ((String, String) -> Void)?
     var onSelectionRect: ((NSRect?) -> Void)?
+    var onHover: ((String?) -> Void)? {
+        didSet { updateTrackingAreas() }
+    }
+    /// The row under the pointer last told to ``onHover``.
+    private var hoveredID: String?
+    private var hoverArea: NSTrackingArea?
     private let label: String
     private var items: [DrawnListItem] = []
     private var tops: [CGFloat] = []
@@ -353,6 +365,35 @@ private final class DrawnListCanvas: NSView, NSViewToolTipOwner {
 
     private func isPickable(_ index: Int) -> Bool {
         items[index].id != nil && items[index].isEnabled
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        hoverArea = nil
+        guard onHover != nil else { return }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self
+        )
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let index = row(at: convert(event.locationInWindow, from: nil)).flatMap { isPickable($0) ? $0 : nil }
+        hover(index.flatMap { items[$0].id })
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hover(nil)
+    }
+
+    private func hover(_ id: String?) {
+        guard id != hoveredID else { return }
+        hoveredID = id
+        onHover?(id)
     }
 
     override func mouseDown(with event: NSEvent) {
