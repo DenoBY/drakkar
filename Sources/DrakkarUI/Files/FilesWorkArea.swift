@@ -588,7 +588,7 @@ private final class NoFileView: FlippedView {
         didSet { findRow.onPress = onFindInFiles }
     }
     private let mark = MarkView()
-    private let openRow = NoFileRow(label: "Open file", key: "⌘P")
+    private let openRow = NoFileRow(label: "Open file", key: "⇧⌘O")
     private let findRow = NoFileRow(label: "Find in files", key: "⇧⌘F")
 
     override init(frame: NSRect) {

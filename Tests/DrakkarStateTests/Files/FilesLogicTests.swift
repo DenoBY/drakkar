@@ -467,6 +467,55 @@ struct QuickOpenTests {
                 == .ignored
         )
     }
+
+    @Test("A pasted path loses its quotes, spaces, ./ and line; the line and column are kept")
+    func pastedQuery() {
+        func read(_ typed: String) -> String {
+            let query = QuickOpenQuery(typed)
+            return "\(query.path) \(query.line.map(String.init) ?? "-") \(query.column.map(String.init) ?? "-")"
+        }
+        #expect(read("app/Helpers/JobUtils.php") == "app/Helpers/JobUtils.php - -")
+        #expect(read("  './app/Helpers/JobUtils.php:77'\n") == "app/Helpers/JobUtils.php 77 -")
+        #expect(read("\"/p/.worktrees/fix/daemon/conn.py:77:5\"") == "/p/.worktrees/fix/daemon/conn.py 77 5")
+        #expect(read("/p/daemon/conn.py:77:5:") == "/p/daemon/conn.py 77 5")
+        #expect(read("Sources/App.cs(77,5)") == "Sources/App.cs 77 5")
+        #expect(read("File \"/p/daemon/conn.py\", line 77, in run") == "/p/daemon/conn.py 77 -")
+        #expect(read("conn") == "conn - -")
+        #expect(read("conn.py:0") == "conn.py - -")
+        #expect(QuickOpenQuery("conn.py:77:5").place == .line(77, column: 4, length: 0))
+        #expect(QuickOpenQuery("conn.py:77").place == .line(77, column: 0, length: 0))
+        #expect(QuickOpenQuery("conn.py").place == nil)
+    }
+
+    @Test("A path typed whole puts its file first, ahead of better fuzzy matches")
+    func exactPathFirst() {
+        let copy = QuickOpenCandidate.Copy(
+            root: URL(filePath: "/p"),
+            name: "main",
+            files: ["app/Helpers/JobUtils.php", "app/Helpers/JobUtils.php.bak", "app/Helpers/Job/Utils.php"],
+            marks: [:]
+        )
+        let ranked = QuickOpen.rank("./app/Helpers/JobUtils.php:12", in: QuickOpen.candidates(active: copy, others: []))
+        #expect(ranked.first?.candidate.path == "app/Helpers/JobUtils.php")
+    }
+
+    @Test("An absolute path drops the root of its copy and puts that copy's file first")
+    func absolutePathInCopy() {
+        let candidates = QuickOpen.candidates(active: active, others: [main])
+        let fromMain = QuickOpen.rank("/p/daemon/conn.py:77:5", in: candidates)
+        #expect(fromMain.first.map { "\($0.candidate.copyName) \($0.candidate.path)" } == "main daemon/conn.py")
+        #expect(fromMain.dropFirst().first.map { "\($0.candidate.copyName) \($0.candidate.path)" } == "fix daemon/conn.py")
+        let fromFix = QuickOpen.rank("'/p/.worktrees/fix/daemon/conn.py'", in: candidates)
+        #expect(fromFix.first.map { "\($0.candidate.copyName) \($0.candidate.path)" } == "fix daemon/conn.py")
+    }
+
+    @Test("An absolute path outside every copy lists the files it ends with, the longest path first")
+    func absolutePathElsewhere() {
+        let candidates = QuickOpen.candidates(active: active, others: [])
+        let ranked = QuickOpen.rank("/Users/me/.drakkar/worktrees/p-1/ws-2/daemon/conn.py:3", in: candidates)
+        #expect(ranked.map(\.candidate.path) == ["daemon/conn.py"])
+        #expect(QuickOpen.rank("/elsewhere/nothing.py", in: candidates).isEmpty)
+    }
 }
 
 @Suite("Files tree Rollback")

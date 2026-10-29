@@ -24,7 +24,7 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
     /// - Parameters:
     ///   - welcome: The list and what was found in Claude Code.
     ///   - version: The app version under the name.
-    ///   - openFolder: Asks for a folder and opens it (⌘O).
+    ///   - openFolder: Asks for a folder and opens it.
     ///   - openSettings: Opens the Settings window (⌘,).
     package init(
         welcome: WelcomeStore,
@@ -76,7 +76,7 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         root.main = firstRun ? self.firstRun : list
         sidebar.show(projectCount: welcome.app.knownProjects.count)
         // No agent counts: Welcome shows only while no project window is open, so none run.
-        statusBar.show(firstRun ? [AppStatusBar.item("No projects yet")] : [], trailing: "⌘O open folder")
+        statusBar.show(firstRun ? [AppStatusBar.item("No projects yet")] : [], trailing: "")
         if let notice = welcome.notice, let window {
             welcome.noticeShown()
             OverlayHost.of(window)?.noticeBase = AppChromeMetrics.statusBarHeight + Metrics.noticeInset

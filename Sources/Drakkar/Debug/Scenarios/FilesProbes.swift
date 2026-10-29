@@ -58,7 +58,7 @@ extension UIProbe {
         return found
     }
 
-    /// The Open file panel (⌘P), while it is open.
+    /// The Open file panel (⇧⌘O), while it is open.
     func quickOpen(in window: NSWindow) -> QuickOpenPanel? {
         views(in: window).compactMap { $0 as? QuickOpenPanel }.first
     }

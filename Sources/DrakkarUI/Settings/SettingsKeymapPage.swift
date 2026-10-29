@@ -122,7 +122,7 @@ struct KeymapPage: View {
             .settingsButtonStyle()
             if case .command = conflict?.owner {
                 SettingsLink(title: "Replace") { model.replace() }
-            } else if !isRecording && shortcut == nil {
+            } else if !isRecording && shortcut == nil && Shortcut(command.defaultKeys) != nil {
                 SettingsLink(title: "Reset to default") { model.resetToDefault(command) }
             }
             if isRecording {

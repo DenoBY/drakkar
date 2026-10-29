@@ -52,7 +52,7 @@ private enum PickerKey {
 /// Search and Open folder… stay put; the two sections scroll, and the header of the section in
 /// view sticks to the top of the list.
 final class ProjectPickerMenu: Surface, OverlayMenu {
-    /// Open folder… ⌘O: the macOS folder panel.
+    /// Open folder…: the macOS folder panel.
     var onOpenFolder: (() -> Void)?
     /// A project of OPEN PROJECTS, by root.
     var onShowOpen: ((URL) -> Void)?
@@ -79,11 +79,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
 
     init(list: ProjectPickerList) {
         self.list = list
-        var folderItem = MenuItem(
-            "Open folder…",
-            icon: .folder,
-            key: "⌘O"
-        )
+        var folderItem = MenuItem("Open folder…", icon: .folder)
         folderItem.iconColor = Theme.Color.textBody
         openFolder = MenuRowView(item: folderItem, entryIndex: 0)
         super.init(
@@ -277,7 +273,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
             color: Theme.Color.textBody
         )
         let detail = TextLabel(
-            "Searched names and paths of open and recent projects. Not here yet? Open its folder above (⌘O).",
+            "Searched names and paths of open and recent projects. Not here yet? Open its folder above.",
             style: DesignTokens.Text.small,
             color: Theme.Color.textMuted
         )
@@ -611,7 +607,7 @@ private final class PickerRowView: Surface, PickerHighlightable {
         }
     }
 
-    /// `text` with the search match in the colour ⌘P uses for matches.
+    /// `text` with the search match in the colour Open file uses for matches.
     private static func marked(_ text: String, _ match: Range<Int>?, style: TextStyle, color: RGBA)
         -> NSAttributedString
     {

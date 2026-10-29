@@ -105,7 +105,7 @@ package final class WindowHooks {
     package var tabContent: [String: (ProjectStore, TabModel) -> NSView] = [:]
     /// Icons of custom tabs by ``CustomTabContent/kind``; a kind without one shows its text glyph.
     package var tabIcons: [String: Icon] = [:]
-    /// Open file ⌘P.
+    /// Open file ⇧⌘O.
     package var openFile: ((ProjectStore) -> Void)?
     /// Opens an absolute file URL in an editor tab of the Files mode, at a one-based line when given.
     package var openFileInEditor: ((ProjectStore, URL, Int?) -> Void)?

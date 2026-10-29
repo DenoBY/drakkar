@@ -25,7 +25,8 @@ struct KeymapConflictTests {
     @Test("The default shortcuts do not clash within a scope")
     func defaultsDoNotClash() {
         let shortcuts = Keymap.shortcuts(in: [:], fixed: [])
-        #expect(shortcuts.count == Keymap.commands.count)
+        // Open folder alone has no default shortcut.
+        #expect(shortcuts.count == Keymap.commands.count - 1)
         for command in Keymap.commands {
             let clashing = Keymap.commands.filter { other in
                 other.id != command.id && other.scope == command.scope

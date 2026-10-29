@@ -7,7 +7,7 @@ package struct KeyCommand: Sendable, Hashable, Identifiable {
     package var name: String
     /// Caps heading the command is listed under.
     package var group: String
-    /// The shortcut of the app menu, as `⇧⌘K`.
+    /// The shortcut of the app menu, as `⇧⌘K`; empty for a command without one.
     package var defaultKeys: String
     /// Action of the menu item, as `commitChanges:`; a command outside the app menu names its own.
     package var selector: String
@@ -226,12 +226,12 @@ package enum Keymap {
 
     private static let menuCommands: [KeyCommand] = [
         KeyCommand(id: "settings", name: "Settings", group: "WINDOW", defaultKeys: "⌘,", selector: "openSettings:"),
-        KeyCommand(id: "open", name: "Open folder", group: "WINDOW", defaultKeys: "⌘O", selector: "openFolder:"),
+        KeyCommand(id: "open", name: "Open folder", group: "WINDOW", defaultKeys: "", selector: "openFolder:"),
         KeyCommand(
             id: "openProject",
             name: "Open a project",
             group: "WINDOW",
-            defaultKeys: "⇧⌘O",
+            defaultKeys: "⌘O",
             selector: "openProjectPicker:"
         ),
         KeyCommand(
@@ -258,7 +258,13 @@ package enum Keymap {
         KeyCommand(id: "sessions", name: "Sessions", group: "WINDOW", defaultKeys: "⌘2", selector: "showSessions:"),
         KeyCommand(id: "reviewMode", name: "Review", group: "WINDOW", defaultKeys: "⌘3", selector: "showReview:"),
         KeyCommand(id: "files", name: "Files", group: "WINDOW", defaultKeys: "⌘4", selector: "showFiles:"),
-        KeyCommand(id: "openFile", name: "Open file", group: "WINDOW", defaultKeys: "⌘P", selector: "openFileQuickly:"),
+        KeyCommand(
+            id: "openFile",
+            name: "Open file",
+            group: "WINDOW",
+            defaultKeys: "⇧⌘O",
+            selector: "openFileQuickly:"
+        ),
         KeyCommand(
             id: "findInFiles",
             name: "Find in files",

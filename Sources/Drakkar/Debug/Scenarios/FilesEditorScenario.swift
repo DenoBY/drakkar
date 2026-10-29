@@ -6,9 +6,10 @@ import Foundation
 
 /// The Files mode: the tree is the folder on disk with ignored entries hidden until the eye shows them and
 /// no empty folders; a file opened from the tree, edited and
-/// saved with ⌘S; ⌘P opens a file by part of its name; ⇧⌘F finds a line, a click picks the match and
+/// saved with ⌘S; ⇧⌘O opens a file by part of its name, or by a pasted absolute `path:line:column` on that
+/// line; ⇧⌘F finds a line, a click picks the match and
 /// Return opens the file on that line; a click on an empty spot of either panel keeps it open; code nested
-/// in code — a template string in JSX — is coloured by what it is; ⌘P in a project without files says what
+/// in code — a template string in JSX — is coloured by what it is; ⇧⌘O in a project without files says what
 /// to type; a dropped final line break is a removal under the last line and a note in Review's diff;
 /// Rollback… in the tree's menu takes a file back.
 enum FilesEditorScenario {
@@ -58,7 +59,7 @@ enum FilesEditorScenario {
             "Sources/DrakkarState/TreeNavigation.swift",
             "Sources/DrakkarCore/Highlight/",
         ),
-        summary: "Files: the tree is the disk, the eye shows ignored; edit and ⌘S; ⌘P opens by name; ⇧⌘F opens a match"
+        summary: "Files: the tree is the disk, the eye shows ignored; edit and ⌘S; ⇧⌘O opens by name or path:line; ⇧⌘F opens a match"
     ) { s in
         let repo = try await s.prepare("Make shop: src/, notes.txt, ignored .env and build/, empty drafts/ and dust/") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -158,8 +159,8 @@ enum FilesEditorScenario {
             _ = try s.ui.treeRow("\(notes) · modified", in: window)
         }
 
-        try await s.step("Press ⌘P (Open File…)") {
-            try s.user.press("p", .command, in: window)
+        try await s.step("Press ⇧⌘O (Open File…)") {
+            try s.user.press("O", .command, in: window)
         } expect: {
             _ = try s.found(s.ui.quickOpen(in: window), "the Open file panel")
             let focused = window.firstResponder as? NSTextView
@@ -255,8 +256,10 @@ enum FilesEditorScenario {
         }
         await s.shot("opened-at-line", of: window)
 
-        try await s.step("Press ⌘P (Open File…) for the banner") {
-            try s.user.press("p", .command, in: window)
+        try await openPastedPathAtLine(repo: repo, window: window, project: project, s: s)
+
+        try await s.step("Press ⇧⌘O (Open File…) for the banner") {
+            try s.user.press("O", .command, in: window)
         } expect: {
             _ = try s.found(s.ui.quickOpen(in: window), "the Open file panel")
         }
@@ -283,8 +286,8 @@ enum FilesEditorScenario {
         }
         await s.shot("nested-highlight", of: window)
 
-        try await s.step("Press ⌘P (Open File…) for the .env file") {
-            try s.user.press("p", .command, in: window)
+        try await s.step("Press ⇧⌘O (Open File…) for the .env file") {
+            try s.user.press("O", .command, in: window)
         } expect: {
             _ = try s.found(s.ui.quickOpen(in: window), "the Open file panel")
         }
@@ -443,7 +446,38 @@ enum FilesEditorScenario {
         }
     }
 
-    /// ⌘P in a project with no files says what to type in place of the empty list.
+    /// A path pasted into Open file as a stack trace writes it, quoted, absolute and with `:line:column`,
+    /// opens that file with the caret there.
+    private static func openPastedPathAtLine(
+        repo: URL,
+        window: NSWindow,
+        project: ProjectStore,
+        s: ScenarioContext
+    ) async throws {
+        let mode = try s.ui.files(of: project)
+        let pasted = "\"\(repo.appending(path: cart).path(percentEncoded: false)):5:12\""
+        try await s.step("Press ⇧⌘O (Open File…) for a pasted path") {
+            try s.user.press("O", .command, in: window)
+        } expect: {
+            _ = try s.found(s.ui.quickOpen(in: window), "the Open file panel")
+        }
+
+        try await s.step("Type \(pasted) and press Return") {
+            s.user.type(pasted + "\n", in: window)
+        } expect: {
+            try s.check(s.ui.quickOpen(in: window) == nil, "the panel closed", got: "still open")
+            let active = try s.found(mode.active, "a file open")
+            try ScenarioCheckFailure.requireEqual(active.path, cart, "the open file")
+            try ScenarioCheckFailure.requireEqual(
+                active.caret,
+                BufferPosition(line: 4, column: 11),
+                "the caret at line 5, column 12, zero-based"
+            )
+        }
+        await s.shot("opened-pasted-path", of: window)
+    }
+
+    /// ⇧⌘O in a project with no files says what to type in place of the empty list.
     private static func openFileWithoutFiles(s: ScenarioContext) async throws {
         let blank = try await s.prepare("Make blank: a repository whose only commit removed its last file") {
             let blank = try await s.disk.makeGitRepository("blank")
@@ -458,7 +492,7 @@ enum FilesEditorScenario {
             try s.user.press("4", .command, in: window)
         } expect: {
             try s.check(project.mode == .files, "the Files mode", got: "\(project.mode)")
-            // ⌘P shows the panel in the window of the project's Files view: wait for it to be on screen.
+            // ⇧⌘O shows the panel in the window of the project's Files view: wait for it to be on screen.
             try s.check(
                 s.ui.views(in: window).contains { $0 is FilesSidebarView },
                 "the Files tree on screen",
@@ -466,8 +500,8 @@ enum FilesEditorScenario {
             )
         }
 
-        try await s.step("Press ⌘P (Open File…)") {
-            try s.user.press("p", .command, in: window)
+        try await s.step("Press ⇧⌘O (Open File…)") {
+            try s.user.press("O", .command, in: window)
         } expect: {
             let panel = try s.found(s.ui.quickOpen(in: window), "the Open file panel")
             let placeholder = try s.ui.label("Type a file name or path", in: window, inside: panel)

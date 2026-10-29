@@ -538,7 +538,7 @@ struct SettingsPageView: View {
                     .worktrees,
                     hint: "Each project gets its own folder there: backend → "
                         + "\(locationExample)/backend-1a2b3c4d/ws-4. Outside the project, so git status, Files "
-                        + "and ⌘P stay clean; Spotlight and Time Machine skip it. Existing .worktrees stay where "
+                        + "and Open file stay clean; Spotlight and Time Machine skip it. Existing .worktrees stay where "
                         + "they are and keep working until deleted.",
                     highlighted: lit(.worktrees)
                 ) {

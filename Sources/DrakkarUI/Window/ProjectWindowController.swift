@@ -440,7 +440,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         projectView?.workspacesArea.tabStrip.showNewTabMenu()
     }
 
-    /// Opens the project picker under "+" in the title bar (⇧⌘O).
+    /// Opens the project picker under "+" in the title bar (⌘O).
     @objc package func openProjectPicker(_ sender: Any?) {
         titleBar.showProjectPicker()
     }
@@ -643,7 +643,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         }
     }
 
-    /// Opens a file by name (⌘P).
+    /// Opens a file by name or path (⇧⌘O).
     @objc package func openFileQuickly(_ sender: Any?) {
         guard let project else { return }
         hooks.openFile?(project)

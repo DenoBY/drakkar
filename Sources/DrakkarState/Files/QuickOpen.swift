@@ -2,7 +2,7 @@ import DrakkarCore
 import Foundation
 import Observation
 
-/// A file Open file (⌘P) can open: a path in one copy of the project.
+/// A file Open file can open: a path in one copy of the project.
 package nonisolated struct QuickOpenCandidate: Sendable, Hashable {
     /// Root of the copy.
     package var copy: URL
@@ -45,6 +45,20 @@ package nonisolated enum QuickOpen {
         var score: Int
         /// Length of the path, the first tie-break.
         var length: Int
+        var exactness = Exactness.inexact
+    }
+
+    /// Whether a candidate's path is the query's, which puts it above every other match.
+    private enum Exactness: Int, Comparable {
+        /// The path, in the copy the query named, or in any copy when it named none.
+        case here
+        /// The path, in another copy.
+        case elsewhere
+        case inexact
+
+        static func < (lhs: Exactness, rhs: Exactness) -> Bool {
+            lhs.rawValue < rhs.rawValue
+        }
     }
 
     /// Candidates checked between two looks at cancellation.
@@ -91,6 +105,10 @@ package nonisolated enum QuickOpen {
 
     /// Orders candidates for a query; an empty query keeps changed files first.
     ///
+    /// The query is read as ``QuickOpenQuery``: its line is left out, and a file whose path is the
+    /// query's comes first. An absolute path inside a copy is matched without the copy's root; one
+    /// outside every copy lists the files it ends with, the longest first.
+    ///
     /// Ignored files come after the project's, whatever their match.
     ///
     /// Stops early and returns nothing when the current task is cancelled, as it is when a
@@ -104,21 +122,41 @@ package nonisolated enum QuickOpen {
     package static func rank(_ query: String, in candidates: [QuickOpenCandidate], limit: Int = 50)
         -> [QuickOpenMatch]
     {
-        let trimmed = query.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else {
-            let group = { (candidate: QuickOpenCandidate) in
-                candidate.mark == .ignored ? 2 : (candidate.mark?.isChange == true ? 0 : 1)
-            }
-            let changedFirst = candidates.sorted { (group($0), $0.path) < (group($1), $1.path) }
-            return changedFirst.prefix(limit).map { QuickOpenMatch(candidate: $0, nameMatches: []) }
+        let path = QuickOpenQuery(query).path
+        guard !path.isEmpty else { return unranked(candidates, limit: limit) }
+        guard path.hasPrefix("/") else { return rank(path, in: candidates, copy: nil, limit: limit) }
+        let roots = Set(candidates.map(\.copy)).map { root in
+            let text = root.path(percentEncoded: false)
+            return (url: root, path: text.hasSuffix("/") ? String(text.dropLast()) : text)
         }
-        let byPath = trimmed.contains("/")
+        let inside = roots.filter { path.hasPrefix($0.path + "/") }.max { $0.path.count < $1.path.count }
+        guard let inside else { return ending(path, in: candidates, limit: limit) }
+        return rank(String(path.dropFirst(inside.path.count + 1)), in: candidates, copy: inside.url, limit: limit)
+    }
+
+    /// Changed files first, then the rest, ignored ones last.
+    private static func unranked(_ candidates: [QuickOpenCandidate], limit: Int) -> [QuickOpenMatch] {
+        let group = { (candidate: QuickOpenCandidate) in
+            candidate.mark == .ignored ? 2 : (candidate.mark?.isChange == true ? 0 : 1)
+        }
+        let changedFirst = candidates.sorted { (group($0), $0.path) < (group($1), $1.path) }
+        return changedFirst.prefix(limit).map { QuickOpenMatch(candidate: $0, nameMatches: []) }
+    }
+
+    /// Ranks for a name or a path relative to a copy; the file at that path comes first, in `copy` before the others.
+    private static func rank(_ needle: String, in candidates: [QuickOpenCandidate], copy: URL?, limit: Int)
+        -> [QuickOpenMatch]
+    {
+        let byPath = needle.contains("/")
         var scored: [Scored] = []
         for (index, candidate) in candidates.enumerated() {
             if index % cancellationStride == 0, Task.isCancelled { return [] }
-            if let found = score(trimmed, candidate, byPath: byPath) { scored.append(found) }
+            guard var found = score(needle, candidate, byPath: byPath) else { continue }
+            if candidate.path == needle { found.exactness = copy == nil || candidate.copy == copy ? .here : .elsewhere }
+            scored.append(found)
         }
         scored.sort { lhs, rhs in
+            if lhs.exactness != rhs.exactness { return lhs.exactness < rhs.exactness }
             let lhsIgnored = lhs.match.candidate.mark == .ignored
             if lhsIgnored != (rhs.match.candidate.mark == .ignored) { return !lhsIgnored }
             if lhs.tier != rhs.tier { return lhs.tier < rhs.tier }
@@ -129,6 +167,21 @@ package nonisolated enum QuickOpen {
             return (left.path, left.copyName) < (right.path, right.copyName)
         }
         return scored.prefix(limit).map(\.match)
+    }
+
+    /// The files an absolute path outside every copy ends with, the longest path first.
+    private static func ending(_ path: String, in candidates: [QuickOpenCandidate], limit: Int) -> [QuickOpenMatch] {
+        var found: [QuickOpenCandidate] = []
+        for (index, candidate) in candidates.enumerated() {
+            if index % cancellationStride == 0, Task.isCancelled { return [] }
+            if path.hasSuffix("/" + candidate.path) { found.append(candidate) }
+        }
+        found.sort { lhs, rhs in
+            if lhs.path.count != rhs.path.count { return lhs.path.count > rhs.path.count }
+            if (lhs.mark == .ignored) != (rhs.mark == .ignored) { return rhs.mark == .ignored }
+            return lhs.copyName < rhs.copyName
+        }
+        return found.prefix(limit).map { QuickOpenMatch(candidate: $0, nameMatches: Array(0..<$0.name.utf16.count)) }
     }
 
     private static func score(_ query: String, _ candidate: QuickOpenCandidate, byPath: Bool) -> Scored? {

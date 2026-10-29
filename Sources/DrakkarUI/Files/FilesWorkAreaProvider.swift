@@ -5,7 +5,7 @@ import DrakkarState
 /// Window-level actions the Files views ask for: panels over the window and Review.
 @MainActor
 protocol FilesActions: AnyObject {
-    /// Shows Open file (⌘P).
+    /// Shows Open file (⇧⌘O).
     func openQuickly(_ project: ProjectStore)
     /// Shows Find in files (⇧⌘F), limited to a folder when one is given.
     func findInFiles(_ project: ProjectStore, folder: String?)

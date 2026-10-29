@@ -30,7 +30,7 @@ package final class FirstRunView: FlippedView {
     private let content = FlippedView()
     private let mark = MarkView()
     private let warning = ClaudeWarning()
-    private let openButton = WelcomeOpenButton(title: "Open folder…", shortcut: "⌘O")
+    private let openButton = WelcomeOpenButton(title: "Open folder…", shortcut: nil)
     private let heading = TextLabel(
         "Found in Claude Code",
         style: DesignTokens.Text.heading,

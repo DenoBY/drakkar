@@ -2,10 +2,11 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Open file (⌘P): a fuzzy list of files, near the top of the window.
+/// Open file (⇧⌘O): a fuzzy list of files, near the top of the window.
 ///
-/// ↵ opens the file in a file tab; ⌥↵ opens a changed file in Review for its copy;
-/// ⇥ switches between this tab's copy and all copies; ⌘P again ticks or clears Include ignored.
+/// ↵ opens the file in a file tab, on the line a pasted `path:77` names; ⌥↵ opens a changed file in
+/// Review for its copy; ⇥ switches between this tab's copy and all copies; ⇧⌘O again ticks or clears
+/// Include ignored.
 package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
     private let store: FilesStore
     private weak var actions: (any FilesActions)?
@@ -52,7 +53,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         )
         field.delegate = self
         scope.onChange = { [weak self] _ in self?.requestMatches() }
-        includeIgnored.toolTip = "Also files git ignores: .venv, node_modules, vendor, build output. ⌘P again flips it"
+        includeIgnored.toolTip = "Also files git ignores: .venv, node_modules, vendor, build output. ⇧⌘O again flips it"
         includeIgnored.onChange = { [weak self] on in self?.setIncludesIgnored(on) }
         if store.quickOpenIncludesIgnored { store.loadIgnoredFiles(in: store.active?.copy ?? store.copyPath) }
         listScroll.drawsBackground = false
@@ -168,7 +169,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         return hints
     }
 
-    /// The Open file shortcut, ⌘P unless the keymap changed it: pressed here, it flips Include ignored.
+    /// The Open file shortcut, ⇧⌘O unless the keymap changed it: pressed here, it flips Include ignored.
     private var openFileKeys: String? {
         Keymap.keys(ofCommand: "openFile", in: store.project?.app?.settings.keymap ?? [:])
     }
@@ -213,7 +214,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
             actions?.review(project, candidate.copy, file: candidate.path)
             return
         }
-        store.open(candidate.path, in: candidate.copy)
+        store.open(candidate.path, in: candidate.copy, at: QuickOpenQuery(field.stringValue).place)
     }
 
     // MARK: - Field
