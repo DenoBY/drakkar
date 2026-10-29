@@ -812,10 +812,12 @@ struct WorkspaceSettingsView: View {
         let port = Text("$PORT").font(mono).foregroundStyle(Theme.Color.textBody.color)
         let base = Text("$DRAKKAR_PORT_BASE").font(mono).foregroundStyle(Theme.Color.textBody.color)
         let last = Text("$DRAKKAR_PORT_BASE+9").font(mono).foregroundStyle(Theme.Color.textBody.color)
+        // In a workspace of a folder each project has its own ten, by its place in the folder.
+        let owner = if case .member = form.place { "Each project of a workspace" } else { "Each workspace" }
         return HStack(spacing: DesignTokens.Space.s6) {
             SettingsIcon(data: Icon.info.pathData)
                 .icon(size: WorkspaceSettingsMetrics.portsIcon, color: Theme.Color.textMuted.color)
-            Text("Each workspace gets 10 ports: \(port), \(base)…\(last)")
+            Text("\(owner) gets 10 ports: \(port), \(base)…\(last)")
                 .font(fonts.small)
                 .foregroundStyle(Theme.Color.textMuted.color)
                 .fixedSize(horizontal: false, vertical: true)

@@ -185,7 +185,7 @@ package enum WorkspaceSetupGuide {
         + "backend), ask.\n"
         + "- Each project gets ten ports of its own: $\(WorkspaceEnvironment.port) and "
         + "$\(WorkspaceEnvironment.portBase) are its first. A neighbour's ten start at "
-        + "$\(WorkspaceEnvironment.groupPortBase) + 10 * its place in the folder (listed below).\n"
+        + "$\(WorkspaceEnvironment.groupPortBase) + 10 * its place in the folder (workspace_settings lists the places).\n"
         + "- A project's folder in a workspace has the same name as in the main checkout, so never name "
         + "containers, compose projects (COMPOSE_PROJECT_NAME, which docker compose otherwise takes from the "
         + "folder) or volumes after the folder: take the names from $\(WorkspaceEnvironment.key).\n"
