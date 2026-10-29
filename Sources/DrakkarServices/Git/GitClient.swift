@@ -164,13 +164,6 @@ package protocol GitClient: Sendable {
     /// exists or not.
     func setTracking(_ tracking: BranchTracking, of name: String, in repository: URL) async throws
 
-    /// Returns the commits of HEAD its upstream does not have, merges included; without an upstream, or when git
-    /// refuses it (gone, a detached HEAD), those no remote-tracking branch has.
-    ///
-    /// Empty when there are no remote-tracking branches at all, when git cannot answer either, and when the
-    /// task is cancelled: it never throws.
-    func unpushedHeadCommits(in repository: URL) async -> Set<String>
-
     /// Returns the commits the local branch `name` pointed at, one per reflog entry, newest first: the
     /// last is where it was made. Empty when the reflog is off.
     func reflogTips(of name: String, in repository: URL) async throws -> [String]

@@ -111,47 +111,6 @@ struct CommitGraphTests {
         #expect(rows.map(\.width) == [2, 2, 2, 2, 2])
     }
 
-    @Test(
-        "Unpushed commits mark their dots and the lane down to origin, past a side branch; a merge's second parent is not"
-    )
-    func unpushedPath() {
-        // U2 and the merge U1 are not on origin; O is origin/master, X a side branch drawn between them.
-        let rows = CommitGraph.layout(
-            [
-                Self.commit("U2", ["U1"], head: true),
-                Self.commit("X", ["O"]),
-                Self.commit("U1", ["O", "F"]),
-                Self.commit("F", ["O"]),
-                Self.commit("O", ["B"]),
-                Self.commit("B"),
-            ],
-            unpushed: ["U2", "U1"]
-        )
-        #expect(rows.map(\.isUnpushed) == [true, false, true, false, false, false])
-        let marked = { (kind: GraphLine.Kind, lane: Int) in
-            GraphLine(kind: kind, lane: lane, color: 0, isUnpushed: true)
-        }
-        #expect(rows[0].lines == [marked(.outOfNode, 0)])
-        #expect(rows[1].lines == [marked(.through, 0), Self.line(.outOfNode, 1, 1)])
-        #expect(
-            rows[2].lines == [
-                marked(.intoNode, 0), marked(.outOfNode, 0), Self.line(.through, 1, 1), Self.line(.outOfNode, 2, 2),
-            ]
-        )
-        #expect(
-            rows[3].lines == [
-                marked(.through, 0), Self.line(.through, 1, 1), Self.line(.intoNode, 2, 2), Self.line(.outOfNode, 2, 2),
-            ]
-        )
-        #expect(
-            rows[4].lines == [
-                marked(.intoNode, 0), Self.line(.outOfNode, 0, 0), Self.line(.intoNode, 1, 1),
-                Self.line(.intoNode, 2, 2),
-            ]
-        )
-        #expect(rows[5].lines == [Self.line(.intoNode, 0, 0)])
-    }
-
     @Test("A parent missing from a limited log keeps its lane open")
     func missingParent() {
         let rows = CommitGraph.layout([Self.commit("b", ["a"], head: true)])

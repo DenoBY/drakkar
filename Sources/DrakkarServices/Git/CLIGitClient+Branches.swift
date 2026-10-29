@@ -12,9 +12,6 @@ extension GitClient {
 
     /// No upstream: clients without a config, such as test fakes, track nothing.
     package func tracking(of name: String, in repository: URL) async throws -> BranchTracking? { nil }
-
-    /// Nothing unpushed: clients without remotes, such as test fakes, have nowhere to push.
-    package func unpushedHeadCommits(in repository: URL) async -> Set<String> { [] }
 }
 
 extension CLIGitClient {
@@ -66,36 +63,6 @@ extension CLIGitClient {
         // `config --get` exits with 1 when the key is not set.
         let value = Self.trimmed(try await git(["config", "--get", key], in: repository, accepting: [0, 1]))
         return value.isEmpty ? nil : value
-    }
-
-    package func unpushedHeadCommits(in repository: URL) async -> Set<String> {
-        do {
-            // With nothing fetched or pushed every commit would count, the whole history.
-            let remoteBranches = try await git(["for-each-ref", "--count=1", "refs/remotes"], in: repository)
-            guard !Self.trimmed(remoteBranches).isEmpty else { return [] }
-            // A gone upstream and a detached HEAD have none: git exits with 128. A local upstream (`.`) is no
-            // remote's.
-            let upstream = try await git(
-                ["rev-parse", "--verify", "--quiet", "--symbolic-full-name", "@{upstream}"],
-                in: repository,
-                accepting: [0, 1, 128]
-            )
-            let pushed = Self.trimmed(upstream)
-            let not = upstream.succeeded && pushed.hasPrefix("refs/remotes/") ? [pushed] : ["--remotes"]
-            // An unborn HEAD has no commits: git exits with 128.
-            let listed = try await git(
-                ["rev-list", "HEAD", "--not"] + not + ["--"],
-                in: repository,
-                accepting: [0, 128]
-            )
-            guard listed.succeeded else { return [] }
-            return Set(listed.stdoutText.split(whereSeparator: \.isNewline).map(String.init))
-        } catch is CancellationError {
-            return []
-        } catch {
-            Self.log.error("Unpushed commits unreadable: \(String(describing: error), privacy: .private)")
-            return []
-        }
     }
 
     package func deleteRemoteBranch(_ name: String, remote: String, in repository: URL) async throws {

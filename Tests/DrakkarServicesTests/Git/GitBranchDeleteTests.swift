@@ -5,7 +5,7 @@ import Testing
 @testable import DrakkarServices
 
 @Suite(
-    "CLIGitClient: unpushed commits, merged branches, deleting and restoring branches",
+    "CLIGitClient: merged branches, deleting and restoring branches",
     .enabled(if: TempRepository.gitAvailable, "git is not installed")
 )
 struct GitBranchDeleteTests {
@@ -36,75 +36,6 @@ struct GitBranchDeleteTests {
         func onOrigin(_ ref: String) async -> String? {
             try? await origin.git("rev-parse", "--verify", "--quiet", ref)
         }
-    }
-
-    // MARK: - Unpushed
-
-    @Test("HEAD's commits its upstream lacks, a merge among them, are unpushed")
-    func unpushedAgainstUpstream() async throws {
-        let setup = try await Pushed()
-        let repo = setup.repo
-        #expect(await git.unpushedHeadCommits(in: repo.url).isEmpty)
-        try await repo.git("switch", "-q", "-c", "side")
-        let side = try await setup.commit("side")
-        try await repo.git("switch", "-q", "main")
-        let own = try await setup.commit("own")
-        try await repo.git("merge", "-q", "--no-ff", "-m", "merge side", "side")
-        let merge = try await repo.git("rev-parse", "HEAD")
-        #expect(await git.unpushedHeadCommits(in: repo.url) == [side, own, merge])
-    }
-
-    @Test("Against the upstream, not every remote: a commit another remote branch has is still unpushed")
-    func upstreamRatherThanRemotes() async throws {
-        let setup = try await Pushed()
-        let repo = setup.repo
-        try await repo.git("switch", "-q", "-c", "feature")
-        try await repo.git("push", "-q", "-u", "origin", "feature")
-        try await repo.git("switch", "-q", "main")
-        let shared = try await setup.commit("shared")
-        try await repo.git("push", "-q", "origin", "main")
-        try await repo.git("switch", "-q", "feature")
-        try await repo.git("merge", "-q", "--ff-only", "main")
-        #expect(await git.unpushedHeadCommits(in: repo.url) == [shared])
-    }
-
-    @Test("A gone upstream falls back to the remote branches; nothing unpushed is empty")
-    func goneUpstream() async throws {
-        let setup = try await Pushed()
-        let repo = setup.repo
-        try await repo.git("switch", "-q", "-c", "gone")
-        try await repo.git("push", "-q", "-u", "origin", "gone")
-        try await setup.origin.git("branch", "-q", "-D", "gone")
-        try await repo.git("fetch", "-q", "--prune")
-        #expect(
-            try await repo.git("for-each-ref", "--format=%(upstream:trackshort)%(upstream)", "refs/heads/gone")
-                == "refs/remotes/origin/gone"
-        )
-        #expect(await git.unpushedHeadCommits(in: repo.url).isEmpty)
-        let own = try await setup.commit("own")
-        #expect(await git.unpushedHeadCommits(in: repo.url) == [own])
-    }
-
-    @Test("A detached HEAD has no upstream: its commits no remote branch has are unpushed")
-    func detachedHead() async throws {
-        let setup = try await Pushed()
-        let repo = setup.repo
-        try await repo.git("switch", "-q", "--detach", "main")
-        #expect(await git.unpushedHeadCommits(in: repo.url).isEmpty)
-        let own = try await setup.commit("own")
-        #expect(await git.unpushedHeadCommits(in: repo.url) == [own])
-    }
-
-    @Test("Without a remote, or with nothing fetched from it, nothing is unpushed")
-    func withoutRemote() async throws {
-        let repo = try await TempRepository()
-        #expect(await git.unpushedHeadCommits(in: repo.url).isEmpty)
-        try repo.write("a.txt", "a\n")
-        try await repo.commitAll("a")
-        #expect(await git.unpushedHeadCommits(in: repo.url).isEmpty)
-        let origin = try await TempRepository(bare: true)
-        try await repo.git("remote", "add", "origin", origin.url.path(percentEncoded: false))
-        #expect(await git.unpushedHeadCommits(in: repo.url).isEmpty)
     }
 
     // MARK: - Merged

@@ -464,12 +464,10 @@ final class GitLogTable: NSView {
                 path.addLine(to: x == nodeX ? toBelow(line.lane) : CGPoint(x: x, y: centerY + step))
             }
             context.addPath(path)
-            let color = line.isUnpushed ? GitColors.unpushed : GitColors.lane(line.color)
-            context.setStrokeColor(color.nsColor.cgColor)
+            context.setStrokeColor(GitColors.lane(line.color).nsColor.cgColor)
             context.strokePath()
         }
-        let nodeColor = cell.isUnpushed ? GitColors.unpushed : GitColors.lane(cell.color)
-        fillNode(at: NSPoint(x: nodeX, y: centerY), color: nodeColor, context: context)
+        fillNode(at: NSPoint(x: nodeX, y: centerY), color: GitColors.lane(cell.color), context: context)
         context.restoreGState()
     }
 

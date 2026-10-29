@@ -4,10 +4,10 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Branches of the Git log's tree picked and deleted: the commits of main not on origin yet are drawn green
-/// down to origin/main; a click filters the log, ⇧ and ⌘ pick more branches and leave the log as it is; the
-/// right-click menu deletes the merged ones at once, keeping main, and Undo brings them back with their
-/// upstream; a branch with work of its own and its origin branch go after the question, on the remote too.
+/// Branches of the Git log's tree picked and deleted: a click filters the log, ⇧ and ⌘ pick more branches and
+/// leave the log as it is; the right-click menu deletes the merged ones at once, keeping main, and Undo brings
+/// them back with their upstream; a branch with work of its own and its origin branch go after the question, on
+/// the remote too.
 ///
 /// Everything is deleted in the scenario's own repository and its bare remote, both in the scenario's root.
 enum GitLogBranchDeleteScenario {
@@ -19,7 +19,6 @@ enum GitLogBranchDeleteScenario {
     static let coupons = "coupons"
     static let pushed = "Add the cart"
     static let couponsCommit = "Add coupons"
-    static let unpushed = ["Show the cart total", "Round the total to cents", "Name the cart in the title"]
 
     static let scenario = Scenario(
         block: .git,
@@ -35,13 +34,12 @@ enum GitLogBranchDeleteScenario {
             "Sources/DrakkarServices/Git/CLIGitClient+Branches.swift",
         ),
         summary:
-            "Git log branches: unpushed commits green down to origin/main; click filters, ⇧ and ⌘ pick without "
-            + "filtering; Delete 2 branches with 1 kept, Undo brings them back with their upstream; an unmerged "
-            + "branch and its origin branch go after Delete anyway, on the bare remote too"
+            "Git log branches: click filters, ⇧ and ⌘ pick without filtering; Delete 2 branches with 1 kept, Undo "
+            + "brings them back with their upstream; an unmerged branch and its origin branch go after Delete "
+            + "anyway, on the bare remote too"
     ) { s in
         let (repo, origin) = try await s.prepare(
-            "Make shop pushed to a bare origin, with \(cleanup), \(typo) merged, \(coupons) unmerged and pushed, "
-                + "and three commits of main not pushed"
+            "Make shop pushed to a bare origin, with \(cleanup), \(typo) merged and \(coupons) unmerged and pushed"
         ) {
             let repo = try await s.disk.makeGitRepository("shop")
             try await s.disk.commit(pushed, writing: ["cart.txt": "cart\n"], in: repo)
@@ -60,9 +58,6 @@ enum GitLogBranchDeleteScenario {
             _ = try await s.disk.git(["branch", cleanup], in: repo)
             _ = try await s.disk.git(["branch", typo], in: repo)
             _ = try await s.disk.git(["push", "-q", "-u", "origin", typo], in: repo)
-            for (index, subject) in unpushed.reversed().enumerated() {
-                try await s.disk.commit(subject, writing: ["total.txt": "\(index)\n"], in: repo)
-            }
             return (repo, origin)
         }
         let hashes = try await s.prepare("Note where \(cleanup) and \(typo) point") {
@@ -77,30 +72,12 @@ enum GitLogBranchDeleteScenario {
             try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
             let rows = try commits(in: window, s: s)
             try s.check(
-                Set(rows.map(\.name)) == Set(unpushed + [couponsCommit, pushed, "Start shop"]),
+                Set(rows.map(\.name)) == [couponsCommit, pushed, "Start shop"],
                 "every commit in the log",
                 got: names(rows)
             )
-            let green = try greens(in: window, s: s)
-            for subject in unpushed {
-                try s.check(
-                    green[subject]?.dot == true,
-                    "the dot of “\(subject)” green, not pushed",
-                    got: "\(green)"
-                )
-            }
-            try s.check(
-                green[pushed]?.dot == false && green[pushed]?.above == true && green[pushed]?.below == false,
-                "origin/main's “\(pushed)” with its own dot, the green line ending in it from above",
-                got: "\(green[pushed].map { "\($0)" } ?? "no row")"
-            )
-            for subject in [couponsCommit, "Start shop"] {
-                try s.check(green[subject]?.dot == false, "the dot of “\(subject)” not green", got: "\(green)")
-            }
-            try s.check(green["Start shop"]?.above == false, "no green below origin/main", got: "\(green)")
             _ = try treeRow(cleanup, in: window, s: s)
         }
-        await s.shot("unpushed-green", of: window)
 
         try await s.step("Click \(cleanup) in the branch tree") {
             try s.user.press(try treeRow(cleanup, in: window, s: s))
@@ -254,73 +231,6 @@ enum GitLogBranchDeleteScenario {
 
     private static func names(_ rows: [AccessibleElement]) -> String {
         rows.map { $0.isSelected ? "[\($0.name)]" : $0.name }.joined(separator: " | ")
-    }
-
-    /// Where a row's graph is drawn in the unpushed green: its dot, the line above the dot and the line below it.
-    private struct Green {
-        let dot: Bool
-        let above: Bool
-        let below: Bool
-    }
-
-    /// Where the graph of each row of the log is drawn in the unpushed green, by subject.
-    private static func greens(
-        in window: NSWindow,
-        s: ScenarioContext
-    ) throws -> [String: Green] {
-        let list = try s.found(
-            s.ui.views(in: window).first { $0.accessibilityRole() == .list && $0.accessibilityLabel() == "Commits" },
-            "the log's commits"
-        )
-        var found: [String: Green] = [:]
-        for element in list.accessibilityChildren() ?? [] {
-            guard let row = element as? NSAccessibilityElement, let subject = row.accessibilityLabel() else { continue }
-            let frame = row.accessibilityFrameInParentSpace()
-            // The graph is at the row's left; the subject, author and date are never green.
-            let strip = NSRect(x: frame.minX, y: frame.minY, width: min(frame.width, 80), height: frame.height)
-            found[subject] = try green(in: strip, of: list, s: s)
-        }
-        return found
-    }
-
-    /// Whether `rect` of `view` is drawn in the unpushed green: a dot is a run across the middle line wider
-    /// than a lane's line; above and below are any green in the top and the bottom quarter.
-    private static func green(
-        in rect: NSRect,
-        of view: NSView,
-        s: ScenarioContext
-    ) throws -> Green {
-        let bitmap = try s.found(view.bitmapImageRepForCachingDisplay(in: rect), "a bitmap of the log")
-        view.cacheDisplay(in: rect, to: bitmap)
-        let scale = CGFloat(bitmap.pixelsWide) / rect.width
-        // The bitmap holds the display's colours: the green is compared as drawn there.
-        let target = try s.found(
-            Theme.Color.statusDone.nsColor.usingColorSpace(bitmap.colorSpace),
-            "the unpushed green in the log's colours"
-        )
-        func isGreen(_ x: Int, _ y: Int) -> Bool {
-            guard let color = bitmap.colorAt(x: x, y: y), color.alphaComponent > 0.9 else { return false }
-            let tolerance = 0.06
-            return abs(color.redComponent - target.redComponent) < tolerance
-                && abs(color.greenComponent - target.greenComponent) < tolerance
-                && abs(color.blueComponent - target.blueComponent) < tolerance
-        }
-        let height = bitmap.pixelsHigh
-        let quarter = max(1, height / 4)
-        func anyGreen(_ rows: Range<Int>) -> Bool {
-            rows.contains { y in (0..<bitmap.pixelsWide).contains { x in isGreen(x, y) } }
-        }
-        // The bitmap's first line is the top of what it shows.
-        let above = anyGreen(0..<quarter)
-        let below = anyGreen((height - quarter)..<height)
-        var widest = 0
-        var run = 0
-        for x in 0..<bitmap.pixelsWide {
-            run = isGreen(x, height / 2) ? run + 1 : 0
-            widest = max(widest, run)
-        }
-        // Lines are 2 points wide, dots 8 across.
-        return Green(dot: CGFloat(widest) / scale > 4, above: above, below: below)
     }
 
     // MARK: - The branch tree and the filter

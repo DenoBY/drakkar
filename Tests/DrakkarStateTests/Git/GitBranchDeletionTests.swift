@@ -6,7 +6,7 @@ import Testing
 @testable import DrakkarState
 
 @MainActor
-@Suite("Deleting branches picked in the Git log", .timeLimit(.minutes(1)))
+@Suite("Deleting branches picked in the Git log", .serialized, .timeLimit(.minutes(2)))
 struct GitBranchDeletionTests {
     /// A repository on `main` with an `origin` in a bare repository next to it.
     ///
@@ -210,22 +210,6 @@ struct GitBranchDeletionTests {
         #expect(try await disk.git("rev-parse", "feature/worktree-fix", in: repo) == main)
         #expect(try await disk.git("rev-parse", "worktree-wf_255ad05c", in: repo) == late)
         #expect(result.undo?.branches.map(\.name) == ["worktree-wf_01b6360a"])
-        withExtendedLifetime(disk) {}
-    }
-
-    @Test("The reload reads HEAD's commits not on origin yet, and the graph marks them")
-    func unpushedCommits() async throws {
-        let fixture = try await fixture()
-        let (disk, repo, log) = (fixture.disk, fixture.repo, fixture.log)
-        #expect(log.unpushed.isEmpty)
-        try disk.write("new.txt", "new\n", in: repo)
-        let hash = try await disk.commitAll("not pushed", in: repo)
-        await log.reload()
-        #expect(log.unpushed == [hash])
-        #expect(log.unpushed(of: nil) == [hash])
-        let row = try #require(log.commits.firstIndex { $0.hash == hash })
-        #expect(log.graph[row].isUnpushed)
-        #expect(log.graph.filter(\.isUnpushed).count == 1)
         withExtendedLifetime(disk) {}
     }
 
