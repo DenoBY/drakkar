@@ -94,6 +94,31 @@ struct CoveredMouseTests {
         #expect(NSCursor.current == NSCursor.pointingHand)
     }
 
+    @Test("A cursor update over a control floating on the editor keeps its pointing hand")
+    func cursorUpdateUnderFloatingControl() throws {
+        let editor = try editor()
+        let control = Surface()
+        control.showsPointingHand = true
+        control.frame = NSRect(x: 100, y: 10, width: 60, height: 30)
+        try #require(window.contentView).addSubview(control)
+        let update = try #require(
+            NSEvent.enterExitEvent(
+                with: .cursorUpdate,
+                location: NSPoint(x: 130, y: 375),
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                trackingNumber: 0,
+                userData: nil
+            )
+        )
+        NSCursor.pointingHand.set()
+        editor.cursorUpdate(with: update)
+        #expect(NSCursor.current == NSCursor.pointingHand)
+    }
+
     @Test("Over a dialog a move in a transcript leaves the cursor alone")
     func transcriptUnderDialog() throws {
         let content = try #require(window.contentView)

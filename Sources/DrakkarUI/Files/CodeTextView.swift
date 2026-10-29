@@ -849,8 +849,11 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         setTextCursor(at: event.locationInWindow)
     }
 
+    // NSTextView sets the I-beam on any cursor update, also one that reaches it as the mouse comes off
+    // the scroller onto a control on top, after the control has set its hand.
     override func cursorUpdate(with event: NSEvent) {
-        if !setTextCursor(at: event.locationInWindow) { super.cursorUpdate(with: event) }
+        guard !setTextCursor(at: event.locationInWindow), receivesMouse(at: event.locationInWindow) else { return }
+        super.cursorUpdate(with: event)
     }
 
     override func flagsChanged(with event: NSEvent) {
