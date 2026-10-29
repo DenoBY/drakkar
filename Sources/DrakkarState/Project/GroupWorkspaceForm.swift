@@ -25,40 +25,22 @@ package struct GroupFormProject: Sendable, Hashable {
     }
 }
 
-/// One line of the Folder preview: a project's worktree or a link to a file of the root.
-package struct GroupFolderLine: Sendable, Hashable {
-    package enum Kind: Sendable, Hashable {
-        case worktree
-        case link
-    }
-
-    package var kind: Kind
-    /// `api/`, `CLAUDE.md`.
-    package var name: String
-    /// `worktree · feature/refunds from main`, `→ ivroshe/CLAUDE.md`.
-    package var note: String
-}
-
 /// The Projects and Folder parts of the New workspace form of a folder of several repositories: which
-/// projects get a worktree, from which base, and what the workspace's folder holds.
+/// projects get a worktree, from which base, and where the workspace's folder goes.
 package struct GroupWorkspaceForm: Sendable, Hashable {
     /// The folder's name, `ivroshe`.
     package var root: String
     /// Every project of the folder, the root first when it is a repository.
     package var projects: [GroupFormProject]
-    /// The root's files each workspace's folder links to; empty for a root that is a repository, whose
-    /// files come with its worktree.
-    package var rootFiles: [String]
     /// Where the workspaces of the folder go; `nil` when it cannot be read.
     package var workspacesFolder: URL?
     private var checked: Set<String>
     private var bases: [String: String] = [:]
 
     /// Creates the form with nothing checked but the root itself.
-    package init(root: String, projects: [GroupFormProject], rootFiles: [String] = [], workspacesFolder: URL? = nil) {
+    package init(root: String, projects: [GroupFormProject], workspacesFolder: URL? = nil) {
         self.root = root
         self.projects = projects
-        self.rootFiles = rootFiles
         self.workspacesFolder = workspacesFolder
         checked = Set(projects.filter(\.isRoot).map(\.name))
     }
@@ -97,9 +79,6 @@ package struct GroupWorkspaceForm: Sendable, Hashable {
     /// The checked projects, in the folder's order.
     package var chosen: [GroupFormProject] { projects.filter(isChecked) }
 
-    /// The projects left out: the agent reads them in the root.
-    package var leftOut: [GroupFormProject] { projects.filter { !isChecked($0) } }
-
     /// True once a project besides the root is checked: a workspace needs one.
     package var canCreate: Bool { chosen.contains { !$0.isRoot } }
 
@@ -115,31 +94,16 @@ package struct GroupWorkspaceForm: Sendable, Hashable {
         return dirty.map { "\($0.name) has \($0.uncommitted)" }.joined(separator: ", ")
     }
 
-    /// The note at the right of the settings line: `setup in api, web`, or `no setup`.
+    /// Returns true when `project` is checked and runs no setup in the workspace: its row says `no setup`.
     ///
-    /// Only projects: the root's setup is its window's and never runs for a workspace.
-    package var setupNote: String {
-        let names = chosen.filter { $0.hasSetup && !$0.isRoot }.map(\.name)
-        return names.isEmpty ? "no setup" : "setup in " + names.joined(separator: ", ")
+    /// Never the root: its setup is its window's and never runs for a workspace.
+    package func lacksSetup(_ project: GroupFormProject) -> Bool {
+        isChecked(project) && !project.isRoot && !project.hasSetup
     }
 
     /// The folder a workspace named `name` gets.
     package func folder(named name: String) -> URL? {
         workspacesFolder?.appending(path: name, directoryHint: .isDirectory)
-    }
-
-    /// What the workspace's folder holds with the branch `branch`: a worktree per checked project, then the
-    /// links to the root's files.
-    package func preview(branch: String) -> [GroupFolderLine] {
-        let worktrees = chosen.map { project in
-            GroupFolderLine(
-                kind: .worktree,
-                name: project.isRoot ? "./" : project.name + "/",
-                note: "worktree · \(branch) from \(base(of: project))"
-            )
-        }
-        let links = rootFiles.map { GroupFolderLine(kind: .link, name: $0, note: "→ \(root)/\($0)") }
-        return worktrees + links
     }
 
     /// The request's projects: every checked one with its base.
@@ -175,23 +139,9 @@ extension ProjectStore {
             isRepository: repository.isGit,
             settings: app?.settings ?? Settings()
         )
-        var files: [String] = []
-        if !repository.isGit {
-            let leaving = repository.projects.map(\.path) + (layout?.root.map { [$0] } ?? [])
-            do {
-                files = try await services.worktrees.rootFileNames(
-                    project.root,
-                    leaving: leaving,
-                    preferences: app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
-                )
-            } catch {
-                Self.log.error("Reading the root's files failed: \(String(describing: error), privacy: .private)")
-            }
-        }
         return GroupWorkspaceForm(
             root: project.name,
             projects: projects,
-            rootFiles: files,
             workspacesFolder: layout?.workspacesFolder(project: project.root)
         )
     }

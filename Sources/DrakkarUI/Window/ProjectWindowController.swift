@@ -345,9 +345,10 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             // Re-check after await: the project may have closed or another one been selected meanwhile.
             guard let self, let window = self.window, self.model.selectedProject === project else { return }
             let dialog = NewGroupWorkspaceDialog(project: project, form: form, suggestedName: name, filledWith: request)
-            dialog.onOpenWorkspaceSettings = { [weak self, weak project] in
-                guard let self, let project else { return }
-                self.showWorkspaceSettings(for: project)
+            dialog.onOpenWorkspaceSettings = { [weak self, weak project] folder in
+                guard let self, let member = project?.rootRepositories.first(where: { $0.project.path == folder })
+                else { return }
+                self.showWorkspaceSettings(for: member.store)
             }
             dialog.onEditBranchTypes = { [weak self] in self?.hooks.openSettings?("git") }
             dialog.show(in: window)

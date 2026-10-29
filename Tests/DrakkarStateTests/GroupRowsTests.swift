@@ -84,29 +84,20 @@ struct GroupRowsTests {
         #expect(failed == "infra not added to \(model.name)")
     }
 
-    @Test("The form checks nothing at first, then lists the checked projects' worktrees and the links to the root")
+    @Test("The form checks nothing at first, then the checked projects with their bases")
     func form() async throws {
         let (disk, root) = try await plainRoot()
         var form = try #require(await root.groupWorkspaceForm())
         #expect(form.projects.map(\.name) == ["api", "docs", "infra", "web"])
-        #expect(form.rootFiles == ["compose.yml"])
         #expect(!form.canCreate)
         #expect(form.countNote == "0 of 4 · the agent edits only checked ones")
-        #expect(form.setupNote == "no setup")
 
         form.toggle("api")
         form.toggle("web")
         form.setBase("develop", of: "web")
         #expect(form.canCreate)
         #expect(form.countNote == "2 of 4 · the agent edits only checked ones")
-        #expect(form.leftOut.map(\.name) == ["docs", "infra"])
-        #expect(
-            form.preview(branch: "feature/refunds") == [
-                GroupFolderLine(kind: .worktree, name: "api/", note: "worktree · feature/refunds from main"),
-                GroupFolderLine(kind: .worktree, name: "web/", note: "worktree · feature/refunds from develop"),
-                GroupFolderLine(kind: .link, name: "compose.yml", note: "→ ivroshe/compose.yml"),
-            ]
-        )
+        #expect(form.chosen.map(\.name) == ["api", "web"])
         #expect(form.requestProjects.map(\.base) == ["main", "develop"])
         #expect(form.folder(named: "ws-1")?.lastPathComponent == "ws-1")
 
@@ -117,7 +108,7 @@ struct GroupRowsTests {
         withExtendedLifetime(disk) {}
     }
 
-    @Test("The form says which checked projects leave uncommitted changes behind and which run a setup")
+    @Test("The form says which checked projects leave uncommitted changes behind and which run no setup")
     func formNotes() throws {
         var form = GroupWorkspaceForm(
             root: "ivroshe",
@@ -138,11 +129,30 @@ struct GroupRowsTests {
                 ),
             ]
         )
+        let api = form.projects[0]
+        let web = form.projects[1]
+        // An unchecked project says nothing of its setup.
+        #expect(!form.lacksSetup(web))
         form.toggle("api")
         #expect(form.uncommittedNote == nil)
-        #expect(form.setupNote == "setup in api")
+        #expect(!form.lacksSetup(api))
         form.toggle("web")
         #expect(form.uncommittedNote == "web has 3")
+        #expect(form.lacksSetup(web))
+    }
+
+    @Test("The form reads each project's setup from its own Workspace settings")
+    func formReadsSetups() async throws {
+        let (disk, root) = try await plainRoot()
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        #expect(api.saveWorkspaceSettings(setup: "make up", teardown: nil, copy: [], shown: api.workspaceSettings()))
+        var form = try #require(await root.groupWorkspaceForm())
+        form.toggle("api")
+        form.toggle("web")
+        let byName = Dictionary(uniqueKeysWithValues: form.projects.map { ($0.name, $0) })
+        #expect(try !form.lacksSetup(#require(byName["api"])))
+        #expect(try form.lacksSetup(#require(byName["web"])))
+        withExtendedLifetime(disk) {}
     }
 
     @Test("A root that is a repository is always checked, runs no setup, and alone cannot make a workspace")
@@ -166,9 +176,11 @@ struct GroupRowsTests {
         #expect(form.isChecked(form.projects[0]))
         form.toggle("web")
         #expect(form.canCreate)
-        #expect(form.preview(branch: "ws-1").map(\.name) == ["./", "web/"])
-        // The root's setup is its window's: only the projects' run.
-        #expect(form.setupNote == "no setup")
+        #expect(form.chosen.map(\.name) == ["shop", "web"])
+        // The root's setup is its window's and never runs for a workspace: its row says nothing of it.
+        form.projects[0].hasSetup = false
+        #expect(!form.lacksSetup(form.projects[0]))
+        #expect(form.lacksSetup(form.projects[1]))
     }
 
     @Test("The branch must be free in every checked project")

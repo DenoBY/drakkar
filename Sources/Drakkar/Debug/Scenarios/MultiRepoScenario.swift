@@ -169,18 +169,22 @@ enum MultiRepoScenario {
             let dialog = try s.ui.requireDialog(title, in: window)
             let create = try s.ui.button("Create workspace", in: window, inside: dialog)
             try s.check(create.isEnabled, "Create workspace on", got: "off")
-            // The Folder preview: the checked projects' worktrees, the links, and infra read in place.
-            for line in ["api/", "web/"] + rootFiles {
-                _ = try s.ui.label(line, in: window, inside: dialog)
-            }
-            let texts = UIProbe.subtree(dialog).compactMap { ($0 as? NSTextField)?.stringValue }
+            // Folder is the workspace's path alone; api and web, checked without a setup, say so in their rows.
+            _ = try s.ui.label("Folder", in: window, inside: dialog)
+            let texts = UIProbe.subtree(dialog).filter { !$0.isHiddenOrHasHiddenAncestor }
+                .compactMap { ($0 as? NSTextField)?.stringValue }
             try s.check(
-                texts.contains {
-                    $0.hasPrefix("Not in the folder — claude reads them in place, read-only") && $0.hasSuffix("infra")
-                },
-                "“Not in the folder — claude reads them in place, read-only: infra”",
+                !texts.contains { $0.hasPrefix("Not in the folder") || $0.hasPrefix("worktree · ") },
+                "no list of the folder's contents under Folder",
                 got: texts.joined(separator: " | ")
             )
+            for name in ["api", "web"] {
+                let row = try projectRow(name, in: dialog, s: s)
+                let marks = UIProbe.subtree(row).filter {
+                    !$0.isHiddenOrHasHiddenAncestor && $0.accessibilityLabel()?.hasPrefix("No setup") == true
+                }
+                try s.check(marks.count == 1, "“· no setup” in \(name)'s row", got: "\(marks.count) shown")
+            }
         }
         await s.shot("new-workspace", of: window)
 

@@ -136,8 +136,8 @@ enum MultiRepoWorkspaceScenario {
             try s.check(create.isEnabled, "Create workspace on", got: "off")
             let texts = UIProbe.subtree(dialog).compactMap { ($0 as? NSTextField)?.stringValue }
             try s.check(
-                texts.contains { $0.hasPrefix("worktree · ") && $0.hasSuffix("/\(name) from develop") },
-                "web's worktree “from develop” in the Folder preview",
+                texts.contains { $0.hasPrefix("Each checked project gets a worktree on ") && $0.contains("/\(name) ") },
+                "“Each checked project gets a worktree on …/\(name) from its base.”",
                 got: texts.joined(separator: " | ")
             )
         }

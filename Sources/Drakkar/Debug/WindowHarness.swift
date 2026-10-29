@@ -1017,7 +1017,8 @@ final class WindowHarness {
     // MARK: - A folder of several repositories
 
     /// `ivroshe` without git, holding five repositories and three workspaces of its own (``DemoMultiRepo``):
-    /// multi (the sidebar), multi-nw (New workspace with api and web checked, web from develop), multi-add
+    /// multi (the sidebar), multi-nw (New workspace with api, web and docs checked, web from develop, docs
+    /// without a setup), multi-add
     /// (payments-v2's row menu with Add project › open), multi-added (infra added: the notice), multi-branch
     /// (the branch menu with admin's submenu open: admin is on legacy-ui) and multi-log (the Git log of every
     /// project, an api commit picked).
@@ -1037,7 +1038,8 @@ final class WindowHarness {
         else { return }
         switch state {
         case "multi-nw":
-            let projects = [("api", "main"), ("web", "develop")].map { name, base in
+            saveMultiRepoSettings(ivroshe)
+            let projects = [("api", "main"), ("web", "develop"), ("docs", "main")].map { name, base in
                 GroupProject(projectRoot: path("\(DemoMultiRepo.rootName)/\(name)"), base: base)
             }
             controller.newWorkspace(filledWith: NewWorkspaceRequest(agent: .claude, projects: projects))
@@ -1067,10 +1069,18 @@ final class WindowHarness {
     }
 
     /// Workspace settings of the folder: multi-wssettings on the folder itself, as its menu opens them;
-    /// multi-wssettings-api on api; multi-wssettings-list on api with the project list open. api, web and
-    /// admin have a setup, docs and infra none; the folder copies `.idea/` and syncs `notes/`.
+    /// multi-wssettings-api on api; multi-wssettings-list on api with the project list open.
     private func showMultiRepoSettings(_ ivroshe: ProjectStore, in controller: ProjectWindowController) {
         guard state.hasPrefix("multi-wssettings") else { return }
+        saveMultiRepoSettings(ivroshe)
+        let api = ivroshe.members.first { $0.project.name == "api" }
+        let shown = state == "multi-wssettings" ? ivroshe : api ?? ivroshe
+        controller.showWorkspaceSettings(for: shown, opensList: state == "multi-wssettings-list")
+    }
+
+    /// Saves the Workspace settings of the folder and its projects: api, web and admin have a setup, docs and
+    /// infra none; the folder copies `.idea/` and syncs `notes/`.
+    private func saveMultiRepoSettings(_ ivroshe: ProjectStore) {
         let files = FileManager.default
         for folder in [".idea", "notes"] {
             try? files.createDirectory(at: ivroshe.project.root.appending(path: folder), withIntermediateDirectories: true)
@@ -1092,9 +1102,6 @@ final class WindowHarness {
                 shown: member.workspaceSettings()
             )
         }
-        let api = ivroshe.members.first { $0.project.name == "api" }
-        let shown = state == "multi-wssettings" ? ivroshe : api ?? ivroshe
-        controller.showWorkspaceSettings(for: shown, opensList: state == "multi-wssettings-list")
     }
 
     /// A project's setup, full setup and copy list in the Workspace settings states of the folder.

@@ -255,3 +255,73 @@ final class RichLink: FlippedView {
         onPress?()
     }
 }
+
+/// A link in the small muted face that turns body-coloured and underlined under the pointer: `· no setup`.
+final class MutedLink: FlippedView {
+    var onPress: (() -> Void)?
+    private let text: String
+    private let label = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private var hovering = false {
+        didSet { render() }
+    }
+
+    init(_ text: String) {
+        self.text = text
+        super.init(frame: .zero)
+        addSubview(label)
+        showsPointingHand = true
+        render()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    var fittingWidth: CGFloat { label.fittingWidth }
+
+    private func render() {
+        var attributes: [NSAttributedString.Key: Any] = [
+            .font: DesignTokens.Text.small.nsFont,
+            .foregroundColor: (hovering ? Theme.Color.textBody : Theme.Color.textMuted).nsColor,
+        ]
+        if hovering { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+        label.attributedStringValue = NSAttributedString(string: text, attributes: attributes)
+    }
+
+    override func layout() {
+        super.layout()
+        place(label, x: 0, height: bounds.height, width: bounds.width)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.filter { $0.owner === self && $0.options.contains(.mouseEnteredAndExited) }
+            .forEach(removeTrackingArea)
+        addTrackingArea(
+            NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self)
+        )
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovering = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovering = false
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onPress?()
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard let onPress else { return false }
+        onPress()
+        return true
+    }
+}
