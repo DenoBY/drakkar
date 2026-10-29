@@ -82,6 +82,8 @@ final class GitLogPanel: FlippedView {
     private var gitSignature: String?
     /// The bar of a merge or rebase stopped in the main checkout, under the panel's header.
     private let operationBar = OperationBar()
+    /// The log column's own background under the filters and the rows; the whole panel's while it is empty.
+    private let logBackground = Surface(background: Theme.Color.surfaceTerminal)
     /// True while the bar's Abort, Skip or Continue runs.
     private var isFinishingOperation = false
     private weak var project: ProjectStore?
@@ -183,6 +185,7 @@ final class GitLogPanel: FlippedView {
         let detailsEdge = Surface()
         detailsEdge.dividers = [.left]
         detailsEdge.identifier = NSUserInterfaceItemIdentifier("detailsEdge")
+        addSubview(logBackground, positioned: .below, relativeTo: nil)
         addSubview(treeEdge, positioned: .below, relativeTo: nil)
         addSubview(detailsEdge, positioned: .below, relativeTo: nil)
         addSubview(treeHandle)
@@ -1035,6 +1038,7 @@ final class GitLogPanel: FlippedView {
         )
         let logX = treeWidth
         let logWidth = max(0, bounds.width - treeWidth - detailsWidth)
+        logBackground.frame = empty.isHidden ? NSRect(x: logX, y: top, width: logWidth, height: height) : bounds
         for edge in subviews where edge.identifier != nil {
             edge.frame =
                 edge.identifier?.rawValue == "treeEdge"

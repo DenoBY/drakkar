@@ -247,7 +247,7 @@ final class GitLogTable: NSView {
         self.selected = selected
         self.showsProject = showsProject
         if changed {
-            let font = DesignTokens.Text.monoSmall.nsFont
+            let font = DesignTokens.Text.caption.nsFont
             let measure = { (text: String) in ceil((text as NSString).size(withAttributes: [.font: font]).width) }
             chips = commits.map { commit in
                 RefChip.chips(for: commit.refs, remotes: remotes).map { $0.forms(measure: measure) }
@@ -322,9 +322,10 @@ final class GitLogTable: NSView {
         let subject = GitFormat.text(commit.subject, Typography.row, messageColor)
         let layout = rowLayout(index, subject: subject)
         _ = drawText(subject, in: layout.subject, row: rect)
-        let background = isSelected ? Theme.Color.surfaceSelected : Theme.Color.surfaceSidebar
+        let background = isSelected ? Theme.Color.surfaceSelected : Theme.Color.surfaceTerminal
+        let chipText = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
         for chip in layout.chips {
-            drawChip(chip, row: rect, background: background)
+            drawChip(chip, row: rect, background: background, text: chipText)
         }
         if showsProject, let project = commit.project {
             let name = GitFormat.text(project, DesignTokens.Text.monoSmall.nsFont, meta)
@@ -374,14 +375,14 @@ final class GitLogTable: NSView {
         )
     }
 
-    private func drawChip(_ placed: LogRowLayout.PlacedChip, row: NSRect, background: RGBA) {
+    private func drawChip(_ placed: LogRowLayout.PlacedChip, row: NSRect, background: RGBA, text color: RGBA) {
         typealias Dims = LogTableMetrics
         let colors = placed.chip.iconColors
         for (order, color) in colors.enumerated() {
             let x = placed.x + CGFloat(colors.count - 1 - order) * Dims.chipTwinOffset
             drawTag(at: NSPoint(x: x, y: row.midY - Dims.chipIcon / 2), color: color, background: background)
         }
-        let text = GitFormat.text(placed.text, DesignTokens.Text.monoSmall.nsFont, Theme.Color.textBody)
+        let text = GitFormat.text(placed.text, DesignTokens.Text.caption.nsFont, color)
         _ = drawText(text, in: placed.x + placed.chip.chrome..<placed.x + placed.width, row: row)
     }
 
@@ -458,10 +459,12 @@ final class GitLogTable: NSView {
                 }
             }
             context.addPath(path)
-            context.setStrokeColor(GitColors.lane(line.color).nsColor.cgColor)
+            let color = line.isUnpushed ? GitColors.unpushed : GitColors.lane(line.color)
+            context.setStrokeColor(color.nsColor.cgColor)
             context.strokePath()
         }
-        fillNode(at: NSPoint(x: nodeX, y: centerY), color: GitColors.lane(cell.color), context: context)
+        let nodeColor = cell.isUnpushed ? GitColors.unpushed : GitColors.lane(cell.color)
+        fillNode(at: NSPoint(x: nodeX, y: centerY), color: nodeColor, context: context)
         context.restoreGState()
     }
 
