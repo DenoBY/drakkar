@@ -16,6 +16,7 @@ enum Scenarios {
         ("merge-in-progress", MergeInProgressScenario.scenario),
         ("git-log-filters", GitLogFiltersScenario.scenario),
         ("git-log-details", GitLogDetailsScenario.scenario),
+        ("git-log-branch-delete", GitLogBranchDeleteScenario.scenario),
         ("interface-scale", InterfaceScaleScenario.scenario),
         ("rebase-in-progress", RebaseInProgressScenario.scenario),
         ("review-rollback", ReviewRollbackScenario.scenario),
