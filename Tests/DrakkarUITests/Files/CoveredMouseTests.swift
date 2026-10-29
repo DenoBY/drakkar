@@ -49,6 +49,20 @@ struct CoveredMouseTests {
         return NSCursor.current
     }
 
+    @Test("The code's clip view sets no I-beam of its own, also after the text turns selectable again")
+    func clipViewHasNoCursor() throws {
+        let content = try #require(window.contentView)
+        let scroll = ChromeScrollView(frame: content.bounds)
+        scroll.contentView = CodeClipView()
+        let editor = CodeTextView.make()
+        scroll.documentView = editor
+        content.addSubview(scroll)
+        editor.isSelectable = false
+        editor.isSelectable = true
+        #expect(scroll.documentCursor == nil)
+        #expect(scroll.contentView.documentCursor == nil)
+    }
+
     @Test("Over the bare editor a move sets the I-beam")
     func bare() throws {
         let editor = try editor()

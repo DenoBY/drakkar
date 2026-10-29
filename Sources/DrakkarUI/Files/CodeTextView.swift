@@ -1081,3 +1081,16 @@ extension NSRect {
         .filter { !$0.isEmpty }
     }
 }
+
+/// The clip view of the code, with no cursor of its own.
+///
+/// NSTextView gives its clip view the I-beam as its document cursor, again whenever it turns selectable,
+/// and the clip view's cursor rect covers all it shows, under a control on top such as the Markdown mode
+/// switch too: the mouse coming off the scroller onto the control got the I-beam over the control's hand.
+/// The I-beam comes from ``CodeTextView``'s own cursor rects, which leave the controls out.
+final class CodeClipView: NSClipView {
+    override var documentCursor: NSCursor? {
+        get { nil }
+        set {}
+    }
+}

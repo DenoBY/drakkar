@@ -56,6 +56,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     init(document: EditorDocument, store: FilesStore) {
         self.document = document
         self.store = store
+        scroll.contentView = CodeClipView()
         scroll.drawsBackground = true
         scroll.backgroundColor = Theme.Color.surfaceTerminal.nsColor
         scroll.hasVerticalScroller = true
