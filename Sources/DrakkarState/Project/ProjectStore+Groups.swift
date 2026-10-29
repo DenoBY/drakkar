@@ -349,8 +349,7 @@ extension ProjectStore {
             task: request.task,
             createdBy: request.createdBy,
             paneID: request.requester.pane,
-            sessionID: request.requester.session,
-            setupTrial: request.setupTrial
+            sessionID: request.requester.session
         )
     }
 

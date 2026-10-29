@@ -73,12 +73,6 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     package var groupPortBase: Int?
     /// How many ports the block of the workspace of several repositories holds.
     package var groupPortCount: Int?
-    /// True for a trial workspace `try_workspace_setup` made to run the setup and delete again; markers
-    /// written before the field, and every other workspace, have none.
-    package var setupTrial: Bool?
-
-    /// True for a trial workspace of `try_workspace_setup`.
-    package var isSetupTrial: Bool { setupTrial == true }
 
     /// The marker format this version of Drakkar writes.
     package static let currentVersion = 1
@@ -152,7 +146,6 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         portCount = try container.decodeIfPresent(Int.self, forKey: .portCount)
         groupPortBase = try container.decodeIfPresent(Int.self, forKey: .groupPortBase)
         groupPortCount = try container.decodeIfPresent(Int.self, forKey: .groupPortCount)
-        setupTrial = try container.decodeIfPresent(Bool.self, forKey: .setupTrial)
     }
 
     /// The workspace's block of ports, `nil` until one is given.

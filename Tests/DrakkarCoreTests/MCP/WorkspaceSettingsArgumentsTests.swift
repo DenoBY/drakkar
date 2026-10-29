@@ -164,7 +164,9 @@ struct WorkspaceSettingsArgumentsTests {
         #expect(MCPProtocol.step(for: body) == .callTool(id: .number(2), name: "workspace_settings", arguments: [:]))
     }
 
-    @Test("try_workspace_setup takes only project; workspace_setup_guide is read-only, takes nothing and says when")
+    @Test(
+        "try_workspace_setup takes only project and runs only when asked; workspace_setup_guide is read-only and says when"
+    )
     func trialAndGuideDefinitions() throws {
         let tools = Dictionary(uniqueKeysWithValues: WorkspaceSettingsMCPTools.definitions().map { ($0.name, $0) })
         let trial = try #require(tools[WorkspaceSettingsMCPTools.tryWorkspaceSetup])
@@ -172,6 +174,11 @@ struct WorkspaceSettingsArgumentsTests {
         #expect(trial.inputSchema["additionalProperties"] == false)
         #expect(trial.description.contains("setup-trial-N"))
         #expect(trial.description.contains("call again"))
+        #expect(
+            trial.description.contains(
+                "Use only when the user asks you to set up or fix workspaces, or Drakkar's setup request does"
+            )
+        )
         let guide = try #require(tools[WorkspaceSettingsMCPTools.workspaceSetupGuide])
         #expect(guide.description.hasPrefix("Read-only:"))
         #expect(guide.description.contains("Read it before saving or changing workspace settings."))

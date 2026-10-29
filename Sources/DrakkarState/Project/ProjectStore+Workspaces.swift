@@ -120,7 +120,7 @@ extension ProjectStore {
         }
         guard let name = reservedName else { return .failure(.unavailable("No free workspace name.")) }
         nameCreating(pending.id, name)
-        var options = WorkspaceOptions(
+        let options = WorkspaceOptions(
             name: name,
             base: request.base ?? main.branch ?? "HEAD",
             branch: branch,
@@ -131,7 +131,6 @@ extension ProjectStore {
             paneID: request.requester.pane,
             sessionID: request.requester.session
         )
-        options.setupTrial = request.setupTrial
         let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
         let reports = CreationReports(
             progress: { [weak self] copied in

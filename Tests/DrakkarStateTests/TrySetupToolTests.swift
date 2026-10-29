@@ -113,21 +113,8 @@ struct TrySetupToolTests {
         let first = await fixture.trial()
         #expect(!first.isError)
         #expect(first.text.hasPrefix("The trial still runs after 0 s: call try_workspace_setup again"))
-        // The trial's marker says what it is; it is still being made while its setup runs.
+        // It is still being made while its setup runs.
         #expect(fixture.project.creatingWorkspaces.count == 1)
-        // Under load the answer may come before the worktree and its marker are on disk.
-        var data: Data?
-        for _ in 0..<500 where data == nil {
-            let listed = try await fixture.disk.listedWorktrees(in: fixture.disk.repo())
-            if listed.count > 1, let trial = listed.last {
-                let gitdir = try await fixture.disk.git("rev-parse", "--absolute-git-dir", in: URL(filePath: trial))
-                data = try? Data(contentsOf: URL(filePath: gitdir).appending(path: DrakkarWorktreeMarker.fileName))
-            }
-            if data == nil { try await Task.sleep(for: .milliseconds(10)) }
-        }
-        let markerData = try #require(data)
-        let marker = try #require(DrakkarWorktreeMarker.decode(markerData))
-        #expect(marker.isSetupTrial && marker.createdBy == .user && marker.paneID == nil)
 
         fixture.tools.workspaceSettings.setupAnswerLimit = .seconds(60)
         let second = await fixture.trial()
@@ -161,5 +148,49 @@ struct TrySetupToolTests {
         #expect(bare.isError && bare.text.hasPrefix("docs has no setup command"), "\(bare.text)")
         let unknown = await fixture.trial(["project": "shop"])
         #expect(unknown.text == "shop is not a project of ivroshe: its projects are api, docs and web.")
+    }
+
+    @Test("A trial of one project running, a call for another gets its outcome with a line that its project was not tried")
+    func otherProjectNotTried() async throws {
+        let fixture = try await fixture(folder: true)
+        fixture.tools.workspaceSettings.setupAnswerLimit = .milliseconds(300)
+        setUp(try #require(fixture.project.members.first { $0.project.name == "api" }), setup: "sleep 2; echo api")
+        setUp(try #require(fixture.project.members.first { $0.project.name == "web" }), setup: "echo web")
+        let first = await fixture.trial(["project": "api"])
+        #expect(first.text.hasPrefix("The trial still runs"), "\(first.text)")
+
+        fixture.tools.workspaceSettings.setupAnswerLimit = .seconds(60)
+        let other = await fixture.trial(["project": "web"])
+        #expect(!other.isError, "\(other.text)")
+        let lines = other.text.split(separator: "\n", maxSplits: 1).map(String.init)
+        let answer = try JSONDecoder().decode(LSPAny.self, from: Data(lines[0].utf8))
+        #expect(answer["projects"]?.arrayValue?.map { $0["project"] } == ["api"])
+        #expect(
+            lines.last
+                == "That trial, started by an earlier call, tries api: web was not tried. Call try_workspace_setup with "
+                + "project web again for its own trial."
+        )
+
+        let own = await fixture.trial(["project": "web"])
+        #expect(try json(own)["projects"]?.arrayValue?.map { $0["project"] } == ["web"])
+    }
+
+    @Test("An agent in a folder that is no listed workspace, as an agent's copy, is refused and nothing is made")
+    func unlistedCallerRefused() async throws {
+        let fixture = try await fixture()
+        setUp(fixture.project, setup: "echo ok")
+        let elsewhere = fixture.disk.base.appending(path: "elsewhere", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        let tab = fixture.project.addTab(in: elsewhere, kind: .shell, start: nil)
+        let agent = try #require(tab.orderedPanes.first).agentID
+
+        let result = await fixture.tools.call(
+            tool: WorkspaceSettingsMCPTools.tryWorkspaceSetup,
+            arguments: [:],
+            agentID: agent
+        )
+        #expect(result.isError, "\(result.text)")
+        #expect(result.text.hasSuffix("(an agent's copy or another worktree): it cannot try a workspace's setup."))
+        #expect(fixture.project.workspaces.isEmpty && fixture.project.creatingWorkspaces.isEmpty)
     }
 }

@@ -6,6 +6,11 @@ import Foundation
 struct SetupTrial {
     /// The trial, whose value is the answer.
     let task: Task<MCPToolResult, Never>
+    /// The projects of a folder of several repositories it tries, in the folder's order; empty for one
+    /// repository.
+    let projects: [String]
+    /// The project the call that started it named, `nil` for every project with a setup.
+    let named: String?
 }
 
 /// What a trial makes and runs: the projects whose setup it tries, each with its store.
@@ -28,9 +33,11 @@ extension WorkspaceSettingsToolBroker {
     /// deletes it as Delete does, and answers how the setup and the Delete went.
     ///
     /// One trial runs per project at a time: a call while one runs, or after one whose outcome no call told
-    /// yet, waits for that one and starts none. In a folder of several repositories the trial takes every
+    /// yet, waits for that one and starts none; when that one tried other projects of a folder, the answer
+    /// says the ones asked for were not tried. In a folder of several repositories the trial takes every
     /// project with a setup, or the one `project` names. Commands waiting for the user's Allow, or not
-    /// approved, are refused before anything is made.
+    /// approved, are refused before anything is made, and so is a caller in an agent's copy or another
+    /// worktree, as for `run_workspace_setup`.
     func trySetup(_ arguments: [String: LSPAny], for caller: Caller, agentID: String) async -> MCPToolResult {
         if let unknown = arguments.keys.sorted().first(where: { $0 != "project" }) {
             return .error(
@@ -42,16 +49,42 @@ extension WorkspaceSettingsToolBroker {
         case .success(let name): named = name
         case .failure(let error): return .error(error.message)
         }
+        if let refusal = Self.unlisted(caller, cannot: "try a workspace's setup") { return .error(refusal.message) }
         let key = PathKey.normalized(caller.place.project.root)
-        if let running = trials[key] { return await answer(running, key: key) }
+        if let running = trials[key] {
+            var result = await answer(running, key: key)
+            if let note = Self.untried(named, by: running) { result.text += "\n" + note }
+            return result
+        }
         let plan: TrialPlan
         switch Self.trialPlan(for: caller.place, named: named) {
         case .success(let found): plan = found
         case .failure(let refusal): return .error(refusal.message)
         }
-        let trial = SetupTrial(task: Task { await self.runTrial(plan, agentID: agentID) })
+        let trial = SetupTrial(
+            task: Task { await self.runTrial(plan, agentID: agentID) },
+            projects: plan.projects.map(\.root.name),
+            named: named
+        )
         trials[key] = trial
         return await answer(trial, key: key)
+    }
+
+    /// What a call asking for the project `asked`, every project with `nil`, learns when the trial it got is
+    /// `running`, started by an earlier call; `nil` when that trial tries what it asked.
+    private static func untried(_ asked: String?, by running: SetupTrial) -> String? {
+        // In one repository every trial tries the same setup.
+        guard !running.projects.isEmpty else { return nil }
+        let tried = WorkspaceTaskArguments.list(running.projects)
+        let tool = WorkspaceSettingsMCPTools.tryWorkspaceSetup
+        guard let asked else {
+            guard running.named != nil else { return nil }
+            return "That trial, started by an earlier call, tries only \(tried): the other projects were not "
+                + "tried. Call \(tool) without project again for a trial of every project."
+        }
+        if running.projects.contains(where: { $0.caseInsensitiveCompare(asked) == .orderedSame }) { return nil }
+        return "That trial, started by an earlier call, tries \(tried): \(asked) was not tried. Call \(tool) with "
+            + "project \(asked) again for its own trial."
     }
 
     /// Waits for `trial` at most ``setupAnswerLimit``; the outcome, once told, is forgotten.

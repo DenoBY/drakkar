@@ -94,8 +94,6 @@ package struct WorkspaceOptions: Sendable, Hashable {
     package var paneID: String?
     /// The Claude Code session of the agent that asked, kept in the marker.
     package var sessionID: String?
-    /// True for a trial workspace of `try_workspace_setup`, kept in the marker.
-    package var setupTrial = false
 
     package init(
         name: String? = nil,

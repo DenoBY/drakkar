@@ -265,7 +265,6 @@ extension GitWorktreeManager {
                 marker.parentID = await markerID(of: project.parent)
                 marker.paneID = options.paneID
                 marker.sessionID = options.sessionID
-                if options.setupTrial { marker.setupTrial = true }
                 marker.ports = projectPorts[key]
                 marker.groupPorts = ports
                 try await addWorktree(at: path, project: project.project, marker: marker)
