@@ -10,10 +10,10 @@ struct BranchTreeColumnsTests {
         let top = BranchTree.columns(depth: 0)
         let folder = BranchTree.columns(depth: 1)
         let inFolder = BranchTree.columns(depth: 2)
-        #expect(top == (8, 27))
-        #expect(folder == (24, 43))
+        #expect(top == (8, 30))
+        #expect(folder == (24, 46))
         #expect(inFolder.icon - folder.icon == 16)
         // The branch's icon is right of its folder's chevron and icon, not under them.
-        #expect(inFolder.icon > folder.chevron + 13)
+        #expect(inFolder.icon > folder.chevron + 16)
     }
 }

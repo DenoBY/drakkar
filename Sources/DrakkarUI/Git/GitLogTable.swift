@@ -21,8 +21,6 @@ enum LogTableMetrics {
     static let lineWidth: CGFloat = 2
     /// The widest graph before lanes are clipped.
     static let graphMaximum = Scale.length(160)
-    /// Curves between lanes bend over this much of the row.
-    static let curveBend = Scale.length(8)
     /// Ref chips: a 12-point tag icon, 4 before the name, chips 8 apart; a remote twin's icon 6 to the right.
     static let chipIcon: CGFloat = 12
     static let chipIconGap = Scale.length(4)
@@ -428,35 +426,42 @@ final class GitLogTable: NSView {
         let nodeX = laneX(cell.lane, in: row)
         context.setLineWidth(Dims.lineWidth)
         context.setLineCap(.butt)
+        // A line that changes lanes runs straight from one row's dot level to the
+        // next one's; each row draws its half, the clip cutting it at the row's edge.
+        let step = row.height
+        let previous = index > 0 ? graph[index - 1] : nil
+        let next = index + 1 < graph.count ? graph[index + 1] : nil
+        // Where the line on `lane` comes from: the dot above when its edge turns onto the lane there.
+        func fromAbove(_ lane: Int) -> CGPoint {
+            let turns = previous.map { above in
+                above.lane != lane && above.lines.contains { $0.kind == .outOfNode && $0.lane == lane }
+            }
+            let from = turns == true ? previous?.lane ?? lane : lane
+            return CGPoint(x: laneX(from, in: row), y: centerY - step)
+        }
+        // Where the line on `lane` goes: the dot below when it turns off the lane into it.
+        func toBelow(_ lane: Int) -> CGPoint {
+            let turns = next.map { below in
+                below.lane != lane && below.lines.contains { $0.kind == .intoNode && $0.lane == lane }
+            }
+            let to = turns == true ? next?.lane ?? lane : lane
+            return CGPoint(x: laneX(to, in: row), y: centerY + step)
+        }
+        let node = CGPoint(x: nodeX, y: centerY)
         for line in cell.lines {
             let x = laneX(line.lane, in: row)
             let path = CGMutablePath()
             switch line.kind {
             case .through:
-                path.move(to: CGPoint(x: x, y: row.minY))
-                path.addLine(to: CGPoint(x: x, y: row.maxY))
+                path.move(to: fromAbove(line.lane))
+                path.addLine(to: CGPoint(x: x, y: centerY))
+                path.addLine(to: toBelow(line.lane))
             case .intoNode:
-                path.move(to: CGPoint(x: x, y: row.minY))
-                if x == nodeX {
-                    path.addLine(to: CGPoint(x: nodeX, y: centerY))
-                } else {
-                    path.addCurve(
-                        to: CGPoint(x: nodeX, y: centerY),
-                        control1: CGPoint(x: x, y: row.minY + Dims.curveBend),
-                        control2: CGPoint(x: nodeX, y: row.minY + Dims.curveBend)
-                    )
-                }
+                path.move(to: x == nodeX ? fromAbove(line.lane) : CGPoint(x: x, y: centerY - step))
+                path.addLine(to: node)
             case .outOfNode:
-                path.move(to: CGPoint(x: nodeX, y: centerY))
-                if x == nodeX {
-                    path.addLine(to: CGPoint(x: x, y: row.maxY))
-                } else {
-                    path.addCurve(
-                        to: CGPoint(x: x, y: row.maxY),
-                        control1: CGPoint(x: nodeX, y: row.maxY - Dims.curveBend),
-                        control2: CGPoint(x: x, y: row.maxY - Dims.curveBend)
-                    )
-                }
+                path.move(to: node)
+                path.addLine(to: x == nodeX ? toBelow(line.lane) : CGPoint(x: x, y: centerY + step))
             }
             context.addPath(path)
             let color = line.isUnpushed ? GitColors.unpushed : GitColors.lane(line.color)

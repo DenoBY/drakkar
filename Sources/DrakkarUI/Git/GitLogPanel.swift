@@ -8,7 +8,7 @@ private enum LogPanelMetrics {
     static let treePadding = Scale.length(6)
     static let treeRow = Scale.length(24)
     static let treeIndent = Scale.length(16)
-    static let treeIcon: CGFloat = 13
+    static let treeIcon: CGFloat = 16
     static let treeChevron: CGFloat = 10
     /// The filter bar: 34 tall per line, `padding: 0 8px`, chips 4 apart both ways, text field 110 to 220 wide.
     static let filterBar = Scale.length(34)
