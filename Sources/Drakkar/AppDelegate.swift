@@ -98,7 +98,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func runScenario(terminalApp: TerminalApp) {
         // The FAIL line says why; a run that did not start must not look like a pass.
         guard let run = ScenarioRun.requested(), let lock = run.holdFolder() else { ScenarioRun.quit(1) }
-        if !run.environment.activatesApp { hooks.activateApp = {} }
+        if !run.environment.activatesApp {
+            hooks.activateApp = {}
+            ScenarioWindowLevels.keepBehind()
+        }
         hold(lock, folder: run.environment.folder)
         // Before the shell environment is read: the resolving shell and every pane inherit it.
         for (name, value) in run.environment.processVariables { setenv(name, value, 1) }
