@@ -7,16 +7,21 @@ extension FilesStore {
     static let usageDelay = Duration.seconds(1)
     /// Pause after scrolling: the answers for lines seen before are kept.
     static let scrollUsageDelay = Duration.milliseconds(250)
+    /// Reference requests one look keeps in flight: enough that the server never waits for the next
+    /// one, few enough that a completion asked meanwhile queues behind no more than these.
+    static let usageRequestLimit = 4
 
-    /// Notes the lines an editor shows; the declarations on them are asked about after a pause.
+    /// Notes the lines an editor shows; the declarations on them are asked about first.
     package func editorShows(_ document: EditorDocument, lines: ClosedRange<Int>) {
         guard document.visibleLines != lines else { return }
         document.visibleLines = lines
+        // A look under way picks its next declarations by the lines shown now.
+        guard !document.isLookingForUnusedMembers else { return }
         lookForUnusedMembers(in: document, after: Self.scrollUsageDelay)
     }
 
-    /// Asks again, after `delay`, which members of the file's visible lines the project uses; a
-    /// look still pending or under way is cancelled.
+    /// Asks again, after `delay`, which members of the file the project uses; a look still pending
+    /// or under way is cancelled.
     func lookForUnusedMembers(in document: EditorDocument, after delay: Duration = .zero) {
         guard document.server != nil else { return }
         document.usageTask?.cancel()
@@ -48,7 +53,7 @@ extension FilesStore {
     /// anywhere, and asks again.
     func projectFileSaved() {
         for document in tabs where document.server != nil {
-            document.usage = [:]
+            document.outdateUsage()
             lookForUnusedMembers(in: document, after: Self.scrollUsageDelay)
         }
     }
@@ -57,43 +62,142 @@ extension FilesStore {
     func forgetUnusedMembers(of document: EditorDocument) {
         document.usageTask?.cancel()
         document.usage = [:]
+        document.freshUsage = []
+        document.editedWords = []
+        document.rechecksAllUsage = false
         if !document.unusedMembers.isEmpty { document.unusedMembers = [] }
     }
 
-    /// Asks the file's ready server about the declarations on the visible lines it has no answer
-    /// for, and marks the ones nothing in the project uses.
+    /// Asks the file's ready server about its declarations without a current answer, and marks the
+    /// ones nothing in the project uses.
+    ///
+    /// The declarations on screen go first, then the nearest ones off screen that have no answer or
+    /// whose answer the file's own edits may have changed, so a scroll finds their marks ready.
+    /// Until a declaration is answered again, its last answer marks it; one never answered is not
+    /// marked.
     ///
     /// Nothing is marked before the server answers, nothing while it indexes, and nothing by a
     /// server without the index it finds references in: references from a half-read project would
     /// fade members that are used.
     private func findUnusedMembers(of document: EditorDocument) async {
-        guard case .ready = document.languageStatus, let lines = document.visibleLines,
+        guard case .ready = document.languageStatus, document.visibleLines != nil,
             document.server?.findsProjectReferences == true,
             let language = document.language, ProjectUsage.supports(language),
             let server = await runningServer(of: document), server.capabilities.hasReferences,
             server.capabilities.hasDocumentSymbol
         else { return }
+        let look = document.usageLooks.start()
+        document.isLookingForUnusedMembers = true
+        defer { if document.usageLooks.isNewest(look) { document.isLookingForUnusedMembers = false } }
         let path = Self.serverPath(of: document)
         do {
             try await server.session.synchronize(path: path, text: document.buffer)
             guard let found = try await server.session.memberDeclarations(path: path) else { return }
-            for declaration in found.declarations where declaration.verdict == .check {
-                guard lines.contains(declaration.start.line), document.usage[declaration.key] == nil else { continue }
-                // Re-check after each await: an edit makes the answers so far stale, and another
-                // server may serve the file now.
-                guard isCurrent(found, of: document, on: server) else { return }
-                let used = try await isUsed(declaration, path: path, on: server)
-                guard isCurrent(found, of: document, on: server) else { return }
-                document.usage[declaration.key] = used
-            }
+            // Re-check after each await: an edit makes the answers so far stale, and another
+            // server may serve the file now.
             guard isCurrent(found, of: document, on: server) else { return }
-            let marks = Self.unusedMembers(found.declarations, usage: document.usage)
-            if marks != document.unusedMembers { document.unusedMembers = marks }
+            let keys = Set(found.declarations.map(\.key))
+            document.usage = document.usage.filter { keys.contains($0.key) }
+            showUnusedMembers(found, in: document)
+            try await ask(about: found, of: document, on: server, path: path)
+            guard isCurrent(found, of: document, on: server) else { return }
+            document.editedWords = []
+            document.rechecksAllUsage = false
         } catch is CancellationError {
             return
         } catch {
             Self.log.debug("Uses from \(server.name, privacy: .public) failed: \(String(describing: error))")
         }
+    }
+
+    /// Asks about the declarations ``nextToAsk(_:in:skipping:)`` picks, a few at a time, and marks
+    /// each answer as it comes; stops at an edit or a change of server.
+    private func ask(
+        about found: MemberDeclarationsResult,
+        of document: EditorDocument,
+        on server: DocumentServer,
+        path: String
+    ) async throws {
+        try await withThrowingTaskGroup(of: (key: String, used: Bool).self) { group in
+            var asking: Set<String> = []
+            while true {
+                while asking.count < Self.usageRequestLimit,
+                    let next = Self.nextToAsk(found.declarations, in: document, skipping: asking)
+                {
+                    asking.insert(next.key)
+                    group.addTask { @Sendable @MainActor [next, path, server] in
+                        (next.key, try await self.isUsed(next, path: path, on: server))
+                    }
+                }
+                guard let answer = try await group.next() else { return }
+                guard isCurrent(found, of: document, on: server) else {
+                    group.cancelAll()
+                    return
+                }
+                asking.remove(answer.key)
+                document.usage[answer.key] = answer.used
+                document.freshUsage.insert(answer.key)
+                showUnusedMembers(found, in: document)
+            }
+        }
+    }
+
+    /// The declaration to ask about next: the first one on screen, then the nearest one off screen
+    /// that has no answer or may have a changed one; `nil` when none needs asking.
+    ///
+    /// - Parameters:
+    ///   - declarations: The file's declarations.
+    ///   - document: The tab whose lines on screen and answers decide.
+    ///   - asking: Keys of the declarations being asked about now.
+    static func nextToAsk(
+        _ declarations: [MemberDeclaration],
+        in document: EditorDocument,
+        skipping asking: Set<String>
+    ) -> MemberDeclaration? {
+        guard let lines = document.visibleLines else { return nil }
+        var best: (declaration: MemberDeclaration, distance: Int)?
+        for declaration in declarations where declaration.verdict == .check {
+            let key = declaration.key
+            guard !asking.contains(key), !document.freshUsage.contains(key) else { continue }
+            let line = declaration.start.line
+            let distance = line < lines.lowerBound ? lines.lowerBound - line : max(0, line - lines.upperBound)
+            let due =
+                distance == 0 || document.usage[key] == nil || document.rechecksAllUsage
+                || document.editedWords.contains(declaration.bareName)
+            guard due, distance < best?.distance ?? .max else { continue }
+            best = (declaration, distance)
+        }
+        return best?.declaration
+    }
+
+    /// The words of the lines an edit from `old` to `new` took away and wrote.
+    static func words(changedFrom old: String, to new: String) -> Set<String> {
+        let oldLines = old.split(separator: "\n", omittingEmptySubsequences: false)
+        let newLines = new.split(separator: "\n", omittingEmptySubsequences: false)
+        let splice = LineSplice(old: oldLines, new: newLines)
+        let changed =
+            oldLines[splice.start..<splice.start + splice.removed]
+            + newLines[splice.start..<splice.start + splice.inserted]
+        var words: Set<String> = []
+        for line in changed {
+            var word = ""
+            for scalar in line.unicodeScalars {
+                if scalar == "_" || scalar.properties.isAlphabetic || scalar.properties.numericType != nil {
+                    word.unicodeScalars.append(scalar)
+                } else if !word.isEmpty {
+                    words.insert(word)
+                    word = ""
+                }
+            }
+            if !word.isEmpty { words.insert(word) }
+        }
+        return words
+    }
+
+    /// Marks the declarations whose last answer found no uses.
+    private func showUnusedMembers(_ found: MemberDeclarationsResult, in document: EditorDocument) {
+        let marks = Self.unusedMembers(found.declarations, usage: document.usage)
+        if marks != document.unusedMembers { document.unusedMembers = marks }
     }
 
     private func isCurrent(_ found: MemberDeclarationsResult, of document: EditorDocument, on server: DocumentServer)

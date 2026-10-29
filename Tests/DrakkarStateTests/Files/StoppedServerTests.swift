@@ -29,6 +29,9 @@ final class FakeSession: LanguageServerSession, Sendable {
     let used = Mutex<Set<String>>([])
     /// The names references were asked for, in order.
     let referenceRequests = Mutex<[String]>([])
+    /// While true, reference requests wait for ``releaseReferences()`` before they answer.
+    let holdsReferences = Mutex(false)
+    let heldReferences = Mutex<[CheckedContinuation<Void, Never>]>([])
     /// What `textDocument/implementation` answers; `nil` for a server without it.
     let implementationAnswer = Mutex<[LSPLocation]?>(nil)
     /// What `workspace/symbol` answers; `nil` for a server without it.
@@ -102,6 +105,15 @@ final class FakeSession: LanguageServerSession, Sendable {
     func references(path: String, at position: BufferPosition) async throws -> [LSPLocation] {
         guard let name = declarations.withLock({ $0.first { $0.start == position }?.name }) else { return [] }
         referenceRequests.withLock { $0.append(name) }
+        await withCheckedContinuation { continuation in
+            // Checked under the lock ``releaseReferences()`` takes, so no request waits after it.
+            let waits = heldReferences.withLock { held in
+                guard holdsReferences.withLock({ $0 }) else { return false }
+                held.append(continuation)
+                return true
+            }
+            if !waits { continuation.resume() }
+        }
         guard used.withLock({ $0.contains(name) }) else { return [] }
         let place = LSPRange(start: LSPPosition(line: 0, character: 0), end: LSPPosition(line: 0, character: 1))
         return [LSPLocation(uri: DocumentURI(path: "/other.py"), range: place)]
@@ -113,6 +125,16 @@ final class FakeSession: LanguageServerSession, Sendable {
         symbolAnswer.withLock { $0 }
     }
     func stop() async { alive.withLock { $0 = false } }
+
+    /// Lets the held reference requests answer, and the next ones answer at once.
+    func releaseReferences() {
+        let held = heldReferences.withLock { held in
+            holdsReferences.withLock { $0 = false }
+            defer { held = [] }
+            return held
+        }
+        for continuation in held { continuation.resume() }
+    }
 
     /// Lets the held colour requests answer.
     func releaseColours() {

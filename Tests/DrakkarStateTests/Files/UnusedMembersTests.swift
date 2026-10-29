@@ -53,9 +53,7 @@ struct UnusedMembersTests {
 
     private var asked: [String] { servers.current?.referenceRequests.withLock { $0 } ?? [] }
 
-    @Test(
-        "Members on screen nothing uses are marked once the server answers; used, excluded and off-screen ones are not"
-    )
+    @Test("Every member nothing uses is marked once the server answers, off-screen ones too; used and excluded ones are not")
     func marksUnused() async {
         let (store, document) = await openReady(
             [
@@ -70,16 +68,84 @@ struct UnusedMembersTests {
         try? await Task.sleep(for: FilesStore.scrollUsageDelay * 2)
         #expect(asked.isEmpty)
         store.editorShows(document, lines: 0...20)
-        #expect(await eventually { !document.unusedMembers.isEmpty })
-        #expect(document.unusedMembers.map(\.message) == ["Constant 'LIMIT' is never used in the project"])
-        #expect(document.unusedMembers.map(\.tags) == [[.unnecessary]])
-        #expect(document.unusedMembers.map(\.severity) == [.hint])
-        #expect(asked == ["LIMIT", "USED"])
-
-        // Lines seen before keep their answers: only the new declaration is asked about.
-        store.editorShows(document, lines: 30...44)
         #expect(await eventually { document.unusedMembers.count == 2 })
-        #expect(asked == ["LIMIT", "USED", "LATE"])
+        #expect(
+            document.unusedMembers.map(\.message) == [
+                "Constant 'LIMIT' is never used in the project", "Constant 'LATE' is never used in the project",
+            ]
+        )
+        #expect(document.unusedMembers.map(\.tags) == [[.unnecessary], [.unnecessary]])
+        #expect(document.unusedMembers.map(\.severity) == [.hint, .hint])
+        #expect(asked.sorted() == ["LATE", "LIMIT", "USED"])
+
+        // A scroll finds the answers there already: nothing is asked again.
+        store.editorShows(document, lines: 30...44)
+        try? await Task.sleep(for: FilesStore.scrollUsageDelay * 2)
+        #expect(asked.count == 3)
+        #expect(document.unusedMembers.count == 2)
+    }
+
+    @Test("Members on screen are asked about first, then the nearest off screen; an old answer off screen only when the edit named it")
+    func askingOrder() {
+        let document = EditorDocument(copy: URL(filePath: "/p"), path: "a.py")
+        let declarations = [
+            Self.constant("TOP", line: 1), Self.constant("FAR", line: 90), Self.constant("SHOWN", line: 25),
+            Self.constant("NEAR", line: 10), Self.constant("BELOW", line: 33),
+            Self.constant("FRAMEWORK", line: 26, verdict: .excluded(.annotated)),
+        ]
+        func order() -> [String] {
+            var asking: Set<String> = []
+            var names: [String] = []
+            while let next = FilesStore.nextToAsk(declarations, in: document, skipping: asking) {
+                names.append(next.name)
+                asking.insert(next.key)
+            }
+            return names
+        }
+        #expect(order().isEmpty)
+        document.visibleLines = 20...30
+        #expect(order() == ["SHOWN", "BELOW", "NEAR", "TOP", "FAR"])
+
+        for declaration in declarations {
+            document.usage[declaration.key] = false
+            document.freshUsage.insert(declaration.key)
+        }
+        #expect(order().isEmpty)
+        document.outdateUsage()
+        document.editedWords = ["FAR"]
+        #expect(order() == ["SHOWN", "FAR"])
+        document.outdateUsage(everywhere: true)
+        #expect(order() == ["SHOWN", "BELOW", "NEAR", "TOP", "FAR"])
+    }
+
+    @Test("An edit keeps every mark until new answers come, and asks about one off screen again when it names it")
+    func editKeepsMarks() async {
+        harness.settings.current.withLock { $0.autosave = false }
+        let (store, document) = await openReady(
+            [Self.constant("LIMIT", line: 1), Self.constant("LATE", line: 44)],
+            used: []
+        )
+        store.editorShows(document, lines: 0...20)
+        #expect(await eventually { document.unusedMembers.count == 2 })
+        let session = servers.current
+        session?.holdsReferences.withLock { $0 = true }
+        store.edited(document, text: Self.text + "\n")
+        #expect(await eventually { asked.count == 3 })
+        #expect(asked.last == "LIMIT")
+        #expect(document.unusedMembers.count == 2)
+        session?.releaseReferences()
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(asked.count == 3)
+        #expect(document.unusedMembers.count == 2)
+
+        session?.used.withLock { $0 = ["LATE"] }
+        store.edited(document, text: Self.text + "\n    print(LATE)\n")
+        #expect(
+            await eventually {
+                document.unusedMembers.map(\.message) == ["Constant 'LIMIT' is never used in the project"]
+            }
+        )
+        #expect(asked.dropFirst(3).sorted() == ["LATE", "LIMIT"])
     }
 
     @Test("An edit moves the marks at once and asks again after a pause; a save of any file asks again")

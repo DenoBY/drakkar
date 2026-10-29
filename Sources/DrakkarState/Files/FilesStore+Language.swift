@@ -3,7 +3,7 @@ import DrakkarServices
 import Foundation
 
 /// The language server of one open file.
-struct DocumentServer {
+struct DocumentServer: Sendable {
     /// Tells a server bound again under the same key from the one before it.
     let id = UUID()
     var session: any LanguageServerSession
@@ -113,7 +113,7 @@ extension FilesStore {
                 findsProjectReferences: findsProjectReferences
             )
             document.server = server
-            document.usage = [:]
+            document.outdateUsage(everywhere: true)
             try await session.synchronize(path: path, text: document.buffer)
             // Re-check after await: a close or another start took the tab's server meanwhile.
             guard document.server?.id == server.id else { return }
@@ -562,7 +562,7 @@ extension FilesStore {
             // Colours and uses asked for while the server indexed can miss what it had not read yet.
             if state == .ready {
                 Task { await refreshSemanticTokens(of: document, on: server) }
-                document.usage = [:]
+                document.outdateUsage(everywhere: true)
                 lookForUnusedMembers(in: document)
             }
         }
