@@ -1459,6 +1459,8 @@ private actor DemoGit: GitClient {
     func createBranch(_ name: String, at startPoint: String?, checkout: Bool, in repository: URL) async throws {}
     func checkout(_ branch: String, track: Bool, in repository: URL) async throws {}
     func deleteBranch(_ name: String, force: Bool, in repository: URL) async throws {}
+    func deleteBranch(_ name: String, at tip: String, in repository: URL) async throws {}
+    func setTracking(_ tracking: BranchTracking, of name: String, in repository: URL) async throws {}
     func fetch(in repository: URL) async throws {}
     func cloneWithoutCheckout(_ url: String, into folder: URL) async throws {}
     func treeSize(in repository: URL, stoppingPast limit: GitTreeSize) async throws -> GitTreeSize {
@@ -1469,6 +1471,7 @@ private actor DemoGit: GitClient {
         .nothingToRestore
     }
     func push(_ request: PushRequest, in repository: URL) async throws {}
+    func deleteRemoteBranch(_ name: String, remote: String, in repository: URL) async throws {}
 
     func checkMerge(_ branch: String, into target: String, in repository: URL) async throws -> MergeTreeResult {
         MergeTreeResult(tree: nil, conflictedPaths: [], messages: [])

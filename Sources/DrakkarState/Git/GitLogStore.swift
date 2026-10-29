@@ -87,6 +87,12 @@ package final class GitLogStore {
     package internal(set) var refs: [BranchRef] = []
     /// Names of the configured remotes, to split remote branch names; of every project in a folder of several.
     package internal(set) var remotes: [String] = []
+    /// The commits of HEAD not on its remote yet, for the graph; empty in a folder of several, whose projects
+    /// each have their own in ``projects``.
+    package internal(set) var unpushed: Set<String> = []
+    /// The local branches merged into HEAD or their upstream, which Delete removes without asking; empty in a
+    /// folder of several, whose projects each have their own in ``projects``.
+    package internal(set) var merged = MergedBranches()
     /// The repositories of a folder of several with commits, each with its branches; empty for one repository,
     /// whose branches are ``refs``.
     package internal(set) var projects: [LogProject] = []
@@ -120,6 +126,8 @@ package final class GitLogStore {
     /// False before the repository's first commit.
     package internal(set) var hasCommits = true
     package internal(set) var error: String?
+    /// True while branches are deleted or brought back: another Delete or Undo meanwhile is ignored.
+    package internal(set) var isChangingBranches = false
 
     @ObservationIgnored let services: GitScreenServices
     @ObservationIgnored var loaded: [Commit] = []
@@ -174,16 +182,28 @@ package final class GitLogStore {
         applyText()
     }
 
+    /// Drops the reloads under way: what they read is not applied.
+    ///
+    /// The caller reloads after its change.
+    func dropReloadsInFlight() {
+        generation += 1
+    }
+
     /// Reads the refs and the commits of a project of one repository; a plain folder has none.
     private func reloadRepository(of project: ProjectStore, generation current: Int) async {
         guard project.repository.isGit else {
             refs = []
             loaded = []
+            unpushed = []
+            merged = MergedBranches()
             error = nil
             return
         }
         let root = project.project.root
         let git = project.services.git
+        // Neither read throws: an error leaves them empty rather than failing the log.
+        async let unpushedRead = git.unpushedHeadCommits(in: root)
+        async let mergedRead = Self.mergedBranches(in: root, git: git)
         do {
             let hasCommits = try await git.hasCommits(in: root)
             guard current == generation else { return }
@@ -191,6 +211,8 @@ package final class GitLogStore {
             guard hasCommits else {
                 refs = []
                 loaded = []
+                unpushed = []
+                merged = MergedBranches()
                 return
             }
             async let defaultBranchRead: Void = project.refreshDefaultBranch()
@@ -200,11 +222,14 @@ package final class GitLogStore {
             let remotes = try await services.details.remotes(in: root)
             if userName == nil { userName = try await services.details.userName(in: root) }
             await defaultBranchRead
+            let (unpushed, merged) = await (unpushedRead, mergedRead)
             // Re-check after await: a newer reload may have started meanwhile.
             guard current == generation else { return }
             project.pruneFavourites(keeping: refs)
             self.refs = refs
             self.remotes = remotes
+            self.unpushed = unpushed
+            self.merged = merged
             loaded = log
             isTruncated = log.count >= Self.limit
             if wanted == LogFilters() {
@@ -215,6 +240,18 @@ package final class GitLogStore {
         } catch {
             guard current == generation else { return }
             self.error = ProjectStore.message(of: error)
+        }
+    }
+
+    /// Reads the local branches merged into HEAD or their upstream; none when git fails, which is logged.
+    static func mergedBranches(in repository: URL, git: any GitClient) async -> MergedBranches {
+        do {
+            return try await git.mergedBranches(in: repository)
+        } catch is CancellationError {
+            return MergedBranches()
+        } catch {
+            gitLog.error("Merged branches unreadable: \(String(describing: error), privacy: .private)")
+            return MergedBranches()
         }
     }
 
@@ -256,7 +293,13 @@ package final class GitLogStore {
     private func applyText(readFilesAfter delay: Duration = .zero) {
         commits = Self.matching(Self.inProjects(loaded, filters.projects), text: filters.text)
         let repositories = Set(commits.map(\.project))
-        graph = filters.cutsHistory || repositories.count > 1 ? [] : CommitGraph.layout(commits)
+        if filters.cutsHistory || repositories.count > 1 {
+            graph = []
+        } else {
+            // One repository: the single one, or a project of a folder of several.
+            let repository = repositories.first ?? nil
+            graph = CommitGraph.layout(commits, unpushed: unpushed(of: repository))
+        }
         if selected == nil {
             select(commits.first?.hash, project: commits.first?.project, readFilesAfter: delay)
         }

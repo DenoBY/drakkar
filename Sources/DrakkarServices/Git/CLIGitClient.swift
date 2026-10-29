@@ -456,6 +456,18 @@ package struct CLIGitClient: GitClient {
         try await git(["branch", force ? "-D" : "-d", name], in: repository)
     }
 
+    package func deleteBranch(_ name: String, at tip: String, in repository: URL) async throws {
+        // `update-ref -d` deletes a branch under a worktree without a word, leaving it on an unborn branch.
+        if let holder = try await worktrees(in: repository).first(where: { $0.branch == name }) {
+            throw GitError.checkedOutElsewhere(branch: name, folder: holder.path)
+        }
+        // The old value makes it a compare-and-swap: git refuses should the branch move after the check.
+        try await git(["update-ref", "-d", "refs/heads/\(name)", tip], in: repository)
+        // As `branch -D` does: a new branch of that name must not take over the old one's upstream. A branch
+        // without config has no section, and git exits with 128.
+        try await git(["config", "--remove-section", "branch.\(name)"], in: repository, accepting: [0, 128])
+    }
+
     package func renameBranch(_ name: String, to newName: String, in repository: URL) async throws {
         try await git(["branch", "--move", name, newName], in: repository)
     }

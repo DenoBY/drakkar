@@ -12,13 +12,27 @@ package struct LogProject: Sendable, Hashable {
     package var refs: [BranchRef]
     /// Names of its remotes, to split its remote branch names.
     package var remotes: [String]
+    /// The commits of its HEAD not on its remote yet, for the graph.
+    package var unpushed: Set<String>
+    /// Its local branches merged into its HEAD or their upstream.
+    package var merged: MergedBranches
 
-    package init(name: String, folder: URL, prefix: String, refs: [BranchRef], remotes: [String]) {
+    package init(
+        name: String,
+        folder: URL,
+        prefix: String,
+        refs: [BranchRef],
+        remotes: [String],
+        unpushed: Set<String> = [],
+        merged: MergedBranches = MergedBranches()
+    ) {
         self.name = name
         self.folder = folder
         self.prefix = prefix
         self.refs = refs
         self.remotes = remotes
+        self.unpushed = unpushed
+        self.merged = merged
     }
 }
 
@@ -31,6 +45,8 @@ extension GitLogStore {
         var refs: [BranchRef] = []
         var remotes: [String] = []
         var log: [Commit] = []
+        var unpushed: Set<String> = []
+        var merged = MergedBranches()
     }
 
     /// Reads every project of a folder of several side by side and merges their commits; a project git fails
@@ -81,7 +97,9 @@ extension GitLogStore {
                         folder: repository.project.path,
                         prefix: repository.prefix,
                         refs: read.refs,
-                        remotes: read.remotes
+                        remotes: read.remotes,
+                        unpushed: read.unpushed,
+                        merged: read.merged
                     )
                 )
                 logs.append(
@@ -100,6 +118,8 @@ extension GitLogStore {
         self.projects = projects
         // The branches are each project's own.
         refs = []
+        unpushed = []
+        merged = MergedBranches()
         remotes = Array(Set(projects.flatMap(\.remotes))).sorted()
         hasCommits = !projects.isEmpty || failure != nil
         loaded = Self.merged(logs)
@@ -121,8 +141,9 @@ extension GitLogStore {
         }
     }
 
-    /// Reads one project: whether it has commits, its branches and remotes, and its commits that pass
-    /// `filters`; none when the filters leave it out (`nil`) or name a branch it does not have.
+    /// Reads one project: whether it has commits, its branches, remotes, unpushed commits and merged branches,
+    /// and its commits that pass `filters`; none when the filters leave it out (`nil`) or name a branch it does
+    /// not have.
     private static func read(
         _ folder: URL,
         filters: LogFilters?,
@@ -131,12 +152,17 @@ extension GitLogStore {
         details: any GitDetails
     ) async throws -> ProjectRead {
         guard try await git.hasCommits(in: folder) else { return ProjectRead() }
+        async let unpushed = git.unpushedHeadCommits(in: folder)
+        async let merged = mergedBranches(in: folder, git: git)
         var read = ProjectRead(hasCommits: true)
         read.refs = try await git.refs(in: folder)
         read.remotes = try await details.remotes(in: folder)
-        guard let filters else { return read }
-        if let branch = filters.branch, !read.refs.contains(where: { $0.name == branch }) { return read }
-        read.log = try await git.log(query(for: filters, now: now), in: folder)
+        let branch = filters?.branch
+        if let filters, branch.map({ name in read.refs.contains { $0.name == name } }) ?? true {
+            read.log = try await git.log(query(for: filters, now: now), in: folder)
+        }
+        read.unpushed = await unpushed
+        read.merged = await merged
         return read
     }
 
@@ -194,6 +220,32 @@ extension GitLogStore {
     func prefix(of name: String?) -> String {
         guard let name else { return "" }
         return projects.first { $0.name == name }?.prefix ?? ""
+    }
+
+    /// The commits of HEAD not on its remote yet in the project `name` of a folder of several, or in the single
+    /// repository for `nil`.
+    package func unpushed(of name: String?) -> Set<String> {
+        guard let name else { return unpushed }
+        return projects.first { $0.name == name }?.unpushed ?? []
+    }
+
+    /// The branches and tags of the project `name` of a folder of several, or of the single repository for `nil`.
+    package func refs(of name: String?) -> [BranchRef] {
+        guard let name else { return refs }
+        return projects.first { $0.name == name }?.refs ?? []
+    }
+
+    /// The remotes of the project `name` of a folder of several, or of the single repository for `nil`.
+    func remotes(of name: String?) -> [String] {
+        guard let name else { return remotes }
+        return projects.first { $0.name == name }?.remotes ?? []
+    }
+
+    /// The merged local branches of the project `name` of a folder of several, or of the single repository for
+    /// `nil`.
+    func merged(of name: String?) -> MergedBranches {
+        guard let name else { return merged }
+        return projects.first { $0.name == name }?.merged ?? MergedBranches()
     }
 
     /// The store that reads the project `name`: the window's own for `nil` and the root, a member otherwise.

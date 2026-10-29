@@ -265,3 +265,19 @@ package struct UnmergedFile: Sendable, Hashable {
         }
     }
 }
+
+/// The upstream of a local branch as its config stores it: `branch.<name>.remote` and `branch.<name>.merge`.
+///
+/// Kept as written rather than as an ``UpstreamRef``: put back after the branch and its remote branch are both
+/// deleted, it must not need `refs/remotes/<remote>/<branch>` to exist, as `--set-upstream-to` does.
+package struct BranchTracking: Sendable, Hashable {
+    /// `branch.<name>.remote`: a remote, such as `origin`, or `.` for a local upstream.
+    package var remote: String
+    /// `branch.<name>.merge`: the branch there, a full ref name such as `refs/heads/x`.
+    package var merge: String
+
+    package init(remote: String, merge: String) {
+        self.remote = remote
+        self.merge = merge
+    }
+}

@@ -98,10 +98,15 @@ enum GitColors {
     }
 
     /// Colours of graph lanes: the trunk blue, the first branch purple, then the other status hues.
+    ///
+    /// Green is left out: it marks only the commits not pushed yet.
     static let lanes: [RGBA] = [
-        Theme.Color.statusWorking, Theme.Color.statusRemote, Theme.Color.statusDone, Theme.Color.statusWaiting,
-        Theme.Color.accentText, Theme.Color.ansi6, Theme.Color.statusError,
+        Theme.Color.statusWorking, Theme.Color.statusRemote, Theme.Color.statusWaiting, Theme.Color.accentText,
+        Theme.Color.ansi6, Theme.Color.statusError,
     ]
+
+    /// Colour of the dots and lines of commits not pushed yet.
+    static let unpushed = Theme.Color.statusDone
 
     static func lane(_ index: Int) -> RGBA {
         lanes[index % lanes.count]

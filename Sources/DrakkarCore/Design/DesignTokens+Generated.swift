@@ -7,7 +7,7 @@ extension DesignTokens {
     package enum Color {
         /// Desktop behind the window in mockups; text on accent-filled buttons.
         package static let backdrop = RGBA(hex: 0x1B1C1D)
-        /// Terminal panes, review diff, main list area. The darkest working surface.
+        /// Terminal panes, review diff, main list area, the Git log list. The darkest working surface.
         package static let surfaceTerminal = RGBA(hex: 0x2B2B2B)
         /// Window body: inner tab bars, pane headers, cards on surface-terminal.
         package static let surfaceChrome = RGBA(hex: 0x313335)
