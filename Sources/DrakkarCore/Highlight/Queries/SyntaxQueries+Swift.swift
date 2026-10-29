@@ -11,11 +11,11 @@ extension SyntaxQueries {
           "internal" "is" "isolated" "lazy" "let" "macro" "mutating" "nonisolated" "nonmutating" "open" "operator"
           "override" "package" "postfix" "precedencegroup" "prefix" "private" "protocol" "public" "repeat"
           "required" "return" "sending" "set" "some" "static" "struct" "subscript" "super" "switch" "try"
-          "typealias" "unowned" "var" "weak" "while" "willSet"
+          "typealias" "unowned" "var" "weak" "while" "willSet" "unsafe"
         ] @keyword
         [
           (boolean_literal) (nil_literal) (catch_keyword) (default_keyword) (throw_keyword) (throws)
-          (where_keyword) (else) (directive)
+          (where_keyword) (else) (directive) (as_operator) (modify_specifier) (special_literal)
         ] @keyword
         ((simple_identifier) @keyword (#any-of? @keyword "defer" "fallthrough"))
         (attribute "@" @metadata . (user_type) @metadata)

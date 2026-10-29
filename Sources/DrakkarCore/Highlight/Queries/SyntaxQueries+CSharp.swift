@@ -9,10 +9,11 @@ extension SyntaxQueries {
           "get" "goto" "if" "implicit" "in" "init" "interface" "internal" "is" "lock" "namespace" "new" "operator"
           "out" "override" "params" "partial" "private" "protected" "public" "readonly" "record" "ref" "required"
           "return" "sealed" "set" "sizeof" "stackalloc" "static" "struct" "switch" "throw" "try" "typeof"
-          "unchecked" "unsafe" "using" "var" "virtual" "volatile" "when" "where" "while" "with" "yield"
+          "unchecked" "unsafe" "using" "var" "virtual" "volatile" "when" "where" "while" "with" "yield" "add"
+          "alias" "from" "global" "let" "notnull" "remove" "select"
           "#if" "#elif" "#else" "#endif" "#region" "#endregion" "#define" "#undef" "#pragma" "#nullable"
         ] @keyword
-        [(boolean_literal) (null_literal) (predefined_type) (implicit_type)] @keyword
+        [(boolean_literal) (null_literal) (predefined_type) (implicit_type) (modifier)] @keyword
 
         (attribute name: (_) @metadata)
 
@@ -60,7 +61,7 @@ extension SyntaxQueries {
 
         [
           "and" "do" "else" "elseif" "end" "for" "function" "goto" "if" "in" "local" "not" "or" "repeat"
-          "return" "then" "until" "while"
+          "return" "then" "until" "while" "global"
         ] @keyword
         [(nil) (true) (false) (break_statement)] @keyword
         (variable_list attribute: (attribute) @keyword)

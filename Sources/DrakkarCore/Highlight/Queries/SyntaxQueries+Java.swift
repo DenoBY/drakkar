@@ -13,7 +13,7 @@ extension SyntaxQueries {
           "interface" "long" "native" "new" "package" "permits" "private" "protected" "public" "record" "return"
           "sealed" "short" "static" "strictfp" "switch" "synchronized" "throw" "throws" "transient" "try"
           "volatile" "while" "yield" "module" "open" "requires" "transitive" "exports" "opens" "to" "uses"
-          "provides" "with"
+          "provides" "with" "non-sealed" "when"
         ] @keyword
         [(true) (false) (null_literal) (super) (void_type) (integral_type) (floating_point_type) (boolean_type)]
           @keyword
@@ -61,9 +61,11 @@ extension SyntaxQueries {
           "do" "else" "enum" "expect" "external" "final" "finally" "for" "fun" "if" "import" "in" "infix" "init"
           "inline" "inner" "interface" "internal" "is" "lateinit" "noinline" "null" "object" "open" "operator"
           "out" "override" "package" "private" "protected" "public" "return" "sealed" "super" "suspend" "tailrec"
-          "throw" "try" "typealias" "val" "var" "vararg" "when" "where" "while" "actual" "data" "by"
+          "throw" "try" "typealias" "val" "var" "vararg" "when" "where" "while" "actual" "data" "by" "get" "set"
         ] @keyword
-        [(boolean_literal) (property_modifier)] @keyword
+        [(boolean_literal) (property_modifier) (reification_modifier)] @keyword
+        ((jump_expression) @keyword (#match? @keyword "^(break|continue)@"))
+        (jump_expression (label) @plain)
         ((type_identifier) @keyword
           (#any-of? @keyword "Int" "Long" "Short" "Byte" "Double" "Float" "Boolean" "Char" "String" "Unit" "Any"
             "Nothing"))
@@ -71,6 +73,10 @@ extension SyntaxQueries {
         (annotation "@" @metadata)
         (annotation (user_type) @metadata)
         (annotation (constructor_invocation (user_type) @metadata))
+        (annotation (use_site_target) @metadata)
+        (file_annotation ["@" "file" ":"] @metadata)
+        (file_annotation (user_type) @metadata)
+        (file_annotation (constructor_invocation (user_type) @metadata))
 
         (function_declaration (simple_identifier) @function)
         (value_argument (simple_identifier) @parameter "=")

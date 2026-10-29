@@ -10,7 +10,7 @@ extension SyntaxQueries {
         [
           "as" "async" "await" "break" "const" "continue" "dyn" "else" "enum" "extern" "fn" "for" "if" "impl" "in"
           "let" "loop" "match" "mod" "move" "pub" "ref" "return" "static" "struct" "trait" "type" "unsafe" "use"
-          "where" "while"
+          "where" "while" "default" "gen" "macro_rules!" "raw" "union" "yield"
         ] @keyword
         [(boolean_literal) (crate) (super) (mutable_specifier) (primitive_type)] @keyword
         ((type_identifier) @keyword (#any-of? @keyword "String" "Option" "Result" "Vec" "Box"))

@@ -12,7 +12,8 @@ extension SyntaxQueries {
         [(true) (false) (nil) (super)] @keyword
         ((identifier) @keyword
           (#any-of? @keyword "attr_reader" "attr_writer" "attr_accessor" "require" "require_relative" "private"
-            "protected" "public"))
+            "protected" "public" "__FILE__" "__LINE__" "__ENCODING__"))
+        (hash_splat_nil "nil" @keyword)
 
         (method name: (_) @function)
         (singleton_method name: (_) @function)

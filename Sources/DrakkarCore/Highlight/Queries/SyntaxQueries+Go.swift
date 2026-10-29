@@ -25,6 +25,7 @@ extension SyntaxQueries {
 
         (function_declaration name: (identifier) @function)
         (method_declaration name: (field_identifier) @function)
+        (method_elem name: (field_identifier) @function)
         (method_declaration receiver: (parameter_list (parameter_declaration name: (identifier) @receiver)))
 
         ((call_expression function: (identifier) @keyword)
