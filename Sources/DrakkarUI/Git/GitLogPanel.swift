@@ -87,7 +87,7 @@ final class GitLogPanel: FlippedView {
     /// The bar of a merge or rebase stopped in the main checkout, under the panel's header.
     private let operationBar = OperationBar()
     /// The log column's own background under the filters and the rows; the whole panel's while it is empty.
-    private let logBackground = Surface(background: Theme.Color.surfaceTerminal)
+    private let logBackground = Surface(background: Theme.Color.surfaceChrome)
     /// True while the bar's Abort, Skip or Continue runs.
     private var isFinishingOperation = false
     private weak var project: ProjectStore?

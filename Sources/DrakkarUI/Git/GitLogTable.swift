@@ -322,7 +322,7 @@ final class GitLogTable: NSView {
         let subject = GitFormat.text(commit.subject, Typography.row, messageColor)
         let layout = rowLayout(index, subject: subject)
         _ = drawText(subject, in: layout.subject, row: rect)
-        let background = isSelected ? Theme.Color.surfaceSelected : Theme.Color.surfaceTerminal
+        let background = isSelected ? Theme.Color.surfaceSelected : Theme.Color.surfaceChrome
         let chipText = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
         for chip in layout.chips {
             drawChip(chip, row: rect, background: background, text: chipText)
