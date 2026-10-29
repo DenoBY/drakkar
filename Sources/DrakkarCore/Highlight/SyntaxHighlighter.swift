@@ -26,6 +26,52 @@ package enum SyntaxHighlighter {
         SyntaxLayer.paint(tree, language: language, source: source, canvas: &canvas, depth: 0)
         return canvas.tokens()
     }
+
+    /// Returns the coloured spans of a piece cut out of a file, such as one line of it.
+    ///
+    /// PHP is code only after its opening tag, and a line from the middle of a file has none: it
+    /// is parsed behind one.
+    package static func tokens(inFragment text: String, language: SyntaxLanguage) -> [SyntaxToken] {
+        guard language == .php else { return tokens(in: text, language: language) }
+        let opening = "<?php "
+        let shift = (opening as NSString).length
+        return tokens(in: opening + text, language: language).compactMap { token in
+            guard token.range.upperBound > shift else { return nil }
+            var token = token
+            token.range = max(token.range.lowerBound, shift) - shift..<token.range.upperBound - shift
+            return token
+        }
+    }
+
+    /// Returns the coloured spans of each line of `lines` from line `first` (one-based) on, each
+    /// counted from its line's start.
+    ///
+    /// The lines above `first` are parsed with them, so a comment or string opened above is still one.
+    package static func tokens(ofLines lines: ArraySlice<String>, from first: Int, language: SyntaxLanguage)
+        -> [[SyntaxToken]]
+    {
+        let tokens = tokens(in: lines.joined(separator: "\n"), language: language)
+        var result: [[SyntaxToken]] = []
+        var offset = 0
+        var next = 0
+        for (number, line) in zip(1..., lines) {
+            let end = offset + (line as NSString).length
+            if number >= first {
+                while next < tokens.count, tokens[next].range.upperBound <= offset { next += 1 }
+                var own: [SyntaxToken] = []
+                var index = next
+                while index < tokens.count, tokens[index].range.lowerBound < end {
+                    var token = tokens[index]
+                    token.range = max(token.range.lowerBound, offset) - offset..<min(token.range.upperBound, end) - offset
+                    if !token.range.isEmpty { own.append(token) }
+                    index += 1
+                }
+                result.append(own)
+            }
+            offset = end + 1
+        }
+        return result
+    }
 }
 
 /// A text as tree-sitter reads it: UTF-16 units, offsets in bytes twice the unit index.

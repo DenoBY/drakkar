@@ -747,7 +747,10 @@ struct FilesStoreTests {
         let large = try #require(search.hits.first { $0.path == "dump.log" })
         #expect(await search.preview(of: small, around: 3).lines == ["one", "order", "three"])
         let before = files.bytesRead.withLock { $0 }
-        #expect(await search.preview(of: large, around: 3) == (1, ["order"]))
+        let preview = await search.preview(of: large, around: 3)
+        #expect(preview.first == 1)
+        #expect(preview.lines == ["order"])
+        #expect(preview.tokens == nil)
         #expect(files.bytesRead.withLock { $0 } == before)
     }
 

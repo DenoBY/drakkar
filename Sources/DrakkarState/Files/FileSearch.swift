@@ -3,6 +3,21 @@ import DrakkarServices
 import Foundation
 import Observation
 
+/// The lines around a match that Find in files previews.
+package nonisolated struct SearchPreview: Sendable, Equatable {
+    /// One-based number of the first line.
+    package var first: Int
+    package var lines: [String]
+    /// The colours of each line, worked out with the file above it; `nil` when the file was not read.
+    package var tokens: [[SyntaxToken]]?
+
+    package init(first: Int, lines: [String], tokens: [[SyntaxToken]]? = nil) {
+        self.first = first
+        self.lines = lines
+        self.tokens = tokens
+    }
+}
+
 /// One match of Find in files.
 package nonisolated struct SearchHit: Sendable, Hashable, Identifiable {
     package var id: String { "\(path):\(line):\(range.location)" }
@@ -204,44 +219,42 @@ package final class FileSearch {
 
     /// Lines around a hit for the preview: the open tab's text if the file is open, else the disk.
     ///
-    /// - Returns: The first line's number and the lines.
-    package func preview(of hit: SearchHit, around count: Int) async -> (first: Int, lines: [String]) {
-        guard let copy, let store else { return (hit.line, [hit.text]) }
+    /// - Returns: The lines, with the colours of each worked out with the file above them.
+    package func preview(of hit: SearchHit, around count: Int) async -> SearchPreview {
+        guard let copy, let store else { return SearchPreview(first: hit.line, lines: [hit.text]) }
         if let open = store.tabs.first(where: { $0.copy == copy && $0.path == hit.path }), open.content == .text {
             return await Self.lines(around: hit, count: count, in: open.buffer)
         }
         // A hit in a dump larger than the editor opens shows its own line, without reading the dump.
         let snapshot = try? await files.snapshot(copy.appending(path: hit.path), readingAtMost: TextFormat.maximumBytes)
-        guard case .bytes(let data) = snapshot else { return (hit.line, [hit.text]) }
+        guard case .bytes(let data) = snapshot else { return SearchPreview(first: hit.line, lines: [hit.text]) }
         return await Self.lines(around: hit, count: count, in: data)
     }
 
     /// Decodes a file and takes the lines around a hit, off the main actor: a long file would
     /// hold up typing.
     @concurrent
-    nonisolated static func lines(around hit: SearchHit, count: Int, in data: Data) async -> (
-        first: Int, lines: [String]
-    ) {
-        guard let decoded = try? TextFormat.decode(data) else { return (hit.line, [hit.text]) }
+    nonisolated static func lines(around hit: SearchHit, count: Int, in data: Data) async -> SearchPreview {
+        guard let decoded = try? TextFormat.decode(data) else { return SearchPreview(first: hit.line, lines: [hit.text]) }
         return window(around: hit, count: count, in: decoded.text)
     }
 
     /// Takes the lines around a hit in an open tab's text, off the main actor.
     @concurrent
-    nonisolated static func lines(around hit: SearchHit, count: Int, in text: String) async -> (
-        first: Int, lines: [String]
-    ) {
+    nonisolated static func lines(around hit: SearchHit, count: Int, in text: String) async -> SearchPreview {
         window(around: hit, count: count, in: text)
     }
 
-    private nonisolated static func window(around hit: SearchHit, count: Int, in text: String) -> (
-        first: Int, lines: [String]
-    ) {
+    private nonisolated static func window(around hit: SearchHit, count: Int, in text: String) -> SearchPreview {
         let all = FilesStore.lines(text)
         let start = max(1, min(hit.line - 3, all.count - count + 1))
         let end = min(all.count, start + count - 1)
-        guard start <= end else { return (hit.line, [hit.text]) }
-        return (start, Array(all[(start - 1)..<end]))
+        guard start <= end else { return SearchPreview(first: hit.line, lines: [hit.text]) }
+        // Coloured with the whole file above: a line alone loses PHP's opening tag and a doc comment's start.
+        let tokens = SyntaxLanguage.forPath(hit.path).map {
+            SyntaxHighlighter.tokens(ofLines: all[..<end], from: start, language: $0)
+        }
+        return SearchPreview(first: start, lines: Array(all[(start - 1)..<end]), tokens: tokens)
     }
 
     /// Opens a hit in the editor: ↵ in its tab or in place of the active one, ⌘↵ in a new tab.

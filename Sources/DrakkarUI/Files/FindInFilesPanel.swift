@@ -352,7 +352,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
             let lines = await self.search.preview(of: hit, around: FilesMetrics.findPreviewLines)
             let others = await Self.matches(in: lines.lines, query: query)
             guard !Task.isCancelled else { return }
-            self.preview.show(hit, first: lines.first, lines: lines.lines, query: query, others: others)
+            self.preview.show(hit, lines, query: query, others: others)
         }
     }
 
@@ -700,6 +700,7 @@ enum HitText {
         match: NSRange?,
         current: Bool,
         language: SyntaxLanguage?,
+        tokens: [SyntaxToken]? = nil,
         trimLeading: Bool,
         others: [NSRange] = [],
         isDimmed: Bool = false
@@ -721,8 +722,9 @@ enum HitText {
             ]
         )
         let length = result.length
-        if let language {
-            for token in SyntaxHighlighter.tokens(in: text, language: language) where token.range.upperBound <= length {
+        // Without the file's colours the line is coloured on its own, as a piece cut out of the file.
+        if let tokens = tokens ?? language.map({ SyntaxHighlighter.tokens(inFragment: text, language: $0) }) {
+            for token in tokens where token.range.upperBound <= length {
                 let range = NSRange(location: token.range.lowerBound, length: token.range.count)
                 SyntaxAttributes.add(token, to: result, range: range)
             }
@@ -764,10 +766,10 @@ private final class HitPreview: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(_ hit: SearchHit, first: Int, lines: [String], query: TextQuery, others: [[NSRange]]) {
+    func show(_ hit: SearchHit, _ preview: SearchPreview, query: TextQuery, others: [[NSRange]]) {
         self.hit = hit
-        self.first = first
-        self.lines = lines
+        first = preview.first
+        lines = preview.lines
         self.query = query
         icon.content = FileIconContent(fileName: hit.path)
         icon.isIgnored = hit.isIgnored
@@ -776,9 +778,10 @@ private final class HitPreview: FlippedView {
         rendered = lines.enumerated().map { offset, line in
             HitText.attributed(
                 line,
-                match: first + offset == hit.line ? hit.range : nil,
+                match: preview.first + offset == hit.line ? hit.range : nil,
                 current: true,
                 language: language,
+                tokens: preview.tokens.flatMap { $0.indices.contains(offset) ? $0[offset] : nil },
                 trimLeading: false,
                 others: others.indices.contains(offset) ? others[offset] : []
             )
