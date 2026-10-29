@@ -263,6 +263,28 @@ struct GroupWorkspaceTests {
         #expect(try env("api") == "api\ndocs\nweb|\(block.base)|\(block.base)|10")
     }
 
+    @Test("A project's failed setup does not stop the next one; the notice names it and the agent starts all the same")
+    func failedSetupStillStartsAgent() async throws {
+        let (disk, root) = try await plainRoot()
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        let web = try #require(root.members.first { $0.project.name == "web" })
+        api.updatePreferences { $0.setupCommand = "exit 3" }
+        web.updatePreferences { $0.setupCommand = "echo ran > ran.txt" }
+        await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
+        let model = try groupModel(in: root)
+        let group = try #require(disk.app.workspaceGroups.first)
+        let worktree = try #require(group.member(of: disk.repo("ivroshe/web"))).worktree
+        #expect(disk.exists(worktree.appending(path: "ran.txt")))
+        #expect(root.groupSetup(at: model.path)?.failures.map(\.project) == ["api"])
+        guard case .failure(let title, let detail) = root.notice else {
+            Issue.record("expected the notice of a workspace created with problems")
+            return
+        }
+        #expect(title == "\(model.name) created with problems")
+        #expect(detail == "api: its setup exited with code 3")
+        #expect(root.tabs(for: model).count == 1)
+    }
+
     @Test(
         "An edit in a project's worktree of a workspace reaches that project's store from the folder's stream",
         arguments: [false, true]

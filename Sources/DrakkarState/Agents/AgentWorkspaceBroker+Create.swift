@@ -263,6 +263,7 @@ extension AgentWorkspaceBroker {
         case .setupFailed: return "setup_failed"
         case .setupStopped: return "setup_stopped"
         case .agentStarted:
+            if store.groupSetup(at: workspace.path)?.phase == .running { return "setting_up" }
             switch store.setupStatus(at: workspace.path) {
             case .skipped(let setup) where setup.isRunning: return "setting_up"
             case .failed(let failure) where failure.isRunning: return "setting_up"

@@ -100,6 +100,9 @@ extension ProjectStore {
         if runningFullSetups[key] != nil { runningFullSetups[key] = nil }
         setupTasks[key] = nil
         if groupSetups[key] != nil { groupSetups[key] = nil }
+        if groupSetupApprovals.contains(where: { PathKey.normalized($0.workspace) == key }) {
+            groupSetupApprovals.removeAll { PathKey.normalized($0.workspace) == key }
+        }
         services.workspaceRuns.forget(key)
         portsAsked.remove(key)
         let approvals = setupApprovals.compactMap { $0.without(key) }
@@ -222,10 +225,11 @@ extension ProjectStore {
         setupApprovals[index].alsoWaiting.append(waiter)
     }
 
-    /// True when the setup of the workspace at `path` waits for an answer to "Run this setup?"; a full
-    /// setup waiting for one does not count.
+    /// True when the setup of the workspace at `path` waits for an answer to "Run this setup?", of a
+    /// workspace of several repositories for one of its projects; a full setup waiting for one does not count.
     func waitsForApproval(_ path: URL) -> Bool {
         let key = PathKey.normalized(path)
+        if groupSetups[key]?.phase == .waitingForApproval { return true }
         return setupApprovals.contains {
             $0.waiting.contains { $0.runs == .setup && PathKey.normalized($0.workspace) == key }
         }

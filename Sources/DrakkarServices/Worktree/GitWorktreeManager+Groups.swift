@@ -110,17 +110,16 @@ extension GitWorktreeManager {
         }
         var members: [CreatedWorkspace] = []
         let others = options.orderedProjects.filter { WorktreeGroupPath.key($0.project) != rootKey }
-        let names = WorkspaceGroup.projectNames(of: options.projects.map(\.project), in: options.allProjects)
         for project in others {
             let path = WorkspaceGroup.memberFolder(of: project.project, root: options.root, in: folder)
             let result = await prepare(
                 workspace(path),
                 ports: added.projectPorts[WorktreeGroupPath.key(project.project)],
-                groupPorts: added.ports,
-                projects: names,
                 in: project.project,
                 preferences: project.preferences,
-                progress: counting(copied)
+                progress: counting(copied),
+                // The setups run once the folder's store asked "Run this setup?" for all of them at once.
+                runsSetup: false
             )
             copied.files += result.copied.files
             copied.bytes += result.copied.bytes

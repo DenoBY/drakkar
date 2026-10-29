@@ -175,6 +175,7 @@ struct WorkspaceHolds {
                 let isPreparing =
                     project.runningSetups[PathKey.normalized(workspace.path)] != nil
                     || project.waitsForApproval(workspace.path)
+                    || project.groupSetup(at: workspace.path)?.phase == .running
                 var setupFailed = false
                 if case .failed = project.setupStatus(at: workspace.path) { setupFailed = true }
                 let agents = project.tabs(for: workspace).flatMap(\.orderedPanes).filter { $0.kind == .claude }

@@ -391,6 +391,18 @@ struct GroupWorktreesTests {
         #expect(marker.groupPorts == block)
     }
 
+    /// Runs the setup that prints the environment in the worktree of `project` in `created`, as the folder's
+    /// store does once the user answered for it.
+    private func runSetup(of project: String, in created: CreatedGroup, _ root: Root, projects: [String]) async {
+        let outcome = await manager.setup(
+            created.folder.appending(path: project, directoryHint: .isDirectory),
+            in: root.project(project),
+            preferences: ProjectPreferences(root: root.project(project), setupCommand: Self.printsEnvironment),
+            projects: projects
+        )
+        #expect(outcome?.succeeded == true)
+    }
+
     @Test(
         "Each project's setup gets the chosen projects in the folder's order, its own ten ports and where the block starts"
     )
@@ -403,6 +415,12 @@ struct GroupWorktreesTests {
         #expect(block.count == 30)
         #expect(created.root.ports == block)
         let (api, web) = (created.folder.appending(path: "api"), created.folder.appending(path: "web"))
+        // The creation runs no setup: the folder's store runs them once the user answered "Run this setup?".
+        #expect(created.members.allSatisfy { $0.setup == nil })
+        #expect(root.folder.read("env.txt", in: api) == nil)
+        for project in ["api", "web"] {
+            await runSetup(of: project, in: created, root, projects: ["api", "web"])
+        }
         #expect(root.folder.read("env.txt", in: api) == "api\nweb|\(block.base)|\(block.base)|10")
         // docs, not chosen, keeps its place: a later Add finds its ten free.
         #expect(root.folder.read("env.txt", in: web) == "api\nweb|\(block.base + 20)|\(block.base)|10")
@@ -416,6 +434,7 @@ struct GroupWorktreesTests {
         let options = try await options(root, projects: ["my app", "web"], setup: Self.printsEnvironment)
         let created = try await manager.createGroup(options, progress: nil, added: nil)
         let block = try #require(created.ports)
+        await runSetup(of: "my app", in: created, root, projects: ["my app", "web"])
         let app = created.folder.appending(path: "my app", directoryHint: .isDirectory)
         #expect(root.folder.read("env.txt", in: app) == "my app\nweb|\(block.base)|\(block.base)|10")
     }
@@ -428,7 +447,6 @@ struct GroupWorktreesTests {
         let block = try #require(created.ports)
         _ = try await addRepository("aaa", to: root)
         let web = created.folder.appending(path: "web", directoryHint: .isDirectory)
-        try FileManager.default.removeItem(at: web.appending(path: "env.txt"))
 
         let outcome = await manager.setup(
             web,

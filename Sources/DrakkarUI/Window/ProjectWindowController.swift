@@ -24,6 +24,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private var presentedDialog: (ProjectDialog, DialogView)?
     /// "Run this setup?" on screen and the question it answers.
     private var presentedSetup: RunSetupSheet?
+    /// "Run this setup?" of a new workspace of several repositories, with the question it answers.
+    private var presentedGroupSetup: (approval: GroupSetupApproval, dialog: DialogView)?
     private lazy var agentNotices = AgentNoticeStack(window: window, store: store)
     private lazy var flowNotices = FlowNoticeStack(window: window, flows: store.flows, hooks: hooks)
     private lazy var hookNotice = HookNoticeStack(window: window, store: store)
@@ -168,6 +170,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     private func updateSetupApproval(_ project: ProjectStore?) {
         let wanted = project?.setupApproval
+        // One question at a time: a workspace's of this project first, then one of its folder's workspaces.
+        updateGroupSetupApproval(wanted == nil ? project : nil)
         // The same question by its commands: a workspace joining it updates the sheet instead of
         // closing and opening it again.
         if let presentedSetup, let wanted, presentedSetup.approval.hash == wanted.hash {
@@ -180,6 +184,17 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         let sheet = RunSetupDialog.make(wanted, project: project)
         sheet.dialog.show(in: window)
         presentedSetup = sheet
+    }
+
+    private func updateGroupSetupApproval(_ project: ProjectStore?) {
+        let wanted = project?.groupSetupApproval
+        if presentedGroupSetup?.approval == wanted { return }
+        presentedGroupSetup?.dialog.close()
+        presentedGroupSetup = nil
+        guard let project, let wanted, let window else { return }
+        let dialog = RunSetupDialog.make(group: wanted, project: project)
+        dialog.show(in: window)
+        presentedGroupSetup = (wanted, dialog)
     }
 
     /// Shows the Workspace settings of `project` over this window.

@@ -626,17 +626,15 @@ package protocol WorktreeManager: Sendable {
     /// workspace of its project. Only then does the folder get its own copies of the root's files (a root
     /// without git: what its copy list takes, ``provideRootFiles(_:into:leaving:preferences:)``; a root that
     /// is a repository: its agent files), the rest of the root's files outside the projects linked, and each
-    /// project copied into and set up in its own folder by its own settings. The root's setup and teardown
-    /// are its window's and do not run, nor does the copy list of a root that is a repository.
+    /// project copied into its own folder by its own settings. No setup runs here: the caller runs the
+    /// projects' setups once the user answered for them. The root's setup and teardown are its window's and
+    /// never run, nor does the copy list of a root that is a repository.
     ///
     /// - Parameters:
     ///   - options: The id, name, branch and chosen projects.
     ///   - progress: Called now and then while files are copied, with the total over all projects.
     ///   - added: Called once, off the main actor, with the folder as soon as every worktree is added.
-    /// Each setup gets its project's ten as `PORT`, where the block starts and `$DRAKKAR_PROJECTS`, the
-    /// chosen projects in the folder's order.
-    ///
-    /// - Returns: The name, branch, folder and ports, and what each copy and setup did.
+    /// - Returns: The name, branch, folder and ports, and what each copy did.
     /// - Throws: `GroupCreationError` naming the project that refused and what the rollback left behind.
     func createGroup(
         _ options: GroupWorkspaceOptions,

@@ -14,8 +14,8 @@ import Synchronization
 /// main, close, closepane (Close the pane? over a shell running `npm run dev`), closepane-live (⌘W
 /// on real shells, see `closeLivePanes`), closetab, closetab-two, closeothers (see `askToCloseTabs`), ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken, nwname,
 /// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, multi, multi-nw, multi-add, multi-added,
-/// multi-branch, multi-log (a folder of several repositories, see `multiRepo(in:)`), gitlog, gitlog-sessions,
-/// gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
+/// multi-branch, multi-log, multi-runsetup (a folder of several repositories, see `multiRepo(in:)`), gitlog,
+/// gitlog-sessions, gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
 /// picker-long, notices, tabdrag (the main checkout's claude tab dragged over a shell tab), ctxpane,
 /// movetab, moveto, dragstart, dragnew, dragtab, dragother, dropleft, dropswap, drophover, dropopened,
 /// worktrees (agents' copies, a missing workspace and EXTERNAL, closed),
@@ -1020,8 +1020,8 @@ final class WindowHarness {
     /// multi (the sidebar), multi-nw (New workspace with api, web and docs checked, web from develop, docs
     /// without a setup), multi-add
     /// (payments-v2's row menu with Add project › open), multi-added (infra added: the notice), multi-branch
-    /// (the branch menu with admin's submenu open: admin is on legacy-ui) and multi-log (the Git log of every
-    /// project, an api commit picked).
+    /// (the branch menu with admin's submenu open: admin is on legacy-ui), multi-log (the Git log of every
+    /// project, an api commit picked) and multi-runsetup ("Run this setup?" of a new workspace of api and web).
     private func multiRepo(in window: WindowModel?) async {
         DemoMultiRepo.makeFolders(in: root)
         let ivroshe = await store.open(path(DemoMultiRepo.rootName), in: window)
@@ -1063,9 +1063,40 @@ final class WindowHarness {
             pressMenuItem("admin", in: nsWindow)
         case "multi-log":
             await showRootLog(ivroshe)
+        case "multi-runsetup":
+            await askMultiRepoSetup(ivroshe)
         default:
             showMultiRepoSettings(ivroshe, in: controller)
         }
+    }
+
+    /// "Run this setup?" of a new workspace `auth` of api and web, each set up from its own
+    /// `.drakkar/workspace.json` not approved yet.
+    private func askMultiRepoSetup(_ ivroshe: ProjectStore) async {
+        let compose = "docker compose -p $DRAKKAR_WORKSPACE_KEY"
+        let files: [(project: String, json: [String: String])] = [
+            (
+                "api",
+                [
+                    "setup": "\(compose) up -d app\n\(compose) exec app php artisan migrate",
+                    "teardown": "\(compose) down",
+                ]
+            ),
+            ("web", ["setup": "npm ci"]),
+        ]
+        for (project, settings) in files {
+            let folder = path("\(DemoMultiRepo.rootName)/\(project)/.drakkar")
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            FileManager.default.createFile(
+                atPath: folder.appending(path: "workspace.json").path(percentEncoded: false),
+                contents: Self.json(settings).map { Data($0.utf8) }
+            )
+        }
+        let projects = files.map { GroupProject(projectRoot: path("\(DemoMultiRepo.rootName)/\($0.project)")) }
+        await ivroshe.newWorkspace(
+            NewWorkspaceRequest(branchType: "feature", branchName: "auth", agent: .claude, projects: projects)
+        )
+        await settle()
     }
 
     /// Workspace settings of the folder: multi-wssettings on the folder itself, as its menu opens them;
@@ -1537,6 +1568,34 @@ private actor DemoWorktrees: WorktreeManager {
         var number = 4
         while excluding.contains("ws-\(number)") { number += 1 }
         return "ws-\(number)"
+    }
+
+    /// Makes the folder and a folder per chosen project, as git would, without running anything.
+    func createGroup(
+        _ options: GroupWorkspaceOptions,
+        progress: (@Sendable (CopyProgress) -> Void)?,
+        added: (@Sendable (URL) -> Void)?
+    ) async throws(GroupCreationError) -> CreatedGroup {
+        let name = options.name ?? "ws-4"
+        let folder = root.appending(
+            path: "\(DemoMultiRepo.location)/\(DemoMultiRepo.rootName)/\(name)",
+            directoryHint: .isDirectory
+        )
+        let workspace = { (path: URL) in Workspace(name: name, path: path, branch: options.branch, isMain: false) }
+        let members = options.orderedProjects.map { project in
+            let path = folder.appending(path: project.project.lastPathComponent, directoryHint: .isDirectory)
+            try? FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
+            return CreatedWorkspace(workspace: workspace(path))
+        }
+        added?(folder)
+        return CreatedGroup(
+            name: name,
+            branch: options.branch ?? name,
+            folder: folder,
+            ports: nil,
+            root: CreatedWorkspace(workspace: workspace(folder)),
+            members: members
+        )
     }
 
     func addGroupProject(

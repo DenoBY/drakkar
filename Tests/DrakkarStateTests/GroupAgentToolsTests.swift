@@ -67,6 +67,8 @@ struct GroupAgentToolsTests {
         #expect(await eventuallyOnDisk { fixture.root.creatingWorkspaces.isEmpty })
         for member in fixture.root.members { await member.refreshGit() }
         let model = try #require(fixture.root.workspaces.first { fixture.root.toolName(of: $0) == name })
+        // Listed before its projects' setups ran: its agent starts once they ended.
+        #expect(await eventuallyOnDisk { !fixture.root.tabs(for: model).isEmpty })
         let group = try #require(fixture.root.workspaceGroup(of: model))
         #expect(entry["path"] == .string(WorkspaceEnvironment.path(of: group.folder)))
         return (model, group)
@@ -292,6 +294,36 @@ struct GroupAgentToolsTests {
         let settings = try JSONDecoder().decode(LSPAny.self, from: Data(web.text.utf8))
         #expect(settings["settings"]?["setup"] == "echo ran >> runs.txt")
         #expect(settings["workspaces"]?.arrayValue?.first?["setup"]?["result"] == "succeeded")
+    }
+
+    @Test(
+        "create_workspaces answers waiting_for_setup_approval while Run this setup? asks for a project; Run starts the agent"
+    )
+    func waitsForSetupApproval() async throws {
+        let fixture = try await rootOnDisk()
+        try fixture.disk.write(
+            ".drakkar/workspace.json",
+            #"{"setup": "echo ran >> runs.txt"}"#,
+            in: fixture.disk.repo("ivroshe/api")
+        )
+        let result = await fixture.call(
+            DrakkarMCPTools.createWorkspaces,
+            ["tasks": [Self.task("form", projects: ["api", "web"])]]
+        )
+        #expect(!result.isError, "\(result.text)")
+        #expect(try json(result).arrayValue?.first?["status"] == "waiting_for_setup_approval")
+        #expect(await eventuallyOnDisk { fixture.root.creatingWorkspaces.isEmpty })
+        let model = try #require(fixture.root.workspaces.first { fixture.root.toolName(of: $0) == "form" })
+        let group = try #require(fixture.root.workspaceGroup(of: model))
+        #expect(try #require(fixture.root.groupSetupApproval).projects.map(\.name) == ["api"])
+        #expect(fixture.root.tabs(for: model).isEmpty)
+        let status = await fixture.call(DrakkarMCPTools.workspaceStatus, ["workspace": "form"])
+        #expect(status.text.contains("waiting_for_approval"), "\(status.text)")
+
+        await fixture.root.approveGroupSetup(at: model.path)
+        #expect(try runs(of: "api", in: group, fixture) == ["ran"])
+        #expect(!fixture.root.tabs(for: model).isEmpty)
+        #expect(fixture.root.agentStage(of: model) == .agentStarted)
     }
 
     @Test("create_workspaces names the chosen projects not set up, not the folder")

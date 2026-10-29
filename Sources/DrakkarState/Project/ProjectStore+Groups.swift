@@ -227,6 +227,10 @@ extension ProjectStore {
     /// Creates a workspace of this folder of several repositories: its folder, a worktree of each project
     /// `request.projects` names on one new branch, and the agent's tab in the folder; all of them or none.
     ///
+    /// Once the worktrees are there, the projects' setups run one after another, then the agent starts; when
+    /// a project's commands need the user's answer first, one "Run this setup?" for all of them waits in
+    /// ``groupSetupApprovals`` and this returns (``setUpNewGroup(_:group:request:problems:)``).
+    ///
     /// A root that is a repository is always in it: its worktree is the folder. The name is the next `ws-N`
     /// free in every project; the branch must be free in every chosen one. The projects left out are read
     /// from the root. When any project refuses, what the others made is removed again; nothing is shown,
@@ -234,8 +238,7 @@ extension ProjectStore {
     ///
     /// - Parameters:
     ///   - request: Branch, task, the agent and the projects with their bases.
-    ///   - onAdded: Called with the folder once every worktree is added, while files are still copied and
-    ///     setups run.
+    ///   - onAdded: Called with the folder once every worktree is added, while files are still copied.
     /// - Returns: The workspace's row, or why nothing was made; `.refused` carries the card.
     package func createGroupWorkspace(
         _ request: NewWorkspaceRequest,
@@ -280,7 +283,15 @@ extension ProjectStore {
                 },
                 added: Self.hop(onAdded)
             )
-            return .success(adoptGroup(created, options: options, request: request, pending: pending.id))
+            let (model, problems) = adoptGroup(created, options: options, request: request, pending: pending.id)
+            // Listed now: the projects' stores list a worktree only once its name is no longer held, and its
+            // setup runs only in a listed one.
+            releaseWorkspaceName(name)
+            reservedName = nil
+            if let group = workspaceGroup(of: model) {
+                await setUpNewGroup(model, group: group, request: request, problems: problems)
+            }
+            return .success(model)
         } catch {
             // Its id stays unsaved: a list read before the rollback may still name a worktree of it, even once
             // Try again made the same folder again.
@@ -375,13 +386,15 @@ extension ProjectStore {
         return nil
     }
 
-    /// Keeps the record, lists the workspace and starts its agent in the folder.
+    /// Keeps the record and lists the workspace, its agent's task held until its setups ran.
+    ///
+    /// - Returns: The workspace's row and what went wrong with its copies, shown already.
     private func adoptGroup(
         _ created: CreatedGroup,
         options: GroupWorkspaceOptions,
         request: NewWorkspaceRequest,
         pending: PendingWorkspace.ID
-    ) -> WorkspaceModel {
+    ) -> (model: WorkspaceModel, problems: [String]) {
         let folder = created.folder.resolvingSymlinksInPath()
         let group = WorkspaceGroup(
             id: options.id,
@@ -414,26 +427,19 @@ extension ProjectStore {
         model.groupID = group.id
         followRequesterSession(of: model)
         creatingWorkspaces.removeAll { $0.id == pending }
-        reportProblems(of: created)
-        for member in created.members {
-            if let run = member.setupRun {
-                services.workspaceRuns.record(run, as: .setup, in: PathKey.normalized(member.workspace.path))
-            }
-        }
+        let problems = reportProblems(of: created)
         // A trial starts no agent: its runs answer `try_workspace_setup`.
-        if !request.setupTrial {
-            holdTask(of: request, for: model)
-            // The folder runs no setup of its own: the root's is its window's, the projects' ran in their folders.
-            finishSetup(nil, run: nil, in: folder, agent: request.agent, agentRuns: false)
-        }
+        if !request.setupTrial { holdTask(of: request, for: model) }
         for member in members { member.scheduleRefresh() }
         scheduleRefresh()
         syncGroupModels()
-        return model
+        return (model, problems)
     }
 
-    /// Shows what the copies and the projects' setups of a new workspace of several repositories did wrong.
-    private func reportProblems(of created: CreatedGroup) {
+    /// Shows what the copies of a new workspace of several repositories did wrong.
+    ///
+    /// - Returns: The problems shown, for the notice once the projects' setups ran.
+    private func reportProblems(of created: CreatedGroup) -> [String] {
         var problems: [String] = []
         if !created.root.failedCopies.isEmpty {
             problems.append("not copied: " + created.root.failedCopies.map(\.path).joined(separator: ", "))
@@ -443,8 +449,9 @@ extension ProjectStore {
                 problems.append("\(member.workspace.path.lastPathComponent): \(problem)")
             }
         }
-        guard !problems.isEmpty else { return }
+        guard !problems.isEmpty else { return [] }
         notice = .failure(title: "\(created.name) created with problems", detail: problems.joined(separator: " · "))
+        return problems
     }
 
     /// Turns a failed creation into the card: who refused, what was removed again, what stays.
