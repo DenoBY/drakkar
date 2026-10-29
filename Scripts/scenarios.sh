@@ -174,8 +174,10 @@ if [ "$("$windows_tool")" = 0 ]; then
     exit 2
 fi
 # No display sleep or idle lock while the scenarios run: they and their pictures need the window
-# on screen. -w ends caffeinate with this script, however it exits; a lock by hand still locks.
-caffeinate -d -w $$ &
+# on screen, and a wheel scroll lands on the screen's next frame, which an unlit display never draws.
+# -u lights a display already off, -d keeps it lit; -w ends caffeinate with this script, however it
+# exits; a lock by hand still locks.
+caffeinate -d -u -w $$ &
 
 printf 'Building %s… ' "$app"
 if APP_PATH=$app APP_NAME="Drakkar Scenarios" BUNDLE_ID=dev.drakkar.scenarios \
