@@ -151,6 +151,11 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     /// Commands the user did not type waiting for Allow; while there each stands in for ``setupCommand``,
     /// ``teardownCommand`` or ``fullSetupCommand``, and the commands run only once approved.
     package var pendingCommands: PendingWorkspaceCommands?
+    /// Synced paths an agent saved while git saw them, normalized: they wait for the user's Allow, which
+    /// keeps them out of git on this Mac.
+    ///
+    /// Kept here even when the copy list is in `.drakkar/workspace.json`: the mark is this Mac's.
+    package var pendingSyncPaths: [String]
     /// True when ``setupCommand``, ``teardownCommand`` and ``fullSetupCommand`` are ones the user allowed
     /// rather than typed.
     ///
@@ -204,7 +209,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         case workspaceNames, favouriteSessions, favouritesOnly, lastBranchType, hideSharedDatabaseWarning, flow
         case languageServersAllowed, favouriteBranches, unstarredBranches
         case pendingCommands, commandsCheckScripts, workspaceSetupAnswered, drakkarFolderKeptLocal
-        case fullSetupCommand
+        case fullSetupCommand, pendingSyncPaths
     }
 
     package init(
@@ -216,6 +221,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         syncPaths: [String]? = nil,
         removedPresets: [String] = [],
         pendingCommands: PendingWorkspaceCommands? = nil,
+        pendingSyncPaths: [String] = [],
         commandsCheckScripts: Bool = false,
         workspaceSetupAnswered: Bool = false,
         approvedCommands: [WorkspaceCommands] = [],
@@ -239,6 +245,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         self.syncPaths = syncPaths
         self.removedPresets = removedPresets
         self.pendingCommands = pendingCommands
+        self.pendingSyncPaths = pendingSyncPaths
         self.commandsCheckScripts = commandsCheckScripts
         self.workspaceSetupAnswered = workspaceSetupAnswered
         self.approvedCommands = approvedCommands
@@ -268,6 +275,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         // Unreadable, the commands waiting for Allow are gone and the user's own run: nothing runs
         // that the user did not type or allow.
         pendingCommands = try? container.decodeIfPresent(PendingWorkspaceCommands.self, forKey: .pendingCommands)
+        // Unreadable, the paths no longer wait: they show as any synced path git sees.
+        pendingSyncPaths = (try? container.decodeIfPresent([String].self, forKey: .pendingSyncPaths)) ?? []
         // Present but unreadable, the scripts are still checked: at worst the user is asked again.
         commandsCheckScripts =
             (try? container.decodeIfPresent(Bool.self, forKey: .commandsCheckScripts))
@@ -298,7 +307,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     /// True when there is nothing to keep.
     package var isEmpty: Bool {
         setupCommand == nil && teardownCommand == nil && fullSetupCommand == nil && copyPaths == nil && syncPaths == nil
-            && removedPresets.isEmpty && pendingCommands == nil
+            && removedPresets.isEmpty && pendingCommands == nil && pendingSyncPaths.isEmpty
             && !commandsCheckScripts && !workspaceSetupAnswered && approvedCommands.isEmpty
             && skippedCommands.isEmpty && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
             && lastBranchType == nil && !hideSharedDatabaseWarning && flow == nil && !languageServersAllowed

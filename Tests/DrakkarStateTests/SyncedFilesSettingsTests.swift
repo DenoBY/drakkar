@@ -130,6 +130,84 @@ struct SyncedFilesSettingsTests {
         #expect(moved?.copyPaths == [".env"] && moved?.syncPaths == ["notes"] && moved?.removedPresets == ["CLAUDE.md"])
     }
 
+    @Test("A synced path an agent saved waits while git sees it; Ignore on this Mac and Done take the mark off")
+    func pendingSyncMarks() async throws {
+        let (project, harness) = try await project(gitignore: "")
+        defer { withExtendedLifetime(harness) {} }
+        let root = project.project.root
+        for path in [".env", "notes/todo.md", "docs/readme.md", "own.md"] { try write(path, "text\n", in: root) }
+        project.updatePreferences { entry in
+            entry.syncPaths = [".env", "notes", "docs", "own.md"]
+            entry.pendingSyncPaths = [".env", "notes", "docs", "gone"]
+        }
+        let shown = project.workspaceSettings()
+        #expect(shown.pendingSync == [".env", "notes", "docs"])
+        #expect(await project.syncAwaitingAllow() == [".env", "notes", "docs"])
+        let facts = await project.copyListFacts(for: shown.sync)
+        #expect(facts.awaitsAllow(".env") && facts.awaitsAllow("notes/") && !facts.awaitsAllow("own.md"))
+        #expect(facts.isVisibleToGit("own.md"))
+
+        let revision = project.workspaceConfigRevision
+        #expect(await project.ignoreOnThisMac(".env"))
+        #expect(project.workspaceConfigRevision == revision + 1)
+        #expect(project.app?.preferences(for: root).pendingSyncPaths == ["notes", "docs", "gone"])
+        #expect(await project.syncAwaitingAllow() == ["notes", "docs"])
+
+        var draft = WorkspaceSettingsDraft(project.workspaceSettings())
+        draft.setMode(.copy, of: "notes")
+        draft.removeRow("docs")
+        #expect(
+            project.saveWorkspaceSettings(
+                setup: nil,
+                fullSetup: nil,
+                teardown: nil,
+                list: draft.list,
+                shown: draft.snapshot
+            )
+        )
+        #expect(project.app?.preferences(for: root).pendingSyncPaths.isEmpty == true)
+        #expect(await project.syncAwaitingAllow().isEmpty)
+    }
+
+    @Test("Allow of a project's box approves the commands shown and ignores only the paths shown that still wait")
+    func allowWaitingSettings() async throws {
+        let (project, harness) = try await project(gitignore: "")
+        defer { withExtendedLifetime(harness) {} }
+        let root = project.project.root
+        for path in [".env", "notes/todo.md"] { try write(path, "text\n", in: root) }
+        project.updatePreferences { entry in
+            entry.syncPaths = [".env"]
+            entry.pendingSyncPaths = [".env"]
+            entry.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: "npm ci",
+                teardown: nil,
+                waiting: [.setup]
+            )
+        }
+        let commands = try #require(project.workspaceSettings().pending?.commands)
+        let paths = await project.syncAwaitingAllow()
+        #expect(paths == [".env"])
+        // The agent saves another synced path after the box showed.
+        project.updatePreferences { entry in
+            entry.syncPaths = [".env", "notes"]
+            entry.pendingSyncPaths = [".env", "notes"]
+        }
+        let changed = WorkspaceCommands(setup: "make", teardown: nil, files: commands.files)
+        #expect(await !project.allowWaitingSettings(commands: changed, sync: paths))
+        #expect(await project.syncAwaitingAllow() == [".env", "notes"])
+
+        let revision = project.workspaceConfigRevision
+        #expect(await project.allowWaitingSettings(commands: commands, sync: paths))
+        #expect(project.workspaceConfigRevision > revision)
+        let saved = try #require(project.app?.preferences(for: root))
+        #expect(saved.pendingCommands == nil && saved.setupCommand == "npm ci")
+        #expect(saved.pendingSyncPaths == ["notes"])
+        #expect(await project.syncAwaitingAllow() == ["notes"])
+        let exclude = try String(contentsOf: root.appending(path: ".git/info/exclude"), encoding: .utf8)
+        #expect(exclude.contains("/.env") && !exclude.contains("/notes"))
+    }
+
     @Test("Merge refuses a branch that adds a link at a synced line of the project")
     func linkRefusalCoversSyncedLines() async throws {
         let disk = try await DiskWorkspaces()

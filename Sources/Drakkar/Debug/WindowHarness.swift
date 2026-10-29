@@ -1845,6 +1845,8 @@ private final class DemoWorkspaceFiles: WorkspaceFileTools {
         return Set(paths.filter { visible.contains($0) && Self.exists($0, in: project) })
     }
 
+    func trackedPaths(_ paths: [String], in project: URL) async -> Set<String>? { [] }
+
     func ignoreOnThisMac(_ path: String, in checkout: URL) async throws {
         _ = visible.withLock { $0.remove(path) }
     }

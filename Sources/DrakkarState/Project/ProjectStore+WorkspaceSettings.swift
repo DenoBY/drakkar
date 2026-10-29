@@ -34,6 +34,9 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     /// The commands as shown while any, saved by someone other than the user, waits for Allow; `setup`,
     /// `fullSetup` and `teardown` show the one that waits in place of the user's.
     package var pending: WorkspaceCommandsAwaitingAllow?
+    /// The synced lines an agent saved while git saw them, in the order of ``sync``: each waits for the
+    /// user's Allow while git still sees it (``CopyListFacts/awaitsAllow(_:)``).
+    package var pendingSync: [String] = []
     /// The commands with the fingerprints of `.drakkar/` that run only once approved: the
     /// repository's, those waiting for Allow and those the user allowed; `nil` for the user's own.
     package var approvable: WorkspaceCommands?
@@ -143,6 +146,8 @@ extension ProjectStore {
             approvable: approvable,
             origin: settings.commandSource.origin
         )
+        let marked = Set(preferences.pendingSyncPaths)
+        snapshot.pendingSync = settings.sync.filter(marked.contains)
         switch settings.commandSource {
         case .repository(let commands):
             snapshot.source = .repoFile
@@ -289,6 +294,8 @@ extension ProjectStore {
                 let list = WorkspaceCopyList(copied: copy, synced: sync, removedPresets: removedPresets)
                 entry.syncPaths = list.synced
                 entry.removedPresets = list.removedPresets
+                // A line removed or turned copied no longer waits for Allow.
+                entry.pendingSyncPaths.removeAll { !list.synced.contains($0) }
             }
         }
         if typed.contains(.setup) { setupCommand = setup }

@@ -29,16 +29,30 @@ package struct CopyListFacts: Sendable, Hashable {
     /// The normalized paths of the presets and lines asked about that the main checkout has and git
     /// neither tracks nor ignores: synced, new workspaces do not get them.
     package var visibleToGit: Set<String>
+    /// Those of ``visibleToGit`` that are synced lines an agent saved
+    /// (``WorkspaceSettingsSnapshot/pendingSync``): they wait for the user's Allow.
+    package var awaitingAllow: Set<String>
 
-    package init(syncable: Set<String> = [], presets: [PresetFacts] = [], visibleToGit: Set<String> = []) {
+    package init(
+        syncable: Set<String> = [],
+        presets: [PresetFacts] = [],
+        visibleToGit: Set<String> = [],
+        awaitingAllow: Set<String> = []
+    ) {
         self.syncable = syncable
         self.presets = presets
         self.visibleToGit = visibleToGit
+        self.awaitingAllow = awaitingAllow
     }
 
     /// True when the main checkout has `path` and git neither tracks nor ignores it.
     package func isVisibleToGit(_ path: String) -> Bool {
         visibleToGit.contains(WorkspaceCopyList.normalizedPath(path))
+    }
+
+    /// True when the synced line `path` an agent saved waits for the user's Allow: git still sees it.
+    package func awaitsAllow(_ path: String) -> Bool {
+        awaitingAllow.contains(WorkspaceCopyList.normalizedPath(path))
     }
 
     /// True when the line `path` may be synced; a line not asked about may not.
