@@ -9,6 +9,9 @@ import Foundation
 /// web's failing hook stops Create with a card that offers the next name; the workspace's claude
 /// hears its projects when its session starts; a subagent's worktree copy holds a copy of each project and
 /// goes as a whole when the subagent stops; Delete lists every project and one Undo brings all of it back.
+///
+/// Then the setups (`MultiRepoWorkspaceScenario+Setup.swift`): Workspace settings pick the folder or a
+/// project, "Run this setup?" asks once for api and web, and a failed setup holds claude until Run again.
 enum MultiRepoWorkspaceScenario {
     static let rootName = "ivroshe"
     static let projects = ["api", "web"]
@@ -35,6 +38,18 @@ enum MultiRepoWorkspaceScenario {
             "Sources/DrakkarServices/Worktree/GitWorktreeManager+Rollback.swift",
             "Sources/DrakkarServices/Worktree/GitWorktreeManager+Trash.swift",
             "Sources/DrakkarCore/Worktrees/WorkspaceGroup.swift",
+            "Sources/DrakkarCore/Worktrees/WorkspaceEnvironment.swift",
+            "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsSelection.swift",
+            "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsView.swift",
+            "Sources/DrakkarUI/WorkspaceSettings/RunGroupSetupDialog.swift",
+            "Sources/DrakkarUI/WorkspaceSettings/SetupStrip.swift",
+            "Sources/DrakkarState/Project/ProjectStore+GroupSetup.swift",
+            "Sources/DrakkarState/Project/ProjectStore+GroupSetupApproval.swift",
+            "Sources/DrakkarState/Project/ProjectStore+Setup.swift",
+            "Sources/DrakkarServices/Worktree/GroupWorktrees.swift",
+            "Sources/DrakkarServices/Worktree/GitWorktreeManager+Environment.swift",
+            "Sources/DrakkarServices/Worktree/GitWorktreeManager+Ports.swift",
+            "Sources/Drakkar/Debug/Scenarios/MultiRepoWorkspaceScenario+Setup.swift",
             "Scripts/fake-claude.sh",
         ).adding(Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
@@ -43,7 +58,11 @@ enum MultiRepoWorkspaceScenario {
             + "and no worktree left, its Try again makes the workspace under that name once the hook is gone; its "
             + "claude's SessionStart "
             + "hears both projects; a subagent's copy holds api and web and goes once the subagent stops; Delete "
-            + "lists API and WEB, Undo brings it all back"
+            + "lists API and WEB, Undo brings it all back; Workspace settings open on \(rootName) with .idea/ and "
+            + "notes, its list picks api's; with api and web's committed setups ⌘N's auth asks Run this setup? "
+            + "with both, Run runs them (DRAKKAR_PROJECTS, ten ports each) and starts claude in a folder with its "
+            + "own .idea/ and notes/; billing's failed web setup shows Setup failed naming web with no claude, "
+            + "Run again passes and starts it"
     ) { s in
         let root = try await s.prepare("Make \(rootName) without git, holding api and web; web has develop") {
             var made: [URL] = []
@@ -76,6 +95,10 @@ enum MultiRepoWorkspaceScenario {
         let pane = try await sessionContext(project: project, workspace: workspace, window: window, s: s)
         try await subagentCopy(project: project, workspace: workspace, pane: pane, window: window, s: s)
         try await deleteAndUndo(project: project, workspace: workspace, window: window, s: s)
+
+        let flag = try await settings(root: root, project: project, window: window, s: s)
+        try await runThisSetup(project: project, window: window, s: s)
+        try await failedSetup(flag: flag, project: project, window: window, s: s)
     }
 
     // MARK: - New workspace
@@ -463,7 +486,7 @@ enum MultiRepoWorkspaceScenario {
 
     // MARK: - Looking
 
-    private static func projectRow(_ name: String, in dialog: DialogView, s: ScenarioContext) throws -> NSView {
+    static func projectRow(_ name: String, in dialog: DialogView, s: ScenarioContext) throws -> NSView {
         try s.found(
             UIProbe.subtree(dialog).first { $0.accessibilityRole() == .checkBox && $0.accessibilityLabel() == name },
             "the project row \(name) in the form"
