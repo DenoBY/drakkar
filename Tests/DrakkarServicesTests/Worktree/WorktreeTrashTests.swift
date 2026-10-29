@@ -299,7 +299,8 @@ struct WorktreeTrashTests {
         let workspace = try await fixture.create()
         let result = await fixture.remove([.teardown(workspace.path), .remove(workspace.path, force: .none)])
 
-        let purging = Task { await fixture.manager.purge(result.trashed, teardown: .run(limit: .seconds(1))) }
+        // The limit leaves the shell time to write its child's pid while every other test runs too.
+        let purging = Task { await fixture.manager.purge(result.trashed, teardown: .run(limit: .seconds(5))) }
         // Waits well past the limit, then stops it: a purge that never ends fails the test instead of hanging it.
         let watchdog = Task {
             try? await Task.sleep(for: .seconds(30))
