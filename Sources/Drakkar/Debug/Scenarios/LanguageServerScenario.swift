@@ -9,17 +9,20 @@ import Foundation
 /// through, the pointer over either shows the server's messages, Go to definition from the editor's menu moves
 /// the caret to what the server answers, and typing keeps the server's colours and marks where the edit did not
 /// reach until it answers; a used parameter loses its fade, and in a longer file the pointer shows the messages
-/// after scrolling too. In a PHP class the members nothing in the project uses are faded with a message of
-/// their own, while a used constant, the constructor and a method with an attribute are not.
+/// after scrolling too. A PHP class, the one of the approved design, is drawn in Darcula's colours and styles
+/// with indent guides from the first level and the right margin after column 120; its unused variable and
+/// the members nothing in the project uses are faded with a message of their own, while a used constant,
+/// the constructor and a method with an attribute are not.
 ///
 /// The server is a stand-in: `<root>/support/lsp.json` points Python at a small Python script named
 /// `pyright-langserver`, which answers every definition with `greet` on line 2 of the same file and
 /// colours every word holding `greet` as a library class, a keyword to the editor; tree-sitter alone
 /// would colour the one after `def` as a function and the call plain. It flags `unused` as unused
-/// while the word is in the file once, every `getcwdu` as deprecated, with a second message on it, and
-/// the first `name` with a hint without a tag, which the editor does not show. The same script, named
-/// `intelephense`, serves PHP: it lists the constants and functions of a class and finds the other places
-/// that write a name, so the project uses `LOCK_INFINITE` and nothing else; `oldLock` is deprecated.
+/// while the word is in the file once (`$unused` in PHP), every `getcwdu` as deprecated, with a second
+/// message on it, and the first `name` with a hint without a tag, which the editor does not show. The same
+/// script, named `intelephense`, serves PHP: it lists the constants and functions of a class and finds the
+/// other places that write a name, so the project never uses `LOCK_NOWAIT`, `oldLock` and `dispatch`;
+/// `oldLock` is deprecated.
 enum LanguageServerScenario {
     static let file = "app.py"
     static let source = "import os\ndef greet(name, unused):\n    return name\n\n\ngreet(os.getcwdu())\n"
@@ -33,8 +36,12 @@ enum LanguageServerScenario {
     static let definition = BufferPosition(line: 1, column: 4)
     static let question = "Start them for this project?"
     static let phpFile = "JobUtils.php"
-    static let phpSource = """
+    /// The class of the approved design's editor: guides inside its blocks, a line past the right margin,
+    /// a doc block with its tags, a variable nothing reads, members the project never uses.
+    static let phpSource = #"""
         <?php
+
+        namespace App\Helpers;
 
         class JobUtils
         {
@@ -51,9 +58,45 @@ enum LanguageServerScenario {
             {
                 return self::LOCK_INFINITE;
             }
+
+            /**
+             * Resolves the service class.
+             * @param Shop|string $shopOrType The shop or its type
+             * @template T
+             * @return class-string<T>
+             */
+            #[Pure]
+            public static function serviceClass($shopOrType): string
+            {
+                $unused = 1;
+                $type = is_string($shopOrType) ? $shopOrType : $shopOrType->type;
+
+                return match ($type) {
+                    Shop::TYPE_SHOPIFY => ShopifyService::class,
+                    default => throw new \RuntimeException('No service class for the shop type ' . $type . ', add it to JobUtils::serviceClass()'),
+                };
+            }
+
+            public function dispatch(Shop $shop): void
+            {
+                $class = self::serviceClass($shop);
+                (new $class(shop: $shop, timeout: $this->timeout))->run();
+            }
         }
 
-        """
+        """#
+    /// Pieces of the PHP class, the text before each that finds it, and the colour and style it must have.
+    static let phpLooks: [(piece: String, after: String, role: SyntaxRole?, style: SyntaxStyle)] = [
+        ("<?php", "", .keyword, []), ("namespace", "", .keyword, []), (";", "Helpers", .keyword, []),
+        ("Resolves", "", .docComment, .italic), ("@param", "", .docTag, [.bold, .italic, .underline]),
+        ("Shop|string", "@param ", .text, .italic), ("$shopOrType", "string ", .variable, .italic),
+        ("T", "@template ", .docTemplate, .italic), ("#[", "", .metadata, []),
+        ("serviceClass", "function ", .function, []), ("$unused", "", .variable, []), (";", "$unused = 1", .keyword, []),
+        ("is_string", "", .function, []), ("TYPE_SHOPIFY", "", .variable, .italic),
+        ("serviceClass", "self::", .function, .italic), ("shop", "new $class(", .namedArgument, []),
+        ("$this", "", .selfReference, []),
+    ]
+    static let unusedVariable = "Symbol '$unused' is declared but not used."
     static let unusedConstant = "Constant 'LOCK_NOWAIT' is never used in the project"
     static let oldLockMessages = "'oldLock' is deprecated.\nMethod 'oldLock' is never used in the project"
 
@@ -65,6 +108,9 @@ enum LanguageServerScenario {
             "Sources/DrakkarUI/Files/FilesBars.swift",
             "Sources/DrakkarUI/Files/FilesStatusBar.swift",
             "Sources/DrakkarUI/Files/CodeTextView.swift",
+            "Sources/DrakkarUI/Files/CodeGuides.swift",
+            "Sources/DrakkarCore/Highlight/Queries/SyntaxQueries+PHP.swift",
+            "Sources/DrakkarCore/Highlight/Queries/SyntaxQueries+Docs.swift",
             "Sources/DrakkarUI/Files/CodeMark.swift",
             "Sources/DrakkarUI/Files/FilesWorkArea.swift",
             "Sources/DrakkarUI/Files/EditorPane.swift",
@@ -240,6 +286,8 @@ enum LanguageServerScenario {
         }
         await s.shot("long", of: window)
 
+        // The whole class and the right margin after column 120 on screen, as in the approved design.
+        try await s.useWholeScreen(window)
         try await s.step("Click \(phpFile) in the tree") {
             try s.user.press(try s.ui.treeRow(phpFile, in: window))
         } expect: {
@@ -247,7 +295,19 @@ enum LanguageServerScenario {
             try ScenarioCheckFailure.requireEqual(active.path, phpFile, "the open file")
             try ScenarioCheckFailure.requireEqual(active.languageStatus, .ready("intelephense"), "the server's state")
             let editor = try s.ui.editorText(in: window)
+            for (piece, after, role, style) in phpLooks {
+                let look = try s.ui.syntaxLook(of: piece, after: after, in: editor)
+                try s.check(
+                    look.role == role && look.style == style,
+                    "“\(after + piece)”: “\(piece)” \(role.map { "\($0)" } ?? "plain") \(style.rawValue)",
+                    got: "\(look.role.map { "\($0)" } ?? "plain") \(look.style.rawValue)"
+                )
+            }
+            try requireGuides(in: editor, s: s)
+            try requireFaded("$unused", in: editor, s: s)
             try requireFaded("LOCK_NOWAIT", in: editor, s: s)
+            try requireFaded("dispatch", in: editor, s: s)
+            try requireFaded("serviceClass", after: "function ", false, in: editor, s: s)
             try requireFaded("oldLock", in: editor, s: s)
             try requireStruck("oldLock", in: editor, s: s)
             try requireFaded("LOCK_INFINITE", false, in: editor, s: s)
@@ -255,6 +315,13 @@ enum LanguageServerScenario {
             try requireFaded("lockInfo", after: "function ", false, in: editor, s: s)
         }
         await s.shot("unused", of: window)
+
+        try await s.step("Point at “$unused”") {
+            try hover(over: "$unused", in: window, s: s)
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            try ScenarioCheckFailure.requireEqual(editor.toolTip, unusedVariable, "the tooltip")
+        }
 
         try await s.step("Point at “LOCK_NOWAIT”") {
             try hover(over: "LOCK_NOWAIT", in: window, s: s)
@@ -276,6 +343,28 @@ enum LanguageServerScenario {
             let editor = try s.ui.editorText(in: window)
             try ScenarioCheckFailure.requireEqual(editor.toolTip, nil, "the tooltip")
         }
+    }
+
+    /// Requires an indent guide at column 4 of a line in the method's body and none at column 0, and the
+    /// right margin after column 120 on that short line.
+    private static func requireGuides(in editor: NSTextView, s: ScenarioContext) throws(ScenarioCheckFailure) {
+        let line = try FilesWideLineScenario.frame(of: "        $unused", in: editor)
+        let column = (try FilesWideLineScenario.frame(of: "$unused", in: editor).minX - line.minX) / 8
+        let guide = Theme.Color.editorIndentGuide.nsColor
+        for (place, drawn) in [(4.5, true), (0.5, false)] {
+            let at = NSPoint(x: line.minX + place * column, y: line.midY)
+            try s.check(
+                try s.ui.draws(guide, near: at, in: editor) == drawn,
+                "a guide \(drawn ? "" : "not ")drawn at column \(Int(place)) of “$unused = 1”",
+                got: drawn ? "none" : "one"
+            )
+        }
+        let margin = NSPoint(x: line.minX + 120 * column + 0.5, y: line.midY)
+        try s.check(
+            try s.ui.draws(Theme.Color.editorRightMargin.nsColor, near: margin, in: editor),
+            "the right margin after column 120 at x \(margin.x)",
+            got: "none"
+        )
     }
 
     /// Requires every character of `word`, the first one after `context`, faded or none of them.
@@ -414,10 +503,12 @@ enum LanguageServerScenario {
         def publish(uri, version):
             text = docs.get(uri, '')
             found = []
-            if len(re.findall(r'\bunused\b', text)) == 1:
-                for place in spans(text, r'\bunused\b'):
+            unused = '$unused' if uri.endswith('.php') else 'unused'
+            pattern = r'(?<![\w$])' + re.escape(unused) + r'\b'
+            if len(re.findall(pattern, text)) == 1:
+                for place in spans(text, pattern):
                     found.append({'range': place, 'severity': 4, 'tags': [1],
-                                  'message': "Symbol 'unused' is declared but not used."})
+                                  'message': "Symbol '%s' is declared but not used." % unused})
             for place in spans(text, r'\bgetcwdu\b'):
                 found.append({'range': place, 'severity': 2, 'tags': [2], 'message': "'getcwdu' is deprecated."})
                 found.append({'range': place, 'severity': 3, 'message': 'Use os.getcwd() instead.'})
@@ -433,12 +524,12 @@ enum LanguageServerScenario {
             rows = text.split('\n')
             found = []
             for row, line in enumerate(rows):
-                declared = re.search(r'\bclass (\w+)', line)
+                declared = re.match(r'\s*class (\w+)', line)
                 if declared:
                     found.append({'name': declared.group(1), 'kind': 5, 'row': row, 'at': declared.start(1),
                                   'children': []})
                     continue
-                declared = re.search(r'\bconst (\w+)', line) or re.search(r'\bfunction (\w+)', line)
+                declared = re.match(r'\s*(?:(?:public|protected|private|static) )*(?:const|function) (\w+)', line)
                 if declared and found:
                     word = declared.group(1)
                     kind = 14 if 'const ' in line else 9 if word == '__construct' else 6

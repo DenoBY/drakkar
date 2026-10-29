@@ -35,7 +35,7 @@ enum FilesEditorScenario {
     static let banner = "src/banner.jsx"
     /// Pieces of the banner and the colour each must have; `nil` is plain.
     static let bannerRoles: [(piece: String, role: SyntaxRole?)] = [
-        ("const", .keyword), ("banner", .function), ("h1", .keyword), ("title", .parameter), ("\"hi\"", .string),
+        ("const", .keyword), ("banner", .function), ("h1", .markupTag), ("title", .markupAttribute), ("\"hi\"", .string),
         ("`Hello", .string), ("${name", nil), ("name.toUpperCase", nil), ("`}", .string),
     ]
     /// Ignored by `.gitignore`: on disk, hidden in the tree until the eye is pressed.
