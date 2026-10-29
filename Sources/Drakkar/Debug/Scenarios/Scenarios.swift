@@ -82,6 +82,7 @@ enum Scenarios {
         "Sources/Drakkar/Debug/Scenarios/ScenarioInstance.swift",
         "Sources/Drakkar/Debug/Scenarios/ScenarioRecorder.swift",
         "Sources/Drakkar/Debug/Scenarios/ScenarioRun.swift",
+        "Sources/Drakkar/Debug/Scenarios/ScenarioWindowLevels.swift",
         "Sources/Drakkar/Debug/Scenarios/Scenarios.swift",
         "Sources/Drakkar/Debug/Scenarios/TabProbes.swift",
         "Sources/Drakkar/Debug/Scenarios/UserInput.swift",

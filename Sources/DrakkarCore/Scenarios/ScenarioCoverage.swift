@@ -46,6 +46,15 @@ package struct ScenarioPlan: Sendable, Equatable {
         "Sources/Drakkar/", "Sources/DrakkarUI/", "Sources/DrakkarState/", "Sources/DrakkarTerminal/",
     ]
 
+    /// The folder of the snapshot harnesses, the files right in it: they draw states for pictures and
+    /// never run in a scenario, so a changed one is not app code to cover.
+    package static let harnesses = "Sources/Drakkar/Debug/"
+
+    /// True for a file of ``harnesses``, not one in a folder under it such as `Scenarios/`.
+    static func isHarness(_ file: String) -> Bool {
+        file.hasPrefix(harnesses) && !file.dropFirst(harnesses.count).contains("/")
+    }
+
     /// The scenarios to run, in catalog order.
     package let picks: [Pick]
     /// Changed shared files; any of them runs every scenario.
@@ -70,7 +79,7 @@ package struct ScenarioPlan: Sendable, Equatable {
             let owners = scenarios.filter { $0.paths.entry(covering: file) != nil }
             if !owners.isEmpty {
                 for owner in owners { covered[owner.name, default: []].append(file) }
-            } else if Self.appSources.contains(where: file.hasPrefix) {
+            } else if Self.appSources.contains(where: file.hasPrefix), !Self.isHarness(file) {
                 notCovered.append(file)
             } else {
                 outside.append(file)
@@ -107,8 +116,10 @@ package struct ScenarioPlan: Sendable, Equatable {
         return "only \(areas.joined(separator: ", ")) changed, which no scenario checks"
     }
 
-    /// `Sources/<module>/…` is its module, `Tests/…` is Tests, anything else its first component.
+    /// A harness is the snapshot harnesses, `Sources/<module>/…` its module, `Tests/…` Tests, anything
+    /// else its first component.
     private static func area(of file: String) -> String {
+        if isHarness(file) { return "the snapshot harnesses" }
         let parts = file.split(separator: "/")
         if parts.count > 2, parts[0] == "Sources" { return String(parts[1]) }
         return String(parts.first ?? Substring(file))

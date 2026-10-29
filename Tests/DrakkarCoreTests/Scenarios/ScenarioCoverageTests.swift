@@ -62,6 +62,15 @@ func coverageCoreOnly() {
     #expect(plan().lines == ["none\tnothing changed"])
 }
 
+@Test("A snapshot harness is not app code to cover; a file in a folder under the harnesses still is")
+func coverageHarness() {
+    let harness = plan("Sources/Drakkar/Debug/WindowHarness.swift")
+    #expect(harness.notCovered.isEmpty)
+    #expect(harness.lines == ["none\tonly the snapshot harnesses changed, which no scenario checks"])
+    let probe = plan("Sources/Drakkar/Debug/Fixtures/Sample.swift")
+    #expect(probe.notCovered == ["Sources/Drakkar/Debug/Fixtures/Sample.swift"])
+}
+
 @Test("App code no scenario covers is reported, and does not stop the others")
 func coverageNotCovered() {
     let alone = plan("Sources/DrakkarState/Sessions/SessionList.swift")
