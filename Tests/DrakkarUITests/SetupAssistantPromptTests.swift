@@ -47,11 +47,17 @@ struct SetupAssistantPromptTests {
         #expect(AgentFileSet.claude.neverCarried.contains(".claude/settings.local.json"))
     }
 
-    @Test("The request says how to choose copied or synced, that only git-ignored paths sync, and leaves presets")
+    @Test("The request says how to choose copied or synced, what syncs or waits for Allow, and leaves presets")
     func modes() {
         #expect(prompt.contains("Each entry of \"copy\" has a mode. Copy (a plain string, the default)"))
         #expect(prompt.contains(#"Sync ({"path": "notes/", "mode": "sync"})"#))
-        #expect(prompt.contains("Only one path git ignores can be synced, not a pattern."))
+        #expect(prompt.contains("Only one path can be synced, not a pattern and not one git tracks."))
+        #expect(
+            prompt.contains(
+                "One git does not ignore is saved and waits for the user's Allow in Workspace settings, which keeps "
+                    + "it out of git on this Mac: tell the user, and leave .gitignore as it is."
+            )
+        )
         #expect(prompt.contains("CLAUDE.md, .claude/ and CLAUDE.local.md are synced already: leave them unless"))
     }
 
