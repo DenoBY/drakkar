@@ -531,8 +531,9 @@ extension ProjectStore {
         await runSetup(in: path, agent: agent, agentRuns: true)
     }
 
-    /// Run again on the Setup failed and Setup stopped strips: the same commands, then the agent when
-    /// they pass; on the Full setup failed and Full setup stopped strips, the full setup
+    /// Run again on the Setup failed and Setup stopped strips.
+    ///
+    /// The same commands, then the agent when they pass; on the Full setup failed and Full setup stopped strips, the full setup
     /// (``runFullSetup(in:)``). In a workspace of several repositories, the setups of the projects the strip
     /// names, through ``runGroupSetup(at:projects:waiter:)``.
     package func runFailedSetupAgain(in path: URL) async {

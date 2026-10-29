@@ -246,7 +246,9 @@ struct GroupFinishTests {
 
         _ = try await merge(setup)
 
-        #expect(try String(contentsOf: root.appending(path: "todo.md"), encoding: .utf8) == "todo\nand the workspace's\n")
+        #expect(
+            try String(contentsOf: root.appending(path: "todo.md"), encoding: .utf8) == "todo\nand the workspace's\n"
+        )
         #expect(try String(contentsOf: root.appending(path: "new.md"), encoding: .utf8) == "new\n")
         guard case .groupFinished(let report)? = setup.review.notice else {
             Issue.record("No notice: \(String(describing: setup.review.notice))")

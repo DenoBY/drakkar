@@ -247,7 +247,8 @@ extension GitWorktreeManager {
         var added: [(project: URL, worktree: URL)] = []
         for project in projects {
             let key = WorktreeGroupPath.key(project.project)
-            projectPorts[key] = places[key].flatMap { place in ports.map { $0.part(place, size: self.ports.blockSize) } }
+            projectPorts[key] = places[key].flatMap { place in ports.map { $0.part(place, size: self.ports.blockSize) }
+            }
             let path = WorkspaceGroup.memberFolder(of: project.project, root: options.root, in: folder)
             do {
                 var marker = Self.marker(

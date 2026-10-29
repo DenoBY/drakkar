@@ -162,7 +162,9 @@ struct GroupWorkspaceRowTests {
         let buttons = body.subviews.compactMap { $0 as? ChromeButton }.map(\.title)
         #expect(!buttons.contains("Workspace settings…"))
         let folder = try #require(body.subviews.compactMap { $0 as? TextLabel }.first { $0.stringValue == "Folder" })
-        let path = try #require(body.subviews.compactMap { $0 as? TextLabel }.first { $0.stringValue.hasSuffix("ws-4") })
+        let path = try #require(
+            body.subviews.compactMap { $0 as? TextLabel }.first { $0.stringValue.hasSuffix("ws-4") }
+        )
         #expect(folder.frame.minY == path.frame.minY)
         #expect(path.frame.maxY <= body.bounds.maxY)
     }

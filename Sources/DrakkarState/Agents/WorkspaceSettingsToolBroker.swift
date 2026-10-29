@@ -362,8 +362,12 @@ final class WorkspaceSettingsToolBroker {
         )
         let list = settings.copyList.replacingLines(copied: copied, synced: arguments.synced)
         (settings.copy, settings.sync, settings.removedPresets) = (list.copied, list.synced, list.removedPresets)
-        let refused = PlainRootCopies.refusedLines(of: settings, root: folder.project.root, projects: projects.map(\.path))
-            .filter { copied.contains($0) || arguments.synced.contains($0) }
+        let refused = PlainRootCopies.refusedLines(
+            of: settings,
+            root: folder.project.root,
+            projects: projects.map(\.path)
+        )
+        .filter { copied.contains($0) || arguments.synced.contains($0) }
         guard !refused.isEmpty else { return nil }
         return "Nothing was saved: \(WorkspaceTaskArguments.list(refused)): \(PlainRootCopies.nestedReason). Name "
             + "the folder on the first level instead, such as `\(refused[0].prefix { $0 != "/" })/`."

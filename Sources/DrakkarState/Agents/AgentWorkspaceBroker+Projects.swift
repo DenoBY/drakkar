@@ -66,7 +66,7 @@ extension AgentWorkspaceBroker {
         }
     }
 
-    /// How the setup of the project just added at `worktree` went, for `add_workspace_project`'s answer.
+    /// How the setup of the project just added at `worktree` went, for the answer of `add_workspace_project`.
     private static func addedSetupLine(of root: RootProject, at worktree: URL, in project: ProjectStore) -> String {
         if let run = project.services.workspaceRuns.lastRuns(in: PathKey.normalized(worktree))?.setup {
             let fix =

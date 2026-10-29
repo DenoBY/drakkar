@@ -371,7 +371,9 @@ struct GroupWorktreesTests {
         #expect(marker?.groupID == options.id)
         #expect(marker?.ports == block.part(1, size: 10))
         #expect(marker?.groupPorts == block)
-        #expect(root.folder.read("env.txt", in: added.workspace.path) == "api\ndocs|\(block.base + 10)|\(block.base)|10")
+        #expect(
+            root.folder.read("env.txt", in: added.workspace.path) == "api\ndocs|\(block.base + 10)|\(block.base)|10"
+        )
     }
 
     @Test("A project the folder got after the workspace was made takes a ten of its own outside the full block")
@@ -425,7 +427,9 @@ struct GroupWorktreesTests {
         // docs, not chosen, keeps its place: a later Add finds its ten free.
         #expect(root.folder.read("env.txt", in: web) == "api\nweb|\(block.base + 20)|\(block.base)|10")
         #expect(try await manager.markers.read(in: web)?.ports == block.part(2, size: 10))
-        #expect(created.members.first { $0.workspace.path.lastPathComponent == "web" }?.ports == block.part(2, size: 10))
+        #expect(
+            created.members.first { $0.workspace.path.lastPathComponent == "web" }?.ports == block.part(2, size: 10)
+        )
     }
 
     @Test("A project whose name has a space is one line of DRAKKAR_PROJECTS")
@@ -540,14 +544,24 @@ struct GroupWorktreesTests {
         for name in [".idea", ".env", "notes"] {
             #expect(isOwnEntry(name, in: folder), "\(name) is a link")
         }
-        #expect(try String(contentsOf: folder.appending(path: ".idea/workspace.xml"), encoding: .utf8) == "<project/>\n")
+        #expect(
+            try String(contentsOf: folder.appending(path: ".idea/workspace.xml"), encoding: .utf8) == "<project/>\n"
+        )
         #expect(try String(contentsOf: folder.appending(path: "notes/todo.md"), encoding: .utf8) == "todo\n")
         #expect(RootFileLinks.isLink("compose.yml", in: folder, root: root.url))
         // The rest of config/ would be missing beside a copy of one of its files: the folder stays a link.
         #expect(RootFileLinks.isLink("config", in: folder, root: root.url))
-        #expect(created.root.failedCopies == [FailedCopy(path: "config/local.yml", reason: PlainRootCopies.nestedReason)])
+        #expect(
+            created.root.failedCopies == [FailedCopy(path: "config/local.yml", reason: PlainRootCopies.nestedReason)]
+        )
         #expect(await AgentFilesSync(git: TempRepository.client).record(of: folder)?.roots.contains("notes") == true)
-        #expect(try await manager.rootFileNames(root.url, leaving: options.allProjects + [root.location], preferences: options.rootPreferences) == ["compose.yml", "config"])
+        #expect(
+            try await manager.rootFileNames(
+                root.url,
+                leaving: options.allProjects + [root.location],
+                preferences: options.rootPreferences
+            ) == ["compose.yml", "config"]
+        )
     }
 
     @Test(
@@ -567,8 +581,13 @@ struct GroupWorktreesTests {
         try await manager.removeOwnRootCopies(in: folder, roots: [])
         #expect(!root.folder.exists(".env", in: folder))
         #expect(!root.folder.exists(PlainWorkspaceNotes.name, in: folder))
-        #expect(try String(contentsOf: folder.appending(path: ".idea/workspace.xml"), encoding: .utf8) == "<project edited/>\n")
-        #expect(try String(contentsOf: root.url.appending(path: ".idea/workspace.xml"), encoding: .utf8) == "<project/>\n")
+        #expect(
+            try String(contentsOf: folder.appending(path: ".idea/workspace.xml"), encoding: .utf8)
+                == "<project edited/>\n"
+        )
+        #expect(
+            try String(contentsOf: root.url.appending(path: ".idea/workspace.xml"), encoding: .utf8) == "<project/>\n"
+        )
 
         // As after Undo: the edited copy is left as it is and never counts as Drakkar's.
         let failed = await manager.provideRootFiles(
@@ -579,7 +598,10 @@ struct GroupWorktreesTests {
         )
         #expect(failed.isEmpty)
         #expect(isOwnEntry(".env", in: folder))
-        #expect(try String(contentsOf: folder.appending(path: ".idea/workspace.xml"), encoding: .utf8) == "<project edited/>\n")
+        #expect(
+            try String(contentsOf: folder.appending(path: ".idea/workspace.xml"), encoding: .utf8)
+                == "<project edited/>\n"
+        )
         #expect(await manager.unchangedRootCopies(in: folder) == [".env"])
     }
 

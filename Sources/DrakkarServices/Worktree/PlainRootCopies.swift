@@ -12,7 +12,8 @@ import Foundation
 /// is refused.
 package struct PlainRootCopies: Sendable, Hashable {
     /// The reason given for a line naming a path below the root's first level.
-    package static let nestedReason = "only entries on the folder's first level are copied or synced from a folder "
+    package static let nestedReason =
+        "only entries on the folder's first level are copied or synced from a folder "
         + "without git"
 
     /// Entries on the root's first level cloned whole, by name.

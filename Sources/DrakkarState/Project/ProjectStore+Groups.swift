@@ -525,7 +525,10 @@ extension ProjectStore {
                 options,
                 to: group,
                 place: folderProjects.firstIndex { PathKey.normalized($0) == key } ?? folderProjects.count,
-                projects: WorkspaceGroup.projectNames(of: group.members.map(\.project) + [project.path], in: folderProjects)
+                projects: WorkspaceGroup.projectNames(
+                    of: group.members.map(\.project) + [project.path],
+                    in: folderProjects
+                )
             )
         } catch WorktreeError.branchTaken(let branch) {
             return .failure(.branchName(.takenIn(branch: branch, repository: project.name)))

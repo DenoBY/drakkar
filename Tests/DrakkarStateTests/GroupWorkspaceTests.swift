@@ -307,7 +307,9 @@ struct GroupWorkspaceTests {
         #expect(tab.orderedPanes.map(\.kind) == [.claude])
     }
 
-    @Test("Several failed projects: the strip names them all, a code only when they share it; a pass of one leaves the other")
+    @Test(
+        "Several failed projects: the strip names them all, a code only when they share it; a pass of one leaves the other"
+    )
     func severalFailedProjects() async throws {
         let (disk, root) = try await plainRoot()
         let api = try #require(root.members.first { $0.project.name == "api" })

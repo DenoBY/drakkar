@@ -324,9 +324,15 @@ struct SetupAssistantPromptTests {
         )
         let prompt = SetupAssistant.prompt(fixing: fix)
         #expect(prompt.hasPrefix("Setup of shop failed in auth (code 1). Fix it: its output and settings are below.\n"))
-        #expect(prompt.contains("Change its settings with Drakkar's save_workspace_settings tool, not by writing a file"))
+        #expect(
+            prompt.contains("Change its settings with Drakkar's save_workspace_settings tool, not by writing a file")
+        )
         #expect(prompt.contains("read workspace_setup_guide first"))
-        #expect(prompt.contains("wait for the Allow, then run the setup again with run_workspace_setup with \"workspace\": \"auth\","))
+        #expect(
+            prompt.contains(
+                "wait for the Allow, then run the setup again with run_workspace_setup with \"workspace\": \"auth\","
+            )
+        )
         #expect(!prompt.contains("\"project\""))
         #expect(prompt.contains("Output of shop's setup:\nSQLSTATE[HY000] [1049] Unknown database 'app_auth'"))
         #expect(
@@ -352,8 +358,16 @@ struct SetupAssistantPromptTests {
         var two = one
         two.projects.append(SetupFix.Project(name: "admin", code: 2, output: "", settings: nil))
         let both = SetupAssistant.prompt(fixing: two)
-        #expect(both.hasPrefix("Setup of xyz-backend and admin failed in auth. Fix them: their output and settings are below.\n"))
-        #expect(both.contains("Change each one's settings with Drakkar's save_workspace_settings tool with its name in \"project\""))
+        #expect(
+            both.hasPrefix(
+                "Setup of xyz-backend and admin failed in auth. Fix them: their output and settings are below.\n"
+            )
+        )
+        #expect(
+            both.contains(
+                "Change each one's settings with Drakkar's save_workspace_settings tool with its name in \"project\""
+            )
+        )
         #expect(both.contains("Output of xyz-backend's setup:\nboom"))
         #expect(both.contains("Output of admin's setup:\n(it printed nothing)"))
     }

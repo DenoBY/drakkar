@@ -52,8 +52,13 @@ struct WorkspaceSettingsDrakkarFolderTests {
 
     @Test("The line under Stored in for a project of a folder of several and for the folder without git")
     func storedInLineInFolder() {
-        func line(_ fromFile: Bool, _ sharing: WorkspaceFileSharing, _ folder: DrakkarFolderFiles,
-                  _ place: WorkspaceSettingsPlace, _ name: String) -> String {
+        func line(
+            _ fromFile: Bool,
+            _ sharing: WorkspaceFileSharing,
+            _ folder: DrakkarFolderFiles,
+            _ place: WorkspaceSettingsPlace,
+            _ name: String
+        ) -> String {
             WorkspaceSettingsForm.storedInLine(
                 isFromRepository: fromFile,
                 sharing: sharing,
@@ -82,7 +87,9 @@ struct WorkspaceSettingsDrakkarFolderTests {
             line(true, .committed, noGit, .folder, "xyz")
                 == "In xyz/.drakkar/workspace.json — travels with the folder, not in git."
         )
-        #expect(line(false, .committed, DrakkarFolderFiles(isTracked: nil), .folder, "xyz") == "Only you see these settings.")
+        #expect(
+            line(false, .committed, DrakkarFolderFiles(isTracked: nil), .folder, "xyz") == "Only you see these settings."
+        )
         #expect(
             WorkspaceSettingsForm.folderCopyNote("xyz")
                 == "Other files of xyz are linked into each workspace as they are. Copy: made once, edits stay. "

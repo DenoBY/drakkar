@@ -81,10 +81,18 @@ struct FullSetupTests {
         }
         #expect(AgentWorkspaceBroker.failedSetupLines(of: project.main, in: project).isEmpty)
 
-        let failed = WorkspaceCommandRun(command: "make", started: Date(), duration: 1, result: .failed(status: 2), output: "")
+        let failed = WorkspaceCommandRun(
+            command: "make",
+            started: Date(),
+            duration: 1,
+            result: .failed(status: 2),
+            output: ""
+        )
         project.services.workspaceRuns.record(failed, as: .setup, in: key)
         let agent = try #require(project.tab(for: workspace)?.agentPane).agentID
-        let instructions = try #require(await AgentWorkspaceBroker(app: fixture.harness.store).instructions(forAgent: agent))
+        let instructions = try #require(
+            await AgentWorkspaceBroker(app: fixture.harness.store).instructions(forAgent: agent)
+        )
         let failedAt = try #require(instructions.range(of: line))
         let fullAt = try #require(instructions.range(of: "This workspace is set up light"))
         #expect(failedAt.lowerBound < fullAt.lowerBound)

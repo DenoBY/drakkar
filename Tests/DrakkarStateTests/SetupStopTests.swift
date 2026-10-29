@@ -129,7 +129,9 @@ struct SetupStopTests {
         #expect(project.tabs(for: workspace).count == 1)
     }
 
-    @Test("Ask claude to fix is for a failed setup only: it hands over the workspace, the code, the output and settings")
+    @Test(
+        "Ask claude to fix is for a failed setup only: it hands over the workspace, the code, the output and settings"
+    )
     func fixOnlyFailed() async throws {
         let harness = Harness()
         let project = await harness.open()

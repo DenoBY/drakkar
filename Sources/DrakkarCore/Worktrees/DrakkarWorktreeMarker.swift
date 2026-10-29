@@ -66,8 +66,9 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     package var portBase: Int?
     /// How many ports the block holds.
     package var portCount: Int?
-    /// The first port of the block of the workspace of several repositories this worktree is a project of:
-    /// each project of the folder has its ten there, in the folder's order, and ``ports`` is this one's.
+    /// The first port of the block of the workspace of several repositories this worktree is a project of.
+    ///
+    /// Each project of the folder has its ten there, in the folder's order, and ``ports`` is this one's.
     /// Markers written before the field have none: every project of such a workspace shares ``ports``.
     package var groupPortBase: Int?
     /// How many ports the block of the workspace of several repositories holds.

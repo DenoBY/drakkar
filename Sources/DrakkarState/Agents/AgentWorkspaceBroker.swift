@@ -77,8 +77,9 @@ final class AgentWorkspaceBroker: MCPToolHandler {
     static let guideLine =
         "Before saving or changing workspace settings, read \(WorkspaceSettingsMCPTools.workspaceSetupGuide)."
 
-    /// The lines that tell an agent started despite a failed setup which project is not set up: one per
-    /// project of a workspace of several repositories whose last setup failed there, by the run log; the
+    /// The lines that tell an agent started despite a failed setup which project is not set up.
+    ///
+    /// One per project of a workspace of several repositories whose last setup failed there, by the run log; the
     /// project itself in a workspace of one. Nothing in the main checkout.
     static func failedSetupLines(of workspace: WorkspaceModel, in project: ProjectStore) -> [String] {
         guard !workspace.isMain else { return [] }

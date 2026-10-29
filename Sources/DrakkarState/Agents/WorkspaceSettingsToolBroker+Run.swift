@@ -65,8 +65,9 @@ extension WorkspaceSettingsToolBroker {
             + "workspace_settings once it ends for its outcome and output."
     }
 
-    /// `run_workspace_setup` in a workspace of several repositories: the setup, or the full setup, of each of
-    /// its projects that has one, or only of the project `name`, each in its own folder by its own store, in
+    /// Runs `run_workspace_setup` in a workspace of several repositories.
+    ///
+    /// The setup, or the full setup, of each of its projects that has one, or only of the project `name`, each in its own folder by its own store, in
     /// the folder's order. The folder's own settings never run there: a root that is a repository is the
     /// workspace's folder, and a root without git has none.
     private func runGroupSetup(
@@ -165,7 +166,10 @@ extension WorkspaceSettingsToolBroker {
         let projects = folder.repository.projects.filter { !$0.isRoot && group.member(of: $0.path) != nil }
         var chosen = projects
         if let name {
-            guard let root = folder.repository.projects.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame })
+            guard
+                let root = folder.repository.projects.first(where: {
+                    $0.name.caseInsensitiveCompare(name) == .orderedSame
+                })
             else { return .failure(Refusal(message: unknownProject(name, in: folder))) }
             if root.isRoot {
                 return .failure(
@@ -192,7 +196,9 @@ extension WorkspaceSettingsToolBroker {
             guard let store = folder.projectStore(at: root.path), let member = group.member(of: root.path),
                 let model = store.workspace(at: member.worktree)
             else {
-                return .failure(Refusal(message: "Drakkar is still reading \(root.name) in \(id); try again in a moment."))
+                return .failure(
+                    Refusal(message: "Drakkar is still reading \(root.name) in \(id); try again in a moment.")
+                )
             }
             let settings = store.workspaceSettings()
             // Without a name, a project with nothing to run is left out; named, its refusal says so.
@@ -200,7 +206,9 @@ extension WorkspaceSettingsToolBroker {
             targets.append((GroupSetupTarget(name: root.name, store: store, worktree: member.worktree), model))
         }
         guard !targets.isEmpty else {
-            return .failure(Refusal(message: "No project of \(id) has a \(command) command, so there is nothing to run."))
+            return .failure(
+                Refusal(message: "No project of \(id) has a \(command) command, so there is nothing to run.")
+            )
         }
         return .success(targets)
     }
@@ -229,7 +237,8 @@ extension WorkspaceSettingsToolBroker {
     }
 
     /// Whether `arguments` ask for the full setup, and the project they name, or what is wrong with them.
-    private static func runArguments(in arguments: [String: LSPAny]) -> Result<(full: Bool, project: String?), Refusal> {
+    private static func runArguments(in arguments: [String: LSPAny]) -> Result<(full: Bool, project: String?), Refusal>
+    {
         let known: Set = ["workspace", "full", "project"]
         if let unknown = arguments.keys.sorted().first(where: { !known.contains($0) }) {
             return .failure(

@@ -87,7 +87,9 @@ extension AgentWorkspaceBroker {
         let stores = Self.rootProjects(of: project) == nil ? [project] : Self.chosenStores(chosen, in: project)
         var notes: [String] = []
         for store in stores {
-            if let note = await notSetUpNote(in: store, window: project, made: entries, by: agent) { notes.append(note) }
+            if let note = await notSetUpNote(in: store, window: project, made: entries, by: agent) {
+                notes.append(note)
+            }
         }
         return notes
     }
@@ -110,6 +112,7 @@ extension AgentWorkspaceBroker {
     ///   - window: The project whose window shows the offer: `project` itself, or its folder.
     ///   - entries: The answer's entries of the workspaces made.
     ///   - agent: The agent that asked.
+    /// - Returns: The line, or `nil` when the workspaces are set up.
     private func notSetUpNote(
         in project: ProjectStore,
         window: ProjectStore,

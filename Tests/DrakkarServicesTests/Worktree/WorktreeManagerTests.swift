@@ -469,7 +469,12 @@ struct WorktreeManagerTests {
         #expect(second.setup?.succeeded == true)
         #expect(project.repo.exists("ran.txt", in: second.workspace.path))
 
-        let later = await manager.setup(first.workspace.path, in: project.url, preferences: project.preferences, projects: nil)
+        let later = await manager.setup(
+            first.workspace.path,
+            in: project.url,
+            preferences: project.preferences,
+            projects: nil
+        )
         #expect(later?.succeeded == true)
         #expect(project.repo.exists("ran.txt", in: first.workspace.path))
     }
@@ -990,7 +995,13 @@ struct WorktreeManagerTests {
         try project.repo.write("dirty.txt", "x", in: path)
 
         let steps: [RemovalStep] = [.remove(path, force: .none), .deleteBranch("ws-1", force: true)]
-        let result = await manager.remove(plan: steps, in: project.url, preferences: project.preferences, trash: nil, projects: nil)
+        let result = await manager.remove(
+            plan: steps,
+            in: project.url,
+            preferences: project.preferences,
+            trash: nil,
+            projects: nil
+        )
         #expect(result.steps.count == 1)
         #expect(result.steps.first?.failed == true)
         #expect(result.skipped == [.deleteBranch("ws-1", force: true)])

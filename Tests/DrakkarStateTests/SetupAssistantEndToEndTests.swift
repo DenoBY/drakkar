@@ -167,7 +167,9 @@ struct SetupAssistantEndToEndTests {
         #expect(Self.injected(in: root).isEmpty)
     }
 
-    @Test("Ask claude to fix in a workspace of several opens in the folder's main checkout; the workspace keeps its strip")
+    @Test(
+        "Ask claude to fix in a workspace of several opens in the folder's main checkout; the workspace keeps its strip"
+    )
     func fixInFolder() async throws {
         let disk = try await Self.started(["xyz/auth", "xyz/xyz-backend"])
         let root = disk.repo("xyz")
@@ -179,7 +181,10 @@ struct SetupAssistantEndToEndTests {
                 branchType: "feature",
                 branchName: "login",
                 agent: .claude,
-                projects: [GroupProject(projectRoot: disk.repo("xyz/auth")), GroupProject(projectRoot: disk.repo("xyz/xyz-backend"))]
+                projects: [
+                    GroupProject(projectRoot: disk.repo("xyz/auth")),
+                    GroupProject(projectRoot: disk.repo("xyz/xyz-backend")),
+                ]
             )
         )
         let model = try #require(folder.workspaces.first { $0.groupID != nil })

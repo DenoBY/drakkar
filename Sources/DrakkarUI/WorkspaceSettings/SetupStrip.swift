@@ -187,8 +187,7 @@ final class SetupStrip: Surface {
             right -= size + SetupStripMetrics.gap
         }
         for button in [dontShow, askClaude, runAgain, startAnyway, runSkipped, edit, showOutput, askToFix]
-        where !button.isHidden
-        {
+        where !button.isHidden {
             let width = button.intrinsicContentSize.width
             let buttonHeight = SetupStripMetrics.buttonHeight
             button.frame = NSRect(x: right - width, y: (height - buttonHeight) / 2, width: width, height: buttonHeight)

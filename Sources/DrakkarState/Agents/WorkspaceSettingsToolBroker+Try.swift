@@ -74,7 +74,9 @@ extension WorkspaceSettingsToolBroker {
         let folderProjects = place.repository.projects
         guard !folderProjects.isEmpty else {
             if case .failure(let refusal) = projectStore(named: name, in: place) { return .failure(refusal) }
-            if let refusal = trialRefusal(of: place, named: place.project.name) { return .failure(Refusal(message: refusal)) }
+            if let refusal = trialRefusal(of: place, named: place.project.name) {
+                return .failure(Refusal(message: refusal))
+            }
             return .success(TrialPlan(store: place, projects: [], roots: [place.project.root]))
         }
         var chosen: [(root: RootProject, store: ProjectStore)] = []
@@ -134,7 +136,8 @@ extension WorkspaceSettingsToolBroker {
         var request = NewWorkspaceRequest(branchType: Self.trialBranchType, branchName: name, agent: .shell)
         request.projects = plan.projects.map { GroupProject(projectRoot: $0.root.path) }
         request.setupTrial = true
-        let made = plan.projects.isEmpty ? await store.createWorkspace(request) : await store.createGroupWorkspace(request)
+        let made =
+            plan.projects.isEmpty ? await store.createWorkspace(request) : await store.createGroupWorkspace(request)
         let model: WorkspaceModel
         switch made {
         case .success(let workspace): model = workspace

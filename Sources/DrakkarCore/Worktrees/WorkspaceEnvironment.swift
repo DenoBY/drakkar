@@ -64,9 +64,8 @@ package enum WorkspaceEnvironment {
         return [port: String(ports.base), portBase: String(ports.base), portCount: String(ports.count)]
     }
 
-    /// Returns `DRAKKAR_PROJECTS` of a workspace of several repositories; empty without its record.
-    ///
-    /// - Parameter projects: The projects' names in the folder's order, `nil` when no record names them.
+    /// Returns `DRAKKAR_PROJECTS` of a workspace of several repositories: the projects' names in the
+    /// folder's order; empty when no record names them.
     package static func variables(projects names: [String]?) -> [String: String] {
         guard let names else { return [:] }
         return [projects: names.joined(separator: "\n")]

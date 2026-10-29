@@ -175,7 +175,11 @@ struct GroupAgentToolsTests {
         let tools = DrakkarTools(app: fixture.disk.app)
         let own = try #require(fixture.root.addTab(in: model.path, kind: .shell, start: nil).orderedPanes.first)
 
-        let all = await tools.call(tool: WorkspaceSettingsMCPTools.runWorkspaceSetup, arguments: [:], agentID: own.agentID)
+        let all = await tools.call(
+            tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
+            arguments: [:],
+            agentID: own.agentID
+        )
         #expect(!all.isError, "\(all.text)")
         let answer = try json(all)
         #expect(answer["workspace"] == "form")

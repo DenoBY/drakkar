@@ -598,9 +598,9 @@ struct WorkspaceSettingsView: View {
                     ? WorkspaceSettingsForm.folderCopyNote(form.projectName)
                     : WorkspaceSettingsForm.copyNote(fromRepository: form.snapshot.copyFromRepository)
             )
-                .font(fonts.small)
-                .foregroundStyle(Theme.Color.textMuted.color)
-                .fixedSize(horizontal: false, vertical: true)
+            .font(fonts.small)
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -833,7 +833,8 @@ struct WorkspaceSettingsView: View {
         )
         guard case .member(let folder) = form.place else {
             // Ports come from the workspace's block (the line under Setup), not from its number.
-            return names
+            return
+                names
                 .font(fonts.small)
                 .foregroundStyle(Theme.Color.textMuted.color)
                 .fixedSize(horizontal: false, vertical: true)

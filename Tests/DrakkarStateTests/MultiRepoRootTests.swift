@@ -121,7 +121,9 @@ struct MultiRepoRootTests {
         #expect(project.members.isEmpty)
     }
 
-    @Test("Workspace settings of a folder without git offer the folder first, then its projects, each with or without setup")
+    @Test(
+        "Workspace settings of a folder without git offer the folder first, then its projects, each with or without setup"
+    )
     func settingsChoicesOfPlainFolder() async throws {
         let disk = try await DiskWorkspaces(repositories: ["ivroshe/web", "ivroshe/api", "ivroshe/infra"])
         let root = disk.repo("ivroshe")
@@ -132,7 +134,11 @@ struct MultiRepoRootTests {
         #expect(project.isPlainRoot)
         let choices = project.workspaceSettingsChoices
         #expect(choices.map(\.name) == ["ivroshe", "api", "infra", "web"])
-        #expect(choices.map(\.kind) == [.folder, .project(hasSetup: true), .project(hasSetup: false), .project(hasSetup: false)])
+        #expect(
+            choices.map(\.kind) == [
+                .folder, .project(hasSetup: true), .project(hasSetup: false), .project(hasSetup: false),
+            ]
+        )
         #expect(choices[0].store === project)
         #expect(choices[1].store === api)
         #expect(!api.isPlainRoot)

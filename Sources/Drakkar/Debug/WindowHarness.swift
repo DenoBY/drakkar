@@ -1142,7 +1142,10 @@ final class WindowHarness {
     private func saveMultiRepoSettings(_ ivroshe: ProjectStore) {
         let files = FileManager.default
         for folder in [".idea", "notes"] {
-            try? files.createDirectory(at: ivroshe.project.root.appending(path: folder), withIntermediateDirectories: true)
+            try? files.createDirectory(
+                at: ivroshe.project.root.appending(path: folder),
+                withIntermediateDirectories: true
+            )
         }
         ivroshe.saveWorkspaceSettings(
             setup: nil,
