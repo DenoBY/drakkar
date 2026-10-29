@@ -13,9 +13,9 @@ package struct SemanticTokensLegend: Sendable, Hashable {
 
 /// Colours from a language server's semantic tokens, laid over tree-sitter's.
 ///
-/// The server knows what a name means — a function's declaration, a library type — where the
-/// grammar sees only its shape. Only tokens with a ``SyntaxRole`` of their own count; the server has
-/// no say over the rest, so tree-sitter's colours stay there.
+/// The server knows what a name means — a function's declaration, a library type, a constant —
+/// where the grammar sees only its shape. Only tokens with a ``SyntaxRole`` of their own count; the
+/// server has no say over the rest, so tree-sitter's colours stay there.
 package enum SemanticTokens {
     /// Decodes the `data` of a `textDocument/semanticTokens/full` result into coloured spans.
     ///
@@ -24,10 +24,15 @@ package enum SemanticTokens {
     ///   - legend: The server's names for token types and modifiers.
     ///   - text: The text the server coloured.
     ///   - encoding: How the server counts characters in a line.
+    ///   - language: The LSP language id of the document: `go`.
     /// - Returns: Spans in UTF-16 offsets of `text`, in order, only of tokens that have a role.
-    package static func tokens(data: [Int], legend: SemanticTokensLegend, text: String, encoding: PositionEncoding)
-        -> [SyntaxToken]
-    {
+    package static func tokens(
+        data: [Int],
+        legend: SemanticTokensLegend,
+        text: String,
+        encoding: PositionEncoding,
+        language: String
+    ) -> [SyntaxToken] {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         var lineStarts: [Int] = []
         var offset = 0
@@ -51,70 +56,139 @@ package enum SemanticTokens {
                     legend.tokenModifiers[$0]
                 }
             )
-            guard let role = role(type: legend.tokenTypes[data[index + 3]], modifiers: modifiers) else { continue }
+            let type = legend.tokenTypes[data[index + 3]]
+            guard let paint = paint(type: type, modifiers: modifiers, language: language) else { continue }
             let start = encoding.column(ofCharacter: character, in: lines[line])
             let end = encoding.column(ofCharacter: character + data[index + 2], in: lines[line])
             guard end > start else { continue }
-            tokens.append(SyntaxToken(range: (lineStarts[line] + start)..<(lineStarts[line] + end), role: role))
+            tokens.append(
+                SyntaxToken(
+                    range: (lineStarts[line] + start)..<(lineStarts[line] + end),
+                    role: paint.role,
+                    style: paint.style
+                )
+            )
         }
         return tokens.sorted { $0.range.lowerBound < $1.range.lowerBound }
     }
 
-    /// The role of a semantic token; `nil` when the editor has none for it.
+    /// The role of a semantic token and the style it is drawn in.
+    package struct Paint: Sendable, Hashable {
+        package var role: SyntaxRole
+        package var style: SyntaxStyle
+
+        /// A paint in `style`, by default the role's own.
+        package init(_ role: SyntaxRole, style: SyntaxStyle? = nil) {
+            self.role = role
+            self.style = style ?? role.style
+        }
+    }
+
+    /// The colour of a semantic token, as in Darcula, in a document of `language` (an LSP language
+    /// id); `nil` when the editor has none for it.
     ///
-    /// A function counts only where it is declared, as in the grammars' colours; a library type is a
-    /// built-in one, which the editor colours as a keyword.
-    package static func role(type: String, modifiers: Set<String>) -> SyntaxRole? {
-        switch type {
+    /// A function counts only where it is declared: a call is the grammar's to colour, in the
+    /// languages that colour calls. A library type is a built-in one, coloured as a keyword. A field is
+    /// a variable; a constant, a static field and an enum case are variables in italic; a local variable
+    /// or a parameter has no colour (PHP's variables are coloured by the grammar, its server sends no
+    /// tokens). A namespace is a package only in Go, a macro is one everywhere but in Rust, whose
+    /// macro calls are plain.
+    package static func paint(type: String, modifiers: Set<String>, language: String) -> Paint? {
+        if let role = roles[type] { return Paint(role) }
+        let isConstant =
+            modifiers.contains("static") || modifiers.contains("constant")
+            || (language == "go" && modifiers.contains("readonly"))
+        return switch type {
         case "function", "method":
-            modifiers.contains("declaration") || modifiers.contains("definition") ? .function : nil
-        case "keyword", "modifier":
-            .keyword
-        case "type", "class", "struct", "enum", "interface", "typeParameter":
-            modifiers.contains("defaultLibrary") ? .keyword : nil
-        case "selfParameter", "clsParameter", "selfKeyword", "selfTypeKeyword":
-            .selfReference
-        case "string", "regexp":
-            .string
-        case "number":
-            .number
+            modifiers.contains("declaration") || modifiers.contains("definition") ? Paint(.function) : nil
+        case "type", "class", "struct", "enum", "interface":
+            modifiers.contains("defaultLibrary") ? Paint(.keyword) : nil
+        case "property":
+            Paint(.variable, style: isConstant ? .italic : nil)
+        case "variable":
+            isConstant ? Paint(.variable, style: .italic) : nil
+        case "enumMember":
+            Paint(.variable, style: .italic)
+        case "macro":
+            language == "rust" ? nil : Paint(.macro)
+        case "namespace":
+            language == "go" ? Paint(.packageName) : nil
         case "comment":
-            .comment
+            Paint(modifiers.contains("documentation") ? .docComment : .comment)
         default:
             nil
         }
     }
 
-    /// Lays `semantic` over `syntax`: inside a semantic token its role replaces tree-sitter's.
+    /// Token types whose role does not depend on their modifiers or the language.
+    private static let roles: [String: SyntaxRole] = [
+        "keyword": .keyword, "modifier": .keyword, "escapeSequence": .keyword,
+        "selfParameter": .selfReference, "clsParameter": .selfReference, "selfKeyword": .selfReference,
+        "selfTypeKeyword": .selfReference, "typeParameter": .typeParameter, "decorator": .metadata,
+        "lifetime": .lifetime, "string": .string, "regexp": .number, "number": .number,
+    ]
+
+    /// Lays `semantic` over `syntax`: inside a semantic token its role replaces tree-sitter's, except
+    /// where tree-sitter knows more than the server.
     ///
-    /// A magic name keeps its colour: to a server `__init__` is just a method.
+    /// To a server `__init__` is just a method, an attribute a name, a doc comment with its tags and
+    /// `TODO` a comment, an escape a part of its string. Those keep tree-sitter's colour: magic names,
+    /// attributes, doc comments and what lies in them, `TODO`, and keywords inside a semantic string;
+    /// the semantic token gives way around them.
     package static func overlay(_ semantic: [SyntaxToken], on syntax: [SyntaxToken]) -> [SyntaxToken] {
         guard !semantic.isEmpty else { return syntax }
-        let magic = syntax.filter { $0.role == .magic }.map(\.range)
-        var nextMagic = 0
-        let laid = semantic.filter { token in
-            while nextMagic < magic.count, magic[nextMagic].upperBound <= token.range.lowerBound { nextMagic += 1 }
-            return nextMagic == magic.count || !magic[nextMagic].overlaps(token.range)
+        let kept = syntax.filter { $0.role == .keyword || keepsColour($0.role) }
+        var laid: [SyntaxToken] = []
+        var nextKept = 0
+        for token in semantic {
+            let cuts = { (syntax: SyntaxToken) in
+                keepsColour(syntax.role) || (syntax.role == .keyword && token.role == .string)
+            }
+            for part in parts(of: token.range, outside: kept, from: &nextKept, where: cuts) {
+                laid.append(SyntaxToken(range: part, role: token.role, style: token.style))
+            }
         }
         var pieces: [SyntaxToken] = []
-        var next = 0
+        var nextLaid = 0
         for token in syntax {
-            var rest = token.range
-            while next < laid.count, laid[next].range.upperBound <= rest.lowerBound { next += 1 }
-            var index = next
-            while index < laid.count, laid[index].range.lowerBound < rest.upperBound, !rest.isEmpty {
-                let cut = laid[index].range
-                if cut.lowerBound > rest.lowerBound {
-                    pieces.append(
-                        SyntaxToken(range: rest.lowerBound..<cut.lowerBound, role: token.role, style: token.style)
-                    )
-                }
-                rest = min(max(cut.upperBound, rest.lowerBound), rest.upperBound)..<rest.upperBound
-                index += 1
+            for part in parts(of: token.range, outside: laid, from: &nextLaid, where: { _ in true }) {
+                pieces.append(SyntaxToken(range: part, role: token.role, style: token.style))
             }
-            if !rest.isEmpty { pieces.append(SyntaxToken(range: rest, role: token.role, style: token.style)) }
         }
         return (pieces + laid).sorted { $0.range.lowerBound < $1.range.lowerBound }
+    }
+
+    /// Whether a tree-sitter role keeps its colour under any semantic token.
+    private static func keepsColour(_ role: SyntaxRole) -> Bool {
+        switch role {
+        case .magic, .metadata, .docComment, .docTag, .docTagValue, .docMarkup, .docTemplate, .todo: true
+        default: false
+        }
+    }
+
+    /// The parts of `range` outside the tokens of `cuts` that `isCut` picks.
+    ///
+    /// `cuts` are in order and do not overlap, and the ranges asked about come in order too: `start`
+    /// moves past the cuts that end before `range`, so the next call begins there.
+    private static func parts(
+        of range: Range<Int>,
+        outside cuts: [SyntaxToken],
+        from start: inout Int,
+        where isCut: (SyntaxToken) -> Bool
+    ) -> [Range<Int>] {
+        while start < cuts.count, cuts[start].range.upperBound <= range.lowerBound { start += 1 }
+        var parts: [Range<Int>] = []
+        var rest = range
+        var index = start
+        while index < cuts.count, cuts[index].range.lowerBound < rest.upperBound, !rest.isEmpty {
+            let cut = cuts[index]
+            index += 1
+            guard isCut(cut) else { continue }
+            if cut.range.lowerBound > rest.lowerBound { parts.append(rest.lowerBound..<cut.range.lowerBound) }
+            rest = min(max(cut.range.upperBound, rest.lowerBound), rest.upperBound)..<rest.upperBound
+        }
+        if !rest.isEmpty { parts.append(rest) }
+        return parts
     }
 
     /// Moves tokens of `old` onto `new`: those before the change stay, those after it shift, those it

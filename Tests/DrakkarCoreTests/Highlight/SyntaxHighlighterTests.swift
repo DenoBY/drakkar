@@ -192,21 +192,24 @@ struct SyntaxHighlighterTests {
             """
         #expect(
             try spans(code, "User.php") == [
-                "string:'/a'", "keyword:function", "function:a", "comment:# done",
+                "keyword:<?php", "metadata:#[Route", "string:'/a'", "metadata:]", "keyword:function", "function:a",
+                "comment:# done",
                 "keyword:class", "keyword:public", "keyword:function", "magic:__construct", "keyword:private",
-                "selfReference:$this", "string:\"Hi {", "string:}\"",
-                "string:<<<EOT\nHello ", "string:\nEOT",
+                "variable:$repo", "selfReference:$this", "variable:repo", "string:\"Hi {", "variable:$repo",
+                "variable:name", "string:}\"", "keyword:;",
+                "variable:$h", "string:<<<EOT\nHello ", "variable:$name", "string:\nEOT", "keyword:;",
             ]
         )
     }
 
     @Test("PHP: the HTML around the code is HTML, with its script in JavaScript")
     func phpInHTML() throws {
-        let code = "<p class=\"a\"><?php echo $x; ?></p>\n<script>const a = 1;</script>\n"
+        let code = "<p class=\"a\"><?php echo $x; ?></p>\n<script>const a = 1</script>\n"
         #expect(
             try spans(code, "page.php") == [
-                "keyword:p", "parameter:class", "string:\"a\"", "keyword:echo", "keyword:p",
-                "keyword:script", "keyword:const", "number:1", "keyword:script",
+                "markupTag:<p", "markupAttribute:class", "markupValue:\"a\"", "markupTag:>", "keyword:<?php",
+                "keyword:echo", "variable:$x", "keyword:;", "keyword:?>", "markupTag:</p>",
+                "markupTag:<script>", "keyword:const", "number:1", "markupTag:</script>",
             ]
         )
     }
@@ -456,12 +459,12 @@ struct SyntaxHighlighterTests {
 
     @Test("HTML: tags, attributes, comments, style and script in their languages")
     func html() throws {
-        let code = "<p class=\"a\"><!-- c --></p><style>a { color: red; }</style><script>let x = `t`;</script>"
+        let code = "<p class=\"a\"><!-- c --></p><style>a { color: red; }</style><script>let x = `t`</script>"
         #expect(
             try spans(code, "index.html") == [
-                "keyword:p", "parameter:class", "string:\"a\"", "comment:<!-- c -->", "keyword:p",
-                "keyword:style", "function:a", "parameter:color", "keyword:style",
-                "keyword:script", "keyword:let", "string:`t`", "keyword:script",
+                "markupTag:<p", "markupAttribute:class", "markupValue:\"a\"", "markupTag:>", "comment:<!-- c -->",
+                "markupTag:</p><style>a", "markupAttribute:color", "markupValue:red", "keyword:;",
+                "markupTag:</style><script>", "keyword:let", "string:`t`", "markupTag:</script>",
             ]
         )
     }
@@ -471,9 +474,9 @@ struct SyntaxHighlighterTests {
         let code = "/* c */ @media (max-width: 600px) { .a:hover { margin: 0 !important; content: \"x\"; } }"
         #expect(
             try spans(code, "a.css") == [
-                "comment:/* c */", "keyword:@media", "parameter:max-width", "number:600px", "function:.a",
-                "function:hover", "parameter:margin", "number:0", "keyword:!important", "parameter:content",
-                "string:\"x\"",
+                "comment:/* c */", "keyword:@media", "markupAttribute:max-width", "number:600", "markupValue:px",
+                "markupTag:.a:hover", "markupAttribute:margin", "number:0", "keyword:!important", "keyword:;",
+                "markupAttribute:content", "string:\"x\"", "keyword:;",
             ]
         )
     }

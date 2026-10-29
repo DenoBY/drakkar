@@ -18,7 +18,7 @@ struct SemanticTokensTests {
             0, 4, 3, 3, 2,  // str: class, defaultLibrary
         ]
         #expect(
-            SemanticTokens.tokens(data: data, legend: legend, text: text, encoding: .utf16) == [
+            SemanticTokens.tokens(data: data, legend: legend, text: text, encoding: .utf16, language: "python") == [
                 SyntaxToken(range: 4..<7, role: .function),
                 SyntaxToken(range: 8..<12, role: .selfReference),
                 SyntaxToken(range: 23..<26, role: .keyword),
@@ -32,21 +32,42 @@ struct SemanticTokensTests {
         // The emoji is 4 bytes and 2 UTF-16 units: `go` is character 12 in UTF-8, offset 10 in UTF-16.
         let data = [0, 12, 2, 0, 1]
         #expect(
-            SemanticTokens.tokens(data: data, legend: legend, text: text, encoding: .utf8)
+            SemanticTokens.tokens(data: data, legend: legend, text: text, encoding: .utf8, language: "python")
                 == [SyntaxToken(range: 10..<12, role: .function)]
         )
     }
 
-    @Test("Roles: a function only where declared, a library type as a keyword, unknown types none")
+    @Test("Roles as in Darcula: a function only where declared, fields, constants, a package only in Go")
     func roles() {
-        #expect(SemanticTokens.role(type: "method", modifiers: ["definition"]) == .function)
-        #expect(SemanticTokens.role(type: "function", modifiers: []) == nil)
-        #expect(SemanticTokens.role(type: "struct", modifiers: ["defaultLibrary"]) == .keyword)
-        #expect(SemanticTokens.role(type: "struct", modifiers: []) == nil)
-        #expect(SemanticTokens.role(type: "keyword", modifiers: []) == .keyword)
-        #expect(SemanticTokens.role(type: "comment", modifiers: ["documentation"]) == .comment)
-        #expect(SemanticTokens.role(type: "parameter", modifiers: []) == nil)
-        #expect(SemanticTokens.role(type: "unheardOf", modifiers: []) == nil)
+        func paint(_ type: String, _ modifiers: Set<String> = [], in language: String = "typescript")
+            -> SemanticTokens.Paint?
+        {
+            SemanticTokens.paint(type: type, modifiers: modifiers, language: language)
+        }
+        #expect(paint("method", ["definition"]) == .init(.function))
+        #expect(paint("function") == nil)
+        #expect(paint("struct", ["defaultLibrary"]) == .init(.keyword))
+        #expect(paint("struct") == nil)
+        #expect(paint("keyword") == .init(.keyword))
+        #expect(paint("comment") == .init(.comment))
+        #expect(paint("comment", ["documentation"]) == .init(.docComment))
+        #expect(paint("parameter") == nil)
+        #expect(paint("variable") == nil)
+        #expect(paint("variable", ["readonly"]) == nil)
+        #expect(paint("variable", ["readonly"], in: "go") == .init(.variable, style: .italic))
+        #expect(paint("variable", ["static"], in: "rust") == .init(.variable, style: .italic))
+        #expect(paint("property") == .init(.variable))
+        #expect(paint("property", ["static"]) == .init(.variable, style: .italic))
+        #expect(paint("enumMember") == .init(.variable, style: .italic))
+        #expect(paint("decorator") == .init(.metadata))
+        #expect(paint("typeParameter") == .init(.typeParameter))
+        #expect(paint("macro", in: "cpp") == .init(.macro))
+        #expect(paint("macro", in: "rust") == nil)
+        #expect(paint("lifetime", in: "rust") == .init(.lifetime))
+        #expect(paint("namespace", in: "go") == .init(.packageName))
+        #expect(paint("namespace") == nil)
+        #expect(paint("regexp") == .init(.number))
+        #expect(paint("unheardOf") == nil)
     }
 
     @Test("Semantic colours replace tree-sitter's inside their spans and keep magic names")
@@ -72,6 +93,53 @@ struct SemanticTokensTests {
             ]
         )
         #expect(SemanticTokens.overlay([], on: syntax) == syntax)
+    }
+
+    @Test("A server's comment or string gives way to what tree-sitter found in it: doc comments, to-dos, escapes")
+    func overlayKeepsDocAndEscapes() {
+        // Tree-sitter's doc comment with its tag, a comment with a to-do mark, a string with an escape
+        // and an attribute; the server colours them as comments, a string and a macro.
+        let syntax = [
+            SyntaxToken(range: 0..<4, role: .docComment),
+            SyntaxToken(range: 4..<10, role: .docTag, style: [.bold, .italic, .underline]),
+            SyntaxToken(range: 10..<15, role: .docComment),
+            SyntaxToken(range: 16..<19, role: .comment),
+            SyntaxToken(range: 19..<23, role: .todo),
+            SyntaxToken(range: 23..<29, role: .comment),
+            SyntaxToken(range: 30..<32, role: .string),
+            SyntaxToken(range: 32..<34, role: .keyword),
+            SyntaxToken(range: 34..<36, role: .string),
+            SyntaxToken(range: 37..<44, role: .metadata),
+        ]
+        let semantic = [
+            SyntaxToken(range: 0..<15, role: .comment),
+            SyntaxToken(range: 16..<29, role: .comment),
+            SyntaxToken(range: 30..<36, role: .string),
+            SyntaxToken(range: 38..<44, role: .macro),
+        ]
+        #expect(
+            SemanticTokens.overlay(semantic, on: syntax) == [
+                SyntaxToken(range: 0..<4, role: .docComment),
+                SyntaxToken(range: 4..<10, role: .docTag, style: [.bold, .italic, .underline]),
+                SyntaxToken(range: 10..<15, role: .docComment),
+                SyntaxToken(range: 16..<19, role: .comment),
+                SyntaxToken(range: 19..<23, role: .todo),
+                SyntaxToken(range: 23..<29, role: .comment),
+                SyntaxToken(range: 30..<32, role: .string),
+                SyntaxToken(range: 32..<34, role: .keyword),
+                SyntaxToken(range: 34..<36, role: .string),
+                SyntaxToken(range: 37..<44, role: .metadata),
+            ]
+        )
+        // A keyword outside a string is the server's to recolour.
+        #expect(
+            SemanticTokens.overlay(
+                [SyntaxToken(range: 0..<6, role: .function)],
+                on: [
+                    SyntaxToken(range: 0..<6, role: .keyword)
+                ]
+            ) == [SyntaxToken(range: 0..<6, role: .function)]
+        )
     }
 
     @Test("An edit keeps the colours before it, shifts those after and drops those it touches")

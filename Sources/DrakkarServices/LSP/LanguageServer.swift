@@ -277,7 +277,8 @@ package actor LanguageServer: LanguageServerSession {
             data: data.compactMap(\.intValue),
             legend: legend,
             text: text,
-            encoding: serverCapabilities.positionEncoding
+            encoding: serverCapabilities.positionEncoding,
+            language: spec.languageId
         )
         return SemanticTokensResult(tokens: tokens, text: text)
     }
