@@ -102,6 +102,7 @@ extension ProjectStore {
         if runningSetups[key] != nil { runningSetups[key] = nil }
         if runningFullSetups[key] != nil { runningFullSetups[key] = nil }
         setupTasks[key] = nil
+        groupSetupTasks[key] = nil
         if groupSetups[key] != nil { groupSetups[key] = nil }
         if groupSetupApprovals.contains(where: { PathKey.normalized($0.workspace) == key }) {
             groupSetupApprovals.removeAll { PathKey.normalized($0.workspace) == key }
@@ -372,8 +373,13 @@ extension ProjectStore {
 
     /// The first line of the setup running in the workspace at `path`, empty for a setup without one;
     /// `nil` when none runs.
+    ///
+    /// In a workspace of several repositories, the first line of its project's setup that runs or comes next.
     package func runningSetup(at path: URL) -> String? {
-        runningSetups[PathKey.normalized(path)]
+        let key = PathKey.normalized(path)
+        if let command = runningSetups[key] { return command }
+        guard groupSetups[key]?.phase == .running else { return nil }
+        return runningGroupProject(at: path)?.command ?? ""
     }
 
     /// Shows the setup running in the workspace at `path` when it may start there now.
@@ -609,9 +615,16 @@ extension ProjectStore {
     /// once its run ended; the processes got SIGTERM by then and may take a moment to exit.
     ///
     /// The workspace keeps what the setup did so far and shows the Setup stopped strip; an agent that
-    /// waited for the setup does not start.
+    /// waited for the setup does not start. In a workspace of several repositories it stops the setups of
+    /// its projects, the running one and those still to run (``runGroupSetup(at:projects:waiter:)``).
     package func stopSetup(at path: URL) async {
-        guard let task = setupTasks[PathKey.normalized(path)] else { return }
+        let key = PathKey.normalized(path)
+        if let group = groupSetupTasks[key] {
+            group.cancel()
+            _ = await group.value
+            return
+        }
+        guard let task = setupTasks[key] else { return }
         task.cancel()
         _ = await task.value
     }

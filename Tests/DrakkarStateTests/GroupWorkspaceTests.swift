@@ -340,6 +340,66 @@ struct GroupWorkspaceTests {
         #expect(root.tab(for: model)?.orderedPanes.map(\.kind) == [.shell])
     }
 
+    @Test(
+        "Stop setup on the row stops the running project's setup and the ones after it: Setup stopped names them, no claude"
+    )
+    func stopGroupSetup() async throws {
+        let (disk, root) = try await plainRoot()
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        let web = try #require(root.members.first { $0.project.name == "web" })
+        api.updatePreferences { $0.setupCommand = "echo started; sleep 20" }
+        web.updatePreferences { $0.setupCommand = "echo ran > ran.txt" }
+        var asked = request(disk, ["api", "web"], in: "ivroshe")
+        asked.agent = .claude
+        let creation = Task { await root.newWorkspace(asked) }
+        let group = try await {
+            #expect(await eventually { disk.app.workspaceGroups.first != nil })
+            return try #require(disk.app.workspaceGroups.first)
+        }()
+        let apiWorktree = try #require(group.member(of: disk.repo("ivroshe/api"))).worktree
+        let webWorktree = try #require(group.member(of: disk.repo("ivroshe/web"))).worktree
+        #expect(await eventually { api.runningSetup(at: apiWorktree) != nil })
+        let model = try groupModel(in: root)
+        // The row offers Stop setup: its × and the menu item.
+        #expect(root.runningSetup(at: model.path) == "echo started; sleep 20")
+
+        let clock = ContinuousClock()
+        let stopped = clock.now
+        await root.stopSetup(at: model.path)
+        await creation.value
+        #expect(clock.now - stopped < .seconds(10))
+
+        #expect(!disk.exists(webWorktree.appending(path: "ran.txt")))
+        #expect(root.runningSetup(at: model.path) == nil)
+        #expect(api.runningSetup(at: apiWorktree) == nil && web.runningSetup(at: webWorktree) == nil)
+        #expect(!root.runsCommand(at: model.path))
+        #expect(root.groupSetup(at: model.path)?.phase == .failed)
+        #expect(root.groupSetup(at: model.path)?.failures.map(\.project) == ["api", "web"])
+        guard case .stopped(let stop) = root.setupStatus(at: model.path) else {
+            Issue.record("expected Setup stopped, got \(String(describing: root.setupStatus(at: model.path)))")
+            return
+        }
+        #expect(stop.projects == ["api", "web"])
+        #expect(!stop.agentRuns && !stop.isRunning)
+        let tab = try #require(root.tab(for: model))
+        #expect(tab.orderedPanes.map(\.kind) == [.shell])
+        #expect(root.setupStrip(in: tab)?.pane.id == stop.shellPaneID)
+        #expect(
+            AgentWorkspaceBroker.failedSetupLines(of: model, in: root) == [
+                "Setup of api failed — it can't be run in this workspace.",
+                "Setup of web failed — it can't be run in this workspace.",
+            ]
+        )
+
+        // Run again from Setup stopped runs both; once they pass the agent starts.
+        api.updatePreferences { $0.setupCommand = "true" }
+        await root.runFailedSetupAgain(in: model.path)
+        #expect(disk.exists(webWorktree.appending(path: "ran.txt")))
+        #expect(root.setupStatus(at: model.path) == nil)
+        #expect(root.groupSetup(at: model.path) == nil)
+        #expect(tab.orderedPanes.map(\.kind) == [.claude])
+    }
+
     @Test("Start claude anyway starts the agent and drops the failed projects; its instructions name them")
     func startAnyway() async throws {
         let (disk, root) = try await plainRoot()

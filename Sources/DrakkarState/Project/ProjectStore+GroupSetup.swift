@@ -62,7 +62,8 @@ extension ProjectStore {
     /// does not stop the next one: a project may not need the one before. Once all ended, the workspace's
     /// ``groupSetup(at:)`` names those that failed, the ones that failed before and did not run now
     /// included, or is gone when none did; the workspace's Setup failed strip names them too, or goes and
-    /// starts the agent it held.
+    /// starts the agent it held. Stop setup (``stopSetup(at:)``) stops the running project's setup and
+    /// ends those still to run as stopped too, without running them: the strip shows Setup stopped.
     ///
     /// - Parameters:
     ///   - folder: The workspace's folder.
@@ -100,15 +101,45 @@ extension ProjectStore {
             waiter ?? failure.map { .agent($0.agent, runs: $0.agentRuns) }
             ?? .agent(workspace(at: folder)?.lastAgent ?? .claude, runs: true)
         // Unstructured: the setups must outlive the MCP request when they take longer than the answer may wait.
-        return Task {
+        let task = Task {
             var runs: [GroupSetupRun] = []
             for target in projects {
-                let run = await target.store.setupAgain(in: target.worktree).value
+                guard !Task.isCancelled else {
+                    let stopped = target.store.stopBeforeSetup(at: target.worktree)
+                    runs.append(GroupSetupRun(project: target.name, run: stopped))
+                    continue
+                }
+                let setup = target.store.setupAgain(in: target.worktree)
+                let run = await withTaskCancellationHandler {
+                    await setup.value
+                } onCancel: {
+                    setup.cancel()
+                }
                 runs.append(GroupSetupRun(project: target.name, run: run))
             }
+            groupSetupTasks[key] = nil
             finishGroupSetup(at: folder, runs: runs, waiter: waiter)
             return runs
         }
+        groupSetupTasks[key] = task
+        return task
+    }
+
+    /// Ends the setup of a project of a workspace of several repositories that a Stop setup reached before it
+    /// ran: the workspace no longer counts as running it, and its last setup run is a stopped one, so the
+    /// strip's Run again and the agent's instructions name the project.
+    private func stopBeforeSetup(at worktree: URL) -> WorkspaceCommandRun {
+        let key = PathKey.normalized(worktree)
+        runningSetups[key] = nil
+        let run = WorkspaceCommandRun(
+            command: workspaceSettings().setup ?? "",
+            started: Date(),
+            duration: nil,
+            result: .cancelled,
+            output: ""
+        )
+        services.workspaceRuns.record(run, as: .setup, in: key)
+        return run
     }
 
     /// Keeps how the setups of a workspace of several repositories ended, the failed ones or nothing, and

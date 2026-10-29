@@ -103,6 +103,9 @@ package final class ProjectStore: Identifiable {
     /// Each running setup or full setup of a listed workspace, by normalized path; Stop setup and
     /// Delete cancel it.
     @ObservationIgnored var setupTasks: [String: Task<WorkspaceCommandRun?, Never>] = [:]
+    /// The run of the setups of the projects of each workspace of several repositories, by the normalized
+    /// path of the workspace's folder; Stop setup cancels it.
+    @ObservationIgnored var groupSetupTasks: [String: Task<[GroupSetupRun], Never>] = [:]
     /// The worktree service's part of each creation, by ``PendingWorkspace/id``; Stop setup cancels it
     /// once its setup started.
     @ObservationIgnored var creationTasks: [PendingWorkspace.ID: Task<CreatedWorkspace, any Error>] = [:]

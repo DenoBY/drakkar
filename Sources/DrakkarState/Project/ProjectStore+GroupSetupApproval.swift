@@ -200,16 +200,23 @@ extension ProjectStore {
     /// The second line of the row of a workspace of several repositories while its projects' setups run:
     /// `setting up · api`; `nil` otherwise.
     func groupSetupNote(at path: URL) -> String? {
+        guard groupSetups[PathKey.normalized(path)]?.phase == .running else { return nil }
+        return runningGroupProject(at: path).map { "setting up · \($0.name)" } ?? "setting up"
+    }
+
+    /// The project of the workspace of several repositories at `path` whose setup runs, or comes next, with
+    /// its setup's first line; `nil` when none does.
+    func runningGroupProject(at path: URL) -> (name: String, command: String)? {
         let key = PathKey.normalized(path)
         guard let state = groupSetups[key], state.phase == .running else { return nil }
         let group = workspaceGroups.first { PathKey.normalized($0.folder) == key }
         for name in state.projects {
             guard let project = repository.projects.first(where: { $0.name == name }),
                 let worktree = group?.member(of: project.path)?.worktree,
-                projectStore(at: project.path)?.runningSetup(at: worktree) != nil
+                let command = projectStore(at: project.path)?.runningSetup(at: worktree)
             else { continue }
-            return "setting up · \(name)"
+            return (name, command)
         }
-        return "setting up"
+        return nil
     }
 }
