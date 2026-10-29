@@ -90,7 +90,7 @@ package final class GitFeature {
 
     /// The window for the notice of `project`: the one that shows it, else one that has it among its projects,
     /// as after a switch to another project while a push ran.
-    private func noticeWindow(for project: ProjectStore) -> NSWindow? {
+    func noticeWindow(for project: ProjectStore) -> NSWindow? {
         let project = host(of: project)
         return window(for: project)
             ?? candidateWindows.first { window in
@@ -104,7 +104,7 @@ package final class GitFeature {
     }
 
     /// Shows a dialog unless another Git dialog of the project is open; returns false when one is.
-    private func present(_ dialog: DialogView, for project: ProjectStore, focus: NSView? = nil) -> Bool {
+    func present(_ dialog: DialogView, for project: ProjectStore, focus: NSView? = nil) -> Bool {
         let state = state(of: project)
         guard let window = window(for: project), !state.isPresenting else { return false }
         state.presented = dialog
@@ -132,7 +132,7 @@ package final class GitFeature {
         }
     }
 
-    private func dismissed(_ project: ProjectStore) {
+    func dismissed(_ project: ProjectStore) {
         state(of: project).presented = nil
     }
 
@@ -538,7 +538,8 @@ package final class GitFeature {
         }
     }
 
-    /// The `›` menu of a branch row in the branch menu: Checkout, New branch from it, Show in Git log.
+    /// The `›` menu of a branch row in the branch menu: Checkout, New branch from it, Show in Git log, Add to
+    /// favourites and Delete.
     ///
     /// Checkout switches the main checkout at once: the branch is already picked, so the Checkout tag or
     /// revision window would only ask again. It is off for the current branch and for one a workspace holds.
@@ -572,9 +573,59 @@ package final class GitFeature {
         var favourite = Self.favouriteItem(project, ref: ref)
         favourite.keepsParentMenuOpen = true
         let entries: [MenuEntry] = [
-            header, .item(checkout), .item(newBranch), .item(showInLog), .divider, .item(favourite),
+            header, .item(checkout), .item(newBranch), .item(showInLog), .divider, .item(favourite), .divider,
+            .item(deleteItem(project, ref: ref)),
         ]
         return PopupMenu(entries, width: Metrics.rowMenuWidth)
+    }
+
+    /// Delete in a branch row's `›` menu, by what the Git log read of the branch.
+    ///
+    /// The log reads its branches only once it opens; until then the branch is taken to need the question,
+    /// and Delete reads the log before it plans.
+    private func deleteItem(_ project: ProjectStore, ref: BranchRef) -> MenuItem {
+        let log = state(of: project).log
+        // The log keys a folder of several's branches by project, a single repository's by none.
+        let key = BranchKey(project: log.isMultiRepo ? project.repositoryName : nil, ref: ref.fullName)
+        let plan = log.deletionPlan(for: [key])
+        guard plan.going.isEmpty, plan.kept.isEmpty else {
+            return Self.deleteItem(plan, picked: 1) { [weak self] plan in self?.deleteBranches(plan, in: log) }
+        }
+        Task { await log.reload() }
+        var item = MenuItem(ref.isCurrent ? "Delete" : "Delete…", icon: .trash) { [weak self, weak project] in
+            Task {
+                guard let self, let project else { return }
+                await log.reload()
+                let key = BranchKey(project: log.isMultiRepo ? project.repositoryName : nil, ref: ref.fullName)
+                self.deleteBranches(log.deletionPlan(for: [key]), in: log)
+            }
+        }
+        item.isDestructive = true
+        item.isEnabled = !ref.isCurrent
+        item.note = ref.isCurrent ? BranchKeptReason.current.text : nil
+        return item
+    }
+
+    /// Delete for one branch, `Delete N branches` for several, red with the trash icon: with `…` when it asks
+    /// first, as work or a remote branch would be lost; off, with the reason as its note, when nothing goes.
+    ///
+    /// - Parameters:
+    ///   - plan: What Delete would do with the branches picked.
+    ///   - picked: How many branches are picked: N when none goes.
+    ///   - delete: Runs with `plan` when the item is picked.
+    /// - Returns: The item, enabled when a branch goes.
+    static func deleteItem(
+        _ plan: BranchDeletionPlan,
+        picked: Int,
+        delete: @escaping (BranchDeletionPlan) -> Void
+    ) -> MenuItem {
+        let goes = plan.going.isEmpty ? picked : plan.count
+        let title = picked == 1 ? "Delete" : "Delete \(goes) \(goes == 1 ? "branch" : "branches")"
+        var item = MenuItem(title + (!plan.going.isEmpty && plan.asks ? "…" : ""), icon: .trash) { delete(plan) }
+        item.isDestructive = true
+        item.isEnabled = !plan.going.isEmpty
+        item.note = plan.note
+        return item
     }
 
     /// Checks out `ref` in the main checkout, then shows the notice and reads the Git log again.
