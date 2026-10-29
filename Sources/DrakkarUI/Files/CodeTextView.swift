@@ -864,11 +864,8 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         setTextCursor(at: event.locationInWindow)
     }
 
-    // NSTextView sets the I-beam on any cursor update, also one that reaches it as the mouse comes off
-    // the scroller onto a control on top, after the control has set its hand.
     override func cursorUpdate(with event: NSEvent) {
-        guard !setTextCursor(at: event.locationInWindow), receivesMouse(at: event.locationInWindow) else { return }
-        super.cursorUpdate(with: event)
+        if !setTextCursor(at: event.locationInWindow) { super.cursorUpdate(with: event) }
     }
 
     override func flagsChanged(with event: NSEvent) {
@@ -1079,18 +1076,5 @@ extension NSRect {
             NSRect(x: cut.maxX, y: cut.minY, width: maxX - cut.maxX, height: cut.height),
         ]
         .filter { !$0.isEmpty }
-    }
-}
-
-/// The clip view of the code, with no cursor of its own.
-///
-/// NSTextView gives its clip view the I-beam as its document cursor, again whenever it turns selectable,
-/// and the clip view's cursor rect covers all it shows, under a control on top such as the Markdown mode
-/// switch too: the mouse coming off the scroller onto the control got the I-beam over the control's hand.
-/// The I-beam comes from ``CodeTextView``'s own cursor rects, which leave the controls out.
-final class CodeClipView: NSClipView {
-    override var documentCursor: NSCursor? {
-        get { nil }
-        set {}
     }
 }

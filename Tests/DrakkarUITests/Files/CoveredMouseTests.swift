@@ -49,20 +49,6 @@ struct CoveredMouseTests {
         return NSCursor.current
     }
 
-    @Test("The code's clip view sets no I-beam of its own, also after the text turns selectable again")
-    func clipViewHasNoCursor() throws {
-        let content = try #require(window.contentView)
-        let scroll = ChromeScrollView(frame: content.bounds)
-        scroll.contentView = CodeClipView()
-        let editor = CodeTextView.make()
-        scroll.documentView = editor
-        content.addSubview(scroll)
-        editor.isSelectable = false
-        editor.isSelectable = true
-        #expect(scroll.documentCursor == nil)
-        #expect(scroll.contentView.documentCursor == nil)
-    }
-
     @Test("Over the bare editor a move sets the I-beam")
     func bare() throws {
         let editor = try editor()
@@ -105,31 +91,6 @@ struct CoveredMouseTests {
         try #require(window.contentView).addSubview(control)
         NSCursor.pointingHand.set()
         editor.mouseMoved(with: try moved(to: NSPoint(x: 130, y: 375)))
-        #expect(NSCursor.current == NSCursor.pointingHand)
-    }
-
-    @Test("A cursor update over a control floating on the editor keeps its pointing hand")
-    func cursorUpdateUnderFloatingControl() throws {
-        let editor = try editor()
-        let control = Surface()
-        control.showsPointingHand = true
-        control.frame = NSRect(x: 100, y: 10, width: 60, height: 30)
-        try #require(window.contentView).addSubview(control)
-        let update = try #require(
-            NSEvent.enterExitEvent(
-                with: .cursorUpdate,
-                location: NSPoint(x: 130, y: 375),
-                modifierFlags: [],
-                timestamp: 0,
-                windowNumber: window.windowNumber,
-                context: nil,
-                eventNumber: 0,
-                trackingNumber: 0,
-                userData: nil
-            )
-        )
-        NSCursor.pointingHand.set()
-        editor.cursorUpdate(with: update)
         #expect(NSCursor.current == NSCursor.pointingHand)
     }
 

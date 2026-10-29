@@ -14,7 +14,7 @@ import Foundation
 /// `reconnect`: the definition link), quick, quickignored (Include
 /// ignored ticked), find, findempty, findbar, replace, conflict, deleted, diff, savefailed, gitlog, gitlog-nosidebar, editormenu, endline, findclose (Esc after
 /// findbar), selection (a selection made backwards), treemenu (the tree
-/// focused, a folder's menu open), mdsplit, mdpreview (README.md in Split or Preview), markers,
+/// focused, a folder's menu open), mdeditor, mdsplit, mdpreview (README.md in Editor, Split or Preview), markers,
 /// markers-merge (the worktree stopped in a rebase with conflicts in conn.py: Merge… of the bar over it, open),
 /// serveroff (the project's language servers not allowed yet: the question under the tabs),
 /// serversettings (Workspace settings once they are allowed: the Revoke line).
@@ -182,9 +182,9 @@ final class FilesHarness {
         return ((root as? T).map { [$0] } ?? []) + root.subviews.flatMap { views(of: type, in: $0) }
     }
 
-    /// README.md in Split or Preview for the `mdsplit` and `mdpreview` states.
+    /// README.md in Editor, Split or Preview for the `mdeditor`, `mdsplit` and `mdpreview` states.
     private func showMarkdown(files: FilesStore) {
-        let modes: [String: MarkdownViewMode] = ["mdsplit": .split, "mdpreview": .preview]
+        let modes: [String: MarkdownViewMode] = ["mdeditor": .editor, "mdsplit": .split, "mdpreview": .preview]
         guard let mode = modes[state], let readme = files.tabs.first(where: { $0.path == "README.md" }) else { return }
         files.activate(readme)
         files.setMarkdownMode(mode, for: readme)

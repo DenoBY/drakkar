@@ -179,9 +179,10 @@ enum FilesMetrics {
 
     // MARK: - Markdown preview
 
-    /// Editor | Split | Preview: `top: 8px`, `right: 18px` over the code, 14 over the preview.
+    /// Editor | Split | Preview: `top: 8px`, 14 from the right over the preview; over the code it stands
+    /// this gap left of the scroller, so the mouse coming off the scroller crosses the text first.
     static let markdownSwitchTop: CGFloat = 8
-    static let markdownSwitchRightOverCode: CGFloat = 18
+    static let markdownSwitchScrollerGap: CGFloat = 6
     static let markdownSwitchRight: CGFloat = 14
     /// Segments 26×22 with a 14-point icon, 2 apart in a 2-point inset track.
     static let markdownSegmentWidth: CGFloat = 26
