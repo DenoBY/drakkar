@@ -6,7 +6,7 @@ import Foundation
 
 /// The branch button and git actions of a folder of several repositories: Update all projects ⌥⌘T pulls each
 /// project and tells how each went; New branch in all projects… makes one branch everywhere and the button
-/// names it; a project's submenu acts on that project alone, so the button reads `2 branches`; the Git log
+/// names it; a project's submenu acts on that project alone, so the button reads `release +1`; the Git log
 /// opens a commit of a project in the commit diff tab, read from that project's repository.
 enum MultiRepoGitScenario {
     static let rootName = "ivroshe"
@@ -36,7 +36,7 @@ enum MultiRepoGitScenario {
             "A folder of api, infra and web, each with an origin: the button reads main; ⌥⌘T pulls web's new "
             + "commit and the notice says Updated 1 of 3 projects with a line per project; New branch in all "
             + "projects… makes \(allBranch) everywhere; web's submenu makes \(webBranch) in web alone and the button "
-            + "reads 2 branches; the Git log opens web's commit in the commit diff tab"
+            + "reads \(allBranch) +1; the Git log opens web's commit in the commit diff tab"
     ) { s in
         let (root, webOrigin) = try await s.prepare(
             "Make \(rootName) without git, holding \(projects.joined(separator: ", ")), each with an origin; a "
@@ -183,7 +183,7 @@ enum MultiRepoGitScenario {
             let api = root.appending(path: "api", directoryHint: .isDirectory)
             try ScenarioCheckFailure.requireEqual(try await s.disk.currentBranch(of: api), allBranch, "api's branch")
             let branch = try s.ui.titleBranch(in: window)
-            try ScenarioCheckFailure.requireEqual(branch.text, "2 branches", "the branch button")
+            try ScenarioCheckFailure.requireEqual(branch.text, "\(allBranch) +1", "the branch button")
             try s.check(
                 branch.button.toolTip?.contains("web is on \(webBranch)") == true,
                 "the hint “web is on \(webBranch)”",

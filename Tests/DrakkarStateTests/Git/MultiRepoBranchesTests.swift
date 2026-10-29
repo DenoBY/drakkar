@@ -8,7 +8,7 @@ import Testing
 @MainActor
 @Suite("Branches of a folder of several repositories", .serialized)
 struct MultiRepoBranchesTests {
-    @Test("The branch button names the branch every project is on, else how many; its hint names who is off")
+    @Test("The branch button names the branch most projects are on and how many others; its hint names who is off")
     func branchSummary() async throws {
         let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/infra"])
         let project = await disk.open(disk.repo("ivroshe"))
@@ -19,7 +19,7 @@ struct MultiRepoBranchesTests {
         try await disk.git("switch", "--quiet", "-c", "legacy-ui", in: disk.repo("ivroshe/web"))
         let web = try #require(project.members.last)
         await web.refreshGit()
-        #expect(project.branchSummary == "2 branches")
+        #expect(project.branchSummary == "main +1")
         #expect(project.branchSummaryHint == "web is on legacy-ui")
     }
 
@@ -30,6 +30,14 @@ struct MultiRepoBranchesTests {
             ProjectStore.branchHint([("api", "dev"), ("web", "main"), ("docs", "main")]) == "api is on dev"
         )
         #expect(ProjectStore.branchHint([("api", "dev"), ("web", "main")]) == "web is on main")
+    }
+
+    @Test("The summary is the branch most are on, the first of a tie, and how many others")
+    func branchSummaryOfBranches() {
+        #expect(ProjectStore.branchSummary([]) == nil)
+        #expect(ProjectStore.branchSummary(["main", "main"]) == "main")
+        #expect(ProjectStore.branchSummary(["master", "dev", "x", "x", "main", "x"]) == "x +3")
+        #expect(ProjectStore.branchSummary(["dev", "main"]) == "dev +1")
     }
 
     @Test("Update all projects updates each project with an upstream and names why the others were not")

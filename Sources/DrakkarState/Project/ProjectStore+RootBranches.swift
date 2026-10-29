@@ -31,16 +31,28 @@ extension ProjectStore {
     /// `Every project is on main` when all `branches` are one, else `admin is on legacy-ui, …` for each
     /// project off the branch most are on (the first such of a tie); `nil` for no projects.
     static func branchHint(_ branches: [(project: String, branch: String)]) -> String? {
-        guard let first = branches.first else { return nil }
+        guard let most = mostCommon(branches.map(\.branch)) else { return nil }
+        let off = branches.filter { $0.branch != most }
+        guard !off.isEmpty else { return "Every project is on \(most)" }
+        return off.map { "\($0.project) is on \($0.branch)" }.joined(separator: ", ")
+    }
+
+    /// `main` when all `branches` are one, else the one most are on (the first of a tie) and how many others,
+    /// such as `main +2`; `nil` for no branches.
+    static func branchSummary(_ branches: [String]) -> String? {
+        guard let most = mostCommon(branches) else { return nil }
+        let others = Set(branches).count - 1
+        return others == 0 ? most : "\(most) +\(others)"
+    }
+
+    /// The branch most of `branches` are on, the first of a tie; `nil` for none.
+    private static func mostCommon(_ branches: [String]) -> String? {
         var counts: [String: Int] = [:]
-        for entry in branches {
-            counts[entry.branch, default: 0] += 1
+        for branch in branches {
+            counts[branch, default: 0] += 1
         }
-        guard counts.count > 1 else { return "Every project is on \(first.branch)" }
         // `max(by:)` keeps the first of equal elements.
-        let most = branches.map(\.branch).max { counts[$0, default: 0] < counts[$1, default: 0] } ?? first.branch
-        return branches.filter { $0.branch != most }.map { "\($0.project) is on \($0.branch)" }
-            .joined(separator: ", ")
+        return branches.max { counts[$0, default: 0] < counts[$1, default: 0] }
     }
 
     /// Whether Push… of the project's own branch has nothing to send: it tracks an upstream it is not ahead of.

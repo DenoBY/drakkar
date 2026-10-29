@@ -380,15 +380,11 @@ package final class ProjectStore: Identifiable {
     }
 
     /// The branch the title bar shows: the main checkout's; in a folder of several repositories, the
-    /// branch all of them are on, else how many branches they are on, such as `3 branches`.
+    /// branch most of them are on and how many others, such as `main +2`.
     package var branchSummary: String {
         guard case .multiRepo = repository else { return mainName }
         let stores = (repository.isGit ? [self] : []) + members
-        var names: [String] = []
-        for name in stores.map(\.mainName) where !names.contains(name) {
-            names.append(name)
-        }
-        return names.count == 1 ? names[0] : "\(names.count) branches"
+        return Self.branchSummary(stores.map(\.mainName)) ?? mainName
     }
 
     /// The title of a tab in the strip.

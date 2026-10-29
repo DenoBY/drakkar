@@ -148,6 +148,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         }
         lines.rebuild(replacement.text)
         gutter.lines = lines
+        needsLayout = true
         updateChangeMap()
         coloring.reset(storage, language: document.language, semantic: document.semanticTokens)
         if loaded {
@@ -251,6 +252,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
 
     @objc private func scrolled() {
         language?.closePopups()
+        if codeWidth > codeView.frame.width { needsLayout = true }
         codeScrolled()
     }
 
@@ -277,9 +279,19 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
             height: content.height
         )
         codeView.minSize = visible
-        let lineWidth = codeView.textLayoutManager.map { ceil($0.usageBoundsForTextContainer.maxX) } ?? 0
-        let size = NSSize(width: max(visible.width, lineWidth), height: max(codeView.frame.height, visible.height))
+        codeView.widestLineWidth = codeWidth
+        let size = NSSize(width: max(visible.width, codeWidth), height: max(codeView.frame.height, visible.height))
         if codeView.frame.size != size { codeView.setFrameSize(size) }
+    }
+
+    /// Width of the longest line with the padding on both sides.
+    ///
+    /// TextKit 2 lays out only the lines near the visible ones, so the longest line is counted in
+    /// columns; a laid-out line wider than its columns, such as one with CJK or emoji, widens it.
+    private var codeWidth: CGFloat {
+        let counted = CGFloat(lines.widestColumns) * CodeTextView.columnWidth
+        let laidOut = codeView.textLayoutManager?.usageBoundsForTextContainer.maxX ?? 0
+        return ceil(max(counted, laidOut) + codeView.textContainerInset.width * 2)
     }
 
     // MARK: - Text delegate
@@ -293,6 +305,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         let text = storage.string
         lines.rebuild(text)
         gutter.lines = lines
+        needsLayout = true
         updateChangeMap()
         let edited = editedRange.map { NSIntersectionRange($0, NSRange(location: 0, length: storage.length)) }
         editedRange = nil
