@@ -582,7 +582,7 @@ package final class GitFeature {
     /// Delete in a branch row's `›` menu, by what the Git log read of the branch.
     ///
     /// The log reads its branches only once it opens; until then the branch is taken to need the question,
-    /// and Delete reads the log before it plans.
+    /// and Delete reads the log before it plans and asks, as its `…` promised.
     private func deleteItem(_ project: ProjectStore, ref: BranchRef) -> MenuItem {
         let log = state(of: project).log
         // The log keys a folder of several's branches by project, a single repository's by none.
@@ -597,7 +597,7 @@ package final class GitFeature {
                 guard let self, let project else { return }
                 await log.reload()
                 let key = BranchKey(project: log.isMultiRepo ? project.repositoryName : nil, ref: ref.fullName)
-                self.deleteBranches(log.deletionPlan(for: [key]), in: log)
+                self.deleteBranches(log.deletionPlan(for: [key]), in: log, asking: true)
             }
         }
         item.isDestructive = true

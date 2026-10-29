@@ -17,10 +17,14 @@ struct BranchDeletionFlow {
     let noticeWindow: () -> NSWindow?
 
     /// Deletes the branches of `plan` now, or once the question about them is agreed to.
-    func run(_ plan: BranchDeletionPlan) {
+    ///
+    /// - Parameters:
+    ///   - plan: The branches to delete.
+    ///   - asking: Asks even when `plan` would not, as the item picked promised a question.
+    func run(_ plan: BranchDeletionPlan, asking: Bool = false) {
         guard !plan.going.isEmpty else { return }
         Task {
-            guard plan.asks else {
+            guard plan.asks || asking else {
                 await delete(plan)
                 return
             }
@@ -160,7 +164,12 @@ extension GitFeature {
     ///
     /// Merged local branches go at once, the others once the question about them, a Git dialog of the log's
     /// project, is agreed to.
-    func deleteBranches(_ plan: BranchDeletionPlan, in log: GitLogStore) {
+    ///
+    /// - Parameters:
+    ///   - plan: The branches to delete.
+    ///   - log: The Git log they are of.
+    ///   - asking: Asks even when `plan` would not, as the item picked promised a question.
+    func deleteBranches(_ plan: BranchDeletionPlan, in log: GitLogStore, asking: Bool = false) {
         guard let project = log.project else { return }
         BranchDeletionFlow(
             log: log,
@@ -177,6 +186,6 @@ extension GitFeature {
                 return self.noticeWindow(for: project)
             }
         )
-        .run(plan)
+        .run(plan, asking: asking)
     }
 }
