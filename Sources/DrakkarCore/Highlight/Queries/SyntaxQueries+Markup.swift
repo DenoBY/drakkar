@@ -35,14 +35,19 @@ extension SyntaxQueries {
         (string_value) @string
         """#
 
+    /// Markers as keywords, the language of a code block as a constant, a quote as a string, a link's
+    /// address as a static call — Darcula's colours for Markdown.
     static let markdown = #"""
         [(atx_heading) (setext_heading)] @keyword
         [
           (list_marker_plus) (list_marker_minus) (list_marker_star) (list_marker_dot) (list_marker_parenthesis)
-          (block_quote_marker) (block_continuation)
+          (block_quote_marker) (block_continuation) (fenced_code_block_delimiter)
         ] @keyword
-        [(fenced_code_block_delimiter) (info_string) (thematic_break)] @comment
-        [(link_destination) (link_title)] @string
+        (info_string) @variable.italic
+        (thematic_break) @comment
+        (link_destination) @function.italic
+        (link_title) @string
+        (block_quote (paragraph) @string)
         """#
 
     /// Fenced code in the language its info string names, HTML blocks, and the inline grammar for
@@ -57,7 +62,16 @@ extension SyntaxQueries {
 
     static let markdownInline = #"""
         (code_span) @string
-        [(link_destination) (link_title) (uri_autolink) (email_autolink)] @string
-        [(emphasis_delimiter) (code_span_delimiter)] @comment
+        (strong_emphasis) @text.bold
+        (emphasis) @text.italic
+        [(emphasis_delimiter) (code_span_delimiter)] @keyword
+        [
+          (inline_link (link_text) @hyperlink)
+          (full_reference_link (link_text) @hyperlink)
+          (collapsed_reference_link (link_text) @hyperlink)
+        ]
+        [(uri_autolink) (email_autolink)] @hyperlink
+        (link_destination) @function.italic
+        (link_title) @string
         """#
 }

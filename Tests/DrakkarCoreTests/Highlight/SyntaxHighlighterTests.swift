@@ -99,7 +99,8 @@ struct SyntaxHighlighterTests {
         let code = "func (s *Server) Start(ctx context.Context) error {\n\treturn nil // done\n}"
         #expect(
             try spans(code, "server.go") == [
-                "keyword:func", "function:Start", "keyword:error", "keyword:return", "keyword:nil", "comment:// done",
+                "keyword:func", "receiver:s", "typeReference:Server", "function:Start", "packageName:context",
+                "typeReference:Context", "keyword:error", "keyword:return", "keyword:nil", "comment:// done",
             ]
         )
     }
@@ -120,8 +121,8 @@ struct SyntaxHighlighterTests {
         let code = "if [ $# -eq 0 ]; then echo \"none\"; fi # check\ncat <<EOF\nhi $USER\nEOF\n"
         #expect(
             try spans(code, "run.sh") == [
-                "keyword:if", "number:0", "keyword:then", "string:\"none\"", "keyword:fi", "comment:# check",
-                "string:EOF", "string:hi ", "string:\nEOF",
+                "keyword:if", "number:0", "keyword:then", "shellCommand:echo", "string:\"none\"", "keyword:fi",
+                "comment:# check", "shellCommand:cat", "keyword:<<EOF", "string:hi ", "string:\n", "keyword:EOF",
             ]
         )
     }
@@ -146,9 +147,9 @@ struct SyntaxHighlighterTests {
             try spans(code, "Dockerfile") == [
                 "keyword:FROM", "parameter:--platform=linux/amd64", "keyword:AS", "function:build",
                 "keyword:ENV", "keyword:CGO", "keyword:NAME", "string:\"app\"",
-                "keyword:RUN", "string:\"./cmd\"", "keyword:exit", "number:0", "comment:# built",
-                "keyword:RUN", "keyword:<<EOF", "keyword:if", "keyword:true", "keyword:then", "keyword:fi",
-                "keyword:EOF",
+                "keyword:RUN", "shellCommand:go", "string:\"./cmd\"", "keyword:exit", "number:0", "comment:# built",
+                "keyword:RUN", "keyword:<<EOF", "keyword:if", "keyword:true", "keyword:then", "shellCommand:echo",
+                "keyword:fi", "shellCommand:EOF",
                 "keyword:COPY", "keyword:<<EOF", "string:if hi", "keyword:EOF",
                 "keyword:EXPOSE", "number:8080",
             ]
@@ -173,7 +174,7 @@ struct SyntaxHighlighterTests {
         #expect(
             try spans(code, "Makefile") == [
                 "keyword:CC", "keyword:.PHONY", "function:all", "comment:## default", "function:app",
-                "keyword:wildcard", "string:\"built\"", "keyword:$@",
+                "keyword:wildcard", "shellCommand:echo", "string:\"built\"", "keyword:$@",
                 "keyword:if", "string:\"$$X\"", "keyword:then", "keyword:exit", "number:1", "keyword:fi",
                 "keyword:include",
             ]
@@ -219,7 +220,7 @@ struct SyntaxHighlighterTests {
         let code = "const s = `a\n${b + \"c\" + 1}`; // end"
         #expect(
             try spans(code, "a.js") == [
-                "keyword:const", "string:`a\n", "string:\"c\"", "number:1", "string:`", "comment:// end",
+                "keyword:const", "string:`a\n", "string:\"c\"", "number:1", "string:`", "keyword:;", "comment:// end",
             ]
         )
     }
@@ -229,8 +230,9 @@ struct SyntaxHighlighterTests {
         let code = #"const el = <div className="x" onClick={() => go(1)}>Hi {this.name}</div>;"#
         #expect(
             try spans(code, "App.jsx") == [
-                "keyword:const", "keyword:div", "parameter:className", "string:\"x\"", "parameter:onClick",
-                "number:1", "selfReference:this", "keyword:div",
+                "keyword:const", "markupTag:div", "markupAttribute:className", "string:\"x\"",
+                "markupAttribute:onClick", "function:go", "number:1", "selfReference:this", "variable:name",
+                "markupTag:div", "keyword:;",
             ]
         )
     }
@@ -245,8 +247,8 @@ struct SyntaxHighlighterTests {
         )
         #expect(
             try spans(#"const App = (): JSX.Element => <main id="a">{1 as number}</main>;"#, "App.tsx") == [
-                "keyword:const", "function:App", "keyword:main", "parameter:id", "string:\"a\"", "number:1",
-                "keyword:as", "keyword:number", "keyword:main",
+                "keyword:const", "function:App", "markupTag:main", "markupAttribute:id", "string:\"a\"", "number:1",
+                "keyword:as", "keyword:number", "markupTag:main", "keyword:;",
             ]
         )
     }
@@ -332,16 +334,17 @@ struct SyntaxHighlighterTests {
         )
     }
 
-    @Test("JSON, YAML and TOML: strings, numbers, constants, comments")
+    @Test("JSON, YAML and TOML: strings, numbers, constants, comments; JSON keys, `:` and `,`")
     func data() throws {
         #expect(
             try spans(#"{"a": [1, 2.5, true, null]}"#, "a.json") == [
-                "string:\"a\"", "number:1", "number:2.5", "keyword:true", "keyword:null",
+                "variable:\"a\"", "keyword::", "number:1", "keyword:,", "number:2.5", "keyword:,", "keyword:true,",
+                "keyword:null",
             ]
         )
         #expect(
             try spans("# c\nkey: value\nq: \"x\"\nn: 12\nf: true\n", "a.yml") == [
-                "comment:# c", "keyword:key", "keyword:q", "string:\"x\"", "keyword:n", "number:12", "keyword:f",
+                "docComment:# c", "keyword:key", "keyword:q", "string:\"x\"", "keyword:n", "number:12", "keyword:f",
                 "keyword:true",
             ]
         )
@@ -352,7 +355,7 @@ struct SyntaxHighlighterTests {
         )
     }
 
-    @Test("YAML: keys of block and flow mappings, quoted and numeric ones too, anchors and aliases are keywords")
+    @Test("YAML: keys of block and flow mappings, quoted and numeric ones too, anchors and aliases are markup tags")
     func yamlKeys() throws {
         let code = """
             base: &base
@@ -368,8 +371,8 @@ struct SyntaxHighlighterTests {
             """
         #expect(
             try spans(code, "a.yaml") == [
-                "keyword:base", "keyword:&base", "keyword:host", "keyword:\"port\"", "number:8080", "keyword:'tls'",
-                "keyword:prod", "keyword:<<", "keyword:*base", "keyword:200", "keyword:opts", "keyword:retry",
+                "keyword:base", "markupTag:&base", "keyword:host", "keyword:\"port\"", "number:8080", "keyword:'tls'",
+                "keyword:prod", "keyword:<<", "markupTag:*base", "keyword:200", "keyword:opts", "keyword:retry",
                 "number:3", "keyword:name", "string:'x'", "keyword:url", "string:\"http://a\"",
             ]
         )
@@ -400,7 +403,7 @@ struct SyntaxHighlighterTests {
         #expect(
             try spans(code, "env.sh") == [
                 "comment:# db", "number:8080", "string:\"pg://", "string:/app\"", "keyword:export", "string:'prod'",
-                "comment:# shown",
+                "shellCommand:app", "comment:# shown",
             ]
         )
     }
@@ -452,7 +455,7 @@ struct SyntaxHighlighterTests {
         let code = "```dotenv\nA=1|2 # x\n```\n"
         #expect(
             try spans(code, "README.md") == [
-                "comment:```dotenv", "keyword:A", "string:1|2 # x", "comment:```",
+                "keyword:```", "variable:dotenv", "keyword:A", "string:1|2 # x", "keyword:```",
             ]
         )
     }
@@ -498,10 +501,11 @@ struct SyntaxHighlighterTests {
             """
         #expect(
             try spans(code, "README.md") == [
-                "keyword:# Title ", "comment:`", "string:x", "comment:`", "keyword:\n",
-                "string:http://a.b", "comment:`", "string:code", "comment:`",
-                "comment:```py", "keyword:def", "function:f", "keyword:return", "string:\"s\"", "comment:```",
-                "keyword:> ", "comment:```js", "keyword:> const", "number:1", "keyword:> ", "comment:```",
+                "keyword:# Title `", "string:x", "keyword:`\n",
+                "hyperlink:docs", "function:http://a.b", "keyword:`", "string:code", "keyword:`",
+                "keyword:```", "variable:py", "keyword:def", "function:f", "keyword:return", "string:\"s\"",
+                "keyword:```",
+                "keyword:> ```", "variable:js", "keyword:> const", "number:1", "keyword:> ```",
             ]
         )
     }

@@ -26,6 +26,7 @@ extension SyntaxQueries {
         (interpolation) @plain
         """#
 
+    /// Command names in their own colour, the shebang and heredoc markers bold, as in Darcula.
     static let shell = #"""
         [
           "if" "then" "else" "elif" "fi" "for" "while" "until" "do" "done" "case" "esac" "in" "function" "select"
@@ -34,12 +35,16 @@ extension SyntaxQueries {
         (command_name (word) @keyword
           (#any-of? @keyword "return" "break" "continue" "set" "shift" "exit" "source" "alias" "time" "true"
             "false"))
+        (command_name (word) @shell-command)
 
         (function_definition name: (word) @function)
 
         (number) @number
+        ((program . (comment) @comment.bold) (#match? @comment.bold "^#!"))
         (comment) @comment
-        [(string) (raw_string) (ansi_c_string) (heredoc_body) (heredoc_start) (heredoc_end)] @string
+        (heredoc_redirect ["<<" "<<-"] @keyword.bold)
+        [(heredoc_start) (heredoc_end)] @keyword.bold
+        [(string) (raw_string) (ansi_c_string) (heredoc_body)] @string
         (string [(simple_expansion) (expansion) (command_substitution) (arithmetic_expansion)] @plain)
         (heredoc_body [(simple_expansion) (expansion) (command_substitution) (arithmetic_expansion)] @plain)
         """#
