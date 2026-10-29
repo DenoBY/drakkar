@@ -185,6 +185,7 @@ final class HeldPauses: Sendable {
 /// A pool of one python server that hands out a new session after the last one stopped.
 final class RestartingServers: LanguageServerProvider, Sendable {
     static let key = LanguageServerKey(language: "python", root: "/")
+    let key: LanguageServerKey
     let events: AsyncStream<LanguageServerEvent>
     let sink: AsyncStream<LanguageServerEvent>.Continuation
     let sessions = Mutex<[FakeSession]>([])
@@ -205,7 +206,8 @@ final class RestartingServers: LanguageServerProvider, Sendable {
     /// The serial of a failed start whose report waits for ``reportFailedStart()``.
     let unreportedStart = Mutex<Int?>(nil)
 
-    init() {
+    init(key: LanguageServerKey = RestartingServers.key) {
+        self.key = key
         (events, sink) = AsyncStream.makeStream(of: LanguageServerEvent.self)
     }
 
@@ -223,7 +225,7 @@ final class RestartingServers: LanguageServerProvider, Sendable {
         if let step = duringStart.withLock({ $0.take() }) { await step() }
         switch failsNextStart.withLock({ $0.take() }) {
         case .reportedFirst:
-            sink.yield(.failed(Self.key, serial: serial, reason: "exited"))
+            sink.yield(.failed(key, serial: serial, reason: "exited"))
             if let step = afterReport.withLock({ $0.take() }) { await step() }
             throw LSPError.serverExited("exited")
         case .reportedLater:
@@ -233,7 +235,7 @@ final class RestartingServers: LanguageServerProvider, Sendable {
         }
         return sessions.withLock { sessions in
             if let last = sessions.last, last.alive.withLock({ $0 }) { return last }
-            let session = FakeSession(key: Self.key, serial: serial, coloursDocuments: coloursDocuments.withLock { $0 })
+            let session = FakeSession(key: key, serial: serial, coloursDocuments: coloursDocuments.withLock { $0 })
             session.declarations.withLock { $0 = declarations.withLock { $0 } }
             session.used.withLock { $0 = usedNames.withLock { $0 } }
             sessions.append(session)
@@ -247,7 +249,7 @@ final class RestartingServers: LanguageServerProvider, Sendable {
     /// Stops the running server the way the pool does when it starts a fifth one.
     func evict() async {
         await current?.stop()
-        sink.yield(.stopped(Self.key))
+        sink.yield(.stopped(key))
     }
 
     /// Kills the running server the way a crash does.
@@ -263,18 +265,18 @@ final class RestartingServers: LanguageServerProvider, Sendable {
         guard let current else { return }
         await current.stop()
         reportCrash(of: current)
-        sink.yield(.failed(Self.key, serial: current.serial, reason: "language server exited\nTraceback"))
+        sink.yield(.failed(key, serial: current.serial, reason: "language server exited\nTraceback"))
     }
 
     /// Reports the failure of the start that threw before it said so.
     func reportFailedStart() {
         guard let serial = unreportedStart.withLock({ $0.take() }) else { return }
-        sink.yield(.failed(Self.key, serial: serial, reason: "exited"))
+        sink.yield(.failed(key, serial: serial, reason: "exited"))
     }
 
     /// Reports the crash of `session` now, as a server reports it after it waited for its stderr.
     func reportCrash(of session: FakeSession) {
-        sink.yield(.failed(Self.key, serial: session.serial, reason: "exited"))
+        sink.yield(.failed(key, serial: session.serial, reason: "exited"))
     }
 
     /// Publishes one squiggle for the file at `url`; the store handles events in order, so the
@@ -291,7 +293,7 @@ final class RestartingServers: LanguageServerProvider, Sendable {
             version: nil,
             diagnostics: [diagnostic]
         )
-        sink.yield(.diagnostics(Self.key, params, text: "x = 1\n"))
+        sink.yield(.diagnostics(key, params, text: "x = 1\n"))
     }
 }
 

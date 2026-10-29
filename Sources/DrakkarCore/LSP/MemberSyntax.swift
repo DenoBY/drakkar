@@ -35,6 +35,21 @@ struct MemberSyntax: Sendable {
         var hidingCallNames: Set<String> = []
     }
 
+    /// How the language's test runner finds what it calls by name in test files, which no code of
+    /// the project calls.
+    struct TestRunner: Sendable {
+        /// Starts of the names of test files: `test_` for `test_jobs.py`.
+        var filePrefixes: [String] = []
+        /// Ends of the names of test files: `_test.go`.
+        var fileSuffixes: [String]
+        /// Files whose every declaration the runner reaches by name, as pytest's fixtures in `conftest.py`.
+        var runnerFiles: Set<String> = []
+        /// Starts of the names of the functions and methods it runs: Go's `Test`, `Benchmark`.
+        var functionPrefixes: [String]
+        /// Starts of the names of the types whose members it runs, setup and teardown among them.
+        var typePrefixes: [String] = []
+    }
+
     /// Nodes that declare a member; the walk up from a symbol's name stops at the first.
     var declarations: Set<String>
     /// Nodes around a declaration that still belong to it, as a decorated definition.
@@ -76,6 +91,7 @@ struct MemberSyntax: Sendable {
     var typeVariablesAreMembers = false
     /// True when a type meets an interface without naming it, as in Go.
     var implicitInterfaces = false
+    var tests: TestRunner?
 
     static func of(_ language: SyntaxLanguage) -> MemberSyntax? {
         byLanguage[language.name]
@@ -106,7 +122,14 @@ struct MemberSyntax: Sendable {
         attributes: ["decorator"],
         visibility: .always,
         moduleMembers: [.function],
-        typeVariablesAreMembers: true
+        typeVariablesAreMembers: true,
+        tests: TestRunner(
+            filePrefixes: ["test_"],
+            fileSuffixes: ["_test.py"],
+            runnerFiles: ["conftest.py"],
+            functionPrefixes: ["test"],
+            typePrefixes: ["Test"]
+        )
     )
 
     static let go = MemberSyntax(
@@ -118,7 +141,8 @@ struct MemberSyntax: Sendable {
         contracts: ["interface_type"],
         visibility: .exported,
         moduleMembers: [.function, .method, .constant],
-        implicitInterfaces: true
+        implicitInterfaces: true,
+        tests: TestRunner(fileSuffixes: ["_test.go"], functionPrefixes: ["Test", "Benchmark", "Example", "Fuzz"])
     )
 
     static let script = MemberSyntax(

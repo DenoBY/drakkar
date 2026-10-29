@@ -31,6 +31,9 @@ package struct MemberDeclaration: Sendable, Hashable {
         case annotated
         /// A name of the `__x` kind, which the language itself calls.
         case specialName
+        /// A test in a test file, which the language's test runner finds by its name: Go's `TestX`
+        /// in `x_test.go`, pytest's `test_x` and a fixture in `conftest.py`.
+        case test
     }
 
     /// The name as the code writes it: `LOCK_NOWAIT`, `$timeout`.
@@ -116,7 +119,8 @@ package struct MemberDeclarationsResult: Sendable, Hashable {
 
 /// Finds the members a project may not use: constants, methods and properties wider than private,
 /// and the functions of a module where the language has them, with the exceptions that no
-/// references cannot tell apart — constructors, overrides, contracts, annotated members, `__x` names.
+/// references cannot tell apart — constructors, overrides, contracts, annotated members, `__x` names
+/// and the tests a test runner calls.
 ///
 /// The server lists the symbols; the tree-sitter grammar of the language tells visibility, attributes
 /// and supertypes, so no framework is named anywhere.
@@ -133,12 +137,14 @@ package enum ProjectUsage {
     ///   - text: The document.
     ///   - language: Its language; one without a ``MemberSyntax`` has no declarations.
     ///   - encoding: How the server counts characters.
+    ///   - fileName: The document's file name, which tells a test file; `nil` for none.
     /// - Returns: The declarations, each with its verdict.
     package static func declarations(
         in symbols: [DocumentSymbol],
         text: String,
         language: SyntaxLanguage,
-        encoding: PositionEncoding
+        encoding: PositionEncoding,
+        fileName: String? = nil
     ) -> [MemberDeclaration] {
         guard let syntax = MemberSyntax.of(language) else { return [] }
         let string = text as NSString
@@ -161,7 +167,8 @@ package enum ProjectUsage {
             lines: lines,
             lineStarts: lineStarts,
             encoding: encoding,
-            names: codeNames(under: root, source: source)
+            names: codeNames(under: root, source: source),
+            tests: fileName.map { testFile($0, runner: syntax.tests) } ?? .none
         )
         var found: [MemberDeclaration] = []
         visit(symbols, type: nil, inFunction: false, file: file, into: &found)
@@ -179,6 +186,41 @@ package enum ProjectUsage {
         let encoding: PositionEncoding
         /// How many times each name is written in code, comments and strings left out.
         let names: [String: Int]
+        let tests: TestFile
+    }
+
+    /// What the language's test runner reads in a file.
+    private enum TestFile {
+        case none
+        /// The tests the runner finds by name.
+        case tests(MemberSyntax.TestRunner)
+        /// Every declaration, as pytest's `conftest.py`.
+        case everything
+    }
+
+    private static func testFile(_ name: String, runner: MemberSyntax.TestRunner?) -> TestFile {
+        guard let runner else { return .none }
+        if runner.runnerFiles.contains(name) { return .everything }
+        let isTest =
+            runner.filePrefixes.contains(where: name.hasPrefix) || runner.fileSuffixes.contains(where: name.hasSuffix)
+        return isTest ? .tests(runner) : .none
+    }
+
+    /// Whether the test runner calls `declaration` by its name.
+    private static func isTest(_ declaration: MemberDeclaration, in file: TestFile) -> Bool {
+        switch file {
+        case .none:
+            return false
+        case .everything:
+            return true
+        case .tests(let runner):
+            if let container = declaration.container, runner.typePrefixes.contains(where: container.hasPrefix) {
+                return true
+            }
+            let name = declaration.bareName
+            return [.function, .method].contains(declaration.kind)
+                && runner.functionPrefixes.contains(where: name.hasPrefix)
+        }
     }
 
     private static func visit(
@@ -320,6 +362,7 @@ package enum ProjectUsage {
         {
             return .excluded(.specialName)
         }
+        if isTest(declaration, in: file.tests) { return .excluded(.test) }
         if hasAttribute(site.outer, in: site.head, syntax: syntax) { return .excluded(.annotated) }
         if words.contains("override") || isInTraitImplementation(node, syntax: syntax)
             || hasMarker(node, of: syntax.overrideMarkers, saying: "override", source: file.source)

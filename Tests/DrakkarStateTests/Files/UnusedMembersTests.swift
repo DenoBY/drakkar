@@ -202,6 +202,45 @@ struct UnusedMembersTests {
     }
 
     @Test(
+        "sourcekit-lsp is asked about Swift members only once a build has indexed the project",
+        arguments: [false, true]
+    )
+    func swiftIndex(indexed: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(
+            path: "drakkar-index-\(UUID().uuidString)",
+            directoryHint: .isDirectory
+        )
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(
+            at: root.appending(path: indexed ? ".build/debug/index/store" : ".build/debug"),
+            withIntermediateDirectories: true
+        )
+        let servers = RestartingServers(
+            key: LanguageServerKey(language: "swift", root: root.path(percentEncoded: false))
+        )
+        servers.declarations.withLock { $0 = [Self.constant("LIMIT", line: 1)] }
+        let project = await harness.open()
+        project.allowLanguageServers()
+        let store = FilesStore(
+            project: project,
+            services: FilesServices(files: files, languageServers: { _ in servers })
+        )
+        files.put(project.main.path.appending(path: "Job.swift"), Self.text)
+        let document = store.open("Job.swift", in: project.main.path)
+        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        store.editorShows(document, lines: 0...20)
+        let asked = { servers.current?.referenceRequests.withLock { $0 } ?? [] }
+        if indexed {
+            #expect(await eventually { document.unusedMembers.count == 1 })
+            #expect(asked() == ["LIMIT"])
+        } else {
+            try? await Task.sleep(for: FilesStore.scrollUsageDelay * 2)
+            #expect(asked().isEmpty)
+            #expect(document.unusedMembers.isEmpty)
+        }
+    }
+
+    @Test(
         "A method an implementation search finds nothing under is kept while a parent type has one of its name, faded once none has",
         arguments: [("Base", false), ("Job", true)]
     )

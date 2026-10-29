@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarServices
 import Foundation
 
@@ -12,16 +13,20 @@ package struct FilesServices: Sendable {
     /// Waits out the pause before a restart, returning early when the restart is cancelled; tests
     /// hold it until they let the restart go.
     package var waitBeforeRestart: @Sendable (Duration) async -> Void
+    /// Whether a started server can tell which members its project uses; read once per start.
+    package var projectIndex: @Sendable (LanguageServerKey) async -> Bool
 
     package init(
         files: any ProjectFiles,
         languageServers: @escaping @Sendable (URL) -> any LanguageServerProvider,
         serverRestartPause: Duration = .seconds(1),
-        waitBeforeRestart: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+        waitBeforeRestart: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) },
+        projectIndex: @escaping @Sendable (LanguageServerKey) async -> Bool = { await ProjectIndex.isReady(for: $0) }
     ) {
         self.files = files
         self.languageServers = languageServers
         self.serverRestartPause = serverRestartPause
         self.waitBeforeRestart = waitBeforeRestart
+        self.projectIndex = projectIndex
     }
 }

@@ -11,6 +11,9 @@ struct DocumentServer {
     /// Short name for the status bar: `pyright`.
     var name: String
     var capabilities: ServerCapabilities
+    /// Whether its answers tell which members the project uses: sourcekit-lsp's do only once a
+    /// build has indexed the project.
+    var findsProjectReferences: Bool
 }
 
 /// What a language server offers an editor, for the completion and signature popups.
@@ -91,6 +94,7 @@ extension FilesStore {
         do {
             let session = try await servers.session(forFile: path, firstLine: firstLine)
             let capabilities = await session.capabilities()
+            let findsProjectReferences = await filesServices.projectIndex(session.key)
             // Re-check after await: the tab may have closed while the server started; a tab
             // without a server has nothing to close later.
             guard isOpen(document, at: path) else { return await startAgainIfRenamed(document) }
@@ -101,7 +105,13 @@ extension FilesStore {
                 await servers.stopAll()
                 return
             }
-            let server = DocumentServer(session: session, key: session.key, name: name, capabilities: capabilities)
+            let server = DocumentServer(
+                session: session,
+                key: session.key,
+                name: name,
+                capabilities: capabilities,
+                findsProjectReferences: findsProjectReferences
+            )
             document.server = server
             document.usage = [:]
             try await session.synchronize(path: path, text: document.buffer)

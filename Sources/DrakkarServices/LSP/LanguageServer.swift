@@ -312,7 +312,8 @@ package actor LanguageServer: LanguageServerSession {
             in: DocumentSymbol.symbols(from: result),
             text: text,
             language: language,
-            encoding: serverCapabilities.positionEncoding
+            encoding: serverCapabilities.positionEncoding,
+            fileName: (path as NSString).lastPathComponent
         )
         return MemberDeclarationsResult(declarations: declarations, text: text)
     }

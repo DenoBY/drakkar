@@ -46,7 +46,13 @@ struct ProjectUsageTests {
         expect: [Expected]
     ) throws {
         let language = try #require(SyntaxLanguage.forPath(file))
-        let found = ProjectUsage.declarations(in: symbols(text), text: text, language: language, encoding: .utf16)
+        let found = ProjectUsage.declarations(
+            in: symbols(text),
+            text: text,
+            language: language,
+            encoding: .utf16,
+            fileName: file
+        )
         #expect(found.map { Expected(name: $0.name, verdict: $0.verdict, mayOverride: $0.mayOverride) } == expect)
     }
 
@@ -216,6 +222,99 @@ struct ProjectUsageTests {
                 Expected(name: "run", verdict: .check, mayOverride: true),
                 Expected(name: "module_function", verdict: .check),
             ]
+        )
+    }
+
+    @Test("Go: in a _test.go file the runner's Test, Benchmark, Example and Fuzz functions are not asked about")
+    func goTests() throws {
+        let text = """
+            package jobs
+
+            func TestMain(m *testing.M) {}
+            func TestRun(t *testing.T) {}
+            func BenchmarkRun(b *testing.B) {}
+            func ExampleRun() {}
+            func FuzzRun(f *testing.F) {}
+            func Helper() {}
+            """
+        let names = ["TestMain", "TestRun", "BenchmarkRun", "ExampleRun", "FuzzRun", "Helper"]
+        let symbols = { (text: String) in names.map { self.symbol($0, .function, in: text) } }
+        try check(
+            text,
+            "jobs_test.go",
+            symbols,
+            expect: names.dropLast().map { Expected(name: $0, verdict: .excluded(.test)) }
+                + [Expected(name: "Helper", verdict: .check)]
+        )
+        try check(text, "jobs.go", symbols, expect: names.map { Expected(name: $0, verdict: .check) })
+    }
+
+    @Test(
+        "Python: in a test file test functions and the members of a Test class are not asked about; in conftest.py nothing is",
+        arguments: ["test_jobs.py", "jobs_test.py", "conftest.py", "jobs.py"]
+    )
+    func pythonTests(file: String) throws {
+        let text = """
+            def test_run():
+                pass
+
+
+            def helper():
+                pass
+
+
+            class TestJob:
+                def setup_method(self):
+                    pass
+
+                def test_stop(self):
+                    pass
+
+
+            class Fixture:
+                def test_like(self):
+                    pass
+
+                def build(self):
+                    pass
+            """
+        let test = MemberDeclaration.Verdict.excluded(.test)
+        let verdicts: [MemberDeclaration.Verdict] =
+            switch file {
+            case "conftest.py": Array(repeating: test, count: 6)
+            case "jobs.py": Array(repeating: .check, count: 6)
+            default: [test, .check, test, test, test, .check]
+            }
+        try check(
+            text,
+            file,
+            { text in
+                [
+                    symbol("test_run", .function, in: text),
+                    symbol("helper", .function, in: text),
+                    symbol(
+                        "TestJob",
+                        .class,
+                        in: text,
+                        children: [
+                            symbol("setup_method", .method, in: text),
+                            symbol("test_stop", .method, in: text),
+                        ]
+                    ),
+                    symbol(
+                        "Fixture",
+                        .class,
+                        in: text,
+                        children: [
+                            symbol("test_like", .method, in: text),
+                            symbol("build", .method, in: text),
+                        ]
+                    ),
+                ]
+            },
+            expect: zip(["test_run", "helper", "setup_method", "test_stop", "test_like", "build"], verdicts).map {
+                Expected(name: $0, verdict: $1)
+            }
         )
     }
 

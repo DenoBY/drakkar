@@ -63,10 +63,12 @@ extension FilesStore {
     /// Asks the file's ready server about the declarations on the visible lines it has no answer
     /// for, and marks the ones nothing in the project uses.
     ///
-    /// Nothing is marked before the server answers, and nothing while it indexes: references from a
-    /// half-read project would fade members that are used.
+    /// Nothing is marked before the server answers, nothing while it indexes, and nothing by a
+    /// server without the index it finds references in: references from a half-read project would
+    /// fade members that are used.
     private func findUnusedMembers(of document: EditorDocument) async {
         guard case .ready = document.languageStatus, let lines = document.visibleLines,
+            document.server?.findsProjectReferences == true,
             let language = document.language, ProjectUsage.supports(language),
             let server = await runningServer(of: document), server.capabilities.hasReferences,
             server.capabilities.hasDocumentSymbol
