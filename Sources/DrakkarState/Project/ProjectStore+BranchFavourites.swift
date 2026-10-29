@@ -27,6 +27,13 @@ extension ProjectStore {
         saveBranchFavourites()
     }
 
+    /// Puts the star back on the ref named `fullName`, as Undo of a deletion does; one that has it keeps it.
+    func restoreFavourite(_ fullName: String) {
+        guard !branchFavourites.contains(fullName, defaults: favouriteDefaults) else { return }
+        branchFavourites.toggle(fullName, defaults: favouriteDefaults)
+        saveBranchFavourites()
+    }
+
     /// Reads the default branch (`origin/HEAD`, else `main` or `master`), for the stars it starts with.
     ///
     /// Callers start it alongside reading the refs, so the menu waits for one process, not two.

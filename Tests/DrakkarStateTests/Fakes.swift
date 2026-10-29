@@ -70,6 +70,8 @@ final class FakeGit: GitClient, Sendable {
     let failsRepositoryCheck = Mutex(false)
     /// Makes `status` fail, as on a lock held by another process.
     let failsStatus = Mutex(false)
+    /// Holds `deleteBranch` until set back to false, as a slow git would.
+    let holdsBranchDeletion = Mutex(false)
 
     init(root: URL, repository: FakeRepository = FakeRepository()) {
         self.root = root
@@ -151,7 +153,10 @@ final class FakeGit: GitClient, Sendable {
     func stage(_ contents: Data, at path: String, in repository: URL) async throws {}
     func createBranch(_ name: String, at startPoint: String?, checkout: Bool, in repository: URL) async throws {}
     func checkout(_ branch: String, track: Bool, in repository: URL) async throws {}
-    func deleteBranch(_ name: String, force: Bool, in repository: URL) async throws {}
+    func deleteBranch(_ name: String, force: Bool, in repository: URL) async throws {
+        while holdsBranchDeletion.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
+        self.repository.withLock { $0.branches.removeAll { $0 == name } }
+    }
     func fetch(in repository: URL) async throws {}
     func cloneWithoutCheckout(_ url: String, into folder: URL) async throws {}
     func treeSize(in repository: URL, stoppingPast limit: GitTreeSize) async throws -> GitTreeSize {
