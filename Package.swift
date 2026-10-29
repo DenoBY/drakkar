@@ -27,7 +27,6 @@ let grammars: [(module: String, repository: String, folder: String)] = [
     ("TreeSitterBash", "tree-sitter-bash", "."),
     ("TreeSitterC", "tree-sitter-c", "."),
     ("TreeSitterCSharp", "tree-sitter-c-sharp", "."),
-    ("TreeSitterComment", "tree-sitter-comment", "."),
     ("TreeSitterCPP", "tree-sitter-cpp", "."),
     ("TreeSitterCSS", "tree-sitter-css", "."),
     ("TreeSitterDockerfile", "tree-sitter-dockerfile", "."),
