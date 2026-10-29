@@ -18,6 +18,7 @@ extension SyntaxQueries {
         (expose_port) @number
         (comment) @comment
         [(double_quoted_string) (single_quoted_string) (json_string)] @string
+        (escape_sequence) @keyword
         (copy_instruction (heredoc_block (heredoc_line) @string))
         (add_instruction (heredoc_block (heredoc_line) @string))
         (run_instruction

@@ -99,6 +99,7 @@ extension FilesStore {
         guard text != document.buffer else { return }
         moveDiagnostics(of: document, to: text)
         document.moveSemanticTokens(to: text)
+        document.moveUnusedMembers(to: text)
         document.buffer = text
         countConflicts(in: document)
         let dirty = text != document.savedText

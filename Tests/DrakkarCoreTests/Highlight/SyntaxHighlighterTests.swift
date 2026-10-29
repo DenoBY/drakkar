@@ -1,4 +1,5 @@
 import Foundation
+import SwiftTreeSitter
 import Testing
 
 @testable import DrakkarCore
@@ -27,7 +28,7 @@ struct SyntaxHighlighterTests {
         }
     }
 
-    @Test("Python: def, dunder, self, built-in types, None, kwargs")
+    @Test("Python: def, dunder, self, built-in types, None, kwargs, `,`")
     func python() throws {
         let code = """
             class Connection:
@@ -41,11 +42,11 @@ struct SyntaxHighlighterTests {
         #expect(
             try spans(code, "a.py") == [
                 "keyword:class",
-                "keyword:def", "magic:__init__", "selfReference:self", "keyword:str", "keyword:None",
-                "selfReference:self", "keyword:dict", "keyword:str",
+                "keyword:def", "magic:__init__", "selfReference:self", "keyword:,", "builtin:str", "keyword:None",
+                "selfReference:self", "builtin:dict", "builtin:str", "keyword:,",
                 "keyword:def", "function:open", "selfReference:self", "keyword:None",
-                "string:'ssh'", "selfReference:self", "string:\"--stdio\"",
-                "selfReference:self", "parameter:version", "number:1", "comment:# say hi",
+                "string:'ssh'", "keyword:,", "selfReference:self", "keyword:,", "string:\"--stdio\"",
+                "selfReference:self", "parameter:version", "keyword:,", "number:1", "comment:# say hi",
             ]
         )
     }
@@ -72,10 +73,11 @@ struct SyntaxHighlighterTests {
             """
         #expect(
             try spans(code, "View.swift") == [
-                "keyword:@MainActor", "keyword:func", "function:load", "keyword:Int", "keyword:async",
+                "metadata:@MainActor", "keyword:func", "function:load", "keyword:Int", "keyword:async",
                 "keyword:throws",
                 "comment:/* outer /* inner */ still comment */",
-                "keyword:for", "keyword:in", "number:0", "number:10", "string:\"a \\\"b\\\" \\(", "string:)\"",
+                "keyword:for", "keyword:in", "number:0", "number:10", "string:\"a ", "keyword:\\\"", "string:b",
+                "keyword:\\\"", "string: \\(", "string:)\"",
                 "number:0x1F", "number:1.5e3",
                 "keyword:defer", "keyword:nil",
                 "keyword:return", "selfReference:self",
@@ -98,17 +100,19 @@ struct SyntaxHighlighterTests {
         let code = "func (s *Server) Start(ctx context.Context) error {\n\treturn nil // done\n}"
         #expect(
             try spans(code, "server.go") == [
-                "keyword:func", "function:Start", "keyword:error", "keyword:return", "keyword:nil", "comment:// done",
+                "keyword:func", "receiver:s", "typeReference:Server", "function:Start", "packageName:context",
+                "typeReference:Context", "keyword:error", "keyword:return", "keyword:nil", "comment:// done",
             ]
         )
     }
 
-    @Test("Rust: a lifetime is not a character literal")
+    @Test("Rust: a lifetime is a lifetime, not a character literal")
     func rustLifetimes() throws {
         let code = "fn first<'a>(s: &'a str) -> Option<char> { Some('x') }"
         #expect(
             try spans(code, "lib.rs") == [
-                "keyword:fn", "function:first", "keyword:str", "keyword:Option", "keyword:char", "keyword:Some",
+                "keyword:fn", "function:first", "lifetime:'a", "lifetime:'a", "keyword:str", "keyword:Option",
+                "keyword:char", "keyword:Some",
                 "string:'x'",
             ]
         )
@@ -119,8 +123,8 @@ struct SyntaxHighlighterTests {
         let code = "if [ $# -eq 0 ]; then echo \"none\"; fi # check\ncat <<EOF\nhi $USER\nEOF\n"
         #expect(
             try spans(code, "run.sh") == [
-                "keyword:if", "number:0", "keyword:then", "string:\"none\"", "keyword:fi", "comment:# check",
-                "string:EOF", "string:hi ", "string:\nEOF",
+                "keyword:if", "number:0", "keyword:then", "shellCommand:echo", "string:\"none\"", "keyword:fi",
+                "comment:# check", "shellCommand:cat", "keyword:<<EOF", "string:hi ", "string:\n", "keyword:EOF",
             ]
         )
     }
@@ -145,9 +149,9 @@ struct SyntaxHighlighterTests {
             try spans(code, "Dockerfile") == [
                 "keyword:FROM", "parameter:--platform=linux/amd64", "keyword:AS", "function:build",
                 "keyword:ENV", "keyword:CGO", "keyword:NAME", "string:\"app\"",
-                "keyword:RUN", "string:\"./cmd\"", "keyword:exit", "number:0", "comment:# built",
-                "keyword:RUN", "keyword:<<EOF", "keyword:if", "keyword:true", "keyword:then", "keyword:fi",
-                "keyword:EOF",
+                "keyword:RUN", "shellCommand:go", "string:\"./cmd\"", "keyword:exit", "number:0", "comment:# built",
+                "keyword:RUN", "keyword:<<EOF", "keyword:if", "keyword:true", "keyword:then", "shellCommand:echo",
+                "keyword:fi", "shellCommand:EOF",
                 "keyword:COPY", "keyword:<<EOF", "string:if hi", "keyword:EOF",
                 "keyword:EXPOSE", "number:8080",
             ]
@@ -172,7 +176,7 @@ struct SyntaxHighlighterTests {
         #expect(
             try spans(code, "Makefile") == [
                 "keyword:CC", "keyword:.PHONY", "function:all", "comment:## default", "function:app",
-                "keyword:wildcard", "string:\"built\"", "keyword:$@",
+                "keyword:wildcard", "shellCommand:echo", "string:\"built\"", "keyword:$@",
                 "keyword:if", "string:\"$$X\"", "keyword:then", "keyword:exit", "number:1", "keyword:fi",
                 "keyword:include",
             ]
@@ -191,21 +195,24 @@ struct SyntaxHighlighterTests {
             """
         #expect(
             try spans(code, "User.php") == [
-                "string:'/a'", "keyword:function", "function:a", "comment:# done",
+                "keyword:<?php", "metadata:#[Route", "string:'/a'", "metadata:]", "keyword:function", "function:a",
+                "comment:# done",
                 "keyword:class", "keyword:public", "keyword:function", "magic:__construct", "keyword:private",
-                "selfReference:$this", "string:\"Hi {", "string:}\"",
-                "string:<<<EOT\nHello ", "string:\nEOT",
+                "variable:$repo", "selfReference:$this", "variable:repo", "string:\"Hi {", "variable:$repo",
+                "variable:name", "string:}\"", "keyword:;",
+                "variable:$h", "string:<<<EOT\nHello ", "variable:$name", "string:\nEOT", "keyword:;",
             ]
         )
     }
 
     @Test("PHP: the HTML around the code is HTML, with its script in JavaScript")
     func phpInHTML() throws {
-        let code = "<p class=\"a\"><?php echo $x; ?></p>\n<script>const a = 1;</script>\n"
+        let code = "<p class=\"a\"><?php echo $x; ?></p>\n<script>const a = 1</script>\n"
         #expect(
             try spans(code, "page.php") == [
-                "keyword:p", "parameter:class", "string:\"a\"", "keyword:echo", "keyword:p",
-                "keyword:script", "keyword:const", "number:1", "keyword:script",
+                "markupTag:<p", "markupAttribute:class", "markupValue:\"a\"", "markupTag:>", "keyword:<?php",
+                "keyword:echo", "variable:$x", "keyword:;", "keyword:?>", "markupTag:</p>",
+                "markupTag:<script>", "keyword:const", "number:1", "markupTag:</script>",
             ]
         )
     }
@@ -215,7 +222,7 @@ struct SyntaxHighlighterTests {
         let code = "const s = `a\n${b + \"c\" + 1}`; // end"
         #expect(
             try spans(code, "a.js") == [
-                "keyword:const", "string:`a\n", "string:\"c\"", "number:1", "string:`", "comment:// end",
+                "keyword:const", "string:`a\n", "string:\"c\"", "number:1", "string:`", "keyword:;", "comment:// end",
             ]
         )
     }
@@ -225,8 +232,9 @@ struct SyntaxHighlighterTests {
         let code = #"const el = <div className="x" onClick={() => go(1)}>Hi {this.name}</div>;"#
         #expect(
             try spans(code, "App.jsx") == [
-                "keyword:const", "keyword:div", "parameter:className", "string:\"x\"", "parameter:onClick",
-                "number:1", "selfReference:this", "keyword:div",
+                "keyword:const", "markupTag:div", "markupAttribute:className", "string:\"x\"",
+                "markupAttribute:onClick", "function:go", "number:1", "selfReference:this", "variable:name",
+                "markupTag:div", "keyword:;",
             ]
         )
     }
@@ -241,8 +249,8 @@ struct SyntaxHighlighterTests {
         )
         #expect(
             try spans(#"const App = (): JSX.Element => <main id="a">{1 as number}</main>;"#, "App.tsx") == [
-                "keyword:const", "function:App", "keyword:main", "parameter:id", "string:\"a\"", "number:1",
-                "keyword:as", "keyword:number", "keyword:main",
+                "keyword:const", "function:App", "markupTag:main", "markupAttribute:id", "string:\"a\"", "number:1",
+                "keyword:as", "keyword:number", "markupTag:main", "keyword:;",
             ]
         )
     }
@@ -263,8 +271,8 @@ struct SyntaxHighlighterTests {
         let code = "public static void main(String[] args) { var b = true; String s = \"\"\"\n  x\"\"\"; } // c"
         #expect(
             try spans(code, "Main.java") == [
-                "keyword:public", "keyword:static", "keyword:void", "function:main", "keyword:var", "keyword:true",
-                "string:\"\"\"\n  x\"\"\"", "comment:// c",
+                "keyword:public", "keyword:static", "keyword:void", "function:main", "keyword:var",
+                "keyword:true;", "string:\"\"\"\n  x\"\"\"", "keyword:;", "comment:// c",
             ]
         )
     }
@@ -290,7 +298,7 @@ struct SyntaxHighlighterTests {
         #expect(
             try spans("class Box { public: int get() const { return this->v; } };", "box.cpp") == [
                 "keyword:class", "keyword:public", "keyword:int", "function:get", "keyword:const", "keyword:return",
-                "selfReference:this",
+                "selfReference:this", "variable:v",
             ]
         )
     }
@@ -328,16 +336,17 @@ struct SyntaxHighlighterTests {
         )
     }
 
-    @Test("JSON, YAML and TOML: strings, numbers, constants, comments")
+    @Test("JSON, YAML and TOML: strings, numbers, constants, comments; JSON keys, `:` and `,`")
     func data() throws {
         #expect(
             try spans(#"{"a": [1, 2.5, true, null]}"#, "a.json") == [
-                "string:\"a\"", "number:1", "number:2.5", "keyword:true", "keyword:null",
+                "variable:\"a\"", "keyword::", "number:1", "keyword:,", "number:2.5", "keyword:,", "keyword:true,",
+                "keyword:null",
             ]
         )
         #expect(
             try spans("# c\nkey: value\nq: \"x\"\nn: 12\nf: true\n", "a.yml") == [
-                "comment:# c", "keyword:key", "keyword:q", "string:\"x\"", "keyword:n", "number:12", "keyword:f",
+                "docComment:# c", "keyword:key", "keyword:q", "string:\"x\"", "keyword:n", "number:12", "keyword:f",
                 "keyword:true",
             ]
         )
@@ -348,7 +357,7 @@ struct SyntaxHighlighterTests {
         )
     }
 
-    @Test("YAML: keys of block and flow mappings, quoted and numeric ones too, anchors and aliases are keywords")
+    @Test("YAML: keys of block and flow mappings, quoted and numeric ones too, anchors and aliases are markup tags")
     func yamlKeys() throws {
         let code = """
             base: &base
@@ -364,8 +373,8 @@ struct SyntaxHighlighterTests {
             """
         #expect(
             try spans(code, "a.yaml") == [
-                "keyword:base", "keyword:&base", "keyword:host", "keyword:\"port\"", "number:8080", "keyword:'tls'",
-                "keyword:prod", "keyword:<<", "keyword:*base", "keyword:200", "keyword:opts", "keyword:retry",
+                "keyword:base", "markupTag:&base", "keyword:host", "keyword:\"port\"", "number:8080", "keyword:'tls'",
+                "keyword:prod", "keyword:<<", "markupTag:*base", "keyword:200", "keyword:opts", "keyword:retry",
                 "number:3", "keyword:name", "string:'x'", "keyword:url", "string:\"http://a\"",
             ]
         )
@@ -396,7 +405,7 @@ struct SyntaxHighlighterTests {
         #expect(
             try spans(code, "env.sh") == [
                 "comment:# db", "number:8080", "string:\"pg://", "string:/app\"", "keyword:export", "string:'prod'",
-                "comment:# shown",
+                "shellCommand:app", "comment:# shown",
             ]
         )
     }
@@ -448,19 +457,19 @@ struct SyntaxHighlighterTests {
         let code = "```dotenv\nA=1|2 # x\n```\n"
         #expect(
             try spans(code, "README.md") == [
-                "comment:```dotenv", "keyword:A", "string:1|2 # x", "comment:```",
+                "keyword:```", "variable:dotenv", "keyword:A", "string:1|2 # x", "keyword:```",
             ]
         )
     }
 
     @Test("HTML: tags, attributes, comments, style and script in their languages")
     func html() throws {
-        let code = "<p class=\"a\"><!-- c --></p><style>a { color: red; }</style><script>let x = `t`;</script>"
+        let code = "<p class=\"a\"><!-- c --></p><style>a { color: red; }</style><script>let x = `t`</script>"
         #expect(
             try spans(code, "index.html") == [
-                "keyword:p", "parameter:class", "string:\"a\"", "comment:<!-- c -->", "keyword:p",
-                "keyword:style", "function:a", "parameter:color", "keyword:style",
-                "keyword:script", "keyword:let", "string:`t`", "keyword:script",
+                "markupTag:<p", "markupAttribute:class", "markupValue:\"a\"", "markupTag:>", "comment:<!-- c -->",
+                "markupTag:</p><style>a", "markupAttribute:color", "markupValue:red", "keyword:;",
+                "markupTag:</style><script>", "keyword:let", "string:`t`", "markupTag:</script>",
             ]
         )
     }
@@ -470,9 +479,9 @@ struct SyntaxHighlighterTests {
         let code = "/* c */ @media (max-width: 600px) { .a:hover { margin: 0 !important; content: \"x\"; } }"
         #expect(
             try spans(code, "a.css") == [
-                "comment:/* c */", "keyword:@media", "parameter:max-width", "number:600px", "function:.a",
-                "function:hover", "parameter:margin", "number:0", "keyword:!important", "parameter:content",
-                "string:\"x\"",
+                "comment:/* c */", "keyword:@media", "markupAttribute:max-width", "number:600", "markupValue:px",
+                "markupTag:.a:hover", "markupAttribute:margin", "number:0", "keyword:!important", "keyword:;",
+                "markupAttribute:content", "string:\"x\"", "keyword:;",
             ]
         )
     }
@@ -494,10 +503,11 @@ struct SyntaxHighlighterTests {
             """
         #expect(
             try spans(code, "README.md") == [
-                "keyword:# Title ", "comment:`", "string:x", "comment:`", "keyword:\n",
-                "string:http://a.b", "comment:`", "string:code", "comment:`",
-                "comment:```py", "keyword:def", "function:f", "keyword:return", "string:\"s\"", "comment:```",
-                "keyword:> ", "comment:```js", "keyword:> const", "number:1", "keyword:> ", "comment:```",
+                "keyword:# Title `", "string:x", "keyword:`\n",
+                "hyperlink:docs", "function:http://a.b", "keyword:`", "string:code", "keyword:`",
+                "keyword:```", "variable:py", "keyword:def", "function:f", "keyword:return", "string:\"s\"",
+                "keyword:```",
+                "keyword:> ```", "variable:js", "keyword:> const", "number:1", "keyword:> ```",
             ]
         )
     }
@@ -560,10 +570,73 @@ struct SyntaxHighlighterTests {
         #expect(SyntaxLanguage.forFenceTag("brainfuck") == nil)
     }
 
-    @Test("Each role has its design-system colour")
+    @Test("Each role has its design-system colour and style, no two roles both alike")
     func colors() {
         #expect(SyntaxRole.keyword.color == DesignTokens.Color.syntaxKeyword)
         #expect(SyntaxRole.comment.color == DesignTokens.Color.syntaxComment)
-        #expect(Set(SyntaxRole.allCases.map(\.color)).count == SyntaxRole.allCases.count)
+        #expect(SyntaxRole.docTag.color == SyntaxRole.docComment.color)
+        #expect(SyntaxRole.docComment.style == .italic)
+        #expect(SyntaxRole.docTag.style == [.bold, .italic, .underline])
+        #expect(SyntaxRole.text.color == nil)
+        struct Look: Hashable {
+            let color: RGBA?
+            let style: SyntaxStyle
+        }
+        let looks = Set(SyntaxRole.allCases.map { Look(color: $0.color, style: $0.style) })
+        #expect(looks.count == SyntaxRole.allCases.count)
+        #expect(Set(SyntaxRole.allCases.map(\.name)).count == SyntaxRole.allCases.count)
+    }
+
+    @Test("A capture names a role and the styles it adds; an unknown name paints nothing")
+    func captureNames() {
+        for role in SyntaxRole.allCases {
+            #expect(GrammarQueries.paint(forCapture: role.name) == CapturePaint(role: role, style: role.style))
+        }
+        #expect(GrammarQueries.paint(forCapture: "variable.italic") == CapturePaint(role: .variable, style: .italic))
+        #expect(
+            GrammarQueries.paint(forCapture: "function.bold.italic")
+                == CapturePaint(role: .function, style: [.bold, .italic])
+        )
+        #expect(GrammarQueries.paint(forCapture: "plain") == CapturePaint(role: nil, style: []))
+        #expect(GrammarQueries.paint(forCapture: "variable.slanted") == nil)
+        #expect(GrammarQueries.paint(forCapture: "plain.italic") == nil)
+        #expect(GrammarQueries.paint(forCapture: "_name") == nil)
+    }
+
+    @Test("Inside a doc comment a node takes its own colour and keeps the comment's style; elsewhere it replaces both")
+    func docCommentOverlay() throws {
+        let python = try #require(SyntaxLanguage.python.grammar)
+        let highlights = """
+            (assignment right: (string) @string.bold)
+            (expression_statement (string) @doc-comment)
+            (string) @doc-comment
+            (expression_statement (string (string_start) @doc-tag))
+            (expression_statement (string (string_content) @variable))
+            (escape_sequence) @keyword
+            (expression_statement (string (string_end) @text))
+            (identifier) @variable.italic
+            """
+        let language = SyntaxLanguage(
+            "overlay",
+            [".overlay"],
+            grammar: python.language.tsLanguage,
+            highlights: highlights
+        )
+        let code = "\"\"\"Doc \\t end\"\"\"\nx = \"a\\tb\"\n"
+        let source = code as NSString
+        let tokens = SyntaxHighlighter.tokens(in: code, language: language).map { token in
+            "\(token.role)\(token.style.isEmpty ? "" : ".\(token.style.rawValue)"):"
+                + source.substring(with: NSRange(location: token.range.lowerBound, length: token.range.count))
+        }
+        let italic = SyntaxStyle.italic.rawValue
+        let bold = SyntaxStyle.bold.rawValue
+        let tag = SyntaxStyle([.bold, .italic, .underline]).rawValue
+        #expect(
+            tokens == [
+                "docTag.\(tag):\"\"\"", "variable.\(italic):Doc ", "keyword.\(italic):\\t", "variable.\(italic): end",
+                "text.\(italic):\"\"\"",
+                "variable.\(italic):x", "string.\(bold):\"a", "keyword:\\t", "string.\(bold):b\"",
+            ]
+        )
     }
 }

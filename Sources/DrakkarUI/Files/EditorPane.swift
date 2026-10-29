@@ -70,16 +70,21 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         super.init(frame: .zero)
         codeView.delegate = self
         codeView.commands = self
+        codeView.drawsGuides = true
         codeView.indentUnit = document.format.indentUnit
         [scroll, changeMap].forEach(addSubview)
         changeMap.onClick = { [weak self] y, change in self?.mapClicked(y: y, change: change) }
         codeView.postsFrameChangedNotifications = true
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(codeViewResized),
-            name: NSView.frameDidChangeNotification,
-            object: codeView
-        )
+        scroll.contentView.postsFrameChangedNotifications = true
+        // The clip view too: a taller pane shows more lines of a text view that is taller still.
+        for resized in [codeView, scroll.contentView] as [NSView] {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(codeViewResized),
+                name: NSView.frameDidChangeNotification,
+                object: resized
+            )
+        }
         loop = ObservationLoop { [weak self] in self?.render() }
         NotificationCenter.default.addObserver(
             self,
@@ -117,7 +122,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         if loaded, semantic != coloring.semantic, let storage = codeView.textStorage {
             coloring.apply(to: storage, language: document.language, semantic: semantic, edited: nil)
         }
-        updateSquiggles()
+        updateMarks()
         updateMarkdown()
     }
 
@@ -158,6 +163,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         loaded = true
         document.replacementLoaded(replacement)
         renderPreview(after: nil)
+        reportVisibleLines()
     }
 
     private func show(_ reveal: TextReveal) {
@@ -190,20 +196,22 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         scroll.reflectScrolledClipView(scroll.contentView)
     }
 
-    private func updateSquiggles() {
-        let diagnostics = document.diagnostics
+    /// Marks the server's diagnostics, then the members nothing in the project uses: one place with
+    /// both lists the server's messages first.
+    private func updateMarks() {
+        let diagnostics = document.diagnostics + document.unusedMembers
         guard loaded else { return }
-        codeView.squiggles = diagnostics.map { diagnostic in
-            let color: RGBA =
-                switch diagnostic.severity {
-                case .error: Theme.Color.statusError
-                case .warning: Theme.Color.statusWaiting
-                case .information: Theme.Color.statusWorking
-                }
-            let range = Self.squiggleRange(from: diagnostic.start, to: diagnostic.end, in: lines)
-            return (range: range, color: color.nsColor)
-        }
-        codeView.toolTip = nil
+        codeView.marks = diagnostics.map { CodeMark($0, in: lines) }
+    }
+
+    /// Tells the store which lines are on screen: only their declarations are asked about.
+    private func reportVisibleLines() {
+        guard loaded, codeView.textLayoutManager != nil else { return }
+        let visible = codeView.visibleRect
+        guard visible.height > 0 else { return }
+        let first = lines.line(of: codeView.characterIndexForInsertion(at: NSPoint(x: 0, y: visible.minY)))
+        let last = lines.line(of: codeView.characterIndexForInsertion(at: NSPoint(x: 0, y: visible.maxY)))
+        store.editorShows(document, lines: min(first, last)...max(first, last))
     }
 
     /// The text a diagnostic's squiggle goes under.
@@ -220,6 +228,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
 
     @objc private func codeViewResized() {
         updateChangeMap()
+        reportVisibleLines()
     }
 
     /// Places the change marks by the layout of the changed lines, so they follow the code.
@@ -254,6 +263,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         language?.closePopups()
         if codeWidth > codeView.frame.width { needsLayout = true }
         codeScrolled()
+        reportVisibleLines()
     }
 
     override func layout() {
@@ -314,10 +324,10 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         }
         // After the store: it moves the server's colours onto the new text.
         coloring.apply(to: storage, language: document.language, semantic: document.semanticTokens, edited: edited)
-        // Squiggles are text offsets: an edit above one moves its text even when the diagnostic's
+        // Marks are text offsets: an edit above one moves its text even when the diagnostic's
         // line and column stay, so they are placed again on every edit, not only when the
         // diagnostics change.
-        updateSquiggles()
+        updateMarks()
         owner?.paneTextChanged()
         language?.textChanged()
         renderPreview(after: FilesMetrics.markdownRenderDelay)

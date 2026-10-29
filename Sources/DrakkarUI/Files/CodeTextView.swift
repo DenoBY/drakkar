@@ -66,8 +66,9 @@ struct CodeMenuContext {
 
 /// The editor's text view: TextKit 2, mono code on 22-point lines, the Darcula colours.
 ///
-/// It draws the caret line band, search matches and diagnostic squiggles itself; syntax
-/// colours are attributes of the text storage.
+/// It draws the caret line band, indent guides and the right margin, search matches, diagnostic
+/// squiggles and the strike-through of deprecated code itself; syntax colours are attributes of the
+/// text storage, faded unused code and the ⌘-hover link rendering attributes over them.
 final class CodeTextView: NSTextView, EditorMenuCommands {
     /// Keys the completion list handles while it is open.
     enum CompletionKey {
@@ -90,12 +91,23 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     var currentMatch: NSRange? {
         didSet { needsDisplay = true }
     }
-    /// Diagnostics as text ranges with their colour.
-    var squiggles: [(range: NSRange, color: NSColor)] = [] {
+    /// Diagnostics on the text: squiggles, faded and struck-through text, and the tooltip over them.
+    var marks: [CodeMark] = [] {
+        didSet {
+            guard marks != oldValue else { return }
+            needsDisplay = true
+            if marks.filter(\.isUnnecessary) != oldValue.filter(\.isUnnecessary) { restyleAll() }
+            updateToolTip()
+        }
+    }
+    /// Indentation inserted by ⇥ and kept by ↵, and the step of the indent guides.
+    var indentUnit = "    " {
+        didSet { if drawsGuides, indentUnit != oldValue { needsDisplay = true } }
+    }
+    /// Draws indent guides and the right margin: a file's code has them, other text does not.
+    var drawsGuides = false {
         didSet { needsDisplay = true }
     }
-    /// Indentation inserted by ⇥ and kept by ↵.
-    var indentUnit = "    "
     /// Width of the longest line with its padding: the view is never narrower.
     var widestLineWidth: CGFloat = 0
     /// Paints under the text, over the background and the caret line band, in the dirty rectangle given:
@@ -106,8 +118,8 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     var definitionLink: NSRange? {
         didSet {
             guard definitionLink != oldValue else { return }
-            colorLink(oldValue, on: false)
-            colorLink(definitionLink, on: true)
+            oldValue.map(restyle)
+            definitionLink.map(restyle)
             needsDisplay = true
             if isMouseOverText { setTextCursor() }
         }
@@ -137,7 +149,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         isRichText = false
         textLayoutManager?.delegate = fragmentSource
         textLayoutManager?.renderingAttributesValidator = { [weak self] layout, fragment in
-            self?.validateLinkColor(in: fragment, layout: layout)
+            self?.addRenderingAttributes(in: fragment.rangeInElement, layout: layout)
         }
         importsGraphics = false
         allowsUndo = true
@@ -213,6 +225,12 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         return (FilesMetrics.codeLineHeight - (font.ascender - font.descender)) / 2 + font.ascender
     }
 
+    /// Distance from a line's top to the strike-through of deprecated code: half the x-height above
+    /// the baseline.
+    static var strikeOffset: CGFloat {
+        centredBaseline - (FilesFonts.code.xHeight / 2).rounded()
+    }
+
     // MARK: - Geometry
 
     /// The TextKit 2 range of a text range; `nil` when it is past the end.
@@ -286,6 +304,10 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             band.fill()
         }
         underlay?(rect)
+        if drawsGuides {
+            drawIndentGuides(in: rect)
+            drawRightMargin(in: rect)
+        }
         Theme.Color.searchMatch.nsColor.setFill()
         for match in Self.ranges(matches, meeting: characterRange(in: rect)) where match != currentMatch {
             rects(for: match).forEach(fillMatch)
@@ -294,6 +316,68 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             Theme.Color.searchMatchCurrent.nsColor.setFill()
             rects(for: currentMatch).forEach(fillMatch)
         }
+    }
+
+    /// Draws the indent guides of the lines in `rect`, each a point wide through the middle of its column.
+    private func drawIndentGuides(in rect: NSRect) {
+        let text = string as NSString
+        let shown = characterRange(in: rect)
+        var lines: [NSRange] = []
+        var end = shown.location
+        text.enumerateSubstrings(in: shown, options: [.byLines, .substringNotRequired]) { _, line, enclosing, _ in
+            lines.append(line)
+            end = NSMaxRange(enclosing)
+        }
+        guard let first = lines.first else { return }
+        // A blank line at either end takes its guides from the lines beyond the rectangle.
+        let indents =
+            [indent(around: first.location, backwards: true)] + lines.map { indent(of: $0, in: text) }
+            + [indent(around: end, backwards: false)]
+        let unit = indentUnit == "\t" ? FilesMetrics.tabColumns : indentUnit.count
+        let columns = CodeGuides.columns(indents: indents, unit: unit).dropFirst().dropLast()
+        let columnWidth = Self.columnWidth
+        let originX = textContainerOrigin.x
+        Theme.Color.editorIndentGuide.nsColor.setFill()
+        for (line, guides) in zip(lines, columns) where !guides.isEmpty {
+            guard let band = lineBand(at: line.location), band.intersects(rect) else { continue }
+            for guide in guides {
+                let x = (originX + (CGFloat(guide) + 0.5) * columnWidth).rounded(.down)
+                NSRect(x: x, y: band.minY, width: 1, height: band.height).intersection(rect).fill()
+            }
+        }
+    }
+
+    /// Columns of a line's indentation, `nil` for a blank line.
+    private func indent(of line: NSRange, in text: NSString) -> Int? {
+        CodeGuides.indent(
+            of: (line.location..<NSMaxRange(line)).lazy.map { text.character(at: $0) },
+            tabColumns: FilesMetrics.tabColumns
+        )
+    }
+
+    /// The indentation of the nearest non-blank line before `offset` or from it on, `nil` when there is none.
+    private func indent(around offset: Int, backwards: Bool) -> Int? {
+        let text = string as NSString
+        let range = backwards ? NSRange(0..<offset) : NSRange(offset..<text.length)
+        var options: NSString.EnumerationOptions = [.byLines, .substringNotRequired]
+        if backwards { options.insert(.reverse) }
+        var found: Int?
+        text.enumerateSubstrings(in: range, options: options) { _, line, _, stop in
+            if let width = self.indent(of: line, in: text) {
+                found = width
+                stop.pointee = true
+            }
+        }
+        return found
+    }
+
+    /// Draws the right margin just after its column, the full height of `rect`.
+    private func drawRightMargin(in rect: NSRect) {
+        let x = (textContainerOrigin.x + CGFloat(CodeGuides.rightMarginColumn) * Self.columnWidth).rounded(.down)
+        let margin = NSRect(x: x, y: rect.minY, width: 1, height: rect.height).intersection(bounds)
+        guard !margin.isEmpty else { return }
+        Theme.Color.editorRightMargin.nsColor.setFill()
+        margin.fill()
     }
 
     /// A match is a rounded pill inset from the line box and a point wider than the glyphs,
@@ -331,10 +415,12 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         drawUnderText(in: dirtyRect)
         super.draw(dirtyRect)
         let shown = characterRange(in: dirtyRect)
-        for squiggle in squiggles
-        where squiggle.range.location <= NSMaxRange(shown) && NSMaxRange(squiggle.range) >= shown.location {
-            for rect in rects(for: squiggle.range) where rect.intersects(dirtyRect) {
-                drawSquiggle(under: rect, color: squiggle.color)
+        for mark in marks
+        where mark.range.location <= NSMaxRange(shown) && NSMaxRange(mark.range) >= shown.location {
+            if mark.isDeprecated { drawStrike(through: mark, in: dirtyRect) }
+            guard let color = mark.squiggle else { continue }
+            for rect in rects(for: mark.range) where rect.intersects(dirtyRect) {
+                drawSquiggle(under: rect, color: color)
             }
         }
         if let definitionLink {
@@ -350,21 +436,52 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         rect.minY + centredBaseline + 1
     }
 
-    /// Paints a link's text in the link colour over its syntax colour, or gives the colour back.
+    // MARK: - Rendering attributes
+
+    /// Draws the text of `range` again as the marks and the link have it now.
     ///
-    /// A rendering attribute leaves the text storage, undo and the document's saved state alone.
-    /// It is added here rather than left to `validateLinkColor`: on macOS 26 invalidating rendering
-    /// attributes does not run the validator again, so the colour never showed.
-    private func colorLink(_ range: NSRange?, on: Bool) {
-        guard let range, let layout = textLayoutManager, let textRange = textRange(for: range) else { return }
-        if on {
-            layout.addRenderingAttribute(.foregroundColor, value: Theme.Color.codeLink.nsColor, for: textRange)
-        } else {
-            layout.removeRenderingAttribute(.foregroundColor, for: textRange)
-        }
+    /// Faded text and the link's colour are rendering attributes, drawn over the storage's syntax
+    /// colours: they leave the text storage, undo and the document's saved state alone, and the
+    /// syntax colouring, which rewrites the storage's colours on every edit, leaves them alone.
+    /// They are added here rather than left to the validator: on macOS 26 invalidating rendering
+    /// attributes does not run it again, so they never showed.
+    private func restyle(_ range: NSRange) {
+        guard let layout = textLayoutManager, let textRange = textRange(for: range) else { return }
+        // The link and the faded marks share the attribute: taking off one puts back the others.
+        layout.removeRenderingAttribute(.foregroundColor, for: textRange)
+        addRenderingAttributes(in: textRange, layout: layout)
         for rect in rects(for: range) {
             redrawText(in: rect, of: self)
         }
+    }
+
+    /// Draws the whole text again as the marks have it: an edit moves them all.
+    private func restyleAll() {
+        guard let layout = textLayoutManager, let content = layout.textContentManager else { return }
+        layout.removeRenderingAttribute(.foregroundColor, for: content.documentRange)
+        addRenderingAttributes(in: content.documentRange, layout: layout)
+        redrawText(in: visibleRect, of: self)
+    }
+
+    /// Adds the colours of the faded marks and the link that meet `range`: the link's over the
+    /// faded one.
+    ///
+    /// The layout manager drops them when it lays a line out again, as after scrolling it out of
+    /// view and back, and asks its validator for them then.
+    private func addRenderingAttributes(in range: NSTextRange, layout: NSTextLayoutManager) {
+        guard let content = layout.textContentManager else { return }
+        let start = content.offset(from: content.documentRange.location, to: range.location)
+        let span = NSRange(location: start, length: content.offset(from: range.location, to: range.endLocation))
+        for mark in marks where mark.isUnnecessary && NSIntersectionRange(mark.range, span).length > 0 {
+            guard let markRange = textRange(for: mark.range), let shared = range.intersection(markRange) else {
+                continue
+            }
+            layout.addRenderingAttribute(.foregroundColor, value: Theme.Color.textFaint.nsColor, for: shared)
+        }
+        guard let definitionLink, let linkRange = textRange(for: definitionLink),
+            let shared = range.intersection(linkRange)
+        else { return }
+        layout.addRenderingAttribute(.foregroundColor, value: Theme.Color.codeLink.nsColor, for: shared)
     }
 
     // TextKit 2 draws each line in a subview of its own, which `needsDisplay` on this view leaves stale.
@@ -377,15 +494,28 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         }
     }
 
-    /// Paints the link's text again when the layout manager lays its line out anew.
+    /// Strikes a deprecated mark's text through, a point thick, in the colour its glyphs are drawn in.
     ///
-    /// Rendering attributes added by `colorLink` go when a line is laid out again, as after
-    /// scrolling it out of view and back; the layout manager asks its validator then.
-    private func validateLinkColor(in fragment: NSTextLayoutFragment, layout: NSTextLayoutManager) {
-        guard let definitionLink, let linkRange = textRange(for: definitionLink),
-            let shared = fragment.rangeInElement.intersection(linkRange)
-        else { return }
-        layout.addRenderingAttribute(.foregroundColor, value: Theme.Color.codeLink.nsColor, for: shared)
+    /// TextKit 2 does not draw a strike-through rendering attribute, and one in the text storage
+    /// would go into undo and be rewritten by the syntax colouring. The line lies under the text,
+    /// which hides it only where a glyph of the same colour crosses it.
+    private func drawStrike(through mark: CodeMark, in dirtyRect: NSRect) {
+        guard let storage = textStorage else { return }
+        let range = NSIntersectionRange(mark.range, NSRange(location: 0, length: storage.length))
+        storage.enumerateAttribute(.foregroundColor, in: range) { value, run, _ in
+            let color =
+                if let definitionLink, NSIntersectionRange(run, definitionLink).length > 0 {
+                    Theme.Color.codeLink.nsColor
+                } else if mark.isUnnecessary {
+                    Theme.Color.textFaint.nsColor
+                } else {
+                    value as? NSColor ?? Theme.Color.textTerminal.nsColor
+                }
+            color.setFill()
+            for rect in rects(for: run) where rect.intersects(dirtyRect) {
+                NSRect(x: rect.minX, y: rect.minY + Self.strikeOffset, width: rect.width, height: 1).fill()
+            }
+        }
     }
 
     private func drawSquiggle(under rect: NSRect, color: NSColor) {
@@ -478,6 +608,8 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     override func didChangeText() {
         super.didChangeText()
         updateSelectionCaret()
+        // A blank line's guides follow the lines around it: an edit changes lines it did not touch.
+        if drawsGuides { needsDisplay = true }
     }
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
@@ -661,15 +793,39 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         return nil
     }
 
-    /// Tells the owner what is under the mouse now, with ⌘ as `flags` have it.
-    private func reportHover(flags: NSEvent.ModifierFlags) {
-        let isCommandDown = Self.isCommandOnly(flags)
-        guard isMouseOverText, let window else {
-            commands?.codeViewHover(at: nil, isCommandDown: isCommandDown)
-            return
-        }
-        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        commands?.codeViewHover(at: character(under: point), isCommandDown: isCommandDown)
+    /// Tells the owner what is under the mouse, with ⌘ as `flags` have it, and shows the messages
+    /// of the marks there.
+    /// - Parameters:
+    ///   - flags: The modifier keys, read for ⌘.
+    ///   - windowPoint: The mouse in window coordinates; `nil` reads where it is now.
+    private func reportHover(flags: NSEvent.ModifierFlags, at windowPoint: NSPoint? = nil) {
+        // Finding the character lays the text out on every move, and sizes a view without a
+        // `minSize` down to the text: only an owner or a mark needs it.
+        guard commands != nil || !marks.isEmpty else { return }
+        let offset = character(underMouseAt: windowPoint)
+        updateToolTip(at: offset)
+        commands?.codeViewHover(at: offset, isCommandDown: Self.isCommandOnly(flags))
+    }
+
+    /// Finds the character under the mouse.
+    /// - Parameter windowPoint: The mouse in window coordinates; `nil` reads where it is now.
+    /// - Returns: The character's offset; `nil` while the mouse is off the text.
+    private func character(underMouseAt windowPoint: NSPoint? = nil) -> Int? {
+        guard isMouseOverText, let window else { return nil }
+        return character(under: convert(windowPoint ?? window.mouseLocationOutsideOfEventStream, from: nil))
+    }
+
+    /// Sets the tooltip to the messages of the marks on the character under the mouse.
+    ///
+    /// One tooltip for the view, changed as the mouse moves, rather than one per mark: those would
+    /// have to be placed again on every layout and scroll.
+    private func updateToolTip(at offset: Int?) {
+        let tip = CodeMark.toolTip(at: offset, in: marks)
+        if toolTip != tip { toolTip = tip }
+    }
+
+    private func updateToolTip() {
+        updateToolTip(at: marks.isEmpty ? nil : character(underMouseAt: nil))
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -689,7 +845,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         // NSTextView sets the I-beam on every move, also under a control or dialog on top, which
         // sets its own cursor only as the mouse enters it.
         if isMouseOverText { super.mouseMoved(with: event) }
-        reportHover(flags: event.modifierFlags)
+        reportHover(flags: event.modifierFlags, at: event.locationInWindow)
         setTextCursor(at: event.locationInWindow)
     }
 
@@ -879,6 +1035,17 @@ package extension NSTextView {
     /// Reports ⌘ held over a character as the mouse would, for the Files harness's `link` state.
     func reportCommandHover(at offset: Int) {
         (self as? CodeTextView)?.commands?.codeViewHover(at: offset, isCommandDown: true)
+    }
+
+    /// The text ranges the code view strikes through as deprecated, for the scenarios: the line is
+    /// drawn, not an attribute of the text.
+    var struckRanges: [NSRange] {
+        (self as? CodeTextView)?.marks.filter(\.isDeprecated).map(\.range) ?? []
+    }
+
+    /// The text ranges the code view draws a squiggle under, for the scenarios.
+    var squiggledRanges: [NSRange] {
+        (self as? CodeTextView)?.marks.filter { $0.squiggle != nil }.map(\.range) ?? []
     }
 }
 

@@ -77,15 +77,64 @@ extension UIProbe {
         return found
     }
 
-    /// The syntax role the editor colours the first `piece` of its text with; `nil` for plain text, or
-    /// a failure when the text has no such piece.
+    /// The syntax role the editor draws the first `piece` of its text in, told by colour and style;
+    /// `nil` for plain text, or a failure when the text has no such piece.
+    ///
+    /// Of roles of one colour the one whose own style is the most of the text's wins: a doc tag, not
+    /// the doc comment it shares its colour with.
     func syntaxRole(of piece: String, in editor: NSTextView) throws(ScenarioCheckFailure) -> SyntaxRole? {
-        let range = (editor.string as NSString).range(of: piece)
+        try syntaxLook(of: piece, in: editor).role
+    }
+
+    /// The syntax role and the style the editor draws the first `piece` after `context` in, as
+    /// ``syntaxRole(of:in:)`` tells them: `serviceClass` after `self::` is a function in italic.
+    func syntaxLook(of piece: String, after context: String = "", in editor: NSTextView)
+        throws(ScenarioCheckFailure) -> (role: SyntaxRole?, style: SyntaxStyle)
+    {
+        let range = (editor.string as NSString).range(of: context + piece)
         guard range.location != NSNotFound, let storage = editor.textStorage else {
-            throw ScenarioCheckFailure(expected: "“\(piece)” in the editor", actual: editor.string)
+            throw ScenarioCheckFailure(expected: "“\(context + piece)” in the editor", actual: editor.string)
         }
-        let color = storage.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor
-        return SyntaxRole.allCases.first { $0.color.nsColor == color }
+        let attributes = storage.attributes(at: range.location + (context as NSString).length, effectiveRange: nil)
+        let color = attributes[.foregroundColor] as? NSColor
+        var style: SyntaxStyle = []
+        if let font = attributes[.font] as? NSFont {
+            let traits = NSFontManager.shared.traits(of: font)
+            if traits.contains(.italicFontMask) { style.insert(.italic) }
+            if traits.contains(.boldFontMask) { style.insert(.bold) }
+        }
+        if (attributes[.underlineStyle] as? Int ?? 0) != 0 { style.insert(.underline) }
+        let plain = Theme.Color.textTerminal.nsColor
+        let role = SyntaxRole.allCases
+            .filter { role in
+                (role.color?.nsColor ?? plain) == color && role.style.isSubset(of: style)
+                    && (role.color != nil || !style.isEmpty)
+            }
+            .max { $0.style.rawValue.nonzeroBitCount < $1.style.rawValue.nonzeroBitCount }
+        return (role, style)
+    }
+
+    /// Whether `color` is drawn within a point of `point` in `view`, over what is under it: a guide a
+    /// point wide, the editor's right margin.
+    func draws(_ color: NSColor, near point: NSPoint, in view: NSView) throws(ScenarioCheckFailure) -> Bool {
+        let rect = NSRect(x: point.x - 1, y: point.y - 1, width: 2, height: 2).integral
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: rect) else {
+            throw ScenarioCheckFailure(expected: "a bitmap of \(type(of: view))", actual: "none")
+        }
+        view.cacheDisplay(in: rect, to: bitmap)
+        // The bitmap holds the display's colours: the colour is compared as drawn there.
+        guard let target = color.usingColorSpace(bitmap.colorSpace) else {
+            throw ScenarioCheckFailure(expected: "\(color) in the bitmap's colours", actual: "none")
+        }
+        let tolerance = 0.015
+        return (0..<bitmap.pixelsHigh).contains { y in
+            (0..<bitmap.pixelsWide).contains { x in
+                guard let drawn = bitmap.colorAt(x: x, y: y) else { return false }
+                return abs(drawn.redComponent - target.redComponent) < tolerance
+                    && abs(drawn.greenComponent - target.greenComponent) < tolerance
+                    && abs(drawn.blueComponent - target.blueComponent) < tolerance
+            }
+        }
     }
 
     /// True for the editor's code view, as opposed to a field's editor.

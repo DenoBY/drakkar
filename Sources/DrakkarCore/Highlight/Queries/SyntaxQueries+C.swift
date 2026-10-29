@@ -31,6 +31,8 @@ extension SyntaxQueries {
         """# + cShared
 
     /// What C++ takes from C: its grammar extends C's.
+    ///
+    /// Macros, fields and escapes in the colours of C; without scopes a name in capitals stands for a macro.
     private static let cShared = #"""
         [
           "#define" "#elif" "#else" "#endif" "#if" "#ifdef" "#ifndef" "#include" (preproc_directive)
@@ -41,8 +43,15 @@ extension SyntaxQueries {
         (function_definition
           declarator: (pointer_declarator declarator: (function_declarator declarator: (identifier) @function)))
 
+        [(preproc_def name: (_) @macro) (preproc_function_def name: (_) @macro)]
+        ((identifier) @macro (#match? @macro "^[A-Z][A-Z0-9_]+$"))
+        (function_declarator declarator: (field_identifier) @plain)
+        (call_expression function: (field_expression field: (field_identifier) @plain))
+        (field_identifier) @variable
+
         (number_literal) @number
         (comment) @comment
         [(string_literal) (char_literal) (system_lib_string)] @string
+        (escape_sequence) @keyword
         """#
 }

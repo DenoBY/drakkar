@@ -723,11 +723,8 @@ enum HitText {
         let length = result.length
         if let language {
             for token in SyntaxHighlighter.tokens(in: text, language: language) where token.range.upperBound <= length {
-                result.addAttribute(
-                    .foregroundColor,
-                    value: token.role.color.nsColor,
-                    range: NSRange(location: token.range.lowerBound, length: token.range.count)
-                )
+                let range = NSRange(location: token.range.lowerBound, length: token.range.count)
+                SyntaxAttributes.add(token, to: result, range: range)
             }
         }
         // A match only gets a fill: the text on it keeps its syntax (or muted) colour.

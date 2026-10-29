@@ -312,10 +312,11 @@ package final class ChangeMapView: Surface {
     }
 }
 
-/// Syntax colours of the editor, applied only where the tokens changed after an edit.
+/// Syntax colours and styles of the editor, applied only where the tokens changed after an edit.
 ///
 /// The buffer's parse lives on between edits, so each edit re-parses only what it touched. The
-/// language server's semantic colours, when it has any, lie over the parse's.
+/// language server's semantic colours, when it has any, lie over the parse's. Bold and italic come
+/// from the fonts already in the text, so a field in another font keeps its face and size.
 struct SyntaxColoring {
     private var tokens: [SyntaxToken] = []
     private var highlighter: IncrementalHighlighter?
@@ -346,7 +347,8 @@ struct SyntaxColoring {
         while suffix < min(new.count, old.count) - prefix {
             let lhs = new[new.count - 1 - suffix]
             let rhs = old[old.count - 1 - suffix]
-            guard lhs.role == rhs.role, lhs.range.lowerBound == rhs.range.lowerBound + delta,
+            guard lhs.role == rhs.role, lhs.style == rhs.style,
+                lhs.range.lowerBound == rhs.range.lowerBound + delta,
                 lhs.range.upperBound == rhs.range.upperBound + delta
             else { break }
             suffix += 1
@@ -370,13 +372,16 @@ struct SyntaxColoring {
         guard upper > lower else { return }
         let span = NSRange(location: lower, length: upper - lower)
         storage.beginEditing()
+        // Plain first: text typed after a styled token takes its font and underline with it.
         storage.addAttribute(.foregroundColor, value: Theme.Color.textTerminal.nsColor, range: span)
+        SyntaxAttributes.restyleFonts(of: storage, in: span, style: [])
+        storage.removeAttribute(.underlineStyle, range: span)
         // Every token the span covers, not only the changed ones: the edited range can reach past them,
         // and the span's plain colour would stay on the unchanged tokens it covers.
         for token in Self.tokens(in: lower..<upper, of: new) {
             let range = NSRange(location: token.range.lowerBound, length: token.range.count)
             guard NSMaxRange(range) <= length else { continue }
-            storage.addAttribute(.foregroundColor, value: token.role.color.nsColor, range: range)
+            SyntaxAttributes.add(token, to: storage, range: range)
         }
         storage.endEditing()
     }

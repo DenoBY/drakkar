@@ -33,6 +33,8 @@ nonisolated struct TranscriptRun: Hashable {
     var isItalic = false
     /// Crossed out, as Claude Code shows a completed task.
     var isStruck = false
+    /// Underlined, as a tag in a doc comment.
+    var isUnderlined = false
     var mark: TranscriptMark?
 
     /// The run with each tab as four spaces.

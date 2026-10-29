@@ -65,6 +65,10 @@ private final class SteppedSession: LanguageServerSession, Sendable {
         isRetrigger: Bool
     ) async throws -> SignatureHint? { nil }
     func semanticTokens(path: String) async throws -> SemanticTokensResult? { nil }
+    func memberDeclarations(path: String) async throws -> MemberDeclarationsResult? { nil }
+    func references(path: String, at position: BufferPosition) async throws -> [LSPLocation] { [] }
+    func implementations(path: String, at position: BufferPosition) async throws -> [LSPLocation]? { nil }
+    func workspaceSymbols(matching query: String) async throws -> [WorkspaceSymbol]? { nil }
     func stop() async {}
 }
 

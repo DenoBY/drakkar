@@ -18,6 +18,7 @@ package enum SyntaxHighlighter {
         var canvas = RoleCanvas(window: 0..<source.length)
         if case .lines(let painter) = language.colouring {
             SyntaxLayer.paintLines(painter, in: 0..<source.length, source: source, canvas: &canvas)
+            SyntaxLayer.paintTodos(source: source, canvas: &canvas)
             return canvas.tokens()
         }
         let parser = Parser()
@@ -162,44 +163,125 @@ struct SourceText {
     }
 }
 
-/// Roles of each UTF-16 unit of a window of the text, painted capture by capture.
+/// Roles and styles of each UTF-16 unit of a window of the text, painted capture by capture.
+///
+/// A paint replaces the role of the units under it, and their style too, except inside a role that
+/// passes its style on (``SyntaxRole/stylesInside``): a tag in a doc comment takes its own colour and
+/// keeps the comment's italic.
 struct RoleCanvas {
     let window: Range<Int>
     /// 0 is plain, otherwise the index of the role in `SyntaxRole.allCases` plus one.
     private var units: [UInt8]
+    /// The whole style of each unit.
+    private var styles: [UInt8]
+    /// The part of each unit's style passed on by the roles it lies inside.
+    private var inherited: [UInt8]
 
     init(window: Range<Int>) {
         self.window = window
         units = [UInt8](repeating: 0, count: window.count)
+        styles = units
+        inherited = units
     }
 
+    /// Paints `range` in `role` and its own style.
     mutating func paint(_ range: Range<Int>, _ role: SyntaxRole?) {
+        paint(range, role, style: role?.style ?? [])
+    }
+
+    /// Paints `range` in `role` and `style`; a `nil` role makes it plain, without style.
+    mutating func paint(_ range: Range<Int>, _ role: SyntaxRole?, style: SyntaxStyle) {
         let lower = max(range.lowerBound, window.lowerBound)
         let upper = min(range.upperBound, window.upperBound)
         guard lower < upper else { return }
         let code = role.map { RoleCanvas.code(of: $0) } ?? 0
-        for index in (lower - window.lowerBound)..<(upper - window.lowerBound) { units[index] = code }
+        for index in (lower - window.lowerBound)..<(upper - window.lowerBound) {
+            guard code != 0 else {
+                (units[index], styles[index], inherited[index]) = (0, 0, 0)
+                continue
+            }
+            var passed = inherited[index]
+            if Self.stylesInside[Int(units[index])] { passed |= styles[index] }
+            units[index] = code
+            styles[index] = style.rawValue | passed
+            inherited[index] = passed
+        }
     }
 
-    /// Runs of one role, in order; plain runs give no token.
+    /// The role painted at `offset` of the text, an offset in the window; `nil` when it is plain.
+    func role(at offset: Int) -> SyntaxRole? {
+        let code = units[offset - window.lowerBound]
+        return code == 0 ? nil : Self.roles[Int(code) - 1]
+    }
+
+    /// Runs of one role in one style, in order; plain runs give no token.
     func tokens() -> [SyntaxToken] {
         var tokens: [SyntaxToken] = []
         var start = 0
         while start < units.count {
             let code = units[start]
+            let style = styles[start]
             var end = start + 1
-            while end < units.count, units[end] == code { end += 1 }
+            while end < units.count, units[end] == code, styles[end] == style { end += 1 }
             if code != 0 {
                 let range = (start + window.lowerBound)..<(end + window.lowerBound)
-                tokens.append(SyntaxToken(range: range, role: SyntaxRole.allCases[Int(code) - 1]))
+                tokens.append(
+                    SyntaxToken(
+                        range: range,
+                        role: Self.roles[Int(code) - 1],
+                        style: SyntaxStyle(rawValue: style)
+                    )
+                )
             }
             start = end
         }
         return tokens
     }
 
+    private static let roles = SyntaxRole.allCases
+    /// By code: whether the role passes its style on to what lies inside it; plain does not.
+    private static let stylesInside = [false] + roles.map(\.stylesInside)
+
     private static func code(of role: SyntaxRole) -> UInt8 {
-        UInt8(SyntaxRole.allCases.firstIndex(of: role) ?? 0) + 1
+        UInt8(roles.firstIndex(of: role) ?? 0) + 1
+    }
+}
+
+extension SyntaxToken {
+    /// The token `offset` units later in the text.
+    func moved(by offset: Int) -> SyntaxToken {
+        SyntaxToken(range: (range.lowerBound + offset)..<(range.upperBound + offset), role: role, style: style)
+    }
+}
+
+/// The colours of embedded code by its language and text, for a highlighter whose edits repaint the
+/// whole text: the doc comments of a PHP template parse once, not on every keystroke.
+///
+/// Holds only what paints no `@plain`: a token can say what an embedded language painted, not what
+/// it took back to plain from the host. Not thread-safe, as its highlighter.
+final class InjectionCache {
+    private struct Key: Hashable {
+        let language: String
+        let text: String
+    }
+
+    private var entries: [Key: [SyntaxToken]] = [:]
+    private var used: Set<Key> = []
+
+    /// The tokens of `text` in `language`, offsets from its start; `make` paints them when none are kept.
+    func tokens(_ language: SyntaxLanguage, text: String, make: () -> [SyntaxToken]) -> [SyntaxToken] {
+        let key = Key(language: language.name, text: text)
+        used.insert(key)
+        if let kept = entries[key] { return kept }
+        let made = make()
+        entries[key] = made
+        return made
+    }
+
+    /// Forgets what the paints since the last sweep did not use: code no longer in the text.
+    func sweep() {
+        entries = entries.filter { used.contains($0.key) }
+        used.removeAll(keepingCapacity: true)
     }
 }
 
@@ -221,18 +303,26 @@ enum SyntaxLayer {
     /// Paints the captures of `tree` that touch the canvas window, then the languages it embeds over
     /// them: what an embedded language leaves plain keeps the colour of the host, as a heading keeps
     /// its colour around a code span.
+    ///
+    /// At the top, TODO goes over the comments last. A `cache` keeps the colours of embedded code for a
+    /// paint of the whole text; `combined` are the text's combined injections when
+    /// ``expand(_:tree:language:source:combinedBefore:)`` found them, `nil` searches the tree.
     static func paint(
         _ tree: MutableTree,
         language: SyntaxLanguage,
         source: SourceText,
         canvas: inout RoleCanvas,
-        depth: Int
+        depth: Int,
+        cache: InjectionCache? = nil,
+        combined: [Injection]? = nil
     ) {
         guard let queries = language.grammar?.queries, let root = tree.rootNode else { return }
         paintHighlights(queries, root: root, tree: tree, source: source, canvas: &canvas)
+        defer { if depth == 0 { paintTodos(source: source, canvas: &canvas) } }
         guard depth < maximumDepth else { return }
         let parser = Parser()
-        for injection in injections(queries, root: root, tree: tree, source: source, window: canvas.window) {
+        let window = canvas.window
+        for injection in injections(queries, root: root, tree: tree, source: source, window: window, known: combined) {
             if case .lines(let painter) = injection.language.colouring {
                 for range in injection.ranges {
                     let units = Int(range.bytes.lowerBound / 2)..<Int(range.bytes.upperBound / 2)
@@ -240,32 +330,80 @@ enum SyntaxLayer {
                 }
                 continue
             }
+            if let cache, !injection.combined, injection.ranges.count == 1,
+                injection.language.grammar?.queries?.paintsPlain == false
+            {
+                paintKept(injection, source: source, canvas: &canvas, depth: depth, cache: cache)
+                continue
+            }
             guard let child = parse(source, language: injection.language, ranges: injection.ranges, parser: parser)
             else { continue }
-            paint(child, language: injection.language, source: source, canvas: &canvas, depth: depth + 1)
+            paint(
+                child,
+                language: injection.language,
+                source: source,
+                canvas: &canvas,
+                depth: depth + 1,
+                cache: cache
+            )
         }
     }
 
-    /// Returns `window` grown to the whole embedded code it touches.
+    /// Paints a single injection with the colours `cache` keeps for its text, painting them first if
+    /// it has none.
+    private static func paintKept(
+        _ injection: Injection,
+        source: SourceText,
+        canvas: inout RoleCanvas,
+        depth: Int,
+        cache: InjectionCache
+    ) {
+        let bytes = injection.ranges[0].bytes
+        let units = Int(bytes.lowerBound / 2)..<Int(bytes.upperBound / 2)
+        guard let text = source.text(in: NSRange(location: units.lowerBound, length: units.count)) else { return }
+        let tokens = cache.tokens(injection.language, text: text) {
+            // On a canvas of its own: what the language painted, without the host's colours.
+            var own = RoleCanvas(window: units)
+            if let child = parse(source, language: injection.language, ranges: injection.ranges, parser: Parser()) {
+                paint(child, language: injection.language, source: source, canvas: &own, depth: depth + 1)
+            }
+            return own.tokens().map { $0.moved(by: -units.lowerBound) }
+        }
+        for token in tokens {
+            let moved = token.moved(by: units.lowerBound)
+            canvas.paint(moved.range, moved.role, style: moved.style)
+        }
+    }
+
+    /// Returns `window` grown to the whole embedded code it touches, and the text's combined injections.
     ///
     /// An edit inside a fence can recolour the rest of the fence, which the host's tree does not see
-    /// change. A combined injection grows it to the whole text.
-    static func expand(_ window: Range<Int>, tree: MutableTree, language: SyntaxLanguage, source: SourceText)
-        -> Range<Int>
-    {
-        guard let queries = language.grammar?.queries, queries.injections != nil, let root = tree.rootNode else {
-            return window
-        }
-        if queries.combinesInjections { return 0..<source.length }
+    /// change. A combined injection grows it to the whole text; a PHP file without HTML around its
+    /// code has none and recolours only around the edit.
+    ///
+    /// `combinedBefore` tells whether the text before the edit had a combined injection. Without one
+    /// only `window` is searched for a new one: the nodes outside it are the ones the edit left alone,
+    /// and a search of the whole tree costs more than the rest of a keystroke.
+    static func expand(
+        _ window: Range<Int>,
+        tree: MutableTree,
+        language: SyntaxLanguage,
+        source: SourceText,
+        combinedBefore: Bool = true
+    ) -> (window: Range<Int>, combined: [Injection]) {
+        guard let queries = language.grammar?.queries, let root = tree.rootNode else { return (window, []) }
+        let scope = combinedBefore ? nil : window
+        let combined = combinedInjections(queries, root: root, tree: tree, source: source, in: scope)
+        if !combined.isEmpty { return (0..<source.length, combined) }
         var lower = window.lowerBound
         var upper = window.upperBound
-        for injection in injections(queries, root: root, tree: tree, source: source, window: window) {
+        for injection in injections(queries, root: root, tree: tree, source: source, window: window, known: []) {
             for range in injection.ranges {
                 lower = min(lower, Int(range.bytes.lowerBound / 2))
                 upper = max(upper, Int(range.bytes.upperBound / 2))
             }
         }
-        return lower..<upper
+        return (lower..<upper, [])
     }
 
     /// Paints the lines of `range` that touch the canvas window, each whole, with `painter`.
@@ -279,6 +417,57 @@ enum SyntaxLayer {
             start = end + 1
         }
     }
+
+    /// Paints `TODO` and `FIXME` in the comments of the canvas window, in any case, from the word to the
+    /// end of its line or of the comment.
+    ///
+    /// Over what the grammars painted, not by a grammar of its own: any language's comments, docstrings
+    /// and doc comments take it, and a text without the words costs one pass over the window.
+    static func paintTodos(source: SourceText, canvas: inout RoleCanvas) {
+        let units = source.units
+        let upper = canvas.window.upperBound
+        var index = canvas.window.lowerBound
+        while index < upper {
+            let length = todoLength(units, at: index, upper: upper)
+            guard length > 0, let role = canvas.role(at: index), role == .comment || role == .docComment else {
+                index += max(1, length)
+                continue
+            }
+            var end = index + length
+            while end < upper, units[end] != 0x0A, let next = canvas.role(at: end), commentRoles.contains(next) {
+                end += 1
+            }
+            canvas.paint(index..<end, .todo)
+            index = end
+        }
+    }
+
+    /// Roles a TODO runs on through to the end of its line: the comment and what a doc comment holds.
+    private static let commentRoles: Set<SyntaxRole> = [
+        .comment, .docComment, .docTag, .docTagValue, .docMarkup, .docTemplate,
+    ]
+
+    /// The length of the word `TODO` or `FIXME` in any case at `index`, a whole word; 0 when none starts there.
+    private static func todoLength(_ units: [UInt16], at index: Int, upper: Int) -> Int {
+        func isWord(_ unit: UInt16) -> Bool {
+            switch unit {
+            case 0x30...0x39, 0x41...0x5A, 0x61...0x7A, 0x5F: true
+            default: false
+            }
+        }
+        // Lower-cases an ASCII letter and nothing else that could pass for one.
+        func lower(_ unit: UInt16) -> UInt16 { (0x41...0x5A).contains(unit) ? unit | 0x20 : unit }
+        let first = lower(units[index])
+        guard first == 0x74 || first == 0x66, index == 0 || !isWord(units[index - 1]) else { return 0 }
+        for word in todoWords where word.first == first && index + word.count <= upper {
+            let matches = word.indices.allSatisfy { lower(units[index + $0]) == word[$0] }
+            if matches, index + word.count == units.count || !isWord(units[index + word.count]) { return word.count }
+        }
+        return 0
+    }
+
+    /// `todo` and `fixme` in lower-case units.
+    private static let todoWords: [[UInt16]] = ["todo", "fixme"].map { Array($0.utf16) }
 
     private static func paintHighlights(
         _ queries: GrammarQueries,
@@ -294,23 +483,31 @@ enum SyntaxLayer {
         while let match = cursor.next() {
             guard match.predicates.isEmpty || match.allowed(in: context) else { continue }
             for capture in match.captures where capture.index < queries.paints.count {
-                guard let role = queries.paints[capture.index] else { continue }
+                guard let paint = queries.paints[capture.index] else { continue }
                 let range = capture.node.range
-                paints.append(Paint(range: range.location..<NSMaxRange(range), role: role, pattern: match.patternIndex))
+                paints.append(
+                    Paint(range: range.location..<NSMaxRange(range), paint: paint, pattern: match.patternIndex)
+                )
             }
         }
         // Inner nodes over outer ones; of captures of one node the first pattern wins, as in
         // tree-sitter's own highlighter.
         paints.sort { lhs, rhs in
-            lhs.range.count != rhs.range.count ? lhs.range.count > rhs.range.count : lhs.pattern > rhs.pattern
+            if lhs.range.count != rhs.range.count { return lhs.range.count > rhs.range.count }
+            if lhs.range.lowerBound != rhs.range.lowerBound { return lhs.range.lowerBound < rhs.range.lowerBound }
+            return lhs.pattern > rhs.pattern
         }
-        for paint in paints { canvas.paint(paint.range, paint.role) }
+        for (index, paint) in paints.enumerated() {
+            // Only the winner of one node paints: a loser under it would pass on its style as an outer node.
+            if index + 1 < paints.count, paints[index + 1].range == paint.range { continue }
+            canvas.paint(paint.range, paint.paint.role, style: paint.paint.style)
+        }
     }
 
-    /// One capture to paint: `nil` paints plain.
+    /// One capture to paint.
     private struct Paint {
         let range: Range<Int>
-        let role: SyntaxRole?
+        let paint: CapturePaint
         let pattern: Int
     }
 
@@ -318,30 +515,88 @@ enum SyntaxLayer {
     struct Injection {
         let language: SyntaxLanguage
         let ranges: [TSRange]
+        /// All the matches of a combined pattern, parsed as one document.
+        let combined: Bool
+    }
+
+    /// One match of an injection query: its pattern, the language it names and the ranges of its content.
+    private struct InjectionMatch {
+        let pattern: Int
+        let language: SyntaxLanguage
+        let ranges: [TSRange]
     }
 
     /// Returns the injections that touch `window`.
     ///
     /// A combined injection — all PHP `text` as one HTML document — is collected over the whole tree,
-    /// so that its parse sees the same document whatever the window.
+    /// so that its parse sees the same document whatever the window; the others only in the window:
+    /// a long Markdown file has one per paragraph, a PHP file one per doc comment.
+    /// `known` are the text's combined injections when the caller has them; `nil` searches the tree.
     static func injections(
         _ queries: GrammarQueries,
         root: Node,
         tree: MutableTree,
         source: SourceText,
-        window: Range<Int>
+        window: Range<Int>,
+        known: [Injection]? = nil
     ) -> [Injection] {
-        guard let query = queries.injections else { return [] }
-        let cursor = query.execute(node: root, in: tree)
-        // Without a combined pattern only matches in the window count: a long Markdown file has one
-        // per paragraph.
-        if !queries.combinesInjections {
-            cursor.setRange(NSRange(location: window.lowerBound, length: window.count))
-        }
-        let context = Predicate.Context(textProvider: { range, _ in source.text(in: range) })
+        let joined = known ?? combinedInjections(queries, root: root, tree: tree, source: source, in: nil)
+        guard let query = queries.injections else { return joined }
         var single: [Injection] = []
+        for found in matches(query, root: root, tree: tree, source: source, window: window) {
+            let touches = found.ranges.contains { range in
+                Int(range.bytes.lowerBound / 2) < window.upperBound
+                    && Int(range.bytes.upperBound / 2) > window.lowerBound
+            }
+            if touches { single.append(Injection(language: found.language, ranges: found.ranges, combined: false)) }
+        }
+        return joined + single
+    }
+
+    /// The combined injections in `window`, or in the whole tree without one: each pattern's matches
+    /// of one language as one injection.
+    static func combinedInjections(
+        _ queries: GrammarQueries,
+        root: Node,
+        tree: MutableTree,
+        source: SourceText,
+        in window: Range<Int>?
+    ) -> [Injection] {
+        guard let query = queries.combinedInjections else { return [] }
         var combined: [String: (language: SyntaxLanguage, ranges: [TSRange])] = [:]
-        var combinedOrder: [String] = []
+        var order: [String] = []
+        for found in matches(query, root: root, tree: tree, source: source, window: window) {
+            let key = "\(found.pattern):\(found.language.name)"
+            if combined[key] == nil {
+                combined[key] = (found.language, [])
+                order.append(key)
+            }
+            combined[key]?.ranges.append(contentsOf: found.ranges)
+        }
+        return order.compactMap { key in
+            combined[key].map {
+                Injection(
+                    language: $0.language,
+                    ranges: $0.ranges.sorted { $0.bytes.lowerBound < $1.bytes.lowerBound },
+                    combined: true
+                )
+            }
+        }
+    }
+
+    /// The matches of an injection query in `window`, or in the whole tree without one, with the
+    /// language each names and the ranges of its content.
+    private static func matches(
+        _ query: Query,
+        root: Node,
+        tree: MutableTree,
+        source: SourceText,
+        window: Range<Int>?
+    ) -> [InjectionMatch] {
+        let cursor = query.execute(node: root, in: tree)
+        if let window { cursor.setRange(NSRange(location: window.lowerBound, length: window.count)) }
+        let context = Predicate.Context(textProvider: { range, _ in source.text(in: range) })
+        var found: [InjectionMatch] = []
         while let match = cursor.next() {
             guard match.predicates.isEmpty || match.allowed(in: context) else { continue }
             let named = match.captures(named: "injection.language").first.flatMap { source.text(in: $0.node.range) }
@@ -353,27 +608,9 @@ enum SyntaxLayer {
                 contentRanges(capture.node, includeChildren: includeChildren)
             }
             guard !ranges.isEmpty else { continue }
-            if match.metadata["injection.combined"] != nil {
-                let key = "\(match.patternIndex):\(language.name)"
-                if combined[key] == nil {
-                    combined[key] = (language, [])
-                    combinedOrder.append(key)
-                }
-                combined[key]?.ranges.append(contentsOf: ranges)
-            } else {
-                let touches = ranges.contains { range in
-                    Int(range.bytes.lowerBound / 2) < window.upperBound
-                        && Int(range.bytes.upperBound / 2) > window.lowerBound
-                }
-                if touches { single.append(Injection(language: language, ranges: ranges)) }
-            }
+            found.append(InjectionMatch(pattern: match.patternIndex, language: language, ranges: ranges))
         }
-        let joined = combinedOrder.compactMap { key in
-            combined[key].map {
-                Injection(language: $0.language, ranges: $0.ranges.sorted { $0.bytes.lowerBound < $1.bytes.lowerBound })
-            }
-        }
-        return joined + single
+        return found
     }
 
     /// Returns the text of `node` without its named children, unless the injection takes them too.

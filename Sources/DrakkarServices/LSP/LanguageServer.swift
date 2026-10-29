@@ -50,6 +50,21 @@ package protocol LanguageServerSession: Sendable {
     ///   text changed while the server worked, so the answer could be for either text.
     func semanticTokens(path: String) async throws -> SemanticTokensResult?
 
+    /// Lists the declarations of a synchronized document worth asking ``references(path:at:)`` about.
+    ///
+    /// - Returns: The declarations and the text they are in, the one last synchronized before the
+    ///   request; `nil` when the server lists no symbols, the language has no such checks, the
+    ///   document is not open on it, or the text changed while the server worked.
+    func memberDeclarations(path: String) async throws -> MemberDeclarationsResult?
+    /// Finds the uses of the symbol at a position across the project, its declaration left out.
+    func references(path: String, at position: BufferPosition) async throws -> [LSPLocation]
+    /// Finds what implements the symbol at a position, or what it implements.
+    /// - Returns: `nil` when the server cannot tell.
+    func implementations(path: String, at position: BufferPosition) async throws -> [LSPLocation]?
+    /// Finds symbols across the project by name.
+    /// - Returns: `nil` when the server cannot search.
+    func workspaceSymbols(matching query: String) async throws -> [WorkspaceSymbol]?
+
     /// Shuts the server down without waiting for it to exit.
     func stop() async
 }
@@ -277,9 +292,50 @@ package actor LanguageServer: LanguageServerSession {
             data: data.compactMap(\.intValue),
             legend: legend,
             text: text,
-            encoding: serverCapabilities.positionEncoding
+            encoding: serverCapabilities.positionEncoding,
+            language: spec.languageId
         )
         return SemanticTokensResult(tokens: tokens, text: text)
+    }
+
+    package func memberDeclarations(path: String) async throws -> MemberDeclarationsResult? {
+        let uri = DocumentURI(path: path)
+        guard serverCapabilities.hasDocumentSymbol, serverCapabilities.hasReferences,
+            let language = SyntaxLanguage.forPath(path), ProjectUsage.supports(language),
+            let text = documents[uri]?.text
+        else { return nil }
+        let result = try await request("textDocument/documentSymbol", TextDocumentParams(uri: uri))
+        // Re-check after await: the symbols of a text this one cannot tell would sit in the wrong places.
+        guard documents[uri]?.text == text else { return nil }
+        // Parsed here, off the main actor: the grammar reads the whole file.
+        let declarations = ProjectUsage.declarations(
+            in: DocumentSymbol.symbols(from: result),
+            text: text,
+            language: language,
+            encoding: serverCapabilities.positionEncoding,
+            fileName: (path as NSString).lastPathComponent
+        )
+        return MemberDeclarationsResult(declarations: declarations, text: text)
+    }
+
+    package func references(path: String, at position: BufferPosition) async throws -> [LSPLocation] {
+        guard serverCapabilities.hasReferences else { return [] }
+        let uri = DocumentURI(path: path)
+        let params = ReferenceParams(uri: uri, position: lspPosition(position, in: uri))
+        return DefinitionResult.locations(from: try await request("textDocument/references", params))
+    }
+
+    package func implementations(path: String, at position: BufferPosition) async throws -> [LSPLocation]? {
+        guard serverCapabilities.hasImplementation else { return nil }
+        let uri = DocumentURI(path: path)
+        let params = TextDocumentPositionParams(uri: uri, position: lspPosition(position, in: uri))
+        return DefinitionResult.locations(from: try await request("textDocument/implementation", params))
+    }
+
+    package func workspaceSymbols(matching query: String) async throws -> [WorkspaceSymbol]? {
+        guard serverCapabilities.hasWorkspaceSymbol else { return nil }
+        let result = try await request("workspace/symbol", WorkspaceSymbolParams(query: query))
+        return WorkspaceSymbol.symbols(from: result)
     }
 
     package func signatureHelp(
@@ -389,10 +445,17 @@ package actor LanguageServer: LanguageServerSession {
             }
             handleProgress(progress)
         case "textDocument/publishDiagnostics":
-            guard let params = try? notification.params?.decode(PublishDiagnosticsParams.self),
+            guard var params = try? notification.params?.decode(PublishDiagnosticsParams.self),
                 let document = documents[params.uri],
                 !params.isStale(sent: document.version)
             else { return }
+            // Parsed here, off the main actor: the grammar reads the whole file.
+            params.diagnostics = DeclarationNames.narrowingUnused(
+                params.diagnostics,
+                text: document.text,
+                path: params.uri.path ?? "",
+                encoding: serverCapabilities.positionEncoding
+            )
             report(.diagnostics(key, params, text: document.text))
         case let method where method == spec.busyNotification:
             serverSaysIndexing = true

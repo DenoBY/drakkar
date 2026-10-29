@@ -1,9 +1,10 @@
 extension SyntaxQueries {
-    /// Tags as keywords, attribute names as parameters, their values as strings.
+    /// Tags with their brackets, attribute names and values, entities.
     static let html = #"""
-        [(tag_name) (erroneous_end_tag_name) (doctype)] @keyword
-        (attribute_name) @parameter
-        [(attribute_value) (quoted_attribute_value)] @string
+        [(tag_name) (erroneous_end_tag_name) (doctype) "<" ">" "</" "/>"] @markup-tag
+        (attribute_name) @markup-attr
+        [(attribute_value) (quoted_attribute_value)] @markup-value
+        (entity) @entity
         (comment) @comment
         """#
 
@@ -12,30 +13,41 @@ extension SyntaxQueries {
         ((style_element (raw_text) @injection.content) (#set! injection.language "css"))
         """#
 
-    /// Selectors as the names a rule defines, properties as parameters, at-rules as keywords.
+    /// Selectors and CSS functions as tags, properties as attributes, values and units as attribute
+    /// values; `url(…)` as a link.
     static let css = #"""
         [
-          "@media" "@import" "@charset" "@namespace" "@supports" "@keyframes" (at_keyword) (important) "and" "or"
-          "not" "only" (from) (to)
+          "@media" "@import" "@charset" "@namespace" "@supports" "@keyframes" (at_keyword) "and" "or" "not" "only"
+          (from) (to) ";" ","
         ] @keyword
-        [(tag_name) (class_selector) (id_selector) (nesting_selector) (universal_selector)] @function
-        (pseudo_class_selector (class_name) @function)
-        (pseudo_element_selector (tag_name) @function)
-        (property_name) @parameter
-        (feature_name) @parameter
-        [(integer_value) (float_value) (color_value)] @number
-        (comment) @comment
+        (important) @keyword.bold
+        (escape_sequence) @keyword
+        [(tag_name) (class_selector) (id_selector) (nesting_selector) (universal_selector)] @markup-tag
+        (pseudo_class_selector [":" (class_name)] @markup-tag)
+        (pseudo_element_selector ["::" (tag_name)] @markup-tag)
+        (function_name) @markup-tag
+        [(property_name) (feature_name)] @markup-attr
+        (attribute_selector (attribute_name) @markup-attr)
+        (call_expression (function_name) @_url (arguments (plain_value) @hyperlink) (#eq? @_url "url"))
+        [(integer_value) (float_value)] @number
+        [(unit) (color_value) (plain_value)] @markup-value
+        [(comment) (js_comment)] @comment
         (string_value) @string
         """#
 
+    /// Markers as keywords, the language of a code block as a constant, a quote as a string, a link's
+    /// address as a static call — Darcula's colours for Markdown.
     static let markdown = #"""
         [(atx_heading) (setext_heading)] @keyword
         [
           (list_marker_plus) (list_marker_minus) (list_marker_star) (list_marker_dot) (list_marker_parenthesis)
-          (block_quote_marker) (block_continuation)
+          (block_quote_marker) (block_continuation) (fenced_code_block_delimiter)
         ] @keyword
-        [(fenced_code_block_delimiter) (info_string) (thematic_break)] @comment
-        [(link_destination) (link_title)] @string
+        (info_string) @variable.italic
+        (thematic_break) @comment
+        (link_destination) @function.italic
+        (link_title) @string
+        (block_quote (paragraph) @string)
         """#
 
     /// Fenced code in the language its info string names, HTML blocks, and the inline grammar for
@@ -50,7 +62,16 @@ extension SyntaxQueries {
 
     static let markdownInline = #"""
         (code_span) @string
-        [(link_destination) (link_title) (uri_autolink) (email_autolink)] @string
-        [(emphasis_delimiter) (code_span_delimiter)] @comment
+        (strong_emphasis) @text.bold
+        (emphasis) @text.italic
+        [(emphasis_delimiter) (code_span_delimiter)] @keyword
+        [
+          (inline_link (link_text) @hyperlink)
+          (full_reference_link (link_text) @hyperlink)
+          (collapsed_reference_link (link_text) @hyperlink)
+        ]
+        [(uri_autolink) (email_autolink)] @hyperlink
+        (link_destination) @function.italic
+        (link_title) @string
         """#
 }

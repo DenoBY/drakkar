@@ -72,7 +72,7 @@ struct MarkdownHTMLTests {
         let page = render("```jsx\nconst el = <b id=\"a\">{`n ${1}`}</b>\n```\n")
         #expect(
             page.html.contains(
-                "<span class=\"sx-keyword\">b</span> <span class=\"sx-param\">id</span>="
+                "<span class=\"sx-markup-tag\">b</span> <span class=\"sx-markup-attr\">id</span>="
                     + "<span class=\"sx-string\">&quot;a&quot;</span>&gt;{<span class=\"sx-string\">`n </span>${"
                     + "<span class=\"sx-number\">1</span>}<span class=\"sx-string\">`</span>}"
             )

@@ -204,6 +204,13 @@ struct UserInput {
         view.mouseUp(with: try mouseEvent(.leftMouseUp, at: point, in: window, modifiers: modifiers))
     }
 
+    /// Moves the mouse to `point` of `window`, delivered as ``drag(at:by:in:)`` delivers its press.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when nothing in the window is at `point`.
+    func hover(at point: NSPoint, in window: NSWindow) throws(ScenarioCheckFailure) {
+        try viewAt(point, in: window).mouseMoved(with: try mouseEvent(.mouseMoved, at: point, in: window))
+    }
+
     /// Scrolls whatever scrolls at `point` of `window` by `delta`, right and down positive, as a mouse
     /// wheel does, delivered as ``drag(at:by:in:)`` delivers its press; the event's location is `point`.
     ///

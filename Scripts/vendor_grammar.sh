@@ -1,7 +1,8 @@
 #!/bin/sh
 # Copies the generated C sources of one tree-sitter grammar repository into
-# ThirdParty/tree-sitter/<repo>, with its licence, and records the version in
-# ThirdParty/tree-sitter/VERSIONS. Package.swift builds them as local targets.
+# ThirdParty/tree-sitter/<repo>, with its upstream queries/highlights*.scm, its licence,
+# and records the version in ThirdParty/tree-sitter/VERSIONS. Package.swift builds
+# them as local targets.
 #
 #   Scripts/vendor_grammar.sh <repo-url> <tag-or-commit> <language>[:<folder>] ...
 #
@@ -15,7 +16,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 if [ $# -lt 3 ]; then
-  sed -n '2,13s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,14s/^# \{0,1\}//p' "$0" >&2
   exit 2
 fi
 URL=$1
@@ -31,8 +32,19 @@ git -C "$TMP/repo" fetch -q --depth 1 "$URL" "$REF"
 git -C "$TMP/repo" checkout -q FETCH_HEAD
 SHA=$(git -C "$TMP/repo" rev-parse HEAD)
 
+# Upstream's highlight queries, the reference the coverage test compares ours with.
+copy_highlights() {
+  for file in "$1"/queries/highlights*.scm; do
+    if [ -f "$file" ]; then
+      mkdir -p "$2/queries"
+      cp "$file" "$2/queries/"
+    fi
+  done
+}
+
 rm -rf "$DEST"
 mkdir -p "$DEST"
+copy_highlights "$TMP/repo" "$DEST"
 for spec in "$@"; do
   language=${spec%%:*}
   folder=.
@@ -51,6 +63,12 @@ for spec in "$@"; do
     if [ -f "$file" ]; then cp "$file" "$DEST/$folder/src/"; fi
   done
   cp "$src"/tree_sitter/*.h "$DEST/$folder/src/tree_sitter/"
+  # Folders the scanner includes from, besides tree_sitter/.
+  for dir in "$src"/*/; do
+    case $(basename "$dir") in tree_sitter) continue ;; esac
+    if [ -d "$dir" ]; then cp -R "${dir%/}" "$DEST/$folder/src/"; fi
+  done
+  if [ "$folder" != . ]; then copy_highlights "$TMP/repo/$folder" "$DEST/$folder"; fi
   guard=TREE_SITTER_$(echo "$language" | tr '[:lower:]' '[:upper:]')_H_
   cat > "$DEST/$folder/include/tree_sitter_$language.h" <<EOF
 // Written by Scripts/vendor_grammar.sh.

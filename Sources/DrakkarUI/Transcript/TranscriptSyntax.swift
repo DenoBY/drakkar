@@ -27,7 +27,8 @@ nonisolated enum TranscriptSyntax {
                     local.append(
                         SyntaxToken(
                             range: (clamped.lowerBound - lineStart)..<(clamped.upperBound - lineStart),
-                            role: tokens[index].role
+                            role: tokens[index].role,
+                            style: tokens[index].style
                         )
                     )
                 }
@@ -61,12 +62,16 @@ nonisolated enum TranscriptSyntax {
         let bounds = cuts.sorted()
         var runs: [TranscriptRun] = []
         for (start, end) in zip(bounds, bounds.dropFirst()) where start < end {
-            let role = tokens.first { $0.range.contains(start) }?.role
+            let token = tokens.first { $0.range.contains(start) }
+            let style = token?.style ?? []
             let isMarked = marks.contains { $0.contains(start) }
             runs.append(
                 TranscriptRun(
                     text: String(decoding: units[start..<end], as: UTF16.self),
-                    ink: role.map { .syntax($0) } ?? .terminal,
+                    ink: token.map { .syntax($0.role) } ?? .terminal,
+                    isBold: style.contains(.bold),
+                    isItalic: style.contains(.italic),
+                    isUnderlined: style.contains(.underline),
                     mark: isMarked ? mark : nil
                 )
             )

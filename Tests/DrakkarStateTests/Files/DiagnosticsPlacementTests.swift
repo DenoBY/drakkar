@@ -57,4 +57,36 @@ struct DiagnosticsPlacementTests {
         let left = FilesStore.diagnostics(stretched, from: typed, to: cut)
         #expect(left.map(\.start.line) == [2])
     }
+
+    @Test("A hint stays only with a tag, which it keeps; other diagnostics keep theirs")
+    func hints() {
+        let text = "<?php\nuse Foo\\Unused;\n$x = oldHelper();\n"
+        func diagnostic(line: Int, _ severity: LSPDiagnostic.Severity, _ tags: [LSPDiagnostic.Tag]?) -> LSPDiagnostic {
+            var item = LSPDiagnostic(
+                range: LSPRange(
+                    start: LSPPosition(line: line, character: 0),
+                    end: LSPPosition(line: line, character: 3)
+                ),
+                severity: severity,
+                message: "\(severity) \(tags ?? [])"
+            )
+            item.tags = tags
+            return item
+        }
+        let placed = FilesStore.diagnostics(
+            [
+                diagnostic(line: 1, .hint, [.unnecessary]),
+                diagnostic(line: 2, .hint, [.deprecated]),
+                diagnostic(line: 2, .hint, nil),
+                diagnostic(line: 2, .hint, []),
+                diagnostic(line: 2, .warning, [.deprecated]),
+                diagnostic(line: 2, .error, nil),
+            ],
+            in: text,
+            encoding: .utf16
+        )
+        #expect(placed.map(\.severity) == [.hint, .hint, .warning, .error])
+        #expect(placed.map(\.tags) == [[.unnecessary], [.deprecated], [.deprecated], []])
+        #expect(placed.first?.start == BufferPosition(line: 1, column: 0))
+    }
 }

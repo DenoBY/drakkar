@@ -229,6 +229,7 @@ package final class FilesStore {
     }
 
     private func handle(_ events: [FileEvent]) {
+        projectFilesChanged(events)
         let documents = tabs.map { (id: $0.id, path: $0.url.path(percentEncoded: false)) }
         let copies = Array(listings.keys)
         // Resolving symlinks touches the disk: it runs off the main actor, once per batch.

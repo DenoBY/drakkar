@@ -68,6 +68,29 @@ struct IncrementalHighlighterTests {
         )
     }
 
+    @Test("Doc comments: an edit inside one reparses its tags, turning a comment into one parses it; TODO follows")
+    func docComments() throws {
+        try check(
+            "a.ts",
+            "/**\n * @param {string} a\n */\nfunction f(a) {}\n/* @returns {number} */\nlet x = 1; // later\n",
+            [("{string} a", "{number} a TODO"), ("/* @returns", "/** @returns"), ("// later", "// fixme later")]
+        )
+        try check(
+            "Job.php",
+            "<?php\n/**\n * @param int $x\n */\nfunction f($x) {}\n/* @var int $y */\n$y = 1;\n",
+            [("int $x", "Shop|int $x"), ("/* @var", "/** @var"), ("$y = 1;", "$y = 1; // TODO")]
+        )
+        // HTML around the code repaints the whole text, doc comments from the colours kept for their text.
+        try check(
+            "page.php",
+            "<p>a</p>\n<?php\n/** @param int $x */\nfunction f($x) {}\n/** @param int $x */\n?>\n<b>b</b>\n",
+            [
+                ("<p>a", "<p>ab"), ("int $x */\nfunction", "string $x */\nfunction"), ("<b>b", "<i>b"),
+                ("/** @param int", "/* @param int"),
+            ]
+        )
+    }
+
     @Test(".env: edits recolour the lines they touch, joined and split lines included")
     func dotenv() throws {
         try check(
@@ -91,6 +114,27 @@ struct IncrementalHighlighterTests {
         #expect(changed.contains(middle))
         #expect(changed.count < line.utf16.count * 3)
         #expect(highlighter.tokens == SyntaxHighlighter.tokens(in: text, language: language))
+    }
+
+    @Test("PHP: an edit recolours only around it without HTML around the code, the whole text with it")
+    func phpLocalEdit() throws {
+        let language = try #require(SyntaxLanguage.forPath("a.php"))
+        let block = "/**\n * @param int $a\n */\nfunction f($a) { return \"x\"; } // c\n"
+        for prefix in ["", "<p>a</p>\n"] {
+            var text = prefix + "<?php\n" + String(repeating: block, count: 500)
+            let highlighter = IncrementalHighlighter(language: language)
+            highlighter.update(text)
+            let middle = (text as NSString).range(of: "int $a", options: .backwards).location
+            text = (text as NSString).replacingCharacters(in: NSRange(location: middle, length: 0), with: "Shop|")
+            let changed = highlighter.update(text)
+            #expect(changed.contains(middle))
+            if prefix.isEmpty {
+                #expect(changed.count < block.utf16.count * 3)
+            } else {
+                #expect(changed == 0..<(text as NSString).length)
+            }
+            #expect(highlighter.tokens == SyntaxHighlighter.tokens(in: text, language: language))
+        }
     }
 
     @Test("A text over the limit leaves no colours and takes them back when it shrinks")

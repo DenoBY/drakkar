@@ -11,6 +11,9 @@ struct DocumentServer {
     /// Short name for the status bar: `pyright`.
     var name: String
     var capabilities: ServerCapabilities
+    /// Whether its answers tell which members the project uses: sourcekit-lsp's do only once a
+    /// build has indexed the project.
+    var findsProjectReferences: Bool
 }
 
 /// What a language server offers an editor, for the completion and signature popups.
@@ -91,6 +94,7 @@ extension FilesStore {
         do {
             let session = try await servers.session(forFile: path, firstLine: firstLine)
             let capabilities = await session.capabilities()
+            let findsProjectReferences = await filesServices.projectIndex(session.key)
             // Re-check after await: the tab may have closed while the server started; a tab
             // without a server has nothing to close later.
             guard isOpen(document, at: path) else { return await startAgainIfRenamed(document) }
@@ -101,14 +105,22 @@ extension FilesStore {
                 await servers.stopAll()
                 return
             }
-            let server = DocumentServer(session: session, key: session.key, name: name, capabilities: capabilities)
+            let server = DocumentServer(
+                session: session,
+                key: session.key,
+                name: name,
+                capabilities: capabilities,
+                findsProjectReferences: findsProjectReferences
+            )
             document.server = server
+            document.usage = [:]
             try await session.synchronize(path: path, text: document.buffer)
             // Re-check after await: a close or another start took the tab's server meanwhile.
             guard document.server?.id == server.id else { return }
             document.languageStatus = Self.status(await session.state(), name: name)
             // Not awaited: the start of the next tab must not wait for a server that may still index.
             Task { await refreshSemanticTokens(of: document, on: server) }
+            lookForUnusedMembers(in: document)
         } catch {
             // Revoke cancels a start in flight, which ends in an error of the server, not a failure.
             guard serversAllowed else {
@@ -221,6 +233,7 @@ extension FilesStore {
     ///     every language would start and stop servers around the pool.
     func textChanged(_ document: EditorDocument, startingServer: Bool = true) {
         guard document.server != nil else { return }
+        lookForUnusedMembers(in: document, after: Self.usageDelay)
         document.syncTask?.cancel()
         document.syncTask = Task { [weak self, weak document] in
             try? await Task.sleep(for: Self.syncDelay)
@@ -265,6 +278,7 @@ extension FilesStore {
     }
 
     func languageServerSaved(_ document: EditorDocument) async {
+        projectFileSaved()
         guard let server = await runningServer(of: document) else { return }
         let path = Self.serverPath(of: document)
         // The pending `didChange` goes first: `didSave` must not reach the server ahead of the
@@ -285,6 +299,7 @@ extension FilesStore {
 
     func closeLanguageServer(of document: EditorDocument) async {
         document.syncTask?.cancel()
+        document.usageTask?.cancel()
         guard let server = document.server else { return }
         document.server = nil
         // Another tab may show the same file; the server keeps it then.
@@ -334,6 +349,7 @@ extension FilesStore {
             document.server = nil
             document.diagnostics = []
             document.semanticTokens = []
+            forgetUnusedMembers(of: document)
             document.languageStatus = .off(name)
         }
         await languageServers?.stopAll()
@@ -543,8 +559,12 @@ extension FilesStore {
             let status = Self.status(state, name: server.name)
             guard document.languageStatus != status else { continue }
             document.languageStatus = status
-            // Colours asked for while the server indexed can miss what it had not read yet.
-            if state == .ready { Task { await refreshSemanticTokens(of: document, on: server) } }
+            // Colours and uses asked for while the server indexed can miss what it had not read yet.
+            if state == .ready {
+                Task { await refreshSemanticTokens(of: document, on: server) }
+                document.usage = [:]
+                lookForUnusedMembers(in: document)
+            }
         }
     }
 
@@ -641,11 +661,20 @@ extension FilesStore {
                 switch item.severity {
                 case .error, nil: .error
                 case .warning: .warning
-                case .information, .hint: .information
+                case .information: .information
+                case .hint: .hint
                 }
-            // Hints (unused names and the like) are not worth a squiggle.
-            if item.severity == .hint { return nil }
-            return EditorDiagnostic(start: start, end: end, severity: severity, message: item.message)
+            let tags = Set(
+                (item.tags ?? []).map { tag -> EditorDiagnostic.Tag in
+                    switch tag {
+                    case .unnecessary: .unnecessary
+                    case .deprecated: .deprecated
+                    }
+                }
+            )
+            // A hint shows nothing but its tags: one without any is not shown.
+            if severity == .hint, tags.isEmpty { return nil }
+            return EditorDiagnostic(start: start, end: end, severity: severity, tags: tags, message: item.message)
         }
     }
 
