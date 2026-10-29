@@ -89,6 +89,7 @@ extension EditorPane {
         }
         let view = MarkdownPreviewView(directory: MarkdownLocation(path: document.path).directory, read: read)
         view.owner = self
+        view.controlsOnTop = modeSwitch.map { [$0] } ?? []
         addSubview(view, positioned: .below, relativeTo: modeSwitch)
         addSubview(previewDivider, positioned: .below, relativeTo: modeSwitch)
         addSubview(previewHandle, positioned: .below, relativeTo: modeSwitch)
@@ -196,6 +197,7 @@ extension EditorPane {
                 modeSwitch.frame = frame
                 window?.invalidateCursorRects(for: codeView)
             }
+            preview?.controlsMoved()
         }
         return source
     }

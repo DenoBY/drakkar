@@ -179,6 +179,18 @@ enum MarkdownPreviewScript {
                   document.body.classList.toggle('split', split);
                   document.body.classList.toggle('preview', !split);
                 },
+                setControls(rects) {
+                  for (const area of document.querySelectorAll('.md-control')) area.remove();
+                  for (const [x, y, width, height] of rects) {
+                    const area = document.createElement('div');
+                    area.className = 'md-control';
+                    Object.assign(area.style, {
+                      position: 'fixed', left: x + 'px', top: y + 'px', width: width + 'px',
+                      height: height + 'px', cursor: 'pointer', zIndex: '2147483647',
+                    });
+                    document.body.appendChild(area);
+                  }
+                },
                 scrollToLine(line) { scrollTo(topOf(line)); },
                 topLine() { return lineAt(window.scrollY); },
                 anchor(id) {

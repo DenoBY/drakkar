@@ -26,7 +26,7 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
     private let webView: PreviewWebView
     private let directory: String
     private let base: URL
-    private var isLoaded = false
+    private(set) var isLoaded = false
     private var isSplit = true
     /// The page to show once the first load finished, the line to scroll it to and whether it is split.
     private var pending: MarkdownPage?
@@ -93,6 +93,34 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
     override func layout() {
         super.layout()
         webView.frame = bounds
+        controlsMoved()
+    }
+
+    // MARK: - Controls on top
+
+    /// Controls floating over the page, such as the Markdown mode switch.
+    var controlsOnTop: [NSView] = [] {
+        didSet { controlsMoved() }
+    }
+    /// The areas the page last got for ``controlsOnTop``, in its pixels from the top left.
+    private var shownControls: [[Double]]?
+
+    /// Gives the page an area with the pointing hand under each control on top, after the controls or
+    /// the preview moved.
+    ///
+    /// WebKit sets the cursor itself, a moment later, from what the page has under the mouse: without
+    /// the area it puts the I-beam back over a control's hand, as the mouse comes off the page's
+    /// scroller onto the control. Clicks never reach the area: the control on top takes them.
+    func controlsMoved() {
+        guard isLoaded else { return }
+        let rects = controlsOnTop.filter { $0.superview != nil && !$0.isHidden }.map { control in
+            let rect = webView.convert(control.bounds, from: control)
+            let top = webView.isFlipped ? rect.minY : webView.bounds.height - rect.maxY
+            return [rect.minX, top, rect.width, rect.height].map(Double.init)
+        }
+        guard rects != shownControls else { return }
+        shownControls = rects
+        call("drakkar.setControls(rects)", ["rects": rects])
     }
 
     /// The view that takes the keyboard: ⌘F, ⌘G and text selection.
@@ -172,6 +200,9 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
     private func loaded() {
         isLoaded = true
         webView.isHidden = false
+        // A new page has none of the areas.
+        shownControls = nil
+        controlsMoved()
         if let pending {
             self.pending = nil
             let line = pendingLine
@@ -215,7 +246,7 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
         Task { _ = await evaluate(body, arguments) }
     }
 
-    private func evaluate(_ body: String, _ arguments: [String: Any]) async -> Any? {
+    func evaluate(_ body: String, _ arguments: [String: Any]) async -> Any? {
         do {
             return try await webView.callAsyncJavaScript(
                 body,
