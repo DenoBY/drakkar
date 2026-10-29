@@ -63,7 +63,10 @@ struct DiagnosticsPlacementTests {
         let text = "<?php\nuse Foo\\Unused;\n$x = oldHelper();\n"
         func diagnostic(line: Int, _ severity: LSPDiagnostic.Severity, _ tags: [LSPDiagnostic.Tag]?) -> LSPDiagnostic {
             var item = LSPDiagnostic(
-                range: LSPRange(start: LSPPosition(line: line, character: 0), end: LSPPosition(line: line, character: 3)),
+                range: LSPRange(
+                    start: LSPPosition(line: line, character: 0),
+                    end: LSPPosition(line: line, character: 3)
+                ),
                 severity: severity,
                 message: "\(severity) \(tags ?? [])"
             )

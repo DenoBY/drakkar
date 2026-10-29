@@ -63,7 +63,7 @@ struct DeclarationNamesTests {
         }
     }
 
-    @Test("An unused mark over a whole declaration or parameter narrows to its name; a name, a use line and deprecated stay")
+    @Test("An unused mark over a declaration or parameter narrows to its name; a name, a use and deprecated stay")
     func narrowsToName() {
         let marks = [
             Self.mark(27, 15, 24, .deprecated),
