@@ -27,13 +27,16 @@ let grammars: [(module: String, repository: String, folder: String)] = [
     ("TreeSitterBash", "tree-sitter-bash", "."),
     ("TreeSitterC", "tree-sitter-c", "."),
     ("TreeSitterCSharp", "tree-sitter-c-sharp", "."),
+    ("TreeSitterComment", "tree-sitter-comment", "."),
     ("TreeSitterCPP", "tree-sitter-cpp", "."),
     ("TreeSitterCSS", "tree-sitter-css", "."),
     ("TreeSitterDockerfile", "tree-sitter-dockerfile", "."),
     ("TreeSitterGo", "tree-sitter-go", "."),
     ("TreeSitterHTML", "tree-sitter-html", "."),
     ("TreeSitterJava", "tree-sitter-java", "."),
+    ("TreeSitterJavadoc", "tree-sitter-javadoc", "."),
     ("TreeSitterJavaScript", "tree-sitter-javascript", "."),
+    ("TreeSitterJSDoc", "tree-sitter-jsdoc", "."),
     ("TreeSitterJSON", "tree-sitter-json", "."),
     ("TreeSitterKotlin", "tree-sitter-kotlin", "."),
     ("TreeSitterLua", "tree-sitter-lua", "."),
@@ -41,6 +44,7 @@ let grammars: [(module: String, repository: String, folder: String)] = [
     ("TreeSitterMarkdown", "tree-sitter-markdown", "tree-sitter-markdown"),
     ("TreeSitterMarkdownInline", "tree-sitter-markdown", "tree-sitter-markdown-inline"),
     ("TreeSitterPHP", "tree-sitter-php", "php"),
+    ("TreeSitterPHPDoc", "tree-sitter-phpdoc", "."),
     ("TreeSitterPython", "tree-sitter-python", "."),
     ("TreeSitterRuby", "tree-sitter-ruby", "."),
     ("TreeSitterRust", "tree-sitter-rust", "."),
@@ -58,6 +62,7 @@ let grammarTargets: [Target] = grammars.map { grammar in
     return .target(
         name: grammar.module,
         path: treeSitter + grammar.repository,
+        // Only the parser and its scanner: C files in src/ folders, such as tree-sitter-comment's, come in by #include.
         sources: [folder + "src/parser.c"]
             + (FileManager.default.fileExists(atPath: scanner) ? [folder + "src/scanner.c"] : []),
         publicHeadersPath: folder + "include",
