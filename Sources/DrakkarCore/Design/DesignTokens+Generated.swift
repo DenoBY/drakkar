@@ -91,6 +91,10 @@ extension DesignTokens {
         package static let searchMatch = RGBA(hex: 0xFFC66D, alpha: 0.25)
         /// ⌘-hover go-to-definition link in the editor: the identifier text and its underline. Darcula hyperlink blue.
         package static let codeLink = RGBA(hex: 0x589DF6)
+        /// Indent guides in the editor: a 1px line per indent level from the first, under the text.
+        package static let editorIndentGuide = RGBA(hex: 0x393B3E)
+        /// Right margin of the editor: a 1px line after column 120, the full height.
+        package static let editorRightMargin = RGBA(hex: 0x45484B)
         /// Pill of the current search hit — the selection colour, so the hit reads as selected; the text on it keeps its own colour.
         package static let searchMatchCurrent = RGBA(hex: 0x214283)
         /// Tool output in the session transcript. 7.3:1 on its background.
@@ -109,7 +113,7 @@ extension DesignTokens {
         package static let scrollerSlot = RGBA(hex: 0xFFFFFF, alpha: 0.05)
         /// Keywords, None, def.
         package static let syntaxKeyword = RGBA(hex: 0xCC7832)
-        /// Function names at definition.
+        /// Function names at definition; calls in PHP and JavaScript, italic when static.
         package static let syntaxFunction = RGBA(hex: 0xFFC66D)
         /// String literals. 4.9:1.
         package static let syntaxString = RGBA(hex: 0x7FA365)
@@ -123,6 +127,52 @@ extension DesignTokens {
         package static let syntaxMagic = RGBA(hex: 0xD67AD6)
         /// Comments. 3.6:1: below 4.5:1, kept from Darcula.
         package static let syntaxComment = RGBA(hex: 0x808080)
+        /// Attributes, annotations and decorators (#[Route], @Override). 6.6:1.
+        package static let syntaxMetadata = RGBA(hex: 0xBBB529)
+        /// Variables in PHP; fields and properties elsewhere. Italic: constants and static fields; bold italic: JavaScript globals. Darcula #9876AA lightened to 5.0:1.
+        package static let syntaxVariable = RGBA(hex: 0xAB90BA)
+        /// Doc comments and docstrings, italic. Darcula #629755 lightened to 5.0:1.
+        package static let syntaxDocComment = RGBA(hex: 0x71A864)
+        /// Doc comment tags (@param), bold italic underlined.
+        package static let syntaxDocTag = RGBA(hex: 0x71A864)
+        /// Value of a doc tag: a JSDoc {type}, a Javadoc parameter name. Darcula #8A653B lightened to 5.0:1.
+        package static let syntaxDocTagValue = RGBA(hex: 0xBC9262)
+        /// HTML inside a doc comment. 5.9:1.
+        package static let syntaxDocMarkup = RGBA(hex: 0x77B767)
+        /// Template name in a doc comment (@template T). 5.8:1.
+        package static let syntaxDocTemplate = RGBA(hex: 0x16BAAC)
+        /// TODO and FIXME in comments, italic. 6.9:1.
+        package static let syntaxTodo = RGBA(hex: 0xA8C023)
+        /// Named arguments in PHP calls (type:). Darcula #467CDA lightened to 5.0:1.
+        package static let syntaxNamedArgument = RGBA(hex: 0x709AE3)
+        /// Built-in functions and types of Python (print, len, str). Darcula #8888C6 lightened to 5.0:1.
+        package static let syntaxBuiltin = RGBA(hex: 0x9595CC)
+        /// Generic type parameters (<T>). Darcula #507874 lightened to 5.0:1.
+        package static let syntaxTypeParameter = RGBA(hex: 0x75A39E)
+        /// HTML and JSX tags, CSS selectors and functions, YAML anchors and aliases. 8.2:1.
+        package static let syntaxMarkupTag = RGBA(hex: 0xE8BF6A)
+        /// HTML and JSX attributes, CSS properties. 7.3:1.
+        package static let syntaxMarkupAttr = RGBA(hex: 0xBABABA)
+        /// HTML attribute values, CSS values and units. 7.1:1.
+        package static let syntaxMarkupValue = RGBA(hex: 0xA5C261)
+        /// HTML entities (&amp;). 4.8:1.
+        package static let syntaxEntity = RGBA(hex: 0x6D9CBE)
+        /// Link text in Markdown, underlined. Darcula #287BDE is 3.4:1; code-link is 5.1:1.
+        package static let syntaxHyperlink = RGBA(hex: 0x589DF6)
+        /// Command names in shell scripts. Darcula #C57633 lightened to 5.0:1.
+        package static let syntaxShellCommand = RGBA(hex: 0xD18A4E)
+        /// Calls of a package function in Go (fmt.Printf). 5.4:1.
+        package static let syntaxPackageCall = RGBA(hex: 0xB09D79)
+        /// Package names in Go (fmt). 7.1:1.
+        package static let syntaxPackage = RGBA(hex: 0xAFBF7E)
+        /// References to types in Go. 5.8:1.
+        package static let syntaxTypeReference = RGBA(hex: 0x6FAFBD)
+        /// Method receivers in Go. 5.7:1.
+        package static let syntaxReceiver = RGBA(hex: 0x4EADE5)
+        /// Rust lifetimes, italic. Darcula #20999D lightened to 5.0:1.
+        package static let syntaxLifetime = RGBA(hex: 0x23AAAE)
+        /// C and C++ macro names. Darcula #908B25 lightened to 5.0:1.
+        package static let syntaxMacro = RGBA(hex: 0xA39E2A)
         /// libghostty background.
         package static let termBackground = RGBA(hex: 0x2B2B2B)
         /// libghostty foreground: terminal pane default text, brighter than text-terminal for readability. 9.7:1 on surface-terminal.

@@ -134,19 +134,29 @@ package final class IncrementalHighlighter {
             let range = moved(token.range.lowerBound)..<moved(token.range.upperBound)
             if range.lowerBound < window.lowerBound {
                 before.append(
-                    SyntaxToken(range: range.lowerBound..<min(range.upperBound, window.lowerBound), role: token.role)
+                    SyntaxToken(
+                        range: range.lowerBound..<min(range.upperBound, window.lowerBound),
+                        role: token.role,
+                        style: token.style
+                    )
                 )
             }
             if range.upperBound > window.upperBound {
                 after.append(
-                    SyntaxToken(range: max(range.lowerBound, window.upperBound)..<range.upperBound, role: token.role)
+                    SyntaxToken(
+                        range: max(range.lowerBound, window.upperBound)..<range.upperBound,
+                        role: token.role,
+                        style: token.style
+                    )
                 )
             }
         }
         var merged: [SyntaxToken] = []
         merged.reserveCapacity(before.count + painted.count + after.count)
         for piece in [before, painted, after].joined() where !piece.range.isEmpty {
-            if let last = merged.last, last.role == piece.role, last.range.upperBound == piece.range.lowerBound {
+            if let last = merged.last, last.role == piece.role, last.style == piece.style,
+                last.range.upperBound == piece.range.lowerBound
+            {
                 merged[merged.count - 1].range = last.range.lowerBound..<piece.range.upperBound
             } else {
                 merged.append(piece)

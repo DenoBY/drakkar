@@ -51,16 +51,16 @@ package enum MarkdownStylesheet {
 
     /// The `class` of a syntax role in fenced code.
     package static func className(of role: SyntaxRole) -> String {
-        switch role {
-        case .keyword: "sx-keyword"
-        case .function: "sx-function"
-        case .string: "sx-string"
-        case .number: "sx-number"
-        case .selfReference: "sx-self"
-        case .parameter: "sx-param"
-        case .magic: "sx-magic"
-        case .comment: "sx-comment"
-        }
+        "sx-\(role.name)"
+    }
+
+    /// The `class` attribute of a token in fenced code: its role's class, then one per style.
+    package static func classNames(of token: SyntaxToken) -> String {
+        var names = [className(of: token.role)]
+        if token.style.contains(.italic) { names.append("sx-italic") }
+        if token.style.contains(.bold) { names.append("sx-bold") }
+        if token.style.contains(.underline) { names.append("sx-underline") }
+        return names.joined(separator: " ")
     }
 
     /// The broken-picture icon of the "not found" frame, 14 points, in the muted text colour.
@@ -85,7 +85,13 @@ package enum MarkdownStylesheet {
         let divider = Color.borderDivider.css
         // The box stands where the bullet would, its gap to the text that of the bullet.
         let boxMargin = "0 \(Metrics.listIndent - Metrics.box)px 0 -\(Metrics.listIndent)px"
-        let syntax = SyntaxRole.allCases.map { ".\(className(of: $0)) { color: \($0.color.css); }" }
+        let syntax =
+            SyntaxRole.allCases.compactMap { role in
+                role.color.map { ".\(className(of: role)) { color: \($0.css); }" }
+            } + [
+                ".sx-italic { font-style: italic; }", ".sx-bold { font-weight: 700; }",
+                ".sx-underline { text-decoration: underline; }",
+            ]
         return """
             :root { color-scheme: dark; }
             html, body { margin: 0; padding: 0; background: \(Color.surfaceTerminal.css); }

@@ -99,7 +99,7 @@ package struct DiffLineRenderer {
         let length = string.length
         for token in tokens {
             guard let range = Self.clamp(token.range, to: length) else { continue }
-            string.addAttribute(.foregroundColor, value: token.role.color.nsColor, range: range)
+            SyntaxAttributes.add(token, to: string, range: range)
         }
         let ctLine = CTLineCreateWithAttributedString(string)
         let rects = highlights.compactMap { highlight -> (CGRect, NSColor)? in

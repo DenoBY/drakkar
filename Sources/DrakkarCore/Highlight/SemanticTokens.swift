@@ -105,12 +105,14 @@ package enum SemanticTokens {
             while index < laid.count, laid[index].range.lowerBound < rest.upperBound, !rest.isEmpty {
                 let cut = laid[index].range
                 if cut.lowerBound > rest.lowerBound {
-                    pieces.append(SyntaxToken(range: rest.lowerBound..<cut.lowerBound, role: token.role))
+                    pieces.append(
+                        SyntaxToken(range: rest.lowerBound..<cut.lowerBound, role: token.role, style: token.style)
+                    )
                 }
                 rest = min(max(cut.upperBound, rest.lowerBound), rest.upperBound)..<rest.upperBound
                 index += 1
             }
-            if !rest.isEmpty { pieces.append(SyntaxToken(range: rest, role: token.role)) }
+            if !rest.isEmpty { pieces.append(SyntaxToken(range: rest, role: token.role, style: token.style)) }
         }
         return (pieces + laid).sorted { $0.range.lowerBound < $1.range.lowerBound }
     }
@@ -131,7 +133,8 @@ package enum SemanticTokens {
             guard token.range.lowerBound > oldEnd else { return nil }
             return SyntaxToken(
                 range: (token.range.lowerBound + delta)..<(token.range.upperBound + delta),
-                role: token.role
+                role: token.role,
+                style: token.style
             )
         }
     }

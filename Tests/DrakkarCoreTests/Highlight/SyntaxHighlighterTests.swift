@@ -1,4 +1,5 @@
 import Foundation
+import SwiftTreeSitter
 import Testing
 
 @testable import DrakkarCore
@@ -560,10 +561,73 @@ struct SyntaxHighlighterTests {
         #expect(SyntaxLanguage.forFenceTag("brainfuck") == nil)
     }
 
-    @Test("Each role has its design-system colour")
+    @Test("Each role has its design-system colour and style, no two roles both alike")
     func colors() {
         #expect(SyntaxRole.keyword.color == DesignTokens.Color.syntaxKeyword)
         #expect(SyntaxRole.comment.color == DesignTokens.Color.syntaxComment)
-        #expect(Set(SyntaxRole.allCases.map(\.color)).count == SyntaxRole.allCases.count)
+        #expect(SyntaxRole.docTag.color == SyntaxRole.docComment.color)
+        #expect(SyntaxRole.docComment.style == .italic)
+        #expect(SyntaxRole.docTag.style == [.bold, .italic, .underline])
+        #expect(SyntaxRole.text.color == nil)
+        struct Look: Hashable {
+            let color: RGBA?
+            let style: SyntaxStyle
+        }
+        let looks = Set(SyntaxRole.allCases.map { Look(color: $0.color, style: $0.style) })
+        #expect(looks.count == SyntaxRole.allCases.count)
+        #expect(Set(SyntaxRole.allCases.map(\.name)).count == SyntaxRole.allCases.count)
+    }
+
+    @Test("A capture names a role and the styles it adds; an unknown name paints nothing")
+    func captureNames() {
+        for role in SyntaxRole.allCases {
+            #expect(GrammarQueries.paint(forCapture: role.name) == CapturePaint(role: role, style: role.style))
+        }
+        #expect(GrammarQueries.paint(forCapture: "variable.italic") == CapturePaint(role: .variable, style: .italic))
+        #expect(
+            GrammarQueries.paint(forCapture: "function.bold.italic")
+                == CapturePaint(role: .function, style: [.bold, .italic])
+        )
+        #expect(GrammarQueries.paint(forCapture: "plain") == CapturePaint(role: nil, style: []))
+        #expect(GrammarQueries.paint(forCapture: "variable.slanted") == nil)
+        #expect(GrammarQueries.paint(forCapture: "plain.italic") == nil)
+        #expect(GrammarQueries.paint(forCapture: "_name") == nil)
+    }
+
+    @Test("Inside a doc comment a node takes its own colour and keeps the comment's style; elsewhere it replaces both")
+    func docCommentOverlay() throws {
+        let python = try #require(SyntaxLanguage.python.grammar)
+        let highlights = """
+            (assignment right: (string) @string.bold)
+            (expression_statement (string) @doc-comment)
+            (string) @doc-comment
+            (expression_statement (string (string_start) @doc-tag))
+            (expression_statement (string (string_content) @variable))
+            (escape_sequence) @keyword
+            (expression_statement (string (string_end) @text))
+            (identifier) @variable.italic
+            """
+        let language = SyntaxLanguage(
+            "overlay",
+            [".overlay"],
+            grammar: python.language.tsLanguage,
+            highlights: highlights
+        )
+        let code = "\"\"\"Doc \\t end\"\"\"\nx = \"a\\tb\"\n"
+        let source = code as NSString
+        let tokens = SyntaxHighlighter.tokens(in: code, language: language).map { token in
+            "\(token.role)\(token.style.isEmpty ? "" : ".\(token.style.rawValue)"):"
+                + source.substring(with: NSRange(location: token.range.lowerBound, length: token.range.count))
+        }
+        let italic = SyntaxStyle.italic.rawValue
+        let bold = SyntaxStyle.bold.rawValue
+        let tag = SyntaxStyle([.bold, .italic, .underline]).rawValue
+        #expect(
+            tokens == [
+                "docTag.\(tag):\"\"\"", "variable.\(italic):Doc ", "keyword.\(italic):\\t", "variable.\(italic): end",
+                "text.\(italic):\"\"\"",
+                "variable.\(italic):x", "string.\(bold):\"a", "keyword:\\t", "string.\(bold):b\"",
+            ]
+        )
     }
 }

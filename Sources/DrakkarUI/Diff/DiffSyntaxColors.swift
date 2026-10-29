@@ -131,7 +131,13 @@ package nonisolated struct DiffSyntaxColors: Sendable {
                 let lower = max(token.range.lowerBound, lineStart)
                 let upper = min(token.range.upperBound, lineEnd)
                 if upper > lower {
-                    lineTokens.append(SyntaxToken(range: (lower - lineStart)..<(upper - lineStart), role: token.role))
+                    lineTokens.append(
+                        SyntaxToken(
+                            range: (lower - lineStart)..<(upper - lineStart),
+                            role: token.role,
+                            style: token.style
+                        )
+                    )
                 }
                 // A token running past this line (a multi-line string) continues on the next one.
                 guard token.range.upperBound <= lineEnd + 1 else { break }

@@ -434,12 +434,11 @@ final class TranscriptCanvas: NSView {
             let start = utf16.index(utf16.startIndex, offsetBy: part.lowerBound - range.lowerBound)
             let end = utf16.index(start, offsetBy: part.count)
             let text = String(run.text[start..<end])
-            result.append(
-                NSAttributedString(
-                    string: text,
-                    attributes: [.font: style.font(for: run), .foregroundColor: style.color(run.ink)]
-                )
-            )
+            var attributes: [NSAttributedString.Key: Any] = [
+                .font: style.font(for: run), .foregroundColor: style.color(run.ink),
+            ]
+            if run.isUnderlined { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+            result.append(NSAttributedString(string: text, attributes: attributes))
         }
         return result
     }

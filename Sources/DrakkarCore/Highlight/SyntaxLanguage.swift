@@ -129,9 +129,8 @@ final class Grammar: Sendable {
 struct GrammarQueries: Sendable {
     let highlights: Query
     let injections: Query?
-    /// By capture index: the role a capture paints, `.some(nil)` for one that clears colour back to
-    /// plain, `nil` for a helper capture that only predicates read.
-    let paints: [SyntaxRole??]
+    /// By capture index: what a capture paints, `nil` for a helper capture that only predicates read.
+    let paints: [CapturePaint?]
     /// Some injection parses all its matches as one document, so an edit anywhere can recolour it all.
     let combinesInjections: Bool
 
@@ -151,20 +150,25 @@ struct GrammarQueries: Sendable {
         }
     }
 
-    private static func paint(forCapture name: String) -> SyntaxRole?? {
-        switch name {
-        case "keyword": .some(.keyword)
-        case "function": .some(.function)
-        case "string": .some(.string)
-        case "number": .some(.number)
-        case "self": .some(.selfReference)
-        case "parameter": .some(.parameter)
-        case "magic": .some(.magic)
-        case "comment": .some(.comment)
-        case "plain": .some(nil)
-        default: nil
+    /// What a capture named `role[.style…]` paints — `@variable.italic` — or `@plain`; `nil` for any other name.
+    static func paint(forCapture name: String) -> CapturePaint? {
+        let parts = name.split(separator: ".").map(String.init)
+        guard let first = parts.first else { return nil }
+        if first == "plain" { return parts.count == 1 ? CapturePaint(role: nil, style: []) : nil }
+        guard let role = SyntaxRole.allCases.first(where: { $0.name == first }) else { return nil }
+        var style = role.style
+        for part in parts.dropFirst() {
+            guard let added = SyntaxStyle(name: part) else { return nil }
+            style.insert(added)
         }
+        return CapturePaint(role: role, style: style)
     }
+}
+
+/// What a highlight capture paints: a role in a style, or plain with no role.
+struct CapturePaint: Sendable, Hashable {
+    let role: SyntaxRole?
+    let style: SyntaxStyle
 }
 
 /// Queries compiled once, on whichever thread asks first.
@@ -182,7 +186,7 @@ private final class LazyQueries: Sendable {
 // MARK: - Languages
 
 extension SyntaxLanguage {
-    private init(
+    init(
         _ name: String,
         _ extensions: [String],
         aliases: [String] = [],

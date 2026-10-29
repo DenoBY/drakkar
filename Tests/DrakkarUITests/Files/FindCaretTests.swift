@@ -64,7 +64,7 @@ struct SearchHitColourTests {
 
     @Test("Text on a search hit keeps its syntax colours, the current hit too")
     func hitKeepsSyntaxColours() {
-        let expected = [SyntaxRole.keyword.color.nsColor, Theme.Color.textTerminal.nsColor]
+        let expected = [DesignTokens.Color.syntaxKeyword.nsColor, Theme.Color.textTerminal.nsColor]
         #expect(colours(on: .searchMatch) == expected)
         #expect(colours(on: .currentSearchMatch) == expected)
     }

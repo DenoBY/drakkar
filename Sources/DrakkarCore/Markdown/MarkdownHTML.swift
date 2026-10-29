@@ -186,7 +186,7 @@ private struct MarkdownHTMLWriter {
         html += "data-md-copy=\"\(MarkdownHTML.escape(source))\">\(MarkdownStylesheet.copyIcon)</button></div>\n"
     }
 
-    /// The code with each token in a `span` of its role's class.
+    /// The code with each token in a `span` of its role's and its style's classes.
     private static func highlighted(_ source: String, language: SyntaxLanguage) -> String {
         let text = source as NSString
         var out = ""
@@ -196,7 +196,7 @@ private struct MarkdownHTMLWriter {
                 out += MarkdownHTML.escape(text.substring(with: NSRange(position..<token.range.lowerBound)))
             }
             let piece = MarkdownHTML.escape(text.substring(with: NSRange(token.range)))
-            out += "<span class=\"\(MarkdownStylesheet.className(of: token.role))\">\(piece)</span>"
+            out += "<span class=\"\(MarkdownStylesheet.classNames(of: token))\">\(piece)</span>"
             position = token.range.upperBound
         }
         if position < text.length {

@@ -162,44 +162,81 @@ struct SourceText {
     }
 }
 
-/// Roles of each UTF-16 unit of a window of the text, painted capture by capture.
+/// Roles and styles of each UTF-16 unit of a window of the text, painted capture by capture.
+///
+/// A paint replaces the role of the units under it, and their style too, except inside a role that
+/// passes its style on (``SyntaxRole/stylesInside``): a tag in a doc comment takes its own colour and
+/// keeps the comment's italic.
 struct RoleCanvas {
     let window: Range<Int>
     /// 0 is plain, otherwise the index of the role in `SyntaxRole.allCases` plus one.
     private var units: [UInt8]
+    /// The whole style of each unit.
+    private var styles: [UInt8]
+    /// The part of each unit's style passed on by the roles it lies inside.
+    private var inherited: [UInt8]
 
     init(window: Range<Int>) {
         self.window = window
         units = [UInt8](repeating: 0, count: window.count)
+        styles = units
+        inherited = units
     }
 
+    /// Paints `range` in `role` and its own style.
     mutating func paint(_ range: Range<Int>, _ role: SyntaxRole?) {
+        paint(range, role, style: role?.style ?? [])
+    }
+
+    /// Paints `range` in `role` and `style`; a `nil` role makes it plain, without style.
+    mutating func paint(_ range: Range<Int>, _ role: SyntaxRole?, style: SyntaxStyle) {
         let lower = max(range.lowerBound, window.lowerBound)
         let upper = min(range.upperBound, window.upperBound)
         guard lower < upper else { return }
         let code = role.map { RoleCanvas.code(of: $0) } ?? 0
-        for index in (lower - window.lowerBound)..<(upper - window.lowerBound) { units[index] = code }
+        for index in (lower - window.lowerBound)..<(upper - window.lowerBound) {
+            guard code != 0 else {
+                (units[index], styles[index], inherited[index]) = (0, 0, 0)
+                continue
+            }
+            var passed = inherited[index]
+            if Self.stylesInside[Int(units[index])] { passed |= styles[index] }
+            units[index] = code
+            styles[index] = style.rawValue | passed
+            inherited[index] = passed
+        }
     }
 
-    /// Runs of one role, in order; plain runs give no token.
+    /// Runs of one role in one style, in order; plain runs give no token.
     func tokens() -> [SyntaxToken] {
         var tokens: [SyntaxToken] = []
         var start = 0
         while start < units.count {
             let code = units[start]
+            let style = styles[start]
             var end = start + 1
-            while end < units.count, units[end] == code { end += 1 }
+            while end < units.count, units[end] == code, styles[end] == style { end += 1 }
             if code != 0 {
                 let range = (start + window.lowerBound)..<(end + window.lowerBound)
-                tokens.append(SyntaxToken(range: range, role: SyntaxRole.allCases[Int(code) - 1]))
+                tokens.append(
+                    SyntaxToken(
+                        range: range,
+                        role: Self.roles[Int(code) - 1],
+                        style: SyntaxStyle(rawValue: style)
+                    )
+                )
             }
             start = end
         }
         return tokens
     }
 
+    private static let roles = SyntaxRole.allCases
+    /// By code: whether the role passes its style on to what lies inside it; plain does not.
+    private static let stylesInside = [false] + roles.map(\.stylesInside)
+
     private static func code(of role: SyntaxRole) -> UInt8 {
-        UInt8(SyntaxRole.allCases.firstIndex(of: role) ?? 0) + 1
+        UInt8(roles.firstIndex(of: role) ?? 0) + 1
     }
 }
 
@@ -294,23 +331,31 @@ enum SyntaxLayer {
         while let match = cursor.next() {
             guard match.predicates.isEmpty || match.allowed(in: context) else { continue }
             for capture in match.captures where capture.index < queries.paints.count {
-                guard let role = queries.paints[capture.index] else { continue }
+                guard let paint = queries.paints[capture.index] else { continue }
                 let range = capture.node.range
-                paints.append(Paint(range: range.location..<NSMaxRange(range), role: role, pattern: match.patternIndex))
+                paints.append(
+                    Paint(range: range.location..<NSMaxRange(range), paint: paint, pattern: match.patternIndex)
+                )
             }
         }
         // Inner nodes over outer ones; of captures of one node the first pattern wins, as in
         // tree-sitter's own highlighter.
         paints.sort { lhs, rhs in
-            lhs.range.count != rhs.range.count ? lhs.range.count > rhs.range.count : lhs.pattern > rhs.pattern
+            if lhs.range.count != rhs.range.count { return lhs.range.count > rhs.range.count }
+            if lhs.range.lowerBound != rhs.range.lowerBound { return lhs.range.lowerBound < rhs.range.lowerBound }
+            return lhs.pattern > rhs.pattern
         }
-        for paint in paints { canvas.paint(paint.range, paint.role) }
+        for (index, paint) in paints.enumerated() {
+            // Only the winner of one node paints: a loser under it would pass on its style as an outer node.
+            if index + 1 < paints.count, paints[index + 1].range == paint.range { continue }
+            canvas.paint(paint.range, paint.paint.role, style: paint.paint.style)
+        }
     }
 
-    /// One capture to paint: `nil` paints plain.
+    /// One capture to paint.
     private struct Paint {
         let range: Range<Int>
-        let role: SyntaxRole?
+        let paint: CapturePaint
         let pattern: Int
     }
 

@@ -77,15 +77,32 @@ extension UIProbe {
         return found
     }
 
-    /// The syntax role the editor colours the first `piece` of its text with; `nil` for plain text, or
-    /// a failure when the text has no such piece.
+    /// The syntax role the editor draws the first `piece` of its text in, told by colour and style;
+    /// `nil` for plain text, or a failure when the text has no such piece.
+    ///
+    /// Of roles of one colour the one whose own style is the most of the text's wins: a doc tag, not
+    /// the doc comment it shares its colour with.
     func syntaxRole(of piece: String, in editor: NSTextView) throws(ScenarioCheckFailure) -> SyntaxRole? {
         let range = (editor.string as NSString).range(of: piece)
         guard range.location != NSNotFound, let storage = editor.textStorage else {
             throw ScenarioCheckFailure(expected: "“\(piece)” in the editor", actual: editor.string)
         }
-        let color = storage.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor
-        return SyntaxRole.allCases.first { $0.color.nsColor == color }
+        let attributes = storage.attributes(at: range.location, effectiveRange: nil)
+        let color = attributes[.foregroundColor] as? NSColor
+        var style: SyntaxStyle = []
+        if let font = attributes[.font] as? NSFont {
+            let traits = NSFontManager.shared.traits(of: font)
+            if traits.contains(.italicFontMask) { style.insert(.italic) }
+            if traits.contains(.boldFontMask) { style.insert(.bold) }
+        }
+        if (attributes[.underlineStyle] as? Int ?? 0) != 0 { style.insert(.underline) }
+        let plain = Theme.Color.textTerminal.nsColor
+        return SyntaxRole.allCases
+            .filter { role in
+                (role.color?.nsColor ?? plain) == color && role.style.isSubset(of: style)
+                    && (role.color != nil || !style.isEmpty)
+            }
+            .max { $0.style.rawValue.nonzeroBitCount < $1.style.rawValue.nonzeroBitCount }
     }
 
     /// True for the editor's code view, as opposed to a field's editor.
