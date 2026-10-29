@@ -182,7 +182,9 @@ package final class GitLogStore {
         applyText()
     }
 
-    /// Drops the reloads under way: what they read is not applied. The caller reloads after its change.
+    /// Drops the reloads under way: what they read is not applied.
+    ///
+    /// The caller reloads after its change.
     func dropReloadsInFlight() {
         generation += 1
     }

@@ -1,7 +1,8 @@
 import Foundation
 
-/// The local branches whose commits are kept elsewhere: in HEAD, or in the branch's own upstream. Looser than
-/// `git branch -d`, which asks only the upstream of a branch that has one.
+/// The local branches whose commits are kept elsewhere: in HEAD, or in the branch's own upstream.
+///
+/// Looser than `git branch -d`, which asks only the upstream of a branch that has one.
 package struct MergedBranches: Sendable, Hashable {
     /// Local branches HEAD holds, by short name.
     package var intoHead: Set<String>

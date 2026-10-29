@@ -4,8 +4,10 @@ import Testing
 
 @testable import DrakkarServices
 
-@Suite("CLIGitClient: unpushed commits, merged branches, deleting and restoring branches",
-    .enabled(if: TempRepository.gitAvailable, "git is not installed"))
+@Suite(
+    "CLIGitClient: unpushed commits, merged branches, deleting and restoring branches",
+    .enabled(if: TempRepository.gitAvailable, "git is not installed")
+)
 struct GitBranchDeleteTests {
     let git = TempRepository.client
 
@@ -74,8 +76,10 @@ struct GitBranchDeleteTests {
         try await repo.git("push", "-q", "-u", "origin", "gone")
         try await setup.origin.git("branch", "-q", "-D", "gone")
         try await repo.git("fetch", "-q", "--prune")
-        #expect(try await repo.git("for-each-ref", "--format=%(upstream:trackshort)%(upstream)", "refs/heads/gone")
-            == "refs/remotes/origin/gone")
+        #expect(
+            try await repo.git("for-each-ref", "--format=%(upstream:trackshort)%(upstream)", "refs/heads/gone")
+                == "refs/remotes/origin/gone"
+        )
         #expect(await git.unpushedHeadCommits(in: repo.url).isEmpty)
         let own = try await setup.commit("own")
         #expect(await git.unpushedHeadCommits(in: repo.url) == [own])
@@ -248,7 +252,10 @@ struct GitBranchDeleteTests {
         try await repo.git("push", "-q", "origin", "main:refs/heads/kept")
         let hook = setup.origin.url.appending(path: "hooks/pre-receive")
         try setup.origin.write("hooks/pre-receive", "#!/bin/sh\necho 'protected branch' >&2\nexit 1\n")
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path(percentEncoded: false))
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: hook.path(percentEncoded: false)
+        )
         await #expect(throws: GitError.pushRejected(.remote(reason: "pre-receive hook declined"))) {
             try await git.deleteRemoteBranch("kept", remote: "origin", in: repo.url)
         }

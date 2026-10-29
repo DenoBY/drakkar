@@ -8,7 +8,8 @@ import Testing
 @MainActor
 @Suite("Deleting branches picked in the Git log", .timeLimit(.minutes(1)))
 struct GitBranchDeletionTests {
-    /// A repository on `main` with an `origin` in a bare repository next to it:
+    /// A repository on `main` with an `origin` in a bare repository next to it.
+    ///
     /// - `feature/escape-fields`: two commits of its own, pushed with its upstream on origin;
     /// - `feature/worktree-fix`: at `main`, starred, with its upstream on origin;
     /// - `worktree-wf_01b6360a`: at `main`, also on origin without an upstream;
@@ -122,7 +123,10 @@ struct GitBranchDeletionTests {
         log.filters = filters
         #expect(await eventually { log.commits.first?.subject == "escape 2" })
         let tips = try await disk.git(
-            "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads", in: repo
+            "for-each-ref",
+            "--format=%(refname:short) %(objectname)",
+            "refs/heads",
+            in: repo
         )
 
         let result = try #require(await log.deleteBranches(log.deletionPlan(for: Self.mixed)))
@@ -143,7 +147,10 @@ struct GitBranchDeletionTests {
         #expect(restored.restored.count == 4)
         #expect(restored.failureLines.isEmpty)
         let back = try await disk.git(
-            "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads", in: repo
+            "for-each-ref",
+            "--format=%(refname:short) %(objectname)",
+            "refs/heads",
+            in: repo
         )
         #expect(back == tips)
         // The remote branch is gone, and the upstream comes back all the same.
@@ -152,7 +159,10 @@ struct GitBranchDeletionTests {
             try await disk.git("config", "branch.feature/escape-fields.merge", in: repo)
                 == "refs/heads/feature/escape-fields"
         )
-        #expect(try await disk.git("config", "branch.feature/worktree-fix.merge", in: repo) == "refs/heads/feature/worktree-fix")
+        #expect(
+            try await disk.git("config", "branch.feature/worktree-fix.merge", in: repo)
+                == "refs/heads/feature/worktree-fix"
+        )
         #expect(log.refs.contains { $0.name == "feature/escape-fields" })
         #expect(project.isFavourite(escape))
         withExtendedLifetime(disk) {}

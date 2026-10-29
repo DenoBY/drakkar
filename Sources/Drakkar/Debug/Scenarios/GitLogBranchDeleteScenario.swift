@@ -256,17 +256,23 @@ enum GitLogBranchDeleteScenario {
         rows.map { $0.isSelected ? "[\($0.name)]" : $0.name }.joined(separator: " | ")
     }
 
-    /// Where the graph of each row of the log is drawn in the unpushed green, by subject: its dot, the line
-    /// above the dot and the line below it.
+    /// Where a row's graph is drawn in the unpushed green: its dot, the line above the dot and the line below it.
+    private struct Green {
+        let dot: Bool
+        let above: Bool
+        let below: Bool
+    }
+
+    /// Where the graph of each row of the log is drawn in the unpushed green, by subject.
     private static func greens(
         in window: NSWindow,
         s: ScenarioContext
-    ) throws -> [String: (dot: Bool, above: Bool, below: Bool)] {
+    ) throws -> [String: Green] {
         let list = try s.found(
             s.ui.views(in: window).first { $0.accessibilityRole() == .list && $0.accessibilityLabel() == "Commits" },
             "the log's commits"
         )
-        var found: [String: (dot: Bool, above: Bool, below: Bool)] = [:]
+        var found: [String: Green] = [:]
         for element in list.accessibilityChildren() ?? [] {
             guard let row = element as? NSAccessibilityElement, let subject = row.accessibilityLabel() else { continue }
             let frame = row.accessibilityFrameInParentSpace()
@@ -283,7 +289,7 @@ enum GitLogBranchDeleteScenario {
         in rect: NSRect,
         of view: NSView,
         s: ScenarioContext
-    ) throws -> (dot: Bool, above: Bool, below: Bool) {
+    ) throws -> Green {
         let bitmap = try s.found(view.bitmapImageRepForCachingDisplay(in: rect), "a bitmap of the log")
         view.cacheDisplay(in: rect, to: bitmap)
         let scale = CGFloat(bitmap.pixelsWide) / rect.width
@@ -314,7 +320,7 @@ enum GitLogBranchDeleteScenario {
             widest = max(widest, run)
         }
         // Lines are 2 points wide, dots 8 across.
-        return (CGFloat(widest) / scale > 4, above, below)
+        return Green(dot: CGFloat(widest) / scale > 4, above: above, below: below)
     }
 
     // MARK: - The branch tree and the filter

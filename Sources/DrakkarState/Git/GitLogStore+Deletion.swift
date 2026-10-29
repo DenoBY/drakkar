@@ -48,8 +48,9 @@ extension GitLogStore {
     }
 
     /// Deletes the branches of `plan`, which the user agreed to, after reading the branches again: one that moved
-    /// since, or was merged then and now needs a question, is kept. A branch git refuses is reported and the
-    /// others still go.
+    /// since, or was merged then and now needs a question, is kept.
+    ///
+    /// A branch git refuses is reported and the others still go.
     ///
     /// - Parameter plan: The plan the menu or the question showed.
     /// - Returns: What went, stayed and failed, with the Undo of the local branches; `nil` while another
