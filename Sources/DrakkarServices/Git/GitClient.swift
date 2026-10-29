@@ -133,6 +133,34 @@ package protocol GitClient: Sendable {
     /// branch and no remote-tracking branch.
     func uniqueCommits(branches: [String], in repository: URL) async throws -> Int
 
+    /// Returns the local branches merged into HEAD or into their own upstream, read with two git processes
+    /// whatever the number of branches.
+    func mergedBranches(in repository: URL) async throws -> MergedBranches
+
+    /// Returns how many commits each of `refs` would take with it when all of `refs` are deleted: those it
+    /// reaches and no other local or remote-tracking branch does. Commits two of them share count for both.
+    ///
+    /// - Parameters:
+    ///   - refs: Full ref names of local and remote-tracking branches: `refs/heads/x`, `refs/remotes/origin/x`.
+    ///   - repository: The working copy.
+    /// - Returns: The count by full ref name, `0` for a ref whose commits other branches hold.
+    /// - Throws: `GitError`.
+    func lostCommits(deleting refs: [String], in repository: URL) async throws -> [String: Int]
+
+    /// Returns the upstream the local branch `name` has in its config, `nil` when it has none.
+    func tracking(of name: String, in repository: URL) async throws -> BranchTracking?
+
+    /// Writes `tracking` as the upstream of the local branch `name` into its config, whether the remote branch
+    /// exists or not.
+    func setTracking(_ tracking: BranchTracking, of name: String, in repository: URL) async throws
+
+    /// Returns the commits of HEAD its upstream does not have, merges included; without an upstream, or when git
+    /// refuses it (gone, a detached HEAD), those no remote-tracking branch has.
+    ///
+    /// Empty when there are no remote-tracking branches at all, when git cannot answer either, and when the
+    /// task is cancelled: it never throws.
+    func unpushedHeadCommits(in repository: URL) async -> Set<String>
+
     /// Returns the commits the local branch `name` pointed at, one per reflog entry, newest first: the
     /// last is where it was made. Empty when the reflog is off.
     func reflogTips(of name: String, in repository: URL) async throws -> [String]
@@ -213,6 +241,12 @@ package protocol GitClient: Sendable {
 
     /// Sends a branch to a remote.
     func push(_ request: PushRequest, in repository: URL) async throws
+
+    /// Deletes the branch `name` on `remote` for everyone (`git push <remote> --delete`), its remote-tracking
+    /// branch with it; a branch the remote no longer has counts as deleted.
+    ///
+    /// - Throws: `GitError.pushRejected` when the remote refuses, as for a protected branch; another `GitError`.
+    func deleteRemoteBranch(_ name: String, remote: String, in repository: URL) async throws
 
     /// Returns the URL of a remote as configured (`git remote get-url`), `nil` when there is no such remote.
     func remoteURL(name: String, in repository: URL) async throws -> String?
