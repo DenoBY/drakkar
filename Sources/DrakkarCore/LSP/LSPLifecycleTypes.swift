@@ -53,6 +53,10 @@ package struct InitializeParams: Sendable, Hashable, Codable {
             "synchronization": ["didSave": true],
             // Location is simpler to handle; LocationLink is still parsed because some servers send it anyway.
             "definition": ["linkSupport": false],
+            "implementation": ["linkSupport": false],
+            "references": [:],
+            // The tree tells which type holds a member.
+            "documentSymbol": ["hierarchicalDocumentSymbolSupport": true],
             "publishDiagnostics": ["relatedInformation": false, "tagSupport": ["valueSet": [1, 2]]],
             "completion": [
                 "contextSupport": true,
@@ -128,6 +132,10 @@ package struct ServerCapabilities: Sendable, Hashable, Decodable {
     package var signatureRetriggerCharacters: [String] = []
     package var hasDefinition = false
     package var hasWorkspaceSymbol = false
+    package var hasReferences = false
+    package var hasDocumentSymbol = false
+    /// Whether the server finds what implements a declaration, or what it implements.
+    package var hasImplementation = false
     /// Names of the semantic token types and modifiers, when the server colours whole documents.
     package var semanticTokensLegend: SemanticTokensLegend?
 
@@ -162,6 +170,9 @@ package struct ServerCapabilities: Sendable, Hashable, Decodable {
         }
         hasDefinition = Self.isProvided(json["definitionProvider"])
         hasWorkspaceSymbol = Self.isProvided(json["workspaceSymbolProvider"])
+        hasReferences = Self.isProvided(json["referencesProvider"])
+        hasDocumentSymbol = Self.isProvided(json["documentSymbolProvider"])
+        hasImplementation = Self.isProvided(json["implementationProvider"])
         if let provider = json["semanticTokensProvider"], Self.isProvided(provider["full"]),
             let legend = provider["legend"]
         {
@@ -287,6 +298,33 @@ package struct TextDocumentPositionParams: Sendable, Hashable, Codable {
     package init(uri: DocumentURI, position: LSPPosition) {
         textDocument = TextDocumentIdentifier(uri: uri)
         self.position = position
+    }
+}
+
+/// Parameters of `workspace/symbol`.
+package struct WorkspaceSymbolParams: Sendable, Hashable, Codable {
+    package var query: String
+
+    package init(query: String) {
+        self.query = query
+    }
+}
+
+/// Parameters of `textDocument/references`.
+package struct ReferenceParams: Sendable, Hashable, Codable {
+    package struct Context: Sendable, Hashable, Codable {
+        package var includeDeclaration: Bool
+    }
+
+    package var textDocument: TextDocumentIdentifier
+    package var position: LSPPosition
+    package var context: Context
+
+    /// Asks for the uses of the symbol at `position`, its declaration left out.
+    package init(uri: DocumentURI, position: LSPPosition) {
+        textDocument = TextDocumentIdentifier(uri: uri)
+        self.position = position
+        context = Context(includeDeclaration: false)
     }
 }
 

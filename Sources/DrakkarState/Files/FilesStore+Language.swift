@@ -103,12 +103,14 @@ extension FilesStore {
             }
             let server = DocumentServer(session: session, key: session.key, name: name, capabilities: capabilities)
             document.server = server
+            document.usage = [:]
             try await session.synchronize(path: path, text: document.buffer)
             // Re-check after await: a close or another start took the tab's server meanwhile.
             guard document.server?.id == server.id else { return }
             document.languageStatus = Self.status(await session.state(), name: name)
             // Not awaited: the start of the next tab must not wait for a server that may still index.
             Task { await refreshSemanticTokens(of: document, on: server) }
+            lookForUnusedMembers(in: document)
         } catch {
             // Revoke cancels a start in flight, which ends in an error of the server, not a failure.
             guard serversAllowed else {
@@ -221,6 +223,7 @@ extension FilesStore {
     ///     every language would start and stop servers around the pool.
     func textChanged(_ document: EditorDocument, startingServer: Bool = true) {
         guard document.server != nil else { return }
+        lookForUnusedMembers(in: document, after: Self.usageDelay)
         document.syncTask?.cancel()
         document.syncTask = Task { [weak self, weak document] in
             try? await Task.sleep(for: Self.syncDelay)
@@ -265,6 +268,7 @@ extension FilesStore {
     }
 
     func languageServerSaved(_ document: EditorDocument) async {
+        projectFileSaved()
         guard let server = await runningServer(of: document) else { return }
         let path = Self.serverPath(of: document)
         // The pending `didChange` goes first: `didSave` must not reach the server ahead of the
@@ -285,6 +289,7 @@ extension FilesStore {
 
     func closeLanguageServer(of document: EditorDocument) async {
         document.syncTask?.cancel()
+        document.usageTask?.cancel()
         guard let server = document.server else { return }
         document.server = nil
         // Another tab may show the same file; the server keeps it then.
@@ -334,6 +339,7 @@ extension FilesStore {
             document.server = nil
             document.diagnostics = []
             document.semanticTokens = []
+            forgetUnusedMembers(of: document)
             document.languageStatus = .off(name)
         }
         await languageServers?.stopAll()
@@ -543,8 +549,12 @@ extension FilesStore {
             let status = Self.status(state, name: server.name)
             guard document.languageStatus != status else { continue }
             document.languageStatus = status
-            // Colours asked for while the server indexed can miss what it had not read yet.
-            if state == .ready { Task { await refreshSemanticTokens(of: document, on: server) } }
+            // Colours and uses asked for while the server indexed can miss what it had not read yet.
+            if state == .ready {
+                Task { await refreshSemanticTokens(of: document, on: server) }
+                document.usage = [:]
+                lookForUnusedMembers(in: document)
+            }
         }
     }
 

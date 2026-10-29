@@ -9,14 +9,17 @@ import Foundation
 /// through, the pointer over either shows the server's messages, Go to definition from the editor's menu moves
 /// the caret to what the server answers, and typing keeps the server's colours and marks where the edit did not
 /// reach until it answers; a used parameter loses its fade, and in a longer file the pointer shows the messages
-/// after scrolling too.
+/// after scrolling too. In a PHP class the members nothing in the project uses are faded with a message of
+/// their own, while a used constant, the constructor and a method with an attribute are not.
 ///
 /// The server is a stand-in: `<root>/support/lsp.json` points Python at a small Python script named
 /// `pyright-langserver`, which answers every definition with `greet` on line 2 of the same file and
 /// colours every word holding `greet` as a library class, a keyword to the editor; tree-sitter alone
 /// would colour the one after `def` as a function and the call plain. It flags `unused` as unused
 /// while the word is in the file once, every `getcwdu` as deprecated, with a second message on it, and
-/// the first `name` with a hint without a tag, which the editor does not show.
+/// the first `name` with a hint without a tag, which the editor does not show. The same script, named
+/// `intelephense`, serves PHP: it lists the constants and functions of a class and finds the other places
+/// that write a name, so the project uses `LOCK_INFINITE` and nothing else; `oldLock` is deprecated.
 enum LanguageServerScenario {
     static let file = "app.py"
     static let source = "import os\ndef greet(name, unused):\n    return name\n\n\ngreet(os.getcwdu())\n"
@@ -29,6 +32,30 @@ enum LanguageServerScenario {
     /// Where the stand-in's definition is, zero-based: `greet` on the second line.
     static let definition = BufferPosition(line: 1, column: 4)
     static let question = "Start them for this project?"
+    static let phpFile = "JobUtils.php"
+    static let phpSource = """
+        <?php
+
+        class JobUtils
+        {
+            public const LOCK_INFINITE = -1;
+            public const LOCK_NOWAIT = 0;
+
+            public function __construct(private int $timeout) {}
+
+            /** @deprecated Use lockInfo() */
+            public function oldLock(): void {}
+
+            #[Route('/jobs/lock')]
+            public function lockInfo(): int
+            {
+                return self::LOCK_INFINITE;
+            }
+        }
+
+        """
+    static let unusedConstant = "Constant 'LOCK_NOWAIT' is never used in the project"
+    static let oldLockMessages = "'oldLock' is deprecated.\nMethod 'oldLock' is never used in the project"
 
     static let scenario = Scenario(
         block: .files,
@@ -46,6 +73,11 @@ enum LanguageServerScenario {
             "Sources/DrakkarUI/Components/PopupMenu.swift",
             "Sources/DrakkarState/Files/FilesStore.swift",
             "Sources/DrakkarState/Files/FilesStore+Language.swift",
+            "Sources/DrakkarState/Files/FilesStore+Usage.swift",
+            "Sources/DrakkarCore/LSP/ProjectUsage.swift",
+            "Sources/DrakkarCore/LSP/MemberSyntax.swift",
+            "Sources/DrakkarCore/LSP/DocumentSymbols.swift",
+            "Sources/DrakkarServices/LSP/LanguageServer.swift",
             "Sources/DrakkarState/Files/FilesStore+Navigation.swift",
             "Sources/DrakkarState/Files/DefinitionLink.swift",
             "Sources/DrakkarState/Files/ServerCrashes.swift",
@@ -55,10 +87,16 @@ enum LanguageServerScenario {
         summary:
             "Language server: a .py file asks “Start them for this project?”; Start runs it, its colours and marks show, Go to definition moves"
     ) { s in
-        let repo = try await s.prepare("Make shop with app.py and a stand-in pyright in the scenario's lsp.json") {
+        let repo = try await s.prepare(
+            "Make shop with app.py, JobUtils.php and stand-ins for pyright and intelephense in the scenario's lsp.json"
+        ) {
             try installServer(root: s.root.url)
             let repo = try await s.disk.makeGitRepository("shop")
-            try await s.disk.commit("Add the app", writing: [file: source, longFile: longSource], in: repo)
+            try await s.disk.commit(
+                "Add the app",
+                writing: [file: source, longFile: longSource, phpFile: phpSource],
+                in: repo
+            )
             return repo
         }
         let window = try await s.openProject(repo)
@@ -201,6 +239,64 @@ enum LanguageServerScenario {
             try ScenarioCheckFailure.requireEqual(editor.toolTip, deprecatedMessages, "the tooltip")
         }
         await s.shot("long", of: window)
+
+        try await s.step("Click \(phpFile) in the tree") {
+            try s.user.press(try s.ui.treeRow(phpFile, in: window))
+        } expect: {
+            let active = try s.found(mode.active, "a file open")
+            try ScenarioCheckFailure.requireEqual(active.path, phpFile, "the open file")
+            try ScenarioCheckFailure.requireEqual(active.languageStatus, .ready("intelephense"), "the server's state")
+            let editor = try s.ui.editorText(in: window)
+            try requireFaded("LOCK_NOWAIT", in: editor, s: s)
+            try requireFaded("oldLock", in: editor, s: s)
+            try requireStruck("oldLock", in: editor, s: s)
+            try requireFaded("LOCK_INFINITE", false, in: editor, s: s)
+            try requireFaded("__construct", false, in: editor, s: s)
+            try requireFaded("lockInfo", after: "function ", false, in: editor, s: s)
+        }
+        await s.shot("unused", of: window)
+
+        try await s.step("Point at “LOCK_NOWAIT”") {
+            try hover(over: "LOCK_NOWAIT", in: window, s: s)
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            try ScenarioCheckFailure.requireEqual(editor.toolTip, unusedConstant, "the tooltip")
+        }
+
+        try await s.step("Point at “oldLock”") {
+            try hover(over: "oldLock", in: window, s: s)
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            try ScenarioCheckFailure.requireEqual(editor.toolTip, oldLockMessages, "the tooltip")
+        }
+
+        try await s.step("Point at “LOCK_INFINITE”, which the class uses") {
+            try hover(over: "LOCK_INFINITE", in: window, s: s)
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            try ScenarioCheckFailure.requireEqual(editor.toolTip, nil, "the tooltip")
+        }
+    }
+
+    /// Requires every character of `word`, the first one after `context`, faded or none of them.
+    private static func requireFaded(
+        _ word: String,
+        after context: String = "",
+        _ faded: Bool = true,
+        in editor: NSTextView,
+        s: ScenarioContext
+    ) throws(ScenarioCheckFailure) {
+        let text = editor.string as NSString
+        let place = text.range(of: context + word)
+        try s.check(place.location != NSNotFound, "“\(context + word)” in the editor", got: editor.string)
+        let range = NSRange(location: place.location + (context as NSString).length, length: (word as NSString).length)
+        let faint = Theme.Color.textFaint.nsColor
+        let fadedOffsets = (range.location..<NSMaxRange(range)).filter { s.ui.renderedColor(at: $0, in: editor) == faint }
+        try s.check(
+            fadedOffsets.count == (faded ? range.length : 0),
+            "“\(word)” at \(range.location) \(faded ? "faded" : "not faded")",
+            got: "\(fadedOffsets.count) of \(range.length) characters faded"
+        )
     }
 
     /// Requires `unused` faded, or nothing faded, the rest of its line not, and `getcwdu` struck through.
@@ -254,8 +350,14 @@ enum LanguageServerScenario {
         let server = bin.appending(path: "pyright-langserver")
         try Data(script.utf8).write(to: server)
         try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: server.path(percentEncoded: false))
+        let php = bin.appending(path: "intelephense")
+        try Data(script.utf8).write(to: php)
+        try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: php.path(percentEncoded: false))
         let config: [String: Any] = [
-            "servers": ["python": ["command": [server.path(percentEncoded: false), "--stdio"]]]
+            "servers": [
+                "python": ["command": [server.path(percentEncoded: false), "--stdio"]],
+                "php": ["command": [php.path(percentEncoded: false), "--stdio"]],
+            ]
         ]
         let support = root.appending(path: "support", directoryHint: .isDirectory)
         try manager.createDirectory(at: support, withIntermediateDirectories: true)
@@ -267,7 +369,9 @@ enum LanguageServerScenario {
     ///
     /// It starts, answers every definition with `greet` on line 2 of the same file, colours every word
     /// holding `greet` and publishes its diagnostics for every text it is told of. Colours after the
-    /// first wait a second and a half, so a scenario sees the editor before they come.
+    /// first wait a second and a half, so a scenario sees the editor before they come. Named
+    /// `intelephense`, it lists the classes, constants and functions of PHP and answers references
+    /// with the other places that write the name.
     static let script = #"""
         #!/usr/bin/python3
         import json
@@ -317,10 +421,47 @@ enum LanguageServerScenario {
             for place in spans(text, r'\bgetcwdu\b'):
                 found.append({'range': place, 'severity': 2, 'tags': [2], 'message': "'getcwdu' is deprecated."})
                 found.append({'range': place, 'severity': 3, 'message': 'Use os.getcwd() instead.'})
+            for place in spans(text, r'\boldLock\b'):
+                found.append({'range': place, 'severity': 4, 'tags': [2], 'message': "'oldLock' is deprecated."})
             for place in list(spans(text, r'\bname\b'))[:1]:
                 found.append({'range': place, 'severity': 4, 'message': 'A hint without a tag.'})
             send({'method': 'textDocument/publishDiagnostics',
                   'params': {'uri': uri, 'version': version, 'diagnostics': found}})
+
+
+        def symbols(text):
+            rows = text.split('\n')
+            found = []
+            for row, line in enumerate(rows):
+                declared = re.search(r'\bclass (\w+)', line)
+                if declared:
+                    found.append({'name': declared.group(1), 'kind': 5, 'row': row, 'at': declared.start(1),
+                                  'children': []})
+                    continue
+                declared = re.search(r'\bconst (\w+)', line) or re.search(r'\bfunction (\w+)', line)
+                if declared and found:
+                    word = declared.group(1)
+                    kind = 14 if 'const ' in line else 9 if word == '__construct' else 6
+                    found[-1]['children'].append({'name': word, 'kind': kind, 'row': row, 'at': declared.start(1)})
+
+            def place(item):
+                at = {'line': item['row'], 'character': item['at']}
+                end = {'line': item['row'], 'character': item['at'] + len(item['name'])}
+                return {'name': item['name'], 'kind': item['kind'], 'range': {'start': at, 'end': end},
+                        'selectionRange': {'start': at, 'end': end},
+                        'children': [place(child) for child in item.get('children', [])]}
+            return [place(item) for item in found]
+
+
+        def references(text, position):
+            rows = text.split('\n')
+            line = rows[position['line']]
+            word = re.match(r'\w+', line[position['character']:])
+            if not word:
+                return []
+            name = word.group()
+            return [place for place in spans(text, r'\b' + re.escape(name) + r'\b')
+                    if place['start'] != position]
 
 
         while True:
@@ -331,12 +472,16 @@ enum LanguageServerScenario {
             ident = message.get('id')
             params = message.get('params') or {}
             if method == 'initialize':
-                send({'id': ident, 'result': {'capabilities': {
+                capabilities = {
                     'textDocumentSync': {'openClose': True, 'change': 1},
                     'definitionProvider': True,
                     'semanticTokensProvider': {'full': True, 'legend': {
                         'tokenTypes': ['class'], 'tokenModifiers': ['defaultLibrary']}},
-                }}})
+                }
+                if sys.argv[0].endswith('intelephense'):
+                    capabilities['documentSymbolProvider'] = True
+                    capabilities['referencesProvider'] = True
+                send({'id': ident, 'result': {'capabilities': capabilities}})
             elif method == 'textDocument/didOpen':
                 docs[params['textDocument']['uri']] = params['textDocument']['text']
                 publish(params['textDocument']['uri'], params['textDocument']['version'])
@@ -355,6 +500,13 @@ enum LanguageServerScenario {
                         data += [row - last[0], start, len(word.group()), 0, 1]
                         last = (row, word.start())
                 send({'id': ident, 'result': {'data': data}})
+            elif method == 'textDocument/documentSymbol':
+                send({'id': ident, 'result': symbols(docs.get(params['textDocument']['uri'], ''))})
+            elif method == 'textDocument/references':
+                text = docs.get(params['textDocument']['uri'], '')
+                found = references(text, params['position'])
+                send({'id': ident, 'result': [{'uri': params['textDocument']['uri'], 'range': place}
+                                              for place in found]})
             elif method == 'textDocument/definition':
                 place = {'start': {'line': 1, 'character': 4}, 'end': {'line': 1, 'character': 9}}
                 send({'id': ident, 'result': [{'uri': params['textDocument']['uri'], 'range': place}]})

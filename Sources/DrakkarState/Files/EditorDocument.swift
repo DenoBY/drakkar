@@ -56,6 +56,9 @@ package final class EditorDocument: Identifiable {
     ///
     /// The editor lays them over tree-sitter's. Empty without a server that colours documents.
     package internal(set) var semanticTokens: [SyntaxToken] = []
+    /// Members nothing in the project uses, found by asking the language server; drawn as unused
+    /// code with the server's own diagnostics.
+    package internal(set) var unusedMembers: [EditorDiagnostic] = []
     package internal(set) var languageStatus: LanguageStatus = .none
     /// The caret, zero-based, for the status bar.
     package internal(set) var caret = BufferPosition(line: 0, column: 0)
@@ -83,6 +86,13 @@ package final class EditorDocument: Identifiable {
     @ObservationIgnored var syncTask: Task<Void, Never>?
     /// Requests for ``semanticTokens``; only the newest answer counts.
     @ObservationIgnored var semanticTokenReads = LatestWins()
+    /// The zero-based lines the editor shows; only declarations on them are asked about.
+    @ObservationIgnored var visibleLines: ClosedRange<Int>?
+    /// The pending look for unused members, after a pause in typing or scrolling.
+    @ObservationIgnored var usageTask: Task<Void, Never>?
+    /// Whether the project uses each declaration, by ``MemberDeclaration/key``, until the next edit
+    /// of the file or save of any file of the project.
+    @ObservationIgnored var usage: [String: Bool] = [:]
     /// What ``changes`` compares the buffer with; `nil` outside git or when git could not say.
     @ObservationIgnored var changeBase: ChangeBase?
     @ObservationIgnored var changeBaseReads = LatestWins()
@@ -127,6 +137,7 @@ package final class EditorDocument: Identifiable {
     func replace(with text: String, undoable: Bool = false) {
         replacementCount += 1
         moveSemanticTokens(to: text)
+        moveUnusedMembers(to: text)
         buffer = text
         replacement = TextReplacement(id: replacementCount, text: text, isUndoable: undoable)
     }
@@ -136,6 +147,15 @@ package final class EditorDocument: Identifiable {
         guard !semanticTokens.isEmpty else { return }
         let moved = SemanticTokens.moved(semanticTokens, from: buffer, to: text)
         if moved != semanticTokens { semanticTokens = moved }
+    }
+
+    /// Moves the unused members' marks with a change of the text, until the next look; the ones it
+    /// cut into go. The answers go too: the change may have added or removed a use.
+    func moveUnusedMembers(to text: String) {
+        usage = [:]
+        guard !unusedMembers.isEmpty else { return }
+        let moved = FilesStore.diagnostics(unusedMembers, from: buffer, to: text)
+        if moved != unusedMembers { unusedMembers = moved }
     }
 
     func show(_ place: TextReveal.Place) {

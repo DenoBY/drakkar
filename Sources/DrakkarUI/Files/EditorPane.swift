@@ -191,10 +191,22 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         scroll.reflectScrolledClipView(scroll.contentView)
     }
 
+    /// Marks the server's diagnostics, then the members nothing in the project uses: one place with
+    /// both lists the server's messages first.
     private func updateMarks() {
-        let diagnostics = document.diagnostics
+        let diagnostics = document.diagnostics + document.unusedMembers
         guard loaded else { return }
         codeView.marks = diagnostics.map { CodeMark($0, in: lines) }
+    }
+
+    /// Tells the store which lines are on screen: only their declarations are asked about.
+    private func reportVisibleLines() {
+        guard loaded, codeView.textLayoutManager != nil else { return }
+        let visible = codeView.visibleRect
+        guard visible.height > 0 else { return }
+        let first = lines.line(of: codeView.characterIndexForInsertion(at: NSPoint(x: 0, y: visible.minY)))
+        let last = lines.line(of: codeView.characterIndexForInsertion(at: NSPoint(x: 0, y: visible.maxY)))
+        store.editorShows(document, lines: min(first, last)...max(first, last))
     }
 
     /// The text a diagnostic's squiggle goes under.
@@ -245,6 +257,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         language?.closePopups()
         if codeWidth > codeView.frame.width { needsLayout = true }
         codeScrolled()
+        reportVisibleLines()
     }
 
     override func layout() {
@@ -255,6 +268,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         changeMap.frame = NSRect(x: max(0, source - mapWidth), y: 0, width: mapWidth, height: bounds.height)
         fitCodeView()
         updateChangeMap()
+        reportVisibleLines()
     }
 
     /// Sizes the text view to the visible text area: never narrower or shorter, and no wider than

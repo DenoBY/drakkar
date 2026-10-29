@@ -23,6 +23,12 @@ final class FakeSession: LanguageServerSession, Sendable {
     /// While true, colour requests wait for ``releaseColours()``, each with the text it was asked for.
     let holdsColours = Mutex(false)
     let heldColours = Mutex<[CheckedContinuation<Void, Never>]>([])
+    /// The declarations the server lists for every document; with any, it finds references.
+    let declarations = Mutex<[MemberDeclaration]>([])
+    /// Names of the declarations something in the project uses.
+    let used = Mutex<Set<String>>([])
+    /// The names references were asked for, in order.
+    let referenceRequests = Mutex<[String]>([])
 
     init(key: LanguageServerKey, serial: Int, coloursDocuments: Bool = false) {
         self.key = key
@@ -34,6 +40,10 @@ final class FakeSession: LanguageServerSession, Sendable {
         var capabilities = ServerCapabilities()
         capabilities.hasCompletion = true
         capabilities.hasDefinition = true
+        if !declarations.withLock({ $0.isEmpty }) {
+            capabilities.hasReferences = true
+            capabilities.hasDocumentSymbol = true
+        }
         if coloursDocuments {
             capabilities.semanticTokensLegend = SemanticTokensLegend(
                 tokenTypes: ["function"],
@@ -81,6 +91,19 @@ final class FakeSession: LanguageServerSession, Sendable {
         while start > 0, isLetter(line[start - 1]) { start -= 1 }
         return SemanticTokensResult(tokens: [SyntaxToken(range: start..<end, role: .function)], text: text)
     }
+    func memberDeclarations(path: String) async throws -> MemberDeclarationsResult? {
+        guard let text = texts.withLock({ $0[path] }) else { return nil }
+        return MemberDeclarationsResult(declarations: declarations.withLock { $0 }, text: text)
+    }
+    func references(path: String, at position: BufferPosition) async throws -> [LSPLocation] {
+        guard let name = declarations.withLock({ $0.first { $0.start == position }?.name }) else { return [] }
+        referenceRequests.withLock { $0.append(name) }
+        guard used.withLock({ $0.contains(name) }) else { return [] }
+        let place = LSPRange(start: LSPPosition(line: 0, character: 0), end: LSPPosition(line: 0, character: 1))
+        return [LSPLocation(uri: DocumentURI(path: "/other.py"), range: place)]
+    }
+    func implementations(path: String, at position: BufferPosition) async throws -> [LSPLocation]? { nil }
+    func workspaceSymbols(matching query: String) async throws -> [WorkspaceSymbol]? { nil }
     func stop() async { alive.withLock { $0 = false } }
 
     /// Lets the held colour requests answer.
@@ -159,6 +182,9 @@ final class RestartingServers: LanguageServerProvider, Sendable {
     let sessions = Mutex<[FakeSession]>([])
     /// Whether the servers it starts colour documents.
     let coloursDocuments = Mutex(false)
+    /// What the servers it starts list as declarations, and the names of those the project uses.
+    let declarations = Mutex<[MemberDeclaration]>([])
+    let usedNames = Mutex<Set<String>>([])
     let used = Mutex(0)
     /// Calls of `session`, the failed ones included.
     let starts = Mutex(0)
@@ -200,6 +226,8 @@ final class RestartingServers: LanguageServerProvider, Sendable {
         return sessions.withLock { sessions in
             if let last = sessions.last, last.alive.withLock({ $0 }) { return last }
             let session = FakeSession(key: Self.key, serial: serial, coloursDocuments: coloursDocuments.withLock { $0 })
+            session.declarations.withLock { $0 = declarations.withLock { $0 } }
+            session.used.withLock { $0 = usedNames.withLock { $0 } }
             sessions.append(session)
             return session
         }
