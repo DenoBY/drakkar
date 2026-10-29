@@ -382,6 +382,8 @@ struct SettingsSelect: View {
     var pick: (String) -> Void
     /// The height of the open list's rows as laid out, for its scroll view.
     @State private var listHeight: CGFloat?
+    /// The row under the pointer, lit as the app's own menus light theirs; the current one has its ✓.
+    @State private var hoveredOption: String?
     @Environment(\.settingsFonts) private var fonts
 
     private var current: SettingsOption? {
@@ -492,12 +494,22 @@ struct SettingsSelect: View {
                             )
                             .background(
                                 RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                                    .fill(isOn && !ticksCurrent ? Theme.Color.surfaceSelected.color : Color.clear)
+                                    .fill(
+                                        hoveredOption == option.id && option.isEnabled
+                                            ? Theme.Color.surfaceSelected.color : Color.clear
+                                    )
                             )
                             .contentShape(Rectangle())
                         }
                         .settingsButtonStyle(enabled: option.isEnabled)
                         .disabled(!option.isEnabled)
+                        .onHover { isInside in
+                            if isInside {
+                                hoveredOption = option.id
+                            } else if hoveredOption == option.id {
+                                hoveredOption = nil
+                            }
+                        }
                         if option.isSeparated {
                             Theme.Color.borderDivider.color.frame(height: 1)
                                 .padding(.vertical, DesignTokens.Space.s4)

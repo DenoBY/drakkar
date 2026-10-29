@@ -13,8 +13,6 @@ struct SettingsMenuItem: Identifiable {
     var help: String?
     /// `nil` leaves out the tick column; otherwise whether the tick shows.
     var isTicked: Bool?
-    /// The current item, on a grey background.
-    var isSelected = false
     var isEnabled = true
     var isDanger = false
     /// A divider goes before it.
@@ -40,6 +38,8 @@ struct SettingsMenu: View {
     var leadingSlot = false
     var pick: (String) -> Void
     @Environment(\.settingsFonts) private var fonts
+    /// The item under the pointer, lit as the app's own menus light theirs.
+    @State private var hovered: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -107,11 +107,13 @@ struct SettingsMenu: View {
             .padding(.vertical, SettingsMenuMetrics.twoLineInset)
             .padding(.horizontal, DesignTokens.Space.s8)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(light(item))
             .contentShape(Rectangle())
         }
         .settingsButtonStyle(enabled: item.isEnabled)
         .disabled(!item.isEnabled)
         .help(item.help ?? "")
+        .onHover { hover(item, $0) }
     }
 
     private func oneLineRow(_ item: SettingsMenuItem) -> some View {
@@ -154,15 +156,27 @@ struct SettingsMenu: View {
             }
             .padding(.horizontal, DesignTokens.Space.s8)
             .frame(height: Metrics.menuRowHeight)
-            .background(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                    .fill(item.isSelected ? Theme.Color.surfaceSelected.color : Color.clear)
-            )
+            .background(light(item))
             .contentShape(Rectangle())
         }
         .settingsButtonStyle(enabled: item.isEnabled)
         .disabled(!item.isEnabled)
         .help(item.help ?? "")
+        .onHover { hover(item, $0) }
+    }
+
+    /// The background of a row: lit under the pointer, as long as it can be picked.
+    private func light(_ item: SettingsMenuItem) -> some View {
+        RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+            .fill(hovered == item.id && item.isEnabled ? Theme.Color.surfaceSelected.color : Color.clear)
+    }
+
+    private func hover(_ item: SettingsMenuItem, _ isInside: Bool) {
+        if isInside {
+            hovered = item.id
+        } else if hovered == item.id {
+            hovered = nil
+        }
     }
 
     /// The ✓ of the current item, else its icon, else nothing.
