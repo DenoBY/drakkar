@@ -164,8 +164,8 @@ struct WorkspaceSettingsView: View {
         .zIndex(2)
     }
 
-    /// The folder and its projects, each marked `folder`, `setup` or `no setup`, at the right of the title;
-    /// picking one shows its settings.
+    /// The folder and its projects, each marked `folder`, `setup`, `no setup` or `waits`, at the right of the
+    /// title; picking one shows its settings.
     private var projectPicker: some View {
         let selection = selection
         return SettingsSelect(
@@ -196,11 +196,13 @@ struct WorkspaceSettingsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The folder of several repositories without git: where its settings are, whose setups run, its files.
+    /// The folder of several repositories without git: where its settings are, whose setups run, what its
+    /// projects wait for, its files.
     private var folderContent: some View {
         VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.bodyInsets.top) {
             storedIn.zIndex(1)
             projectsSetupNote
+            if !selection.waitingProjects.isEmpty { FolderWaitingList(selection: selection) }
             if !form.failedTeardowns.isEmpty { failedTeardowns }
             copyList
         }

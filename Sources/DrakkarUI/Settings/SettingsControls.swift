@@ -345,6 +345,8 @@ struct SettingsOption: Identifiable {
     var id: String
     var label: String
     var note: String?
+    /// The colour of the note, such as needs you for `waits`; `nil` for the muted one.
+    var noteColor: RGBA?
     /// What the choice means, under its label in the list.
     var detail: String?
     /// False for a choice shown in `text-disabled` that a click does not pick.
@@ -406,7 +408,10 @@ struct SettingsSelect: View {
                 Spacer(minLength: 0)
                 // Settings › Flows shows a choice's note only in the list.
                 if !ticksCurrent, let note = current?.note {
-                    Text(note).font(noteFont).foregroundStyle(Theme.Color.textMuted.color).fixedSize()
+                    Text(note)
+                        .font(noteFont)
+                        .foregroundStyle((current?.noteColor ?? Theme.Color.textMuted).color)
+                        .fixedSize()
                 }
                 SettingsIcon(data: Icon.chevronDown.pathData)
                     .icon(
@@ -472,7 +477,10 @@ struct SettingsSelect: View {
                                 if let note = option.note {
                                     Text(note)
                                         .font(noteFont)
-                                        .foregroundStyle((isOn ? Theme.Color.textBody : Theme.Color.textMuted).color)
+                                        .foregroundStyle(
+                                            (option.noteColor ?? (isOn ? Theme.Color.textBody : Theme.Color.textMuted))
+                                                .color
+                                        )
                                 }
                             }
                             .padding(.horizontal, DesignTokens.Space.s8)

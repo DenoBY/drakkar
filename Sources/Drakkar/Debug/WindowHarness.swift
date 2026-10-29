@@ -74,7 +74,8 @@ final class WindowHarness {
             withSessions: state.hasPrefix("rowmenu"),
             realCommandLines: state == "closepane-live",
             asksFirstWorkspaceSetup: state == "setupquestion",
-            visibleToGit: state == "wssettings-visible" ? ["CLAUDE.local.md"] : []
+            visibleToGit: state == "wssettings-visible"
+                ? ["CLAUDE.local.md"] : state.hasPrefix("multi-wssettings-waits") ? [".env", ".env.local"] : []
         )
         store = AppStore(services: demo.services)
         if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) { store.resizeSidebar(to: width) }
@@ -1068,7 +1069,7 @@ final class WindowHarness {
         case "multi-runsetup", "multi-setupfailed":
             await makeAuthWorkspace(ivroshe)
         default:
-            showMultiRepoSettings(ivroshe, in: controller)
+            await showMultiRepoSettings(ivroshe, in: controller)
         }
     }
 
@@ -1127,14 +1128,69 @@ final class WindowHarness {
         await settle()
     }
 
-    /// Workspace settings of the folder: multi-wssettings on the folder itself, as its menu opens them;
-    /// multi-wssettings-api on api; multi-wssettings-list on api with the project list open.
-    private func showMultiRepoSettings(_ ivroshe: ProjectStore, in controller: ProjectWindowController) {
+    /// Workspace settings of the folder in the multi-wssettings states.
+    ///
+    /// multi-wssettings on the folder itself, as its menu opens them; multi-wssettings-api on api;
+    /// multi-wssettings-list on api with the project list open. After claude saved commands and a synced
+    /// `.env` git sees in api and web: multi-wssettings-waits on the folder (two boxes),
+    /// multi-wssettings-waits-list the same with the project list open, multi-wssettings-waits-api on api
+    /// (`Waits for you: git sees it` under `.env`), multi-wssettings-waits-one on the folder with only web
+    /// waiting.
+    private func showMultiRepoSettings(_ ivroshe: ProjectStore, in controller: ProjectWindowController) async {
         guard state.hasPrefix("multi-wssettings") else { return }
         saveMultiRepoSettings(ivroshe)
+        if state.hasPrefix("multi-wssettings-waits") { await saveWaitingSettings(ivroshe) }
         let api = ivroshe.members.first { $0.project.name == "api" }
-        let shown = state == "multi-wssettings" ? ivroshe : api ?? ivroshe
-        controller.showWorkspaceSettings(for: shown, opensList: state == "multi-wssettings-list")
+        let onFolder = ["multi-wssettings", "multi-wssettings-waits", "multi-wssettings-waits-list"]
+        let shown = onFolder.contains(state) || state == "multi-wssettings-waits-one" ? ivroshe : api ?? ivroshe
+        controller.showWorkspaceSettings(
+            for: shown,
+            opensList: state == "multi-wssettings-list" || state == "multi-wssettings-waits-list"
+        )
+    }
+
+    /// claude's `save_workspace_settings` in api and web, as after Ask claude to set up all projects: new
+    /// commands and a synced file git neither tracks nor ignores, both waiting for the user; web alone in
+    /// multi-wssettings-waits-one.
+    private func saveWaitingSettings(_ ivroshe: ProjectStore) async {
+        let compose = "docker compose -p $DRAKKAR_WORKSPACE_KEY"
+        let saves = [
+            WaitingSave(
+                project: "api",
+                file: ".env",
+                copied: "vendor/",
+                arguments: [
+                    "setup": .string("\(compose) up -d app\n\(compose) exec app php artisan migrate --force"),
+                    "full_setup": "php artisan migrate:fresh --seed --force",
+                ]
+            ),
+            WaitingSave(
+                project: "web",
+                file: ".env.local",
+                copied: "node_modules/",
+                arguments: ["setup": "pnpm install --frozen-lockfile"]
+            ),
+        ]
+        for save in saves where state != "multi-wssettings-waits-one" || save.project == "web" {
+            let folder = path("\(DemoMultiRepo.rootName)/\(save.project)")
+            FileManager.default.createFile(
+                atPath: folder.appending(path: save.file).path(percentEncoded: false),
+                contents: Data("APP_KEY=\n".utf8)
+            )
+            var arguments = save.arguments
+            arguments["project"] = .string(save.project)
+            arguments["copy"] = .array([["path": .string(save.file), "mode": "sync"], .string(save.copied)])
+            await callTool(WorkspaceSettingsMCPTools.saveWorkspaceSettings, arguments, from: ivroshe)
+        }
+        await settle()
+    }
+
+    /// claude's save in a project of the folder: its commands, a synced file git sees and a copied line.
+    private struct WaitingSave {
+        var project: String
+        var file: String
+        var copied: String
+        var arguments: [String: LSPAny]
     }
 
     /// Saves the Workspace settings of the folder and its projects: api, web and admin have a setup, docs and

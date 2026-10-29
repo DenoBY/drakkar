@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 import Testing
 
 @testable import DrakkarState
@@ -99,5 +100,83 @@ struct WorkspaceSettingsSelectionTests {
         #expect(selection.form.place == .project)
         selection.select(1)
         #expect(selection.form.project === fixture.backend)
+    }
+
+    /// The agent's setup waiting for Allow in a project.
+    private static func agentSetup(_ setup: String) throws -> WorkspaceCommandsAwaitingAllow {
+        let pending = try #require(
+            PendingWorkspaceCommands(authors: [.setup: .agent(.claude)], setup: setup, teardown: nil, fullSetup: nil)
+        )
+        return WorkspaceCommandsAwaitingAllow(
+            by: pending.by,
+            commands: WorkspaceCommands(setup: setup, teardown: ""),
+            waiting: pending.waiting
+        )
+    }
+
+    @Test("A project that waits for the user is marked waits in needs you, yet stays in the line about setups")
+    func waitsMark() throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let selection = fixture.selection(showing: fixture.folder)
+        selection.show(ProjectWaits(commands: try Self.agentSetup("make up")), of: 1)
+        selection.show(ProjectWaits(sync: [".env"]), of: 2)
+        #expect(selection.options.map(\.note) == ["folder", "waits", "waits"])
+        #expect(selection.options.map(\.noteColor) == [nil, Theme.Color.statusWaiting, Theme.Color.statusWaiting])
+        #expect(selection.projectsWithSetup.map(\.name) == ["xyz-backend"])
+        // Allowed, a project is marked by its setup again.
+        selection.show(ProjectWaits(), of: 2)
+        #expect(selection.options.map(\.note) == ["folder", "waits", "no setup"])
+        #expect(selection.waitingProjects.map(\.name) == ["xyz-backend"])
+    }
+
+    @Test("The folder's boxes: one per waiting project in the list's order, Allow or Ignore on this Mac each")
+    func waitingProjects() throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let selection = fixture.selection(showing: fixture.folder)
+        #expect(selection.waitingProjects.isEmpty)
+        let docs = ProjectWaits(sync: [".env"])
+        let backend = ProjectWaits(commands: try Self.agentSetup("make up"), sync: [".env.local"])
+        selection.show(docs, of: 2)
+        selection.show(backend, of: 1)
+        // The folder itself waits for nothing.
+        selection.show(docs, of: 0)
+        #expect(selection.waitingProjects.map(\.name) == ["xyz-backend", "xyz-admin"])
+        #expect(selection.waitingProjects.map(\.waits) == [backend, docs])
+        #expect(selection.waitingProjects.map(\.canAllow) == [true, true])
+        #expect(
+            selection.waitingProjects.map { WorkspaceSettingsForm.waitingAllowTitle($0.waits) } == [
+                "Allow", "Ignore on this Mac",
+            ]
+        )
+        #expect(WorkspaceSettingsForm.waitingHead(2) == "2 projects wait for you")
+        #expect(WorkspaceSettingsForm.waitingHead(1) == "1 project waits for you")
+        #expect(WorkspaceSettingsForm.waitingNote == "Synced files go to .git/info/exclude on this Mac.")
+        #expect(WorkspaceSettingsForm.removedCommandLine("Teardown") == "Teardown · removed")
+        #expect(WorkspaceSettingsForm.syncCaption == "Sync")
+        #expect(WorkspaceSettingsForm.allowAllTitle == "Allow all")
+    }
+
+    @Test("While a waiting project's commands are edited in its item its Allow and Allow all are off")
+    func editedCommands() throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let selection = fixture.selection(showing: fixture.folder)
+        selection.show(ProjectWaits(commands: try Self.agentSetup("make up")), of: 1)
+        selection.show(ProjectWaits(commands: try Self.agentSetup("npm ci")), of: 2)
+        #expect(selection.canAllowAll)
+        selection.select(1)
+        selection.form.setup = "make up --build"
+        selection.select(0)
+        #expect(selection.waitingProjects.map(\.canAllow) == [false, true])
+        #expect(!selection.canAllowAll)
+        // A project with only synced lines has no commands to edit: its Ignore on this Mac stays on.
+        selection.show(ProjectWaits(sync: [".env"]), of: 1)
+        #expect(selection.waitingProjects.map(\.canAllow) == [true, true])
+        #expect(selection.canAllowAll)
+        // One project alone has no Allow all.
+        selection.show(ProjectWaits(), of: 2)
+        #expect(!selection.canAllowAll)
     }
 }
