@@ -248,18 +248,44 @@ package nonisolated struct LineChange: Sendable, Hashable {
     package var kind: Kind
 }
 
-/// A problem the language server reported, in buffer coordinates.
+/// A problem or a note on a range of the buffer, in buffer coordinates: one the language server
+/// reported, or one the editor found itself, such as a member nothing in the project uses.
 package struct EditorDiagnostic: Sendable, Hashable {
     package enum Severity: Sendable, Hashable {
         case error
         case warning
         case information
+        /// No squiggle: the range shows only its tags.
+        case hint
+    }
+
+    /// How the range's text is drawn, over its syntax colours.
+    package enum Tag: Sendable, Hashable {
+        /// Unused code, drawn faded.
+        case unnecessary
+        /// Struck through.
+        case deprecated
     }
 
     package var start: BufferPosition
     package var end: BufferPosition
     package var severity: Severity
+    package var tags: Set<Tag>
     package var message: String
+
+    package init(
+        start: BufferPosition,
+        end: BufferPosition,
+        severity: Severity,
+        tags: Set<Tag> = [],
+        message: String
+    ) {
+        self.start = start
+        self.end = end
+        self.severity = severity
+        self.tags = tags
+        self.message = message
+    }
 }
 
 /// The language server of a file, for the status bar.

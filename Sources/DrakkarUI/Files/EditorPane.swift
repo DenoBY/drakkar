@@ -118,7 +118,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         if loaded, semantic != coloring.semantic, let storage = codeView.textStorage {
             coloring.apply(to: storage, language: document.language, semantic: semantic, edited: nil)
         }
-        updateSquiggles()
+        updateMarks()
         updateMarkdown()
     }
 
@@ -191,20 +191,10 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         scroll.reflectScrolledClipView(scroll.contentView)
     }
 
-    private func updateSquiggles() {
+    private func updateMarks() {
         let diagnostics = document.diagnostics
         guard loaded else { return }
-        codeView.squiggles = diagnostics.map { diagnostic in
-            let color: RGBA =
-                switch diagnostic.severity {
-                case .error: Theme.Color.statusError
-                case .warning: Theme.Color.statusWaiting
-                case .information: Theme.Color.statusWorking
-                }
-            let range = Self.squiggleRange(from: diagnostic.start, to: diagnostic.end, in: lines)
-            return (range: range, color: color.nsColor)
-        }
-        codeView.toolTip = nil
+        codeView.marks = diagnostics.map { CodeMark($0, in: lines) }
     }
 
     /// The text a diagnostic's squiggle goes under.
@@ -315,10 +305,10 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         }
         // After the store: it moves the server's colours onto the new text.
         coloring.apply(to: storage, language: document.language, semantic: document.semanticTokens, edited: edited)
-        // Squiggles are text offsets: an edit above one moves its text even when the diagnostic's
+        // Marks are text offsets: an edit above one moves its text even when the diagnostic's
         // line and column stay, so they are placed again on every edit, not only when the
         // diagnostics change.
-        updateSquiggles()
+        updateMarks()
         owner?.paneTextChanged()
         language?.textChanged()
         renderPreview(after: FilesMetrics.markdownRenderDelay)

@@ -5,16 +5,27 @@ import DrakkarUI
 import Foundation
 
 /// A language server in Files: a Python file opened, the yellow bar asks before the project's servers run; Start starts it, the status
-/// bar names it, its colours lie over tree-sitter's, Go to definition from the editor's menu moves the caret to
-/// what the server answers, and typing keeps the server's colours where the edit did not reach until it answers.
+/// bar names it, its colours lie over tree-sitter's, an unused parameter is faded and a deprecated call struck
+/// through, the pointer over either shows the server's messages, Go to definition from the editor's menu moves
+/// the caret to what the server answers, and typing keeps the server's colours and marks where the edit did not
+/// reach until it answers; a used parameter loses its fade, and in a longer file the pointer shows the messages
+/// after scrolling too.
 ///
 /// The server is a stand-in: `<root>/support/lsp.json` points Python at a small Python script named
 /// `pyright-langserver`, which answers every definition with `greet` on line 2 of the same file and
 /// colours every word holding `greet` as a library class, a keyword to the editor; tree-sitter alone
-/// would colour the one after `def` as a function and the call plain.
+/// would colour the one after `def` as a function and the call plain. It flags `unused` as unused
+/// while the word is in the file once, every `getcwdu` as deprecated, with a second message on it, and
+/// the first `name` with a hint without a tag, which the editor does not show.
 enum LanguageServerScenario {
     static let file = "app.py"
-    static let source = "import os\ndef greet(name):\n    return name\n\n\ngreet(os.sep)\n"
+    static let source = "import os\ndef greet(name, unused):\n    return name\n\n\ngreet(os.getcwdu())\n"
+    /// A file taller than the editor, the deprecated call on its last line.
+    static let longFile = "long.py"
+    static let longSource =
+        "import os\n" + (1...80).map { "print(\($0))\n" }.joined() + "print(os.getcwdu())\n"
+    static let unusedMessage = "Symbol 'unused' is declared but not used."
+    static let deprecatedMessages = "'getcwdu' is deprecated.\nUse os.getcwd() instead."
     /// Where the stand-in's definition is, zero-based: `greet` on the second line.
     static let definition = BufferPosition(line: 1, column: 4)
     static let question = "Start them for this project?"
@@ -27,6 +38,7 @@ enum LanguageServerScenario {
             "Sources/DrakkarUI/Files/FilesBars.swift",
             "Sources/DrakkarUI/Files/FilesStatusBar.swift",
             "Sources/DrakkarUI/Files/CodeTextView.swift",
+            "Sources/DrakkarUI/Files/CodeMark.swift",
             "Sources/DrakkarUI/Files/FilesWorkArea.swift",
             "Sources/DrakkarUI/Files/EditorPane.swift",
             "Sources/DrakkarUI/Files/CodeGutter.swift",
@@ -41,12 +53,12 @@ enum LanguageServerScenario {
             "Sources/DrakkarState/Project/ProjectStore+LanguageServers.swift",
         ),
         summary:
-            "Language server: a .py file asks “Start them for this project?”; Start runs it, its colours show, Go to definition moves"
+            "Language server: a .py file asks “Start them for this project?”; Start runs it, its colours and marks show, Go to definition moves"
     ) { s in
         let repo = try await s.prepare("Make shop with app.py and a stand-in pyright in the scenario's lsp.json") {
             try installServer(root: s.root.url)
             let repo = try await s.disk.makeGitRepository("shop")
-            try await s.disk.commit("Add the app", writing: [file: source], in: repo)
+            try await s.disk.commit("Add the app", writing: [file: source, longFile: longSource], in: repo)
             return repo
         }
         let window = try await s.openProject(repo)
@@ -87,6 +99,32 @@ enum LanguageServerScenario {
             try requireRole(.keyword, of: "greet(os", in: editor, s: s)
         }
 
+        try await s.step("Wait for the server's diagnostics") {
+        } expect: {
+            try requireMarks(in: try s.ui.editorText(in: window), unused: true, s: s)
+        }
+
+        try await s.step("Point at “unused”") {
+            try hover(over: "unused", in: window, s: s)
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            try ScenarioCheckFailure.requireEqual(editor.toolTip, unusedMessage, "the tooltip")
+        }
+
+        try await s.step("Point at “name”, which has only a hint without a tag") {
+            try hover(over: "name", in: window, s: s)
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            try ScenarioCheckFailure.requireEqual(editor.toolTip, nil, "the tooltip")
+        }
+
+        try await s.step("Point at “getcwdu”") {
+            try hover(over: "getcwdu", in: window, s: s)
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            try ScenarioCheckFailure.requireEqual(editor.toolTip, deprecatedMessages, "the tooltip")
+        }
+
         try await s.step("Right-click the code") {
             try s.user.rightClick(try s.ui.editorText(in: window))
         } expect: {
@@ -110,6 +148,8 @@ enum LanguageServerScenario {
             // the call further down keeps the server's.
             try requireRole(.function, of: "xgreet", in: editor, s: s)
             try requireRole(.keyword, of: "greet(os", in: editor, s: s)
+            // The marks after the edit moved with their text.
+            try requireMarks(in: editor, unused: true, s: s)
         }
 
         try await s.step("Wait for the server's answer") {
@@ -117,8 +157,86 @@ enum LanguageServerScenario {
             let editor = try s.ui.editorText(in: window)
             try requireRole(.keyword, of: "xgreet", in: editor, s: s)
             try requireRole(.keyword, of: "greet(os", in: editor, s: s)
+            try requireMarks(in: editor, unused: true, s: s)
         }
         await s.shot("coloured", of: window)
+
+        try await s.step("Use the parameter: a new line “name = unused” in greet") {
+            s.user.pressInFocus(String(Arrow.right), .command, in: window)
+            s.user.type("\nname = unused", in: window)
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            try s.check(editor.string.contains("    name = unused\n"), "the new line", got: editor.string)
+            try requireMarks(in: editor, unused: false, s: s)
+        }
+        await s.shot("used", of: window)
+
+        try await s.step("Click \(longFile) in the tree") {
+            try s.user.press(try s.ui.treeRow(longFile, in: window))
+        } expect: {
+            let active = try s.found(mode.active, "a file open")
+            try ScenarioCheckFailure.requireEqual(active.path, longFile, "the open file")
+            let editor = try s.ui.editorText(in: window)
+            try requireStruck("getcwdu", in: editor, s: s)
+            let clip = try FilesWideLineScenario.scrollView(of: editor).contentView
+            let call = clip.convert(try FilesWideLineScenario.frame(of: "getcwdu", in: editor), from: editor)
+            try s.check(!clip.bounds.intersects(call), "“getcwdu” below the editor at \(call)", got: "\(clip.bounds)")
+        }
+
+        try await s.step("Scroll the editor to the end of \(longFile)") {
+            let scroll = try FilesWideLineScenario.scrollView(of: try s.ui.editorText(in: window))
+            let middle = scroll.convert(NSPoint(x: scroll.bounds.midX, y: scroll.bounds.midY), to: nil)
+            try s.user.scroll(at: middle, by: NSSize(width: 0, height: 10_000), in: window)
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            let clip = try FilesWideLineScenario.scrollView(of: editor).contentView
+            let call = clip.convert(try FilesWideLineScenario.frame(of: "getcwdu", in: editor), from: editor)
+            try s.check(clip.bounds.contains(call), "“getcwdu” on screen at \(call)", got: "\(clip.bounds)")
+        }
+
+        try await s.step("Point at “getcwdu”") {
+            try hover(over: "getcwdu", in: window, s: s)
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            try ScenarioCheckFailure.requireEqual(editor.toolTip, deprecatedMessages, "the tooltip")
+        }
+        await s.shot("long", of: window)
+    }
+
+    /// Requires `unused` faded, or nothing faded, the rest of its line not, and `getcwdu` struck through.
+    private static func requireMarks(in editor: NSTextView, unused: Bool, s: ScenarioContext)
+        throws(ScenarioCheckFailure)
+    {
+        let faint = Theme.Color.textFaint.nsColor
+        let word = (editor.string as NSString).range(of: "unused")
+        for offset in [word.location - 1, word.location, NSMaxRange(word) - 1, NSMaxRange(word)] {
+            let faded = s.ui.renderedColor(at: offset, in: editor) == faint
+            let expected = unused && NSLocationInRange(offset, word)
+            try s.check(
+                faded == expected,
+                "character \(offset) \(expected ? "faded" : "not faded"), “unused” at \(word.location)",
+                got: faded ? "faded" : "not faded"
+            )
+        }
+        try requireStruck("getcwdu", in: editor, s: s)
+    }
+
+    private static func requireStruck(_ piece: String, in editor: NSTextView, s: ScenarioContext)
+        throws(ScenarioCheckFailure)
+    {
+        let range = (editor.string as NSString).range(of: piece)
+        try s.check(
+            editor.struckRanges == [range],
+            "“\(piece)” struck through at \(range)",
+            got: "\(editor.struckRanges)"
+        )
+    }
+
+    /// Moves the mouse over the middle of the first `piece` of the editor's text.
+    private static func hover(over piece: String, in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) {
+        let editor = try s.ui.editorText(in: window)
+        let frame = try FilesWideLineScenario.frame(of: piece, in: editor)
+        try s.user.hover(at: editor.convert(NSPoint(x: frame.midX, y: frame.midY), to: nil), in: window)
     }
 
     private static func requireRole(_ role: SyntaxRole, of piece: String, in editor: NSTextView, s: ScenarioContext)
@@ -147,9 +265,9 @@ enum LanguageServerScenario {
 
     /// A language server in a few lines.
     ///
-    /// It starts, keeps quiet about the files it is told of, answers every definition with `greet`
-    /// on line 2 of the same file and colours every word holding `greet`. Colours after the first
-    /// wait a second and a half, so a scenario sees the editor before they come.
+    /// It starts, answers every definition with `greet` on line 2 of the same file, colours every word
+    /// holding `greet` and publishes its diagnostics for every text it is told of. Colours after the
+    /// first wait a second and a half, so a scenario sees the editor before they come.
     static let script = #"""
         #!/usr/bin/python3
         import json
@@ -182,6 +300,29 @@ enum LanguageServerScenario {
             sys.stdout.buffer.flush()
 
 
+        def spans(text, pattern):
+            for row, line in enumerate(text.split('\n')):
+                for word in re.finditer(pattern, line):
+                    yield {'start': {'line': row, 'character': word.start()},
+                           'end': {'line': row, 'character': word.end()}}
+
+
+        def publish(uri, version):
+            text = docs.get(uri, '')
+            found = []
+            if len(re.findall(r'\bunused\b', text)) == 1:
+                for place in spans(text, r'\bunused\b'):
+                    found.append({'range': place, 'severity': 4, 'tags': [1],
+                                  'message': "Symbol 'unused' is declared but not used."})
+            for place in spans(text, r'\bgetcwdu\b'):
+                found.append({'range': place, 'severity': 2, 'tags': [2], 'message': "'getcwdu' is deprecated."})
+                found.append({'range': place, 'severity': 3, 'message': 'Use os.getcwd() instead.'})
+            for place in list(spans(text, r'\bname\b'))[:1]:
+                found.append({'range': place, 'severity': 4, 'message': 'A hint without a tag.'})
+            send({'method': 'textDocument/publishDiagnostics',
+                  'params': {'uri': uri, 'version': version, 'diagnostics': found}})
+
+
         while True:
             message = read()
             if message is None:
@@ -198,8 +339,10 @@ enum LanguageServerScenario {
                 }}})
             elif method == 'textDocument/didOpen':
                 docs[params['textDocument']['uri']] = params['textDocument']['text']
+                publish(params['textDocument']['uri'], params['textDocument']['version'])
             elif method == 'textDocument/didChange':
                 docs[params['textDocument']['uri']] = params['contentChanges'][-1]['text']
+                publish(params['textDocument']['uri'], params['textDocument']['version'])
             elif method == 'textDocument/semanticTokens/full':
                 if coloured:
                     time.sleep(1.5)
@@ -225,6 +368,20 @@ enum LanguageServerScenario {
 }
 
 extension UIProbe {
+    /// The colour the editor draws over its syntax colours at a text offset, as faded unused code; `nil`
+    /// for none.
+    func renderedColor(at offset: Int, in editor: NSTextView) -> NSColor? {
+        guard let layout = editor.textLayoutManager, let content = layout.textContentManager,
+            let location = content.location(content.documentRange.location, offsetBy: offset)
+        else { return nil }
+        var color: NSColor?
+        layout.enumerateRenderingAttributes(from: location, reverse: false) { _, attributes, range in
+            if range.contains(location) { color = attributes[.foregroundColor] as? NSColor }
+            return false
+        }
+        return color
+    }
+
     /// The yellow bar of Files that asks before a project's language servers run.
     func serverQuestion(in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
         let label = views(in: window).compactMap { $0 as? NSTextField }.first { label in

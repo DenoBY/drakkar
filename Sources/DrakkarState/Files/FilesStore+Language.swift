@@ -641,11 +641,20 @@ extension FilesStore {
                 switch item.severity {
                 case .error, nil: .error
                 case .warning: .warning
-                case .information, .hint: .information
+                case .information: .information
+                case .hint: .hint
                 }
-            // Hints (unused names and the like) are not worth a squiggle.
-            if item.severity == .hint { return nil }
-            return EditorDiagnostic(start: start, end: end, severity: severity, message: item.message)
+            let tags = Set(
+                (item.tags ?? []).map { tag -> EditorDiagnostic.Tag in
+                    switch tag {
+                    case .unnecessary: .unnecessary
+                    case .deprecated: .deprecated
+                    }
+                }
+            )
+            // A hint shows nothing but its tags: one without any is not shown.
+            if severity == .hint, tags.isEmpty { return nil }
+            return EditorDiagnostic(start: start, end: end, severity: severity, tags: tags, message: item.message)
         }
     }
 
