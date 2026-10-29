@@ -402,6 +402,93 @@ struct GroupWorkspaceTests {
         #expect(tab.orderedPanes.map(\.kind) == [.claude])
     }
 
+    @Test(
+        "Run again for a project whose commands wait for Allow asks the folder's Run this setup? first; Run runs them"
+    )
+    func runAgainAsksForWaitingCommands() async throws {
+        let (disk, root) = try await plainRoot()
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        let web = try #require(root.members.first { $0.project.name == "web" })
+        api.updatePreferences { $0.setupCommand = "exit 3" }
+        web.updatePreferences { $0.setupCommand = "true" }
+        var asked = request(disk, ["api", "web"], in: "ivroshe")
+        asked.agent = .claude
+        await root.newWorkspace(asked)
+        let model = try groupModel(in: root)
+        #expect(root.groupSetup(at: model.path)?.failures.map(\.project) == ["api"])
+        // An agent saves a fix for api: it waits for the user's Allow.
+        api.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: "echo fixed > fixed.txt",
+                teardown: nil
+            )
+        }
+
+        await root.runFailedSetupAgain(in: model.path)
+        let question = try #require(root.groupSetupApproval)
+        #expect(question.workspace == model.path)
+        #expect(question.projects.map(\.name) == ["api"])
+        #expect(question.projects.first?.origin == .agent(.claude))
+        #expect(question.runs == ["api"])
+        #expect(api.setupApprovals.isEmpty)
+        #expect(root.agentStage(of: model) == .waitingForSetupApproval)
+        let tab = try #require(root.tab(for: model))
+        #expect(tab.orderedPanes.map(\.kind) == [.shell])
+
+        await root.approveGroupSetup(at: model.path)
+        let worktree = try #require(root.workspaceGroup(of: model)?.member(of: disk.repo("ivroshe/api"))).worktree
+        #expect(disk.exists(worktree.appending(path: "fixed.txt")))
+        #expect(root.groupSetupApprovals.isEmpty)
+        #expect(root.setupStatus(at: model.path) == nil)
+        #expect(root.groupSetup(at: model.path) == nil)
+        #expect(tab.orderedPanes.map(\.kind) == [.claude])
+    }
+
+    @Test(
+        "A project's setup that cannot start is no pass: Setup failed names it and holds the agent, its run says why"
+    )
+    func unstartedSetupFails() async throws {
+        let (disk, root) = try await plainRoot()
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        api.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "touch ran", teardown: nil)
+        }
+        var asked = request(disk, ["api", "web"], in: "ivroshe")
+        asked.agent = .claude
+        await root.newWorkspace(asked)
+        let model = try groupModel(in: root)
+        #expect(try #require(root.groupSetupApproval).projects.map(\.name) == ["api"])
+        let worktree = try #require(root.workspaceGroup(of: model)?.member(of: disk.repo("ivroshe/api"))).worktree
+        await api.refreshGit()
+        // api's store does not let its setup start there, as when it has not listed the worktree yet.
+        let key = PathKey.normalized(worktree)
+        api.runningSetups[key] = "busy"
+
+        await root.approveGroupSetup(at: model.path)
+        #expect(!disk.exists(worktree.appending(path: "ran")))
+        #expect(root.groupSetup(at: model.path)?.failures.map(\.project) == ["api"])
+        guard case .failed(let failure) = root.setupStatus(at: model.path) else {
+            Issue.record("expected Setup failed, got \(String(describing: root.setupStatus(at: model.path)))")
+            return
+        }
+        #expect(failure.projects == ["api"])
+        #expect(!failure.agentRuns)
+        #expect(failure.output.contains("did not start"), "\(failure.output)")
+        let tab = try #require(root.tab(for: model))
+        #expect(tab.orderedPanes.map(\.kind) == [.shell])
+        guard case .couldNotStart = api.services.workspaceRuns.lastRuns(in: key)?.setup?.result else {
+            Issue.record("expected a setup that could not start in api's run log")
+            return
+        }
+
+        api.runningSetups[key] = nil
+        await root.runFailedSetupAgain(in: model.path)
+        #expect(disk.exists(worktree.appending(path: "ran")))
+        #expect(root.setupStatus(at: model.path) == nil)
+        #expect(tab.orderedPanes.map(\.kind) == [.claude])
+    }
+
     @Test("Start claude anyway starts the agent and drops the failed projects; its instructions name them")
     func startAnyway() async throws {
         let (disk, root) = try await plainRoot()

@@ -139,14 +139,18 @@ extension ProjectStore {
     ///   - path: The workspace.
     ///   - agent: The agent the workspace was made for.
     ///   - agentRuns: True when the agent already runs, as after Run setup now.
+    ///   - asksApproval: False for a project of a workspace of several repositories: a setup that needs
+    ///     approval only keeps its run, and the folder's store asks (``runGroupSetup(at:projects:waiter:)``).
     func finishSetup(
         _ outcome: SetupOutcome?,
         run: WorkspaceCommandRun?,
         in path: URL,
         agent: AgentKind,
-        agentRuns: Bool
+        agentRuns: Bool,
+        asksApproval: Bool = true
     ) {
         if let run { services.workspaceRuns.record(run, as: .setup, in: PathKey.normalized(path)) }
+        if !asksApproval, case .needsApproval = outcome { return }
         if let failure = Self.failure(of: outcome) {
             let stopped = if case .cancelled = outcome { true } else { false }
             failSetup(
@@ -234,6 +238,7 @@ extension ProjectStore {
     func waitsForApproval(_ path: URL) -> Bool {
         let key = PathKey.normalized(path)
         if groupSetups[key]?.phase == .waitingForApproval { return true }
+        if groupSetupApprovals.contains(where: { PathKey.normalized($0.workspace) == key }) { return true }
         return setupApprovals.contains {
             $0.waiting.contains { $0.runs == .setup && PathKey.normalized($0.workspace) == key }
         }
@@ -318,10 +323,16 @@ extension ProjectStore {
     /// The run is kept in ``setupTasks`` until it ends, for ``stopSetup(at:)``; cancelling the caller
     /// stops it too.
     ///
+    /// - Parameter asksApproval: False for a project of a workspace of several repositories, whose folder
+    ///   asks "Run this setup?" (``finishSetup(_:run:in:agent:agentRuns:asksApproval:)``).
     /// - Returns: The run, `nil` when the project has no setup or the workspace went meanwhile.
     @discardableResult
-    func runSetup(in path: URL, agent: AgentKind, agentRuns: Bool) async -> WorkspaceCommandRun? {
-        await stoppable(at: path) { [self] in await performSetup(in: path, agent: agent, agentRuns: agentRuns) }
+    func runSetup(in path: URL, agent: AgentKind, agentRuns: Bool, asksApproval: Bool = true) async
+        -> WorkspaceCommandRun?
+    {
+        await stoppable(at: path) { [self] in
+            await performSetup(in: path, agent: agent, agentRuns: agentRuns, asksApproval: asksApproval)
+        }
     }
 
     /// Runs `body` as the workspace's command that Stop setup and Delete cancel (``setupTasks``) until it
@@ -342,7 +353,9 @@ extension ProjectStore {
         return run
     }
 
-    private func performSetup(in path: URL, agent: AgentKind, agentRuns: Bool) async -> WorkspaceCommandRun? {
+    private func performSetup(in path: URL, agent: AgentKind, agentRuns: Bool, asksApproval: Bool) async
+        -> WorkspaceCommandRun?
+    {
         let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
         let key = PathKey.normalized(path)
         guard let workspace = workspaces.first(where: { PathKey.normalized($0.path) == key }) else {
@@ -367,7 +380,7 @@ extension ProjectStore {
         guard workspaces.contains(where: { $0 === workspace }) else { return nil }
         runningSetups[key] = nil
         let run = outcome.map { WorkspaceCommandRun($0, command: setup ?? "", started: started, duration: duration) }
-        finishSetup(outcome, run: run, in: path, agent: agent, agentRuns: agentRuns)
+        finishSetup(outcome, run: run, in: path, agent: agent, agentRuns: agentRuns, asksApproval: asksApproval)
         return run
     }
 
@@ -535,7 +548,8 @@ extension ProjectStore {
     ///
     /// The same commands, then the agent when they pass; on the Full setup failed and Full setup stopped strips, the full setup
     /// (``runFullSetup(in:)``). In a workspace of several repositories, the setups of the projects the strip
-    /// names, through ``runGroupSetup(at:projects:waiter:)``.
+    /// names, through ``runGroupSetup(at:projects:waiter:)``; when the commands of one of them wait for the
+    /// user's approval, the folder's "Run this setup?" asks first and its answer runs them.
     package func runFailedSetupAgain(in path: URL) async {
         switch setupStatus(at: path) {
         case .fullSetupFailed, .fullSetupStopped:
@@ -545,11 +559,7 @@ extension ProjectStore {
             break
         }
         if let model = workspace(at: path), let group = workspaceGroup(of: model) {
-            guard let failure = currentFailure(at: path), !failure.isRunning else { return }
-            let targets = await groupSetupTargets(of: group, only: Set(failure.projects))
-            // Re-check after await: a second press, or the agent, may have started them meanwhile.
-            guard currentFailure(at: path)?.isRunning == false, !targets.isEmpty else { return }
-            _ = await runGroupSetup(at: path, projects: targets)?.value
+            await runFailedGroupSetupAgain(in: model, group: group)
             return
         }
         guard let failure = currentFailure(at: path), !runsCommand(at: path), markSetupRunning(at: path) else {
@@ -557,6 +567,39 @@ extension ProjectStore {
         }
         markRunningAgain(failure, at: path)
         await runSetup(in: path, agent: failure.agent, agentRuns: failure.agentRuns)
+    }
+
+    /// Run again on the Setup failed and Setup stopped strips of the workspace of several repositories `model`.
+    private func runFailedGroupSetupAgain(in model: WorkspaceModel, group: WorkspaceGroup) async {
+        let path = model.path
+        guard let failure = currentFailure(at: path), !failure.isRunning, !waitsForApproval(path) else { return }
+        let waiter = GroupSetupWaiter.agent(failure.agent, runs: failure.agentRuns)
+        // As Run again asks in a workspace of one, before anything runs.
+        if askGroupSetup(
+            at: path,
+            about: failure.projects,
+            runs: failure.projects,
+            agent: failure.agent,
+            agentRuns: failure.agentRuns
+        ) {
+            markRunningAgain(failure, at: path)
+            groupSetups[PathKey.normalized(path)] = GroupSetupState(
+                phase: .waitingForApproval,
+                projects: failure.projects,
+                failures: []
+            )
+            return
+        }
+        let targets = await groupSetupTargets(of: group, only: Set(failure.projects))
+        // Re-check after await: a second press, or the agent, may have started them meanwhile.
+        guard currentFailure(at: path)?.isRunning == false, !targets.isEmpty, workspace(at: path) === model else {
+            return
+        }
+        guard let started = runGroupSetup(at: path, projects: targets, waiter: waiter) else {
+            if groupSetup(at: path)?.phase != .running { failGroupSetupStart(of: targets, at: path, waiter: waiter) }
+            return
+        }
+        _ = await started.value
     }
 
     /// Starts the setup again for `run_workspace_setup`, as the strip's Run again or Run setup now would;
@@ -576,8 +619,9 @@ extension ProjectStore {
     }
 
     /// Runs the setup again in a workspace already marked as running it (``markSetupRunning(at:)``), as
-    /// ``startSetupAgain(in:)`` does once it marked it.
-    func setupAgain(in path: URL) -> Task<WorkspaceCommandRun?, Never> {
+    /// ``startSetupAgain(in:)`` does once it marked it; with `asksApproval` false, as a project of a workspace
+    /// of several repositories, a setup that needs approval is not asked about here: the folder asks.
+    func setupAgain(in path: URL, asksApproval: Bool = true) -> Task<WorkspaceCommandRun?, Never> {
         var agent = workspace(at: path)?.lastAgent ?? .claude
         var agentRuns = true
         switch setupStatus(at: path) {
@@ -595,7 +639,7 @@ extension ProjectStore {
             break
         }
         // Unstructured: the setup must outlive the MCP request when it takes longer than the answer may wait.
-        return Task { await runSetup(in: path, agent: agent, agentRuns: agentRuns) }
+        return Task { await runSetup(in: path, agent: agent, agentRuns: agentRuns, asksApproval: asksApproval) }
     }
 
     /// Start claude anyway on the Setup failed and Setup stopped strips: the agent starts in the folder

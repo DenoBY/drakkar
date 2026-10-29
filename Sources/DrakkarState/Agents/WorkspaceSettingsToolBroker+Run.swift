@@ -87,22 +87,13 @@ extension WorkspaceSettingsToolBroker {
         if let refusal = Self.groupRefusal(toRun: targets, in: workspace, named: id, of: folder, full: full) {
             return .error(refusal)
         }
-        let runs: Task<[GroupSetupRun], Never>
-        if full {
-            // A full setup holds no agent: it runs one project after another, apart from the folder's setup.
-            runs = Task {
-                var done: [GroupSetupRun] = []
-                for (target, _) in targets {
-                    let run = await target.store.startFullSetup(in: target.worktree).value
-                    done.append(GroupSetupRun(project: target.name, run: run))
-                }
-                return done
-            }
-        } else {
-            guard let started = folder.runGroupSetup(at: workspace.path, projects: targets.map(\.target)) else {
-                return .error("\(id)'s setup or teardown is already running; call workspace_settings once it ends.")
-            }
-            runs = started
+        let projects = targets.map(\.target)
+        let started =
+            full
+            ? folder.runGroupFullSetup(at: workspace.path, projects: projects)
+            : folder.runGroupSetup(at: workspace.path, projects: projects)
+        guard let runs = started else {
+            return .error("\(id)'s setup or teardown is already running; call workspace_settings once it ends.")
         }
         switch await wait(for: runs) {
         case .ended(let runs):
@@ -132,6 +123,12 @@ extension WorkspaceSettingsToolBroker {
         }
         if folder.groupSetup(at: workspace.path)?.phase == .running {
             return "\(id)'s setup is already running; call workspace_settings once it ends."
+        }
+        if folder.runsFullSetup(at: workspace.path) {
+            return "\(id)'s full setup is already running; call workspace_settings once it ends."
+        }
+        if folder.waitsForApproval(workspace.path) {
+            return "Not run: \(id)'s setup is waiting for the user's answer to Run this setup? in Drakkar."
         }
         for (target, model) in targets {
             let named = "\(target.name) in \(id)"
@@ -270,8 +267,11 @@ extension WorkspaceSettingsToolBroker {
         let message: String
     }
 
-    /// The workspace `name` names, the caller's own without one, if the caller may run its setup.
-    private func target(_ name: String?, for caller: Caller) -> Result<WorkspaceModel, Refusal> {
+    /// Why `caller` may not touch workspaces' setups: it runs in an agent's copy or another worktree, not in
+    /// the main checkout or a listed workspace; `nil` when it may.
+    ///
+    /// - Parameter action: What it may not do, `run a workspace's setup`.
+    static func unlisted(_ caller: Caller, cannot action: String) -> Refusal? {
         let project = caller.place
         let own = project.workspace(of: caller.tab)
         // `workspace(of:)` falls back to main for a tab in no listed workspace: such a caller is neither.
@@ -280,15 +280,18 @@ extension WorkspaceSettingsToolBroker {
             own.isMain
             ? ownKey == PathKey.normalized(project.main.path)
             : project.workspaces.contains { $0 === own } && ownKey == PathKey.normalized(own.path)
-        guard isListed else {
-            return .failure(
-                Refusal(
-                    message: "This agent runs in \(WorkspaceEnvironment.path(of: caller.tab.workspacePath)), which "
-                        + "is not a workspace of \(project.project.name) (an agent's copy or another worktree): "
-                        + "it cannot run a workspace's setup."
-                )
-            )
-        }
+        guard !isListed else { return nil }
+        return Refusal(
+            message: "This agent runs in \(WorkspaceEnvironment.path(of: caller.tab.workspacePath)), which is not a "
+                + "workspace of \(project.project.name) (an agent's copy or another worktree): it cannot \(action)."
+        )
+    }
+
+    /// The workspace `name` names, the caller's own without one, if the caller may run its setup.
+    private func target(_ name: String?, for caller: Caller) -> Result<WorkspaceModel, Refusal> {
+        let project = caller.place
+        let own = project.workspace(of: caller.tab)
+        if let refusal = Self.unlisted(caller, cannot: "run a workspace's setup") { return .failure(refusal) }
         let name = name?.trimmingCharacters(in: .whitespaces) ?? ""
         let target: WorkspaceModel
         if name.isEmpty {

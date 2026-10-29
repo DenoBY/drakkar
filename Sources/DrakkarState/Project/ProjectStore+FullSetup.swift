@@ -250,7 +250,7 @@ extension ProjectStore {
         return true
     }
 
-    private func stopShowingFullSetupRunning(at path: URL) {
+    func stopShowingFullSetupRunning(at path: URL) {
         let key = PathKey.normalized(path)
         if runningFullSetups[key] != nil { runningFullSetups[key] = nil }
         switch setupStatus(at: path) {

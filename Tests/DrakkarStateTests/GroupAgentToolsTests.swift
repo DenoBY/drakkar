@@ -254,6 +254,51 @@ struct GroupAgentToolsTests {
         #expect(fixture.root.tab(for: model)?.orderedPanes.map(\.kind) == [.claude])
     }
 
+    @Test("A full setup the agent runs in a workspace of several shows on the folder's row; Stop full setup stops it")
+    func groupFullSetupStops() async throws {
+        let fixture = try await rootOnDisk()
+        try setUp(["api", "web"], fixture)
+        let api = try #require(fixture.root.members.first { $0.project.name == "api" })
+        let web = try #require(fixture.root.members.first { $0.project.name == "web" })
+        api.updatePreferences { $0.fullSetupCommand = "sleep 20" }
+        web.updatePreferences { $0.fullSetupCommand = "echo full > full.txt" }
+        let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
+        let tools = DrakkarTools(app: fixture.disk.app)
+        tools.workspaceSettings.setupAnswerLimit = .milliseconds(300)
+
+        let result = await tools.call(
+            tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
+            arguments: ["workspace": "form", "full": true],
+            agentID: fixture.agent
+        )
+        #expect(!result.isError && result.text.contains("still runs"), "\(result.text)")
+        #expect(fixture.root.runsFullSetup(at: model.path))
+        #expect(fixture.root.rowNote(for: model) == "full setup…")
+        #expect(fixture.root.runsCommand(at: model.path))
+        let again = await tools.call(
+            tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
+            arguments: ["workspace": "form", "full": true],
+            agentID: fixture.agent
+        )
+        #expect(again.text == "form's full setup is already running; call workspace_settings once it ends.")
+
+        let clock = ContinuousClock()
+        let stopped = clock.now
+        await fixture.root.stopSetup(at: model.path)
+        #expect(clock.now - stopped < .seconds(10))
+        #expect(!fixture.root.runsFullSetup(at: model.path))
+        #expect(!fixture.root.runsCommand(at: model.path))
+        let apiWorktree = try #require(group.member(of: fixture.disk.repo("ivroshe/api"))).worktree
+        let webWorktree = try #require(group.member(of: fixture.disk.repo("ivroshe/web"))).worktree
+        #expect(!api.runsFullSetup(at: apiWorktree) && !web.runsFullSetup(at: webWorktree))
+        // web's full setup, still to run, does not.
+        #expect(!fixture.disk.exists(webWorktree.appending(path: "full.txt")))
+        let logged = [(api, apiWorktree), (web, webWorktree)].map { (store: ProjectStore, worktree: URL) in
+            store.services.workspaceRuns.lastRuns(in: PathKey.normalized(worktree))?.fullSetup?.result
+        }
+        #expect(logged == [WorkspaceCommandRun.Result.cancelled, .cancelled])
+    }
+
     @Test("add_workspace_project tells how the added project's setup went and whose setup ran before it")
     func addTellsSetup() async throws {
         let fixture = try await rootOnDisk()

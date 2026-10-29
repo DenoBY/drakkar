@@ -558,6 +558,41 @@ struct SetupApprovalEndToEndTests {
         #expect(root.tabs(for: second).count == 1)
     }
 
+    @Test(
+        "A project's scripts changed after its setup was picked: the folder asks, not the project's store; Run runs it, then the agent"
+    )
+    func groupAsksWhenScriptsChange() async throws {
+        let (disk, root) = try await folder()
+        let model = try await groupWorkspace("login", in: disk, root)
+        await root.approveGroupSetup(at: model.path)
+        #expect(root.tabs(for: model).count == 1)
+        let group = try #require(root.workspaceGroup(of: model))
+        let targets = await root.groupSetupTargets(of: group)
+        #expect(targets.map(\.name) == ["api", "web"])
+        // A script of api's .drakkar/ changes once its setup was picked: the approval no longer holds.
+        try disk.write(".drakkar/seed.sh", "echo seed\n", in: disk.repo("ivroshe/api"))
+
+        let runs = await root.runGroupSetup(at: model.path, projects: targets, waiter: .agent(.shell, runs: false))?.value
+        #expect(runs?.map { $0.run?.result } == [.notApproved, .succeeded])
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        #expect(api.setupApprovals.isEmpty)
+        let question = try #require(root.groupSetupApproval)
+        #expect(question.projects.map(\.name) == ["api"])
+        #expect(question.runs == ["api"])
+        #expect(!question.agentRuns)
+        #expect(root.groupSetup(at: model.path)?.phase == .waitingForApproval)
+        #expect(try ran("web", in: model, of: root) == "web\nweb\n")
+        // The agent waits for the answer.
+        #expect(root.tabs(for: model).count == 1)
+
+        await root.approveGroupSetup(at: model.path)
+        #expect(root.groupSetupApprovals.isEmpty)
+        #expect(try ran("api", in: model, of: root) == "api\napi\n")
+        #expect(try ran("web", in: model, of: root) == "web\nweb\n")
+        #expect(root.groupSetup(at: model.path) == nil)
+        #expect(root.tabs(for: model).count == 2)
+    }
+
     /// Writes `.drakkar/workspace.json` with the commands and the scripts next to it in the main checkout.
     private func configure(
         _ disk: DiskWorkspaces,

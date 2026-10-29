@@ -17,8 +17,9 @@ package struct GroupSetupQuestionProject: Sendable, Hashable {
     package var changedFiles: [String]
 }
 
-/// "Run this setup?" for a new workspace of several repositories: one question for the commands of every
-/// chosen project that the user did not type and neither approved nor skipped as they are now.
+/// "Run this setup?" for a workspace of several repositories: one question for the commands of every
+/// project that the user did not type and neither approved nor skipped as they are now, of a new workspace
+/// or of a run whose commands turned out to need asking.
 ///
 /// The folder's store keeps it; its agent starts once the question is answered and the setups ran.
 package struct GroupSetupApproval: Sendable, Hashable {
@@ -28,6 +29,11 @@ package struct GroupSetupApproval: Sendable, Hashable {
     package var agent: AgentKind
     /// The projects asked about, in the folder's order.
     package var projects: [GroupSetupQuestionProject]
+    /// The projects whose setups run once the question is answered; `nil` for every project of the
+    /// workspace, as for a new one.
+    package var runs: [String]?
+    /// True when the workspace's agent runs already: the answer starts none.
+    package var agentRuns = false
 }
 
 extension ProjectStore {
@@ -61,7 +67,36 @@ extension ProjectStore {
             )
             return
         }
-        await runNewGroupSetup(at: model.path, agent: request.agent, startsAgent: !request.setupTrial)
+        let waiter: GroupSetupWaiter = request.setupTrial ? .nobody : .agent(request.agent, runs: false)
+        await runNewGroupSetup(at: model.path, waiter: waiter)
+    }
+
+    /// Asks "Run this setup?" for those of the projects `names` of the workspace at `folder` whose commands
+    /// the user did not type and neither approved nor skipped as they are now; the answer runs the setups of
+    /// `runs`, then starts the agent unless `agentRuns`.
+    ///
+    /// The projects' own stores never ask for a workspace of several repositories: the folder's window shows
+    /// only its own questions. A question already waiting for the workspace stays the one asked.
+    ///
+    /// - Returns: False, with nothing asked, when none of `names` needs asking.
+    func askGroupSetup(
+        at folder: URL,
+        about names: [String],
+        runs: [String],
+        agent: AgentKind,
+        agentRuns: Bool
+    ) -> Bool {
+        guard let model = workspace(at: folder), let group = workspaceGroup(of: model) else { return false }
+        let asked = groupSetupProjects(of: group).filter { names.contains($0.project.name) }.compactMap {
+            question(for: $0.project, of: $0.store)
+        }
+        guard !asked.isEmpty else { return false }
+        let key = PathKey.normalized(folder)
+        guard !groupSetupApprovals.contains(where: { PathKey.normalized($0.workspace) == key }) else { return true }
+        groupSetupApprovals.append(
+            GroupSetupApproval(workspace: folder, agent: agent, projects: asked, runs: runs, agentRuns: agentRuns)
+        )
+        return true
     }
 
     /// Answers the first "Run this setup?" of a workspace of several repositories with Run: approves the
@@ -127,7 +162,11 @@ extension ProjectStore {
         await withTaskGroup(of: Void.self) { tasks in
             for question in [answered] + settled {
                 tasks.addTask { [self] in
-                    await runNewGroupSetup(at: question.workspace, agent: question.agent, startsAgent: true)
+                    await runNewGroupSetup(
+                        at: question.workspace,
+                        only: question.runs.map(Set.init),
+                        waiter: .agent(question.agent, runs: question.agentRuns)
+                    )
                 }
             }
         }
@@ -158,12 +197,12 @@ extension ProjectStore {
         )
     }
 
-    /// Runs the setup of each project of the workspace at `folder` that may run without asking, then starts
-    /// its agent with `startsAgent`.
+    /// Runs the setup of each project of the workspace at `folder` that may run without asking, only of
+    /// `names` when given, then shows it to `waiter`: starts its agent unless it runs already.
     ///
     /// A failed setup holds the agent: the Setup failed strip names the projects
-    /// (``runGroupSetup(at:projects:waiter:)``).
-    private func runNewGroupSetup(at folder: URL, agent: AgentKind, startsAgent: Bool) async {
+    /// (``runGroupSetup(at:projects:waiter:)``). Setups that could not start fail the same way.
+    private func runNewGroupSetup(at folder: URL, only names: Set<String>? = nil, waiter: GroupSetupWaiter) async {
         let key = PathKey.normalized(folder)
         guard let model = workspace(at: folder), let group = workspaceGroup(of: model) else {
             groupSetups[key] = nil
@@ -172,19 +211,25 @@ extension ProjectStore {
         // While the projects' stores read the new worktrees the row reads as setting up, so its creator does
         // not take it, without an agent yet, for one whose agent stopped.
         runningSetups[key] = ""
-        let targets = await groupSetupTargets(of: group)
+        let targets = await groupSetupTargets(of: group, only: names)
         if workspaces.contains(where: { $0 === model }) { runningSetups[key] = nil }
         // Re-check after await: the workspace may have gone meanwhile.
         guard workspaces.contains(where: { $0 === model }), !removingWorktrees.contains(key) else { return }
-        let waiter: GroupSetupWaiter = startsAgent ? .agent(agent, runs: false) : .nobody
-        if !targets.isEmpty, let started = runGroupSetup(at: folder, projects: targets, waiter: waiter) {
-            _ = await started.value
+        if !targets.isEmpty {
+            if let started = runGroupSetup(at: folder, projects: targets, waiter: waiter) {
+                _ = await started.value
+            } else if groupSetups[key]?.phase != .running {
+                // Not a pass: a project's store did not list its worktree, or it was busy, so none of them ran.
+                failGroupSetupStart(of: targets, at: folder, waiter: waiter)
+            }
             return
         }
+        // Projects that failed before and were not asked about still hold the agent on the strip.
+        guard groupSetups[key]?.phase != .failed else { return }
         groupSetups[key] = nil
-        guard startsAgent else { return }
+        guard case .agent(let agent, let runs) = waiter else { return }
         // The folder runs no setup of its own: the root's is its window's, the projects' run in their folders.
-        finishSetup(nil, run: nil, in: folder, agent: agent, agentRuns: false)
+        finishSetup(nil, run: nil, in: folder, agent: agent, agentRuns: runs)
     }
 
     /// True when a new workspace of several repositories with the projects of `request` would ask "Run this
