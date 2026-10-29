@@ -55,6 +55,23 @@ struct CoveredMouseTests {
         #expect(try cursorAfterMove(over: editor, to: NSPoint(x: 300, y: 200)) == NSCursor.iBeam)
     }
 
+    @Test("Over a diagnostic a move sets the I-beam and shows its message")
+    func overMark() throws {
+        let editor = try editor()
+        // The editor pane keeps the view at least the size of what it shows.
+        editor.minSize = editor.frame.size
+        let word = NSRange(location: 4, length: 6)
+        editor.marks = [
+            CodeMark(range: word, squiggle: nil, isUnnecessary: true, isDeprecated: false, message: "Unused")
+        ]
+        let glyphs = try #require(editor.rects(for: word).first)
+        let point = editor.convert(NSPoint(x: glyphs.midX, y: glyphs.midY), to: nil)
+        #expect(try cursorAfterMove(over: editor, to: point) == NSCursor.iBeam)
+        #expect(editor.toolTip == "Unused")
+        #expect(try cursorAfterMove(over: editor, to: NSPoint(x: 300, y: 200)) == NSCursor.iBeam)
+        #expect(editor.toolTip == nil)
+    }
+
     @Test("Over a dialog and its scrim a move leaves the cursor alone")
     func underDialog() throws {
         let editor = try editor()

@@ -84,6 +84,9 @@ struct UnusedMembersTests {
 
     @Test("An edit moves the marks at once and asks again after a pause; a save of any file asks again")
     func editAndSave() async {
+        // Autosave is due 0.2 s after the look the edit asks for and, on a busy machine, comes first:
+        // its save puts that look off, and the save below has nothing to write and asks nothing.
+        harness.settings.current.withLock { $0.autosave = false }
         let (store, document) = await openReady([Self.constant("LIMIT", line: 1)], used: [])
         store.editorShows(document, lines: 0...20)
         #expect(await eventually { document.unusedMembers.count == 1 })

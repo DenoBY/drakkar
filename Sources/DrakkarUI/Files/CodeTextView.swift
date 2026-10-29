@@ -799,6 +799,9 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     ///   - flags: The modifier keys, read for ⌘.
     ///   - windowPoint: The mouse in window coordinates; `nil` reads where it is now.
     private func reportHover(flags: NSEvent.ModifierFlags, at windowPoint: NSPoint? = nil) {
+        // Finding the character lays the text out on every move, and sizes a view without a
+        // `minSize` down to the text: only an owner or a mark needs it.
+        guard commands != nil || !marks.isEmpty else { return }
         let offset = character(underMouseAt: windowPoint)
         updateToolTip(at: offset)
         commands?.codeViewHover(at: offset, isCommandDown: Self.isCommandOnly(flags))
@@ -822,7 +825,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     }
 
     private func updateToolTip() {
-        updateToolTip(at: character(underMouseAt: nil))
+        updateToolTip(at: marks.isEmpty ? nil : character(underMouseAt: nil))
     }
 
     override func mouseEntered(with event: NSEvent) {
