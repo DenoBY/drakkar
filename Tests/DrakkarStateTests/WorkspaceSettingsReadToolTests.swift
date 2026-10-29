@@ -117,6 +117,26 @@ struct WorkspaceSettingsReadToolTests {
         #expect(settings["commands"]?.stringValue?.hasPrefix("waiting for the user's Allow") == true)
     }
 
+    @Test("A synced path the agent saved while git sees it waits for Allow beside the commands, until ignored")
+    func syncWaitingForAllow() async throws {
+        let fixture = try await fixture { disk in try disk.write(".env", "text\n", in: disk.repo()) }
+        let saved = await fixture.call(
+            WorkspaceSettingsMCPTools.saveWorkspaceSettings,
+            ["setup": "npm ci", "copy": [["path": ".env", "mode": "sync"]]]
+        )
+        #expect(!saved.isError, "\(saved.text)")
+        let settings = try #require(try await fixture.read()["settings"])
+        #expect(settings["waiting_for_allow"]?["sync"] == [".env"])
+        #expect(settings["waiting_for_allow"]?["commands"] == ["setup"])
+        let line = settings["copy"]?.arrayValue?.first { $0["path"] == ".env" }
+        #expect(line?["note"]?.stringValue?.hasPrefix("waits for the user's Allow") == true)
+
+        #expect(await fixture.project.ignoreOnThisMac(".env"))
+        let after = try #require(try await fixture.read()["settings"])
+        #expect(after["waiting_for_allow"]?["sync"] == nil)
+        #expect(after["waiting_for_allow"]?["commands"] == ["setup"])
+    }
+
     @Test("In the project's file Kept local: stored in Project, the scripts carried by Drakkar, not allowed yet")
     func projectKeptLocal() async throws {
         let fixture = try await fixture { disk in

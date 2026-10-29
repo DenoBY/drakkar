@@ -28,6 +28,8 @@ struct WorkspaceCopyRow: Identifiable, Hashable {
     /// True for a synced line the main checkout has and git neither tracks nor ignores: new workspaces do
     /// not get it, and the row offers Ignore on this Mac.
     var isVisibleToGit = false
+    /// True for a line ``isVisibleToGit`` an agent saved: it waits for the user's Allow.
+    var awaitsAllow = false
 
     var id: String { "\(kind.rawValue):\(pattern)" }
 
@@ -45,6 +47,8 @@ struct AllowCommand: Hashable {
     var label: String
     /// The command as it runs; `nil` when it clears the user's.
     var text: String?
+    /// True when the text is the user's edit, which Allow saves in place of the waiting command.
+    var isEdited = false
 }
 
 /// Where Workspace settings show a project's settings.
@@ -127,8 +131,9 @@ final class WorkspaceSettingsForm {
     /// True when the copy list can be changed here.
     var canEditCopy: Bool { !isReadOnly && !snapshot.copyFromRepository }
 
-    /// True while a command is edited: Done makes the edited one the user's own, and Allow waits.
-    var areCommandsEdited: Bool { draft.areCommandsEdited }
+    /// The text of each command waiting for Allow that the user changed: the box shows it, and Allow saves
+    /// it as theirs (``WorkspaceSettingsDraft/editedWaitingCommands``).
+    var editedWaitingCommands: [PendingWorkspaceCommands.Command: String] { draft.editedWaitingCommands }
 
     /// The lines of the copy list as shown (``copyRows(lines:removedPresets:disk:carriesDrakkarFolder:order:)``).
     var copyRows: [WorkspaceCopyRow] {
@@ -459,27 +464,41 @@ final class WorkspaceSettingsForm {
 
     // MARK: - Allow
 
-    /// The commands that wait for Allow in the order of their fields, each with its label and its text;
-    /// `nil` text for one that clears the user's.
-    static func allowCommands(_ pending: WorkspaceCommandsAwaitingAllow) -> [AllowCommand] {
+    /// The commands that wait for Allow in the order of their fields, each with its label and the text
+    /// Allow applies: the user's edit (``editedWaitingCommands``) in place of the waiting one; `nil` text for
+    /// one that clears the user's.
+    static func allowCommands(
+        _ pending: WorkspaceCommandsAwaitingAllow,
+        edited: [PendingWorkspaceCommands.Command: String] = [:]
+    ) -> [AllowCommand] {
         fieldOrder.filter(pending.waiting.contains).map { command in
-            let text = command.pick(
-                setup: pending.commands.setup,
-                teardown: pending.commands.teardown,
-                fullSetup: pending.commands.fullSetup
-            )
+            let text =
+                edited[command]
+                ?? command.pick(
+                    setup: pending.commands.setup,
+                    teardown: pending.commands.teardown,
+                    fullSetup: pending.commands.fullSetup
+                )
             return AllowCommand(
                 command: command,
                 label: label(of: command),
-                text: text.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+                text: text.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 },
+                isEdited: edited[command] != nil
             )
         }
     }
 
     /// The head of the box over the commands that wait for Allow: `The agent changed the setup and
     /// teardown. They run only after you allow them:`, or where they moved from.
-    static func allowHead(_ pending: WorkspaceCommandsAwaitingAllow) -> String {
-        let names = fieldOrder.filter(pending.waiting.contains).map { label(of: $0).lowercased() }
+    ///
+    /// It names only the commands still as they wait, not those the user edited; with every one edited, all.
+    static func allowHead(
+        _ pending: WorkspaceCommandsAwaitingAllow,
+        edited: Set<PendingWorkspaceCommands.Command> = []
+    ) -> String {
+        let waiting = fieldOrder.filter(pending.waiting.contains)
+        let untouched = waiting.filter { !edited.contains($0) }
+        let names = (untouched.isEmpty ? waiting : untouched).map { label(of: $0).lowercased() }
         let listed =
             names.count > 1 ? names.dropLast().joined(separator: ", ") + " and " + (names.last ?? "") : names.joined()
         let runs = names.count > 1 ? "They run only after you allow them:" : "It runs only after you allow it:"
@@ -489,8 +508,8 @@ final class WorkspaceSettingsForm {
         }
     }
 
-    /// Under the commands in the box while one is edited: Allow is off.
-    static let editedCommandsNote = "You edited the commands: Done saves yours"
+    /// Under a command of the box the user edited: the box shows their text, and Allow saves it.
+    static let yourEditCaption = "Your edit: Allow saves it"
 
     /// What a command that clears the user's shows in the box.
     static let clearedCommandText = "removed"
@@ -507,10 +526,30 @@ final class WorkspaceSettingsForm {
         command.pick(setup: "Setup", teardown: "Teardown", fullSetup: "Full setup")
     }
 
-    /// Allow: approves the setup and teardown waiting for it, exactly as the card shows them.
+    /// Allow: applies the commands waiting for it exactly as the box shows them, the user's edits saved
+    /// as theirs and the others approved.
     func allowCommands() {
-        guard let project, let pending = snapshot.pending, !isOverridden, !areCommandsEdited else { return }
+        guard let pending = snapshot.pending, !isOverridden else { return }
         // A refusal means they changed since they were shown; the card reloads with the change.
-        Task { await project.allowWorkspaceCommands(shown: pending.commands) }
+        Task { await allow(commands: pending.commands, sync: []) }
+    }
+
+    /// Allow of the project's box, here or on the folder's item: its commands as the box shows them
+    /// (``ProjectStore/allowWaitingSettings(commands:edited:sync:)``), and the synced lines `sync`.
+    ///
+    /// The edits Allow saved are no longer edits: Done does not save them again, Cancel keeps them.
+    ///
+    /// - Parameters:
+    ///   - commands: The waiting commands the box showed; `nil` when it showed none.
+    ///   - sync: The synced lines the box showed as waiting.
+    /// - Returns: False when the commands changed since they were shown or a line was not ignored.
+    @discardableResult
+    func allow(commands: WorkspaceCommands?, sync: [String]) async -> Bool {
+        guard let project else { return false }
+        let edited = commands == nil ? [:] : editedWaitingCommands
+        let allowed = await project.allowWaitingSettings(commands: commands, edited: edited, sync: sync)
+        // Re-read after await: only an edit still as it was sent and now saved stops being one.
+        if !edited.isEmpty { draft.allowSaved(edited, fresh: project.workspaceSettings()) }
+        return allowed
     }
 }

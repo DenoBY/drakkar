@@ -23,6 +23,8 @@ final class WorkspaceSettingsSheet {
     private weak var host: OverlayHost?
     private var loop: ObservationLoop?
     private var reloadLoop: ObservationLoop?
+    /// One per entry of the list: what its project waits for and its form follow its settings.
+    private var waitLoops: [ObservationLoop] = []
     /// The caller does not hold the sheet, yet its buttons run through it until it closes.
     private var openSelf: WorkspaceSettingsSheet?
     private let askClaude: (ProjectStore) -> Void
@@ -63,6 +65,19 @@ final class WorkspaceSettingsSheet {
             _ = project.workspaceConfigRevision
             form.diskChanged()
         }
+        // Every project of the folder: Allow on the folder's item, an edit in a project's item and an agent's
+        // save change what the folder's boxes show and the forms shown before; the one on screen is read again
+        // above.
+        let selection = selection
+        waitLoops = selection.choices.indices.map { index in
+            ObservationLoop {
+                _ = selection.choices[index].store.workspaceConfigRevision
+                Task {
+                    selection.diskChanged(of: index)
+                    await selection.readWaits(of: index)
+                }
+            }
+        }
     }
 
     /// Opens the project list in the title, when the card has one.
@@ -78,7 +93,8 @@ final class WorkspaceSettingsSheet {
         let form = form
         _ = (
             form.setup, form.fullSetup, form.teardown, form.copyRows, form.suggestions, form.snapshot,
-            form.languageServersAllowed, form.drakkarFolder, form.sharing, form.failedTeardowns
+            form.languageServersAllowed, form.drakkarFolder, form.sharing, form.failedTeardowns,
+            selection.waitingProjects
         )
         let ideal = NSHostingView(rootView: view(scrolls: false)).fittingSize.height.rounded(.up)
         let height = min(ideal, host.bounds.height - WorkspaceSettingsMetrics.windowMargin)
@@ -131,6 +147,7 @@ final class WorkspaceSettingsSheet {
         if saving, !selection.save() { return false }
         loop = nil
         reloadLoop = nil
+        waitLoops = []
         host?.dismiss(card)
         host = nil
         selection.stopCounting()

@@ -44,10 +44,13 @@ extension WorkspaceSettingsToolBroker {
                 projects.append(.object(object))
                 continue
             }
+            let sync = await store.syncAwaitingAllow()
+            // Read after the await: the settings are those of now.
             let settings = store.workspaceSettings()
             object["setup"] = settings.setup.map(LSPAny.string) ?? .null
             object["commands"] = .string(Self.commandsState(of: settings, in: store))
-            if let waiting = Self.waitingForAllow(of: settings, preferences: app.preferences(for: root.path)) {
+            let preferences = app.preferences(for: root.path)
+            if let waiting = Self.waitingForAllow(of: settings, preferences: preferences, sync: sync) {
                 object["waiting_for_allow"] = .object(waiting)
             }
             if root.isRoot {
@@ -177,17 +180,23 @@ extension WorkspaceSettingsToolBroker {
             "presets": .array(presets(of: list)),
             "brought_by_drakkar": .array(brought(folder: folder, inFile: inFile, sharing: sharing)),
         ]
-        if let waiting = waitingForAllow(of: settings, preferences: preferences) {
+        let sync = settings.sync.filter(lines.awaitsAllow)
+        if let waiting = waitingForAllow(of: settings, preferences: preferences, sync: sync) {
             object["waiting_for_allow"] = .object(waiting)
         }
         return object
     }
 
-    /// The commands waiting for the user's Allow and who saved them, `nil` when none waits.
-    private static func waitingForAllow(of settings: WorkspaceSettingsSnapshot, preferences: ProjectPreferences)
-        -> [String: LSPAny]?
-    {
-        guard let pending = settings.pending else { return nil }
+    /// The commands waiting for the user's Allow and who saved them, and the synced lines `sync` that wait,
+    /// `nil` when nothing waits.
+    private static func waitingForAllow(
+        of settings: WorkspaceSettingsSnapshot,
+        preferences: ProjectPreferences,
+        sync: [String]
+    ) -> [String: LSPAny]? {
+        var object: [String: LSPAny] = [:]
+        if !sync.isEmpty { object["sync"] = .array(sync.map(LSPAny.string)) }
+        guard let pending = settings.pending else { return object.isEmpty ? nil : object }
         let inFile = settings.source == .repoFile
         let waiting = preferences.pendingCommands?.waiting ?? []
         let names = PendingWorkspaceCommands.Command.allCases.filter {
@@ -199,10 +208,9 @@ extension WorkspaceSettingsToolBroker {
                 ) != nil
                 : waiting.contains($0)
         }
-        return [
-            "commands": .array(names.map { .string(toolName(of: $0)) }),
-            "by": .string(author(pending.by)),
-        ]
+        object["commands"] = .array(names.map { .string(toolName(of: $0)) })
+        object["by"] = .string(author(pending.by))
+        return object
     }
 
     private static func storedIn(inFile: Bool, sharing: WorkspaceFileSharing) -> String {
@@ -216,7 +224,10 @@ extension WorkspaceSettingsToolBroker {
     /// One line of the copy list: its path and mode, and why a synced one is not synced.
     private static func entry(of row: CopyRow, lines: CopyListFacts) -> LSPAny {
         var object: [String: LSPAny] = ["path": .string(row.path), "mode": .string(row.mode.rawValue)]
-        if row.mode == .sync, !lines.canSync(row.path) {
+        if row.mode == .sync, lines.awaitsAllow(row.path) {
+            object["note"] =
+                "waits for the user's Allow: git does not ignore it here, so new workspaces do not sync it yet"
+        } else if row.mode == .sync, !lines.canSync(row.path) {
             object["note"] = "git does not ignore it here, so new workspaces do not sync it"
         }
         return .object(object)

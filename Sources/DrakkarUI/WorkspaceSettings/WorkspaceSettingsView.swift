@@ -43,13 +43,10 @@ enum WorkspaceSettingsMetrics {
         trailing: Scale.length(8)
     )
     static let copyClose: CGFloat = 11
-    /// The warning under a synced line git sees: `padding: 0 8px 7px 10px`, a 13-point icon, Ignore on
-    /// this Mac 22 tall with `padding: 0 9px`.
+    /// The warning under a synced line git sees: `padding: 0 8px 7px 10px`, a 13-point icon.
     static let visibleBottom = Scale.length(7)
     static let visibleIcon: CGFloat = 13
     static let visibleCaptionSize = Scale.font(11.5)
-    static let ignoreHeight = Scale.length(22)
-    static let ignorePadding = Scale.length(9)
     /// `copy | sync` of a copy line: segments 18 tall, `padding: 0 7px`.
     static let modeHeight = Scale.length(18)
     static let modePadding = Scale.length(7)
@@ -167,8 +164,8 @@ struct WorkspaceSettingsView: View {
         .zIndex(2)
     }
 
-    /// The folder and its projects, each marked `folder`, `setup` or `no setup`, at the right of the title;
-    /// picking one shows its settings.
+    /// The folder and its projects, each marked `folder`, `setup`, `no setup` or `waits`, at the right of the
+    /// title; picking one shows its settings.
     private var projectPicker: some View {
         let selection = selection
         return SettingsSelect(
@@ -199,11 +196,13 @@ struct WorkspaceSettingsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The folder of several repositories without git: where its settings are, whose setups run, its files.
+    /// The folder of several repositories without git: where its settings are, whose setups run, what its
+    /// projects wait for, its files.
     private var folderContent: some View {
         VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.bodyInsets.top) {
             storedIn.zIndex(1)
             projectsSetupNote
+            if !selection.waitingProjects.isEmpty { FolderWaitingList(selection: selection) }
             if !form.failedTeardowns.isEmpty { failedTeardowns }
             copyList
         }
@@ -403,18 +402,17 @@ struct WorkspaceSettingsView: View {
 
     /// The box with all the commands that wait for Allow, over the first field it is about.
     ///
-    /// One Allow for all of them, as "Run this setup?" asks about all. Off while a command is edited: Done
-    /// makes the edited one the user's own, and Allow would approve what is no longer shown.
+    /// One Allow for all of them, as "Run this setup?" asks about all. A command the user edited shows
+    /// their text with `Your edit: Allow saves it`: Allow applies what the box shows.
     @ViewBuilder
     private func allowBox(over command: PendingWorkspaceCommands.Command) -> some View {
         if let pending, WorkspaceSettingsForm.allowBoxField(pending) == command {
-            let edited = form.areCommandsEdited
+            let edited = form.editedWaitingCommands
             SettingsAllowBox(
-                head: WorkspaceSettingsForm.allowHead(pending),
-                canAllow: !edited,
+                head: WorkspaceSettingsForm.allowHead(pending, edited: Set(edited.keys)),
                 allow: form.allowCommands
             ) {
-                ForEach(WorkspaceSettingsForm.allowCommands(pending), id: \.command) { command in
+                ForEach(WorkspaceSettingsForm.allowCommands(pending, edited: edited), id: \.command) { command in
                     Text(command.label)
                         .font(fonts.font(DesignTokens.Text.caption))
                         .foregroundStyle(Theme.Color.textMuted.color)
@@ -429,10 +427,7 @@ struct WorkspaceSettingsView: View {
                     } else {
                         AllowBoxCaption(text: WorkspaceSettingsForm.clearedCommandText)
                     }
-                }
-                if edited {
-                    AllowBoxCaption(text: WorkspaceSettingsForm.editedCommandsNote)
-                        .padding(.top, DesignTokens.Space.s4)
+                    if command.isEdited { AllowBoxCaption(text: WorkspaceSettingsForm.yourEditCaption) }
                 }
             }
         }
@@ -657,35 +652,26 @@ struct WorkspaceSettingsView: View {
         }
     }
 
-    /// `⚠ Visible to git: new workspaces don't get it` and Ignore on this Mac under a synced line.
+    /// `⚠ Waits for you: git sees it · Ignore on this Mac` under a synced line an agent saved,
+    /// `⚠ Visible to git: new workspaces don't get it · Ignore on this Mac` under the user's own; a link, not
+    /// a button, so nothing stands out of the row's columns.
     private func visibleToGitLine(_ row: WorkspaceCopyRow) -> some View {
         let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
-        return HStack(spacing: DesignTokens.Space.s8) {
-            HStack(spacing: DesignTokens.Space.s6) {
-                SettingsIcon(data: Icon.warning.pathData)
-                    .icon(size: WorkspaceSettingsMetrics.visibleIcon, color: Theme.Color.statusWaiting.color)
-                Text(WorkspaceSettingsForm.visibleToGitWarning)
-                    .foregroundStyle(Theme.Color.statusWaiting.color)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Button {
+        let form = form
+        return HStack(spacing: DesignTokens.Space.s6) {
+            SettingsIcon(data: Icon.warning.pathData)
+                .icon(size: WorkspaceSettingsMetrics.visibleIcon, color: Theme.Color.statusWaiting.color)
+            Text(WorkspaceSettingsForm.visibleToGitWarning(awaitsAllow: row.awaitsAllow))
+                .foregroundStyle(Theme.Color.statusWaiting.color)
+                .lineLimit(1)
+            Text("·").foregroundStyle(Theme.Color.textMuted.color)
+            SettingsLink(title: WorkspaceSettingsForm.ignoreTitle, font: font, hovers: true) {
                 form.ignoreOnThisMac(row)
-            } label: {
-                Text(WorkspaceSettingsForm.ignoreTitle)
-                    .foregroundStyle(Theme.Color.textPrimary.color)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, WorkspaceSettingsMetrics.ignorePadding)
-                    .frame(height: WorkspaceSettingsMetrics.ignoreHeight)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                            .strokeBorder(Theme.Color.borderControl.color)
-                    )
-                    .contentShape(Rectangle())
             }
-            .settingsButtonStyle()
+            .lineLimit(1)
+            .fixedSize()
             .help(WorkspaceSettingsForm.ignoreHint)
+            Spacer(minLength: 0)
         }
         .font(font)
         .padding(.leading, WorkspaceSettingsMetrics.copyRowInsets.leading)

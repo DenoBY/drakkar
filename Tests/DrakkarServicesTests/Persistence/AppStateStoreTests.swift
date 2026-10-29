@@ -197,6 +197,21 @@ struct AppStateStoreTests {
         #expect(migrated.setupCommand == "uv sync")
     }
 
+    @Test("Synced paths waiting for Allow survive a save and load; old entries and unreadable values have none")
+    func pendingSyncPaths() throws {
+        let entry = ProjectPreferences(root: Self.root, pendingSyncPaths: [".env", "notes"])
+        #expect(!entry.isEmpty)
+        let decoded = try JSONDecoder().decode(ProjectPreferences.self, from: try JSONEncoder().encode(entry))
+        #expect(decoded.pendingSyncPaths == [".env", "notes"])
+
+        let old = #"{"root": "file:///Users/dev/Projects/sundial/", "syncPaths": [".env"]}"#
+        let migrated = try JSONDecoder().decode(ProjectPreferences.self, from: Data(old.utf8))
+        #expect(migrated.pendingSyncPaths.isEmpty && migrated.syncPaths == [".env"])
+        let wrongType = #"{"root": "file:///Users/dev/Projects/sundial/", "pendingSyncPaths": ".env", "flow": "x"}"#
+        let unreadable = try JSONDecoder().decode(ProjectPreferences.self, from: Data(wrongType.utf8))
+        #expect(unreadable.pendingSyncPaths.isEmpty && unreadable.flow == "x")
+    }
+
     @Test("Each command waiting for Allow keeps its author through a save and load; old entries give each the pair's")
     func pendingCommandAuthors() throws {
         let pending = try #require(

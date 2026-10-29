@@ -77,7 +77,8 @@ extension View {
     /// The shadow of a menu or a dropdown list, as the menus of the other windows cast it.
     func settingsMenuShadow() -> some View {
         let shadow = DesignTokens.Shadow.menu
-        return self.shadow(color: shadow.color.color, radius: shadow.radius, y: shadow.y)
+        // One shadow for the whole list: without the group each row's fill and text cast their own.
+        return compositingGroup().shadow(color: shadow.color.color, radius: shadow.radius, y: shadow.y)
     }
 }
 
@@ -345,6 +346,8 @@ struct SettingsOption: Identifiable {
     var id: String
     var label: String
     var note: String?
+    /// The colour of the note, such as needs you for `waits`; `nil` for the muted one.
+    var noteColor: RGBA?
     /// What the choice means, under its label in the list.
     var detail: String?
     /// False for a choice shown in `text-disabled` that a click does not pick.
@@ -406,7 +409,10 @@ struct SettingsSelect: View {
                 Spacer(minLength: 0)
                 // Settings › Flows shows a choice's note only in the list.
                 if !ticksCurrent, let note = current?.note {
-                    Text(note).font(noteFont).foregroundStyle(Theme.Color.textMuted.color).fixedSize()
+                    Text(note)
+                        .font(noteFont)
+                        .foregroundStyle((current?.noteColor ?? Theme.Color.textMuted).color)
+                        .fixedSize()
                 }
                 SettingsIcon(data: Icon.chevronDown.pathData)
                     .icon(
@@ -472,7 +478,10 @@ struct SettingsSelect: View {
                                 if let note = option.note {
                                     Text(note)
                                         .font(noteFont)
-                                        .foregroundStyle((isOn ? Theme.Color.textBody : Theme.Color.textMuted).color)
+                                        .foregroundStyle(
+                                            (option.noteColor ?? (isOn ? Theme.Color.textBody : Theme.Color.textMuted))
+                                                .color
+                                        )
                                 }
                             }
                             .padding(.horizontal, DesignTokens.Space.s8)
@@ -594,14 +603,22 @@ struct SettingsButton: View {
 /// A text action in the accent colour.
 struct SettingsLink: View {
     var title: String
+    /// The font of the line it ends; `nil` for the small one.
+    var font: Font?
+    /// True to light up in `accent-text-hover` under the pointer, as a link in a line of text.
+    var hovers = false
     var action: () -> Void
     @Environment(\.settingsFonts) private var fonts
+    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(fonts.small).foregroundStyle(Theme.Color.accentText.color)
+            Text(title)
+                .font(font ?? fonts.small)
+                .foregroundStyle((hovers && hovering ? Theme.Color.accentTextHover : Theme.Color.accentText).color)
         }
         .settingsButtonStyle()
+        .onHover { hovering = $0 }
     }
 }
 

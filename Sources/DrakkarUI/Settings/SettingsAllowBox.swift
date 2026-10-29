@@ -11,46 +11,29 @@ enum AllowBoxMetrics {
     )
     static let gap = Scale.length(3)
     static let buttonPadding = Scale.length(14)
-    /// The muted lines under the head: a command's label, when it runs, why Allow is off.
+    /// The muted lines under the head: a command's label, when it runs, whose edit it is.
     static let captionSize = Scale.font(11.5)
 }
 
 /// The yellow box of something an agent changed that waits for Allow: the head saying what changed, all
-/// it runs under it, and Allow on the right, grey and off when `canAllow` is false.
-struct SettingsAllowBox<Content: View>: View {
-    var head: String
-    var canAllow = true
+/// it runs under it, and Allow on the right, which applies what the box shows.
+///
+/// Several boxes in a row, each with its own Allow beside one Allow all, have secondary buttons.
+struct SettingsAllowBox<Head: View, Content: View>: View {
+    var allowTitle = "Allow"
+    var isPrimary = true
     var allow: () -> Void
+    @ViewBuilder var head: Head
     @ViewBuilder var content: Content
-    @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
         HStack(alignment: .top, spacing: DesignTokens.Space.s12) {
             VStack(alignment: .leading, spacing: AllowBoxMetrics.gap) {
-                Text(head)
-                    .font(fonts.small)
-                    .foregroundStyle(Theme.Color.statusWaiting.color)
-                    // Wraps above an editor too, which takes all the height it is given.
-                    .fixedSize(horizontal: false, vertical: true)
+                head
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: allow) {
-                Text("Allow")
-                    .font(fonts.field)
-                    .fontWeight(.semibold)
-                    .foregroundStyle((canAllow ? Theme.Color.backdrop : Theme.Color.textMuted).color)
-                    .padding(.horizontal, AllowBoxMetrics.buttonPadding)
-                    .frame(height: DesignTokens.Size.control)
-                    .background(
-                        RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                            .fill((canAllow ? Theme.Color.accent : Theme.Color.fillDisabled).color)
-                    )
-                    .contentShape(Rectangle())
-            }
-            .settingsButtonStyle(enabled: canAllow)
-            .disabled(!canAllow)
-            .accessibilityLabel("Allow")
+            AllowButton(title: allowTitle, isPrimary: isPrimary, action: allow)
         }
         .padding(AllowBoxMetrics.insets)
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.promptFill.color))
@@ -58,7 +41,60 @@ struct SettingsAllowBox<Content: View>: View {
     }
 }
 
-/// A muted line of the Allow box: a command's label, when it runs, why Allow is off.
+extension SettingsAllowBox where Head == AllowBoxHead {
+    /// The box whose head says what changed.
+    init(head: String, allow: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+        self.init(allow: allow, head: { AllowBoxHead(text: head) }, content: content)
+    }
+}
+
+/// The head of the Allow box: what changed, in the colour of needs you.
+struct AllowBoxHead: View {
+    var text: String
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        Text(text)
+            .font(fonts.small)
+            .foregroundStyle(Theme.Color.statusWaiting.color)
+            // Wraps above an editor too, which takes all the height it is given.
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Allow and its kin beside what waits: primary on the accent, or secondary in a control border.
+struct AllowButton: View {
+    var title: String
+    var isPrimary = true
+    var action: () -> Void
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(fonts.field)
+                .fontWeight(isPrimary ? .semibold : .regular)
+                .foregroundStyle((isPrimary ? Theme.Color.backdrop : Theme.Color.textPrimary).color)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, AllowBoxMetrics.buttonPadding)
+                .frame(height: DesignTokens.Size.control)
+                .background(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                        .fill(isPrimary ? Theme.Color.accent.color : .clear)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                        .strokeBorder(isPrimary ? .clear : Theme.Color.borderControl.color)
+                )
+                .contentShape(Rectangle())
+        }
+        .settingsButtonStyle()
+        .accessibilityLabel(title)
+    }
+}
+
+/// A muted line of the Allow box: a command's label, when it runs, whose edit it is.
 struct AllowBoxCaption: View {
     var text: String
     @Environment(\.settingsFonts) private var fonts

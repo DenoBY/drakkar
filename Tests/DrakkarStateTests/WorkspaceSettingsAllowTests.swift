@@ -568,6 +568,92 @@ extension WorkspaceSettingsTests {
         #expect(settings.fullSetup == "make full" && settings.pending?.by == .projectFile)
     }
 
+    @Test("Allow with one waiting command edited saves it as the user's and approves the others as shown")
+    func allowWithOneEdit() async throws {
+        let harness = Harness(root: try projectFolder())
+        let project = await harness.open()
+        let root = project.project.root
+        project.updatePreferences { entry in
+            entry.teardownCommand = "make mine-down"
+            entry.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: "make up",
+                teardown: nil,
+                fullSetup: "make full",
+                waiting: [.setup, .fullSetup]
+            )
+        }
+        let shown = try #require(project.workspaceSettings().pending).commands
+        let revision = project.workspaceConfigRevision
+        // An edit of a command that does not wait is Done's, not the box's.
+        #expect(
+            await project.allowWorkspaceCommands(
+                shown: shown,
+                edited: [.setup: "make up --build\n", .teardown: "make other-down"]
+            )
+        )
+        #expect(project.workspaceConfigRevision == revision + 1)
+        let saved = harness.store.preferences(for: root)
+        #expect(saved.setupCommand == "make up --build")
+        #expect(saved.fullSetupCommand == "make full")
+        #expect(saved.teardownCommand == "make mine-down")
+        #expect(saved.pendingCommands == nil && saved.commandsCheckScripts)
+        let settings = project.workspaceSettings()
+        #expect(settings.pending == nil && settings.isApproved)
+        #expect(
+            settings.approvable?.setup == "make up --build" && settings.approvable?.fullSetup == "make full"
+                && settings.approvable?.teardown == "make mine-down"
+        )
+        #expect(saved.approvedCommands == [try #require(settings.approvable)])
+    }
+
+    @Test("Allow with every waiting command edited only saves them; with commands changed since shown it does nothing")
+    func allowWithEveryEdit() async throws {
+        let harness = Harness(root: try projectFolder())
+        let project = await harness.open()
+        let root = project.project.root
+        project.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: "make up",
+                teardown: "make down"
+            )
+        }
+        let shown = try #require(project.workspaceSettings().pending).commands
+        project.updatePreferences {
+            $0.pendingCommands = .waiting(.teardown, as: "make other", by: .agent(.claude), besides: $0.pendingCommands)
+        }
+        #expect(!(await project.allowWorkspaceCommands(shown: shown, edited: [.setup: "make mine"])))
+        #expect(harness.store.preferences(for: root).setupCommand == nil)
+
+        let fresh = try #require(project.workspaceSettings().pending).commands
+        #expect(await project.allowWorkspaceCommands(shown: fresh, edited: [.setup: "make mine", .teardown: "  "]))
+        let saved = harness.store.preferences(for: root)
+        #expect(saved.setupCommand == "make mine" && saved.teardownCommand == nil)
+        #expect(saved.pendingCommands == nil && saved.approvedCommands.isEmpty && !saved.commandsCheckScripts)
+        let settings = project.workspaceSettings()
+        #expect(settings.pending == nil && settings.setup == "make mine" && settings.teardown == nil)
+    }
+
+    @Test("Allow of a project's box on the folder's item saves the edit it showed and approves the rest")
+    func allowWaitingWithEdit() async throws {
+        let harness = Harness(root: try projectFolder())
+        let project = await harness.open()
+        let root = project.project.root
+        project.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: "make up",
+                teardown: "make down"
+            )
+        }
+        let shown = try #require(project.workspaceSettings().pending).commands
+        #expect(await project.allowWaitingSettings(commands: shown, edited: [.teardown: "make mine-down"], sync: []))
+        let saved = harness.store.preferences(for: root)
+        #expect(saved.setupCommand == "make up" && saved.teardownCommand == "make mine-down")
+        #expect(saved.pendingCommands == nil && project.workspaceSettings().isApproved)
+    }
+
     // MARK: - Helpers
 
     /// A project folder with `.drakkar/workspace.json` when `config` is given and scripts in `.drakkar/`.

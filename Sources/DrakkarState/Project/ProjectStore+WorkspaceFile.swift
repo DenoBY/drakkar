@@ -271,6 +271,8 @@ extension ProjectStore {
         let ignored = plain ? Set(asked) : await services.workspaceFiles.ignoredPaths(asked, in: root)
         let visible = plain ? [] : await services.workspaceFiles.visibleToGit(asked, in: root)
         let found = await WorkspaceFiles.preview(presets, in: root)
+        // Read after the awaits: the marks are those of the settings now.
+        let marked = Set(workspaceSettings().pendingSync)
         return CopyListFacts(
             syncable: Set(lines.filter { ignored.contains(WorkspaceCopyList.normalizedPath($0)) }),
             presets: SyncPreset.all.map { preset in
@@ -280,27 +282,76 @@ extension ProjectStore {
                     isIgnored: ignored.contains(preset.path)
                 )
             },
-            visibleToGit: visible
+            visibleToGit: visible,
+            awaitingAllow: visible.intersection(marked)
         )
+    }
+
+    /// Reads the synced lines an agent saved that still wait for the user's Allow: marked
+    /// (``WorkspaceSettingsSnapshot/pendingSync``), and git still sees them.
+    ///
+    /// - Returns: The paths in the order of the copy list; none when git cannot tell.
+    package func syncAwaitingAllow() async -> [String] {
+        let marked = workspaceSettings().pendingSync
+        guard !marked.isEmpty, !isPlainRoot else { return [] }
+        let visible = await services.workspaceFiles.visibleToGit(marked, in: project.root)
+        // Re-read after await: the settings may have changed meanwhile.
+        return workspaceSettings().pendingSync.filter(visible.contains)
+    }
+
+    /// Allow of a project's box: applies its commands waiting for Allow and keeps its synced lines that
+    /// wait out of git on this Mac (``ignoreOnThisMac(_:)``), each exactly as the box showed them.
+    ///
+    /// A command the user edited and did not save yet is saved as theirs, the others are approved
+    /// (``allowWorkspaceCommands(shown:edited:)``). A synced line that waits now but was not shown, such as
+    /// one an agent saved since, stays waiting.
+    ///
+    /// - Parameters:
+    ///   - commands: ``WorkspaceSettingsSnapshot/pending`` as the box showed it; `nil` when it showed none.
+    ///   - edited: The text the box showed in place of each waiting command the user edited.
+    ///   - sync: The paths the box showed as waiting (``syncAwaitingAllow()``).
+    /// - Returns: False when the commands changed since they were shown, nothing done then, or a path
+    ///   could not be written to `info/exclude`, with a notice.
+    @discardableResult
+    package func allowWaitingSettings(
+        commands: WorkspaceCommands?,
+        edited: [PendingWorkspaceCommands.Command: String] = [:],
+        sync: [String]
+    ) async -> Bool {
+        if let commands {
+            guard await allowWorkspaceCommands(shown: commands, edited: edited) else { return false }
+        }
+        guard !sync.isEmpty else { return true }
+        let waiting = Set(await syncAwaitingAllow())
+        var ignored = true
+        for path in sync.map(WorkspaceCopyList.normalizedPath) where waiting.contains(path) {
+            if await !ignoreOnThisMac(path) { ignored = false }
+        }
+        return ignored
     }
 
     /// Ignore on this Mac: adds `/<path>` to the repository's `info/exclude`, so git ignores the synced
     /// root and new workspaces get it; nothing is committed and `.gitignore` stays as it is.
     ///
     /// Drakkar writes such a line only here, when the user asks: the file is shared by every worktree,
-    /// so the line hides the path in the main checkout too.
+    /// so the line hides the path in the main checkout too. A path an agent saved no longer waits for Allow.
     ///
     /// - Parameter path: A synced root of the copy list, such as `CLAUDE.local.md`.
     /// - Returns: False, with a notice, when the file could not be written.
     @discardableResult
     package func ignoreOnThisMac(_ path: String) async -> Bool {
+        let path = WorkspaceCopyList.normalizedPath(path)
         do {
-            try await services.workspaceFiles.ignoreOnThisMac(WorkspaceCopyList.normalizedPath(path), in: project.root)
-            return true
+            try await services.workspaceFiles.ignoreOnThisMac(path, in: project.root)
         } catch {
             notice = .failure(title: "Not ignored", detail: Self.fileMessage(of: error))
             return false
         }
+        if app?.preferences(for: project.root).pendingSyncPaths.contains(path) == true {
+            updatePreferences { $0.pendingSyncPaths.removeAll { $0 == path } }
+        }
+        workspaceConfigRevision += 1
+        return true
     }
 
     /// What each copy pattern finds in the main checkout, for the list of Workspace settings.

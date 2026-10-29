@@ -63,6 +63,7 @@ struct WorkspaceSettingsFields: Sendable, Hashable {
     var copyPaths: [String]?
     var syncPaths: [String]?
     var removedPresets: [String]
+    var pendingSyncPaths: [String]
     var commandsCheckScripts: Bool
 
     init(_ preferences: ProjectPreferences) {
@@ -73,6 +74,7 @@ struct WorkspaceSettingsFields: Sendable, Hashable {
         copyPaths = preferences.copyPaths
         syncPaths = preferences.syncPaths
         removedPresets = preferences.removedPresets
+        pendingSyncPaths = preferences.pendingSyncPaths
         commandsCheckScripts = preferences.commandsCheckScripts
     }
 
@@ -85,6 +87,7 @@ struct WorkspaceSettingsFields: Sendable, Hashable {
         preferences.copyPaths = copyPaths
         preferences.syncPaths = syncPaths
         preferences.removedPresets = removedPresets
+        preferences.pendingSyncPaths = pendingSyncPaths
         preferences.commandsCheckScripts = commandsCheckScripts
     }
 }
@@ -94,13 +97,16 @@ struct WorkspaceSettingsFields: Sendable, Hashable {
 enum WorkspaceSettingsUndo: Sendable, Hashable {
     /// Settings kept on this Mac, before and after the save.
     case preferences(previous: WorkspaceSettingsFields, written: WorkspaceSettingsFields)
-    /// `.drakkar/workspace.json` before the save (`nil` when there was none) and after it, and the
-    /// commands waiting in the preferences that name their author.
+    /// `.drakkar/workspace.json` before the save (`nil` when there was none) and after it, the
+    /// commands waiting in the preferences that name their author, and the synced paths marked as
+    /// waiting for Allow there.
     case file(
         previous: Data?,
         written: Data,
         pendingBefore: PendingWorkspaceCommands?,
-        pendingWritten: PendingWorkspaceCommands?
+        pendingWritten: PendingWorkspaceCommands?,
+        pendingSyncBefore: [String],
+        pendingSyncWritten: [String]
     )
 }
 
@@ -248,23 +254,42 @@ extension AppStore {
         switch change.undo {
         case .preferences(let previous, let written):
             var entry = preferences(for: root)
-            guard WorkspaceSettingsFields(entry) == written else { throw WorkspaceFilesError.changedMeanwhile }
+            // The user's Ignore on this Mac takes a mark off meanwhile: not a change Undo refuses over.
+            var now = WorkspaceSettingsFields(entry)
+            now.pendingSyncPaths = written.pendingSyncPaths
+            guard now == written else { throw WorkspaceFilesError.changedMeanwhile }
+            let marks = Self.syncMarksUndone(
+                entry.pendingSyncPaths,
+                before: previous.pendingSyncPaths,
+                written: written.pendingSyncPaths
+            )
             previous.apply(to: &entry)
+            entry.pendingSyncPaths = marks
             remember(entry)
-        case .file(let previous, let written, let pendingBefore, let pendingWritten):
+        case .file(let previous, let written, let pendingBefore, let pendingWritten, let syncBefore, let syncWritten):
             try await WorkspaceFiles.restoreConfig(previous, in: root, expecting: written)
-            // Read after the await: the user may have allowed the commands meanwhile, which stays.
-            var entry = preferences(for: root)
-            if entry.pendingCommands == pendingWritten {
-                entry.pendingCommands = pendingBefore
-                remember(entry)
-            }
+            // Read after the await: the user may have allowed the commands or the paths meanwhile, which stays.
+            let kept = preferences(for: root)
+            var entry = kept
+            if entry.pendingCommands == pendingWritten { entry.pendingCommands = pendingBefore }
+            entry.pendingSyncPaths = Self.syncMarksUndone(
+                entry.pendingSyncPaths,
+                before: syncBefore,
+                written: syncWritten
+            )
+            if entry != kept { remember(entry) }
         }
         workspaceSettingsChanges.removeAll { $0.id == id }
         if let project = project(at: root) {
             project.setupCommand = preferences(for: root).setupCommand
             project.workspaceConfigRevision += 1
         }
+    }
+
+    /// The marks of synced paths waiting for Allow after Undo of an agent's save: those before it while the
+    /// marks are still as the save left them, else the marks now, which the user's Allow or Ignore changed.
+    private static func syncMarksUndone(_ marks: [String], before: [String], written: [String]) -> [String] {
+        marks == written ? before : marks
     }
 
     private static let workspaceNoticeLog = Logger(subsystem: "dev.drakkar", category: "worktree")

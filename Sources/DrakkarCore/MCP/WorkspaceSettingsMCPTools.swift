@@ -96,8 +96,8 @@ package enum WorkspaceSettingsMCPTools {
                                     + "such as `.env*` or `vendor/`; an object gives the mode: {\"path\": \"notes/\", "
                                     + "\"mode\": \"sync\"} (or \"copy\"). CLAUDE.md, .claude and "
                                     + "CLAUDE.local.md you leave out keep their mode. A sync entry Drakkar cannot "
-                                    + "sync is not saved, and the answer names it. .drakkar/ is left out: Drakkar "
-                                    + "brings it itself."
+                                    + "sync is not saved, one that waits for the user's Allow is, and the answer "
+                                    + "names both. .drakkar/ is left out: Drakkar brings it itself."
                             ),
                         ],
                     ],
@@ -108,8 +108,8 @@ package enum WorkspaceSettingsMCPTools {
                 name: workspaceSettings,
                 description: "Read-only: this project's Drakkar workspace settings as Drakkar applies them (where "
                     + "they are stored, setup, full setup, teardown, the copy list with each entry's mode, CLAUDE.md, .claude and "
-                    + "CLAUDE.local.md synced without an entry or removed, what Drakkar brings into workspaces itself, commands waiting for "
-                    + "the user's Allow) and the last setup, full setup and teardown run of each workspace "
+                    + "CLAUDE.local.md synced without an entry or removed, what Drakkar brings into workspaces itself, commands and "
+                    + "synced paths waiting for the user's Allow) and the last setup, full setup and teardown run of each workspace "
                     + "(outcome, duration, the end of the output). In a folder of several repositories without "
                     + "project: the folder's own and each project's place in the folder, ports, whether it has a "
                     + "setup and its last runs. Use when the user "

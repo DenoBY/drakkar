@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarState
 import Observation
 
@@ -19,6 +20,11 @@ final class WorkspaceSettingsSelection {
     private var forms: [Int: WorkspaceSettingsForm] = [:]
     /// The open list, as `SettingsSelect` wants it.
     var isMenuOpen = false
+    /// What each project of the list waits for, by entry, as last read (``readWaits(of:)``); a project that
+    /// waits for nothing has none.
+    private(set) var waits: [Int: ProjectWaits] = [:]
+    /// Counts reads of what each project waits for: only the latest one is kept.
+    @ObservationIgnored private var waitReads: [Int: Int] = [:]
     /// The project counted as open while the card is.
     @ObservationIgnored private weak var counted: ProjectStore?
     @ObservationIgnored private var isCounting = false
@@ -107,23 +113,31 @@ final class WorkspaceSettingsSelection {
 
     // MARK: - The list
 
-    /// `folder`, `setup` or `no setup` beside each entry; a project shown so far by what its Setup holds now.
+    /// `folder`, `setup` or `no setup` beside each entry, `waits` for a project with commands or synced lines
+    /// waiting for the user; a project shown so far by what its Setup holds now.
     func mark(of index: Int) -> String {
         switch choices[index].kind {
-        case .folder: return "folder"
-        case .project(let hasSetup):
-            let setup = forms[index].map { !$0.setup.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            return (setup ?? hasSetup) ? "setup" : "no setup"
+        case .folder: "folder"
+        case .project: waits[index] != nil ? "waits" : hasSetup(index) ? "setup" : "no setup"
         }
     }
 
-    /// The entries as the list offers them, the folder over a divider.
+    /// True when the project at `index` has a setup: what its form holds once shown, else what it saved.
+    private func hasSetup(_ index: Int) -> Bool {
+        guard case .project(let saved) = choices[index].kind else { return false }
+        let setup = forms[index].map { !$0.setup.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return setup ?? saved
+    }
+
+    /// The entries as the list offers them, the folder over a divider; `waits` in the colour of needs you.
     var options: [SettingsOption] {
         choices.indices.map { index in
-            SettingsOption(
+            let mark = mark(of: index)
+            return SettingsOption(
                 id: String(index),
                 label: choices[index].name,
-                note: mark(of: index),
+                note: mark,
+                noteColor: mark == "waits" ? Theme.Color.statusWaiting : nil,
                 isSeparated: choices[index].kind == .folder
             )
         }
@@ -135,11 +149,96 @@ final class WorkspaceSettingsSelection {
         return choices[selected].kind == .folder ? "all projects" : choices[selected].name
     }
 
-    /// The projects of the folder with a setup, for the folder's line about whose setup runs.
+    /// The projects of the folder with a setup, for the folder's line about whose setup runs; one that waits
+    /// for the user is among them too.
     var projectsWithSetup: [(index: Int, name: String)] {
         choices.indices.compactMap { index in
-            guard case .project = choices[index].kind, mark(of: index) == "setup" else { return nil }
+            guard case .project = choices[index].kind, hasSetup(index) else { return nil }
             return (index, choices[index].name)
         }
     }
+
+    // MARK: - What waits
+
+    /// The projects that wait for the user, in the order of the list, for the folder's boxes; each with the
+    /// edits of its waiting commands its item holds, which its box shows and its Allow saves.
+    var waitingProjects: [WaitingProject] {
+        choices.indices.compactMap { index in
+            guard let waits = waits[index] else { return nil }
+            let edited = waits.commands == nil ? [:] : forms[index]?.editedWaitingCommands ?? [:]
+            return WaitingProject(index: index, name: choices[index].name, waits: waits, edited: edited)
+        }
+    }
+
+    /// Reads again what the project at `index` waits for: its commands, and its synced lines git still sees.
+    func readWaits(of index: Int) async {
+        guard choices.indices.contains(index), case .project = choices[index].kind else { return }
+        let store = choices[index].store
+        let read = (waitReads[index] ?? 0) + 1
+        waitReads[index] = read
+        let sync = await store.syncAwaitingAllow()
+        // Re-check after await: a later read has the last word.
+        guard waitReads[index] == read else { return }
+        show(ProjectWaits(commands: store.workspaceSettings().pending, sync: sync), of: index)
+    }
+
+    /// Shows `waits` as what the project at `index` waits for; the folder itself waits for nothing.
+    func show(_ waits: ProjectWaits, of index: Int) {
+        guard choices.indices.contains(index), case .project = choices[index].kind else { return }
+        self.waits[index] = waits.isEmpty ? nil : waits
+    }
+
+    /// Allow of a project's box: its commands and synced lines, exactly as the box shows them.
+    func allow(_ project: WaitingProject) {
+        Task { await allowNow([project]) }
+    }
+
+    /// Allow all: each project in turn with what its box shows; one that fails keeps its box and its notice,
+    /// the others stay allowed.
+    func allowAll() {
+        let projects = waitingProjects
+        Task { await allowNow(projects) }
+    }
+
+    /// Allows `projects` in turn, each through its form when its item was shown, so the edits Allow saves
+    /// stop being edits there.
+    func allowNow(_ projects: [WaitingProject]) async {
+        for project in projects where choices.indices.contains(project.index) {
+            let commands = project.waits.commands?.commands
+            if let form = forms[project.index] {
+                await form.allow(commands: commands, sync: project.waits.sync)
+            } else {
+                await choices[project.index].store.allowWaitingSettings(commands: commands, sync: project.waits.sync)
+            }
+            await readWaits(of: project.index)
+        }
+    }
+
+    /// Reads the form of the entry at `index` again after its settings changed on disk, when it was shown
+    /// before and is not on screen: the sheet reads the form on screen again itself.
+    func diskChanged(of index: Int) {
+        guard let shown = forms[index], shown !== form else { return }
+        shown.diskChanged()
+    }
+}
+
+/// What a project of the folder waits for the user: the commands it would run and its synced lines git sees.
+struct ProjectWaits: Hashable {
+    /// The commands waiting for Allow; `nil` for none.
+    var commands: WorkspaceCommandsAwaitingAllow?
+    /// The synced lines an agent saved that git still sees (``ProjectStore/syncAwaitingAllow()``).
+    var sync: [String] = []
+
+    var isEmpty: Bool { commands == nil && sync.isEmpty }
+}
+
+/// A box on the folder's item: a project that waits for the user.
+struct WaitingProject: Hashable {
+    /// The project's entry in the list.
+    var index: Int
+    var name: String
+    var waits: ProjectWaits
+    /// The text of each waiting command the user edited in its item without Done: the box shows it, and
+    /// Allow saves it as theirs.
+    var edited: [PendingWorkspaceCommands.Command: String] = [:]
 }

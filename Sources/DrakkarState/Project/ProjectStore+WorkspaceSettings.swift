@@ -34,6 +34,9 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     /// The commands as shown while any, saved by someone other than the user, waits for Allow; `setup`,
     /// `fullSetup` and `teardown` show the one that waits in place of the user's.
     package var pending: WorkspaceCommandsAwaitingAllow?
+    /// The synced lines an agent saved while git saw them, in the order of ``sync``: each waits for the
+    /// user's Allow while git still sees it (``CopyListFacts/awaitsAllow(_:)``).
+    package var pendingSync: [String] = []
     /// The commands with the fingerprints of `.drakkar/` that run only once approved: the
     /// repository's, those waiting for Allow and those the user allowed; `nil` for the user's own.
     package var approvable: WorkspaceCommands?
@@ -143,6 +146,8 @@ extension ProjectStore {
             approvable: approvable,
             origin: settings.commandSource.origin
         )
+        let marked = Set(preferences.pendingSyncPaths)
+        snapshot.pendingSync = settings.sync.filter(marked.contains)
         switch settings.commandSource {
         case .repository(let commands):
             snapshot.source = .repoFile
@@ -289,6 +294,8 @@ extension ProjectStore {
                 let list = WorkspaceCopyList(copied: copy, synced: sync, removedPresets: removedPresets)
                 entry.syncPaths = list.synced
                 entry.removedPresets = list.removedPresets
+                // A line removed or turned copied no longer waits for Allow.
+                entry.pendingSyncPaths.removeAll { !list.synced.contains($0) }
             }
         }
         if typed.contains(.setup) { setupCommand = setup }
@@ -354,6 +361,73 @@ extension ProjectStore {
             await approveSetup(hash: question.hash)
         }
         return true
+    }
+
+    /// Allow in Workspace settings while the user edits commands that wait for it: applies what the box
+    /// shows, the user's text where they edited a command and the waiting one elsewhere.
+    ///
+    /// An edited command becomes the user's own, as Done makes it, and no longer waits; the others that
+    /// wait are approved as shown, together with the edited ones, as one set checked against the scripts
+    /// of `.drakkar/` as they are now. With every waiting command edited nothing is approved: Allow only
+    /// saves them. An edit of a command that does not wait, or one that matches the shown text, is not
+    /// the box's and is left to Done.
+    ///
+    /// - Parameters:
+    ///   - shown: ``WorkspaceSettingsSnapshot/pending`` as the card showed it.
+    ///   - edited: The text the user typed over each waiting command they changed; blank clears it.
+    /// - Returns: False, nothing saved or allowed, when the commands or the scripts changed since they
+    ///   were shown, or the repository's file supplies them while edits came.
+    @discardableResult
+    package func allowWorkspaceCommands(
+        shown: WorkspaceCommands,
+        edited: [PendingWorkspaceCommands.Command: String]
+    ) async -> Bool {
+        let settings = workspaceSettings()
+        guard let pending = settings.pending, Self.normalized(pending.commands) == Self.normalized(shown) else {
+            return false
+        }
+        let typed = edited.filter { command, text in
+            pending.waiting.contains(command) && !Self.sameText(text, Self.text(of: command, in: shown))
+        }
+        guard !typed.isEmpty else { return await allowWorkspaceCommands(shown: shown) }
+        guard settings.source == .drakkar else { return false }
+        let text = { (command: PendingWorkspaceCommands.Command) -> String? in
+            guard let typedText = typed[command] else { return Self.text(of: command, in: pending.commands) }
+            return WorkspaceConfig.normalizedCommand(typedText)
+        }
+        let commands = WorkspaceCommands(
+            setup: text(.setup),
+            teardown: text(.teardown),
+            fullSetup: text(.fullSetup),
+            files: pending.commands.files
+        )
+        let approves = !pending.waiting.subtracting(typed.keys).isEmpty
+        updatePreferences { entry in
+            for command in typed.keys { entry[keyPath: Self.own(command)] = text(command) }
+            guard approves else {
+                // As Done: an allowed command left as it was is still checked, now beside the typed ones.
+                let allowedLeft = PendingWorkspaceCommands.Command.allCases.contains { command in
+                    typed[command] == nil && WorkspaceConfig.normalizedCommand(entry[keyPath: Self.own(command)]) != nil
+                }
+                entry.commandsCheckScripts = entry.commandsCheckScripts && allowedLeft
+                entry.pendingCommands = entry.pendingCommands?.without(Set(typed.keys))
+                return
+            }
+            for command in pending.waiting { entry[keyPath: Self.own(command)] = text(command) }
+            entry.commandsCheckScripts = true
+            entry.pendingCommands = nil
+            entry.skippedCommands.removeAll { $0 == commands }
+            if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
+        }
+        setupCommand = commands.setup
+        workspaceConfigRevision += 1
+        if typed[.setup] != nil { promoteSharedDatabaseStrips() }
+        return true
+    }
+
+    /// The text of `command` among `commands`.
+    private static func text(of command: PendingWorkspaceCommands.Command, in commands: WorkspaceCommands) -> String? {
+        command.pick(setup: commands.setup, teardown: commands.teardown, fullSetup: commands.fullSetup)
     }
 
     /// Where the preferences keep the user's own `command`.

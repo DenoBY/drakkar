@@ -65,6 +65,11 @@ package protocol WorkspaceFileTools: Sendable {
     /// A folder with any tracked file counts as tracked. When git cannot tell, none is.
     func visibleToGit(_ paths: [String], in project: URL) async -> Set<String>
 
+    /// Returns those of `paths`, relative to the project, that git tracks there: such a path cannot be synced.
+    ///
+    /// A folder with any tracked file counts as tracked. `nil` when git cannot tell.
+    func trackedPaths(_ paths: [String], in project: URL) async -> Set<String>?
+
     /// Adds `/<path>` to the repository's `info/exclude`, shared by all its worktrees, unless it is there;
     /// nothing is committed.
     ///
@@ -146,6 +151,18 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         } catch {
             Self.log.error("Cannot tell what git sees: \(String(describing: error), privacy: .private)")
             return []
+        }
+    }
+
+    package func trackedPaths(_ paths: [String], in project: URL) async -> Set<String>? {
+        let paths = Set(paths.filter { !$0.isEmpty })
+        guard !paths.isEmpty else { return [] }
+        do {
+            let tracked = try await trackedFiles(in: paths.sorted(), of: project)
+            return paths.filter { path in tracked.contains { $0 == path || $0.hasPrefix(path + "/") } }
+        } catch {
+            Self.log.error("Cannot tell what git tracks: \(String(describing: error), privacy: .private)")
+            return nil
         }
     }
 

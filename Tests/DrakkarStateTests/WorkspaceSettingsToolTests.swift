@@ -214,12 +214,145 @@ struct WorkspaceSettingsToolTests {
         #expect(!result.isError, "\(result.text)")
         let answer = try json(result)
         #expect(answer["dropped"] == [".drakkar/"])
-        #expect(answer["not_synced"] == [["path": "src", "reason": "Add src to .gitignore to sync it."]])
+        let missing = "src is not in the project yet; sync it once it exists, or send it as a string to copy it."
+        #expect(answer["not_synced"] == [["path": "src", "reason": .string(missing)]])
         let saved = fixture.preferences
         #expect(saved.copyPaths == [".claude/settings.local.json", "vendor/"])
         #expect(saved.syncPaths == ["notes"])
         let roots = fixture.project.workspaceSettings().copyList.syncedRoots
         #expect(roots == ["notes", "CLAUDE.md", ".claude", "CLAUDE.local.md"])
+    }
+
+    @Test("A synced path git sees is saved and waits for Allow; one git tracks is refused; one git ignores syncs")
+    func syncedLinesGitSees() async throws {
+        let root = try projectFolder()
+        try await git(["init", "-q"], in: root)
+        try write(".gitignore", "notes/\n", in: root)
+        for path in ["notes/todo.md", ".env", "README.md"] { try write(path, "text\n", in: root) }
+        try await git(["add", "README.md"], in: root)
+        let fixture = try await fixture(root: root)
+        let sync = { (path: String) -> LSPAny in ["path": .string(path), "mode": "sync"] }
+        let result = await fixture.save(["copy": [sync("notes"), sync(".env"), sync("README.md"), sync("missing")]])
+        #expect(!result.isError, "\(result.text)")
+        let answer = try json(result)
+        let waits =
+            "Waits for the user's Allow in Workspace settings: then .env goes to .git/info/exclude on this Mac "
+            + "and syncs."
+        #expect(answer["waiting"] == [["path": ".env", "reason": .string(waits)]])
+        let tracked = "Git tracks README.md, so it can't be synced; send it as a string to copy it."
+        let missing = "missing is not in the project yet; sync it once it exists, or send it as a string to copy it."
+        #expect(
+            answer["not_synced"] == [
+                ["path": "README.md", "reason": .string(tracked)],
+                ["path": "missing", "reason": .string(missing)],
+            ]
+        )
+        #expect(fixture.preferences.syncPaths == ["notes", ".env"])
+        #expect(fixture.preferences.pendingSyncPaths == [".env"])
+        #expect(fixture.project.workspaceSettings().pendingSync == [".env"])
+        #expect(await fixture.project.syncAwaitingAllow() == [".env"])
+    }
+
+    @Test("When git cannot tell what it tracks, a synced path it does not ignore gets the reason it got before")
+    func syncedLineWithoutGit() async throws {
+        let root = try projectFolder()
+        try write(".env", "text\n", in: root)
+        let fixture = try await fixture(root: root)
+        let result = await fixture.save(["copy": [["path": ".env", "mode": "sync"]]])
+        #expect(!result.isError, "\(result.text)")
+        let answer = try json(result)
+        #expect(answer["waiting"] == nil)
+        #expect(answer["not_synced"] == [["path": ".env", "reason": "Add .env to .gitignore to sync it."]])
+        #expect(fixture.preferences.syncPaths?.isEmpty != false && fixture.preferences.pendingSyncPaths.isEmpty)
+    }
+
+    @Test("Each save marks the synced lines that wait anew; a line the user synced before is never marked")
+    func syncMarksRecomputed() async throws {
+        let root = try projectFolder()
+        try await git(["init", "-q"], in: root)
+        for path in [".env", ".local", "own.md"] { try write(path, "text\n", in: root) }
+        let fixture = try await fixture(root: root)
+        fixture.project.updatePreferences { $0.syncPaths = ["own.md"] }
+        let sync = { (path: String) -> LSPAny in ["path": .string(path), "mode": "sync"] }
+        _ = await fixture.save(["copy": [sync("own.md"), sync(".env")]])
+        #expect(fixture.preferences.syncPaths == ["own.md", ".env"])
+        #expect(fixture.preferences.pendingSyncPaths == [".env"])
+
+        _ = await fixture.save(["copy": [sync(".local"), sync(".env")]])
+        #expect(fixture.preferences.pendingSyncPaths == [".local", ".env"])
+
+        _ = await fixture.save(["copy": [sync(".local"), ".env"]])
+        #expect(fixture.preferences.syncPaths == [".local"])
+        #expect(fixture.preferences.pendingSyncPaths == [".local"])
+    }
+
+    @Test("Undo takes the marks of the synced lines off, on this Mac and in the project's file")
+    func undoSyncMarks() async throws {
+        for config in [nil, "{\n  \"copy\": [\"vendor/\"]\n}\n"] {
+            let root = try projectFolder(config: config)
+            try await git(["init", "-q"], in: root)
+            try write(".env", "text\n", in: root)
+            let fixture = try await fixture(root: root)
+            _ = await fixture.save(["copy": [["path": ".env", "mode": "sync"]]])
+            #expect(fixture.project.workspaceSettings().sync == [".env"])
+            #expect(fixture.preferences.pendingSyncPaths == [".env"])
+
+            await fixture.app.undoWorkspaceSettings(try #require(fixture.app.workspaceNotices.first))
+            #expect(fixture.project.workspaceSettings().sync.isEmpty)
+            #expect(fixture.preferences.pendingSyncPaths.isEmpty)
+            #expect(fixture.app.workspaceNotices.isEmpty)
+        }
+    }
+
+    @Test("A synced line of the user's own git sees stays saved and is not named as waiting, here and in the file")
+    func ownSyncedLineNotWaiting() async throws {
+        for config in [nil, "{\n  \"sync\": [\"own.md\"]\n}\n"] {
+            let root = try projectFolder(config: config)
+            try await git(["init", "-q"], in: root)
+            for path in [".env", "own.md"] { try write(path, "text\n", in: root) }
+            let fixture = try await fixture(root: root)
+            if config == nil { fixture.project.updatePreferences { $0.syncPaths = ["own.md"] } }
+            let sync = { (path: String) -> LSPAny in ["path": .string(path), "mode": "sync"] }
+            let result = await fixture.save(["copy": [sync("own.md"), sync(".env")]])
+            #expect(!result.isError, "\(result.text)")
+            let waits =
+                "Waits for the user's Allow in Workspace settings: then .env goes to .git/info/exclude on this Mac "
+                + "and syncs."
+            #expect(try json(result)["waiting"] == [["path": ".env", "reason": .string(waits)]])
+            #expect(fixture.project.workspaceSettings().sync == ["own.md", ".env"])
+            #expect(fixture.preferences.pendingSyncPaths == [".env"])
+
+            let again = await fixture.save(["copy": [sync("own.md")]])
+            #expect(!again.isError, "\(again.text)")
+            #expect(try json(again)["waiting"] == nil)
+        }
+    }
+
+    @Test("Undo after Ignore on this Mac on the agent's synced line puts the rest back, on this Mac and in the file")
+    func undoAfterIgnore() async throws {
+        let original = "{\n  \"copy\": [\"vendor/\"]\n}\n"
+        for config in [nil, original] {
+            let root = try projectFolder(config: config)
+            try await git(["init", "-q"], in: root)
+            try write(".env", "text\n", in: root)
+            let fixture = try await fixture(root: root)
+            _ = await fixture.save(["setup": "npm ci", "copy": [["path": ".env", "mode": "sync"]]])
+            #expect(fixture.preferences.pendingSyncPaths == [".env"])
+            #expect(await fixture.project.ignoreOnThisMac(".env"))
+            #expect(fixture.preferences.pendingSyncPaths.isEmpty)
+
+            await fixture.app.undoWorkspaceSettings(try #require(fixture.app.workspaceNotices.first))
+            #expect(fixture.app.workspaceNotices.isEmpty)
+            let saved = fixture.preferences
+            #expect(saved.pendingCommands == nil && saved.pendingSyncPaths.isEmpty)
+            #expect(fixture.project.workspaceSettings().sync.isEmpty)
+            if let config {
+                let file = root.appending(path: WorkspaceConfig.relativePath)
+                #expect(try Data(contentsOf: file) == Data(config.utf8))
+            } else {
+                #expect(saved.syncPaths?.isEmpty != false && saved.setupCommand == nil)
+            }
+        }
     }
 
     @Test("Presets the agent leaves out keep their mode or removal; one it names takes the mode it gives")
@@ -514,6 +647,28 @@ struct WorkspaceSettingsToolTests {
         #expect(disk.app.workspaceNotices.count == 1)
     }
 
+    @Test("The folder's summary names a project's synced path that waits for Allow beside its commands")
+    func folderSummaryNamesWaitingSync() async throws {
+        let folder = try await folderOnDisk()
+        try folder.disk.write(".env", "text\n", in: folder.disk.repo("ivroshe/api"))
+        let saved = await folder.tools.call(
+            tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
+            arguments: ["project": "api", "setup": "npm ci", "copy": [["path": ".env", "mode": "sync"]]],
+            agentID: folder.agent
+        )
+        #expect(!saved.isError, "\(saved.text)")
+        let summary = await folder.tools.call(
+            tool: WorkspaceSettingsMCPTools.workspaceSettings,
+            arguments: [:],
+            agentID: folder.agent
+        )
+        let projects = try #require(try json(summary)["projects"]?.arrayValue)
+        let api = try #require(projects.first { $0["project"] == "api" })
+        #expect(api["waiting_for_allow"]?["sync"] == [".env"])
+        #expect(api["waiting_for_allow"]?["commands"] == ["setup"])
+        #expect(projects.first { $0["project"] == "web" }?["waiting_for_allow"] == nil)
+    }
+
     @Test("The folder without git takes no commands and only first-level entries; a first-level one is saved")
     func plainFolderSettings() async throws {
         let folder = try await folderOnDisk()
@@ -539,7 +694,9 @@ struct WorkspaceSettingsToolTests {
 
         let firstLevel = await save(["copy": [".idea/", ["path": "notes", "mode": "sync"]]])
         #expect(!firstLevel.isError, "\(firstLevel.text)")
+        #expect(try json(firstLevel)["not_synced"] == nil)
         #expect(root.workspaceSettings().copy == [".idea/"])
+        #expect(root.workspaceSettings().sync == ["notes"])
     }
 
     @Test("project in a project of one repository is refused unless it names that project")
