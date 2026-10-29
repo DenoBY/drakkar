@@ -1,4 +1,5 @@
 extension SyntaxQueries {
+    /// C# in Darcula's colours: `///` doc comments, attributes as metadata, escapes as keywords.
     static let csharp = #"""
         "this" @self
 
@@ -13,16 +14,20 @@ extension SyntaxQueries {
         ] @keyword
         [(boolean_literal) (null_literal) (predefined_type) (implicit_type)] @keyword
 
+        (attribute name: (_) @metadata)
+
         (method_declaration name: (identifier) @function)
         (local_function_statement name: (identifier) @function)
         (constructor_declaration name: (identifier) @function)
 
         [(integer_literal) (real_literal)] @number
+        ((comment) @doc-comment (#match? @doc-comment "^///([^/]|$)"))
         (comment) @comment
         [
           (string_literal) (verbatim_string_literal) (raw_string_literal) (interpolated_string_expression)
           (character_literal)
         ] @string
+        (escape_sequence) @keyword
         (interpolation) @plain
         """#
 
@@ -49,6 +54,7 @@ extension SyntaxQueries {
         (heredoc_body [(simple_expansion) (expansion) (command_substitution) (arithmetic_expansion)] @plain)
         """#
 
+    /// Lua in Darcula's colours: the shebang a comment, `<const>` and escapes as keywords.
     static let lua = #"""
         ((identifier) @self (#eq? @self "self"))
 
@@ -57,13 +63,16 @@ extension SyntaxQueries {
           "return" "then" "until" "while"
         ] @keyword
         [(nil) (true) (false) (break_statement)] @keyword
+        (variable_list attribute: (attribute) @keyword)
 
         (function_declaration name: (identifier) @function)
         (function_declaration name: (dot_index_expression field: (identifier) @function))
         (function_declaration name: (method_index_expression method: (identifier) @function))
 
         (number) @number
+        (hash_bang_line) @comment
         (comment) @comment
         (string) @string
+        (escape_sequence) @keyword
         """#
 }

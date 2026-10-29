@@ -1,4 +1,5 @@
 extension SyntaxQueries {
+    /// Swift in Darcula's colours: `///` doc comments, attributes as metadata, escapes as keywords.
     static let swift = #"""
         (self_expression) @self
         ((type_identifier) @self (#eq? @self "Self"))
@@ -17,7 +18,7 @@ extension SyntaxQueries {
           (where_keyword) (else) (directive)
         ] @keyword
         ((simple_identifier) @keyword (#any-of? @keyword "defer" "fallthrough"))
-        (attribute "@" @keyword . (user_type) @keyword)
+        (attribute "@" @metadata . (user_type) @metadata)
         ((type_identifier) @keyword
           (#any-of? @keyword "Int" "Int8" "Int16" "Int32" "Int64" "UInt" "UInt8" "UInt16" "UInt32" "UInt64"
             "Double" "Float" "Bool" "String" "Character" "Void" "Never" "Any" "AnyObject"))
@@ -26,8 +27,12 @@ extension SyntaxQueries {
         (protocol_function_declaration name: (simple_identifier) @function)
 
         [(integer_literal) (hex_literal) (oct_literal) (bin_literal) (real_literal)] @number
+        (shebang_line) @comment
+        ((comment) @doc-comment (#match? @doc-comment "^///([^/]|$)"))
+        ((multiline_comment) @doc-comment (#match? @doc-comment "^/\\*\\*[^/]"))
         [(comment) (multiline_comment)] @comment
         [(line_string_literal) (multi_line_string_literal) (raw_string_literal) (regex_literal)] @string
+        (str_escaped_char) @keyword
         [(interpolated_expression) (raw_str_interpolation)] @plain
         """#
 }

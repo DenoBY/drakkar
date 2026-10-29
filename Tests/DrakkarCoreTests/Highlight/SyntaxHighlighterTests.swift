@@ -28,7 +28,7 @@ struct SyntaxHighlighterTests {
         }
     }
 
-    @Test("Python: def, dunder, self, built-in types, None, kwargs")
+    @Test("Python: def, dunder, self, built-in types, None, kwargs, `,`")
     func python() throws {
         let code = """
             class Connection:
@@ -42,11 +42,11 @@ struct SyntaxHighlighterTests {
         #expect(
             try spans(code, "a.py") == [
                 "keyword:class",
-                "keyword:def", "magic:__init__", "selfReference:self", "keyword:str", "keyword:None",
-                "selfReference:self", "keyword:dict", "keyword:str",
+                "keyword:def", "magic:__init__", "selfReference:self", "keyword:,", "builtin:str", "keyword:None",
+                "selfReference:self", "builtin:dict", "builtin:str", "keyword:,",
                 "keyword:def", "function:open", "selfReference:self", "keyword:None",
-                "string:'ssh'", "selfReference:self", "string:\"--stdio\"",
-                "selfReference:self", "parameter:version", "number:1", "comment:# say hi",
+                "string:'ssh'", "keyword:,", "selfReference:self", "keyword:,", "string:\"--stdio\"",
+                "selfReference:self", "parameter:version", "keyword:,", "number:1", "comment:# say hi",
             ]
         )
     }
@@ -73,10 +73,11 @@ struct SyntaxHighlighterTests {
             """
         #expect(
             try spans(code, "View.swift") == [
-                "keyword:@MainActor", "keyword:func", "function:load", "keyword:Int", "keyword:async",
+                "metadata:@MainActor", "keyword:func", "function:load", "keyword:Int", "keyword:async",
                 "keyword:throws",
                 "comment:/* outer /* inner */ still comment */",
-                "keyword:for", "keyword:in", "number:0", "number:10", "string:\"a \\\"b\\\" \\(", "string:)\"",
+                "keyword:for", "keyword:in", "number:0", "number:10", "string:\"a ", "keyword:\\\"", "string:b",
+                "keyword:\\\"", "string: \\(", "string:)\"",
                 "number:0x1F", "number:1.5e3",
                 "keyword:defer", "keyword:nil",
                 "keyword:return", "selfReference:self",
@@ -105,12 +106,13 @@ struct SyntaxHighlighterTests {
         )
     }
 
-    @Test("Rust: a lifetime is not a character literal")
+    @Test("Rust: a lifetime is a lifetime, not a character literal")
     func rustLifetimes() throws {
         let code = "fn first<'a>(s: &'a str) -> Option<char> { Some('x') }"
         #expect(
             try spans(code, "lib.rs") == [
-                "keyword:fn", "function:first", "keyword:str", "keyword:Option", "keyword:char", "keyword:Some",
+                "keyword:fn", "function:first", "lifetime:'a", "lifetime:'a", "keyword:str", "keyword:Option",
+                "keyword:char", "keyword:Some",
                 "string:'x'",
             ]
         )
@@ -269,8 +271,8 @@ struct SyntaxHighlighterTests {
         let code = "public static void main(String[] args) { var b = true; String s = \"\"\"\n  x\"\"\"; } // c"
         #expect(
             try spans(code, "Main.java") == [
-                "keyword:public", "keyword:static", "keyword:void", "function:main", "keyword:var", "keyword:true",
-                "string:\"\"\"\n  x\"\"\"", "comment:// c",
+                "keyword:public", "keyword:static", "keyword:void", "function:main", "keyword:var",
+                "keyword:true;", "string:\"\"\"\n  x\"\"\"", "keyword:;", "comment:// c",
             ]
         )
     }
@@ -296,7 +298,7 @@ struct SyntaxHighlighterTests {
         #expect(
             try spans("class Box { public: int get() const { return this->v; } };", "box.cpp") == [
                 "keyword:class", "keyword:public", "keyword:int", "function:get", "keyword:const", "keyword:return",
-                "selfReference:this",
+                "selfReference:this", "variable:v",
             ]
         )
     }
