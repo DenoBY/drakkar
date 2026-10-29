@@ -320,8 +320,10 @@ extension MultiRepoMCPScenario {
             try s.user.press(try s.found(s.ui.accessibleButtons(name, in: window).last, "the link of \(name)"))
         } expect: {
             try s.check(!s.ui.showsText(head, in: window), "\(name)'s item", got: "the folder's")
-            let text = try setupEditor().string
-            try ScenarioCheckFailure.requireEqual(text, agentSetup, "\(name)'s Setup field")
+            let editor = try setupEditor()
+            try ScenarioCheckFailure.requireEqual(editor.string, agentSetup, "\(name)'s Setup field")
+            // The card lays the item out again a pass after it shows: the field is pressed once it is whole.
+            try UIProbe.requireWhole(editor, "the Setup field of \(name)")
         }
         try await s.step("Click the Setup field") {
             try s.user.focus(try setupEditor())
