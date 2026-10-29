@@ -53,7 +53,7 @@ struct UnusedMembersTests {
 
     private var asked: [String] { servers.current?.referenceRequests.withLock { $0 } ?? [] }
 
-    @Test("Every member nothing uses is marked once the server answers, off-screen ones too; used and excluded ones are not")
+    @Test("Each member nothing uses is marked once the server answers, off screen too; used and excluded ones are not")
     func marksUnused() async {
         let (store, document) = await openReady(
             [
@@ -85,7 +85,7 @@ struct UnusedMembersTests {
         #expect(document.unusedMembers.count == 2)
     }
 
-    @Test("Members on screen are asked about first, then the nearest off screen; an old answer off screen only when the edit named it")
+    @Test("Members on screen go first, then the nearest off screen; an old off-screen answer only if the edit named it")
     func askingOrder() {
         let document = EditorDocument(copy: URL(filePath: "/p"), path: "a.py")
         let declarations = [

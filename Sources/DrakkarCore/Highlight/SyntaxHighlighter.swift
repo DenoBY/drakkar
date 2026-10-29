@@ -62,7 +62,8 @@ package enum SyntaxHighlighter {
                 var index = next
                 while index < tokens.count, tokens[index].range.lowerBound < end {
                     var token = tokens[index]
-                    token.range = max(token.range.lowerBound, offset) - offset..<min(token.range.upperBound, end) - offset
+                    let lower = max(token.range.lowerBound, offset) - offset
+                    token.range = lower..<min(token.range.upperBound, end) - offset
                     if !token.range.isEmpty { own.append(token) }
                     index += 1
                 }

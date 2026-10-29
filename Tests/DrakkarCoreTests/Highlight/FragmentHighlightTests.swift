@@ -15,7 +15,7 @@ import Testing
         }
     }
 
-    @Test("A PHP line without the opening tag is code, ranges from the line's start; a method cut from its class names no function")
+    @Test("A PHP line without the opening tag is code from its start; a method cut from its class names no function")
     func phpLine() {
         let line = "public static function tryMultiple($limit)"
         let spans = texts(SyntaxHighlighter.tokens(inFragment: line, language: php), in: line)

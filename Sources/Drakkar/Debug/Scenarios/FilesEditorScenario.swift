@@ -59,7 +59,9 @@ enum FilesEditorScenario {
             "Sources/DrakkarState/TreeNavigation.swift",
             "Sources/DrakkarCore/Highlight/",
         ),
-        summary: "Files: the tree is the disk, the eye shows ignored; edit and ⌘S; ⇧⌘O opens by name or path:line; ⇧⌘F opens a match"
+        summary:
+            "Files: the tree is the disk, the eye shows ignored; edit and ⌘S; ⇧⌘O opens by name or path:line; "
+            + "⇧⌘F opens a match"
     ) { s in
         let repo = try await s.prepare("Make shop: src/, notes.txt, ignored .env and build/, empty drafts/ and dust/") {
             let repo = try await s.disk.makeGitRepository("shop")

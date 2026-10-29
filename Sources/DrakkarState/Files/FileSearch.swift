@@ -235,7 +235,9 @@ package final class FileSearch {
     /// hold up typing.
     @concurrent
     nonisolated static func lines(around hit: SearchHit, count: Int, in data: Data) async -> SearchPreview {
-        guard let decoded = try? TextFormat.decode(data) else { return SearchPreview(first: hit.line, lines: [hit.text]) }
+        guard let decoded = try? TextFormat.decode(data) else {
+            return SearchPreview(first: hit.line, lines: [hit.text])
+        }
         return window(around: hit, count: count, in: decoded.text)
     }
 

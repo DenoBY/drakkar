@@ -100,9 +100,6 @@ extension FilesStore {
             document.usage = document.usage.filter { keys.contains($0.key) }
             showUnusedMembers(found, in: document)
             try await ask(about: found, of: document, on: server, path: path)
-            guard isCurrent(found, of: document, on: server) else { return }
-            document.editedWords = []
-            document.rechecksAllUsage = false
         } catch is CancellationError {
             return
         } catch {
@@ -112,6 +109,9 @@ extension FilesStore {
 
     /// Asks about the declarations ``nextToAsk(_:in:skipping:)`` picks, a few at a time, and marks
     /// each answer as it comes; stops at an edit or a change of server.
+    ///
+    /// Once none is left to ask, the edits so far count as checked in the same turn as the last answer:
+    /// an edit that comes after it then asks only about its own words.
     private func ask(
         about found: MemberDeclarationsResult,
         of document: EditorDocument,
@@ -129,6 +129,11 @@ extension FilesStore {
                         (next.key, try await self.isUsed(next, path: path, on: server))
                     }
                 }
+                if asking.isEmpty {
+                    document.editedWords = []
+                    document.rechecksAllUsage = false
+                    return
+                }
                 guard let answer = try await group.next() else { return }
                 guard isCurrent(found, of: document, on: server) else {
                     group.cancelAll()
@@ -142,13 +147,14 @@ extension FilesStore {
         }
     }
 
-    /// The declaration to ask about next: the first one on screen, then the nearest one off screen
-    /// that has no answer or may have a changed one; `nil` when none needs asking.
+    /// Picks the declaration to ask about next: the first one on screen, then the nearest one off
+    /// screen that has no answer or may have a changed one.
     ///
     /// - Parameters:
     ///   - declarations: The file's declarations.
     ///   - document: The tab whose lines on screen and answers decide.
     ///   - asking: Keys of the declarations being asked about now.
+    /// - Returns: That declaration; `nil` when none needs asking.
     static func nextToAsk(
         _ declarations: [MemberDeclaration],
         in document: EditorDocument,

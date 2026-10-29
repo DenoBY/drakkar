@@ -502,11 +502,12 @@ struct QuickOpenTests {
     @Test("An absolute path drops the root of its copy and puts that copy's file first")
     func absolutePathInCopy() {
         let candidates = QuickOpen.candidates(active: active, others: [main])
+        let named = { (match: QuickOpenMatch) in "\(match.candidate.copyName) \(match.candidate.path)" }
         let fromMain = QuickOpen.rank("/p/daemon/conn.py:77:5", in: candidates)
-        #expect(fromMain.first.map { "\($0.candidate.copyName) \($0.candidate.path)" } == "main daemon/conn.py")
-        #expect(fromMain.dropFirst().first.map { "\($0.candidate.copyName) \($0.candidate.path)" } == "fix daemon/conn.py")
+        #expect(fromMain.first.map(named) == "main daemon/conn.py")
+        #expect(fromMain.dropFirst().first.map(named) == "fix daemon/conn.py")
         let fromFix = QuickOpen.rank("'/p/.worktrees/fix/daemon/conn.py'", in: candidates)
-        #expect(fromFix.first.map { "\($0.candidate.copyName) \($0.candidate.path)" } == "fix daemon/conn.py")
+        #expect(fromFix.first.map(named) == "fix daemon/conn.py")
     }
 
     @Test("An absolute path outside every copy lists the files it ends with, the longest path first")
