@@ -90,7 +90,7 @@ package final class TitleBarView: Surface {
         dividers = [.bottom]
         sidebarButton.onPress = { [weak self] in self?.model.selectedProject?.toggleSidebar() }
         openButton.iconSize = TitleBarMetrics.openIcon
-        openButton.toolTip = "Open a project (⌘O)"
+        openButton.toolTip = "Open a project"
         openButton.onPress = { [weak self] in self?.showProjectPicker() }
         branchButton.onPress = { [weak self] in self?.showBranchMenu() }
         logButton.onPress = { [weak self] in self?.model.selectedProject?.toggleGitLog() }
@@ -464,7 +464,7 @@ package final class TitleBarView: Surface {
 
     // MARK: - Project picker
 
-    /// Opens the project picker under "+" (⌘O).
+    /// Opens the project picker under "+".
     func showProjectPicker() {
         guard let projectList else {
             onOpenFolder?()

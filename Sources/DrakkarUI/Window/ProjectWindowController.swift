@@ -440,7 +440,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         projectView?.workspacesArea.tabStrip.showNewTabMenu()
     }
 
-    /// Opens the project picker under "+" in the title bar (⌘O).
+    /// Opens the project picker under "+" in the title bar.
     @objc package func openProjectPicker(_ sender: Any?) {
         titleBar.showProjectPicker()
     }

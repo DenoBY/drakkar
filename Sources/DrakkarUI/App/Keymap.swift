@@ -231,7 +231,7 @@ package enum Keymap {
             id: "openProject",
             name: "Open a project",
             group: "WINDOW",
-            defaultKeys: "⌘O",
+            defaultKeys: "",
             selector: "openProjectPicker:"
         ),
         KeyCommand(

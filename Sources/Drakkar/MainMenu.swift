@@ -42,7 +42,7 @@ enum MainMenu {
                     ),
                     .separator(),
                     item("Open Folder…", #selector(AppDelegate.openFolder(_:))),
-                    item("Open Project…", #selector(ProjectWindowController.openProjectPicker(_:)), "o"),
+                    item("Open Project…", #selector(ProjectWindowController.openProjectPicker(_:))),
                     item("Open File…", #selector(ProjectWindowController.openFileQuickly(_:)), "O"),
                     item("Find in Files…", #selector(ProjectWindowController.findInFiles(_:)), "F"),
                     item("Save", #selector(EditorMenuCommands.saveFile(_:)), "s"),

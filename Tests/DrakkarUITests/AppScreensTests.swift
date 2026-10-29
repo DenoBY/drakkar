@@ -16,12 +16,13 @@ struct AppScreensTests {
         #expect(Shortcut("⌘") == nil)
     }
 
-    @Test("Every keymap command but Open folder has a default shortcut that parses")
+    @Test("Every keymap command but Open folder and the project list has a default shortcut that parses")
     func keymapDefaults() {
-        for command in Keymap.commands where command.id != "open" {
+        let unbound: Set = ["open", "openProject"]
+        for command in Keymap.commands where !unbound.contains(command.id) {
             #expect(Shortcut(command.defaultKeys) != nil, "\(command.id)")
         }
-        #expect(Keymap.commands.first { $0.id == "open" }?.defaultKeys == "")
+        #expect(Keymap.commands.filter { unbound.contains($0.id) }.allSatisfy { $0.defaultKeys.isEmpty })
         #expect(Set(Keymap.commands.map(\.id)).count == Keymap.commands.count)
         // The app menu's commands all have shortcuts of their own (the trees reuse ⌘C and the like
         // only while a tree has the keyboard).
@@ -29,12 +30,12 @@ struct AppScreensTests {
         #expect(Set(menu).count == menu.count)
     }
 
-    @Test("⌘O opens the project list, ⇧⌘O Open file, Open folder has no shortcut and ⌘P none of them")
+    @Test("⇧⌘O opens Open file; the project list, Open folder, ⌘O and ⌘P have no shortcut")
     func openShortcuts() {
-        #expect(Keymap.keys(ofCommand: "openProject", in: [:], fixed: []) == "⌘O")
+        #expect(Keymap.keys(ofCommand: "openProject", in: [:], fixed: []) == nil)
         #expect(Keymap.keys(ofCommand: "openFile", in: [:], fixed: []) == "⇧⌘O")
         #expect(Keymap.keys(ofCommand: "open", in: [:], fixed: []) == nil)
-        #expect(!Keymap.shortcuts(in: [:], fixed: []).values.contains { $0.text == "⌘P" })
+        #expect(!Keymap.shortcuts(in: [:], fixed: []).values.contains { $0.text == "⌘P" || $0.text == "⌘O" })
         // A shortcut the user saved stays theirs.
         #expect(Keymap.keys(ofCommand: "openFile", in: ["openFile": "⌘P"], fixed: []) == "⌘P")
     }
