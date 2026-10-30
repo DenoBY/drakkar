@@ -71,6 +71,24 @@ struct MultiRepoFilesTests {
         withExtendedLifetime(disk) {}
     }
 
+    @Test("A folder excluded within its project is searched as the scope without the box, else skipped")
+    func excludedFolderOfProject() async throws {
+        let (disk, files) = try await openRoot()
+        try disk.write("build/out.txt", "needle in the build\n", in: disk.repo("ivroshe/web"))
+        let search = files.search
+        search.timeLimit = .seconds(600)
+        search.query = TextQuery("needle")
+        await search.run()
+        #expect(search.hits.map(\.path) == ["README.md", "web/shared.txt"])
+        search.scope = .folder("web/build")
+        #expect(search.searchesExcluded)
+        await search.run()
+        #expect(search.hits.map(\.path) == ["web/build/out.txt"])
+        search.scope = .folder("web")
+        #expect(!search.searchesExcluded)
+        withExtendedLifetime(disk) {}
+    }
+
     @Test("A root that is a repository itself is one of the projects: its files without a prefix, the other's behind")
     func repositoryRoot() async throws {
         let disk = try await DiskWorkspaces(repositories: ["shop", "shop/vendor"])
