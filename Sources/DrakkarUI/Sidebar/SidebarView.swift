@@ -78,16 +78,18 @@ package final class SidebarView: Surface {
             item.isSelected = project.mode == item.mode
             switch item.mode {
             case .workspaces:
-                // The worst status of the whole project, as on the project tab.
+                // The worst status of the whole project and the ring of an event not seen, as on the project
+                // tab: from Sessions, Review or Files the agents' news shows here too.
                 let status = project.status
                 item.show(
                     dot: project.tabs.isEmpty ? .hidden : status.dotStyle,
+                    unseen: project.tabs.isEmpty ? nil : project.unseenEvent?.dotStyle,
                     count: countText(project.workspaces.count)
                 )
             case .sessions:
-                item.show(dot: .hidden, count: countText(project.sessionCount))
+                item.show(dot: .hidden, unseen: nil, count: countText(project.sessionCount))
             case .files, .review:
-                item.show(dot: .hidden, count: "")
+                item.show(dot: .hidden, unseen: nil, count: "")
             }
         }
         modeItems.first { $0.mode == .review }?.isHidden = !project.repository.hasRepositories
@@ -174,8 +176,10 @@ private final class ModeItem: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(dot style: DotStyle, count text: String) {
+    /// Shows the dot of `style`, ringed by `unseen` for an event not seen yet, and the count.
+    func show(dot style: DotStyle, unseen: DotStyle?, count text: String) {
         dot.style = style
+        dot.unseenRing = unseen
         count.stringValue = text
         needsLayout = true
     }
