@@ -186,5 +186,13 @@ struct MultiRepoFilesTests {
         #expect(FilesStore.rootRequest(deep, nested: ["api/", "web/"]) == nil)
         let whole = TextSearchRequest(pattern: "x", folder: "web")
         #expect(FilesStore.request(whole, inside: "web/")?.folder == nil)
+        // Hidden worktrees stay out of the project that holds them, behind its folder.
+        let hidden = TextSearchRequest(pattern: "x", leftOut: [".worktrees", "web/.claude/worktrees/a"])
+        #expect(FilesStore.request(hidden, inside: "web/")?.leftOut == [".claude/worktrees/a"])
+        #expect(FilesStore.request(hidden, inside: "api/")?.leftOut == [])
+        #expect(
+            FilesStore.rootRequest(hidden, nested: ["api/", "web/"])?.leftOut
+                == [".worktrees", "web/.claude/worktrees/a", "api", "web"]
+        )
     }
 }

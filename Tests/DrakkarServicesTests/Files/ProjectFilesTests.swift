@@ -377,20 +377,31 @@ struct ProjectFilesTests {
         #expect(own.isEmpty)
     }
 
-    @Test("Include ignored searches what git ignores; a plain folder skips tool folders unless asked")
-    func searchIgnored() async throws {
+    @Test("Find in files reads what git ignores and skips excluded folders, whatever their case, unless asked")
+    func searchExcluded() async throws {
         let repository = try await TempRepository()
-        try repository.write(".gitignore", ".venv/\n")
+        try repository.write(".gitignore", ".env\n.venv/\nnode_modules/\nVendor/\n")
         try repository.write("conn.py", "reconnect\n")
         try await repository.commitAll("Initial")
+        try repository.write(".env", "reconnect\n")
+        try repository.write(".claude/skills/a.md", "reconnect\n")
         try repository.write(".venv/lib/connection.py", "reconnect\n")
+        try repository.write("web/node_modules/ws/index.js", "reconnect\n")
+        try repository.write("Vendor/ws/index.php", "reconnect\n")
+        // Untracked and not ignored: the folder's name alone leaves it out.
+        try repository.write(".idea/workspace.xml", "reconnect\n")
         let plain = TextSearchRequest(pattern: "reconnect")
         var everything = plain
-        everything.includesIgnored = true
-        let tracked = try await files.search(plain, in: repository.url, isRepository: true, limit: 10)
-        #expect(tracked.map(\.path) == ["conn.py"])
+        everything.includesExcluded = true
+        let found = try await files.search(plain, in: repository.url, isRepository: true, limit: 10)
+        #expect(Set(found.map(\.path)) == ["conn.py", ".env", ".claude/skills/a.md"])
         let all = try await files.search(everything, in: repository.url, isRepository: true, limit: 10)
-        #expect(Set(all.map(\.path)) == ["conn.py", ".venv/lib/connection.py"])
+        #expect(
+            Set(all.map(\.path)) == [
+                "conn.py", ".env", ".claude/skills/a.md", ".venv/lib/connection.py", "web/node_modules/ws/index.js",
+                "Vendor/ws/index.php", ".idea/workspace.xml",
+            ]
+        )
 
         let folder = try await TempRepository(initialise: false)
         try folder.write("index.js", "reconnect\n")

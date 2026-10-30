@@ -47,10 +47,10 @@ package struct TextSearchRequest: Sendable, Hashable {
     package var folder: String?
     /// File name pattern such as `*.py`; `nil` for every file.
     package var mask: String?
-    /// Also searches files git ignores, and tool folders such as `node_modules` outside a repository.
-    package var includesIgnored: Bool
+    /// Also searches the excluded folders such as `node_modules`; files git ignores are searched either way.
+    package var includesExcluded: Bool
     /// Folders relative to the copy's root the search leaves out: the repositories of a folder of several,
-    /// which are searched one by one.
+    /// which are searched one by one, and the hidden worktrees.
     package var leftOut: [String]
 
     package init(
@@ -60,7 +60,7 @@ package struct TextSearchRequest: Sendable, Hashable {
         isRegex: Bool = false,
         folder: String? = nil,
         mask: String? = nil,
-        includesIgnored: Bool = false,
+        includesExcluded: Bool = false,
         leftOut: [String] = []
     ) {
         self.pattern = pattern
@@ -69,7 +69,7 @@ package struct TextSearchRequest: Sendable, Hashable {
         self.isRegex = isRegex
         self.folder = folder
         self.mask = mask
-        self.includesIgnored = includesIgnored
+        self.includesExcluded = includesExcluded
         self.leftOut = leftOut
     }
 }
@@ -166,7 +166,7 @@ package protocol ProjectFiles: Sendable {
     func move(_ source: URL, to destination: URL) async throws
     /// Moves a file or folder to the Trash.
     func trash(_ item: URL) async throws
-    /// Finds the lines that match in a copy's files (`git grep`, also outside a repository).
+    /// Finds the lines that match in a copy's files, ignored ones too (`git grep`, also outside a repository).
     ///
     /// Lines are found by git; callers locate the matches inside each line themselves.
     /// - Parameters:
@@ -512,9 +512,9 @@ package struct SystemProjectFiles: ProjectFiles {
         isRepository: Bool,
         limit: Int
     ) async throws -> [GrepLine] {
-        // Outside a repository git greps the folder's files with --no-index.
-        var arguments = GitParser.grepArguments + [isRepository ? "--untracked" : "--no-index"]
-        if isRepository, request.includesIgnored { arguments.append("--no-exclude-standard") }
+        // Outside a repository git greps the folder's files with --no-index; in one, ignored files too.
+        var arguments =
+            GitParser.grepArguments + (isRepository ? ["--untracked", "--no-exclude-standard"] : ["--no-index"])
         if !request.matchCase { arguments.append("-i") }
         if request.wholeWords { arguments.append("-w") }
         if request.isRegex {
@@ -525,8 +525,7 @@ package struct SystemProjectFiles: ProjectFiles {
         arguments += ["-e", request.pattern, "--"]
         arguments += Self.pathspecs(folder: request.folder, mask: request.mask)
         arguments += request.leftOut.map { ":(exclude,top,literal)\($0)" }
-        // A plain folder has no ignore rules: its tool folders stand in for them.
-        if !isRepository, !request.includesIgnored { arguments += Self.noiseExclusions }
+        if !request.includesExcluded { arguments += Self.noiseExclusions }
         var result = try await runGrep(arguments, in: root, limit: limit)
         if result.status > 1, request.isRegex, result.stderrText.contains("PCRE") {
             // A git built without PCRE: extended regular expressions cover the common cases.
@@ -553,7 +552,7 @@ package struct SystemProjectFiles: ProjectFiles {
         }
     }
 
-    /// Pathspecs that leave the excluded folders out of a search of a plain folder, whatever their case.
+    /// Pathspecs that leave the excluded folders out of a search, whatever their case.
     static let noiseExclusions: [String] =
         NoisePaths.excludedAnywhere.sorted().map { ":(exclude,top,glob,icase)**/\($0)/**" }
         + NoisePaths.rootOnly.sorted().map { ":(exclude,top,glob,icase)\($0)/**" }

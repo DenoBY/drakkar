@@ -34,7 +34,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
     private let folderField = PlainField(font: FilesFonts.pathCaption, placeholder: "folder/")
     private let copyIcon = IconView(.branch, size: FilesMetrics.smallIcon, color: Theme.Color.statusRemote)
     private let copyLabel = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
-    private let includeIgnored = Checkbox("Include ignored", isOn: false, font: DesignTokens.Text.small.nsFont)
+    private let includeExcluded = Checkbox("Include excluded", isOn: false, font: DesignTokens.Text.small.nsFont)
     private let mask = ChromeButton("Files", style: .secondary)
     private let scopeLine = Surface(background: Theme.Color.borderDivider)
     private let results = HitList()
@@ -72,8 +72,8 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
             folderField.stringValue = folder + "/"
         }
         scope.onChange = { [weak self] _ in self?.queryChanged() }
-        includeIgnored.onChange = { [weak self] on in
-            self?.search.includesIgnored = on
+        includeExcluded.onChange = { [weak self] on in
+            self?.search.includesExcluded = on
             self?.queryChanged()
         }
         mask.textFont = DesignTokens.Text.small.nsFont
@@ -93,7 +93,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
         [folderIcon, folderField].forEach(folderBox.addSubview)
         [
             searchIcon, field, matchCase, words, regex, queryLine, scope, folderBox, copyIcon, copyLabel,
-            includeIgnored, mask, scopeLine,
+            includeExcluded, mask, scopeLine,
             resultsScroll, resultsLine, preview, empty, footer,
         ].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -159,9 +159,9 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
         mask.title = "Files"
         mask.keyHint = maskText + " ▾"
         folderBox.isHidden = scope.selectedIndex == 0
-        // A Directory scope inside an ignored folder searches it with the box ticked.
-        let searchesIgnored = search.searchesIgnored
-        if includeIgnored.isOn != searchesIgnored { includeIgnored.isOn = searchesIgnored }
+        // A Directory scope inside an excluded folder searches it with the box ticked.
+        let searchesExcluded = search.searchesExcluded
+        if includeExcluded.isOn != searchesExcluded { includeExcluded.isOn = searchesExcluded }
         selected = min(selected, max(0, hits.count - 1))
         results.show(hits, selected: selected, query: search.query)
         let typed = search.query
@@ -242,13 +242,13 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
                 parts.append((narrowed ? "" : "by ") + flags.joined(separator: " and ") + " on")
             }
             note = "The search is narrowed " + parts.joined(separator: ", ") + "."
-        } else if search.searchesIgnored {
+        } else if search.searchesExcluded {
             note =
-                "Searched every file of \(copy), ignored ones too. "
+                "Searched every file of \(copy), excluded folders too. "
                 + "Your branch and the other workspaces are searched from their own tabs."
         } else {
             note =
-                "Searched the files of \(copy), tracked and new; ignored ones like .venv/ are skipped. "
+                "Searched the files of \(copy), ignored ones too; excluded folders like node_modules/ are skipped. "
                 + "Your branch and the other workspaces are searched from their own tabs."
         }
         let widen: String? = narrowed ? "Search the whole project" : (filtered ? "Turn off Match case and Words" : nil)
@@ -487,8 +487,8 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
             width: maskWidth,
             height: Dims.maskHeight
         )
-        let boxSize = includeIgnored.fittingSize
-        includeIgnored.frame = NSRect(
+        let boxSize = includeExcluded.fittingSize
+        includeExcluded.frame = NSRect(
             x: mask.frame.minX - DesignTokens.Space.s12 - boxSize.width,
             y: scopeTop + (row - boxSize.height) / 2,
             width: boxSize.width,

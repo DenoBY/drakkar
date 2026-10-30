@@ -29,7 +29,7 @@ package nonisolated struct SearchHit: Sendable, Hashable, Identifiable {
     package var text: String
     /// UTF-16 range of the match in `text`.
     package var range: NSRange
-    /// The file is one git ignores; Include ignored found it.
+    /// The file is one git ignores.
     package var isIgnored = false
 }
 
@@ -48,8 +48,8 @@ package final class FileSearch {
     package var scope: SearchScope = .project
     /// File name pattern such as `*.py`, `nil` for all files.
     package var mask: String?
-    /// The Include ignored box, kept while Drakkar runs.
-    package var includesIgnored = false
+    /// The Include excluded box, kept while Drakkar runs.
+    package var includesExcluded = false
     package internal(set) var hits: [SearchHit] = []
     /// Number of files the hits are in.
     package internal(set) var fileCount = 0
@@ -121,7 +121,7 @@ package final class FileSearch {
             isRegex: query.isRegex,
             folder: folder,
             mask: mask,
-            includesIgnored: searchesIgnored
+            includesExcluded: searchesExcluded
         )
         isSearching = true
         // Only the newest search says when searching is over.
@@ -156,12 +156,12 @@ package final class FileSearch {
         ignoredFileCount = Set(found.hits.filter(\.isIgnored).map(\.path)).count
     }
 
-    /// True when the search also reads ignored files: the box is ticked, or the scope is an ignored folder,
-    /// which holds nothing else.
-    package var searchesIgnored: Bool {
-        guard !includesIgnored else { return true }
-        guard case .folder(let folder) = scope, let store, let copy = searchedCopy else { return false }
-        return store.isIgnored(folder, in: copy)
+    /// True when the search also reads the excluded folders: the box is ticked, or the scope is an excluded
+    /// folder, which holds nothing else.
+    package var searchesExcluded: Bool {
+        guard !includesExcluded else { return true }
+        guard case .folder(let folder) = scope else { return false }
+        return NoisePaths.isExcluded(folder + "/")
     }
 
     /// One hit per match: git finds the lines, the query finds the matches in each; hits in ignored files
