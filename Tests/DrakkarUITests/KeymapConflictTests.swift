@@ -57,6 +57,11 @@ struct KeymapConflictTests {
         // ⌘= presses ⌘+ Expand all.
         let expand = Keymap.owner(of: try shortcut("⌘="), for: try command("treeCollapseAll"), in: [:], fixed: [])
         #expect(expand == .command(TreeFoldCommand.expandAll.command))
+        // The viewer's ⌘+ is its own: it acts only while the viewer has the keyboard.
+        #expect(Keymap.owner(of: try shortcut("⌘+"), for: try command("viewerZoomIn"), in: [:], fixed: []) == nil)
+        let fit = Keymap.owner(of: try shortcut("⌘0"), for: try command("viewerZoomOut"), in: [:], fixed: [])
+        #expect(fit == .command(ViewerZoomCommand.fit.command))
+        #expect(try command("viewerFit").scope == .viewer)
     }
 
     @Test("Replace gives the shortcut over and leaves the other command with none; Reset to default brings it back")

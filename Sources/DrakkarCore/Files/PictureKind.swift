@@ -37,7 +37,7 @@ package enum PictureKind: Sendable, Hashable {
 }
 
 /// Why the Files viewer shows words in place of a picture.
-package enum UnviewablePicture: Sendable, Hashable {
+package enum UnviewablePicture: Error, Sendable, Hashable {
     /// The bytes do not decode as an image.
     case notImage
     /// The bytes do not open as a PDF.

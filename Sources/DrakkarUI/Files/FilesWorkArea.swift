@@ -25,6 +25,7 @@ final class FilesWorkArea: FlippedView {
     private let unreadable = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
     private var panes: [UUID: EditorPane] = [:]
     private var mergeViews: [UUID: MergeView] = [:]
+    private var viewers: [UUID: PictureViewer] = [:]
     private var shown: NSView?
     private var deleteDialog: DialogView?
     /// Merge… open over the window on a file with conflict markers.
@@ -165,7 +166,10 @@ final class FilesWorkArea: FlippedView {
             shown = view
         }
         view?.isHidden = false
-        if switched, let pane = view as? EditorPane { focusEditor(pane) }
+        if let viewer = view as? PictureViewer, let active { show(active, in: viewer) }
+        if switched, let keyView = (view as? EditorPane)?.keyView ?? (view as? PictureViewer)?.keyView {
+            focusEditor(keyView)
+        }
         if switched, findBar.isOpen {
             // The bar stays open over another tab: its matches are found there and go from the others.
             for pane in panes.values where pane !== activePane { clearFind(in: pane) }
@@ -179,6 +183,12 @@ final class FilesWorkArea: FlippedView {
         needsLayout = true
     }
 
+    /// Gives the viewer the bytes of the file, once read; the viewer decodes each read once.
+    private func show(_ document: EditorDocument, in viewer: PictureViewer) {
+        guard document.content == .picture, let picture = document.picture else { return }
+        viewer.show(picture, name: document.name)
+    }
+
     /// Removes the editors and comparisons of closed tabs.
     private func dropViews(keeping alive: Set<UUID>) {
         for (id, pane) in panes where !alive.contains(id) {
@@ -188,6 +198,10 @@ final class FilesWorkArea: FlippedView {
         for (id, view) in mergeViews where !alive.contains(id) {
             view.removeFromSuperview()
             mergeViews[id] = nil
+        }
+        for (id, viewer) in viewers where !alive.contains(id) {
+            viewer.removeFromSuperview()
+            viewers[id] = nil
         }
     }
 
@@ -203,11 +217,11 @@ final class FilesWorkArea: FlippedView {
         }
     }
 
-    /// Puts the caret into a tab just shown, unless the tree or a panel has the focus: a click in the tree
-    /// keeps the keyboard there.
-    private func focusEditor(_ pane: EditorPane) {
+    /// Puts the keyboard into a tab just shown, its code or its picture, unless the tree or a panel has
+    /// the focus: a click in the tree keeps the keyboard there.
+    private func focusEditor(_ keyView: NSView) {
         guard let window, !Self.keepsKeyboard(window.firstResponder) else { return }
-        window.makeFirstResponder(pane.keyView)
+        window.makeFirstResponder(keyView)
     }
 
     /// True while `responder` should keep the keyboard over a tab just shown: the tree, or a field of
@@ -226,6 +240,8 @@ final class FilesWorkArea: FlippedView {
         guard let window else { return }
         if let pane = activePane, shown === pane {
             window.makeFirstResponder(pane.keyView)
+        } else if let viewer = shown as? PictureViewer {
+            window.makeFirstResponder(viewer.keyView)
         } else {
             window.makeFirstResponder(nil)
         }
@@ -235,10 +251,18 @@ final class FilesWorkArea: FlippedView {
         guard let document else { return nil }
         switch document.content {
         case .loading:
+            if let kind = document.pictureKind, kind.isViewOnly { return viewer(for: document, kind: kind) }
             return pane(for: document)
-        case .unreadable, .picture:
+        case .unreadable:
             return unreadable
+        case .picture:
+            // A file renamed to an image name had its code shown: the viewer takes its place.
+            panes[document.id]?.removeFromSuperview()
+            panes[document.id] = nil
+            return viewer(for: document, kind: document.pictureKind ?? .raster)
         case .text:
+            viewers[document.id]?.removeFromSuperview()
+            viewers[document.id] = nil
             if document.merge != nil {
                 if let view = mergeViews[document.id] { return view }
                 let view = MergeView(document: document, store: store)
@@ -263,9 +287,26 @@ final class FilesWorkArea: FlippedView {
         return pane
     }
 
-    /// The editor of the active tab.
+    /// The viewer of an image or a PDF; a file renamed to another kind gets a new one.
+    private func viewer(for document: EditorDocument, kind: PictureKind) -> PictureViewer {
+        if let viewer = viewers[document.id], viewer.kind == kind { return viewer }
+        viewers[document.id]?.removeFromSuperview()
+        let viewer = PictureViewer(kind: kind)
+        viewer.keymap = { [weak self] in self?.store.project?.app?.settings.keymap ?? [:] }
+        viewer.onFacts = { [weak self, weak document] facts in
+            guard let self, let document else { return }
+            self.store.viewerShowed(facts, in: document)
+        }
+        viewer.isHidden = true
+        addSubview(viewer, positioned: .below, relativeTo: tabStrip)
+        viewers[document.id] = viewer
+        needsLayout = true
+        return viewer
+    }
+
+    /// The editor of the active tab; an image or a PDF has none, so Save and Find stay off.
     var activePane: EditorPane? {
-        store.active.flatMap { panes[$0.id] }
+        store.active.flatMap { $0.content == .picture ? nil : panes[$0.id] }
     }
 
     private func presentDeleteDialog() {
@@ -308,6 +349,7 @@ final class FilesWorkArea: FlippedView {
         let content = NSRect(x: 0, y: y, width: width, height: max(0, bounds.height - y))
         for pane in panes.values { pane.frame = content }
         for view in mergeViews.values { view.frame = content }
+        for viewer in viewers.values { viewer.frame = content }
         let labelHeight = FilesMetrics.emptyTitleHeight
         unreadable.frame = NSRect(x: 0, y: content.midY - labelHeight / 2, width: width, height: labelHeight)
         noFile.frame = bounds

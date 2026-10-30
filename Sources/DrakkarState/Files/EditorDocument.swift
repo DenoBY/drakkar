@@ -207,6 +207,11 @@ package struct PictureBytes: Sendable {
     package var data: Data
     /// Grows with every read, so the viewer decodes the bytes only once per read.
     package var version: Int
+
+    package init(data: Data, version: Int) {
+        self.data = data
+        self.version = version
+    }
 }
 
 /// What the viewer found in the picture it shows, for the status bar.
