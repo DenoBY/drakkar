@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 import Testing
 
 @testable import DrakkarUI
@@ -110,5 +111,42 @@ struct MergeEditorLookTests {
         let marker = try color(of: canvas, at: NSPoint(x: strip.lowerBound + 4.5, y: rowTop(1) + 11))
         #expect(marker.blueComponent - marker.redComponent > 0.1)
         #expect(!isSame(marker, chrome))
+    }
+
+    @Test("The gutters show × » on the left and « × on the right; the side a half-taken conflict waits on, × and append")
+    func gutterButtons() throws {
+        let window = Bench.window(with: FlippedView(), size: NSSize(width: 1400, height: 600))
+        defer { window.close() }
+        let dialog = MergeEditor.show(Self.input, in: window, onApply: { _ in }, onCancel: {})
+        Bench.settle(window)
+        let canvas = try canvas(of: dialog)
+        let columns = MergeEditorColumns(width: canvas.bounds.width, maxNumber: 5)
+        // The labels of the buttons on the conflict's row in a gutter, left to right.
+        func labels(_ side: MergeEditorModel.Side) -> [String] {
+            let span = columns.gutter(side).span
+            let row = rowTop(3)..<rowTop(4)
+            let placed: [(label: String, frame: NSRect)] = descendants(of: canvas).compactMap { view in
+                guard let control = view as? NSControl, let label = control.accessibilityLabel() else { return nil }
+                return (label, control.convert(control.bounds, to: canvas))
+            }
+            return placed.filter { span.contains($0.frame.midX) && row.contains($0.frame.midY) }
+                .sorted { $0.frame.minX < $1.frame.minX }
+                .map(\.label)
+        }
+        #expect(labels(.left) == ["Ignore", "Accept into Result"])
+        #expect(labels(.right) == ["Accept into Result", "Ignore"])
+        // The conflict's in the left gutter, the lowest one there.
+        let take = try #require(
+            descendants(of: canvas).compactMap { $0 as? NSControl }
+                .filter {
+                    $0.accessibilityLabel() == "Accept into Result"
+                        && columns.gutter(.left).span.contains($0.convert($0.bounds, to: canvas).midX)
+                }
+                .max { $0.convert($0.bounds, to: canvas).minY < $1.convert($1.bounds, to: canvas).minY }
+        )
+        #expect(take.accessibilityPerformPress())
+        Bench.settle(window)
+        #expect(labels(.left).isEmpty)
+        #expect(labels(.right) == ["Append to Result", "Ignore"])
     }
 }

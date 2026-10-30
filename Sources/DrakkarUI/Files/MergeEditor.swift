@@ -1015,7 +1015,7 @@ private final class MergeEditorCanvas: ClipWidthView {
             guard let index = band.kind.change else { continue }
             gutterRows.append(gutterRow(for: index, leftTop: left[place].lowerBound, rightTop: right[place].lowerBound))
             guard model.changes[index].isMerged else { continue }
-            let undo = GlyphButton("×", isIgnore: true, fillsOnHover: false)
+            let undo = GlyphButton(MergeIcon.ignore, idle: Theme.Color.textMuted, fillsOnHover: false)
             undo.toolTip = "Undo Resolve simple"
             undo.onPress = { [weak self] in self?.onUndoMerge?(index) }
             addSubview(undo)
@@ -1032,19 +1032,25 @@ private final class MergeEditorCanvas: ClipWidthView {
         }
     }
 
-    /// `× »` in the left gutter and `« ×` in the right one, for what each side can still do.
+    /// `× »` in the left gutter and `« ×` in the right one, for what each side can still do; the side a half-taken
+    /// conflict waits on appends instead of `»` or `«`.
     private func gutterRow(for index: Int, leftTop: CGFloat, rightTop: CGFloat) -> GutterRow {
         let change = model.changes[index]
         func buttons(_ side: MergeEditorModel.Side) -> [GlyphButton] {
             var result: [GlyphButton] = []
             if change.canTake(side) {
-                let take = GlyphButton(side == .left ? "»" : "«", isIgnore: false)
-                take.toolTip = change.takeAppends(side) ? "Append to Result" : "Accept into Result"
+                let appends = change.takeAppends(side)
+                let icon = switch side {
+                case .left: appends ? MergeIcon.appendLeft : MergeIcon.takeLeft
+                case .right: appends ? MergeIcon.appendRight : MergeIcon.takeRight
+                }
+                let take = GlyphButton(icon)
+                take.toolTip = appends ? "Append to Result" : "Accept into Result"
                 take.onPress = { [weak self] in self?.onTake?(side, index) }
                 result.append(take)
             }
             if change.canIgnore(side) {
-                let ignore = GlyphButton("×", isIgnore: true)
+                let ignore = GlyphButton(MergeIcon.ignore)
                 ignore.toolTip = "Ignore"
                 ignore.onPress = { [weak self] in self?.onIgnore?(side, index) }
                 result.append(ignore)
@@ -1912,18 +1918,29 @@ private final class ToolButton: NSControl {
     }
 }
 
-/// `»`, `«` or `×` in a gutter: a glyph on an 18-point square, on a selected-surface one while hovered; `×` of a
-/// joined conflict on the result's band only lights up.
+/// The icons of the Merge… editor's buttons, as SVG paths on 14 points: `»` and `«`, `×`, and two nested right angles
+/// of Append to Result, `┘┘` on the left side and `└└` on the right.
+private enum MergeIcon {
+    static let takeLeft = "M3.5 3.5L7 7L3.5 10.5M7.25 3.5L10.75 7L7.25 10.5"
+    static let takeRight = "M10.5 3.5L7 7L10.5 10.5M6.75 3.5L3.25 7L6.75 10.5"
+    static let appendLeft = "M10 3.5V10.5H3.5M7.75 3.5V8.25H3.5"
+    static let appendRight = "M4 3.5V10.5H10.5M6.25 3.5V8.25H10.5"
+    static let ignore = "M4.25 4.25L9.75 9.75M9.75 4.25L4.25 9.75"
+    static let viewBox: CGFloat = 14
+}
+
+/// A stroked icon on an 18-point square: brighter and on a selected-surface square while hovered; `×` of a joined
+/// conflict on the result's band only brightens.
 private final class GlyphButton: NSControl {
     var onPress: (() -> Void)?
-    private let glyph: String
-    private let isIgnore: Bool
+    private let icon: CGPath
+    private let idle: RGBA
     private let fillsOnHover: Bool
     private var hovering = false
 
-    init(_ glyph: String, isIgnore: Bool, fillsOnHover: Bool = true) {
-        self.glyph = glyph
-        self.isIgnore = isIgnore
+    init(_ icon: String, idle: RGBA = Theme.Color.textBody, fillsOnHover: Bool = true) {
+        self.icon = SVGPath.path(icon)
+        self.idle = idle
         self.fillsOnHover = fillsOnHover
         super.init(frame: .zero)
     }
@@ -1941,16 +1958,19 @@ private final class GlyphButton: NSControl {
             let radius = CGFloat(DesignTokens.Radius.xs)
             NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
         }
-        let idle = isIgnore ? Theme.Color.textMuted : Theme.Color.textBody
-        let text = NSAttributedString(
-            string: glyph,
-            attributes: [
-                .font: isIgnore ? MergeEditorFonts.smallGlyph : MergeEditorFonts.glyph,
-                .foregroundColor: (hovering ? Theme.Color.textPrimary : idle).nsColor,
-            ]
-        )
-        let size = text.size()
-        text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: ((bounds.height - size.height) / 2).rounded()))
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let size = MergeEditorMetrics.glyphIcon
+        let scale = size / MergeIcon.viewBox
+        context.saveGState()
+        context.translateBy(x: (bounds.width - size) / 2, y: (bounds.height - size) / 2)
+        context.scaleBy(x: scale, y: scale)
+        context.addPath(icon)
+        context.setStrokeColor((hovering ? Theme.Color.textPrimary : idle).nsColor.cgColor)
+        context.setLineWidth(MergeEditorMetrics.glyphStroke / scale)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        context.strokePath()
+        context.restoreGState()
     }
 
     override func updateTrackingAreas() {
