@@ -779,8 +779,9 @@ package struct CLIGitClient: GitClient {
     }
 
     /// Runs `body` with the environment of a scratch index that holds the working copy as it is now:
-    /// tracked files, and with `trackedOnly` false untracked ones too; ignored ones left out. With `paths`,
-    /// only those are read from the work tree, the rest of the index left as it is.
+    /// tracked files, and with `trackedOnly` false untracked ones too; ignored ones left out.
+    ///
+    /// With `paths`, only those are read from the work tree, the rest of the index left as it is.
     ///
     /// The index is a copy and new objects go to a scratch store, so the user's index, staging,
     /// `index.lock` and `.git/objects` are untouched; both are deleted after `body`.

@@ -188,14 +188,14 @@ extension CLIGitClient {
         return .resolved
     }
 
-    /// Stages `path` as the work tree holds it; with nothing there, `side`'s version, which kept it.
+    /// Stages `path` as the work tree holds it; with nothing there, the version of `side`, which kept it.
     private func keep(_ path: String, from side: ConflictSide, at stop: GitOperation, in repository: URL) async throws {
         if !Self.exists(path, in: repository) { try await checkOut(path, from: side, at: stop, in: repository) }
         try await git(["add"] + Self.pathspec([path]), in: repository)
     }
 
     /// Moves the folder or link `name` to the Trash and takes it out of the index, then gives the file `file`
-    /// git moved aside, `side`'s, its name back and stages it.
+    /// git moved aside from `side`, its name back and stages it.
     private func keepFile(
         _ file: String,
         as name: String,
@@ -215,7 +215,7 @@ extension CLIGitClient {
         try await git(["add"] + Self.pathspec([name]), in: repository)
     }
 
-    /// Takes `side`'s version of `path`: checked out and staged; with `trashing`, what the work tree holds goes to
+    /// Takes the version of `side` for `path`: checked out and staged; with `trashing`, what the work tree holds goes to
     /// the Trash first.
     private func take(
         _ path: String,
@@ -229,11 +229,14 @@ extension CLIGitClient {
         try await git(["add"] + Self.pathspec([path]), in: repository)
     }
 
-    /// Writes `side`'s version of the unmerged `path` to the work tree.
+    /// Writes the version of `side` for the unmerged `path` to the work tree.
     private func checkOut(_ path: String, from side: ConflictSide, at stop: GitOperation, in repository: URL)
         async throws
     {
-        try await git(["checkout", Self.gitSide(side, at: stop).checkoutOption] + Self.pathspec([path]), in: repository)
+        try await git(
+            ["checkout", Self.gitSide(side, at: stop).checkoutOption] + Self.pathspec([path]),
+            in: repository
+        )
     }
 
     /// Moves `path` to the Trash, when anything is there, and takes it out of the index.
@@ -253,7 +256,7 @@ extension CLIGitClient {
         }
     }
 
-    /// Records `side`'s commit for the submodule of `details`, and moves its folder there when nothing in it
+    /// Records the commit of `side` for the submodule of `details`, and moves its folder there when nothing in it
     /// would be lost.
     ///
     /// `checkout --theirs` leaves a submodule unmerged without a word: only the index entry resolves it.

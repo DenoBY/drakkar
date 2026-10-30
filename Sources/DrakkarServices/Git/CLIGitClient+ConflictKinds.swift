@@ -20,8 +20,10 @@ extension CLIGitClient {
         let names = Set(terminal.flatMap { ConflictKind.ownerNames(of: $0.path) })
         let onDisk = names.filter { Self.isFolder($0, in: repository) }
         let stages = terminal.map { entry in
-            [entry.path, entry.code, entry.oursMode, entry.theirsMode, entry.baseObject, entry.oursObject,
-             entry.theirsObject].joined(separator: " ")
+            [
+                entry.path, entry.code, entry.oursMode, entry.theirsMode, entry.baseObject, entry.oursObject,
+                entry.theirsObject,
+            ].joined(separator: " ")
         }
         let key = ([stop.stopKey] + stages + onDisk.sorted()).joined(separator: "\u{0}")
         if let known = operationCache.kinds(of: repository, key: key) { return known }
@@ -208,7 +210,10 @@ extension CLIGitClient {
             disk.submoduleChanged = !status.stdout.isEmpty
         case .fileAgainstFolder(let name, _):
             let folder = Self.pathspec([name + "/"])
-            let edited = try await git(["diff", "--name-only", "-z", "--no-renames", "--diff-filter=d"] + folder, in: repository)
+            let edited = try await git(
+                ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=d"] + folder,
+                in: repository
+            )
             disk.folderEdited = GitParser.pathList(edited.stdoutText)
             // Without `--exclude-standard`: ignored files go with the folder too. A repository of its own is
             // listed as its folder, ending in `/`.

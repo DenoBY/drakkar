@@ -113,7 +113,9 @@ extension GitConflictChoiceTests {
         #expect(try await repo.git("ls-tree", "-r", "--name-only", "feature") == "config\nkeep.txt")
     }
 
-    @Test("Keep file names what the folder loses: edited tracked files, untracked and ignored ones; all go to the Trash")
+    @Test(
+        "Keep file names what the folder loses: edited tracked files, untracked and ignored ones; all go to the Trash"
+    )
     func keepFileLosesFolderWork() async throws {
         let repo = try await stopped(
             base: { try $0.write(".gitignore", "*.log\n") },

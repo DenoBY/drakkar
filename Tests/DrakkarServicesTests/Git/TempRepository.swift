@@ -112,7 +112,7 @@ final class TempRepository {
 
 extension CLIGitClient {
     /// Takes `side` for `paths` of the stopped `operation` as Review's Accept does: the text files by
-    /// ``accept(_:paths:of:in:)``, each conflict no edit resolves by the choice that takes `side`'s.
+    /// ``accept(_:paths:of:in:)``, each conflict no edit resolves by the choice that takes `side`.
     ///
     /// - Returns: What came of the choices beyond their resolutions.
     @discardableResult

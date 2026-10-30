@@ -6,7 +6,10 @@ import Testing
 
 /// Conflicts no edit resolves, resolved by a choice: what each kind reads as, what each choice leaves in the work
 /// tree, the index and the commit, and what goes to the Trash.
-@Suite("CLIGitClient choices for conflicts no edit resolves", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
+@Suite(
+    "CLIGitClient choices for conflicts no edit resolves",
+    .enabled(if: TempRepository.gitAvailable, "git is not installed")
+)
 struct GitConflictChoiceTests {
     /// A repository where `main` and `branch` change it apart after `base`; the merge of `branch` into `main`
     /// stops.
@@ -53,11 +56,15 @@ struct GitConflictChoiceTests {
     }
 
     func linkTarget(_ path: String, in repo: TempRepository) throws -> String {
-        try FileManager.default.destinationOfSymbolicLink(atPath: repo.url.appending(path: path).path(percentEncoded: false))
+        try FileManager.default.destinationOfSymbolicLink(
+            atPath: repo.url.appending(path: path).path(percentEncoded: false)
+        )
     }
 
     /// The stop in progress, its conflict at `path` read.
-    func details(_ path: String, _ git: CLIGitClient, _ repo: TempRepository) async throws -> (GitOperation, ConflictDetails) {
+    func details(_ path: String, _ git: CLIGitClient, _ repo: TempRepository) async throws -> (
+        GitOperation, ConflictDetails
+    ) {
         let operation = try #require(try await git.operationInProgress(in: repo.url))
         return (operation, try #require(try await git.conflictDetails(path, of: operation, in: repo.url)))
     }

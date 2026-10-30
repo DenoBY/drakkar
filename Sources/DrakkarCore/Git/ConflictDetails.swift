@@ -102,7 +102,9 @@ package struct ConflictDetails: Sendable, Hashable {
     }
 
     /// Returns the work `choice` loses: paths whose content git keeps nowhere and which the choice moves to the
-    /// Trash. Empty when nothing is lost, so the choice needs no question.
+    /// Trash.
+    ///
+    /// Empty when nothing is lost, so the choice needs no question.
     ///
     /// A path of the conflict counts when the work tree holds none of its stages, as after an edit since the
     /// stop; a folder given up for its file counts its edited tracked files and every file git does not
