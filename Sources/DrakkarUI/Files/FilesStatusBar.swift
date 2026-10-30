@@ -17,8 +17,14 @@ package final class FilesStatusBar: Surface {
     private let language = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private let format = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private let server = ServerStatus()
+    /// What the bar says of a file shown other than as text: its size or page, type and bytes.
+    private let info = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     /// The whole path of the active file; the label may show it cut.
     private var fullPath = ""
+    /// False for a file shown other than as text: no caret, language or format.
+    private var showsTextFields = true
+    /// False for a file that cannot be edited: an image, a PDF, a binary file.
+    private var showsSave = true
     private var loop: ObservationLoop?
     private let installInTerminal: ((String) -> Void)?
 
@@ -29,7 +35,7 @@ package final class FilesStatusBar: Surface {
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         server.onPress = { [weak self] in self?.explainServer() }
-        [copy, path, stat, save, caret, language, format, server].forEach(addSubview)
+        [copy, path, stat, save, caret, language, format, server, info].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -82,6 +88,9 @@ package final class FilesStatusBar: Surface {
         let document = store.active
         let shows = document != nil
         [path, save, caret, language, format].forEach { $0.isHidden = !shows }
+        info.isHidden = true
+        showsTextFields = shows
+        showsSave = shows
         if let document {
             fullPath = document.path
             path.toolTip = document.url.path(percentEncoded: false)
@@ -96,12 +105,40 @@ package final class FilesStatusBar: Surface {
                 document.language?.displayName ?? (document.isMarkdown ? "Markdown" : "Plain text")
             format.stringValue = document.format.summary
             server.show(document.languageStatus, project: project.project.name)
+            showInfo(of: document)
         } else {
             fullPath = ""
             stat.isHidden = true
             server.show(.none, project: project.project.name)
         }
         needsLayout = true
+    }
+
+    /// For a file shown other than as text, the size or page, type and bytes in place of the caret,
+    /// language and format; one that cannot be edited has no save state either.
+    private func showInfo(of document: EditorDocument) {
+        let type = UnreadableText.typeName(of: document.path)
+        let text: String
+        switch document.content {
+        case .picture:
+            text = StatusFileInfo.text(facts: document.viewerFacts, type: type, bytes: document.fileSize)
+            showsSave = false
+        case .unreadable:
+            text = StatusFileInfo.text(facts: nil, type: type, bytes: document.fileSize)
+            showsSave = false
+        case .text where document.isSVG && store.markdownMode(of: document) == .preview:
+            // The picture of the text as typed: saved or not, the bytes are the buffer's.
+            text = StatusFileInfo.text(facts: document.viewerFacts, type: type, bytes: document.buffer.utf8.count)
+        case .loading where document.pictureKind?.isViewOnly == true:
+            showsTextFields = false
+            showsSave = false
+            return
+        case .text, .loading:
+            return
+        }
+        showsTextFields = false
+        info.stringValue = text
+        info.isHidden = false
     }
 
     /// `+8 −1` in green and red, `+42 new` for a file git does not know, nothing without changes.
@@ -154,27 +191,32 @@ package final class FilesStatusBar: Surface {
         let font = FilesFonts.monoSmall
         let measure = { (text: String) in ceil((text as NSString).size(withAttributes: [.font: font]).width) + 4 }
         let shows = !path.isHidden
+        let text = shows && showsTextFields
+        let saves = shows && showsSave
+        if !text { caret.isHidden = true }
+        save.isHidden = !saves
         let widths = StatusBarWidths(
             available: bounds.width - start - padding,
             gap: gap,
             copy: copy.isHidden ? 0 : copy.fittingWidth,
             copyMinimum: copy.isHidden ? 0 : measure("⎇ …"),
             stat: stat.isHidden ? 0 : stat.fittingWidth,
-            saveDot: shows ? save.dotWidth : 0,
-            saveWord: shows ? save.wordWidth : 0,
+            saveDot: saves ? save.dotWidth : 0,
+            saveWord: saves ? save.wordWidth : 0,
             saveWordFolds: save.indicator.foldsToDot,
             caret: caret.isHidden ? 0 : caret.fittingWidth,
-            language: shows ? language.fittingWidth : 0,
-            format: shows ? format.fittingWidth : 0,
+            language: text ? language.fittingWidth : 0,
+            format: text ? format.fittingWidth : 0,
             server: server.isHidden ? 0 : server.fullWidth,
-            serverDot: server.dotWidth
+            serverDot: server.dotWidth,
+            info: info.isHidden ? 0 : info.fittingWidth
         )
         let fit = StatusBarFit.fit(widths, path: shows ? fullPath : "", measure: measure)
         if path.stringValue != fit.path { path.stringValue = fit.path }
         save.showsWord = fit.showsSaveWord
         server.showsName = fit.showsServerName
-        format.isHidden = !shows || !fit.showsFormat
-        language.isHidden = !shows || !fit.showsLanguage
+        format.isHidden = !text || !fit.showsFormat
+        language.isHidden = !text || !fit.showsLanguage
         language.toolTip = fit.showsFormat ? nil : format.stringValue
 
         var right = bounds.width - padding
@@ -183,7 +225,7 @@ package final class FilesStatusBar: Surface {
             server.frame = NSRect(x: right - width, y: 0, width: width, height: height)
             right -= width + gap
         }
-        for label in [format, language, caret] where !label.isHidden {
+        for label in [info, format, language, caret] where !label.isHidden {
             let width = label.fittingWidth
             place(label, x: right - width, height: height, width: width)
             right -= width + gap
@@ -197,7 +239,7 @@ package final class FilesStatusBar: Surface {
             let statWidth = stat.isHidden ? 0 : stat.fittingWidth + gap
             // Narrower than every step of the fit, the file name gives way with a "…" rather than
             // run under Ln, Col.
-            let room = right - x - gap - statWidth - save.fittingWidth
+            let room = right - x - gap - statWidth - (save.isHidden ? 0 : save.fittingWidth)
             let pathWidth = max(0, min(measure(fit.path), room))
             place(path, x: x, height: height, width: pathWidth)
             x += pathWidth + gap

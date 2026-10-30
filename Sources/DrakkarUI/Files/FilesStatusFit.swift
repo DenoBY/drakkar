@@ -98,6 +98,32 @@ struct StatusBarWidths {
     /// The language server with its name; 0 when the file has none.
     var server: CGFloat
     var serverDot: CGFloat
+    /// What the bar says of a file shown other than as text, as `1024 × 1024 · PNG · 38 kB`; 0 for text.
+    var info: CGFloat = 0
+}
+
+/// What the Files status bar says of a file shown other than as text: an image, a PDF, an SVG's
+/// picture, a binary file.
+enum StatusFileInfo {
+    /// Returns `1024 × 1024 · PNG · 38 kB`, `Page 3 of 12 · 1.2 MB`, or `PNG · 12 kB` when the
+    /// viewer shows no picture.
+    ///
+    /// - Parameters:
+    ///   - facts: What the viewer found in the picture; `nil` when it shows none.
+    ///   - type: The file's type, as `PNG`.
+    ///   - bytes: The file's size; `nil` when it is unknown, as for a file not on disk.
+    /// - Returns: The text for the right of the bar.
+    static func text(facts: ViewerFacts?, type: String, bytes: Int?) -> String {
+        let size = bytes.map(UnreadableText.size)
+        switch facts {
+        case .size(let width, let height)?:
+            return (["\(width) × \(height)", type] + [size].compactMap { $0 }).joined(separator: " · ")
+        case .page(let page, let pages)?:
+            return (["Page \(page) of \(pages)"] + [size].compactMap { $0 }).joined(separator: " · ")
+        case nil:
+            return ([type] + [size].compactMap { $0 }).joined(separator: " · ")
+        }
+    }
 }
 
 /// What the Files status bar shows at its width.
@@ -105,7 +131,7 @@ struct StatusBarWidths {
 /// Items give way one step at a time until the row fits: the format hides; the path is cut in
 /// the middle down to the file name; the language server keeps its dot; Saved and Not saved
 /// keep their dot; the language hides; the copy name is cut at the end. The Git log icon,
-/// `+N −M`, the save dot and Ln, Col never go.
+/// `+N −M`, the save dot, Ln, Col and what the bar says of a picture never go.
 struct StatusBarFit: Equatable {
     var showsFormat = true
     /// The path as shown: whole, or cut in the middle.
@@ -171,7 +197,7 @@ struct StatusBarFit: Equatable {
         let server = showsServerName ? widths.server : min(widths.server, widths.serverDot)
         let items = [
             copyWidth, pathWidth, widths.stat, save, widths.caret,
-            showsLanguage ? widths.language : 0, showsFormat ? widths.format : 0, server,
+            showsLanguage ? widths.language : 0, showsFormat ? widths.format : 0, server, widths.info,
         ]
         .filter { $0 > 0 }
         return items.reduce(0, +) + widths.gap * CGFloat(max(0, items.count - 1))
