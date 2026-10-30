@@ -85,8 +85,6 @@ enum MergeEditorMetrics {
 enum MergeEditorFonts {
     /// Line numbers: mono 11.5.
     static var number: NSFont { DesignTokens.Text.code.resized(to: 11.5) }
-    /// The number of the current conflict's first line in each column: mono 11.5 bold.
-    static var currentNumber: NSFont { NSFontManager.shared.convert(number, toHaveTrait: .boldFontMask) }
     /// `»`, `»«` and `«` of the toolbar's buttons: the code font.
     static var glyph: NSFont { FilesFonts.code }
     /// The dashes of a fold strip: mono 12.

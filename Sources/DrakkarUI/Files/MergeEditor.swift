@@ -1551,7 +1551,7 @@ private final class MergeEditorCanvas: ClipWidthView {
     }
 
     /// A column's line numbers, centred in its column of a gutter on the column's rows; the current conflict's
-    /// first line brighter and bold.
+    /// first line brighter.
     private func drawNumbers(of column: MergeEditorLayout.Column, columns: MergeEditorColumns, in rect: NSRect) {
         typealias Dims = MergeEditorMetrics
         let slot = columns.numbers(of: column)
@@ -1559,7 +1559,7 @@ private final class MergeEditorCanvas: ClipWidthView {
             .font: MergeEditorFonts.number, .foregroundColor: Theme.Color.textFaint.nsColor,
         ]
         let current: [NSAttributedString.Key: Any] = [
-            .font: MergeEditorFonts.currentNumber, .foregroundColor: Theme.Color.textPrimary.nsColor,
+            .font: MergeEditorFonts.number, .foregroundColor: Theme.Color.textPrimary.nsColor,
         ]
         let currentLine = currentConflictStart(in: column)
         for (band, span) in bands(of: column, crossing: rect, shift: rowShift(column)) {
