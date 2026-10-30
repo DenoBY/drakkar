@@ -262,7 +262,7 @@ struct CommitConflictChoiceTests {
         )
         #expect(
             [ConflictChoice.keep, .delete, .accept(.incoming), .keepFile, .keepFolder, .keepLink].map {
-                OperationText.choiceTitle($0, of: merge)
+                OperationText.choiceTitle($0, names: OperationText.SideNames(merge))
             } == ["Keep", "Delete", "Accept feature/pty", "Keep file", "Keep folder", "Keep link"]
         )
     }

@@ -457,8 +457,9 @@ private final class Presenter {
                 view.pausesOnHover = true
                 lifetime = ReviewMetrics.undoNoticeLifetime
             }
-        case .failure(let title, let detail):
-            view = NoticeView(dot: .error, title: title, detail: detail)
+        case .failure(let title, let detail), .done(let title, let detail):
+            let done = notice == .done(title: title, detail: detail)
+            view = NoticeView(dot: done ? .done : .error, title: title, detail: detail)
         case .keptAgentFiles, .deleted, .groupFinished:
             Self.showOwn(notice, project: project, store: store, in: window)
             return

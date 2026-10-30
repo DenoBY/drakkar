@@ -113,6 +113,13 @@ struct ReviewRepository: Sendable {
     var trialConflicts: [String] = []
     /// What `merge` throws before it merges anything; `nil` merges.
     var mergeError: GitError?
+    /// What `conflictDetails` reads for a conflict no edit resolves, by path; one not set reads both sides
+    /// changed and nothing lost.
+    var conflictDetails: [String: ConflictDetails] = [:]
+    /// Why the next choice that resolves a conflict is refused; `nil` lets it through.
+    var choiceFailure: GitError?
+    /// What a choice that goes through comes to.
+    var choiceOutcome = ConflictChoiceOutcome.resolved
 }
 
 /// A rollback git was asked for.
@@ -347,15 +354,22 @@ final class ReviewGit: GitClient, Sendable {
     func conflictDetails(_ path: String, of operation: GitOperation, in repository: URL) async throws
         -> ConflictDetails?
     {
-        operation.conflictKinds[path].map { kind in
-            ConflictDetails(
-                kind: kind,
-                entries: [UnmergedEntry(path: path, code: "UU")],
-                branch: .changed(added: 1, removed: 1),
-                incoming: .changed(added: 1, removed: 1),
-                onDisk: ConflictDisk(workTree: [:])
-            )
-        }
+        guard let kind = operation.conflictKinds[path] else { return nil }
+        if let details = state.withLock({ $0.conflictDetails[path] }) { return details }
+        // Both paths of a file against a link are one conflict.
+        let paths: [String] =
+            if case .fileAgainstLink = kind {
+                operation.conflictKinds.filter { $0.value == kind }.keys.sorted()
+            } else {
+                [path]
+            }
+        return ConflictDetails(
+            kind: kind,
+            entries: paths.map { UnmergedEntry(path: $0, code: "UU") },
+            branch: .changed(added: 1, removed: 1),
+            incoming: .changed(added: 1, removed: 1),
+            onDisk: ConflictDisk(workTree: [:])
+        )
     }
 
     func resolve(
@@ -364,13 +378,21 @@ final class ReviewGit: GitClient, Sendable {
         of operation: GitOperation,
         in repository: URL
     ) async throws -> ConflictChoiceOutcome {
+        let refusal = state.withLock { state in
+            defer { state.choiceFailure = nil }
+            return state.choiceFailure
+        }
+        if let refusal {
+            state.withLock { $0.operationCalls.append("refused \(choice)") }
+            throw refusal
+        }
         try resolving(
             details.paths,
             of: operation,
             in: repository,
             call: "choose \(choice) \(details.paths.joined(separator: ","))"
         )
-        return .resolved
+        return state.withLock { $0.choiceOutcome }
     }
 
     func workTreeContents(_ path: String, in repository: URL) async -> Data? {

@@ -1,8 +1,34 @@
 import DrakkarCore
 import DrakkarServices
 
-/// What Resolve conflict and its questions say about a conflict no edit of a file resolves.
+/// What Resolve conflict, Review's Conflicts and their questions say about a conflict no edit of a file
+/// resolves.
 extension OperationText {
+    /// The names a conflict's sides go by: the branches of Merge… in Commit, the workspace and its target in
+    /// Review.
+    package struct SideNames: Sendable, Hashable {
+        package var branch: String
+        package var incoming: String
+
+        package init(branch: String, incoming: String) {
+            self.branch = branch
+            self.incoming = incoming
+        }
+
+        /// The names Merge… gives the sides of `operation`: `main` and `feature/pty`.
+        package init(_ operation: GitOperation) {
+            self.init(
+                branch: OperationText.mergeLeft(operation).name,
+                incoming: OperationText.mergeRight(operation).name
+            )
+        }
+
+        /// Returns the name of `side`.
+        package func name(_ side: ConflictSide) -> String {
+            side == .branch ? branch : incoming
+        }
+    }
+
     /// A piece of a sentence of Resolve conflict, which the window sets in its own font.
     package enum Part: Sendable, Hashable {
         case words(String)
@@ -27,7 +53,7 @@ extension OperationText {
     ///
     /// `main deleted it; feature/pty changed it.`
     package static func conflictLead(_ details: ConflictDetails, of operation: GitOperation) -> [Part] {
-        let name = { (side: ConflictSide) in sideName(side, of: operation) }
+        let name = SideNames(operation).name
         switch details.kind {
         case .deletedOnOneSide(let side):
             return [.words("\(name(side)) deleted it; \(name(side.other)) changed it.")]
@@ -84,14 +110,55 @@ extension OperationText {
     }
 
     /// Returns the button of `choice`: `Keep`, `Delete`, `Accept main`, `Keep file`, `Keep folder`, `Keep link`.
-    package static func choiceTitle(_ choice: ConflictChoice, of operation: GitOperation) -> String {
+    package static func choiceTitle(_ choice: ConflictChoice, names: SideNames) -> String {
         switch choice {
         case .keep: "Keep"
         case .delete: "Delete"
-        case .accept(let side): "Accept \(sideName(side, of: operation))"
+        case .accept(let side): "Accept \(names.name(side))"
         case .keepFile: "Keep file"
         case .keepFolder: "Keep folder"
         case .keepLink: "Keep link"
+        }
+    }
+
+    /// Returns the line Review's Conflicts writes under its buttons for a conflict no edit of a file resolves.
+    ///
+    /// It says what each side holds: `Deleted on main, changed on fix-reattach.`,
+    /// `Link: fix-reattach → docs/start.md, main → docs/install.md.`
+    ///
+    /// - Parameters:
+    ///   - details: The conflict.
+    ///   - names: The names of its sides: the workspace and its target.
+    ///   - whole: What a file kept whole is, as `Binary` or `Too large for Merge…`.
+    /// - Returns: The line.
+    package static func conflictLine(_ details: ConflictDetails, names: SideNames, whole: String) -> String {
+        let name = names.name
+        let sides = { (what: String) in
+            "\(what): \(name(.branch)) \(brief(details.branch)), \(name(.incoming)) \(brief(details.incoming))."
+        }
+        switch details.kind {
+        case .deletedOnOneSide(let side): return "Deleted on \(name(side)), changed on \(name(side.other))."
+        case .deletedOnBoth: return "Deleted on both sides."
+        case .whole: return sides(whole)
+        case .unmarkedText: return "Marked binary in .gitattributes, but it is text: Merge… shows both versions."
+        case .link: return sides("Link")
+        case .submodule: return sides("Submodule")
+        case .fileAgainstFolder(let file, let side):
+            return "File \(file) on \(name(side)), folder \(file)/ on \(name(side.other))."
+        case .fileAgainstLink(let file, let side):
+            return "File \(file) on \(name(side)), link \(file) on \(name(side.other))."
+        }
+    }
+
+    /// What a side holds in a few words after its name: `18 B`, `→ docs/start.md`, `at a3f02c4`.
+    private static func brief(_ content: ConflictSideContent) -> String {
+        switch content {
+        case .deleted: "deleted"
+        case .changed: "changed"
+        case .whole(let bytes), .file(_, let bytes): size(bytes)
+        case .link(let target): "→ \(target)"
+        case .commit(let hash, _): "at \(GitText.short(hash))"
+        case .folder(let files): GitText.count(files, "file")
         }
     }
 
@@ -105,23 +172,25 @@ extension OperationText {
     ///   - losses: What it loses (``ConflictDetails/losses(choosing:)``), not empty.
     ///   - details: The conflict.
     ///   - operation: The stop.
+    ///   - names: The names of its sides.
     /// - Returns: `Delete daemon/helper.py?`, `Replace assets/Drakkar.icns?` or `Delete folder config/?`, what
     ///   is lost and the red button.
     package static func question(
         choosing choice: ConflictChoice,
         losing losses: [String],
         in details: ConflictDetails,
-        of operation: GitOperation
+        of operation: GitOperation,
+        names: SideNames
     ) -> ConflictQuestion {
-        let stopped = "after the \(operation.isMerge ? "merge" : "rebase") stopped"
+        let stopped = stopped(operation)
         let file = losses.count == 1 ? losses[0] : conflictPath(details)
         switch (choice, details.kind) {
         case (.accept(let side), _):
-            let name = sideName(side, of: operation)
+            let name = names.name(side)
             return ConflictQuestion(
                 title: "Replace \(file)?",
                 lead: "It was changed \(stopped). Accept \(name) writes \(name)’s version over it.",
-                button: choiceTitle(choice, of: operation)
+                button: choiceTitle(choice, names: names)
             )
         case (.keepFile, .fileAgainstFolder(let folder, _)):
             let untracked = !details.onDisk.folderUntracked.isEmpty
@@ -144,9 +213,41 @@ extension OperationText {
             return ConflictQuestion(
                 title: "Delete \(file)?",
                 lead: "It was changed \(stopped). The changes are lost.",
-                button: choiceTitle(choice, of: operation)
+                button: choiceTitle(choice, names: names)
             )
         }
+    }
+
+    /// Returns the question Accept of several files in Conflicts asks before it loses work.
+    ///
+    /// `losses` are files changed since the stop that `side`'s choices write over or remove.
+    ///
+    /// - Parameters:
+    ///   - side: The side accepted.
+    ///   - losses: What it loses, more than one file.
+    ///   - operation: The stop.
+    ///   - names: The names of its sides.
+    /// - Returns: `Accept main over 2 changed files?`, the files and the red button.
+    package static func question(
+        accepting side: ConflictSide,
+        losing losses: [String],
+        of operation: GitOperation,
+        names: SideNames
+    ) -> ConflictQuestion {
+        let rest = losses.count - listedLosses
+        let title = choiceTitle(.accept(side), names: names)
+        return ConflictQuestion(
+            title: "\(title) over \(GitText.count(losses.count, "changed file"))?",
+            lead: "They were changed \(stopped(operation)). The changes are lost:",
+            files: Array(losses.prefix(listedLosses)),
+            more: rest > 0 ? "and \(GitText.count(rest, "more file"))" : nil,
+            button: title
+        )
+    }
+
+    /// `after the merge stopped`, `after the rebase stopped`.
+    private static func stopped(_ operation: GitOperation) -> String {
+        "after the \(operation.isMerge ? "merge" : "rebase") stopped"
     }
 
     /// Why a choice changed nothing: the conflict's files changed since the window read them, as by an agent.
@@ -154,15 +255,20 @@ extension OperationText {
         "\(path) changed on disk since Resolve conflict opened, so nothing was changed. Open it again."
     }
 
+    /// Why a choice in Review's Conflicts changed nothing: the conflict's files changed while the user chose,
+    /// as by an agent.
+    package static func choiceChangedWhileChoosing(_ path: String) -> String {
+        "\(path) changed on disk while you chose, so nothing was changed. Choose again."
+    }
+
     /// The notice of a submodule whose folder stayed where it was while it records the commit `choice` took.
     package static func submoduleLeft(
         _ path: String,
         reason: SubmoduleLeft,
         choice: ConflictChoice,
-        of operation: GitOperation
+        names: SideNames
     ) -> (title: String, detail: String) {
-        let commit =
-            if case .accept(let side) = choice { "\(sideName(side, of: operation))’s commit" } else { "the commit" }
+        let commit = if case .accept(let side) = choice { "\(names.name(side))’s commit" } else { "the commit" }
         let detail =
             switch reason {
             case .notCheckedOut: "Its folder is not checked out, so nothing in it changed."
@@ -171,11 +277,6 @@ extension OperationText {
             case .missingCommit: "Its folder does not have that commit, so it stays at the commit it was on."
             }
         return ("\(path) records \(commit)", detail)
-    }
-
-    /// The branch or ref `side` stands for: the left or right name of Merge….
-    private static func sideName(_ side: ConflictSide, of operation: GitOperation) -> String {
-        side == .branch ? mergeLeft(operation).name : mergeRight(operation).name
     }
 
     /// A size as the sides show it: `21 B` under a kilobyte, `3.1 MB` above.

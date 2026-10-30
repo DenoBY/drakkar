@@ -5,39 +5,162 @@ import Foundation
 /// The actions of the Conflicts dialog and its Merge… editor: each takes the workspace as Merge does, so
 /// neither an agent's `merge_workspace` nor another Merge or Delete runs under it.
 extension ReviewStore {
-    /// Resolves the selected files at `paths`, or the one in Merge…, with the whole version of `side`.
+    /// Reads what `resolve` does to the selected files at `paths`: each conflict no edit of a file resolves as
+    /// it is now, with the choice it takes, and the question to ask first when work no side keeps is lost.
     ///
-    /// A synced file only gets the choice, which the final Merge writes right before it merges.
-    package func acceptConflicts(_ side: ConflictSide, paths: [String]) async {
-        await runConflicts { facts, project, generation in
-            let wanted = facts.open.filter { paths.contains($0.path) }
-            guard !wanted.isEmpty else { return }
-            var next = facts
-            if let editor = next.editor, paths.contains(editor.path) { next.editor = nil }
-            for entry in wanted where entry.isSynced {
-                guard let versions = next.syncedVersions[entry.path] else { continue }
-                next.syncedChoices[entry.path] = side == .branch ? versions.copy : versions.base
-                next.resolved[entry.path] = .accepted(side)
+    /// - Parameters:
+    ///   - resolve: The button pressed.
+    ///   - paths: The selected files; a choice takes the one conflict among them.
+    /// - Returns: What ``resolveConflicts(_:)`` runs; `nil` when nothing is left to resolve or the conflicts
+    ///   could not be read, a notice saying why.
+    package func conflictsChoice(_ resolve: ConflictsResolve, paths: [String]) async -> ConflictsChoice? {
+        guard case .conflicts(let facts) = dialog, let project else { return nil }
+        let wanted = facts.open.filter { paths.contains($0.path) }
+        let operation = facts.stage.operation
+        var choice = ConflictsChoice(
+            resolve: resolve,
+            operation: operation,
+            synced: wanted.filter(\.isSynced).map(\.path),
+            texts: [],
+            picks: []
+        )
+        if let operation {
+            if case .accept = resolve {
+                choice.texts = wanted.filter { !$0.isSynced && $0.kind == nil }.map(\.path)
             }
-            let files = wanted.filter { !$0.isSynced }.map(\.path)
-            guard let operation = facts.stage.operation, !files.isEmpty else {
+            do {
+                choice.picks = try await picks(of: wanted, resolve, at: operation, in: facts.workspace.path, project)
+            } catch {
+                notice = .failure(title: "Not resolved", detail: ProjectStore.message(of: error))
+                return nil
+            }
+        }
+        guard !choice.synced.isEmpty || !choice.texts.isEmpty || !choice.picks.isEmpty else { return nil }
+        if let operation { choice.question = Self.question(of: choice, at: operation, names: facts.names) }
+        return choice
+    }
+
+    /// Reads each conflict no edit of a file resolves among `entries` as it is now, with the choice `resolve`
+    /// takes for it; both paths of a file against a link read as one.
+    private func picks(
+        of entries: [ConflictEntry],
+        _ resolve: ConflictsResolve,
+        at operation: GitOperation,
+        in folder: URL,
+        _ project: ProjectStore
+    ) async throws -> [ConflictsChoice.Pick] {
+        var picks: [ConflictsChoice.Pick] = []
+        var covered: Set<String> = []
+        for entry in entries where !entry.isSynced && !covered.contains(entry.path) {
+            guard let kind = entry.kind,
+                let details = try await project.services.git.conflictDetails(entry.path, of: operation, in: folder)
+            else { continue }
+            covered.formUnion(details.paths)
+            let choice: ConflictChoice =
+                switch resolve {
+                case .accept(let side): kind.choice(accepting: side)
+                case .choose(let choice): choice
+                }
+            picks.append(ConflictsChoice.Pick(details: details, choice: choice))
+        }
+        return picks
+    }
+
+    /// The question `choice` asks before it loses work no side keeps: the one of its conflict when only one
+    /// loses any, a list of the files when several do.
+    private static func question(
+        of choice: ConflictsChoice,
+        at operation: GitOperation,
+        names: OperationText.SideNames
+    ) -> ConflictQuestion? {
+        let losing = choice.picks.compactMap { pick -> (pick: ConflictsChoice.Pick, losses: [String])? in
+            let losses = pick.details.losses(choosing: pick.choice)
+            return losses.isEmpty ? nil : (pick, losses)
+        }
+        guard let first = losing.first else { return nil }
+        guard losing.count > 1, case .accept(let side) = choice.resolve else {
+            return OperationText.question(
+                choosing: first.pick.choice,
+                losing: first.losses,
+                in: first.pick.details,
+                of: operation,
+                names: names
+            )
+        }
+        return OperationText.question(
+            accepting: side,
+            losing: losing.flatMap(\.losses),
+            of: operation,
+            names: names
+        )
+    }
+
+    /// Resolves the files of `choice`, after its question when it asks one: a synced file only gets the
+    /// choice, which the final Merge writes right before it merges; a text file git stopped on takes the
+    /// accepted side's version; a conflict no edit resolves takes its choice while it and its files are as
+    /// `choice` read them, and is left with a notice when they changed meanwhile, as by an agent.
+    ///
+    /// Both paths of a file against a link are resolved together; a submodule whose folder stayed where it
+    /// was is told in a notice.
+    package func resolveConflicts(_ choice: ConflictsChoice) async {
+        await runConflicts { facts, project, generation in
+            var next = facts
+            let paths = choice.synced + choice.texts + choice.picks.flatMap(\.details.paths)
+            if let editor = next.editor, paths.contains(editor.path) { next.editor = nil }
+            if case .accept(let side) = choice.resolve {
+                for path in choice.synced where next.resolved[path] == nil {
+                    guard let versions = next.syncedVersions[path] else { continue }
+                    next.syncedChoices[path] = side == .branch ? versions.copy : versions.base
+                    next.resolved[path] = .accepted(side)
+                }
+            }
+            guard let operation = choice.operation, !choice.texts.isEmpty || !choice.picks.isEmpty else {
                 present(next, generation: generation)
                 return
             }
-            do {
-                try await project.services.git.accept(side, paths: files, of: operation, in: facts.workspace.path)
-                for path in files { next.resolved[path] = .accepted(side) }
-            } catch {
-                notice = .failure(title: "Not resolved", detail: ProjectStore.message(of: error))
-            }
+            await resolveGit(choice, at: operation, into: &next, git: project.services.git)
             await reread(next, generation: generation)
+        }
+    }
+
+    /// Resolves the text files and the conflicts no edit resolves of `choice` at `operation`, recording how in
+    /// `facts`; the first refusal stops it with a notice.
+    private func resolveGit(
+        _ choice: ConflictsChoice,
+        at operation: GitOperation,
+        into facts: inout ConflictsFacts,
+        git: any GitClient
+    ) async {
+        let folder = facts.workspace.path
+        do {
+            if case .accept(let side) = choice.resolve, !choice.texts.isEmpty {
+                try await git.accept(side, paths: choice.texts, of: operation, in: folder)
+                for path in choice.texts { facts.resolved[path] = .accepted(side) }
+            }
+            for pick in choice.picks {
+                let outcome = try await git.resolve(pick.details, choosing: pick.choice, of: operation, in: folder)
+                for path in pick.details.paths { facts.resolved[path] = ConflictResolution(pick.choice) }
+                if case .submoduleLeft(let path, let reason) = outcome {
+                    let left = OperationText.submoduleLeft(
+                        path,
+                        reason: reason,
+                        choice: pick.choice,
+                        names: facts.names
+                    )
+                    notice = .done(title: left.title, detail: left.detail)
+                }
+            }
+        } catch GitError.changedOnDisk(let path) {
+            notice = .failure(title: "Not resolved", detail: OperationText.choiceChangedWhileChoosing(path))
+        } catch {
+            notice = .failure(title: "Not resolved", detail: ProjectStore.message(of: error))
         }
     }
 
     /// Opens Merge… on the file at `path`: its common version and both sides' as text.
     package func openMergeEditor(_ path: String) async {
         await runConflicts { facts, project, generation in
-            guard let entry = facts.open.first(where: { $0.path == path }), entry.mergeRefusal == nil else { return }
+            guard let entry = facts.open.first(where: { $0.path == path }), entry.opensMerge else { return }
             let sides: MergeSides
             do {
                 sides = try await mergeSides(of: entry, in: facts, git: project.services.git)

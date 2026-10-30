@@ -961,6 +961,8 @@ package nonisolated enum ReviewNotice: Sendable, Hashable {
         deletesAfterTurn: Bool = false
     )
     case failure(title: String, detail: String)
+    /// Something went through with more to tell, as a submodule whose folder stayed at its commit.
+    case done(title: String, detail: String)
     /// A merge went through and kept its workspace: agent-file edits a carry left, or files it could not
     /// read, would have gone with the folder. Open in Review shows `workspace`, the worktree that holds
     /// them (the merged one, or a copy inside it), at `file` when one is known.

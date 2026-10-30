@@ -43,7 +43,7 @@ enum ResolveConflictDialog {
         ])
         let cancel = ChromeButton("Cancel", style: .plain)
         let choices = pick.choices.map { choice in
-            (choice, ChromeButton(OperationText.choiceTitle(choice, of: pick.operation), style: .secondary))
+            (choice, ChromeButton(OperationText.choiceTitle(choice, names: pick.names), style: .secondary))
         }
         let dialog = DialogView(
             title: "Resolve conflict",

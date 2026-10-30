@@ -22,12 +22,15 @@ package struct ConflictPick: Sendable, Hashable {
     /// The right side's name and role: `feature/pty` `incoming`.
     package var right: OperationText.MergeSide { OperationText.mergeRight(operation) }
 
+    /// The names of the sides, as the buttons and questions say them.
+    package var names: OperationText.SideNames { OperationText.SideNames(operation) }
+
     /// Returns the question `choice` asks before it goes ahead; `nil` when it loses no work, as when every
     /// file it removes holds a version a side keeps.
     package func question(choosing choice: ConflictChoice) -> ConflictQuestion? {
         let losses = details.losses(choosing: choice)
         guard !losses.isEmpty else { return nil }
-        return OperationText.question(choosing: choice, losing: losses, in: details, of: operation)
+        return OperationText.question(choosing: choice, losing: losses, in: details, of: operation, names: names)
     }
 }
 
@@ -73,7 +76,7 @@ extension ProjectStore {
                 in: pick.copy
             )
             if case .submoduleLeft(let path, let reason) = outcome {
-                let left = OperationText.submoduleLeft(path, reason: reason, choice: choice, of: pick.operation)
+                let left = OperationText.submoduleLeft(path, reason: reason, choice: choice, names: pick.names)
                 notice = .done(title: left.title, detail: left.detail)
             }
             failure = nil

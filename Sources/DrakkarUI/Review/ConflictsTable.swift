@@ -3,7 +3,8 @@ import DrakkarCore
 import DrakkarState
 
 /// The files of the Conflicts dialog still to resolve, with what each side did to them, and the buttons that
-/// resolve the selected ones: Accept either side, Merge….
+/// resolve the selected ones: Accept either side and Merge…, or the choices of one conflict no edit of the file
+/// resolves.
 ///
 /// A click selects a row, ⌘-click adds or takes one away, ⇧-click selects the run from the first selected; a
 /// double click asks for Merge….
@@ -12,10 +13,12 @@ final class ConflictsTable: FlippedView, DialogBody {
     var onSelect: (([String]) -> Void)?
     /// Runs on a double click, with the row's path.
     var onOpen: ((String) -> Void)?
-    let acceptLeft = ChromeButton("", style: .secondary)
-    let acceptRight = ChromeButton("", style: .secondary)
+    /// Runs when a button that resolves the selection is pressed.
+    var onResolve: ((ConflictsResolve) -> Void)?
     let merge = ChromeButton("Merge…", style: .secondary)
     private(set) var selected: [String] = []
+    private var resolves: [(resolve: ConflictsResolve, button: ChromeButton)] = []
+    private var showsMerge = true
     private let box = Surface(
         background: Theme.Color.surfaceTerminal,
         border: Theme.Color.borderDivider,
@@ -32,13 +35,10 @@ final class ConflictsTable: FlippedView, DialogBody {
 
     init() {
         super.init(frame: .zero)
-        for button in [acceptLeft, acceptRight, merge] {
-            button.textColor = Theme.Color.textPrimary
-            button.alignsLeading = true
-        }
+        Self.style(merge)
         box.addSubview(header)
         box.addSubview(empty)
-        [box, acceptLeft, acceptRight, merge, reason].forEach(addSubview)
+        [box, merge, reason].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -46,23 +46,32 @@ final class ConflictsTable: FlippedView, DialogBody {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows `entries` with `selected` among them; the side columns and Accept buttons name `left` and `right`.
+    private static func style(_ button: ChromeButton) {
+        button.textColor = Theme.Color.textPrimary
+        button.alignsLeading = true
+    }
+
+    /// Shows `entries` with `selected` among them, and the buttons of `actions` beside them.
     ///
     /// - Parameters:
     ///   - entries: The files still to resolve, in list order.
     ///   - selected: The selected paths.
-    ///   - left: The workspace's name.
-    ///   - right: The target's name.
-    ///   - reason: Why Merge… is off, written under the buttons; `nil` for none.
-    func show(_ entries: [ConflictEntry], selected: [String], left: String, right: String, reason: String?) {
+    ///   - names: The workspace's and the target's names, over the side columns and in the buttons.
+    ///   - actions: The buttons for the selection and the line under them.
+    func show(
+        _ entries: [ConflictEntry],
+        selected: [String],
+        names: OperationText.SideNames,
+        actions: ConflictsActions
+    ) {
         self.selected = selected
-        header.show(left: left, right: right)
-        acceptLeft.title = "Accept \(left)"
-        acceptRight.title = "Accept \(right)"
-        acceptLeft.isEnabled = !selected.isEmpty
-        acceptRight.isEnabled = !selected.isEmpty
-        self.reason.stringValue = reason ?? ""
-        self.reason.isHidden = reason == nil
+        header.show(left: names.branch, right: names.incoming)
+        showResolves(actions.resolves, names: names)
+        showsMerge = actions.merge != nil
+        merge.isHidden = !showsMerge
+        merge.isEnabled = !selected.isEmpty && actions.merge == true
+        reason.stringValue = actions.line ?? ""
+        reason.isHidden = actions.line == nil
         rows.forEach { $0.removeFromSuperview() }
         rows = entries.map { entry in
             let row = ConflictsRow(entry)
@@ -73,6 +82,24 @@ final class ConflictsTable: FlippedView, DialogBody {
         }
         empty.isHidden = !entries.isEmpty
         needsLayout = true
+    }
+
+    /// Keeps the buttons that are already there when the selection asks for the same ones.
+    private func showResolves(_ wanted: [ConflictsResolve], names: OperationText.SideNames) {
+        if resolves.map(\.resolve) != wanted {
+            resolves.forEach { $0.button.removeFromSuperview() }
+            resolves = wanted.map { resolve in
+                let button = ChromeButton("", style: .secondary)
+                Self.style(button)
+                button.onPress = { [weak self] in self?.onResolve?(resolve) }
+                addSubview(button)
+                return (resolve, button)
+            }
+        }
+        for (resolve, button) in resolves {
+            button.title = resolve.title(names: names)
+            button.isEnabled = !selected.isEmpty
+        }
     }
 
     private func click(_ path: String, _ event: NSEvent) {
@@ -104,8 +131,13 @@ final class ConflictsTable: FlippedView, DialogBody {
             + DesignTokens.Space.s4
     }
 
+    private var buttons: [ChromeButton] {
+        resolves.map(\.button) + (showsMerge ? [merge] : [])
+    }
+
     private func buttonsHeight(width: CGFloat) -> CGFloat {
-        let buttons = Metrics.dialogButtonHeight * 3 + DesignTokens.Space.s8 * 2
+        let count = CGFloat(buttons.count)
+        let buttons = Metrics.dialogButtonHeight * count + DesignTokens.Space.s8 * max(0, count - 1)
         guard !reason.isHidden else { return buttons }
         return buttons + DesignTokens.Space.s8 + reason.fittingHeight(width: ReviewMetrics.conflictsButtons)
     }
@@ -137,7 +169,7 @@ final class ConflictsTable: FlippedView, DialogBody {
         )
         let x = boxWidth + ReviewMetrics.conflictsButtonsGap
         var top: CGFloat = 0
-        for button in [acceptLeft, acceptRight, merge] {
+        for button in buttons {
             button.frame = NSRect(x: x, y: top, width: side, height: Metrics.dialogButtonHeight)
             top += Metrics.dialogButtonHeight + DesignTokens.Space.s8
         }
@@ -191,7 +223,8 @@ private final class ConflictsHeader: Surface {
     }
 }
 
-/// One file of the table: its icon, name in red as a conflict, folder, `synced file`, and what each side did.
+/// One file of the table: its icon, name in red as a conflict, a link's arrow, folder, `synced file`, and what
+/// each side did or has.
 private final class ConflictsRow: Surface {
     let path: String
     var onClick: ((String, NSEvent) -> Void)?
@@ -203,6 +236,7 @@ private final class ConflictsRow: Surface {
     }
     private let icon: FileIconView
     private let name: TextLabel
+    private let link: IconView?
     private let folder: TextLabel
     private let syncedTag: AgentFileTag?
     private let left: TextLabel
@@ -211,14 +245,15 @@ private final class ConflictsRow: Surface {
     init(_ entry: ConflictEntry) {
         path = entry.path
         let parts = FilePath(entry.path)
-        icon = FileIconView(FileIconContent(fileName: parts.name))
+        icon = FileIconView(entry.kind == .submodule ? .folder : FileIconContent(fileName: parts.name))
         name = TextLabel(parts.name, font: Typography.row, color: Theme.Color.statusError)
+        link = entry.kind == .link ? IconView(.symlink, size: ReviewMetrics.conflictsLinkArrow) : nil
         folder = TextLabel(parts.folder, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         syncedTag = entry.isSynced ? AgentFileTag() : nil
         left = Self.side(of: entry, left: true)
         right = Self.side(of: entry, left: false)
         super.init(cornerRadius: DesignTokens.Radius.sm)
-        ([icon, name, folder, left, right] + (syncedTag.map { [$0] } ?? [])).forEach(addSubview)
+        ([icon, name, folder, left, right] + [link, syncedTag].compactMap(\.self)).forEach(addSubview)
         setAccessibilityElement(true)
         setAccessibilityRole(.row)
         setAccessibilityLabel(entry.path)
@@ -229,9 +264,18 @@ private final class ConflictsRow: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// What one side did: `modified` in blue, `deleted` muted, `added` in green.
+    /// What one side did: `modified` in blue, `deleted` muted, `added` in green; or what it has where a file
+    /// stands against a folder or a link: `file`, `folder`, `link`.
     private static func side(of entry: ConflictEntry, left: Bool) -> TextLabel {
-        switch left ? entry.branch : entry.incoming {
+        let side: ConflictSide = left ? .branch : .incoming
+        let has: String? =
+            switch entry.kind {
+            case .fileAgainstFolder(_, let fileSide)?: side == fileSide ? "file" : "folder"
+            case .fileAgainstLink(_, let fileSide)?: side == fileSide ? "file" : "link"
+            default: nil
+            }
+        if let has { return TextLabel(has, style: DesignTokens.Text.small, color: Theme.Color.textBody) }
+        return switch entry.change(on: side) {
         case .modified: TextLabel("modified", style: DesignTokens.Text.small, color: Theme.Color.statusWorking)
         case .deleted: TextLabel("deleted", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
         case .added: TextLabel("added", style: DesignTokens.Text.small, color: Theme.Color.statusDone)
@@ -255,9 +299,16 @@ private final class ConflictsRow: Surface {
         let end = leftX - gap
         icon.frame = NSRect(x: x, y: (height - FileIcon.slot) / 2, width: FileIcon.slot, height: FileIcon.slot)
         x += FileIcon.slot + DesignTokens.Space.s8
-        let nameWidth = min(name.fittingWidth, max(0, end - x))
+        let arrow = link.map { _ in ReviewMetrics.conflictsLinkArrow + DesignTokens.Space.s4 } ?? 0
+        let nameWidth = min(name.fittingWidth, max(0, end - x - arrow))
         place(name, x: x, height: height, width: nameWidth)
-        x += nameWidth + DesignTokens.Space.s8
+        x += nameWidth
+        if let link {
+            let size = ReviewMetrics.conflictsLinkArrow
+            link.frame = NSRect(x: x + DesignTokens.Space.s4, y: (height - size) / 2, width: size, height: size)
+            x += arrow
+        }
+        x += DesignTokens.Space.s8
         let tagWidth = syncedTag.map { $0.fittingSize.width + DesignTokens.Space.s8 } ?? 0
         let folderWidth = min(folder.fittingWidth, max(0, end - x - tagWidth))
         place(folder, x: x, height: height, width: folderWidth)
