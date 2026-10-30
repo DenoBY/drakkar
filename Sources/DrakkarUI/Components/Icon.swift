@@ -1,14 +1,14 @@
 import AppKit
 import DrakkarCore
 
-/// Interface icons: SVG paths on a 24-point grid, drawn as strokes.
+/// Interface icons: SVG paths on a 24-point grid, drawn as strokes; a solid one is filled.
 package enum Icon: Sendable, CaseIterable {
     case sidebar, splitRight, splitDown, plus, minus, chevronDown, chevronRight, terminal, search, more
     case folder, folderOpen, file, branch, star, commit, sessions, workspaces, review, close, merge, push, pullRequest
     case currentBranch, currentBranchFavourite
     case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note, check, rollback, closeOthers
     case locate, expandAll, collapseAll, moveToNewTab, moveToTab, swap, markdownEditor, preview
-    case eye, eyeOff, lock, symlink, gear, worktree, unlock, warning, info, noLineBreak
+    case eye, eyeOff, lock, symlink, gear, worktree, unlock, warning, info, noLineBreak, magicWand
 
     /// SVG path data on the 24×24 grid.
     package var pathData: String {
@@ -99,15 +99,23 @@ package enum Icon: Sendable, CaseIterable {
         case .info: "M12 8v4M12 16v.5M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0"
         // ⏎ struck through: a line with no line break after it.
         case .noLineBreak: "M9 10 4 15l5 5M20 4v7a4 4 0 0 1-4 4H4M3 3l18 18"
+        // Material Icons `auto_fix_high` (Apache 2.0, notice in `Licenses/material-design-icons-Apache-2.0.txt`):
+        // a wand and three sparks, filled, without a stroke.
+        case .magicWand:
+            "M7.5 5.6L10 7 8.6 4.5 10 2 7.5 3.4 5 2l1.4 2.5L5 7zm12 9.8L17 14l1.4 2.5L17 19l2.5-1.4L22 19l-1.4-2.5L22 14z"
+                + "M22 2l-2.5 1.4L17 2l1.4 2.5L17 7l2.5-1.4L22 7l-1.4-2.5zm-7.63 5.29c-.39-.39-1.02-.39-1.41 0L1.29 18.96"
+                + "c-.39.39-.39 1.02 0 1.41l2.34 2.34c.39.39 1.02.39 1.41 0L16.7 11.05c.39-.39.39-1.02 0-1.41l-2.33-2.35z"
+                + "m-1.03 5.49l-2.12-2.12 2.44-2.44 2.12 2.12-2.44 2.44z"
         }
     }
 
     /// Whether the icon is filled with its stroke colour, its holes cut out.
-    package var isSolid: Bool { self == .currentBranchFavourite }
+    package var isSolid: Bool { self == .currentBranchFavourite || self == .magicWand }
 
-    /// Stroke width of the icon on the 24-point grid.
+    /// Stroke width of the icon on the 24-point grid; 0 for a filled shape drawn without a stroke.
     package var strokeWidth: CGFloat {
         switch self {
+        case .magicWand: 0
         case .plus, .search, .terminal, .close, .check, .expandAll, .collapseAll, .swap, .eye, .eyeOff: 2
         case .chevronDown, .chevronRight: 2.4
         case .more, .symlink: 3
@@ -181,6 +189,7 @@ package final class IconView: NSView {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let scale = min(rect.width, rect.height) / 24
         context.saveGState()
+        defer { context.restoreGState() }
         context.translateBy(x: rect.minX + (rect.width - 24 * scale) / 2, y: rect.minY + (rect.height - 24 * scale) / 2)
         context.scaleBy(x: scale, y: scale)
         if let fill = fill ?? (icon.isSolid ? color : nil) {
@@ -188,12 +197,12 @@ package final class IconView: NSView {
             context.setFillColor(fill.nsColor.cgColor)
             context.fillPath(using: .evenOdd)
         }
+        guard icon.strokeWidth > 0 else { return }
         context.addPath(icon.path)
         context.setStrokeColor(color.nsColor.cgColor)
         context.setLineWidth(icon.strokeWidth)
         context.setLineCap(.round)
         context.setLineJoin(.round)
         context.strokePath()
-        context.restoreGState()
     }
 }

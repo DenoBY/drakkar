@@ -20,6 +20,8 @@ enum MergeEditorMetrics {
     static let toolButtonHeight = Scale.length(26)
     static let toolButtonPadding = Scale.length(8)
     static let toolButtonGap = Scale.length(6)
+    /// The icon of Resolve simple: 15 points.
+    static let toolIcon: CGFloat = 15
     /// The toolbar's separators: 1 × 18.
     static let separatorHeight = Scale.length(18)
     /// The counter at the right: a 7-point dot 6 before the words.
@@ -42,6 +44,8 @@ enum MergeEditorMetrics {
     /// The gutters' take and ignore buttons: 18-point squares 2 apart, radius 4.
     static let glyphButton: CGFloat = 18
     static let glyphGap: CGFloat = 2
+    /// `×` of a joined conflict: 6 from the right edge of the result's column.
+    static let undoInset: CGFloat = 6
     /// A strip of folded unchanged lines: 24 high, the dashes 10 from the words.
     static let foldStrip: CGFloat = 24
     static let foldGap: CGFloat = 10

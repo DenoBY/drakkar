@@ -34,9 +34,10 @@ import os
 /// prname (Create PR of ws-5), prtaken (the same with its proposed name already on origin); the Merge… editor on a
 /// sample file with five changes, two of them conflicts: merge-editor, merge-editor-all (after »« All, unchanged
 /// lines unfolded), merge-editor-ask (after »« All, the question Apply asks), merge-editor-long (a conflict on a line
-/// wider than a column); resolving a conflict yourself, on
-/// daemon/conn.py, daemon/helper.py (deleted on main) and a binary assets/Drakkar.icns: resolve (Can't merge
-/// cleanly with Resolve myself), conflicts (Conflicts on the merge of main into fix-reattach), conflicts-deleted
+/// wider than a column), merge-editor-simple (after Resolve simple, scrolled to the second conflict, joined);
+/// resolving a conflict yourself, on daemon/conn.py, daemon/helper.py (deleted on main) and a binary assets/Drakkar.icns:
+/// resolve (Can't merge cleanly with Resolve myself), conflicts (Conflicts on the merge of main into fix-reattach),
+/// conflicts-deleted
 /// (daemon/helper.py selected: Keep, Delete), conflicts-binary (assets/Drakkar.icns selected), conflicts-replace
 /// (assets/Drakkar.icns changed after the stop, Accept main pressed: the question it asks), conflicts-rebase (on
 /// the rebase onto main), conflicts-done (every file resolved); Conflicts closed halfway: stopped (the bar over
@@ -433,7 +434,12 @@ final class ReviewHarness {
     private func showMergeEditor(_ state: String) -> Bool {
         guard let presses = Self.mergeEditorPresses[state] else { return false }
         if let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) {
-            MergeEditorSample.show(in: window, pressing: presses, longLines: state == "merge-editor-long")
+            MergeEditorSample.show(
+                in: window,
+                pressing: presses,
+                longLines: state == "merge-editor-long",
+                scrollsToEnd: state == "merge-editor-simple"
+            )
         }
         return true
     }
@@ -444,6 +450,7 @@ final class ReviewHarness {
         "merge-editor-all": ["»« All", "Expand unchanged"],
         "merge-editor-ask": ["»« All", "Apply"],
         "merge-editor-long": [],
+        "merge-editor-simple": ["Resolve simple"],
     ]
 
     /// Reviews the agent's copy with work or the external worktree; false for any other state.

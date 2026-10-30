@@ -277,6 +277,7 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         toolbar.onApplyNonConflicting = { [weak self] sides in
             self?.perform { $0.applyNonConflicting(sides) }
         }
+        toolbar.onResolveSimple = { [weak self] in self?.perform { $0.resolveSimple() } }
         toolbar.onToggleFold = { [weak self] in
             guard let self else { return }
             model.isCollapsed.toggle()
@@ -284,6 +285,7 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         }
         canvas.onTake = { [weak self] side, index in self?.perform { $0.apply(side, at: index) } }
         canvas.onIgnore = { [weak self] side, index in self?.perform { $0.ignore(side, at: index) } }
+        canvas.onUndoMerge = { [weak self] index in self?.perform { $0.undoMerge(at: index) } }
         canvas.onResize = { [weak self] in self?.needsLayout = true }
         canvas.onOffset = { [weak self] in
             self?.placeOffsetKnobs()
@@ -630,6 +632,8 @@ struct MergeEditorColumns {
 private final class MergeEditorCanvas: ClipWidthView {
     var onTake: ((MergeEditorModel.Side, Int) -> Void)?
     var onIgnore: ((MergeEditorModel.Side, Int) -> Void)?
+    /// `×` on a conflict Resolve simple joined.
+    var onUndoMerge: ((Int) -> Void)?
     var onExpand: ((Int) -> Void)?
     /// Runs when the code moves sideways.
     var onOffset: (() -> Void)?
@@ -648,6 +652,8 @@ private final class MergeEditorCanvas: ClipWidthView {
     private var baseWords: [BaseWordsKey: [Range<Int>]] = [:]
     private let folded = FoldedParagraphs()
     private var gutterRows: [GutterRow] = []
+    /// `×` at the right of the result's column on the first row of each conflict Resolve simple joined.
+    private var undoButtons: [(button: GlyphButton, top: CGFloat)] = []
     private var strips: [(strip: FoldStrip, top: CGFloat)] = []
     private var spacingStyles: [CGFloat: NSParagraphStyle] = [:]
     /// The result's column: the code view inside, wider than it and moved left by the offset.
@@ -695,6 +701,7 @@ private final class MergeEditorCanvas: ClipWidthView {
         static let conflict = Look(fill: Theme.Color.promptFill, bar: Theme.Color.promptBorder, word: .conflictWord)
         static let current = Look(fill: Theme.Color.promptFill, bar: Theme.Color.accent, word: .conflictWord)
         static let taken = Look(fill: Theme.Color.diffAddFill, bar: Theme.Color.statusDone)
+        static let merged = Look(fill: Theme.Color.mergeAutoFill, bar: Theme.Color.statusRemote)
         static let settled = Look(muted: true)
     }
 
@@ -879,12 +886,21 @@ private final class MergeEditorCanvas: ClipWidthView {
     private func makeControls() {
         gutterRows.forEach { ($0.left + $0.right).forEach { $0.removeFromSuperview() } }
         strips.forEach { $0.strip.removeFromSuperview() }
+        undoButtons.forEach { $0.button.removeFromSuperview() }
         gutterRows = []
         strips = []
+        undoButtons = []
         for band in rows.bands {
             switch band.kind {
             case .change(let index):
                 gutterRows.append(gutterRow(for: index, top: band.top))
+                if model.changes[index].isMerged {
+                    let undo = GlyphButton("×", isIgnore: true, fillsOnHover: false)
+                    undo.toolTip = "Undo Resolve simple"
+                    undo.onPress = { [weak self] in self?.onUndoMerge?(index) }
+                    addSubview(undo)
+                    undoButtons.append((undo, band.top))
+                }
             case .fold(let gap):
                 let strip = FoldStrip(count: band.lines.left.count)
                 strip.onPress = { [weak self] in self?.onExpand?(gap) }
@@ -958,6 +974,15 @@ private final class MergeEditorCanvas: ClipWidthView {
         }
         for (strip, top) in strips {
             strip.frame = NSRect(x: 0, y: top, width: bounds.width, height: Dims.foldStrip)
+        }
+        // Over the result's column, not its code view: the code scrolls sideways under it.
+        for (button, top) in undoButtons {
+            button.frame = NSRect(
+                x: columns.codeX(.result) + columns.codeWidth(.result) - Dims.undoInset - Dims.glyphButton,
+                y: top + (Dims.row - Dims.glyphButton) / 2,
+                width: Dims.glyphButton,
+                height: Dims.glyphButton
+            )
         }
     }
 
@@ -1154,9 +1179,11 @@ private final class MergeEditorCanvas: ClipWidthView {
         return change.kind.isConflict ? .conflict : .pending
     }
 
-    /// The result's column: green once a side is taken, even while the other side of a conflict waits; marked
-    /// while nothing is taken and the change waits, the current conflict by the accent.
+    /// The result's column: purple once Resolve simple joined a conflict; green once a side is taken, even while
+    /// the other side of a conflict waits; marked while nothing is taken and the change waits, the current
+    /// conflict by the accent.
     private static func resultLook(of change: MergeEditorModel.Change, isCurrent: Bool) -> Look {
+        if change.isMerged { return .merged }
         if change.leftState == .taken || change.rightState == .taken { return .taken }
         guard change.isResolved else {
             guard change.kind.isConflict else { return .pending }
@@ -1193,20 +1220,23 @@ private nonisolated final class FoldedParagraphs: NSObject, NSTextContentStorage
 
 // MARK: - Toolbar
 
-/// The bar over the columns: ↑ ↓ through the conflicts, the non-conflicting changes of a side or both, the fold
-/// of unchanged lines, and the counter at the right.
+/// The bar over the columns: ↑ ↓ through the conflicts, the non-conflicting changes of a side or both, Resolve
+/// simple, the fold of unchanged lines, and the counter at the right.
 private final class MergeEditorToolbar: Surface {
     var onPrevious: (() -> Void)?
     var onNext: (() -> Void)?
     var onApplyNonConflicting: ((MergeEditorModel.Sides) -> Void)?
+    var onResolveSimple: (() -> Void)?
     var onToggleFold: (() -> Void)?
     private let previous = PathButton(path: FilesIcon.arrowUp, iconSize: MergeEditorMetrics.arrowIcon)
     private let next = PathButton(path: FilesIcon.arrowDown, iconSize: MergeEditorMetrics.arrowIcon)
     private let firstSeparator = Surface(background: Theme.Color.borderDivider)
-    private let left = ToolButton(glyph: "»", title: "Left")
-    private let all = ToolButton(glyph: "»«", title: "All")
-    private let right = ToolButton(glyph: "«", title: "Right")
+    private let left = ToolButton(.glyph("»"), title: "Left")
+    private let all = ToolButton(.glyph("»«"), title: "All")
+    private let right = ToolButton(.glyph("«"), title: "Right")
     private let secondSeparator = Surface(background: Theme.Color.borderDivider)
+    private let resolveSimple = ToolButton(.icon(.magicWand), title: "Resolve simple")
+    private let thirdSeparator = Surface(background: Theme.Color.borderDivider)
     private let fold = ChromeButton(icon: .expandAll, style: .statusIcon)
     private let dot = StatusDotView(.waiting, diameter: Metrics.dotMedium)
     private let summary = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusWaiting)
@@ -1229,8 +1259,13 @@ private final class MergeEditorToolbar: Surface {
         left.onPress = { [weak self] in self?.onApplyNonConflicting?(.left) }
         all.onPress = { [weak self] in self?.onApplyNonConflicting?(.both) }
         right.onPress = { [weak self] in self?.onApplyNonConflicting?(.right) }
+        resolveSimple.onPress = { [weak self] in self?.onResolveSimple?() }
         fold.onPress = { [weak self] in self?.onToggleFold?() }
-        [previous, next, firstSeparator, left, all, right, secondSeparator, fold, dot, summary].forEach(addSubview)
+        [
+            previous, next, firstSeparator, left, all, right, secondSeparator, resolveSimple, thirdSeparator, fold,
+            dot, summary,
+        ]
+        .forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -1244,6 +1279,7 @@ private final class MergeEditorToolbar: Surface {
         left.isEnabled = fromLeft > 0
         right.isEnabled = fromRight > 0
         all.isEnabled = fromLeft + fromRight > 0
+        resolveSimple.isEnabled = model.simpleConflictCount > 0
         let hasConflict = model.openConflictCount > 0
         previous.isEnabled = hasConflict
         next.isEnabled = hasConflict
@@ -1273,6 +1309,8 @@ private final class MergeEditorToolbar: Surface {
             put(button, width: button.fittingWidth, height: Dims.toolButtonHeight)
         }
         put(secondSeparator, width: 1, height: Dims.separatorHeight)
+        put(resolveSimple, width: resolveSimple.fittingWidth, height: Dims.toolButtonHeight)
+        put(thirdSeparator, width: 1, height: Dims.separatorHeight)
         put(fold, width: Dims.iconButton, height: Dims.iconButton)
         let summaryWidth = summary.fittingWidth
         let summaryX = bounds.width - Dims.toolbarPadding - summaryWidth
@@ -1407,15 +1445,22 @@ private final class MergeEditorAccessory: FlippedView {
     }
 }
 
-/// `» Left` in the toolbar: a mono glyph and a word without a border, on a selected-surface square while hovered.
+/// `» Left` in the toolbar: a mono glyph or an icon and a word without a border, on a selected-surface square while
+/// hovered.
 private final class ToolButton: NSControl {
+    /// What stands before the word.
+    enum Mark {
+        case glyph(String)
+        case icon(Icon)
+    }
+
     var onPress: (() -> Void)?
-    private let glyph: String
+    private let mark: Mark
     private let title: String
     private var hovering = false
 
-    init(glyph: String, title: String) {
-        self.glyph = glyph
+    init(_ mark: Mark, title: String) {
+        self.mark = mark
         self.title = title
         super.init(frame: .zero)
     }
@@ -1435,12 +1480,22 @@ private final class ToolButton: NSControl {
         }
     }
 
-    private var glyphText: NSAttributedString {
-        let color = isEnabled ? (hovering ? Theme.Color.textPrimary : Theme.Color.textMuted) : Theme.Color.textDisabled
-        return NSAttributedString(
+    private var markColor: RGBA {
+        isEnabled ? (hovering ? Theme.Color.textPrimary : Theme.Color.textMuted) : Theme.Color.textDisabled
+    }
+
+    private func glyphText(_ glyph: String) -> NSAttributedString {
+        NSAttributedString(
             string: glyph,
-            attributes: [.font: MergeEditorFonts.glyph, .foregroundColor: color.nsColor]
+            attributes: [.font: MergeEditorFonts.glyph, .foregroundColor: markColor.nsColor]
         )
+    }
+
+    private var markWidth: CGFloat {
+        switch mark {
+        case .glyph(let glyph): glyphText(glyph).size().width
+        case .icon: MergeEditorMetrics.toolIcon
+        }
     }
 
     private var titleText: NSAttributedString {
@@ -1450,7 +1505,7 @@ private final class ToolButton: NSControl {
 
     var fittingWidth: CGFloat {
         typealias Dims = MergeEditorMetrics
-        return ceil(Dims.toolButtonPadding * 2 + glyphText.size().width + Dims.toolButtonGap + titleText.size().width)
+        return ceil(Dims.toolButtonPadding * 2 + markWidth + Dims.toolButtonGap + titleText.size().width)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -1460,14 +1515,26 @@ private final class ToolButton: NSControl {
             let radius = CGFloat(DesignTokens.Radius.sm)
             NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
         }
-        let glyph = glyphText
+        switch mark {
+        case .glyph(let glyph):
+            let text = glyphText(glyph)
+            let size = text.size()
+            text.draw(at: NSPoint(x: Dims.toolButtonPadding, y: ((bounds.height - size.height) / 2).rounded()))
+        case .icon(let icon):
+            let side = Dims.toolIcon
+            let rect = NSRect(
+                x: Dims.toolButtonPadding,
+                y: ((bounds.height - side) / 2).rounded(),
+                width: side,
+                height: side
+            )
+            IconView.draw(icon, color: markColor, in: rect)
+        }
         let title = titleText
-        let glyphSize = glyph.size()
         let titleSize = title.size()
-        glyph.draw(at: NSPoint(x: Dims.toolButtonPadding, y: ((bounds.height - glyphSize.height) / 2).rounded()))
         title.draw(
             at: NSPoint(
-                x: Dims.toolButtonPadding + glyphSize.width + Dims.toolButtonGap,
+                x: Dims.toolButtonPadding + markWidth + Dims.toolButtonGap,
                 y: ((bounds.height - titleSize.height) / 2).rounded()
             )
         )
@@ -1505,7 +1572,12 @@ private final class ToolButton: NSControl {
 
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
 
-    override func accessibilityLabel() -> String? { "\(glyph) \(title)" }
+    override func accessibilityLabel() -> String? {
+        switch mark {
+        case .glyph(let glyph): "\(glyph) \(title)"
+        case .icon: title
+        }
+    }
 
     override func accessibilityPerformPress() -> Bool {
         guard isEnabled else { return false }
@@ -1514,16 +1586,19 @@ private final class ToolButton: NSControl {
     }
 }
 
-/// `»`, `«` or `×` in a gutter: a glyph on an 18-point square, on a selected-surface one while hovered.
+/// `»`, `«` or `×` in a gutter: a glyph on an 18-point square, on a selected-surface one while hovered; `×` of a
+/// joined conflict on the result's band only lights up.
 private final class GlyphButton: NSControl {
     var onPress: (() -> Void)?
     private let glyph: String
     private let isIgnore: Bool
+    private let fillsOnHover: Bool
     private var hovering = false
 
-    init(_ glyph: String, isIgnore: Bool) {
+    init(_ glyph: String, isIgnore: Bool, fillsOnHover: Bool = true) {
         self.glyph = glyph
         self.isIgnore = isIgnore
+        self.fillsOnHover = fillsOnHover
         super.init(frame: .zero)
     }
 
@@ -1535,7 +1610,7 @@ private final class GlyphButton: NSControl {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        if hovering {
+        if hovering, fillsOnHover {
             Theme.Color.surfaceSelected.nsColor.setFill()
             let radius = CGFloat(DesignTokens.Radius.xs)
             NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()

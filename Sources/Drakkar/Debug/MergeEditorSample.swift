@@ -7,14 +7,33 @@ import DrakkarUI
 /// only close it. With `longLines`, the first conflict is a line wider than a column, its changed words past the edge.
 @MainActor
 enum MergeEditorSample {
-    /// Shows the editor over `window`, then presses the buttons named, in order, as VoiceOver would.
-    static func show(in window: NSWindow, pressing labels: [String] = [], longLines: Bool = false) {
-        MergeEditor.show(input(longLines: longLines), in: window, onApply: { _ in }, onCancel: {})
+    /// Shows the editor over `window`, then presses the buttons named, in order, as VoiceOver would; with
+    /// `scrollsToEnd`, scrolls the rows to the last one, where the second conflict is.
+    static func show(
+        in window: NSWindow,
+        pressing labels: [String] = [],
+        longLines: Bool = false,
+        scrollsToEnd: Bool = false
+    ) {
+        let dialog = MergeEditor.show(input(longLines: longLines), in: window, onApply: { _ in }, onCancel: {})
         window.contentView?.layoutSubtreeIfNeeded()
         for label in labels {
             _ = button(label, in: window.contentView)?.accessibilityPerformPress()
             window.contentView?.layoutSubtreeIfNeeded()
         }
+        if scrollsToEnd, let scroll = rows(in: dialog), let document = scroll.documentView {
+            let clip = scroll.contentView
+            clip.scroll(to: NSPoint(x: 0, y: max(0, document.frame.height - clip.bounds.height)))
+            scroll.reflectScrolledClipView(clip)
+        }
+    }
+
+    /// The scroll view of the rows: the innermost one under `view`, holding no other.
+    private static func rows(in view: NSView) -> NSScrollView? {
+        for subview in view.subviews.reversed() {
+            if let found = rows(in: subview) { return found }
+        }
+        return view as? NSScrollView
     }
 
     /// The first enabled control under `view` whose accessibility label is `label`.
