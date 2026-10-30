@@ -33,7 +33,8 @@ import os
 /// external (an external worktree reviewed against main), pushname (Push branch of the unnamed ws-5),
 /// prname (Create PR of ws-5), prtaken (the same with its proposed name already on origin); the Merge… editor on a
 /// sample file with five changes, two of them conflicts: merge-editor, merge-editor-all (after »« All, unchanged
-/// lines unfolded), merge-editor-ask (after »« All, the question Apply asks); resolving a conflict yourself, on
+/// lines unfolded), merge-editor-ask (after »« All, the question Apply asks), merge-editor-long (a conflict on a line
+/// wider than a column); resolving a conflict yourself, on
 /// daemon/conn.py, daemon/helper.py (deleted on main) and a binary assets/Drakkar.icns: resolve (Can't merge
 /// cleanly with Resolve myself), conflicts (Conflicts on the merge of main into fix-reattach), conflicts-rebase (on
 /// the rebase onto main), conflicts-done (every file resolved); Conflicts closed halfway: stopped (the bar over
@@ -379,7 +380,7 @@ final class ReviewHarness {
     private func showMergeEditor(_ state: String) -> Bool {
         guard let presses = Self.mergeEditorPresses[state] else { return false }
         if let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) {
-            MergeEditorSample.show(in: window, pressing: presses)
+            MergeEditorSample.show(in: window, pressing: presses, longLines: state == "merge-editor-long")
         }
         return true
     }
@@ -389,6 +390,7 @@ final class ReviewHarness {
         "merge-editor": [],
         "merge-editor-all": ["»« All", "Expand unchanged"],
         "merge-editor-ask": ["»« All", "Apply"],
+        "merge-editor-long": [],
     ]
 
     /// Reviews the agent's copy with work or the external worktree; false for any other state.
