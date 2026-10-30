@@ -113,8 +113,8 @@ package struct MenuItem {
     package var detail: String?
     /// ``detail`` in mono, as copy names are.
     package var monoDetail = false
-    /// The current one of a list, such as the active tab: title semibold, detail and key in the body
-    /// colour, no fill of its own; ↑↓ start from it and ↵ picks it while nothing is lit.
+    /// The current one of a list, such as the active tab: drawn as the others, as every menu marks only the
+    /// row under the pointer; ↑↓ start from it, ↵ picks it while nothing is lit, VoiceOver reads it selected.
     package var isCurrent = false
     /// Colour of an enabled title in place of the primary text colour, such as the body colour of
     /// All N sessions….
@@ -1107,7 +1107,7 @@ final class MenuRowView: Surface {
         let font: NSFont =
             item.monoTitle
             ? Typography.monoRow
-            : (item.isGroup || item.isCurrent
+            : (item.isGroup
                 ? DesignTokens.Text.heading.resized(to: MenuMetrics.groupFont) : DesignTokens.Text.body.nsFont)
         title = TextLabel(item.title, font: font, color: foreground)
         if let count = item.titleCount {
@@ -1127,8 +1127,7 @@ final class MenuRowView: Surface {
             title.attributedStringValue = text
         }
         titleDot = item.titleDot.map { StatusDotView($0, diameter: Metrics.dotMedium) }
-        // The current row's detail and key are a step brighter, like an active tab's.
-        let quiet = disabled ?? (item.isCurrent ? Theme.Color.textBody : Theme.Color.textMuted)
+        let quiet = disabled ?? Theme.Color.textMuted
         detail = item.detail.map {
             TextLabel(
                 $0,
