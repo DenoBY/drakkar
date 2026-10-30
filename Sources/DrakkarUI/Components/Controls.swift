@@ -135,6 +135,7 @@ package final class Checkbox: FlippedView {
         self.isOn = isOn
         label = TextLabel(title, font: font, color: Theme.Color.textBody)
         self.note = note.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted) }
+        self.note?.lineBreakMode = .byTruncatingTail
         super.init(frame: .zero)
         box.owner = self
         showsPointingHand = true
@@ -161,12 +162,9 @@ package final class Checkbox: FlippedView {
         let x = side + DesignTokens.Space.s8
         place(label, x: x, height: bounds.height, width: label.fittingWidth)
         if let note {
-            place(
-                note,
-                x: x + label.fittingWidth + DesignTokens.Space.s6,
-                height: bounds.height,
-                width: note.fittingWidth
-            )
+            // A long note, such as the subject of the commit Amend takes, ends in … at the box's edge.
+            let noteX = x + label.fittingWidth + DesignTokens.Space.s6
+            place(note, x: noteX, height: bounds.height, width: max(0, min(note.fittingWidth, bounds.width - noteX)))
         }
     }
 
