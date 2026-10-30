@@ -146,8 +146,11 @@ struct AgentCopyExclusionTests {
         #expect(store.rows.isEmpty)
         store.filter = .project
 
-        store.setQuickOpenIncludesIgnored(true, in: store.copyPath)
+        // Read once the copy is listed, without and with Include excluded.
         #expect(await eventuallyOnDisk { store.ignoredFiles[store.copyPath] != nil })
+        #expect(!(store.ignoredFiles[store.copyPath] ?? []).contains { $0.hasPrefix(".claude/worktrees") })
+        store.setQuickOpenIncludesExcluded(true, in: store.copyPath)
+        await store.ignoredFilesTasks[store.copyPath]?.value
         #expect(!(store.ignoredFiles[store.copyPath] ?? []).contains { $0.hasPrefix(".claude/worktrees") })
     }
 

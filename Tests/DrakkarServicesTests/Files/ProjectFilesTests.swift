@@ -326,9 +326,10 @@ struct ProjectFilesTests {
         try folder.write(".venv/lib/b.py", "b\n")
         try folder.write(".venv/.DS_Store", "x")
         try folder.write(".env", "KEY=1\n")
-        let all = try await files.ignoredFiles([".venv/", ".env"], in: folder.url, limit: 10)
+        let entries = [".venv/", ".env"]
+        let all = try await files.ignoredFiles(entries, in: folder.url, limit: 10, includingExcluded: true)
         #expect(Set(all) == [".venv/lib/a.py", ".venv/lib/b.py", ".env"])
-        let capped = try await files.ignoredFiles([".venv/", ".env"], in: folder.url, limit: 1)
+        let capped = try await files.ignoredFiles(entries, in: folder.url, limit: 1, includingExcluded: true)
         #expect(capped.count == 1)
     }
 
@@ -337,8 +338,23 @@ struct ProjectFilesTests {
         let folder = try await TempRepository(initialise: false)
         for index in 1...3 { try folder.write(".build/a/b/\(index).o", "o") }
         try folder.write(".claude/notes.md", "n\n")
-        let capped = try await files.ignoredFiles([".build/", ".claude/"], in: folder.url, limit: 2)
+        let entries = [".build/", ".claude/"]
+        let capped = try await files.ignoredFiles(entries, in: folder.url, limit: 2, includingExcluded: true)
         #expect(capped == [".claude/notes.md", ".build/a/b/1.o"])
+    }
+
+    @Test("Ignored files skip excluded folders, inside ignored ones too, unless asked for them")
+    func ignoredSkipsExcluded() async throws {
+        let folder = try await TempRepository(initialise: false)
+        try folder.write("tmp/node_modules/x.js", "x\n")
+        try folder.write("tmp/a.txt", "a\n")
+        try folder.write("Vendor/b.php", "b\n")
+        try folder.write(".env", "KEY=1\n")
+        let entries = ["tmp/", "Vendor/", ".env"]
+        let shown = try await files.ignoredFiles(entries, in: folder.url, limit: 10, includingExcluded: false)
+        #expect(Set(shown) == ["tmp/a.txt", ".env"])
+        let all = try await files.ignoredFiles(entries, in: folder.url, limit: 10, includingExcluded: true)
+        #expect(Set(all) == ["tmp/a.txt", ".env", "tmp/node_modules/x.js", "Vendor/b.php"])
     }
 
     @Test("Ignored files are not listed from inside folders with their own .git, file or directory")
@@ -349,10 +365,15 @@ struct ProjectFilesTests {
         try folder.write(".claude/worktrees/b/.git/HEAD", "ref\n")
         try folder.write(".claude/worktrees/b/y.swift", "y\n")
         try folder.write(".claude/settings.local.json", "{}\n")
-        let all = try await files.ignoredFiles([".claude/"], in: folder.url, limit: 10)
+        let all = try await files.ignoredFiles([".claude/"], in: folder.url, limit: 10, includingExcluded: false)
         #expect(all == [".claude/settings.local.json"])
         // The ignored entry may itself be a nested worktree.
-        let own = try await files.ignoredFiles([".claude/worktrees/a/"], in: folder.url, limit: 10)
+        let own = try await files.ignoredFiles(
+            [".claude/worktrees/a/"],
+            in: folder.url,
+            limit: 10,
+            includingExcluded: false
+        )
         #expect(own.isEmpty)
     }
 

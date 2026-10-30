@@ -409,7 +409,7 @@ struct WorktreeEndToEndTests {
 
         try disk.write(".gitignore", ".claude/\n", in: repo)
         let files = SystemProjectFiles(runner: disk.runner)
-        let ignored = try await files.ignoredFiles([".claude/"], in: repo, limit: 100)
+        let ignored = try await files.ignoredFiles([".claude/"], in: repo, limit: 100, includingExcluded: false)
         #expect(ignored.isEmpty)
     }
 }

@@ -67,15 +67,17 @@ package nonisolated enum QuickOpen {
     /// Candidates of the active copy, its ignored files, then the files that differ in the other copies.
     ///
     /// An unchanged file is the same in every copy, so it is listed once, in the active copy;
-    /// a file changed in another copy is listed again with that copy's name.
+    /// a file changed in another copy is listed again with that copy's name. Files of the active copy in
+    /// excluded folders, git's or ignored, are left out unless ``QuickOpenCandidate/Copy/includesExcluded``.
     package static func candidates(
         active: QuickOpenCandidate.Copy,
         others: [QuickOpenCandidate.Copy]
     ) -> [QuickOpenCandidate] {
-        var result = active.files.map {
+        let isShown: (String) -> Bool = active.includesExcluded ? { _ in true } : { !NoisePaths.isExcluded($0) }
+        var result = active.files.filter(isShown).map {
             QuickOpenCandidate(copy: active.root, copyName: active.name, path: $0, mark: active.marks[$0])
         }
-        result += active.ignoredFiles.map {
+        result += active.ignoredFiles.filter(isShown).map {
             QuickOpenCandidate(copy: active.root, copyName: active.name, path: $0, mark: .ignored)
         }
         for other in others {
@@ -227,15 +229,25 @@ extension QuickOpenCandidate {
         package var name: String
         package var files: [String]
         package var marks: [String: GitMark]
-        /// Files inside ignored folders, listed with Include ignored.
+        /// Files inside ignored entries, listed after the copy's own.
         package var ignoredFiles: [String]
+        /// Include excluded: files in excluded folders are listed too.
+        package var includesExcluded: Bool
 
-        package init(root: URL, name: String, files: [String], marks: [String: GitMark], ignoredFiles: [String] = []) {
+        package init(
+            root: URL,
+            name: String,
+            files: [String],
+            marks: [String: GitMark],
+            ignoredFiles: [String] = [],
+            includesExcluded: Bool = false
+        ) {
             self.root = root
             self.name = name
             self.files = files
             self.marks = marks
             self.ignoredFiles = ignoredFiles
+            self.includesExcluded = includesExcluded
         }
     }
 }

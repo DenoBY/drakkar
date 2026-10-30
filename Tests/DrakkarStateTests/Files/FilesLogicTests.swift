@@ -514,17 +514,28 @@ struct QuickOpenTests {
         #expect(ranked.first?.candidate.path == "daemon/conn.py")
     }
 
-    @Test("Include ignored adds ignored files, marked and after the project's even when they match better")
+    @Test("Ignored files come marked and after the project's even when they match better")
     func ignored() {
         var withIgnored = active
-        withIgnored.ignoredFiles = ["node_modules/ws/lib/conn.js", ".venv/lib/connection.py"]
+        withIgnored.ignoredFiles = [".claude/conn.md", "tmp/connection.py"]
         let ranked = QuickOpen.rank("conn", in: QuickOpen.candidates(active: withIgnored, others: []))
-        #expect(Set(ranked.map(\.candidate.name).suffix(2)) == ["conn.js", "connection.py"])
+        #expect(Set(ranked.map(\.candidate.name).suffix(2)) == ["conn.md", "connection.py"])
         #expect(ranked.suffix(2).allSatisfy { $0.candidate.mark == .ignored })
         #expect(
             QuickOpen.rank("", in: QuickOpen.candidates(active: withIgnored, others: [])).last?.candidate.mark
                 == .ignored
         )
+    }
+
+    @Test("Files in excluded folders, git's or ignored, are left out unless Include excluded is ticked")
+    func excluded() {
+        var copy = active
+        copy.files += [".idea/workspace.xml", "vendor/autoload.php", "resources/views/vendor/mail.php"]
+        copy.ignoredFiles = [".env", "node_modules/ws/index.js", "tmp/Pods/a.m"]
+        let shown = Set(QuickOpen.candidates(active: copy, others: []).map(\.path))
+        #expect(shown == Set(active.files + ["resources/views/vendor/mail.php", ".env"]))
+        copy.includesExcluded = true
+        #expect(Set(QuickOpen.candidates(active: copy, others: []).map(\.path)) == Set(copy.files + copy.ignoredFiles))
     }
 
     @Test("A pasted path loses its quotes, spaces, ./ and line; the line and column are kept")

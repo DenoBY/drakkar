@@ -119,16 +119,18 @@ package protocol ProjectFiles: Sendable {
     ///
     /// - Throws: ``ProjectFilesError/failed(_:)`` when the folder cannot be read, such as without permission.
     func entries(of folder: URL) async throws -> [FolderEntry]
-    /// Lists the files inside ignored entries of a copy, for Open file's Include ignored.
+    /// Lists the files inside ignored entries of a copy, for Open file and Expand all.
     ///
     /// Symbolic links to folders are not followed; `.git` and `.DS_Store` are skipped.
     /// - Parameters:
     ///   - entries: Ignored entries relative to `root`; a folder ends with `/`.
     ///   - root: The copy's root.
     ///   - limit: Files to return at most.
+    ///   - includingExcluded: False to skip excluded folders, `tmp/node_modules` inside an ignored one too,
+    ///     so they do not use up `limit`.
     /// - Returns: Paths relative to `root`.
     /// - Throws: `CancellationError` when the task is cancelled, as a newer list replaces this one.
-    func ignoredFiles(_ entries: [String], in root: URL, limit: Int) async throws -> [String]
+    func ignoredFiles(_ entries: [String], in root: URL, limit: Int, includingExcluded: Bool) async throws -> [String]
     /// Reads a whole file.
     func read(_ file: URL) async throws -> Data
     /// Returns the size of a file in bytes, its links followed, without reading it; `nil` when there
@@ -268,16 +270,26 @@ package struct SystemProjectFiles: ProjectFiles {
     }
 
     @concurrent
-    package func ignoredFiles(_ entries: [String], in root: URL, limit: Int) async throws -> [String] {
-        try Self.walkIgnored(entries, in: root, limit: limit)
+    package func ignoredFiles(
+        _ entries: [String],
+        in root: URL,
+        limit: Int,
+        includingExcluded: Bool
+    ) async throws -> [String] {
+        try Self.walkIgnored(entries, in: root, limit: limit, includingExcluded: includingExcluded)
     }
 
     /// Lists the files of the ignored `entries` one level at a time across all of them, so a file near the
     /// root comes before the deep contents of a big folder, such as build output, use up `limit`.
-    private static func walkIgnored(_ entries: [String], in root: URL, limit: Int) throws -> [String] {
+    private static func walkIgnored(
+        _ entries: [String],
+        in root: URL,
+        limit: Int,
+        includingExcluded: Bool
+    ) throws -> [String] {
         var files: [String] = []
         var folders: [String] = []
-        for entry in entries {
+        for entry in entries where includingExcluded || !NoisePaths.isExcluded(entry) {
             if entry.hasSuffix("/") {
                 if !NestedRepositories.holdsRepository(root.appending(path: entry, directoryHint: .isDirectory)) {
                     folders.append(entry)
@@ -289,14 +301,21 @@ package struct SystemProjectFiles: ProjectFiles {
         var next = 0
         while next < folders.count, files.count < limit {
             try Task.checkCancellation()
-            readFolder(folders[next], in: root, files: &files, folders: &folders)
+            readFolder(folders[next], in: root, includingExcluded: includingExcluded, files: &files, folders: &folders)
             next += 1
         }
         return Array(files.prefix(limit))
     }
 
-    /// Appends the regular files of the ignored folder `folder` to `files`, and its folders to `folders`.
-    private static func readFolder(_ folder: String, in root: URL, files: inout [String], folders: inout [String]) {
+    /// Appends the regular files of the ignored folder `folder` to `files`, and its folders to `folders`;
+    /// excluded folders only when `includingExcluded`.
+    private static func readFolder(
+        _ folder: String,
+        in root: URL,
+        includingExcluded: Bool,
+        files: inout [String],
+        folders: inout [String]
+    ) {
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isDirectoryKey]
         guard
             let items = try? FileManager.default.contentsOfDirectory(
@@ -309,7 +328,8 @@ package struct SystemProjectFiles: ProjectFiles {
             let isFolder = values?.isDirectory == true
             if isLeftOut(item, isFolder: isFolder) { continue }
             if isFolder {
-                folders.append(folder + item.lastPathComponent + "/")
+                let path = folder + item.lastPathComponent + "/"
+                if includingExcluded || !NoisePaths.isExcluded(path) { folders.append(path) }
             } else if values?.isRegularFile == true {
                 files.append(folder + item.lastPathComponent)
             }

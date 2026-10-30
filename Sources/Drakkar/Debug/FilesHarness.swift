@@ -11,8 +11,8 @@ import Foundation
 /// Run with `DRAKKAR_HARNESS=files`, `DRAKKAR_DEMO_ROOT=<a git repository with a
 /// .worktrees/fix-reattach worktree>`, `DRAKKAR_SUPPORT_DIR=<scratch folder>` and
 /// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, scrolled, lsp, link (⌘ held over
-/// `reconnect`: the definition link), quick, quickignored (Include
-/// ignored ticked), find, findempty, findbar, replace, conflict, deleted, diff, savefailed, gitlog, gitlog-nosidebar, editormenu, endline, findclose (Esc after
+/// `reconnect`: the definition link), quick, quickexcluded (Include
+/// excluded ticked), find, findempty, findbar, replace, conflict, deleted, diff, savefailed, gitlog, gitlog-nosidebar, editormenu, endline, findclose (Esc after
 /// findbar), selection (a selection made backwards), treemenu (the tree
 /// focused, a folder's menu open), mdeditor, mdsplit, mdpreview (README.md in Editor, Split or Preview), markers,
 /// markers-merge (the worktree stopped in a rebase with conflicts in conn.py: Merge… of the bar over it, open),
@@ -136,8 +136,8 @@ final class FilesHarness {
         switch state {
         case "changes":
             files.filter = .changes
-        case "quick", "quickignored":
-            files.setQuickOpenIncludesIgnored(state == "quickignored", in: files.active?.copy ?? files.copyPath)
+        case "quick", "quickexcluded":
+            files.setQuickOpenIncludesExcluded(state == "quickexcluded", in: files.active?.copy ?? files.copyPath)
             hooks.openFile?(project)
             await settle(0.3)
             type("conn", in: window)

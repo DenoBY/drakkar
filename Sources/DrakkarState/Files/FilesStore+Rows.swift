@@ -116,7 +116,8 @@ extension FilesStore {
         readShown(under: "", in: copy)
         let ignoredFolders = listings[copy]?.ignored.filter { $0.hasSuffix("/") && !NoisePaths.isExcluded($0) } ?? []
         guard ignoredFiles[copy] == nil, !ignoredFolders.isEmpty else { return }
-        loadIgnoredFiles(in: copy)
+        // The list is read once the listing arrives; a read still running is waited for, not started again.
+        if ignoredFilesTasks[copy] == nil { loadIgnoredFiles(in: copy) }
         let loading = ignoredFilesTasks[copy]
         Task { [weak self] in
             await loading?.value
@@ -180,25 +181,34 @@ extension FilesStore {
         tree(of: copy)?.ignored.contains(path) ?? false
     }
 
-    /// Ticks or clears Open file's Include ignored; ticking reads the ignored files of `copy` again.
-    package func setQuickOpenIncludesIgnored(_ on: Bool, in copy: URL) {
-        quickOpenIncludesIgnored = on
-        if on { loadIgnoredFiles(in: copy) }
+    /// Ticks or clears Open file's Include excluded, and reads the ignored files of `copy` again with or
+    /// without the excluded folders.
+    package func setQuickOpenIncludesExcluded(_ on: Bool, in copy: URL) {
+        quickOpenIncludesExcluded = on
+        loadIgnoredFiles(in: copy)
     }
 
-    /// Reads the files inside the ignored folders of `copy` from disk, for Open file's Include ignored.
+    /// Reads the files inside the ignored entries of `copy` from disk, for Open file and Expand all.
     ///
-    /// The list is capped at ``ignoredFileLimit``; a newer call for the same copy replaces a read still
-    /// running, one for another copy leaves it be.
+    /// Excluded folders are read only with Open file's Include excluded. The list is capped at
+    /// ``ignoredFileLimit``; a newer call for the same copy replaces a read still running, one for another
+    /// copy leaves it be.
     package func loadIgnoredFiles(in copy: URL) {
         guard let listing = listings[copy], listing.isLoaded, let tree = tree(of: copy) else { return }
         let entries = listing.ignored.filter { entry in
             !tree.hidden.contains(entry.hasSuffix("/") ? String(entry.dropLast()) : entry)
         }
         let files = filesServices.files
+        let includingExcluded = quickOpenIncludesExcluded
         ignoredFilesTasks[copy]?.cancel()
         ignoredFilesTasks[copy] = Task { [weak self] in
-            let found = (try? await files.ignoredFiles(entries, in: copy, limit: Self.ignoredFileLimit)) ?? []
+            let found =
+                (try? await files.ignoredFiles(
+                    entries,
+                    in: copy,
+                    limit: Self.ignoredFileLimit,
+                    includingExcluded: includingExcluded
+                )) ?? []
             guard !Task.isCancelled, let self else { return }
             if self.ignoredFiles[copy] != found { self.ignoredFiles[copy] = found }
         }
