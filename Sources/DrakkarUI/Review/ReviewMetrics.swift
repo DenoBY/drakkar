@@ -35,6 +35,8 @@ enum ReviewMetrics {
     static let fileRowPadding = Scale.length(8)
     /// Room right of a row's counts: less than on the left, as the scroller beside the rows has its own.
     static let fileRowTrailing = Scale.length(4)
+    /// A folder's outline in the tree, as large as the folders and branches of the Git log's tree.
+    static let treeFolderIcon: CGFloat = 16
     /// Each level of the tree steps in as far as a level of the Files tree; a file's icon sits where a
     /// folder's icon does, past the chevron's room.
     static let treeIndent = FilesMetrics.treeIndent

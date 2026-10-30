@@ -18,7 +18,7 @@ private enum PushMetrics {
     /// A row of the list: two lines in `padding: 4px 8px`, at least 44 tall.
     static let commitRow = Scale.length(44)
     static let filesHeader = Scale.length(30)
-    /// The tree's room inside the files: `padding: 4px 0 6px 6px`, nothing on the right by the scroller.
+    /// The tree's room inside the files: `padding: 4px 6px 6px`, nothing on the right beside a legacy scroller.
     static let filesPadding = Scale.size(width: 6, height: 4)
     static let filesBottom = Scale.length(6)
     /// Push rejected: `padding: 14px 16px 0`, 12 between parts, incoming rows 28 in a `4px 10px` box.
@@ -465,6 +465,9 @@ private final class PushBody: FlippedView, DialogBody {
         let button = TreeControlsMetrics.button
         controls.frame = NSRect(x: controlsX, y: (lineHeight - button) / 2, width: controlsWidth, height: button)
         fileScroll.frame = NSRect(x: 0, y: headerHeight, width: filesWidth, height: max(0, height - headerHeight))
+        // A legacy scroller takes its own room; an overlay one or none leaves the rows the full width.
+        let scrollerShown = fileScroll.verticalScroller.map { !$0.isHidden } ?? false
+        fileList.besideScroller = fileScroll.scrollerStyle == .legacy && scrollerShown
         fileList.resize(width: fileScroll.contentSize.width)
     }
 
@@ -606,10 +609,15 @@ private final class PushFilesView: FlippedView, ClipWidthDocument {
         fatalError("init(coder:) is not supported")
     }
 
+    /// True while a legacy scroller stands right of the files, which keeps the rows clear of it itself.
+    var besideScroller = false
+
     func resize(width: CGFloat) {
         let padding = PushMetrics.filesPadding
-        // Padded on the left only: the rows' own counts keep clear of the scroller on the right.
-        tree.resize(width: max(0, width - padding.width))
+        // Beside a scroller the counts keep clear of it by the rows' own room; without one they keep the
+        // padding from the dialog's edge, as on the left.
+        let right = besideScroller ? 0 : padding.width
+        tree.resize(width: max(0, width - padding.width - right))
         tree.setFrameOrigin(NSPoint(x: padding.width, y: padding.height))
         setFrameSize(NSSize(width: width, height: padding.height + tree.frame.height + PushMetrics.filesBottom))
     }

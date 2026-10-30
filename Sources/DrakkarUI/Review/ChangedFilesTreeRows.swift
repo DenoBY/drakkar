@@ -450,6 +450,7 @@ final class TreeRowPainter {
                 FileIcon.draw(
                     content,
                     in: NSRect(x: rect.minX + x, y: rect.minY + (height - side) / 2, width: side, height: side),
+                    outlineSize: content == .folder ? ReviewMetrics.treeFolderIcon : FileIcon.outline,
                     outlineColor: Theme.Color.textMuted,
                     isIgnored: dims
                 )
