@@ -202,6 +202,27 @@ enum FilesMetrics {
     static let markdownMinimumSide: CGFloat = 160
     /// The pause in typing after which Split renders the text again.
     static let markdownRenderDelay = Duration.milliseconds(150)
+
+    // MARK: - Picture viewer
+
+    /// Space around a picture and a PDF's pages: `padding: 24px`; pages 12 apart.
+    static let viewerMargin: CGFloat = 24
+    static let pdfPageGap: CGFloat = 12
+    /// Cells of the checkerboard under a picture: 8 points at any zoom.
+    static let checkerCell: CGFloat = 8
+    /// The zoom group: −, the percent 46 wide, +, a 1 × 14 divider 2 off its neighbours, then Fit and
+    /// 1:1 as words in segments padded 7 at 11.5 pt; it stands 8 left of SVG's Editor | Split | Preview.
+    static let zoomPercentWidth: CGFloat = 46
+    static let zoomTextPadding: CGFloat = 7
+    static let zoomDividerHeight: CGFloat = 14
+    static let zoomDividerMargin: CGFloat = 2
+    static let zoomTextFont: Double = 11.5
+    static let zoomSwitchGap: CGFloat = 8
+    /// The line under a picture's words, such as where an SVG breaks: 16 high, 4 below them.
+    static let viewerDetailHeight = Scale.length(16)
+    static let viewerDetailGap = Scale.length(4)
+    /// Pause in typing after which Split says an SVG is broken; until then the last picture stays.
+    static let svgErrorDelay = Duration.milliseconds(500)
 }
 
 /// Fonts of the Files mode built from the type tokens.

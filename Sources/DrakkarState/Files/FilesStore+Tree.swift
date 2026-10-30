@@ -36,11 +36,13 @@ extension FilesStore {
             return
         }
         for document in tabs where document.copy == copy {
+            let wasViewOnly = document.pictureKind?.isViewOnly == true
             if document.path == path {
                 document.path = target
             } else if document.path.hasPrefix(path + "/") {
                 document.path = target + document.path.dropFirst(path.count)
             }
+            renamed(document, wasViewOnly: wasViewOnly)
         }
         if var open = expanded[copy], open.contains(path) {
             open.remove(path)

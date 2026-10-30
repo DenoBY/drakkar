@@ -37,9 +37,11 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     /// Language features: completion, definition, signature help; set by the work area.
     var language: EditorLanguageController?
 
-    // Markdown preview, for .md and .markdown files only.
+    // The preview of Markdown and SVG files only.
     var modeSwitch: MarkdownModeSwitch?
     var preview: MarkdownPreviewView?
+    /// An SVG's picture in Split and Preview.
+    var svgViewer: PictureViewer?
     let previewDivider = Surface(background: Theme.Color.borderDivider)
     let previewHandle = DividerHandle(.horizontal)
     /// The mode laid out now.
@@ -52,6 +54,10 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     var followingPreview = false
     /// The side ⌘F was last pressed in, in Split.
     var findsInPreview = false
+    /// True once the code was laid out on screen; a file opened in Preview has it hidden until then.
+    var codeLaidOut = false
+    /// True while an SVG broken by typing keeps its last picture, until a further pause says why.
+    var svgProblemWaits = false
 
     init(document: EditorDocument, store: FilesStore) {
         self.document = document
@@ -271,6 +277,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         let mapWidth = FilesMetrics.changeMapWidth
         let source = layoutMarkdown()
         scroll.frame = NSRect(x: 0, y: 0, width: max(0, source - mapWidth), height: bounds.height)
+        if !scroll.isHidden, scroll.frame.width > 0 { codeLaidOut = true }
         changeMap.frame = NSRect(x: max(0, source - mapWidth), y: 0, width: mapWidth, height: bounds.height)
         fitCodeView()
         updateChangeMap()

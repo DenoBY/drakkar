@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 import DrakkarState
 import Testing
 
@@ -79,6 +80,40 @@ struct FilesStatusFitTests {
         #expect(fit.path == "OpenAiApi.php")
         #expect(!fit.showsFormat && !fit.showsLanguage && !fit.showsServerName && !fit.showsSaveWord)
         #expect(fit.copyWidth == 3)
+    }
+
+    @Test("A picture's size, type and bytes stand in for the caret, language and format, and never go")
+    func pictureInfo() {
+        #expect(
+            StatusFileInfo.text(facts: .size(width: 1024, height: 1024), type: "PNG", bytes: 38_000)
+                == "1024 × 1024 · PNG · 38 kB"
+        )
+        #expect(StatusFileInfo.text(facts: .page(3, of: 12), type: "PDF", bytes: 1_200_000) == "Page 3 of 12 · 1.2 MB")
+        #expect(StatusFileInfo.text(facts: nil, type: "PNG", bytes: 12_000) == "PNG · 12 kB")
+        #expect(StatusFileInfo.text(facts: .size(width: 56, height: 40), type: "SVG", bytes: 521) == "56 × 40 · SVG · 521 bytes")
+        #expect(StatusFileInfo.text(facts: nil, type: "ZIP", bytes: nil) == "ZIP")
+        #expect(StatusFileInfo.text(facts: nil, type: nil, bytes: 3_100_000) == "3.1 MB")
+
+        var picture = StatusBarWidths(
+            available: 0,
+            gap: 10,
+            copy: 0,
+            copyMinimum: 0,
+            stat: 0,
+            saveDot: 0,
+            saveWord: 0,
+            saveWordFolds: true,
+            caret: 0,
+            language: 0,
+            format: 0,
+            server: 0,
+            serverDot: 0,
+            info: 25
+        )
+        let narrow = StatusBarFit.fit(picture, path: path, measure: measure)
+        #expect(narrow.path == "OpenAiApi.php")
+        picture.available = 38 + 10 + 25
+        #expect(StatusBarFit.fit(picture, path: path, measure: measure).path == path)
     }
 
     @Test("A conflict or a failed save keeps its word in a narrow window")

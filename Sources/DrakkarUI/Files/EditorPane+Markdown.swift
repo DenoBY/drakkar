@@ -2,10 +2,10 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The menu command of the Markdown preview, for the app menu's View › Markdown Preview item.
+/// The menu command of the Markdown and SVG preview, for the app menu's View › Markdown / SVG Preview item.
 @MainActor
 @objc package protocol MarkdownMenuCommands {
-    /// View › Markdown Preview (⌥⌘P): Editor → Split → Preview.
+    /// View › Markdown / SVG Preview (⌥⌘P): Editor → Split → Preview.
     func cycleMarkdownView(_ sender: Any?)
 }
 
@@ -13,18 +13,37 @@ import DrakkarState
 
 extension EditorPane {
     /// True when ⌘F searches the rendered text: in Preview, and in Split after ⌘F in the preview.
+    ///
+    /// An SVG's picture has no text: ⌘F always searches its code.
     var searchesPreview: Bool {
-        markdownMode == .preview || (markdownMode == .split && findsInPreview)
+        guard !document.isSVG else { return false }
+        return markdownMode == .preview || (markdownMode == .split && findsInPreview)
     }
 
     /// The view that takes the keyboard when the tab is shown.
     var keyView: NSView {
-        markdownMode == .preview ? preview?.focusView ?? codeView : codeView
+        guard markdownMode == .preview else { return codeView }
+        return preview?.focusView ?? svgViewer?.keyView ?? codeView
+    }
+
+    /// The preview beside or over the code: Markdown's rendered page or an SVG's picture.
+    private var previewView: NSView? {
+        preview ?? svgViewer
+    }
+
+    /// Shows the code beside an SVG's picture for ⌘F in Preview: the picture has no text to find.
+    func revealCodeForFind() {
+        guard document.isSVG, markdownMode == .preview else { return }
+        store.setMarkdownMode(.split, for: document)
+        updateMarkdown()
+        layoutSubtreeIfNeeded()
     }
 
     /// Follows the file's mode in the store: the switch, then the preview beside or over the code.
     func updateMarkdown() {
-        guard document.isMarkdown else {
+        // A file renamed from Markdown to SVG or back gets the other preview.
+        if preview != nil && document.isSVG || svgViewer != nil && !document.isSVG { removeMarkdown() }
+        guard document.hasPreview else {
             if modeSwitch != nil { removeMarkdown() }
             return
         }
@@ -44,7 +63,7 @@ extension EditorPane {
         if mode != markdownMode { switchMode(to: mode) }
     }
 
-    /// A file renamed away from Markdown loses the switch and the preview.
+    /// A file renamed away from Markdown or SVG loses the switch and the preview.
     private func removeMarkdown() {
         modeSwitch?.removeFromSuperview()
         modeSwitch = nil
@@ -52,6 +71,8 @@ extension EditorPane {
         previewRender?.cancel()
         preview?.removeFromSuperview()
         preview = nil
+        svgViewer?.removeFromSuperview()
+        svgViewer = nil
         markdownMode = .editor
         scroll.isHidden = false
         changeMap.isHidden = false
@@ -76,13 +97,29 @@ extension EditorPane {
         case .preview:
             renderPreview(after: nil, line: old == .editor ? line : nil)
         }
+        if old == .preview, !codeLaidOut { showCodeStart() }
         if hadFocus { window?.makeFirstResponder(keyView) }
         // The find bar searches the other side now.
         owner?.paneTextChanged()
     }
 
+    /// Brings the code's start into view when it is shown for the first time after Preview.
+    private func showCodeStart() {
+        // Workaround: a clip view first laid out hidden at no width keeps its origin at zero instead of
+        // left of it under the gutter's inset, so the first columns hide under the gutter. Remove when
+        // SVGPreviewTests.findShowsCode passes without it.
+        layoutSubtreeIfNeeded()
+        let clip = scroll.contentView
+        clip.scroll(to: NSPoint(x: -clip.contentInsets.left, y: clip.bounds.minY))
+        scroll.reflectScrolledClipView(clip)
+    }
+
     private func makePreview() {
-        guard preview == nil else { return }
+        guard previewView == nil else { return }
+        if document.isSVG {
+            makeSVGViewer()
+            return
+        }
         let copy = document.copy
         let read: @MainActor (String) async -> Data? = { [weak store] path in
             await store?.previewResource(path, in: copy)
@@ -91,6 +128,24 @@ extension EditorPane {
         view.owner = self
         view.controlsOnTop = modeSwitch.map { [$0] } ?? []
         addSubview(view, positioned: .below, relativeTo: modeSwitch)
+        preview = view
+        addDivider()
+    }
+
+    private func makeSVGViewer() {
+        let viewer = PictureViewer(kind: .svg)
+        viewer.keymap = { [weak store] in store?.project?.app?.settings.keymap ?? [:] }
+        viewer.onFacts = { [weak self] facts in
+            guard let self else { return }
+            self.store.viewerShowed(facts, in: self.document)
+        }
+        addSubview(viewer, positioned: .below, relativeTo: modeSwitch)
+        svgViewer = viewer
+        addDivider()
+    }
+
+    /// The divider of Split and its handle, which drags it.
+    private func addDivider() {
         addSubview(previewDivider, positioned: .below, relativeTo: modeSwitch)
         addSubview(previewHandle, positioned: .below, relativeTo: modeSwitch)
         previewHandle.onBegin = { [weak self] in
@@ -106,7 +161,6 @@ extension EditorPane {
             self?.splitFraction = 0.5
             self?.needsLayout = true
         }
-        preview = view
     }
 
     /// Scrolls the code to the preview's top line once the preview tells it.
@@ -126,6 +180,10 @@ extension EditorPane {
     ///   - delay: The pause; `nil` renders at once.
     ///   - line: Where the preview scrolls in Preview; Split follows the code anyway.
     func renderPreview(after delay: Duration?, line: Double? = nil) {
+        if document.isSVG {
+            renderSVG(after: delay)
+            return
+        }
         guard markdownMode != .editor, let preview, loaded else { return }
         previewRender?.cancel()
         let text = codeView.string
@@ -142,6 +200,40 @@ extension EditorPane {
             let split = self.markdownMode == .split
             preview.show(page, split: split, line: split ? self.codeTopLine : line)
             if self.searchesPreview { self.owner?.paneTextChanged() }
+        }
+    }
+
+    /// Draws the SVG's text, now or after a pause in typing, saved or not.
+    ///
+    /// While typing breaks the XML, the last picture stays and the words come only after a further
+    /// pause: a tag half typed would make the picture blink on every key.
+    private func renderSVG(after delay: Duration?) {
+        guard markdownMode != .editor, let viewer = svgViewer, loaded else { return }
+        previewRender?.cancel()
+        let text = codeView.string
+        let name = document.name
+        previewRender = Task { [weak self, weak viewer] in
+            if let delay {
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled else { return }
+            }
+            guard let viewer else { return }
+            let decoded = DecodedPicture.svg(Data(text.utf8))
+            self?.svgProblemWaits = false
+            switch decoded {
+            case .success(let picture):
+                viewer.show(picture)
+            case .failure(let problem):
+                if delay != nil, viewer.showsPicture {
+                    self?.svgProblemWaits = true
+                    try? await Task.sleep(for: FilesMetrics.svgErrorDelay)
+                    // Re-check after await: typing goes on, or the mode or the pane changed.
+                    guard !Task.isCancelled, let self, self.svgViewer === viewer, self.markdownMode != .editor
+                    else { return }
+                    self.svgProblemWaits = false
+                }
+                viewer.show(problem: problem, name: name)
+            }
         }
     }
 
@@ -164,7 +256,7 @@ extension EditorPane {
         changeMap.isHidden = markdownMode == .preview
         previewDivider.isHidden = !split
         previewHandle.isHidden = !split
-        preview?.isHidden = markdownMode == .editor
+        previewView?.isHidden = markdownMode == .editor
         switch markdownMode {
         case .editor:
             break
@@ -179,10 +271,10 @@ extension EditorPane {
                 width: thickness,
                 height: bounds.height
             )
-            preview?.frame = NSRect(x: source + 1, y: 0, width: max(0, width - source - 1), height: bounds.height)
+            previewView?.frame = NSRect(x: source + 1, y: 0, width: max(0, width - source - 1), height: bounds.height)
         case .preview:
             source = 0
-            preview?.frame = bounds
+            previewView?.frame = bounds
         }
         if let modeSwitch {
             let size = modeSwitch.fittingSize
@@ -203,6 +295,8 @@ extension EditorPane {
                 window?.invalidateCursorRects(for: codeView)
             }
             preview?.controlsMoved()
+            // An SVG's zoom group stands left of the switch.
+            svgViewer?.controlTrailing = right + size.width + Dims.zoomSwitchGap
         }
         return source
     }
@@ -240,7 +334,7 @@ extension EditorPane: MarkdownMenuCommands, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        menuItem.action == #selector(cycleMarkdownView(_:)) ? document.isMarkdown : true
+        menuItem.action == #selector(cycleMarkdownView(_:)) ? document.hasPreview : true
     }
 }
 

@@ -14,16 +14,22 @@ package struct KeyCommand: Sendable, Hashable, Identifiable {
 
     /// Where the command's shortcut acts; two commands clash only within one scope.
     package var scope: KeyScope {
-        group == TreeCommand.group ? .tree : .window
+        switch group {
+        case TreeCommand.group: .tree
+        case ViewerZoomCommand.group: .viewer
+        default: .window
+        }
     }
 }
 
-/// Where a shortcut acts: the window's menu, or a tree while it has the keyboard.
+/// Where a shortcut acts: the window's menu, a tree while it has the keyboard, or the picture viewer
+/// of Files while it has the keyboard.
 ///
 /// ⌘C Copy path of a tree does not clash with Edit › Copy: the tree takes the press first.
 package enum KeyScope: Sendable {
     case window
     case tree
+    case viewer
 }
 
 /// A key of the app menu that Settings › Keymap does not change, as Edit › Copy's ⌘C.
@@ -107,6 +113,32 @@ package enum TreeFoldCommand: String, CaseIterable, Sendable {
                 selector: "collapseAllFolders:"
             )
         }
+    }
+}
+
+/// Zoom of the picture viewer of Files (an image, an SVG's preview, a PDF), by key while the viewer has
+/// the keyboard.
+///
+/// ⌘+ and ⌘− are a tree's Expand all and Collapse all too; each acts only where the keyboard is.
+package enum ViewerZoomCommand: String, CaseIterable, Sendable {
+    case zoomIn = "viewerZoomIn"
+    case zoomOut = "viewerZoomOut"
+    case fit = "viewerFit"
+
+    /// The Settings › Keymap heading of the viewer's commands.
+    package static let group = "VIEWER"
+
+    /// The Settings › Keymap row of the command.
+    package var command: KeyCommand {
+        switch self {
+        case .zoomIn: command("Zoom in", "⌘+", "zoomInViewer:")
+        case .zoomOut: command("Zoom out", "⌘-", "zoomOutViewer:")
+        case .fit: command("Fit", "⌘0", "fitViewer:")
+        }
+    }
+
+    private func command(_ name: String, _ keys: String, _ selector: String) -> KeyCommand {
+        KeyCommand(id: rawValue, name: name, group: Self.group, defaultKeys: keys, selector: selector)
     }
 }
 
@@ -219,10 +251,11 @@ package struct Shortcut: Sendable, Hashable {
     }
 }
 
-/// The commands that Settings › Keymap lists: the app menu's, then the trees'.
+/// The commands that Settings › Keymap lists: the app menu's, then the trees', then the viewer's.
 package enum Keymap {
     package static let commands: [KeyCommand] =
         menuCommands + TreeCommand.allCases.map(\.command) + TreeFoldCommand.allCases.map(\.command)
+        + ViewerZoomCommand.allCases.map(\.command)
 
     private static let menuCommands: [KeyCommand] = [
         KeyCommand(id: "settings", name: "Settings", group: "WINDOW", defaultKeys: "⌘,", selector: "openSettings:"),
@@ -498,6 +531,20 @@ package enum Keymap {
         return TreeFoldCommand.allCases.first { command in
             shortcuts[command.rawValue].map(pressed.contains) ?? false
         }
+    }
+
+    /// The viewer zoom command whose shortcut `event` presses.
+    package static func zoomCommand(pressedBy event: NSEvent, in keymap: [String: String]) -> ViewerZoomCommand? {
+        guard let pressed = Shortcut(event: event)?.equivalents else { return nil }
+        let shortcuts = shortcuts(in: keymap, fixed: [])
+        return ViewerZoomCommand.allCases.first { command in
+            shortcuts[command.rawValue].map(pressed.contains) ?? false
+        }
+    }
+
+    /// The shortcut of a viewer zoom command as its tooltip shows it, as `⌘+`; `nil` when it has none.
+    package static func keys(of command: ViewerZoomCommand, in keymap: [String: String]) -> String? {
+        keys(of: command.command, in: keymap, fixed: [])
     }
 
     /// Returns what already uses `shortcut` where `command` acts, `nil` when it is free.

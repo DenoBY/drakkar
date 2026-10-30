@@ -17,7 +17,7 @@ struct MarkdownModeTests {
             project: project,
             services: FilesServices(files: files, languageServers: { _ in NoLanguageServers() })
         )
-        for path in ["README.md", "docs/decisions.md", "main.swift"] {
+        for path in ["README.md", "docs/decisions.md", "main.swift", "assets/mark.svg"] {
             files.put(project.main.path.appending(path: path), "text\n")
         }
         await store.refresh(project.main.path)
@@ -53,6 +53,21 @@ struct MarkdownModeTests {
         let reopened = store.open("README.md", in: project.main.path)
         #expect(reopened !== readme)
         #expect(store.markdownMode(of: reopened) == .preview)
+    }
+
+    @Test("An SVG starts in Preview and keeps the mode it was switched to, as Markdown does")
+    func svgStartsInPreview() async {
+        let (store, project) = await makeStore()
+        let mark = store.open("assets/mark.svg", in: project.main.path)
+        #expect(mark.isSVG && mark.hasPreview && !mark.isMarkdown)
+        #expect(await eventually { mark.content == .text })
+        #expect(store.markdownMode(of: mark) == .preview)
+        store.cycleMarkdownMode(of: mark)
+        #expect(store.markdownMode(of: mark) == .editor)
+        store.setMarkdownMode(.split, for: mark)
+        store.closeTab(mark)
+        let reopened = store.open("assets/mark.svg", in: project.main.path)
+        #expect(store.markdownMode(of: reopened) == .split)
     }
 
     @Test("A preview reads images of its copy and nothing above it")
