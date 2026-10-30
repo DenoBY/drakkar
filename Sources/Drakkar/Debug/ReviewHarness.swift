@@ -34,7 +34,9 @@ import os
 /// prname (Create PR of ws-5), prtaken (the same with its proposed name already on origin); the Merge… editor on a
 /// sample file with five changes, two of them conflicts: merge-editor, merge-editor-all (after »« All, unchanged
 /// lines unfolded), merge-editor-ask (after »« All, the question Apply asks), merge-editor-long (a conflict on a line
-/// wider than a column), merge-editor-simple (after Resolve simple, scrolled to the second conflict, joined);
+/// wider than a column), merge-editor-simple (after Resolve simple, scrolled to the second conflict, joined),
+/// merge-editor-half (after »« All, the left side of the first conflict taken, the right one waiting),
+/// merge-editor-taken (after »« All, both sides of the first conflict taken);
 /// resolving a conflict yourself, on daemon/conn.py, daemon/helper.py (deleted on main) and a binary assets/Drakkar.icns:
 /// resolve (Can't merge cleanly with Resolve myself), conflicts (Conflicts on the merge of main into fix-reattach),
 /// conflicts-deleted
@@ -451,6 +453,10 @@ final class ReviewHarness {
         "merge-editor-ask": ["»« All", "Apply"],
         "merge-editor-long": [],
         "merge-editor-simple": ["Resolve simple"],
+        // After »« All only the conflicts are left to take: the first Accept into Result in the subviews' order is
+        // the left side of the first one.
+        "merge-editor-half": ["»« All", "Accept into Result"],
+        "merge-editor-taken": ["»« All", "Accept into Result", "Append to Result"],
     ]
 
     /// Reviews the agent's copy with work or the external worktree; false for any other state.
