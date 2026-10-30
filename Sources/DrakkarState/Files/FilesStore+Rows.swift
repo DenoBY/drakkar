@@ -120,7 +120,14 @@ extension FilesStore {
         if ignoredFilesTasks[copy] == nil { loadIgnoredFiles(in: copy) }
         let loading = ignoredFilesTasks[copy]
         Task { [weak self] in
-            await loading?.value
+            // A newer listing or Include excluded replaces the read: wait for the latest one, not the cancelled one.
+            var waited = loading
+            while let task = waited {
+                await task.value
+                guard let self else { return }
+                let latest = self.ignoredFilesTasks[copy]
+                waited = self.ignoredFiles[copy] == nil && latest != task ? latest : nil
+            }
             // Re-check after await: a fold since the click, or the copy gone, leaves the tree as it is.
             guard let self, let opened = self.expanded[copy], opened.isSuperset(of: folders),
                 let tree = self.tree(of: copy)

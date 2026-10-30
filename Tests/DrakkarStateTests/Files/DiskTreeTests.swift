@@ -222,4 +222,29 @@ struct DiskTreeTests {
         #expect(await eventually { row(store, ".claude/skills") != nil && store.ignoredFiles[copy] != nil })
         #expect(store.folds(of: store.rows).canExpand)
     }
+
+    @Test("Expand all waits for the list of ignored files a new listing reads again, then opens their subfolders")
+    func expandAllWhileIgnoredReadReplaced() async {
+        let (store, project) = await makeStore()
+        let copy = project.main.path
+        // Only on disk, not in git's list: their folders come from the list of ignored files alone.
+        let ignored = [".claude/settings.json", ".claude/skills/feature/SKILL.md", ".claude/skills/README.md"]
+        disk(project, ["app.py"], ignored: [".claude/"])
+        files.folders.withLock {
+            $0[copy.path(percentEncoded: false).trimmingSuffix("/")] = [
+                FolderEntry(name: ".claude", isFolder: true), FolderEntry(name: "app.py", isFolder: false),
+            ]
+        }
+        files.ignoredList.withLock { $0 = ignored }
+        files.ignoredHeld.withLock { $0 = true }
+        await store.refresh(copy)
+        store.expandAll()
+        // Listed again with another ignored entry while the read runs: the read starts over.
+        files.ignored.withLock { $0 = [".claude/", ".env"] }
+        await store.refresh(copy)
+        #expect(await eventually { files.ignoredReads.withLock { $0.count } == 2 })
+        files.ignoredHeld.withLock { $0 = false }
+        #expect(await eventually { store.ignoredFiles[copy] != nil })
+        #expect(await eventually { store.expanded[copy] == [".claude", ".claude/skills", ".claude/skills/feature"] })
+    }
 }
