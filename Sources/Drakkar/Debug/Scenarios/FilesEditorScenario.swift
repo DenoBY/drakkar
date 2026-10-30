@@ -8,7 +8,8 @@ import Foundation
 /// `node_modules`) hidden until the eye shows them, grey too, and no empty folders; a file opened from the tree,
 /// edited and saved with ⌘S; ⇧⌘O opens a file by part of its name, or by a pasted absolute `path:line:column` on that
 /// line; ⇧⌘F finds a line, a click picks the match and
-/// Return opens the file on that line; a click on an empty spot of either panel keeps it open; code nested
+/// Return opens the file on that line; both find what git ignores and skip excluded folders until Include excluded is
+/// ticked; a click on an empty spot of either panel keeps it open; code nested
 /// in code — a template string in JSX — is coloured by what it is; ⇧⌘O in a project without files says what
 /// to type; a dropped final line break is a removal under the last line and a note in Review's diff;
 /// Rollback… in the tree's menu takes a file back.
@@ -268,6 +269,8 @@ enum FilesEditorScenario {
         await s.shot("opened-at-line", of: window)
 
         try await openPastedPathAtLine(repo: repo, window: window, project: project, s: s)
+        try await openFileIgnoredAndExcluded(window: window, project: project, s: s)
+        try await findInFilesIgnoredAndExcluded(window: window, project: project, s: s)
 
         try await s.step("Press ⇧⌘O (Open File…) for the banner") {
             try s.user.press("O", .command, in: window)
@@ -486,6 +489,139 @@ enum FilesEditorScenario {
             )
         }
         await s.shot("opened-pasted-path", of: window)
+    }
+
+    /// Open file finds what git ignores (`logs/app.log`), grey and counted as ignored, and leaves out excluded
+    /// folders (`node_modules`) until ⇧⌘O again ticks Include excluded; ⇧⌘O once more clears it.
+    private static func openFileIgnoredAndExcluded(
+        window: NSWindow,
+        project: ProjectStore,
+        s: ScenarioContext
+    ) async throws {
+        let mode = try s.ui.files(of: project)
+        let copy = mode.copyPath
+        let ignored = "logs/app.log"
+        let excluded = "node_modules/left-pad/index.js"
+        let nothing = "0 files in 0 copies"
+        try await s.step("Press ⇧⌘O (Open File…) for an ignored file") {
+            try s.user.press("O", .command, in: window)
+        } expect: {
+            _ = try s.found(s.ui.quickOpen(in: window), "the Open file panel")
+            try requireFieldFocused(in: window, s: s)
+        }
+
+        try await s.step("Type “app.log”") {
+            s.user.type("app.log", in: window)
+        } expect: {
+            // The rows are drawn; the footer counts the ignored one, drawn grey with its chip.
+            _ = try s.ui.label("1 file · 1 ignored", in: window)
+            let listed = mode.ignoredFiles[copy] ?? []
+            try s.check(listed.contains(ignored), "\(ignored) among the ignored files", got: "\(listed)")
+            try s.check(!listed.contains(excluded), "\(excluded) left out", got: "\(listed)")
+        }
+        await s.shot("open-file-ignored", of: window)
+
+        try await s.step("Erase it and type “left-pad/”, a path: the name alone is index.js") {
+            s.user.type(String(repeating: "\u{7f}", count: "app.log".count) + "left-pad/", in: window)
+        } expect: {
+            // In node_modules, an excluded folder: not offered without Include excluded.
+            _ = try s.ui.label(nothing, in: window)
+        }
+
+        try await s.step("Press ⇧⌘O again (Include excluded)") {
+            try s.user.press("O", .command, in: window)
+        } expect: {
+            let panel = try s.found(s.ui.quickOpen(in: window), "the Open file panel, still open")
+            try s.check(mode.quickOpenIncludesExcluded, "Include excluded on", got: "off")
+            let box = try s.ui.checkbox("Include excluded", in: window, inside: panel)
+            try s.check(box.isOn, "the box ticked", got: "clear")
+            _ = try s.ui.label("1 file · 1 ignored", in: window)
+            let listed = mode.ignoredFiles[copy] ?? []
+            try s.check(listed.contains(excluded), "\(excluded) among the ignored files", got: "\(listed)")
+        }
+        await s.shot("open-file-excluded", of: window)
+
+        try await s.step("Press ⇧⌘O once more (Include excluded off)") {
+            try s.user.press("O", .command, in: window)
+        } expect: {
+            try s.check(!mode.quickOpenIncludesExcluded, "Include excluded off", got: "on")
+            _ = try s.ui.label(nothing, in: window)
+        }
+
+        try await s.step("Erase it and type “app.log”") {
+            s.user.type(String(repeating: "\u{7f}", count: "left-pad/".count) + "app.log", in: window)
+        } expect: {
+            _ = try s.ui.label("1 file · 1 ignored", in: window)
+        }
+
+        try await s.step("Press Return") {
+            s.user.type("\n", in: window)
+        } expect: {
+            try s.check(s.ui.quickOpen(in: window) == nil, "the panel closed", got: "still open")
+            try ScenarioCheckFailure.requireEqual(mode.active?.path, ignored, "the open file")
+            // The editor shows it on the next pass: the next panel opens after that.
+            try ScenarioCheckFailure.requireEqual(try s.ui.editorText(in: window).string, Self.ignored[ignored], "the editor's text")
+        }
+    }
+
+    /// Find in files reads what git ignores (`logs/app.log`) and skips excluded folders (`node_modules`) until
+    /// Include excluded is ticked.
+    private static func findInFilesIgnoredAndExcluded(
+        window: NSWindow,
+        project: ProjectStore,
+        s: ScenarioContext
+    ) async throws {
+        let mode = try s.ui.files(of: project)
+        let ignoredHit = "logs/app.log:1 · started"
+        let excludedHit = "node_modules/left-pad/index.js:1 · module.exports = pad;"
+        try await s.step("Press ⇧⌘F (Find in Files…) for an ignored file") {
+            try s.user.press("F", .command, in: window)
+        } expect: {
+            _ = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            try requireFieldFocused(in: window, s: s)
+        }
+
+        try await s.step("Type “started” over the last query") {
+            s.user.type("started", in: window)
+        } expect: {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            let names = (s.ui.drawnRows(inListLabeled: "Matches", in: window, inside: panel) ?? []).map(\.name)
+            try ScenarioCheckFailure.requireEqual(names, [ignoredHit], "the matches: the ignored log")
+            _ = try s.ui.label("1 match in 1 file · 1 ignored", in: window)
+            let box = try s.ui.checkbox("Include excluded", in: window, inside: panel)
+            try s.check(!box.isOn, "Include excluded clear", got: "ticked")
+        }
+        await s.shot("find-in-files-ignored", of: window)
+
+        try await s.step("Erase it and type “module.exports”") {
+            s.user.type(String(repeating: "\u{7f}", count: "started".count) + "module.exports", in: window)
+        } expect: {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            // Only in node_modules, an excluded folder: skipped without Include excluded.
+            _ = try s.ui.label(SearchCounter.none, in: window, inside: panel)
+            let names = (s.ui.drawnRows(inListLabeled: "Matches", in: window, inside: panel) ?? []).map(\.name)
+            try s.check(names.isEmpty, "no matches", got: names.joined(separator: " | "))
+        }
+
+        try await s.step("Tick Include excluded") {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            try s.user.press(try s.ui.checkbox("Include excluded", in: window, inside: panel))
+        } expect: {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            let names = (s.ui.drawnRows(inListLabeled: "Matches", in: window, inside: panel) ?? []).map(\.name)
+            try ScenarioCheckFailure.requireEqual(names, [excludedHit], "the matches: the excluded module")
+            _ = try s.ui.label("1 match in 1 file · 1 ignored", in: window)
+        }
+        await s.shot("find-in-files-excluded", of: window)
+
+        try await s.step("Press Return (open in editor)") {
+            s.user.type("\n", in: window)
+        } expect: {
+            try s.check(s.ui.findInFiles(in: window) == nil, "the panel closed", got: "still open")
+            let module = "node_modules/left-pad/index.js"
+            try ScenarioCheckFailure.requireEqual(mode.active?.path, module, "the open file")
+            try ScenarioCheckFailure.requireEqual(try s.ui.editorText(in: window).string, Self.ignored[module], "the editor's text")
+        }
     }
 
     /// ⇧⌘O in a project with no files says what to type in place of the empty list.
