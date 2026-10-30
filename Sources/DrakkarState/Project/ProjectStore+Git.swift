@@ -434,7 +434,7 @@ extension ProjectStore {
         case .noCommits: "The repository has no commits yet"
         case .stagedChanges: "Changes were staged there meanwhile; nothing merged. Commit or unstage them first."
         case .mergeInProgress, .rebaseInProgress, .updateConflicted, .operationChanged, .unresolvedConflicts,
-            .changedOnDisk, .checkedOutElsewhere, .rebaseNeedsCheckout:
+            .changedOnDisk, .checkedOutElsewhere, .rebaseNeedsCheckout, .holdsRepository, .trashFailed:
             operationMessage(of: error)
         }
     }
@@ -457,6 +457,15 @@ extension ProjectStore {
             "\(path) changed on disk since Merge… opened, so nothing was written. Open Merge… again."
         case .checkedOutElsewhere(let branch, let folder): "\(branch) is checked out in \(folder.lastPathComponent)"
         case .rebaseNeedsCheckout(let branch): MergeTarget.rebaseRefusal(into: branch)
+        default: choiceMessage(of: error)
+        }
+    }
+
+    /// The message of an error from a choice that resolves a conflict.
+    private static func choiceMessage(of error: GitError) -> String {
+        switch error {
+        case .holdsRepository(let folder): "\(folder)/ holds a git repository: move it out first."
+        case .trashFailed(let path, let message): "\(path) could not be moved to the Trash: \(message)"
         default: message(of: error)
         }
     }

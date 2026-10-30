@@ -337,8 +337,40 @@ final class ReviewGit: GitClient, Sendable {
         }
     }
 
-    func accept(_ side: ConflictSide, paths: [String], of operation: GitOperation, in repository: URL) async throws {
+    func accept(_ side: ConflictSide, paths: [String], of operation: GitOperation, in repository: URL) async throws
+        -> [ConflictChoiceOutcome]
+    {
         try resolving(paths, of: operation, in: repository, call: "accept \(side) \(paths.joined(separator: ","))")
+        return []
+    }
+
+    func conflictDetails(_ path: String, of operation: GitOperation, in repository: URL) async throws
+        -> ConflictDetails?
+    {
+        operation.conflictKinds[path].map { kind in
+            ConflictDetails(
+                kind: kind,
+                entries: [UnmergedEntry(path: path, code: "UU")],
+                branch: .changed(added: 1, removed: 1),
+                incoming: .changed(added: 1, removed: 1),
+                onDisk: ConflictDisk(workTree: [:])
+            )
+        }
+    }
+
+    func resolve(
+        _ details: ConflictDetails,
+        choosing choice: ConflictChoice,
+        of operation: GitOperation,
+        in repository: URL
+    ) async throws -> ConflictChoiceOutcome {
+        try resolving(
+            details.paths,
+            of: operation,
+            in: repository,
+            call: "choose \(choice) \(details.paths.joined(separator: ","))"
+        )
+        return .resolved
     }
 
     func workTreeContents(_ path: String, in repository: URL) async -> Data? {

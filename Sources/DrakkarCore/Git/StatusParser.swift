@@ -58,7 +58,10 @@ extension GitParser {
             baseMode: String(fields[3]),
             oursMode: String(fields[4]),
             theirsMode: String(fields[5]),
-            workTreeMode: String(fields[6])
+            workTreeMode: String(fields[6]),
+            baseObject: String(fields[7]),
+            oursObject: String(fields[8]),
+            theirsObject: String(fields[9])
         )
     }
 

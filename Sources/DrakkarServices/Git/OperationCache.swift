@@ -31,6 +31,8 @@ final class OperationCache: Sendable {
     private let stopFiles = Mutex<[String: Keyed<Set<String>>]>([:])
     /// The snapshot of a stop's files, taken once per stop in its own task.
     private let snapshots = Mutex<[String: Keyed<Task<Snapshot?, Never>>]>([:])
+    /// The kinds of the conflicts no edit resolves, by stop, paths, their stages and the folders on disk.
+    private let kinds = Mutex<[String: Keyed<[String: ConflictKind]>]>([:])
     /// The subject of the commit a rebase replays, by its hash.
     private let subjects = Mutex<[String: Keyed<String>]>([:])
 
@@ -69,6 +71,14 @@ final class OperationCache: Sendable {
 
     func setAttributes(_ values: [String: String], of repository: URL, key: String) {
         attributes.withLock { $0[Self.slot(repository)] = Keyed(key: key, value: values) }
+    }
+
+    func kinds(of repository: URL, key: String) -> [String: ConflictKind]? {
+        Self.value(kinds, repository, key)
+    }
+
+    func setKinds(_ values: [String: ConflictKind], of repository: URL, key: String) {
+        kinds.withLock { $0[Self.slot(repository)] = Keyed(key: key, value: values) }
     }
 
     func stopFiles(of repository: URL, key: String) -> Set<String>? {

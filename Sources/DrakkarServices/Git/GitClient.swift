@@ -395,13 +395,58 @@ package protocol GitClient: Sendable {
     /// Returns each file the stopped `operation` could not merge, with what each side did to it.
     func unmergedFiles(of operation: GitOperation, in repository: URL) async throws -> [UnmergedFile]
 
-    /// Resolves `paths` of the stopped `operation` with `side`'s version: checked out and staged, or removed
-    /// where that side deleted the file.
+    /// Resolves `paths` of the stopped `operation` with what `side` did: a text file checked out from it and
+    /// staged; a conflict no edit resolves by the choice that takes `side`'s
+    /// (``ConflictKind/choice(accepting:)``), as ``resolve(_:choosing:of:in:)`` makes it.
     ///
-    /// Paths no longer unmerged are left alone.
+    /// Paths no longer unmerged are left alone; both paths of a file against a link are one conflict. A file
+    /// edited since the stop goes to the Trash before `side`'s version takes its place.
+    /// - Returns: What came of the choices beyond their resolutions, as a submodule's folder left where it was.
+    /// - Throws: `GitError.operationChanged` when another stop took its place meanwhile, or none is left;
+    ///   `GitError.holdsRepository` or `GitError.trashFailed` when a folder or file could not be removed; or
+    ///   another `GitError`.
+    @discardableResult
+    func accept(_ side: ConflictSide, paths: [String], of operation: GitOperation, in repository: URL) async throws
+        -> [ConflictChoiceOutcome]
+
+    /// Returns what the conflict at `path` of the stopped `operation` is, what each side holds there and what
+    /// the work tree does, for the user to choose how it is resolved.
+    ///
+    /// - Parameters:
+    ///   - path: One of ``GitOperation/terminalPaths``; either path of a file against a link reads the pair.
+    ///   - operation: The stop as the caller last read it.
+    ///   - repository: The work tree the stop is in.
+    /// - Returns: The conflict; `nil` when `path` is no longer unmerged, or an edit of the file resolves it.
     /// - Throws: `GitError.operationChanged` when another stop took its place meanwhile, or none is left; or
     ///   another `GitError`.
-    func accept(_ side: ConflictSide, paths: [String], of operation: GitOperation, in repository: URL) async throws
+    func conflictDetails(_ path: String, of operation: GitOperation, in repository: URL) async throws
+        -> ConflictDetails?
+
+    /// Resolves the conflict `details` describes with `choice`, one of its kind's
+    /// (``ConflictKind/choices``), only while the stop, the conflict and the work tree are as `details` saw
+    /// them.
+    ///
+    /// What the choice removes from the work tree goes to the Trash first, then git changes only the index:
+    /// a file, a folder with every file in it, a link, a file edited since the stop that a side's version
+    /// replaces. A submodule's folder moves to the chosen commit only when it is checked out, holds no
+    /// changes and sits at a commit of the stop.
+    /// - Parameters:
+    ///   - details: The conflict as ``conflictDetails(_:of:in:)`` read it and the user was shown it.
+    ///   - choice: How to resolve it.
+    ///   - operation: The stop as the caller last read it.
+    ///   - repository: The work tree the stop is in.
+    /// - Returns: What came of it beyond the resolution.
+    /// - Throws: `GitError.operationChanged` when another stop took its place meanwhile, or none is left;
+    ///   `GitError.changedOnDisk` when the conflict or its files changed since `details`, nothing touched;
+    ///   `GitError.holdsRepository` when Keep file would remove a folder holding a repository, nothing
+    ///   touched; `GitError.trashFailed` when an item could not go to the Trash; or another `GitError`.
+    @discardableResult
+    func resolve(
+        _ details: ConflictDetails,
+        choosing choice: ConflictChoice,
+        of operation: GitOperation,
+        in repository: URL
+    ) async throws -> ConflictChoiceOutcome
 
     /// Returns the bytes of the file at `path` in the work tree of `repository`, read without following a
     /// link; `nil` when no regular file is there or it cannot be read.

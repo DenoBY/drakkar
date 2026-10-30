@@ -11,13 +11,25 @@ package struct CLIGitClient: GitClient {
 
     let runner: any ProcessRunner
     private let executable: String
+    /// Where a choice that resolves a conflict moves what it removes from the work tree.
+    let trash: Trash
     /// What reads of a stopped merge or rebase keep between refreshes; copies of the client share it.
     let operationCache = OperationCache()
 
-    /// Creates a client that starts `executable` (looked up in `PATH`) through `runner`.
-    package init(runner: any ProcessRunner, executable: String = "git") {
+    /// Moves an item of the work tree to the Trash.
+    package typealias Trash = @Sendable (URL) throws -> Void
+
+    /// The Finder's Trash of the item's volume.
+    package static let systemTrash: Trash = { item in
+        try FileManager.default.trashItem(at: item, resultingItemURL: nil)
+    }
+
+    /// Creates a client that starts `executable` (looked up in `PATH`) through `runner` and moves what a
+    /// conflict's choice removes to `trash`.
+    package init(runner: any ProcessRunner, executable: String = "git", trash: @escaping Trash = systemTrash) {
         self.runner = runner
         self.executable = executable
+        self.trash = trash
     }
 
     // MARK: - Running git
@@ -767,13 +779,15 @@ package struct CLIGitClient: GitClient {
     }
 
     /// Runs `body` with the environment of a scratch index that holds the working copy as it is now:
-    /// tracked files, and with `trackedOnly` false untracked ones too; ignored ones left out.
+    /// tracked files, and with `trackedOnly` false untracked ones too; ignored ones left out. With `paths`,
+    /// only those are read from the work tree, the rest of the index left as it is.
     ///
     /// The index is a copy and new objects go to a scratch store, so the user's index, staging,
     /// `index.lock` and `.git/objects` are untouched; both are deleted after `body`.
     func withWorkTreeIndex<Result>(
         in repository: URL,
         trackedOnly: Bool,
+        paths: [String] = [],
         _ body: ([String: String]) async throws -> Result
     ) async throws -> Result {
         let index = try await gitPath("index", in: repository)
@@ -800,7 +814,7 @@ package struct CLIGitClient: GitClient {
             "GIT_ALTERNATE_OBJECT_DIRECTORIES": Self.quotedAlternate(objects.path(percentEncoded: false)),
         ]
         try await git(
-            ["add", trackedOnly ? "-u" : "-A"],
+            ["add", trackedOnly ? "-u" : "-A"] + Self.pathspec(paths),
             in: repository,
             timeout: Self.snapshotTimeout,
             environment: own
