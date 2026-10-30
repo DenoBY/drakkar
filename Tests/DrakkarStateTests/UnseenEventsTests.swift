@@ -261,7 +261,7 @@ struct UnseenRingTests {
         #expect(project.unseenEvent(of: tab) == .done)
     }
 
-    @Test("Notice titles: project · copy, then the tab's own name or session title, else its number among several")
+    @Test("Notice titles: project · copy, then the tab's own name or session title unless the copy has it, else its number among several")
     func noticeTitles() async throws {
         let harness = Harness()
         let agents = try await agents(harness)
@@ -270,6 +270,9 @@ struct UnseenRingTests {
         #expect(project.noticeTitle(of: agents.second) == "\(place) · tab 2")
         project.rename(agents.first, to: "Fix login redirect")
         #expect(project.noticeTitle(of: agents.first) == "\(place) · Fix login redirect")
+        project.rename(agents.first, to: project.mainName)
+        #expect(project.noticeTitle(of: agents.first) == place)
+        project.rename(agents.first, to: "Fix login redirect")
         let pane = try agents.pane(agents.second)
         harness.store.handle(
             HookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID, sessionTitle: "Token refresh")
