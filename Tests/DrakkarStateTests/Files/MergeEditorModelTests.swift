@@ -313,6 +313,125 @@ struct MergeEditorModelTests {
         #expect(model.summary == "All changes resolved")
     }
 
+    /// The sample's two conflicts as the harness has them: the first changes one word on both sides, the
+    /// second different words.
+    fileprivate static var simpleSample: Versions {
+        var versions = Versions()
+        versions.same("u", 12)
+        versions.change(base: [], left: ["    var isBusy = false"])
+        versions.same("v", 1)
+        versions.change(base: [], right: ["    var pr: PullRequest?"])
+        versions.same("w", 15)
+        versions.change(
+            base: ["        let way = Way.merge"],
+            left: ["        let way = lastWay"],
+            right: ["        let way = prefs.way"]
+        )
+        versions.same("x", 1)
+        versions.change(base: ["        dialog = nil"], left: ["        dialog = .merged"])
+        versions.same("y", 12)
+        versions.change(
+            base: ["        files = await diff()"],
+            left: ["        files = await diff(ws)"],
+            right: ["        files = try await diff()"]
+        )
+        versions.same("z", 3)
+        return versions
+    }
+
+    @Test("Resolve simple joins the conflict of different words; the one of the same word stays")
+    func resolveSimple() {
+        var model = Self.simpleSample.model
+        #expect(model.changes.map { $0.merged != nil } == [false, false, false, false, true])
+        #expect(model.simpleConflictCount == 1)
+        model.moveToNextConflict()
+        #expect(model.currentConflict == 4)
+        let range = model.changes[4].resultRange
+        let edits = model.resolveSimple()
+        #expect(
+            edits == [MergeEditorModel.ResultEdit(lines: range, replacement: ["        files = try await diff(ws)"])]
+        )
+        #expect(Array(model.result[model.changes[4].resultRange]) == ["        files = try await diff(ws)"])
+        #expect(model.changes[4].isMerged && model.changes[4].isResolved)
+        #expect(model.changes[4].resolution == .both)
+        #expect(model.changes[4].firstTaken == nil)
+        #expect(!model.changes[4].canTake(.left) && !model.changes[4].canIgnore(.right))
+        #expect(model.changes[4].changedWords(of: .left, line: 0).isEmpty)
+        #expect(model.changes[4].changedBaseWords(line: 0).isEmpty)
+        #expect(!model.changes[2].isResolved)
+        #expect(model.currentConflict == 2)
+        #expect(model.summary == "4 changes left · 1 conflict")
+        #expect(model.applyQuestion == "Apply with 1 unresolved conflict?")
+        #expect(model.simpleConflictCount == 0)
+        #expect(model.resolveSimple().isEmpty)
+    }
+
+    @Test("Resolve simple leaves a conflict already taken, ignored or edited")
+    func resolveSimpleTouched() {
+        var taken = Self.simpleSample.model
+        taken.apply(.left, at: 4)
+        #expect(taken.simpleConflictCount == 0)
+        #expect(taken.resolveSimple().isEmpty)
+
+        var ignored = Self.simpleSample.model
+        ignored.ignore(.right, at: 4)
+        #expect(ignored.simpleConflictCount == 0)
+
+        var edited = Self.simpleSample.model
+        edited.editResult(lines: edited.changes[4].resultRange, with: ["        files = mine()"])
+        #expect(edited.simpleConflictCount == 0)
+        #expect(!edited.changes[4].isMerged)
+    }
+
+    @Test("× on a joined conflict puts the base back and both sides wait again")
+    func undoMerge() {
+        let versions = Self.simpleSample
+        var model = versions.model
+        model.resolveSimple()
+        #expect(model.undoMerge(at: 2) == nil)
+        let range = model.changes[4].resultRange
+        let edit = model.undoMerge(at: 4)
+        #expect(edit == MergeEditorModel.ResultEdit(lines: range, replacement: ["        files = await diff()"]))
+        #expect(model.result == versions.base)
+        let change = model.changes[4]
+        #expect(!change.isMerged && !change.isEdited && !change.isResolved)
+        #expect(change.leftState == .open && change.rightState == .open)
+        #expect(change.resolution == .untouched)
+        #expect(change.canTake(.left) && change.canIgnore(.right))
+        #expect(model.summary == "5 changes · 2 conflicts")
+        #expect(model.simpleConflictCount == 1)
+        #expect(model.undoMerge(at: 4) == nil)
+    }
+
+    @Test("Editing a joined conflict by hand makes it one edited by hand")
+    func editMerged() {
+        var model = Self.simpleSample.model
+        model.resolveSimple()
+        model.editResult(lines: model.changes[4].resultRange, with: ["        files = try await diff(ws, all)"])
+        let change = model.changes[4]
+        #expect(!change.isMerged && change.isEdited && change.isResolved)
+        #expect(change.leftState == .open && change.rightState == .open)
+        #expect(change.canTake(.left) && !change.canIgnore(.left))
+        #expect(model.undoMerge(at: 4) == nil)
+        #expect(model.simpleConflictCount == 0)
+        #expect(model.summary == "4 changes left · 1 conflict")
+    }
+
+    @Test("»« All leaves the joinable conflicts; Accept Left drops the join")
+    func bulkAndMerged() {
+        var model = Self.simpleSample.model
+        model.applyNonConflicting(.both)
+        #expect(model.changes[4].resolution == .untouched)
+        #expect(model.simpleConflictCount == 1)
+        #expect(model.summary == "2 conflicts left")
+        model.resolveSimple()
+        #expect(model.summary == "1 conflict left")
+        model.acceptWhole(.left)
+        #expect(model.result == Self.simpleSample.left)
+        #expect(!model.changes[4].isMerged)
+        #expect(model.changes[4].resolution == .left)
+    }
+
     @Test("Words: each side against the base, the base against both sides, without spaces at the ends")
     func changedWords() {
         var versions = Versions()

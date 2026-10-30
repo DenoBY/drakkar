@@ -73,6 +73,9 @@ package struct MergeEditorModel: Sendable, Hashable {
         package let base: [String]
         package let left: [String]
         package let right: [String]
+        /// The lines of a conflict whose sides changed different words, both edits in them; `nil` for
+        /// any other change.
+        package let merged: [String]?
         /// Lines of the change in the base.
         package let baseRange: Range<Int>
         /// Lines of the change in the left column: its edit, or the base lines it kept.
@@ -87,6 +90,8 @@ package struct MergeEditorModel: Sendable, Hashable {
         package fileprivate(set) var firstTaken: Side?
         /// Whether the result was edited by hand inside the change: that counts as resolving it.
         package fileprivate(set) var isEdited = false
+        /// Whether Resolve simple put ``merged`` in the result: both sides count as taken.
+        package fileprivate(set) var isMerged = false
 
         package func lines(of side: Side) -> [String] {
             side == .left ? left : right
@@ -190,8 +195,22 @@ package struct MergeEditorModel: Sendable, Hashable {
             }
         }
 
+        /// Whether Resolve simple joins it: a conflict of different words nobody took, ignored or edited yet.
+        fileprivate var isSimple: Bool {
+            merged != nil && leftState == .open && rightState == .open && !isEdited
+        }
+
         private var isResolvedBySides: Bool {
             (!kind.changes(.left) || leftState == .ignored) && (!kind.changes(.right) || rightState == .ignored)
+        }
+
+        /// Counts a hand edit inside the change; a conflict Resolve simple joined becomes one edited by hand.
+        fileprivate mutating func editByHand() {
+            isEdited = true
+            guard isMerged else { return }
+            isMerged = false
+            leftState = .open
+            rightState = .open
         }
 
         fileprivate mutating func set(_ state: SideState, _ side: Side) {
@@ -258,6 +277,8 @@ package struct MergeEditorModel: Sendable, Hashable {
                 base: difference.base,
                 left: difference.mine,
                 right: difference.theirs,
+                merged: kind.isConflict
+                    ? WordMerge.merge(base: difference.base, left: difference.mine, right: difference.theirs) : nil,
                 baseRange: baseRange,
                 leftRange: Self.span(difference.mineStart, difference.mine.count),
                 rightRange: Self.span(difference.theirsStart, difference.theirs.count),
@@ -353,9 +374,48 @@ package struct MergeEditorModel: Sendable, Hashable {
             if change.kind == .alike { change.set(.taken, side) }
             change.firstTaken = change.kind.changes(side) ? side : nil
             change.isEdited = false
+            change.isMerged = false
             change.resultRange = change.range(of: side)
             changes[index] = change
         }
+        settleCurrent()
+        return edit
+    }
+
+    /// Joins every untouched conflict whose sides changed different words (Resolve simple): both edits go
+    /// into the result, and the conflict counts as resolved by both sides.
+    ///
+    /// - Returns: The edits made to the result, in order, each on the result left by the one before.
+    @discardableResult
+    package mutating func resolveSimple() -> [ResultEdit] {
+        var edits: [ResultEdit] = []
+        for index in changes.indices {
+            guard changes[index].isSimple, let merged = changes[index].merged else { continue }
+            let edit = ResultEdit(lines: changes[index].resultRange, replacement: merged)
+            replace(edit, in: index)
+            changes[index].leftState = .taken
+            changes[index].rightState = .taken
+            changes[index].firstTaken = nil
+            changes[index].isMerged = true
+            edits.append(edit)
+        }
+        settleCurrent()
+        return edits
+    }
+
+    /// Returns a conflict Resolve simple joined to how it was (`×`): the base in the result, both sides waiting.
+    ///
+    /// - Parameter index: The change.
+    /// - Returns: The edit made to the result, `nil` when the change is not one Resolve simple joined.
+    @discardableResult
+    package mutating func undoMerge(at index: Int) -> ResultEdit? {
+        guard changes.indices.contains(index), changes[index].isMerged else { return nil }
+        let edit = ResultEdit(lines: changes[index].resultRange, replacement: changes[index].base)
+        replace(edit, in: index)
+        changes[index].leftState = .open
+        changes[index].rightState = .open
+        changes[index].isMerged = false
+        changes[index].isEdited = false
         settleCurrent()
         return edit
     }
@@ -390,6 +450,8 @@ package struct MergeEditorModel: Sendable, Hashable {
 
     /// Follows a hand edit of the result's lines: changes it touches count as edited, the ones after it move.
     ///
+    /// A conflict Resolve simple joined becomes one edited by hand, its sides waiting again.
+    ///
     /// - Parameters:
     ///   - range: The replaced lines.
     ///   - replacement: The lines put in their place.
@@ -404,7 +466,7 @@ package struct MergeEditorModel: Sendable, Hashable {
             let lower = min(max(moved.lowerBound, floor), result.count)
             let upper = min(max(moved.upperBound, lower), result.count)
             changes[index].resultRange = lower..<upper
-            if touched { changes[index].isEdited = true }
+            if touched { changes[index].editByHand() }
             floor = upper
         }
         settleCurrent()
@@ -417,6 +479,9 @@ package struct MergeEditorModel: Sendable, Hashable {
 
     /// The number of unresolved conflicts.
     package var openConflictCount: Int { openConflicts.count }
+
+    /// The number of conflicts Resolve simple would join: it is enabled while there is one.
+    package var simpleConflictCount: Int { changes.count { $0.isSimple } }
 
     /// Whether Apply asks first: a conflict unresolved, or a non-conflicting change neither taken nor ignored.
     package var hasUnaccepted: Bool { openChangeCount > 0 }
