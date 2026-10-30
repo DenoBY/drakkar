@@ -560,7 +560,11 @@ enum FilesEditorScenario {
             try s.check(s.ui.quickOpen(in: window) == nil, "the panel closed", got: "still open")
             try ScenarioCheckFailure.requireEqual(mode.active?.path, ignored, "the open file")
             // The editor shows it on the next pass: the next panel opens after that.
-            try ScenarioCheckFailure.requireEqual(try s.ui.editorText(in: window).string, Self.ignored[ignored], "the editor's text")
+            try ScenarioCheckFailure.requireEqual(
+                try s.ui.editorText(in: window).string,
+                Self.ignored[ignored],
+                "the editor's text"
+            )
         }
     }
 
@@ -620,7 +624,11 @@ enum FilesEditorScenario {
             try s.check(s.ui.findInFiles(in: window) == nil, "the panel closed", got: "still open")
             let module = "node_modules/left-pad/index.js"
             try ScenarioCheckFailure.requireEqual(mode.active?.path, module, "the open file")
-            try ScenarioCheckFailure.requireEqual(try s.ui.editorText(in: window).string, Self.ignored[module], "the editor's text")
+            try ScenarioCheckFailure.requireEqual(
+                try s.ui.editorText(in: window).string,
+                Self.ignored[module],
+                "the editor's text"
+            )
         }
     }
 
