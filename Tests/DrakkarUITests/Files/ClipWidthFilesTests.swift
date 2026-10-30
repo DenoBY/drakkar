@@ -120,11 +120,13 @@ struct ClipWidthFilesTests {
         Bench.settle(window)
         #expect(scroll.contentSize.width < scroll.frame.width)
         #expect(canvas.frame.width == scroll.contentSize.width)
-        // The result's code view and the column titles follow the narrower rows.
+        // The result's column, its code view inside, and the column titles follow the narrower rows.
         let columns = MergeEditorColumns(width: scroll.contentSize.width)
         let code = try #require(descendants(of: canvas).compactMap { $0 as? CodeTextView }.first)
-        #expect(code.frame.minX == columns.codeX(.result))
-        #expect(code.frame.width == columns.codeWidth(.result))
+        let column = try #require(code.superview)
+        #expect(column.frame.minX == columns.codeX(.result))
+        #expect(column.frame.width == columns.codeWidth(.result))
+        #expect(code.convert(code.bounds, to: canvas).minX == columns.codeX(.result))
         let result = try #require(
             descendants(of: dialog).compactMap { $0 as? TextLabel }.first { $0.stringValue == "Result" }
         )

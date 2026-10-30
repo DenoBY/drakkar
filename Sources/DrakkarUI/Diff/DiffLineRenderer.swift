@@ -8,10 +8,26 @@ package struct LineHighlight: Sendable, Hashable {
     package enum Style: Sendable, Hashable {
         case addedWord
         case removedWord
+        /// A changed word of a change waiting in Merge….
+        case changeWord
+        /// A changed word of a conflict waiting in Merge….
+        case conflictWord
         case searchMatch
         case currentSearchMatch
         /// Text picked with the mouse inside a row.
         case selection
+
+        var fill: NSColor {
+            switch self {
+            case .addedWord: Theme.Color.diffAddWord.nsColor
+            case .removedWord: Theme.Color.diffDelWord.nsColor
+            case .changeWord: Theme.Color.mergeChangeWord.nsColor
+            case .conflictWord: Theme.Color.mergeConflictWord.nsColor
+            case .searchMatch: Theme.Color.searchMatch.nsColor
+            case .currentSearchMatch: Theme.Color.searchMatchCurrent.nsColor
+            case .selection: Theme.Color.diffSelection.nsColor
+            }
+        }
     }
 
     /// UTF-16 offsets in the line.
@@ -23,15 +39,7 @@ package struct LineHighlight: Sendable, Hashable {
         self.style = style
     }
 
-    var fill: NSColor {
-        switch style {
-        case .addedWord: Theme.Color.diffAddWord.nsColor
-        case .removedWord: Theme.Color.diffDelWord.nsColor
-        case .searchMatch: Theme.Color.searchMatch.nsColor
-        case .currentSearchMatch: Theme.Color.searchMatchCurrent.nsColor
-        case .selection: Theme.Color.diffSelection.nsColor
-        }
-    }
+    var fill: NSColor { style.fill }
 }
 
 /// Draws one line of code: syntax colours, word and search highlights, tabs as four columns.

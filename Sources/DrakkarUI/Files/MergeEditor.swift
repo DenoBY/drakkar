@@ -221,6 +221,16 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
     private var editedRange: NSRange?
     private var keyMonitor: Any?
     private var hasRevealed = false
+    /// The scrollers of the code's sideways offset, under the left, middle and right columns; they move together.
+    private let offsetScrollers = MergeEditorLayout.Column.allCases.map { _ in
+        // A scroller takes its direction from the frame it starts with.
+        ChromeScroller(frame: NSRect(x: 0, y: 0, width: 100, height: 10))
+    }
+    private var isPointingAtScrollers = false
+    /// True while the current conflict is brought into sight, which moves the caret and the code itself.
+    private var isRevealing = false
+    private var isForwardingWheel = false
+    private var fadeTask: Task<Void, Never>?
 
     var textView: CodeTextView { canvas.textView }
 
@@ -244,6 +254,14 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         scroll.contentView.postsBoundsChangedNotifications = true
         footerLine.dividers = [.bottom]
         [toolbar, header, scroll, footerLine].forEach(addSubview)
+        for scroller in offsetScrollers {
+            // A scroll view enables its own scrollers; one on its own stays disabled and draws no knob.
+            scroller.isEnabled = true
+            scroller.target = self
+            scroller.action = #selector(offsetScrollerMoved)
+            scroller.isHidden = true
+            addSubview(scroller)
+        }
         wire()
         loadText()
         render()
@@ -268,6 +286,10 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         canvas.onTake = { [weak self] side, index in self?.perform { $0.apply(side, at: index) } }
         canvas.onIgnore = { [weak self] side, index in self?.perform { $0.ignore(side, at: index) } }
         canvas.onResize = { [weak self] in self?.needsLayout = true }
+        canvas.onOffset = { [weak self] in
+            self?.placeOffsetKnobs()
+            self?.showOffsetScrollers()
+        }
         canvas.onExpand = { [weak self] gap in
             guard let self else { return }
             model.expand(gap: gap)
@@ -334,12 +356,18 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         needsLayout = true
     }
 
-    /// Scrolls the current conflict into sight, a quarter down from the top, and puts the caret at its start.
+    /// Scrolls the current conflict into sight, a quarter down from the top, and its first changed word
+    /// sideways; puts the caret on that word when it is in the result, else at the conflict's start.
     private func revealCurrent() {
         guard let index = model.currentConflict, let band = canvas.rows.band(ofChange: index) else { return }
-        let offset = model.result.prefix(model.changes[index].resultRange.lowerBound)
+        let word = canvas.firstChangedWord(ofChange: index)
+        let start = model.result.prefix(model.changes[index].resultRange.lowerBound)
             .reduce(0) { $0 + $1.utf16.count + 1 }
-        textView.setSelectedRange(NSRange(location: min(offset, (textView.string as NSString).length), length: 0))
+        let caret = word?.resultOffset ?? start
+        isRevealing = true
+        textView.setSelectedRange(NSRange(location: min(caret, (textView.string as NSString).length), length: 0))
+        isRevealing = false
+        if let word { canvas.reveal(word.span) }
         let visible = scroll.contentView.bounds
         guard band.top < visible.minY || band.top > visible.maxY - MergeEditorMetrics.row * 3 else { return }
         scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, band.top - visible.height / 4)))
@@ -400,6 +428,15 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         editedRange = editedRange.map { NSUnionRange($0, range) } ?? range
     }
 
+    // The caret, or the moving end of a selection, past the edge of the result's column brings the code to it.
+    func textViewDidChangeSelection(_ notification: Notification) {
+        canvas.caretMoved()
+        guard !isFollowingModel, !isRevealing, let caret = textView.caretFrame(at: textView.caretLineOffset) else {
+            return
+        }
+        canvas.reveal(caret.minX..<caret.maxX)
+    }
+
     func textDidChange(_ notification: Notification) {
         if let storage = textView.textStorage {
             coloring.apply(to: storage, language: language, semantic: [], edited: editedRange)
@@ -415,6 +452,101 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
     @objc private func scrolled(_ notification: Notification) {
         // The code view is not the scroll view's document, so nothing else tells it to lay out what came into sight.
         textView.textLayoutManager?.textViewportLayoutController.layoutViewport()
+    }
+
+    // MARK: Sideways
+
+    @objc private func offsetScrollerMoved(_ scroller: NSScroller) {
+        let page = MergeEditorColumns(width: canvas.frame.width).codeWidth(.result)
+        switch scroller.hitPart {
+        case .decrementPage: canvas.scroll(toOffset: canvas.offset - page)
+        case .incrementPage: canvas.scroll(toOffset: canvas.offset + page)
+        default: canvas.scroll(toOffset: scroller.doubleValue * canvas.maxOffset)
+        }
+    }
+
+    /// Puts the scrollers' knobs where the offset is; with nothing to scroll they hide.
+    private func placeOffsetKnobs() {
+        let limit = canvas.maxOffset
+        let columns = MergeEditorColumns(width: canvas.frame.width)
+        for (column, scroller) in zip(MergeEditorLayout.Column.allCases, offsetScrollers) {
+            let shown = columns.codeWidth(column)
+            scroller.knobProportion = shown + limit > 0 ? shown / (shown + limit) : 1
+            scroller.doubleValue = limit > 0 ? canvas.offset / limit : 0
+            if limit == 0 { scroller.isHidden = true }
+        }
+    }
+
+    /// Shows the scrollers while the code moves or the pointer is over them; a moment after, they fade.
+    private func showOffsetScrollers() {
+        guard canvas.maxOffset > 0 else { return }
+        fadeTask?.cancel()
+        // A fade under way must not hide them when it ends: its task is no longer the current one.
+        fadeTask = nil
+        NSAnimationContext.runAnimationGroup { context in
+            // A zero-length animation ends a fade under way.
+            context.duration = 0
+            for scroller in offsetScrollers {
+                scroller.isHidden = false
+                scroller.animator().alphaValue = 1
+            }
+        }
+        guard !isPointingAtScrollers else { return }
+        fadeTask = Task { [weak self] in
+            try? await Task.sleep(for: MergeEditorMetrics.scrollerFadeDelay)
+            guard !Task.isCancelled else { return }
+            self?.fadeOffsetScrollers()
+        }
+    }
+
+    private func fadeOffsetScrollers() {
+        let task = fadeTask
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = MergeEditorMetrics.scrollerFade
+            offsetScrollers.forEach { $0.animator().alphaValue = 0 }
+        } completionHandler: { [weak self] in
+            // Faded out, they take no clicks or cursor from the rows under them.
+            Task { @MainActor in
+                guard let self, self.fadeTask == task else { return }
+                self.offsetScrollers.forEach { $0.isHidden = true }
+            }
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
+        for scroller in offsetScrollers {
+            addTrackingArea(
+                NSTrackingArea(
+                    rect: scroller.frame,
+                    options: [.mouseEnteredAndExited, .activeInKeyWindow],
+                    owner: self
+                )
+            )
+        }
+    }
+
+    // The scrollers come up under the pointer even while faded out.
+    override func mouseEntered(with event: NSEvent) {
+        isPointingAtScrollers = true
+        showOffsetScrollers()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isPointingAtScrollers = false
+        showOffsetScrollers()
+    }
+
+    // The wheel over a scroller goes on as over the rows under it. The scroll view may hand an event it has no
+    // use for back up the chain, here: that one goes on up.
+    override func scrollWheel(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard !isForwardingWheel, offsetScrollers.contains(where: { !$0.isHidden && $0.frame.contains(point) })
+        else { return super.scrollWheel(with: event) }
+        isForwardingWheel = true
+        defer { isForwardingWheel = false }
+        canvas.scrollWheel(with: event)
     }
 
     // MARK: Keys
@@ -460,7 +592,19 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         let content = scroll.contentSize
         canvas.frame = NSRect(x: 0, y: 0, width: content.width, height: max(canvas.rows.height, content.height))
         // The rows' height may have brought or hidden the scroller: the titles follow the canvas.
-        header.columns = MergeEditorColumns(width: canvas.frame.width)
+        let columns = MergeEditorColumns(width: canvas.frame.width)
+        header.columns = columns
+        let scrollerHeight = Theme.Size.scrollerSlot + Theme.Size.scrollerInset * 2
+        for (column, scroller) in zip(MergeEditorLayout.Column.allCases, offsetScrollers) {
+            scroller.frame = NSRect(
+                x: columns.codeX(column),
+                y: scroll.frame.maxY - scrollerHeight,
+                width: columns.codeWidth(column),
+                height: scrollerHeight
+            )
+        }
+        placeOffsetKnobs()
+        updateTrackingAreas()
         if !hasRevealed, window != nil, content.height > 0 {
             hasRevealed = true
             revealCurrent()
@@ -519,21 +663,48 @@ private final class MergeEditorCanvas: ClipWidthView {
     var onTake: ((MergeEditorModel.Side, Int) -> Void)?
     var onIgnore: ((MergeEditorModel.Side, Int) -> Void)?
     var onExpand: ((Int) -> Void)?
+    /// Runs when the code moves sideways.
+    var onOffset: (() -> Void)?
     let textView = CodeTextView.make()
+    /// How far the code of the three columns is scrolled sideways, one offset for all three.
+    ///
+    /// From 0 up to ``maxOffset``; line numbers, gutters, fold strips and the bars of the bands stay.
+    private(set) var offset: CGFloat = 0
     private(set) var rows: MergeEditorLayout
     private var model: MergeEditorModel
     private let colors: (left: [[SyntaxToken]], right: [[SyntaxToken]])
     private let renderer: DiffLineRenderer
     private var prepared: [PreparedKey: DiffLineRenderer.Line] = [:]
+    /// Changed words of the base lines the result holds in waiting changes, by line, the sides still waiting and
+    /// whether a side is taken.
+    private var baseWords: [BaseWordsKey: [Range<Int>]] = [:]
     private let folded = FoldedParagraphs()
     private var gutterRows: [GutterRow] = []
     private var strips: [(strip: FoldStrip, top: CGFloat)] = []
     private var spacingStyles: [CGFloat: NSParagraphStyle] = [:]
+    /// The result's column: the code view inside, wider than it and moved left by the offset.
+    private let resultClip = FlippedView()
+    /// Over the result's code padding while the code is scrolled sideways: text moved past the column's left
+    /// edge is cut there, as in the other columns.
+    private var resultPadding: DrawingView?
+    /// Width of the longest line of the left and right columns.
+    private let widestSide: CGFloat
+    /// Columns of the result's longest line.
+    private var widestResultColumns = 0
 
     private struct PreparedKey: Hashable {
         var side: MergeEditorModel.Side
         var line: Int
         var muted: Bool
+        /// How the line's changed words are marked; `nil` when they are not.
+        var word: LineHighlight.Style?
+    }
+
+    private struct BaseWordsKey: Hashable {
+        var line: Int
+        var left: Bool
+        var right: Bool
+        var taken: Bool
     }
 
     /// The buttons of one change in the gutters, on its first row.
@@ -543,16 +714,18 @@ private final class MergeEditorCanvas: ClipWidthView {
         var right: [GlyphButton]
     }
 
-    /// How a column paints a band: the strip's fill and bar, and code dimmed once the change is settled.
+    /// How a column paints a band: the strip's fill and bar, its changed words while the change waits, and code
+    /// dimmed once the change is settled.
     private struct Look {
         var fill: RGBA?
         var bar: RGBA?
+        var word: LineHighlight.Style?
         var muted = false
 
         static let plain = Look()
-        static let pending = Look(fill: Theme.Color.diffHunkFill, bar: Theme.Color.statusWorking)
-        static let conflict = Look(fill: Theme.Color.promptFill, bar: Theme.Color.promptBorder)
-        static let current = Look(fill: Theme.Color.promptFill, bar: Theme.Color.accent)
+        static let pending = Look(fill: Theme.Color.diffHunkFill, bar: Theme.Color.statusWorking, word: .changeWord)
+        static let conflict = Look(fill: Theme.Color.promptFill, bar: Theme.Color.promptBorder, word: .conflictWord)
+        static let current = Look(fill: Theme.Color.promptFill, bar: Theme.Color.accent, word: .conflictWord)
         static let taken = Look(fill: Theme.Color.diffAddFill, bar: Theme.Color.statusDone)
         static let settled = Look(muted: true)
     }
@@ -561,8 +734,13 @@ private final class MergeEditorCanvas: ClipWidthView {
         self.model = model
         rows = MergeEditorLayout(model)
         let advance = ("0" as NSString).size(withAttributes: [.font: FilesFonts.code]).width
-        renderer = DiffLineRenderer(font: FilesFonts.code, advance: advance)
+        let renderer = DiffLineRenderer(font: FilesFonts.code, advance: advance)
+        self.renderer = renderer
         colors = (Self.colors(model.left, language: language), Self.colors(model.right, language: language))
+        let color = Theme.Color.textTerminal.nsColor
+        widestSide = (model.left + model.right).reduce(0) { widest, line in
+            max(widest, renderer.line(line, color: color, tokens: [], highlights: []).width)
+        }
         super.init(frame: .zero)
         textView.isHorizontallyResizable = false
         textView.isVerticallyResizable = false
@@ -571,7 +749,16 @@ private final class MergeEditorCanvas: ClipWidthView {
         textView.textContainerInset = NSSize(width: MergeEditorMetrics.codePadding, height: 0)
         textView.textContentStorage?.delegate = folded
         textView.underlay = { [weak self] rect in self?.drawResultStrips(in: rect) }
-        addSubview(textView)
+        resultClip.autoresizingMask = []
+        resultClip.clipsToBounds = true
+        resultClip.addSubview(textView)
+        let padding = DrawingView { [weak self] rect in self?.drawResultPadding(in: rect) }
+        padding.isHidden = true
+        // AppKit hands it a dirty rect past its bounds, over the text.
+        padding.clipsToBounds = true
+        resultClip.addSubview(padding)
+        resultPadding = padding
+        addSubview(resultClip)
     }
 
     @available(*, unavailable)
@@ -581,6 +768,113 @@ private final class MergeEditorCanvas: ClipWidthView {
 
     private var columns: MergeEditorColumns { MergeEditorColumns(width: bounds.width) }
 
+    /// The furthest the code scrolls sideways: the longest line of the three columns, with the code's padding on
+    /// both sides, past the narrowest column; 0 when every line fits.
+    var maxOffset: CGFloat {
+        let columns = columns
+        let shown = min(columns.codeWidth(.left), columns.codeWidth(.result), columns.codeWidth(.right))
+        return max(0, ceil(max(widestSide, widestResult)) + MergeEditorMetrics.codePadding * 2 - shown)
+    }
+
+    /// Width of the result's longest line.
+    ///
+    /// TextKit 2 lays out only the lines near the visible ones, so the longest line is counted in columns; a
+    /// laid-out line wider than its columns, such as one with CJK or emoji, widens it.
+    private var widestResult: CGFloat {
+        let counted = CGFloat(widestResultColumns) * CodeTextView.columnWidth
+        return max(counted, textView.textLayoutManager?.usageBoundsForTextContainer.maxX ?? 0)
+    }
+
+    /// The offset as drawn: on whole pixels, so the code stays sharp.
+    private var shift: CGFloat {
+        let scale = window?.backingScaleFactor ?? 2
+        return (offset * scale).rounded() / scale
+    }
+
+    /// Scrolls the code of the three columns sideways to `x`, kept between 0 and ``maxOffset``.
+    func scroll(toOffset x: CGFloat) {
+        guard setOffset(x) else { return }
+        needsLayout = true
+    }
+
+    /// Scrolls the code sideways the least that shows `span` with a few characters' room, when it is past an edge.
+    ///
+    /// - Parameter span: Points from the left edge of a column's code at no offset; the result's code view
+    ///   counts the same way. Its start wins when it is wider than the column.
+    func reveal(_ span: Range<CGFloat>) {
+        typealias Dims = MergeEditorMetrics
+        let room = CodeTextView.columnWidth * Dims.revealColumns
+        let shown = columns.codeWidth(.result)
+        if span.lowerBound < offset + Dims.codePadding {
+            scroll(toOffset: span.lowerBound - Dims.codePadding - room)
+        } else if span.upperBound > offset + shown - Dims.codePadding {
+            let end = span.upperBound + Dims.codePadding + room - shown
+            scroll(toOffset: min(end, span.lowerBound - Dims.codePadding - room))
+        }
+    }
+
+    /// Where the first changed word of a change is: on its first row that marks a word in any column, the
+    /// leftmost word there.
+    struct ChangedWord {
+        /// The word's left and right edges, as ``reveal(_:)`` takes them.
+        var span: Range<CGFloat>
+        /// The word's UTF-16 offset in the result's text, when the word is in the result.
+        var resultOffset: Int?
+    }
+
+    /// The first changed word of a change, `nil` when it marks none.
+    func firstChangedWord(ofChange index: Int) -> ChangedWord? {
+        guard model.changes.indices.contains(index) else { return nil }
+        let change = model.changes[index]
+        let color = Theme.Color.textTerminal.nsColor
+        for row in 0..<max(change.base.count, change.left.count, change.right.count) {
+            var words: [ChangedWord] = []
+            if let word = change.changedBaseWords(line: row).first {
+                words.append(resultWord(word, line: change.resultRange.lowerBound + row))
+            }
+            for side in [MergeEditorModel.Side.left, .right] {
+                guard let word = change.changedWords(of: side, line: row).first else { continue }
+                let edges = renderer.line(change.lines(of: side)[row], color: color, tokens: [], highlights: [])
+                    .offsets(of: word)
+                let x = MergeEditorMetrics.codePadding
+                words.append(ChangedWord(span: (x + edges.lowerBound)..<(x + edges.upperBound)))
+            }
+            // On a tie the result's word wins: the caret can go there.
+            if let first = words.min(by: { $0.span.lowerBound < $1.span.lowerBound }) { return first }
+        }
+        return nil
+    }
+
+    /// A changed word of the result's line `line`: where its code view lays it out, or by columns while that line
+    /// is not laid out yet.
+    private func resultWord(_ word: Range<Int>, line: Int) -> ChangedWord {
+        let start = folded.starts.indices.contains(line) ? folded.starts[line] : 0
+        let range = NSRange(location: start + word.lowerBound, length: word.count)
+        if let rect = textView.rects(for: range).first {
+            return ChangedWord(span: rect.minX..<rect.maxX, resultOffset: range.location)
+        }
+        let text = model.result.indices.contains(line) ? model.result[line] : ""
+        let units = Array(text.utf16)
+        func x(_ offset: Int) -> CGFloat {
+            let prefix = String(decoding: units[..<min(offset, units.count)], as: UTF16.self)
+            return MergeEditorMetrics.codePadding + CGFloat(DiffColumns.columns(of: prefix)) * CodeTextView.columnWidth
+        }
+        return ChangedWord(span: x(word.lowerBound)..<x(word.upperBound), resultOffset: range.location)
+    }
+
+    /// Sets the offset, kept between 0 and ``maxOffset``, and redraws the code; false when it stays.
+    @discardableResult
+    private func setOffset(_ x: CGFloat) -> Bool {
+        let clamped = min(max(0, x), maxOffset)
+        guard clamped != offset else { return false }
+        offset = clamped
+        needsDisplay = true
+        textView.needsDisplay = true
+        resultPadding?.needsDisplay = true
+        onOffset?()
+        return true
+    }
+
     func show(_ model: MergeEditorModel) {
         self.model = model
         rows = MergeEditorLayout(model)
@@ -589,6 +883,12 @@ private final class MergeEditorCanvas: ClipWidthView {
         needsLayout = true
         needsDisplay = true
         textView.needsDisplay = true
+        resultPadding?.needsDisplay = true
+    }
+
+    /// Redraws what follows the caret beside the result's text: the caret line's band under the padding.
+    func caretMoved() {
+        resultPadding?.needsDisplay = true
     }
 
     private static func colors(_ lines: [String], language: SyntaxLanguage?) -> [[SyntaxToken]] {
@@ -609,6 +909,7 @@ private final class MergeEditorCanvas: ClipWidthView {
         }
         guard let storage = textView.textStorage else { return }
         let lines = LineIndex(storage.string)
+        widestResultColumns = lines.widestColumns
         space(placement.spaceAfter, in: storage, lines: lines)
         folded.starts = lines.starts
         guard folded.hidden != placement.hidden else { return }
@@ -704,12 +1005,22 @@ private final class MergeEditorCanvas: ClipWidthView {
         super.layout()
         typealias Dims = MergeEditorMetrics
         let columns = columns
-        textView.frame = NSRect(
+        // A new width or text may leave less room to scroll.
+        setOffset(offset)
+        resultClip.frame = NSRect(
             x: columns.codeX(.result),
             y: 0,
             width: columns.codeWidth(.result),
             height: bounds.height
         )
+        textView.frame = NSRect(
+            x: -shift,
+            y: 0,
+            width: columns.codeWidth(.result) + maxOffset,
+            height: bounds.height
+        )
+        resultPadding?.frame = NSRect(x: 0, y: 0, width: Dims.codePadding, height: bounds.height)
+        resultPadding?.isHidden = shift == 0
         for row in gutterRows {
             for (side, buttons) in [(MergeEditorModel.Side.left, row.left), (.right, row.right)] {
                 let count = CGFloat(buttons.count)
@@ -729,6 +1040,34 @@ private final class MergeEditorCanvas: ClipWidthView {
         for (strip, top) in strips {
             strip.frame = NSRect(x: 0, y: top, width: bounds.width, height: Dims.foldStrip)
         }
+    }
+
+    // MARK: Scrolling
+
+    /// Where a gesture goes: the code sideways or the rows up and down.
+    private enum WheelTarget {
+        case code
+        case rows
+    }
+
+    private var wheelTarget: WheelTarget?
+
+    // A gesture that starts mostly sideways moves the code while there is room to, any other one the rows; it
+    // keeps the direction it started with, momentum included.
+    override func scrollWheel(with event: NSEvent) {
+        if event.phase.contains(.began) || event.phase.contains(.mayBegin)
+            || (event.phase.isEmpty && event.momentumPhase.isEmpty)
+        {
+            wheelTarget = nil
+        }
+        let deltaX = event.scrollingDeltaX
+        let deltaY = event.scrollingDeltaY
+        if wheelTarget == nil, deltaX != 0 || deltaY != 0 {
+            wheelTarget = abs(deltaX) > abs(deltaY) && maxOffset > 0 ? .code : .rows
+        }
+        guard wheelTarget == .code else { return super.scrollWheel(with: event) }
+        let step = event.hasPreciseScrollingDeltas ? deltaX : deltaX * MergeEditorMetrics.row
+        scroll(toOffset: offset - step)
     }
 
     // MARK: Drawing
@@ -780,26 +1119,27 @@ private final class MergeEditorCanvas: ClipWidthView {
             NSRect(x: codeX, y: band.top, width: Dims.bar, height: band.height).fill()
         }
         let textX = codeX + Dims.codePadding
+        let change = band.kind.change.flatMap { model.changes.indices.contains($0) ? model.changes[$0] : nil }
         for (offset, line) in band.lines.of(column).enumerated() {
             let top = band.top + CGFloat(offset) * Dims.row
             drawNumber(line + 1, in: column, top: top)
-            let key = PreparedKey(side: side, line: line, muted: look.muted)
-            let prepared = self.prepared[key] ?? prepare(key)
+            let key = PreparedKey(side: side, line: line, muted: look.muted, word: look.word)
+            let prepared = self.prepared[key] ?? prepare(key, words: change?.changedWords(of: side, line: offset) ?? [])
             context.saveGState()
             context.clip(to: CGRect(x: textX, y: top, width: max(0, codeX + codeWidth - textX), height: Dims.row))
-            renderer.draw(prepared, x: textX, rowTop: top, baseline: CodeTextView.centredBaseline, in: context)
+            renderer.draw(prepared, x: textX - shift, rowTop: top, baseline: CodeTextView.centredBaseline, in: context)
             context.restoreGState()
         }
     }
 
-    private func prepare(_ key: PreparedKey) -> DiffLineRenderer.Line {
+    private func prepare(_ key: PreparedKey, words: [Range<Int>]) -> DiffLineRenderer.Line {
         let lines = key.side == .left ? model.left : model.right
         let tokens = key.side == .left ? colors.left : colors.right
         let line = renderer.line(
             lines.indices.contains(key.line) ? lines[key.line] : "",
             color: (key.muted ? Theme.Color.textMuted : Theme.Color.textTerminal).nsColor,
             tokens: tokens.indices.contains(key.line) ? tokens[key.line] : [],
-            highlights: []
+            highlights: key.word.map { style in words.map { LineHighlight(range: $0, style: style) } } ?? []
         )
         prepared[key] = line
         return line
@@ -820,18 +1160,59 @@ private final class MergeEditorCanvas: ClipWidthView {
         )
     }
 
-    /// The strips of the result's changes, under its text in the code view's coordinates.
+    /// The strips of the result's changes, under its text in the code view's coordinates: on the part of the
+    /// view the column shows, the bar at its left edge.
     private func drawResultStrips(in rect: NSRect) {
-        let width = textView.bounds.width
+        drawResultBands(in: rect, left: shift, width: resultClip.bounds.width, words: true)
+    }
+
+    /// The result's code padding, in the column's coordinates: its background, the caret line's band and the
+    /// strips, without text or words.
+    private func drawResultPadding(in rect: NSRect) {
+        Theme.Color.surfaceTerminal.nsColor.setFill()
+        rect.fill()
+        if let band = textView.lineBand(at: textView.caretLineOffset) {
+            Theme.Color.surfaceChrome.nsColor.setFill()
+            NSRect(x: 0, y: band.minY, width: MergeEditorMetrics.codePadding, height: band.height).fill()
+        }
+        drawResultBands(in: rect, left: 0, width: MergeEditorMetrics.codePadding, words: false)
+    }
+
+    /// The fills and bars of the result's bands from `left`, `width` wide; with `words`, the changed words too.
+    private func drawResultBands(in rect: NSRect, left: CGFloat, width: CGFloat, words: Bool) {
         for band in rows.bands where band.bottom >= rect.minY && band.top <= rect.maxY {
             let look = look(of: band, in: .result)
             if let fill = look.fill {
                 fill.nsColor.setFill()
-                NSRect(x: 0, y: band.top, width: width, height: band.height).fill()
+                NSRect(x: left, y: band.top, width: width, height: band.height).fill()
             }
             if let bar = look.bar {
                 bar.nsColor.setFill()
-                NSRect(x: 0, y: band.top, width: MergeEditorMetrics.bar, height: band.height).fill()
+                NSRect(x: left, y: band.top, width: MergeEditorMetrics.bar, height: band.height).fill()
+            }
+            if words, let word = look.word, let index = band.kind.change, model.changes.indices.contains(index) {
+                drawResultWords(of: model.changes[index], in: band, color: word.fill)
+            }
+        }
+    }
+
+    /// The changed words of a waiting change in the result, which still holds its base lines there.
+    private func drawResultWords(of change: MergeEditorModel.Change, in band: MergeEditorLayout.Band, color: NSColor) {
+        let font = FilesFonts.code
+        let left = change.canIgnore(.left)
+        let right = change.canIgnore(.right)
+        let taken = change.leftState == .taken || change.rightState == .taken
+        color.setFill()
+        for (offset, line) in band.lines.result.enumerated() where folded.starts.indices.contains(line) {
+            let key = BaseWordsKey(line: change.baseRange.lowerBound + offset, left: left, right: right, taken: taken)
+            let words = baseWords[key] ?? change.changedBaseWords(line: offset)
+            baseWords[key] = words
+            let top = band.top + CGFloat(offset) * MergeEditorMetrics.row + CodeTextView.centredBaseline - font.ascender
+            for word in words {
+                let range = NSRange(location: folded.starts[line] + word.lowerBound, length: word.count)
+                for rect in textView.rects(for: range) {
+                    NSRect(x: rect.minX, y: top, width: rect.width, height: font.ascender - font.descender).fill()
+                }
             }
         }
     }
@@ -846,21 +1227,23 @@ private final class MergeEditorCanvas: ClipWidthView {
         }
     }
 
-    /// A side's column: marked while the change waits, dimmed once it is settled; unmarked where the side kept the base.
+    /// A side's column: marked while the side waits, dimmed once it is taken or ignored or the change is settled;
+    /// unmarked where the side kept the base.
     private static func look(of change: MergeEditorModel.Change, on side: MergeEditorModel.Side) -> Look {
         guard change.kind.changes(side) else { return .plain }
-        if change.isResolved { return .settled }
+        if change.isResolved || change.state(of: side) != .open { return .settled }
         return change.kind.isConflict ? .conflict : .pending
     }
 
-    /// The result's column: marked while the change waits, the current conflict by the accent, green once a
-    /// side is taken.
+    /// The result's column: green once a side is taken, even while the other side of a conflict waits; marked
+    /// while nothing is taken and the change waits, the current conflict by the accent.
     private static func resultLook(of change: MergeEditorModel.Change, isCurrent: Bool) -> Look {
+        if change.leftState == .taken || change.rightState == .taken { return .taken }
         guard change.isResolved else {
             guard change.kind.isConflict else { return .pending }
             return isCurrent ? .current : .conflict
         }
-        return change.leftState == .taken || change.rightState == .taken ? .taken : .plain
+        return .plain
     }
 }
 

@@ -73,4 +73,54 @@ struct WordDiffTests {
         WordDiff.apply(to: &hunk)
         #expect(hunk.lines.map(\.changedRanges) == [[8..<9], [], [8..<10], [], []])
     }
+
+    @Test("A block's lines pair by position; the longer side's extra lines and an empty side have none")
+    func blockPairsLines() {
+        let ranges = WordDiff.changedRanges(
+            old: ["let a = 1", "let b = 2"],
+            new: ["let a = 10", "let b = 20", "let c = 3"]
+        )
+        #expect(ranges.old == [[8..<9], [8..<9]])
+        #expect(ranges.new == [[8..<10], [8..<10], []])
+        let inserted = WordDiff.changedRanges(old: [], new: ["let c = 3"])
+        #expect(inserted.old.isEmpty)
+        #expect(inserted.new == [[]])
+    }
+
+    @Test("A hunk gets the same highlights as pairing its lines one by one")
+    func applyMatchesPairs() {
+        let removed = ["let total = sum(items)", "call(a.b)", "// Configure the session", "say 👋 hello world"]
+        let added = ["let total = sum(values)", "call(x->y)", "return(request)", "say 👋 goodbye world", "extra"]
+        var lines: [DiffLine] = []
+        for (shape, count) in [(1, 1), (2, 3), (4, 2), (0, 2), (3, 0)] {
+            lines.append(DiffLine(kind: .context, text: "x", oldNumber: nil, newNumber: nil))
+            lines += removed.prefix(shape).map { DiffLine(kind: .removed, text: $0, oldNumber: nil, newNumber: nil) }
+            lines += added.prefix(count).map { DiffLine(kind: .added, text: $0, oldNumber: nil, newNumber: nil) }
+        }
+        var hunk = Hunk(oldStart: 1, oldCount: 0, newStart: 1, newCount: 0, header: "", lines: lines)
+        WordDiff.apply(to: &hunk)
+        // Each run of removed lines and the added run after it, paired by position.
+        var expected = lines.map { _ in [Range<Int>]() }
+        var index = 0
+        while index < lines.count {
+            guard lines[index].kind == .removed else {
+                index += 1
+                continue
+            }
+            let removedStart = index
+            while index < lines.count, lines[index].kind == .removed { index += 1 }
+            let addedStart = index
+            while index < lines.count, lines[index].kind == .added { index += 1 }
+            for offset in 0..<min(addedStart - removedStart, index - addedStart) {
+                let ranges = WordDiff.changedRanges(
+                    old: lines[removedStart + offset].text,
+                    new: lines[addedStart + offset].text
+                )
+                expected[removedStart + offset] = ranges.old
+                expected[addedStart + offset] = ranges.new
+            }
+        }
+        #expect(hunk.lines.map(\.changedRanges) == expected)
+        #expect(expected.contains { !$0.isEmpty })
+    }
 }

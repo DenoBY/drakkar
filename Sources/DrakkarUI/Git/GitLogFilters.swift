@@ -28,13 +28,14 @@ private enum FilterMetrics {
     /// A nested path row: files 24 in, folders 4.
     static let folderIndent = Scale.length(4)
     static let fileIndent = Scale.length(24)
-    /// The date range: two 76×26 fields, From/To labels above, Apply beside, `padding: 4px 8px 6px 30px`.
-    static let rangeField = Scale.size(width: 76, height: 26)
+    /// The date range: two fields 26 tall sharing the row, From/To labels above, Apply beside, `padding: 4px 8px 6px`,
+    /// the fields under the rows' icons.
+    static let rangeFieldHeight = Scale.length(26)
     static let rangeFont = Scale.font(11.5)
     static let rangeLabel = Scale.length(16)
     static let rangeInsets = NSEdgeInsets(
         top: Scale.length(4),
-        left: Scale.length(30),
+        left: 0,
         bottom: Scale.length(6),
         right: Scale.length(8)
     )
@@ -274,8 +275,8 @@ package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
         } else {
             list.header = nil
         }
-        list.footer = makeFooter(content.footer)
         let redraw = painter.show(content.rows)
+        list.footer = makeFooter(content.footer)
         if let hovered = hoveredID, !painter.hasRow(hovered) { hoveredID = nil }
         list.show(painter.items, selectedID: hoveredID, redraw: redraw)
         resizeToContent()
@@ -326,11 +327,12 @@ package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
             // The same days keep the fields, with what is typed there and the focus, through a git refresh.
             let view = range.flatMap { $0.from == from && $0.to == to ? $0.view : nil } ?? RangeRow(from: from, to: to)
             range = ShownRange(from: from, to: to, view: view)
+            view.left = painter.iconX
             view.onApply = { [weak self] start, end in
                 self?.close()
                 apply(start, end)
             }
-            return (view, Dims.rangeInsets.top + Dims.rangeLabel + Dims.rangeField.height + Dims.rangeInsets.bottom)
+            return (view, Dims.rangeInsets.top + Dims.rangeLabel + Dims.rangeFieldHeight + Dims.rangeInsets.bottom)
         case .hint(let text):
             range = nil
             let hint = HintRow(text)
@@ -502,6 +504,8 @@ private final class PopoverRowPainter {
     private var rows: [PopoverRow] = []
     private var lines: [PopoverLine] = []
     private var indexByID: [String: Int] = [:]
+    /// Whether a choice is on, so the choices keep a column for its ✓; without one their icons start at the edge.
+    private var hasCheckColumn = false
     private let label = TextStamp(style: DesignTokens.Text.labelCaps)
     private let title = TextStamp(font: Typography.row)
     private let note = TextStamp(style: DesignTokens.Text.monoSmall)
@@ -513,6 +517,9 @@ private final class PopoverRowPainter {
         let lines = rows.map(PopoverLine.init)
         guard lines != self.lines else { return false }
         self.lines = lines
+        hasCheckColumn = lines.contains { line in
+            if case .option(let look) = line { look.isOn } else { false }
+        }
         var items: [DrawnListItem] = []
         items.reserveCapacity(lines.count)
         var indexByID: [String: Int] = [:]
@@ -614,15 +621,25 @@ private final class PopoverRowPainter {
         title.draw(x: x, top: rect.minY, height: rect.height, width: titleWidth, in: view)
     }
 
+    /// Where the icons of the choices start in a row.
+    var iconX: CGFloat {
+        DesignTokens.Space.s8 + (hasCheckColumn ? FilterMetrics.checkMark + DesignTokens.Space.s8 : 0)
+    }
+
     private func drawOption(_ look: PopoverLine.OptionLook, in rect: NSRect, view: NSView) {
         typealias Dims = FilterMetrics
-        var x = rect.minX + DesignTokens.Space.s8
         if look.isOn {
             // The ✓ of the menus of Settings and Workspace settings.
             tick.set("✓", color: Theme.Color.textBody)
-            tick.draw(x: x, top: rect.minY, height: rect.height, width: Dims.checkMark, in: view)
+            tick.draw(
+                x: rect.minX + DesignTokens.Space.s8,
+                top: rect.minY,
+                height: rect.height,
+                width: Dims.checkMark,
+                in: view
+            )
         }
-        x += Dims.checkMark + DesignTokens.Space.s8
+        var x = rect.minX + iconX
         // A favourite's star and the current favourite's tag are solid, as in the branch menu.
         let fill = look.icon == .star || look.icon == .currentBranchFavourite ? look.iconColor : nil
         GitIconView.draw(look.icon, color: look.iconColor, fill: fill, in: Self.square(Dims.icon, x: x, in: rect))
@@ -681,6 +698,10 @@ private final class PopoverRowPainter {
 private final class RangeRow: FlippedView, NSTextFieldDelegate {
     /// Called with both days once they read as days; a field that does not gets a red border instead.
     var onApply: ((Date, Date) -> Void)?
+    /// Where the fields start, under the icons of the rows above.
+    var left: CGFloat = 0 {
+        didSet { if left != oldValue { needsLayout = true } }
+    }
     private let fromLabel = TextLabel("From", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let toLabel = TextLabel("To", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let from: FieldBox
@@ -721,15 +742,22 @@ private final class RangeRow: FlippedView, NSTextFieldDelegate {
     override func layout() {
         super.layout()
         typealias Dims = FilterMetrics
-        let field = Dims.rangeField
-        var x = Dims.rangeInsets.left
+        let gap = DesignTokens.Space.s6
+        let applyWidth = apply.intrinsicContentSize.width
+        // The fields share what Apply leaves, so it ends at the right inset as the rows' notes do.
+        let fieldWidth = max(0, (bounds.width - left - Dims.rangeInsets.right - applyWidth - gap * 2) / 2).rounded(
+            .down
+        )
+        let height = Dims.rangeFieldHeight
+        var x = left
         let labelTop = Dims.rangeInsets.top
         let fieldTop = labelTop + Dims.rangeLabel
         for (label, box) in [(fromLabel, from), (toLabel, to)] {
-            place(label, x: x, top: labelTop, height: Dims.rangeLabel, width: field.width)
-            box.frame = NSRect(x: x, y: fieldTop, width: field.width, height: field.height)
-            x += field.width + DesignTokens.Space.s6
+            place(label, x: x, top: labelTop, height: Dims.rangeLabel, width: fieldWidth)
+            box.frame = NSRect(x: x, y: fieldTop, width: fieldWidth, height: height)
+            x += fieldWidth + gap
         }
-        apply.frame = NSRect(x: x, y: fieldTop, width: apply.intrinsicContentSize.width, height: field.height)
+        let applyX = bounds.width - Dims.rangeInsets.right - applyWidth
+        apply.frame = NSRect(x: applyX, y: fieldTop, width: applyWidth, height: height)
     }
 }

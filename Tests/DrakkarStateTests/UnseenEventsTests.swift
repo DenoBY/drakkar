@@ -261,7 +261,7 @@ struct UnseenRingTests {
         #expect(project.unseenEvent(of: tab) == .done)
     }
 
-    @Test("Notice titles: project · copy, then the tab's own name or session title unless the copy has it, else its number among several")
+    @Test("Notice titles: project · copy, then the tab's name or session title the copy lacks, else its number")
     func noticeTitles() async throws {
         let harness = Harness()
         let agents = try await agents(harness)

@@ -1,3 +1,4 @@
+import DrakkarCore
 import Foundation
 
 /// The Merge… editor: two versions of a file joined by hand over the version both grew from.
@@ -109,9 +110,12 @@ package struct MergeEditorModel: Sendable, Hashable {
             return isResolvedBySides ? .ignored : .untouched
         }
 
-        /// Whether nothing more is asked of this change: a side taken, every side ignored, or edited by hand.
+        /// Whether nothing more is asked of this change: every side that changed the place taken or ignored, or
+        /// the result edited there by hand.
+        ///
+        /// Taking one side of a conflict leaves the other waiting: it can still go after it or be ignored.
         package var isResolved: Bool {
-            isEdited || leftState == .taken || rightState == .taken || isResolvedBySides
+            isEdited || [Side.left, .right].allSatisfy { !kind.changes($0) || state(of: $0) != .open }
         }
 
         /// Whether `»` or `«` of the side shows.
@@ -130,6 +134,60 @@ package struct MergeEditorModel: Sendable, Hashable {
         /// Whether `×` of the side shows.
         package func canIgnore(_ side: Side) -> Bool {
             canTake(side) && !isResolved
+        }
+
+        /// The words a line of the side changed against the base line in its place, while the side waits.
+        ///
+        /// Lines pair by position, as `WordDiff` pairs a block; a settled change, a side taken or
+        /// ignored and a line without a base line to compare have none.
+        ///
+        /// - Parameters:
+        ///   - side: The side whose line it is.
+        ///   - offset: The line's index in `lines(of: side)`.
+        /// - Returns: UTF-16 ranges in the line, without spaces at their ends.
+        package func changedWords(of side: Side, line offset: Int) -> [Range<Int>] {
+            let lines = lines(of: side)
+            guard canIgnore(side), base.indices.contains(offset), lines.indices.contains(offset) else { return [] }
+            let line = lines[offset]
+            return Self.trimmed(WordDiff.changedRanges(old: base[offset], new: line).new, in: line)
+        }
+
+        /// The words of a base line that a waiting side changed: what the result, the base until a side is
+        /// taken, would lose there.
+        ///
+        /// - Parameter offset: The line's index in `base`.
+        /// - Returns: UTF-16 ranges in the line, sorted, overlaps of the two sides joined, without spaces at
+        ///   their ends.
+        package func changedBaseWords(line offset: Int) -> [Range<Int>] {
+            guard base.indices.contains(offset), leftState != .taken, rightState != .taken else { return [] }
+            let line = base[offset]
+            let ranges = [Side.left, .right].flatMap { side -> [Range<Int>] in
+                let lines = lines(of: side)
+                guard canIgnore(side), lines.indices.contains(offset) else { return [] }
+                return WordDiff.changedRanges(old: line, new: lines[offset]).old
+            }
+            var joined: [Range<Int>] = []
+            for range in ranges.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+                if let last = joined.last, range.lowerBound <= last.upperBound {
+                    joined[joined.count - 1] = last.lowerBound..<max(last.upperBound, range.upperBound)
+                } else {
+                    joined.append(range)
+                }
+            }
+            return Self.trimmed(joined, in: line)
+        }
+
+        /// `ranges` without the spaces and tabs at their ends; a range of spaces only is dropped.
+        private static func trimmed(_ ranges: [Range<Int>], in line: String) -> [Range<Int>] {
+            let units = Array(line.utf16)
+            let isSpace = { (unit: UTF16.CodeUnit) in unit == 0x20 || unit == 0x09 }
+            return ranges.compactMap { range in
+                var lower = range.lowerBound
+                var upper = range.upperBound
+                while lower < upper, isSpace(units[lower]) { lower += 1 }
+                while upper > lower, isSpace(units[upper - 1]) { upper -= 1 }
+                return lower < upper ? lower..<upper : nil
+            }
         }
 
         private var isResolvedBySides: Bool {
@@ -217,6 +275,8 @@ package struct MergeEditorModel: Sendable, Hashable {
     /// Takes a side's lines of a change into the result (`»` / `«`); in a conflict whose other side is
     /// taken, they go after it.
     ///
+    /// A conflict whose other side only deleted the lines is resolved at once: that side has nothing to add.
+    ///
     /// - Parameters:
     ///   - side: The side to take.
     ///   - index: The change.
@@ -240,6 +300,9 @@ package struct MergeEditorModel: Sendable, Hashable {
             changes[index].isEdited = false
         }
         changes[index].set(.taken, side)
+        if change.kind.isConflict, change.lines(of: side.other).isEmpty, change.state(of: side.other) == .open {
+            changes[index].set(.ignored, side.other)
+        }
         settleCurrent()
         return edit
     }

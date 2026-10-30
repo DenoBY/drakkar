@@ -73,6 +73,10 @@ extension DesignTokens {
         package static let diffDelFill = RGBA(hex: 0xC75450, alpha: 0.16)
         /// Changed words inside a removed line.
         package static let diffDelWord = RGBA(hex: 0xC75450, alpha: 0.38)
+        /// Changed words inside a line of a waiting change in Merge…, on its diff-hunk-fill band.
+        package static let mergeChangeWord = RGBA(hex: 0x6897BB, alpha: 0.30)
+        /// Changed words inside a line of a waiting conflict in Merge…, on its prompt-fill band.
+        package static let mergeConflictWord = RGBA(hex: 0xBE9117, alpha: 0.30)
         /// Hunk header row background; its text is status-working.
         package static let diffHunkFill = RGBA(hex: 0x6897BB, alpha: 0.08)
         /// Cursor line of a focused diff on an unchanged row; in Final on every row. Its numbers are text-body.

@@ -4,12 +4,12 @@ import DrakkarUI
 /// The Merge… editor of the Review harness's `merge-editor` states, on a sample file.
 ///
 /// `ReviewStore.swift` of `fix-reattach` against `main`: five changes, two of them conflicts. Apply and Cancel
-/// only close it.
+/// only close it. With `longLines`, the first conflict is a line wider than a column, its changed words past the edge.
 @MainActor
 enum MergeEditorSample {
     /// Shows the editor over `window`, then presses the buttons named, in order, as VoiceOver would.
-    static func show(in window: NSWindow, pressing labels: [String] = []) {
-        MergeEditor.show(input, in: window, onApply: { _ in }, onCancel: {})
+    static func show(in window: NSWindow, pressing labels: [String] = [], longLines: Bool = false) {
+        MergeEditor.show(input(longLines: longLines), in: window, onApply: { _ in }, onCancel: {})
         window.contentView?.layoutSubtreeIfNeeded()
         for label in labels {
             _ = button(label, in: window.contentView)?.accessibilityPerformPress()
@@ -70,11 +70,23 @@ enum MergeEditorSample {
         .same(["    }", "}", ""]),
     ]
 
-    private static var input: MergeEditorInput {
+    /// The first conflict as one long call that each side changed near its end.
+    private static let longConflict = Part.both(
+        base: ["        let way = Way.merge(into: target, squash: prefs.squash, message: draft.message, timeout: 30)"],
+        left: ["        let way = Way.merge(into: target, squash: prefs.squash, message: draft.message, timeout: 60)"],
+        right: ["        let way = Way.merge(into: target, squash: true, message: draft.message, timeout: 30)"]
+    )
+
+    private static func input(longLines: Bool) -> MergeEditorInput {
         var base: [String] = []
         var left: [String] = []
         var right: [String] = []
-        for part in parts {
+        var conflicts = 0
+        for var part in parts {
+            if case .both = part {
+                conflicts += 1
+                if longLines, conflicts == 1 { part = longConflict }
+            }
             switch part {
             case .same(let lines):
                 base += lines

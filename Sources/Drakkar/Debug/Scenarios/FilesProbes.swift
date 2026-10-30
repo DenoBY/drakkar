@@ -142,3 +142,30 @@ extension UIProbe {
         String(describing: type(of: view)) == "CodeTextView"
     }
 }
+
+// MARK: - Merge…
+
+extension UIProbe {
+    /// The `×` of the right side of a conflict whose left side is taken, once the right gutter shows that side
+    /// still waiting: `«` to append it and `×` to ignore it.
+    ///
+    /// - Parameter editor: The Merge… dialog.
+    /// - Returns: The right gutter's `×`.
+    /// - Throws: A failure naming the gutter buttons on screen when the right side's are not both there.
+    func mergeRightSideWaiting(in editor: NSView) throws(ScenarioCheckFailure) -> NSView {
+        let middle = editor.convert(NSPoint(x: editor.bounds.midX, y: 0), to: nil).x
+        // The gutters are made anew on each change and laid out on the next pass.
+        let right = Self.subtree(editor).filter { view in
+            view is NSControl && Self.isOnScreen(view) && view.convert(view.bounds, to: nil).midX > middle
+        }
+        let labels = right.compactMap { $0.accessibilityLabel() }
+        let ignore = right.first { $0.accessibilityLabel() == "Ignore" }
+        guard labels.contains("Append to Result"), let ignore else {
+            throw ScenarioCheckFailure(
+                expected: "« Append to Result and × Ignore in the right gutter",
+                actual: labels.joined(separator: " | ")
+            )
+        }
+        return ignore
+    }
+}

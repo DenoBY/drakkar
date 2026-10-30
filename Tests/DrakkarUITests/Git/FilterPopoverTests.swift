@@ -429,6 +429,37 @@ struct FilterPopoverTests {
         #expect(field.stringValue == "05.10.26" && field.window === shown.window)
         withExtendedLifetime(shown.window) {}
     }
+
+    @Test(
+        "Date: the range's fields start under the icons, a ✓ column only when a choice is on, and Apply ends at the inset"
+    )
+    func rangeLayout() throws {
+        for isOn in [false, true] {
+            let shown = try show("Date") { _, choices in
+                choices.rangeOpen = true
+                return PopoverContent(
+                    rows: [
+                        .option(
+                            title: "Last 7 days",
+                            icon: .clock,
+                            iconColor: Theme.Color.textMuted,
+                            note: nil,
+                            isOn: isOn
+                        ) {
+                        }
+                    ],
+                    footer: .range(from: "01.10.26", to: "02.10.26") { _, _ in }
+                )
+            }
+            let from = try #require(find(FieldBox.self, in: shown.popover))
+            let row = try #require(from.superview)
+            let apply = try #require(find(ChromeButton.self, in: row))
+            let icons = DesignTokens.Space.s8 + (isOn ? 14 + DesignTokens.Space.s8 : 0)
+            #expect(abs(from.frame.minX - icons) < 0.01)
+            #expect(abs(apply.frame.maxX - (row.bounds.width - DesignTokens.Space.s8)) < 0.01)
+            withExtendedLifetime(shown.window) {}
+        }
+    }
 }
 
 private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
