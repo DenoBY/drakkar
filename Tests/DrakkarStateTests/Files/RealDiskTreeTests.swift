@@ -54,8 +54,10 @@ struct RealDiskTreeTests {
         )
         let store = FilesStore(project: project, services: services)
         store.start()
-        store.toggleIgnoredShown()
         #expect(await eventually { store.listings[store.copyPath]?.isLoaded == true && !store.rows.isEmpty })
+        // `vendor` is ignored and excluded: only the eye shows it.
+        #expect(store.rows.map(\.name) == ["app", ".gitignore", "composer.json", "NEW.md", "README.md"])
+        store.toggleExcludedShown()
         #expect(store.rows.map(\.name) == ["app", "vendor", ".gitignore", "composer.json", "NEW.md", "README.md"])
         #expect(store.rows.first { $0.name == "vendor" }?.mark == .ignored)
 

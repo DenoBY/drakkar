@@ -96,7 +96,7 @@ extension FilesStore {
         var open = expanded[copy] ?? []
         var next: Set<String> = []
         for folder in folders where open.contains(folder) {
-            guard let only = tree.onlyFolder(in: folder, showsIgnored: showsIgnored(in: copy)) else { continue }
+            guard let only = tree.onlyFolder(in: folder, showsExcluded: showsExcluded(in: copy)) else { continue }
             if open.insert(only).inserted { next.insert(only) }
         }
         guard !next.isEmpty else { return }

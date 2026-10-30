@@ -38,7 +38,7 @@ struct DiskTreeTests {
     @Test("Opening a folder reads it from disk, a level at a time; an ignored folder opens like any other")
     func opensLevelByLevel() async throws {
         let (store, project) = await makeStore()
-        store.toggleIgnoredShown()
+        store.toggleExcludedShown()
         disk(project, ["vendor/autoload.php", "vendor/laravel/framework/src.php", "app.php"], ignored: ["vendor/"])
         await store.refresh(project.main.path)
         #expect(store.rows.map(\.name) == ["vendor", "app.php"])
@@ -55,7 +55,6 @@ struct DiskTreeTests {
     @Test("A folder holding one folder opens it too, as one row")
     func chainOpens() async throws {
         let (store, project) = await makeStore()
-        store.toggleIgnoredShown()
         disk(project, ["Sources/Drakkar/App.swift", "Sources/Drakkar/Pane.swift", "README.md"])
         await store.refresh(project.main.path)
         store.toggle(try #require(row(store, "Sources")))
@@ -71,7 +70,7 @@ struct DiskTreeTests {
     @Test("A slow first read shows Loading… until the contents arrive; a quick one never does")
     func loading() async throws {
         let (store, project) = await makeStore()
-        store.toggleIgnoredShown()
+        store.toggleExcludedShown()
         disk(project, ["node_modules/x/index.js", "a.js"], ignored: ["node_modules/"])
         await store.refresh(project.main.path)
         files.entriesHeld.withLock { $0 = true }
@@ -144,19 +143,19 @@ struct DiskTreeTests {
         #expect(modified.documents.isEmpty)
     }
 
-    @Test("The eye hides ignored entries in the shown copy only, while Drakkar runs")
+    @Test("The eye shows excluded folders in the shown copy only, while Drakkar runs; ignored files show anyway")
     func eye() async throws {
         let (store, project) = await makeStore()
-        disk(project, [".env", "app.py"], ignored: [".env"])
+        disk(project, [".env", "app.py", "node_modules/x.js"], ignored: [".env", "node_modules/"])
         await store.refresh(project.main.path)
-        #expect(!store.showsIgnored)
-        #expect(store.rows.map(\.name) == ["app.py"])
-        store.toggleIgnoredShown()
-        #expect(store.showsIgnored)
+        #expect(!store.showsExcluded)
         #expect(store.rows.map(\.name) == [".env", "app.py"])
-        #expect(!store.showsIgnored(in: project.main.path.appending(path: "other")))
-        store.toggleIgnoredShown()
-        #expect(store.rows.count == 1)
+        store.toggleExcludedShown()
+        #expect(store.showsExcluded)
+        #expect(store.rows.map(\.name) == ["node_modules", ".env", "app.py"])
+        #expect(!store.showsExcluded(in: project.main.path.appending(path: "other")))
+        store.toggleExcludedShown()
+        #expect(store.rows.count == 2)
     }
 
     @Test("A folder that cannot be read opens to a note; an empty one has no row")
@@ -183,7 +182,7 @@ struct DiskTreeTests {
     @Test("Without git: Changes is unavailable and tool folders count as ignored")
     func plainFolder() async throws {
         let (store, project) = await makeStore(git: false)
-        store.toggleIgnoredShown()
+        store.toggleExcludedShown()
         disk(project, ["node_modules/x.js", "index.html"], ignored: ["node_modules/"])
         await store.refresh(project.main.path)
         store.filter = .changes

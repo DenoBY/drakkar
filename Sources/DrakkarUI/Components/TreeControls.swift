@@ -10,32 +10,32 @@ enum TreeControlsMetrics {
 }
 
 /// The buttons at the right end of a tree's header: Select opened file (Files only), Expand all, Collapse all,
-/// and the eye that shows or hides ignored files (Files only).
+/// and the eye that shows or hides excluded folders such as `node_modules` (Files only).
 ///
 /// A button with nothing to do is disabled, in `text-disabled`. No tooltips: the icons are the standard ones.
 final class TreeControls: FlippedView {
     var onLocate: (() -> Void)?
     var onExpandAll: (() -> Void)?
     var onCollapseAll: (() -> Void)?
-    var onToggleIgnored: (() -> Void)?
+    var onToggleExcluded: (() -> Void)?
     private let locate: ChromeButton?
     private let expand = ChromeButton(icon: .expandAll, style: .statusIcon)
     private let collapse = ChromeButton(icon: .collapseAll, style: .statusIcon)
     private let eye: ChromeButton?
 
-    /// Creates the buttons; `locates` adds Select opened file in front, `togglesIgnored` the eye at the end.
-    init(locates: Bool, togglesIgnored: Bool = false) {
+    /// Creates the buttons; `locates` adds Select opened file in front, `togglesExcluded` the eye at the end.
+    init(locates: Bool, togglesExcluded: Bool = false) {
         locate = locates ? ChromeButton(icon: .locate, style: .statusIcon) : nil
-        eye = togglesIgnored ? ChromeButton(icon: .eyeOff, style: .statusIcon) : nil
+        eye = togglesExcluded ? ChromeButton(icon: .eyeOff, style: .statusIcon) : nil
         super.init(frame: .zero)
         locate?.onPress = { [weak self] in self?.onLocate?() }
         expand.onPress = { [weak self] in self?.onExpandAll?() }
         collapse.onPress = { [weak self] in self?.onCollapseAll?() }
-        eye?.onPress = { [weak self] in self?.onToggleIgnored?() }
+        eye?.onPress = { [weak self] in self?.onToggleExcluded?() }
         locate?.setAccessibilityLabel("Select opened file")
         expand.setAccessibilityLabel("Expand all")
         collapse.setAccessibilityLabel("Collapse all")
-        eye?.setAccessibilityLabel("Show ignored files")
+        eye?.setAccessibilityLabel("Show excluded folders")
         for button in buttons {
             button.iconSize = TreeControlsMetrics.icon
             addSubview(button)
@@ -57,16 +57,17 @@ final class TreeControls: FlippedView {
         return count * TreeControlsMetrics.button + (count - 1) * TreeControlsMetrics.gap
     }
 
-    /// Disables the buttons with nothing to do; the eye is crossed out while ignored files are hidden (default) and pressed while they are shown.
-    func update(_ folds: TreeFolds, canLocate: Bool = false, hidesIgnored: Bool = false) {
+    /// Disables the buttons with nothing to do; the eye is crossed out while excluded folders are hidden (default)
+    /// and pressed while they are shown.
+    func update(_ folds: TreeFolds, canLocate: Bool = false, hidesExcluded: Bool = false) {
         if locate?.isEnabled != canLocate { locate?.isEnabled = canLocate }
         if expand.isEnabled != folds.canExpand { expand.isEnabled = folds.canExpand }
         if collapse.isEnabled != folds.canCollapse { collapse.isEnabled = folds.canCollapse }
-        guard let eye, eye.isOn == hidesIgnored else { return }
-        eye.isOn = !hidesIgnored
-        eye.icon = hidesIgnored ? .eyeOff : .eye
+        guard let eye, eye.isOn == hidesExcluded else { return }
+        eye.isOn = !hidesExcluded
+        eye.icon = hidesExcluded ? .eyeOff : .eye
         // What a press does, as the icon has no words.
-        eye.setAccessibilityLabel(hidesIgnored ? "Show ignored files" : "Hide ignored files")
+        eye.setAccessibilityLabel(hidesExcluded ? "Show excluded folders" : "Hide excluded folders")
     }
 
     override func layout() {

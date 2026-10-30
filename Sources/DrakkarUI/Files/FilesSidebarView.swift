@@ -16,7 +16,7 @@ package final class FilesSidebarView: FlippedView {
         selectedIndex: 0,
         compact: true
     )
-    private let controls = TreeControls(locates: true, togglesIgnored: true)
+    private let controls = TreeControls(locates: true, togglesExcluded: true)
     private let scroll = ChromeScrollView()
     private let table = TreeTableView()
     private var items: [TreeItem] = []
@@ -39,7 +39,7 @@ package final class FilesSidebarView: FlippedView {
         controls.onLocate = { [weak self] in self?.revealActiveFile() }
         controls.onExpandAll = { [weak store] in store?.expandAll() }
         controls.onCollapseAll = { [weak store] in store?.collapseAll() }
-        controls.onToggleIgnored = { [weak store] in store?.toggleIgnoredShown() }
+        controls.onToggleExcluded = { [weak store] in store?.toggleExcludedShown() }
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("tree"))
         table.addTableColumn(column)
         table.headerView = nil
@@ -85,7 +85,7 @@ package final class FilesSidebarView: FlippedView {
         filter.selectedIndex = store.shownFilter == .project ? 0 : 1
         filter.setDisabledReason(store.isRepository ? nil : "Not a git repository: nothing to compare with", at: 1)
         let rows = store.rows
-        controls.update(store.folds(of: rows), canLocate: store.active != nil, hidesIgnored: !store.showsIgnored)
+        controls.update(store.folds(of: rows), canLocate: store.active != nil, hidesExcluded: !store.showsExcluded)
         let loading = store.loadingFolders[store.copyPath] ?? []
         var next: [TreeItem] = rows.flatMap { row -> [TreeItem] in
             guard row.isFolder, row.isExpanded else { return [.row(row)] }
@@ -672,11 +672,12 @@ final class TreeCell: Surface {
         chevron.isHidden = !row.isFolder || row.isLoop
         chevron.icon = row.isExpanded ? .chevronDown : .chevronRight
         icon.content = row.isFolder ? .folder : FileIconContent(fileName: row.name)
-        icon.outlineColor = row.mark == .ignored ? Theme.Color.statusIdle : Theme.Color.textMuted
-        icon.isIgnored = row.mark == .ignored
+        icon.outlineColor = row.isDimmed ? Theme.Color.statusIdle : Theme.Color.textMuted
+        icon.isIgnored = row.isDimmed
         label.stringValue = row.name
         label.font = row.isFolder ? FilesFonts.folder : FilesFonts.row
-        label.color = Self.color(of: row.mark) ?? (isActive ? Theme.Color.textPrimary : Theme.Color.textBody)
+        let markColor = row.isDimmed ? Theme.Color.textMuted : Self.color(of: row.mark)
+        label.color = markColor ?? (isActive ? Theme.Color.textPrimary : Theme.Color.textBody)
         linkBadge.isHidden = row.link == nil
         target.isHidden = row.link == nil
         target.stringValue = row.link.map { "→ " + $0 } ?? ""
@@ -684,15 +685,15 @@ final class TreeCell: Surface {
         if let link = row.link {
             toolTip = "\(row.name) → \(link) (symbolic link)"
         } else {
-            toolTip = row.mark.map { "\(row.path) · \($0.word)" }
+            toolTip = row.word.map { "\(row.path) · \($0)" }
         }
         showsPointingHand = true
         spokenName = Self.spokenName(of: row)
     }
 
-    /// The row's path, a folder's with its `/`, then its mark: `src/`, `.env · ignored`.
+    /// The row's path, a folder's with its `/`, then its mark: `src/`, `.env · ignored`, `vendor/ · excluded`.
     static func spokenName(of row: FileTreeRow) -> String {
-        row.id + (row.mark.map { " · \($0.word)" } ?? "")
+        row.id + (row.word.map { " · \($0)" } ?? "")
     }
 
     /// A muted line in place of a row's name, such as Loading…, with an icon where the folder's would be.
