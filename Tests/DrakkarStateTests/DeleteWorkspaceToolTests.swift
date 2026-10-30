@@ -307,12 +307,10 @@ struct DeleteWorkspaceToolTests {
         // The workspace's agent starts a turn the moment ugrep is gone, before the removal's last check.
         let app = fixture.disk.app
         let agent = fixture.ownAgent
-        let prompt = Task { @MainActor in
-            while DiskWorkspaces.isRunning(pids[0]) { try? await Task.sleep(for: .milliseconds(1)) }
-            app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: agent))
+        fixture.disk.leftBehind.afterStop.withLock { hook in
+            hook = { @MainActor in app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: agent)) }
         }
         let result = await deleteByName(fixture)
-        await prompt.value
         #expect(result.isError)
         #expect(
             result.text

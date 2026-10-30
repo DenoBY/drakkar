@@ -57,6 +57,8 @@ final class DiskWorkspaces {
     private let mover: WorktreeTrash.Mover
     /// The app's worktree manager, which lets a test step in before each removal.
     private(set) var removals: RemovalSpy
+    /// The app's finder of what agents left running, which lets a test step in after each stop.
+    let leftBehind = LeftBehindSpy()
     private nonisolated(unsafe) var processes: [Int32] = []
 
     /// Flows in memory and the plugins made of them.
@@ -140,6 +142,7 @@ final class DiskWorkspaces {
             .following(self.flows)
             .worktrees(removals)
             .locating(with: locator)
+            .stopping(with: leftBehind)
         )
         let edits = PullRequestEdits()
         pullRequestEdits = edits
@@ -242,6 +245,7 @@ final class DiskWorkspaces {
             .following(flows)
             .worktrees(removals)
             .locating(with: locator)
+            .stopping(with: leftBehind)
         )
         center = Self.reviewCenter(edits: pullRequestEdits)
         app.reviews = center
@@ -588,6 +592,13 @@ extension StoreServices {
     fileprivate func locating(with locator: any ClaudeLocator) -> StoreServices {
         var services = self
         services.claudeLocator = locator
+        return services
+    }
+
+    /// The services with `leftBehind` in place of theirs.
+    fileprivate func stopping(with leftBehind: any LeftBehindProcesses) -> StoreServices {
+        var services = self
+        services.leftBehind = leftBehind
         return services
     }
 }
