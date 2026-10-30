@@ -92,8 +92,13 @@ struct ChangedFilesTreeTests {
         #expect(tree.subviews.map(ObjectIdentifier.init) == rows)
         #expect(lit(in: tree) == ["b.swift · modified"])
         #expect(try row("b.swift", in: tree).background == Theme.Color.surfaceSelected)
-        #expect(try counts("b.swift", in: tree).color == Theme.Color.textBody)
-        #expect(try counts("a.swift", in: tree).color == Theme.Color.textMuted)
+        // The counts keep their green on the lit row and on the others alike.
+        for path in ["a.swift", "b.swift"] {
+            let added =
+                try counts(path, in: tree).attributedStringValue
+                .attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+            #expect(added == Theme.Color.statusDone.nsColor)
+        }
         tree.keyDown(with: try down())
         #expect(picked == ["b.swift", "c.swift"])
         #expect(lit(in: tree) == ["c.swift · modified"])

@@ -637,7 +637,7 @@ private final class FolderRow: TreeRow {
         x += ReviewMetrics.chevron + gap
         place(icon, x: x, height: bounds.height)
         x += FileIcon.slot + gap
-        var right = bounds.width - ReviewMetrics.fileRowPadding
+        var right = bounds.width - ReviewMetrics.fileRowTrailing
         if let count {
             right -= measured(count).width
             place(count, x: right)
@@ -706,7 +706,7 @@ private final class GroupRow: TreeRow {
         var x = rowStart(depth)
         place(chevron, x: x, height: bounds.height)
         x += ReviewMetrics.chevron + gap
-        let right = bounds.width - ReviewMetrics.fileRowPadding
+        let right = bounds.width - ReviewMetrics.fileRowTrailing
         let countWidth = measured(count).width
         let titleWidth = min(measured(title).width, max(0, right - x - DesignTokens.Space.s8 - countWidth))
         place(title, x: x, width: titleWidth)
@@ -773,7 +773,7 @@ private final class ProjectRow: TreeRow {
         x += ReviewMetrics.chevron + gap
         place(icon, x: x, height: bounds.height)
         x += FileIcon.slot + gap
-        var right = bounds.width - ReviewMetrics.fileRowPadding - measured(stat).width
+        var right = bounds.width - ReviewMetrics.fileRowTrailing - measured(stat).width
         place(stat, x: right)
         if let notes {
             right -= gap + measured(notes).width
@@ -874,15 +874,7 @@ private final class FileRow: TreeRow {
     private let draft: DraftMark?
     private let notes: TextLabel?
     private let stat: TextLabel
-    /// Whether ``stat`` is `+a −d`, brighter on the current row.
-    private var statLights = false
     private let depth: Int
-
-    override var highlight: RGBA? {
-        didSet {
-            if statLights { stat.color = highlight != nil ? Theme.Color.textBody : Theme.Color.textMuted }
-        }
-    }
 
     init(
         _ file: ReviewFile,
@@ -908,12 +900,16 @@ private final class FileRow: TreeRow {
         } else if let standIn = file.countsStandIn {
             stat = TextLabel(standIn, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         } else {
-            var parts: [String] = []
-            if file.additions > 0 { parts.append("+\(file.additions)") }
-            if file.deletions > 0 { parts.append("−\(file.deletions)") }
-            let counts = parts.joined(separator: " ")
-            stat = TextLabel(counts, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-            statLights = true
+            // `+a −d` in green and red, as the counts of the targets and the commit dialog; none for a file
+            // whose lines did not change, such as a rename.
+            stat = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+            if file.additions > 0 || file.deletions > 0 {
+                stat.attributedStringValue = GitFormat.counts(
+                    additions: file.additions > 0 ? file.additions : nil,
+                    deletions: file.deletions,
+                    font: DesignTokens.Text.monoSmall.nsFont
+                )
+            }
         }
         super.init()
         showsPointingHand = true
@@ -953,7 +949,7 @@ private final class FileRow: TreeRow {
         var x = rowStart(depth) + ReviewMetrics.chevron + gap
         place(icon, x: x, height: bounds.height)
         x += FileIcon.slot + gap
-        var right = bounds.width - ReviewMetrics.fileRowPadding - measured(stat).width
+        var right = bounds.width - ReviewMetrics.fileRowTrailing - measured(stat).width
         place(stat, x: right)
         if let notes {
             right -= gap + measured(notes).width
