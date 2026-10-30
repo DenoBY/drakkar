@@ -48,7 +48,7 @@ extension UIProbe {
         return false
     }
 
-    /// The tree header button labelled `label`, such as `Show ignored files` (the eye).
+    /// The tree header button labelled `label`, such as `Show excluded folders` (the eye).
     func treeButton(_ label: String, in window: NSWindow) throws(ScenarioCheckFailure) -> ChromeButton {
         let found = views(in: window).compactMap { $0 as? FilesSidebarView }.flatMap(Self.subtree)
             .compactMap { $0 as? ChromeButton }.first { $0.accessibilityLabel() == label }
