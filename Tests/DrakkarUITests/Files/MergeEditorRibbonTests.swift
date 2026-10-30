@@ -65,9 +65,9 @@ struct MergeEditorRibbonTests {
         // A longer S squeezes the pattern so that it leaves off where the grid stands at the bend's far edge.
         let bent = MergeRibbon.dashes(length: 51, across: 478..<522)
         let period = bent.lengths[0] + bent.lengths[1]
-        let steps = 51 / period * MergeRibbon.dotStep
-        #expect(abs(steps.truncatingRemainder(dividingBy: MergeRibbon.dotStep) - 2) < 0.001)
-        #expect(abs(period - MergeRibbon.dotStep) < 0.2)
+        let steps = 51 / period * MergeEditorMetrics.dotStep
+        #expect(abs(steps.truncatingRemainder(dividingBy: MergeEditorMetrics.dotStep) - 2) < 0.001)
+        #expect(abs(period - MergeEditorMetrics.dotStep) < 0.2)
         #expect(abs(bent.lengths[1] - bent.lengths[0] * 2) < 0.001)
     }
 

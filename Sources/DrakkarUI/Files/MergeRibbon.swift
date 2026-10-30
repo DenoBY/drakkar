@@ -4,15 +4,12 @@ import CoreGraphics
 /// change, in the canvas's points.
 ///
 /// A ribbon fills the side's rows and the result's flat over the gutter's buttons and numbers and bends in an S
-/// between them; where a column has no line of the change, it narrows to a strip ``strip`` high on the border of two
-/// rows. A dotted line is a point high, in the point above the border it follows, its dots on every third point of
-/// the canvas's x: drawn piece by piece across the columns and the gutters, it runs on without a seam.
+/// between them; where a column has no line of the change, it narrows to a strip on the border of two rows. A dotted
+/// line is a dot high, in the dot above the border it follows, its dots on a step of the canvas's x: drawn piece by
+/// piece across the columns and the gutters, it runs on without a seam. The sizes are
+/// ``MergeEditorMetrics/ribbonStrip``, ``MergeEditorMetrics/dot`` and ``MergeEditorMetrics/dotStep``.
 enum MergeRibbon {
-    /// Height of the strip a ribbon narrows to where a column has no line of the change.
-    static let strip: CGFloat = 2
-    /// A dot of a dotted line, and the step from one dot to the next.
-    static let dot: CGFloat = 1
-    static let dotStep: CGFloat = 3
+    private typealias Dims = MergeEditorMetrics
 
     /// One edge of a resolved change's outline through a gutter: dotted flat over the side's and the result's parts,
     /// a dotted S across the bend between them.
@@ -26,16 +23,16 @@ enum MergeRibbon {
         var phase: CGFloat
     }
 
-    /// `span`, or a strip ``strip`` high about it when it is a point.
+    /// `span`, or a strip about it when it is a point.
     static func thick(_ span: Range<CGFloat>) -> Range<CGFloat> {
         guard span.isEmpty else { return span }
-        return (span.lowerBound - strip / 2)..<(span.lowerBound + strip / 2)
+        return (span.lowerBound - Dims.ribbonStrip / 2)..<(span.lowerBound + Dims.ribbonStrip / 2)
     }
 
-    /// Where a column with no line of a waiting change would get its lines: a strip ``strip`` high about the border
-    /// `y`, across `x`.
+    /// Where a column with no line of a waiting change would get its lines: a strip about the border `y`, across `x`.
     static func insertion(at y: CGFloat, across x: Range<CGFloat>) -> CGRect {
-        CGRect(x: x.lowerBound, y: y - strip / 2, width: x.upperBound - x.lowerBound, height: strip)
+        let strip = Dims.ribbonStrip
+        return CGRect(x: x.lowerBound, y: y - strip / 2, width: x.upperBound - x.lowerBound, height: strip)
     }
 
     /// The filled S across `bend` between the rows `start` at its left edge and `end` at its right one; a point
@@ -60,8 +57,8 @@ enum MergeRibbon {
         from start: CGFloat,
         to end: CGFloat
     ) -> Edge {
-        let from = CGPoint(x: bend.lowerBound, y: start - dot / 2)
-        let to = CGPoint(x: bend.upperBound, y: end - dot / 2)
+        let from = CGPoint(x: bend.lowerBound, y: start - Dims.dot / 2)
+        let to = CGPoint(x: bend.upperBound, y: end - Dims.dot / 2)
         let curve = CGMutablePath()
         curve.move(to: from)
         addS(to: curve, ending: to)
@@ -85,19 +82,19 @@ enum MergeRibbon {
     /// starts and ends in step with the grid of dots; and how far into the pattern it starts.
     static func dashes(length: CGFloat, across bend: Range<CGFloat>) -> (lengths: [CGFloat], phase: CGFloat) {
         let offset = gridOffset(bend.upperBound - bend.lowerBound)
-        let periods = max(0, ((length - offset) / dotStep).rounded())
-        let pattern = periods * dotStep + offset
+        let periods = max(0, ((length - offset) / Dims.dotStep).rounded())
+        let pattern = periods * Dims.dotStep + offset
         let scale = pattern > 0 ? length / pattern : 1
-        return ([dot * scale, (dotStep - dot) * scale], gridOffset(bend.lowerBound) * scale)
+        return ([Dims.dot * scale, (Dims.dotStep - Dims.dot) * scale], gridOffset(bend.lowerBound) * scale)
     }
 
     /// The left edges of the dots of a dotted line across `span`: every third point of the canvas.
     static func dots(across span: Range<CGFloat>) -> [CGFloat] {
-        var x = (span.lowerBound / dotStep).rounded(.up) * dotStep
+        var x = (span.lowerBound / Dims.dotStep).rounded(.up) * Dims.dotStep
         var result: [CGFloat] = []
-        while x + dot <= span.upperBound {
+        while x + Dims.dot <= span.upperBound {
             result.append(x)
-            x += dotStep
+            x += Dims.dotStep
         }
         return result
     }
@@ -140,8 +137,8 @@ enum MergeRibbon {
         return total
     }
 
-    /// How far `x` lies past the last dot's step of the grid, from 0 up to ``dotStep``.
+    /// How far `x` lies past the last dot's step of the grid, from 0 up to ``MergeEditorMetrics/dotStep``.
     private static func gridOffset(_ x: CGFloat) -> CGFloat {
-        x - (x / dotStep).rounded(.down) * dotStep
+        x - (x / Dims.dotStep).rounded(.down) * Dims.dotStep
     }
 }

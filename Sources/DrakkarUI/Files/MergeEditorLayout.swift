@@ -57,6 +57,11 @@ enum MergeEditorMetrics {
     static let rowButtonGap: CGFloat = 2
     static let rowIcon: CGFloat = 14
     static let rowIconStroke: CGFloat = 1.2
+    /// The ribbons and the dotted outline of a resolved change: a ribbon narrows to a strip 2 high where a column has
+    /// no line of the change; the outline's dots are 1-point squares on every third point of the canvas's x.
+    static let ribbonStrip: CGFloat = 2
+    static let dot: CGFloat = 1
+    static let dotStep: CGFloat = 3
     /// `×` of a joined conflict: 6 from the right edge of the result's column.
     static let undoInset: CGFloat = 6
     /// A strip of folded unchanged lines: 24 high, the dashes 10 from the words.

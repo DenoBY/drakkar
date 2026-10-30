@@ -1302,7 +1302,8 @@ private final class MergeEditorCanvas: ClipWidthView {
             }
             let top = spans.map(\.lowerBound).min() ?? 0
             let bottom = spans.map(\.upperBound).max() ?? 0
-            guard bottom + MergeRibbon.strip >= rect.minY, top - MergeRibbon.strip <= rect.maxY else { continue }
+            let reach = MergeEditorMetrics.ribbonStrip
+            guard bottom + reach >= rect.minY, top - reach <= rect.maxY else { continue }
             changes.append(ChangeRows(index: index, left: spans[0], result: spans[1], right: spans[2]))
         }
         return changes
@@ -1320,7 +1321,7 @@ private final class MergeEditorCanvas: ClipWidthView {
         zip(rows.bands, rows.column(column).segments).compactMap { band, segment in
             if case .fold = band.kind { return nil }
             let span = (segment.lowerBound + shift)..<(segment.upperBound + shift)
-            let reach = MergeRibbon.strip
+            let reach = MergeEditorMetrics.ribbonStrip
             return span.upperBound + reach >= rect.minY && span.lowerBound - reach <= rect.maxY ? (band, span) : nil
         }
     }
@@ -1423,7 +1424,7 @@ private final class MergeEditorCanvas: ClipWidthView {
         context.saveGState()
         context.addPath(edge.curve)
         context.setStrokeColor(color.nsColor.cgColor)
-        context.setLineWidth(MergeRibbon.dot)
+        context.setLineWidth(MergeEditorMetrics.dot)
         context.setLineDash(phase: edge.phase, lengths: edge.dashes)
         context.strokePath()
         context.restoreGState()
@@ -1432,8 +1433,9 @@ private final class MergeEditorCanvas: ClipWidthView {
     /// The dots of a dotted line in the point above the border `y`, on the canvas's grid across `x`, moved `offset`
     /// for a view whose x is not the canvas's.
     private func dots(across x: Range<CGFloat>, border y: CGFloat, offset: CGFloat = 0) -> [CGRect] {
-        MergeRibbon.dots(across: x).map { dot in
-            CGRect(x: dot + offset, y: y - MergeRibbon.dot, width: MergeRibbon.dot, height: MergeRibbon.dot)
+        let size = MergeEditorMetrics.dot
+        return MergeRibbon.dots(across: x).map { dot in
+            CGRect(x: dot + offset, y: y - size, width: size, height: size)
         }
     }
 
@@ -1539,9 +1541,9 @@ private final class MergeEditorCanvas: ClipWidthView {
         let layout = rows.column(.result)
         let shift = rowShift(.result)
         for marker in markers {
-            guard let top = layout.top(of: marker.line).map({ $0 + shift - (marker.rises ? MergeRibbon.dot : 0) })
-            else { continue }
-            let bottom = top + MergeEditorMetrics.row + (marker.rises ? MergeRibbon.dot : 0)
+            let rise = marker.rises ? MergeEditorMetrics.dot : 0
+            guard let top = layout.top(of: marker.line).map({ $0 + shift - rise }) else { continue }
+            let bottom = top + MergeEditorMetrics.row + rise
             guard bottom >= rect.minY, top <= rect.maxY else { continue }
             context.setFillColor(marker.color.nsColor.cgColor)
             context.fill(CGRect(x: strip.lowerBound, y: top, width: strip.length, height: bottom - top))
