@@ -122,13 +122,66 @@ extension HookEvent {
     /// The folders macOS links into `/private`.
     private static let privateLinks = ["/private/var/", "/private/tmp/", "/private/etc/"]
 
-    /// The first line of `command` that has text, without `cd <root> &&` before it; `nil` when there
-    /// is none.
+    /// The first line of `command` that runs something, without `cd <root> &&` and variables set
+    /// before it; the first line with text when every line only sets variables, `nil` when there is none.
     static func shownCommand(_ command: String, root: String) -> String? {
         let lines = command.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
         guard let first = lines.first(where: { !$0.isEmpty }) else { return nil }
-        let rest = droppingCD(first, root: root)
-        return rest.isEmpty ? first : rest
+        for line in lines where !line.isEmpty {
+            let rest = droppingAssignments(droppingCD(droppingAssignments(line), root: root))
+            if !rest.isEmpty { return rest }
+        }
+        return first
+    }
+
+    /// `line` without the variables it sets before its command, such as `S=/tmp/x; ` or
+    /// `export A="b c" && `; `FOO=1 make` keeps `FOO=1`, as it is part of the command.
+    private static func droppingAssignments(_ line: String) -> String {
+        var rest = Substring(line)
+        while true {
+            var head = rest
+            if head.hasPrefix("export ") { head = head.dropFirst(7).drop { $0 == " " } }
+            guard let value = assignmentValue(head) else { break }
+            var after = value.drop { $0 == " " }
+            if after.hasPrefix("&&") {
+                after = after.dropFirst(2)
+            } else if after.hasPrefix(";") {
+                after = after.dropFirst()
+            } else if !after.isEmpty {
+                break
+            }
+            rest = after.drop { $0 == " " }
+        }
+        return String(rest)
+    }
+
+    /// What follows `NAME=value` at the start of `text`; `nil` when it does not start with one.
+    ///
+    /// The value ends at a space, `;` or `&` outside quotes and `$(…)`.
+    private static func assignmentValue(_ text: Substring) -> Substring? {
+        guard let equals = text.firstIndex(of: "="), equals != text.startIndex,
+            let start = text.first, start == "_" || start.isLetter,
+            text[..<equals].allSatisfy({ $0 == "_" || $0.isLetter || $0.isNumber })
+        else { return nil }
+        var quote: Character?
+        var depth = 0
+        var index = text.index(after: equals)
+        while index < text.endIndex {
+            let character = text[index]
+            if let open = quote {
+                if character == open { quote = nil }
+            } else if character == "\"" || character == "'" {
+                quote = character
+            } else if character == "(" {
+                depth += 1
+            } else if character == ")" {
+                depth -= 1
+            } else if depth == 0, character == " " || character == ";" || character == "&" {
+                break
+            }
+            index = text.index(after: index)
+        }
+        return quote == nil && depth == 0 ? text[index...] : nil
     }
 
     /// `line` without a leading `cd <root> &&`, `cd "<root>" &&` or `cd '<root>' &&`.

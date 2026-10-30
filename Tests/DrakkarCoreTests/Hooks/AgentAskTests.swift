@@ -60,7 +60,7 @@ struct AgentAskTests {
         #expect(long.hasPrefix(String(asked.subject.dropLast())))
     }
 
-    @Test("A command: its first line, without cd into the workspace")
+    @Test("A command: its first line that runs something, without cd into the workspace and variables set before it")
     func command() throws {
         let input = #"{"command":"python3 -m pytest -x\necho done","description":"Run the tests"}"#
         let run = try #require(try ask("Bash", input))
@@ -70,6 +70,11 @@ struct AgentAskTests {
         #expect(try ask("Bash", #"{"command":"cd \"\#(root)/\" &&  make"}"#)?.subject == "make")
         #expect(try ask("Bash", #"{"command":"cd \#(root)2 && make"}"#)?.subject == "cd \(root)2 && make")
         #expect(try ask("Bash", #"{"command":"cd /tmp && make"}"#)?.subject == "cd /tmp && make")
+        #expect(try ask("Bash", #"{"command":"S=/tmp/claude/scratchpad; cd \#(root) && make"}"#)?.subject == "make")
+        #expect(try ask("Bash", #"{"command":"export A=\"b c\" && B=$(pwd) && ls $A"}"#)?.subject == "ls $A")
+        #expect(try ask("Bash", #"{"command":"S=/tmp/claude/scratchpad\ncat $S/log"}"#)?.subject == "cat $S/log")
+        #expect(try ask("Bash", #"{"command":"FOO=1 make"}"#)?.subject == "FOO=1 make")
+        #expect(try ask("Bash", #"{"command":"S=/tmp/x"}"#)?.subject == "S=/tmp/x")
         #expect(try ask("Bash", #"{"command":"\n  \n"}"#)?.line == "Asks to use · Bash")
     }
 
