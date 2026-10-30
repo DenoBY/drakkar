@@ -45,7 +45,8 @@ enum GitLogFiltersScenario {
         } expect: {
             let rows = try options("Branch", in: window, s: s)
             try ScenarioCheckFailure.requireEqual(rows.map(\.name), ["All branches", "main", branch], "the branches")
-            try s.check(rows.first?.isSelected == true, "All branches selected", got: names(rows))
+            // The fill follows the pointer; the choice that is on says so itself.
+            try s.check(rows.first?.value == "selected", "All branches selected", got: names(rows))
         }
         await s.shot("branch-filter", of: window)
 
@@ -156,6 +157,6 @@ enum GitLogFiltersScenario {
     }
 
     private static func names(_ rows: [AccessibleElement]) -> String {
-        rows.map { $0.isSelected ? "[\($0.name)]" : $0.name }.joined(separator: " | ")
+        rows.map { $0.value == "selected" ? "[\($0.name)]" : $0.name }.joined(separator: " | ")
     }
 }

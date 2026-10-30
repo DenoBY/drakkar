@@ -499,6 +499,7 @@ struct SettingsSelect: View {
                         }
                         .settingsButtonStyle(enabled: option.isEnabled)
                         .disabled(!option.isEnabled)
+                        .accessibilityAddTraits(isOn ? .isSelected : [])
                         .onHover { isInside in
                             if isInside {
                                 hoveredOption = option.id

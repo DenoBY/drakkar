@@ -113,6 +113,7 @@ struct SettingsMenu: View {
         .settingsButtonStyle(enabled: item.isEnabled)
         .disabled(!item.isEnabled)
         .help(item.help ?? "")
+        .accessibilityAddTraits(item.isTicked == true || item.isCurrent ? .isSelected : [])
         .onHover { hover(item, $0) }
     }
 
@@ -157,6 +158,7 @@ struct SettingsMenu: View {
         .settingsButtonStyle(enabled: item.isEnabled)
         .disabled(!item.isEnabled)
         .help(item.help ?? "")
+        .accessibilityAddTraits(item.isTicked == true || item.isCurrent ? .isSelected : [])
         .onHover { hover(item, $0) }
     }
 
@@ -246,7 +248,9 @@ struct SettingsTick: View {
     var isOn: Bool
     @Environment(\.settingsFonts) private var fonts
 
+    // VoiceOver hears the row selected instead: an invisible ✓ would name every row.
     var body: some View {
         Text("✓").font(fonts.small).foregroundStyle(isOn ? Theme.Color.textBody.color : .clear)
+            .accessibilityHidden(true)
     }
 }
