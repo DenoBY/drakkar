@@ -71,6 +71,12 @@ enum GitColors {
         kind == .deleted
     }
 
+    /// The icon of a changed file: by its type, but the plain grey outline for a deleted one, so every
+    /// deleted file reads as grey as its struck-out name, a coloured type icon too.
+    static func icon(_ name: String, kind: FileChangeKind) -> FileIconContent {
+        kind == .deleted ? .outline(.file) : FileIconContent(fileName: name)
+    }
+
     /// The kind letter of the Git log and the commit diff tab: `A`, `M`, `D`.
     static func letter(_ kind: FileChangeKind) -> String {
         switch kind {

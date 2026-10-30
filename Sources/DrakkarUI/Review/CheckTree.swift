@@ -225,7 +225,7 @@ final class CheckTree: FlippedView {
                 depth: depth,
                 isOpen: nil,
                 state: box,
-                icon: FileIconContent(fileName: file.name),
+                icon: GitColors.icon(file.name, kind: file.kind),
                 name: GitColors.name(file.name, kind: file.kind, font: Typography.row),
                 trailing: counts.label(),
                 stretchesName: true

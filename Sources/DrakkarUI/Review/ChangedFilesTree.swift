@@ -884,7 +884,7 @@ private final class FileRow: TreeRow {
         mark: Mark
     ) {
         self.depth = depth
-        icon = FileIconView(FileIconContent(fileName: file.name))
+        icon = FileIconView(GitColors.icon(file.name, kind: file.kind))
         icon.isIgnored = GitColors.dimsIcon(file.kind)
         name =
             mark == .unreadable

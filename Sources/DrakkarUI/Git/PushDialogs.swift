@@ -18,7 +18,7 @@ private enum PushMetrics {
     /// A row of the list: two lines in `padding: 4px 8px`, at least 44 tall.
     static let commitRow = Scale.length(44)
     static let filesHeader = Scale.length(30)
-    /// The tree's room inside the files: `padding: 4px 6px 6px`.
+    /// The tree's room inside the files: `padding: 4px 0 6px 6px`, nothing on the right by the scroller.
     static let filesPadding = Scale.size(width: 6, height: 4)
     static let filesBottom = Scale.length(6)
     /// Push rejected: `padding: 14px 16px 0`, 12 between parts, incoming rows 28 in a `4px 10px` box.
@@ -428,18 +428,15 @@ private final class PushBody: FlippedView, DialogBody {
         filesHeader.place(filesWhat, x: left, height: lineHeight, width: filesWhat.fittingWidth)
         left += filesWhat.fittingWidth + gap
         filesHeader.place(filesCount, x: left, height: lineHeight, width: filesCount.fittingWidth)
+        // The lines follow the count of files: right-aligned they stood short of the column of the files'
+        // counts, the buttons being in its way.
+        left += filesCount.fittingWidth + gap
+        filesHeader.place(filesTotals, x: left, height: lineHeight, width: filesTotals.fittingWidth)
         // The buttons pad themselves: they reach 6 points into the header's padding.
         let controlsWidth = controls.width
         let controlsX = filesWidth - DesignTokens.Space.s6 - controlsWidth
         let button = TreeControlsMetrics.button
         controls.frame = NSRect(x: controlsX, y: (lineHeight - button) / 2, width: controlsWidth, height: button)
-        let totalsWidth = filesTotals.fittingWidth
-        filesHeader.place(
-            filesTotals,
-            x: controlsX - DesignTokens.Space.s8 - totalsWidth,
-            height: lineHeight,
-            width: totalsWidth
-        )
         fileScroll.frame = NSRect(x: 0, y: headerHeight, width: filesWidth, height: max(0, height - headerHeight))
         fileList.resize(width: fileScroll.contentSize.width)
     }
@@ -578,7 +575,8 @@ private final class PushFilesView: FlippedView, ClipWidthDocument {
 
     func resize(width: CGFloat) {
         let padding = PushMetrics.filesPadding
-        tree.resize(width: max(0, width - padding.width * 2))
+        // Padded on the left only: the rows' own counts keep clear of the scroller on the right.
+        tree.resize(width: max(0, width - padding.width))
         tree.setFrameOrigin(NSPoint(x: padding.width, y: padding.height))
         setFrameSize(NSSize(width: width, height: padding.height + tree.frame.height + PushMetrics.filesBottom))
     }
