@@ -55,9 +55,7 @@ struct UnreadableFilesTests {
         list.frame = NSRect(x: 0, y: 0, width: 300, height: 400)
         list.show(files, tracked: 0, selected: nil, notes: [:], openUnversioned: [""])
         list.layoutSubtreeIfNeeded()
-        let words = treeRows(of: list).map { row in
-            row.subviews.compactMap { ($0 as? TextLabel)?.stringValue }
-        }
+        let words = (changedFilesTree(of: list)?.drawnTexts() ?? []).map { row in row.map(\.plain) }
         #expect(words.contains(["dump.sql", "3.1 MB"]))
         #expect(words.contains(["legacy.csv", ""]))
         #expect(words.contains(["logo.png", "bin"]))

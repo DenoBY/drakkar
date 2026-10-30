@@ -54,26 +54,32 @@ struct ChangedFilesTreeTests {
         )
     }
 
+    /// The rows as VoiceOver reads them, top to bottom.
+    private func rows(of tree: ChangedFilesTree) -> [NSAccessibilityElement] {
+        (tree.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
+    }
+
+    private func labels(of tree: ChangedFilesTree) -> [String] {
+        rows(of: tree).compactMap { $0.accessibilityLabel() }
+    }
+
     /// The row whose VoiceOver label starts with `path`: `src` for a folder, `src/a.swift · modified` for a file.
-    private func row(_ path: String, in tree: ChangedFilesTree) throws -> Surface {
+    private func row(_ path: String, in tree: ChangedFilesTree) throws -> NSAccessibilityElement {
         try #require(
-            tree.subviews.compactMap { $0 as? Surface }.first {
+            rows(of: tree).first {
                 $0.accessibilityLabel() == path || $0.accessibilityLabel()?.hasPrefix("\(path) · ") == true
             }
         )
     }
 
+    /// The rows VoiceOver reads as selected: the lit one.
     private func lit(in tree: ChangedFilesTree) -> [String] {
-        tree.subviews.compactMap { $0 as? Surface }.filter { $0.background != nil }.compactMap {
-            $0.accessibilityLabel()
-        }
+        rows(of: tree).filter { $0.isAccessibilitySelected() }.compactMap { $0.accessibilityLabel() }
     }
 
-    /// The `+a −d` of a file row.
-    private func counts(_ path: String, in tree: ChangedFilesTree) throws -> TextLabel {
-        try #require(
-            try row(path, in: tree).subviews.compactMap { $0 as? TextLabel }.first { $0.stringValue.hasPrefix("+") }
-        )
+    /// The `+a −d` drawn on a file row.
+    private func counts(_ path: String, in tree: ChangedFilesTree) throws -> NSAttributedString {
+        try #require(tree.drawnCounts(of: path))
     }
 
     @Test("↓ lights the next file on the rows already there, and the cursor moves on from it")
@@ -87,35 +93,35 @@ struct ChangedFilesTreeTests {
             select?(path)
         }
         #expect(tree.takeFocus())
-        let rows = tree.subviews.map(ObjectIdentifier.init)
+        let rows = rows(of: tree).map(ObjectIdentifier.init)
         tree.keyDown(with: try down())
-        #expect(tree.subviews.map(ObjectIdentifier.init) == rows)
+        #expect(self.rows(of: tree).map(ObjectIdentifier.init) == rows)
         #expect(lit(in: tree) == ["b.swift · modified"])
-        #expect(try row("b.swift", in: tree).background == Theme.Color.surfaceSelected)
+        #expect(tree.fill(ofRow: "b.swift") == Theme.Color.surfaceSelected)
+        #expect(tree.fill(ofRow: "a.swift") == nil)
         // The counts keep their green on the lit row and on the others alike.
         for path in ["a.swift", "b.swift"] {
-            let added =
-                try counts(path, in: tree).attributedStringValue
-                .attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+            let added = try counts(path, in: tree).attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
             #expect(added == Theme.Color.statusDone.nsColor)
         }
         tree.keyDown(with: try down())
         #expect(picked == ["b.swift", "c.swift"])
         #expect(lit(in: tree) == ["c.swift · modified"])
         #expect(window.makeFirstResponder(nil))
-        #expect(try row("c.swift", in: tree).background == Theme.Color.surfaceSelectedInactive)
+        #expect(tree.fill(ofRow: "c.swift") == Theme.Color.surfaceSelectedInactive)
     }
 
     @Test("Another set of files builds the rows again, the selected file still lit")
     func newFilesRebuild() throws {
         let tree = tree([file("a.swift"), file("b.swift")], selected: "b.swift")
-        let rows = Set(tree.subviews.map(ObjectIdentifier.init))
+        // Kept, so that a new row is not given the address of a row let go.
+        let before = rows(of: tree)
         tree.show([file("a.swift"), file("b.swift"), file("c.swift")], selected: "b.swift")
-        #expect(tree.subviews.count == 3)
-        #expect(rows.isDisjoint(with: tree.subviews.map(ObjectIdentifier.init)))
+        #expect(rows(of: tree).count == 3)
+        #expect(Set(before.map(ObjectIdentifier.init)).isDisjoint(with: rows(of: tree).map(ObjectIdentifier.init)))
         #expect(lit(in: tree) == ["b.swift · modified"])
         tree.show([file("a.swift"), file("b.swift", additions: 4), file("c.swift")], selected: "b.swift")
-        #expect(try counts("b.swift", in: tree).stringValue == "+4")
+        #expect(try counts("b.swift", in: tree).string == "+4")
     }
 
     @Test("A closed folder stays closed as the cursor moves and the files change")
@@ -126,12 +132,12 @@ struct ChangedFilesTreeTests {
         tree.keyDown(with: try up())
         #expect(lit(in: tree) == ["src"])
         tree.keyDown(with: try left())
-        #expect(tree.subviews.count == 2)
+        #expect(rows(of: tree).count == 2)
         tree.keyDown(with: try down())
         #expect(lit(in: tree) == ["top.swift · modified"])
-        #expect(tree.subviews.count == 2)
+        #expect(rows(of: tree).count == 2)
         tree.show(files + [file("src/c.swift")], selected: "top.swift")
-        #expect(tree.subviews.compactMap { $0.accessibilityLabel() } == ["src", "top.swift · modified"])
+        #expect(labels(of: tree) == ["src", "top.swift · modified"])
     }
 
     @Test("Selecting an untracked file in a closed UNVERSIONED folder opens the folder and lights the file")
@@ -144,9 +150,9 @@ struct ChangedFilesTreeTests {
         let tree = ChangedFilesTree(frame: NSRect(x: 0, y: 0, width: 280, height: 0))
         window.contentView?.addSubview(tree)
         tree.show(files, selected: "a.swift", openUnversioned: [""])
-        #expect(tree.subviews.count == 3)
+        #expect(rows(of: tree).count == 3)
         tree.show(files, selected: "new/x.txt", openUnversioned: [""])
-        #expect(tree.subviews.count == 5)
+        #expect(rows(of: tree).count == 5)
         #expect(lit(in: tree) == ["new/x.txt · not in git"])
     }
 
@@ -162,13 +168,12 @@ struct ChangedFilesTreeTests {
         }
         tree.show(files, selected: "a.swift", openUnversioned: [])
         #expect(tree.takeFocus())
-        let group = try row("Unversioned files", in: tree)
-        group.mouseDown(with: try click(1))
+        tree.mouseDown(with: try click(1, on: try row("Unversioned files", in: tree), in: tree))
         #expect(open)
         #expect(lit(in: tree) == ["a.swift · modified"])
         let reopened = try row("Unversioned files", in: tree)
-        reopened.mouseDown(with: try click(1))
-        reopened.mouseDown(with: try click(2))
+        tree.mouseDown(with: try click(1, on: reopened, in: tree))
+        tree.mouseDown(with: try click(2, on: reopened, in: tree))
         #expect(!open)
         #expect(lit(in: tree) == ["a.swift · modified"])
     }
@@ -191,22 +196,23 @@ struct ChangedFilesTreeTests {
             tree.show(files, projects: projects, selected: "api/a.swift", openUnversioned: open)
         }
         tree.show(files, projects: projects, selected: "api/a.swift")
-        let groups = tree.subviews.compactMap { $0 as? Surface }.filter {
-            $0.accessibilityLabel()?.hasPrefix("Unversioned files") == true
-        }
+        let groups = rows(of: tree).filter { $0.accessibilityLabel()?.hasPrefix("Unversioned files") == true }
         try #require(groups.count == 2)
-        groups[1].mouseDown(with: try click(1))
+        tree.mouseDown(with: try click(1, on: groups[1], in: tree))
         #expect(open == ["web/"])
-        let labels = tree.subviews.compactMap { ($0 as? Surface)?.accessibilityLabel() }
+        let labels = labels(of: tree)
         #expect(labels.contains { $0.hasPrefix("web/x.txt") })
         #expect(!labels.contains { $0.hasPrefix("api/x.txt") })
     }
 
-    private func click(_ count: Int) throws -> NSEvent {
-        try #require(
+    /// A click of `count` at the middle of `row`, right of its texts.
+    private func click(_ count: Int, on row: NSAccessibilityElement, in tree: ChangedFilesTree) throws -> NSEvent {
+        let frame = row.accessibilityFrameInParentSpace()
+        let location = tree.convert(NSPoint(x: 200, y: frame.midY), to: nil)
+        return try #require(
             NSEvent.mouseEvent(
                 with: .leftMouseDown,
-                location: NSPoint(x: 200, y: 5),
+                location: location,
                 modifierFlags: [],
                 timestamp: 0,
                 windowNumber: window.windowNumber,

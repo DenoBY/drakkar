@@ -7,12 +7,9 @@ import Testing
 @MainActor
 @Suite("CHANGED FILES rows to VoiceOver")
 struct ChangedFileRowAccessibilityTests {
-    private func rows(of tree: ChangedFilesTree) -> [NSView] {
-        Self.subtree(tree).filter { $0.accessibilityRole() == .button }
-    }
-
-    private static func subtree(_ view: NSView) -> [NSView] {
-        [view] + view.subviews.flatMap(subtree)
+    private func rows(of tree: ChangedFilesTree) -> [NSAccessibilityElement] {
+        (tree.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
+            .filter { $0.accessibilityRole() == .button }
     }
 
     private func tree(_ files: [ReviewFile]) -> ChangedFilesTree {
@@ -42,5 +39,42 @@ struct ChangedFileRowAccessibilityTests {
         let todo = try #require(rows(of: tree).first { $0.accessibilityLabel() == "todo.txt · modified" })
         #expect(todo.accessibilityPerformPress())
         #expect(selected == ["todo.txt"])
+    }
+
+    @Test("The tree is a list named for VoiceOver, its rows in the order they are drawn")
+    func list() {
+        let tree = tree([ReviewFile(path: "daemon/conn.py", kind: .modified, additions: 3, deletions: 1)])
+        #expect(tree.accessibilityRole() == .list)
+        #expect(tree.accessibilityLabel() == "Changed files")
+        #expect(rows(of: tree).compactMap { $0.accessibilityLabel() } == ["daemon", "daemon/conn.py · modified"])
+    }
+
+    @Test("A file row reads its counts after its name; a folder row whether it is open and how many files it has")
+    func values() throws {
+        let tree = tree([
+            ReviewFile(path: "daemon/conn.py", kind: .modified, additions: 3, deletions: 1),
+            ReviewFile(path: "daemon/session.py", kind: .added, additions: 2, deletions: 0),
+        ])
+        let rows = rows(of: tree)
+        let folder = try #require(rows.first { $0.accessibilityLabel() == "daemon" })
+        #expect(folder.accessibilityValue() as? String == "open, 2 files")
+        let file = try #require(rows.first { $0.accessibilityLabel() == "daemon/conn.py · modified" })
+        #expect(file.accessibilityValue() as? String == "+3 −1")
+    }
+
+    @Test("Collapse and Expand fold a folder, as a click on its chevron does")
+    func foldActions() throws {
+        let tree = tree([ReviewFile(path: "daemon/conn.py", kind: .modified, additions: 3, deletions: 1)])
+        let folder = try #require(rows(of: tree).first { $0.accessibilityLabel() == "daemon" })
+        let collapse = try #require(folder.accessibilityCustomActions()?.first)
+        #expect(collapse.name == "Collapse")
+        #expect(collapse.handler?() == true)
+        #expect(rows(of: tree).compactMap { $0.accessibilityLabel() } == ["daemon"])
+        let closed = try #require(rows(of: tree).first)
+        #expect(closed.accessibilityValue() as? String == "closed, 1 file")
+        let expand = try #require(closed.accessibilityCustomActions()?.first)
+        #expect(expand.name == "Expand")
+        #expect(expand.handler?() == true)
+        #expect(rows(of: tree).count == 2)
     }
 }

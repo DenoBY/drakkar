@@ -104,6 +104,7 @@ package final class ReviewFileList: Surface {
         agentScrollView.autohidesScrollers = true
         agentScrollView.documentView = agentTree
         agentTree.countsFolderFiles = false
+        agentTree.listLabel = "Synced files"
         agentScrollView.tracksContentWidth = true
         tree.onResize = { [weak self] in self?.relayoutForAgentFiles() }
         agentTree.onResize = { [weak self] in self?.relayoutForAgentFiles() }

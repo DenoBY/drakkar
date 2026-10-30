@@ -23,11 +23,16 @@ func laravelChanges() -> [ReviewFile] {
     }
 }
 
-/// The row views of CHANGED FILES, top to bottom.
+/// The tree of CHANGED FILES.
 @MainActor
-func treeRows(of list: ReviewFileList) -> [NSView] {
-    let scroll = list.subviews.compactMap { $0 as? NSScrollView }.first
-    return scroll?.documentView?.subviews ?? []
+func changedFilesTree(of list: ReviewFileList) -> ChangedFilesTree? {
+    list.subviews.compactMap { $0 as? NSScrollView }.first?.documentView as? ChangedFilesTree
+}
+
+/// The rows of CHANGED FILES as VoiceOver reads them, top to bottom.
+@MainActor
+func treeRows(of list: ReviewFileList) -> [NSAccessibilityElement] {
+    (changedFilesTree(of: list)?.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
 }
 
 @MainActor
@@ -49,7 +54,7 @@ struct ReviewResizeTests {
         let inner = 400 - ReviewMetrics.filesPadding * 2
         let clip = list.subviews.compactMap { $0 as? NSScrollView }.first?.contentSize.width ?? 0
         #expect(clip > inner / 2 && clip <= inner)
-        #expect(rows.allSatisfy { $0.frame.width == clip })
+        #expect(rows.allSatisfy { $0.accessibilityFrameInParentSpace().width == clip })
     }
 
     @Test("Dragging an edge reports every move and ends once; a click without a move does not end a drag")

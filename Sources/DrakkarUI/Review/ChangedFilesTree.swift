@@ -2,10 +2,14 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// A tree of changed files, shared by Review's CHANGED FILES and the files of a commit in the Git log.
+/// A tree of changed files, shared by Review's CHANGED FILES, the files of a commit in the Git log and Push.
 ///
 /// Folders are nested and compacted, file names in the colour of their change, with a pencil for a note
 /// draft, note counts and `+a −d`. Untracked files sit in the UNVERSIONED group, the last row; its owner keeps whether it is open.
+///
+/// The rows are drawn rather than made of views, as in ``DrawnList``: only the rows in view are drawn, so a
+/// thousand files show, fold and scroll at once. The fill of a lit row is a real ``Surface`` under the drawing;
+/// to VoiceOver the tree is a list of ``DrawnRowElement``s.
 ///
 /// A click puts the keyboard here: arrows move through the rows, unless ``takesKeyboard`` is off. The current
 /// row is bright while the tree has the keyboard and dim otherwise. A right-click on a row opens its menu. Folders start open and the
@@ -49,16 +53,19 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     /// Off, as in Push, whose arrows always move through the commits: a click on a folder only folds or unfolds
     /// it, a click on a file does nothing, and the keyboard stays where it is.
     var takesKeyboard = true
+    /// What VoiceOver calls the tree.
+    var listLabel = "Changed files"
     /// Keys (``ReviewTreeRow/key``) of the closed folders.
     private var collapsed: Set<String> = []
     /// Keys of the UNVERSIONED group's folders already closed on arrival; they fold as the user leaves them.
     private var seenUnversioned: Set<String> = []
     private var shown: Shown?
     private var rows: [ReviewTreeRow] = []
-    /// The views of ``rows``, in the same order.
-    private var rowViews: [TreeRow] = []
-    /// What ``rows`` were built from: a move of the cursor or the selection only lights other rows, as building
-    /// a thousand rows again takes longer than a key repeat.
+    /// How each of ``rows`` is drawn, in the same order.
+    private var looks: [TreeRowLook] = []
+    /// The index of each row in ``rows`` by its key.
+    private var indexByKey: [String: Int] = [:]
+    /// What ``rows`` were built from: a move of the cursor or the selection only lights other rows.
     private var built: Built?
     /// Key of the highlighted row when the keyboard or a click left it on a folder or on a file not
     /// selected yet; `nil` follows the selected file.
@@ -68,8 +75,26 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     private var picked: String?
     /// Key of the row whose menu is open: it stays lit until the menu closes.
     private var menuPath: String?
+    /// The fill of the current row, under the drawing.
+    private let currentFill = Surface(cornerRadius: DesignTokens.Radius.sm)
+    /// The fill of the row whose menu is open.
+    private let menuFill = Surface(cornerRadius: DesignTokens.Radius.sm)
+    private let canvas = TreeCanvas()
+    /// What a project's base list opens under: put over the `vs <base> ▾` clicked.
+    private let baseAnchor = BaseAnchor()
+    private let painter = TreeRowPainter()
+    /// The rows to VoiceOver, kept while the rows stay the same; `nil` until asked for.
+    private var elements: [RowElement]?
+
+    /// A row to VoiceOver, or the `vs <base> ▾` of a project row.
+    private struct RowElement {
+        var index: Int
+        var element: DrawnRowElement
+        var isBase = false
+    }
 
     private static let folderPrefix = ReviewTreeRow.unversionedKey + "/"
+    private static let step = ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap
 
     private struct Shown: Equatable {
         var files: [ReviewFile]
@@ -92,6 +117,22 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         var unreadable: Set<String>
         var collapsed: Set<String>
         var countsFolderFiles: Bool
+    }
+
+    override package init(frame: NSRect) {
+        super.init(frame: frame)
+        currentFill.isHidden = true
+        menuFill.isHidden = true
+        canvas.frame = bounds
+        canvas.autoresizingMask = [.width, .height]
+        canvas.tree = self
+        // The fills under the drawing; the anchor takes no clicks.
+        [currentFill, menuFill, canvas, baseAnchor].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
     }
 
     /// Shows `files`, highlighting `selected`; `notes` counts notes per path.
@@ -152,8 +193,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
 
     /// The height the rows take.
     var contentHeight: CGFloat {
-        let step = ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap
-        return CGFloat(rows.count) * step
+        CGFloat(rows.count) * Self.step
     }
 
     /// Builds the rows again when what they show changed, and lights the current row.
@@ -191,93 +231,131 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     }
 
     private func rebuild(_ shown: Shown) {
-        subviews.forEach { $0.removeFromSuperview() }
-        var y: CGFloat = 0
-        let width = frame.width
         rows = ReviewTree.groupedRows(
             shown.files,
             projects: shown.projects,
             collapsed: collapsed,
             openUnversioned: shown.openUnversioned
         )
-        rowViews = rows.map { row in
-            let view = rowView(row, shown: shown)
-            // No autoresizing: `resize` sets the rows' width itself, and a mask would widen them a
-            // second time when the tree's frame follows.
-            view.frame = NSRect(x: 0, y: y, width: width, height: ReviewMetrics.fileRowHeight)
-            addSubview(view)
-            y += ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap
-            return view
-        }
-        let height = max(y, 0)
+        looks = rows.map { look($0, shown: shown) }
+        indexByKey = [:]
+        for (index, row) in rows.enumerated() where indexByKey[row.key] == nil { indexByKey[row.key] = index }
+        let height = contentHeight
         let grew = frame.height != height
-        setFrameSize(NSSize(width: width, height: height))
+        setFrameSize(NSSize(width: frame.width, height: height))
+        // Elements of the old rows would name and press other rows now: VoiceOver reads the tree again.
+        elements = nil
+        NSAccessibility.post(element: self, notification: .layoutChanged)
+        rowsMoved()
         if grew { onResize?() }
         onFoldsChange?(ReviewTree.folds(rows, collapsed: collapsed, openUnversioned: shown.openUnversioned))
     }
 
-    private func rowView(_ row: ReviewTreeRow, shown: Shown) -> TreeRow {
-        let key = row.key
+    private func look(_ row: ReviewTreeRow, shown: Shown) -> TreeRowLook {
+        let open = !collapsed.contains(row.key)
         switch row {
-        case .folder(let path, let name, let depth, let fileCount, _):
-            let inside = row.scope.files(in: shown.files)
-            let folder = FolderRow(
-                path: path,
-                name: name,
-                depth: depth,
+        case .folder(_, _, _, let fileCount, _):
+            return .folder(
+                row,
                 count: countsFolderFiles ? fileCount : nil,
-                notes: inside.reduce(0) { $0 + (shown.notes[$1.path] ?? 0) },
-                open: !collapsed.contains(key)
+                notes: notes(in: row, shown: shown),
+                open: open
             )
-            folder.onToggle = { [weak self] in self?.clickToggle(key) }
-            folder.onSelect = { [weak self] in self?.clickSelect(key) }
-            return folder
         case .unversioned(let fileCount, let depth, let project):
-            let group = GroupRow(count: fileCount, depth: depth, open: shown.openUnversioned.contains(project ?? ""))
-            group.onToggle = { [weak self] in self?.toggle(key) }
-            return group
+            return .group(count: fileCount, depth: depth, open: shown.openUnversioned.contains(project ?? ""))
         case .project(let project, let additions, let deletions):
-            let inside = row.scope.files(in: shown.files)
-            let projectRow = ProjectRow(
+            return .project(
                 project,
                 additions: additions,
                 deletions: deletions,
-                notes: inside.reduce(0) { $0 + (shown.notes[$1.path] ?? 0) },
-                open: !collapsed.contains(key)
+                notes: notes(in: row, shown: shown),
+                open: open
             )
-            projectRow.onToggle = { [weak self] in self?.clickToggle(key) }
-            projectRow.onSelect = { [weak self] in self?.clickSelect(key) }
-            projectRow.onBase = { [weak self, weak projectRow] in
-                guard let self, let projectRow else { return }
-                onProjectBase?(project.prefix, projectRow.baseAnchor)
-            }
-            return projectRow
         case .file(let file, let depth):
-            let fileRow = FileRow(
+            return .file(
                 file,
                 depth: depth,
                 notes: shown.notes[file.path] ?? 0,
                 draft: shown.drafts[file.path],
-                mark: FileRow.Mark(file.path, conflicts: shown.conflicts, unreadable: shown.unreadable)
+                mark: TreeRowLook.Mark(file.path, conflicts: shown.conflicts, unreadable: shown.unreadable)
             )
-            fileRow.onSelect = { [weak self] in
-                guard let self, takesKeyboard else { return }
-                pick(row, select: true, byClick: true)
+        }
+    }
+
+    /// The notes on the files inside a folder or a project row.
+    private func notes(in row: ReviewTreeRow, shown: Shown) -> Int {
+        // Most trees have no notes: no need to gather each folder's files.
+        guard !shown.notes.isEmpty else { return 0 }
+        return row.scope.files(in: shown.files).reduce(0) { $0 + (shown.notes[$1.path] ?? 0) }
+    }
+
+    /// The row at `index` in the tree's coordinates, as wide as the tree.
+    private func rowRect(_ index: Int) -> NSRect {
+        NSRect(x: 0, y: CGFloat(index) * Self.step, width: bounds.width, height: ReviewMetrics.fileRowHeight)
+    }
+
+    /// The rows whose band crosses `minY...maxY`.
+    private func rowIndices(from minY: CGFloat, to maxY: CGFloat) -> Range<Int> {
+        let first = max(0, Int((minY / Self.step).rounded(.down)))
+        let end = min(rows.count, Int((maxY / Self.step).rounded(.up)) + 1)
+        return first < end ? first..<end : 0..<0
+    }
+
+    /// The row under `point`, not counting the gap below it.
+    private func rowIndex(at point: NSPoint) -> Int? {
+        guard point.y >= 0, point.x >= 0, point.x < bounds.width else { return nil }
+        let index = Int((point.y / Self.step).rounded(.down))
+        guard rows.indices.contains(index), rowRect(index).contains(point) else { return nil }
+        return index
+    }
+
+    /// Redraws the rows, and puts the fills, the tooltips and VoiceOver's rows where the rows are now.
+    private func rowsMoved() {
+        canvas.needsDisplay = true
+        placeFills()
+        canvas.resetToolTips(painter.toolTipRects(looks, rect: rowRect))
+        window?.invalidateCursorRects(for: canvas)
+        if let elements {
+            for row in elements {
+                let frame = elementFrame(row.index, isBase: row.isBase)
+                row.element.setAccessibilityFrameInParentSpace(frame ?? .zero)
+                if row.isBase { row.element.setAccessibilityEnabled(frame != nil) }
             }
-            return fileRow
         }
     }
 
     /// Lights the current row, and the row whose menu is open, on the rows as they are; `keyboard` tells
     /// whether the tree has the keyboard, which the window says only once focus has moved.
     private func relight(keyboard: Bool? = nil) {
-        let current = currentKey
-        let highlight = (keyboard ?? hasKeyboard) ? Theme.Color.surfaceSelected : Theme.Color.surfaceSelectedInactive
-        for (row, view) in zip(rows, rowViews) {
-            let key = row.key
-            let lit = key == menuPath ? Theme.Color.surfaceSelected : (key == current ? highlight : nil)
-            if view.highlight != lit { view.highlight = lit }
+        currentFill.background =
+            (keyboard ?? hasKeyboard)
+            ? Theme.Color.surfaceSelected : Theme.Color.surfaceSelectedInactive
+        menuFill.background = Theme.Color.surfaceSelected
+        placeFills()
+        if let elements {
+            let current = currentIndex
+            for row in elements where !row.isBase {
+                row.element.setAccessibilitySelected(row.index == current)
+            }
         }
+    }
+
+    /// The row lit as the current one; `nil` when it is the row whose menu is open, which is lit as that.
+    private var currentIndex: Int? {
+        guard let key = currentKey, key != menuPath else { return nil }
+        return indexByKey[key]
+    }
+
+    private func placeFills() {
+        place(currentFill, at: currentIndex)
+        place(menuFill, at: menuPath.flatMap { indexByKey[$0] })
+    }
+
+    private func place(_ fill: Surface, at index: Int?) {
+        fill.isHidden = index == nil
+        guard let index else { return }
+        let rect = rowRect(index)
+        if fill.frame != rect { fill.frame = rect }
     }
 
     private func clickToggle(_ key: String) {
@@ -335,15 +413,80 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         refresh()
     }
 
-    /// Widens or narrows the rows in place: a drag of the column's edge calls this on every move,
-    /// and building the rows again each time made the drag stutter.
+    /// Widens or narrows the rows in place: a drag of the column's edge calls this on every move.
     func resize(width: CGFloat) {
         guard frame.width != width else { return }
-        for row in subviews where row.frame.width != width {
-            row.frame.size.width = width
-            row.needsLayout = true
-        }
         setFrameSize(NSSize(width: width, height: frame.height))
+        rowsMoved()
+    }
+
+    // MARK: - Drawing
+
+    fileprivate func drawRows(in dirtyRect: NSRect, on view: NSView) {
+        for index in rowIndices(from: dirtyRect.minY, to: dirtyRect.maxY) {
+            painter.draw(looks[index], in: rowRect(index), on: view)
+        }
+    }
+
+    /// The pointing hand over the rows in view: every row acts on a click.
+    fileprivate func addCursorRects(on view: NSView) {
+        let visible = view.visibleRect
+        for index in rowIndices(from: visible.minY, to: visible.maxY) {
+            view.addPointingHand(over: rowRect(index))
+        }
+    }
+
+    fileprivate func toolTip(at point: NSPoint) -> String? {
+        let index = Int((point.y / Self.step).rounded(.down))
+        guard looks.indices.contains(index) else { return nil }
+        return painter.toolTip(looks[index], at: point, in: rowRect(index))
+    }
+
+    // MARK: - Mouse
+
+    override package func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) {
+            rightMouseDown(with: event)
+            return
+        }
+        let point = convert(event.locationInWindow, from: nil)
+        guard let index = rowIndex(at: point) else {
+            if takesKeyboard { takeFocus() }
+            return
+        }
+        click(index, at: point, count: event.clickCount)
+    }
+
+    /// A click on the row at `index`: a folder or a project folds from its chevron or by a double click and
+    /// is otherwise selected, the group folds by a single click, a file is selected.
+    private func click(_ index: Int, at point: NSPoint, count: Int) {
+        let row = rows[index]
+        let key = row.key
+        let rect = rowRect(index)
+        let x = point.x - rect.minX
+        switch row {
+        case .folder(_, _, let depth, _, _):
+            if count >= 2 || TreeRowPainter.isOnChevron(x, depth: depth) { clickToggle(key) } else { clickSelect(key) }
+        case .unversioned:
+            // Not a row to select: the second click of a double click does nothing, or the group would fold back.
+            if count == 1 { toggle(key) }
+        case .project(let project, _, _):
+            if let base = painter.baseRect(looks[index], in: rect), base.contains(point) {
+                openBase(project.prefix, over: base)
+            } else if count >= 2 || TreeRowPainter.isOnChevron(x, depth: 0) {
+                clickToggle(key)
+            } else {
+                clickSelect(key)
+            }
+        case .file:
+            guard takesKeyboard else { return }
+            pick(row, select: true, byClick: true)
+        }
+    }
+
+    private func openBase(_ prefix: String, over rect: NSRect) {
+        baseAnchor.frame = rect
+        onProjectBase?(prefix, baseAnchor)
     }
 
     // MARK: - Keyboard
@@ -365,14 +508,6 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         let accepted = super.resignFirstResponder()
         if accepted { relight(keyboard: false) }
         return accepted
-    }
-
-    override package func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control) {
-            rightMouseDown(with: event)
-            return
-        }
-        if takesKeyboard { takeFocus() }
     }
 
     /// Gives the tree the keyboard; false when the window keeps it elsewhere.
@@ -398,17 +533,15 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
 
     override package func rightMouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        let step = ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap
-        let index = Int((point.y / step).rounded(.down))
+        let index = Int((point.y / Self.step).rounded(.down))
         guard point.y >= 0, rows.indices.contains(index) else { return }
         showMenu(rows[index].scope, row: rows[index].key, at: event.locationInWindow)
     }
 
     /// Opens the menu of the row keyed `key` (``ReviewTreeRow/key``, a path for a file or a tracked folder) under it.
     package func showMenu(forRow key: String) {
-        guard let index = rows.firstIndex(where: { $0.key == key }) else { return }
-        let step = ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap
-        let bottom = NSPoint(x: DesignTokens.Space.s24, y: CGFloat(index) * step + ReviewMetrics.fileRowHeight)
+        guard let index = indexByKey[key] else { return }
+        let bottom = NSPoint(x: DesignTokens.Space.s24, y: rowRect(index).maxY)
         showMenu(rows[index].scope, row: key, at: convert(bottom, to: nil))
     }
 
@@ -462,7 +595,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
             if onOtherKey?(event) != true { super.keyDown(with: event) }
             return
         }
-        let index = rows.firstIndex { $0.key == currentKey }
+        let index = currentKey.flatMap { indexByKey[$0] }
         let open = shown?.openUnversioned ?? []
         let nodes = rows.map { $0.node(collapsed: collapsed, openUnversioned: open) }
         // A key with nothing to do stays here: passed on, an arrow would reach the diff or beep.
@@ -491,7 +624,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     }
 
     private var currentRow: ReviewTreeRow? {
-        rows.first { $0.key == currentKey }
+        currentKey.flatMap { indexByKey[$0] }.map { rows[$0] }
     }
 
     /// Tab and ⇧Tab go into the diff; Return folds or unfolds a folder or the group, and on a file goes into
@@ -540,9 +673,113 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     }
 
     private func scrollToCursor() {
-        guard let index = rows.firstIndex(where: { $0.key == cursor }) else { return }
-        let step = ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap
-        scrollToVisible(NSRect(x: 0, y: CGFloat(index) * step, width: 1, height: ReviewMetrics.fileRowHeight))
+        guard let index = cursor.flatMap({ indexByKey[$0] }) else { return }
+        scrollToVisible(NSRect(x: 0, y: rowRect(index).minY, width: 1, height: ReviewMetrics.fileRowHeight))
+    }
+
+    // MARK: - Accessibility
+
+    override package func isAccessibilityElement() -> Bool { true }
+
+    override package func accessibilityRole() -> NSAccessibility.Role? { .list }
+
+    override package func accessibilityLabel() -> String? { listLabel }
+
+    /// A ``DrawnRowElement`` for each row, and one more for the `vs <base> ▾` of a project, made when VoiceOver first
+    /// asks.
+    override package func accessibilityChildren() -> [Any]? {
+        if let elements { return elements.map(\.element) }
+        let current = currentIndex
+        var made: [RowElement] = []
+        for (index, look) in looks.enumerated() {
+            let key = rows[index].key
+            let row = DrawnRowElement(
+                label: look.label,
+                frame: rowRect(index),
+                parent: self,
+                isSelected: index == current,
+                value: look.value,
+                help: look.toolTip,
+                actions: look.folds.map { isOpen in
+                    [(isOpen ? "Collapse" : "Expand", { @MainActor [weak self] in self?.disclose(key) ?? false })]
+                } ?? []
+            ) { [weak self] in self?.press(key) ?? false }
+            made.append(RowElement(index: index, element: row))
+            if let base = look.base {
+                // Off while the row has no room for it, as the base is then not shown.
+                let rect = painter.baseRect(look, in: rowRect(index))
+                let element = DrawnRowElement(
+                    label: base,
+                    frame: rect ?? .zero,
+                    parent: self,
+                    isSelected: false,
+                    isEnabled: rect != nil,
+                    help: look.baseHint
+                ) { [weak self] in self?.pressBase(key) ?? false }
+                made.append(RowElement(index: index, element: element, isBase: true))
+            }
+        }
+        elements = made
+        return made.map(\.element)
+    }
+
+    /// Where an element of the row at `index` is: the row, or its `vs <base> ▾`, `nil` while that has no room.
+    private func elementFrame(_ index: Int, isBase: Bool) -> NSRect? {
+        guard isBase else { return rowRect(index) }
+        return painter.baseRect(looks[index], in: rowRect(index))
+    }
+
+    /// Selects the file of the row `key` as a click does, or folds the row; false when the tree no longer
+    /// shows it.
+    private func press(_ key: String) -> Bool {
+        guard let index = indexByKey[key] else { return false }
+        let row = rows[index]
+        if row.folds {
+            toggle(key)
+        } else if takesKeyboard {
+            pick(row, select: true, byClick: true)
+        }
+        return true
+    }
+
+    /// Opens or closes the row `key` for VoiceOver's `Expand` or `Collapse`.
+    private func disclose(_ key: String) -> Bool {
+        guard indexByKey[key] != nil else { return false }
+        toggle(key)
+        return true
+    }
+
+    /// Opens the base list of the project row `key`, as a click on its `vs <base> ▾` does.
+    private func pressBase(_ key: String) -> Bool {
+        guard let index = indexByKey[key], case .project(let project, _, _) = rows[index],
+            let rect = painter.baseRect(looks[index], in: rowRect(index))
+        else { return false }
+        openBase(project.prefix, over: rect)
+        return true
+    }
+
+    /// The texts drawn on each row, top to bottom, each row's in reading order: the name, then a folder's count,
+    /// a project's base and counts, a file's counts, and the notes.
+    func drawnTexts() -> [[TreeRowText]] {
+        looks.map { look in
+            [
+                look.name, look.count, look.base.map { TreeRowText($0, .mono, Theme.Color.textMuted) }, look.stat,
+                look.notes,
+            ]
+            .compactMap { $0 }
+        }
+    }
+
+    /// The `+a −d` drawn on the row of the file at `path`, with its colours; `nil` without such a row.
+    func drawnCounts(of path: String) -> NSAttributedString? {
+        indexByKey[path].flatMap { looks[$0].stat }.map { $0.attributed ?? NSAttributedString(string: $0.plain) }
+    }
+
+    /// The fill under the row keyed `key`, `nil` when it is not lit.
+    func fill(ofRow key: String) -> RGBA? {
+        guard let index = indexByKey[key] else { return nil }
+        if menuPath.flatMap({ indexByKey[$0] }) == index { return menuFill.background }
+        return index == currentIndex ? currentFill.background : nil
     }
 }
 
@@ -552,450 +789,38 @@ enum TreeEdge {
     case bottom
 }
 
-/// Where a row of `depth` starts: the chevron of a folder, the room for one in front of a file.
-private func rowStart(_ depth: Int) -> CGFloat {
-    ReviewMetrics.fileRowPadding + CGFloat(depth) * ReviewMetrics.treeIndent
-}
+/// Draws the rows of a ``ChangedFilesTree`` over the fills of its lit rows, and gives their tooltips.
+private final class TreeCanvas: NSView, NSViewToolTipOwner {
+    weak var tree: ChangedFilesTree?
 
-/// A row of the tree that measures its labels once.
-///
-/// The texts of a row never change, and measuring them on every layout cost most of a drag of
-/// the column's edge, which lays out every row on each move.
-private class TreeRow: Surface {
-    private var sizes: [ObjectIdentifier: NSSize] = [:]
+    override var isFlipped: Bool { true }
 
-    /// The fill of the current row, `nil` for the others.
-    var highlight: RGBA? {
-        didSet { background = highlight }
+    override func draw(_ dirtyRect: NSRect) {
+        tree?.drawRows(in: dirtyRect, on: self)
     }
 
-    init() {
-        super.init(cornerRadius: DesignTokens.Radius.sm)
+    override func resetCursorRects() {
+        tree?.addCursorRects(on: self)
     }
 
-    /// The width `label` needs on one line and its height.
-    func measured(_ label: TextLabel) -> NSSize {
-        let key = ObjectIdentifier(label)
-        if let size = sizes[key] { return size }
-        let size = NSSize(width: label.fittingWidth, height: label.fittingSize.height)
-        sizes[key] = size
-        return size
+    func resetToolTips(_ rects: [NSRect]) {
+        removeAllToolTips()
+        for rect in rects { addToolTip(rect, owner: self, userData: nil) }
     }
 
-    /// Centres `label` vertically in the row, `width` wide, its measured width by default.
-    func place(_ label: TextLabel, x: CGFloat, width: CGFloat? = nil) {
-        let size = measured(label)
-        let height = min(size.height, bounds.height)
-        label.frame = NSRect(x: x, y: (bounds.height - height) / 2, width: width ?? size.width, height: height)
+    func view(
+        _ view: NSView,
+        stringForToolTip tag: NSView.ToolTipTag,
+        point: NSPoint,
+        userData data: UnsafeMutableRawPointer?
+    ) -> String {
+        tree?.toolTip(at: point) ?? ""
     }
 }
 
-/// A folder row: chevron, folder icon, its name, notes and, unless `count` is `nil`, changed files at any
-/// depth in it.
-private final class FolderRow: TreeRow {
-    var onToggle: (() -> Void)?
-    var onSelect: (() -> Void)?
-    private let depth: Int
-    private let chevron: IconView
-    private let icon = FileIconView(.folder)
-    private let name: TextLabel
-    private let notes: TextLabel?
-    private let count: TextLabel?
-
-    init(path: String, name: String, depth: Int, count: Int?, notes: Int, open: Bool) {
-        self.depth = depth
-        chevron = IconView(
-            open ? .chevronDown : .chevronRight,
-            size: ReviewMetrics.chevron,
-            color: Theme.Color.textMuted
-        )
-        self.name = TextLabel(name, font: ReviewType.folder, color: Theme.Color.textPrimary)
-        self.notes =
-            notes > 0 ? TextLabel("● \(notes)", style: DesignTokens.Text.monoSmall, color: Theme.Color.accentText) : nil
-        self.count = count.map {
-            TextLabel("\($0)", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-        }
-        super.init()
-        [chevron, icon, self.name].forEach(addSubview)
-        showsPointingHand = true
-        if let count = self.count { addSubview(count) }
-        if let notes = self.notes { addSubview(notes) }
-        setAccessibilityRole(.button)
-        setAccessibilityLabel(path)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override func layout() {
-        super.layout()
-        let gap = DesignTokens.Space.s6
-        var x = rowStart(depth)
-        place(chevron, x: x, height: bounds.height)
-        x += ReviewMetrics.chevron + gap
-        place(icon, x: x, height: bounds.height)
-        x += FileIcon.slot + gap
-        var right = bounds.width - ReviewMetrics.fileRowTrailing
-        if let count {
-            right -= measured(count).width
-            place(count, x: right)
-        }
-        if let notes {
-            right -= (count == nil ? 0 : gap) + measured(notes).width
-            place(notes, x: right)
-        }
-        place(name, x: x, width: max(0, right - gap - x))
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control) {
-            rightMouseDown(with: event)
-            return
-        }
-        // As in the Files tree: a click selects, the chevron or a double click toggles.
-        if event.clickCount >= 2 || isOnChevron(event) { onToggle?() } else { onSelect?() }
-    }
-
-    private func isOnChevron(_ event: NSEvent) -> Bool {
-        let x = convert(event.locationInWindow, from: nil).x
-        let start = rowStart(depth)
-        let slop = DesignTokens.Space.s6
-        return x >= start - slop && x <= start + ReviewMetrics.chevron + slop
-    }
-}
-
-/// The UNVERSIONED group row, as the Commit window's root row without a check box: chevron, caps title and
-/// how many files are in it.
-private final class GroupRow: TreeRow {
-    var onToggle: (() -> Void)?
-    private let chevron: IconView
-    private let title = DialogParts.caps("UNVERSIONED")
-    private let count: TextLabel
-    private let depth: Int
-
-    init(count: Int, depth: Int, open: Bool) {
-        self.depth = depth
-        chevron = IconView(
-            open ? .chevronDown : .chevronRight,
-            size: ReviewMetrics.chevron,
-            color: Theme.Color.textMuted
-        )
-        self.count = TextLabel(
-            ReviewNaming.plural(count, "file", "files"),
-            style: DesignTokens.Text.monoSmall,
-            color: Theme.Color.textMuted
-        )
-        super.init()
-        [chevron, title, self.count].forEach(addSubview)
-        showsPointingHand = true
-        setAccessibilityRole(.button)
-        setAccessibilityLabel("Unversioned files")
-        setAccessibilityValue(open ? "open" : "closed")
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override func layout() {
-        super.layout()
-        let gap = DesignTokens.Space.s6
-        var x = rowStart(depth)
-        place(chevron, x: x, height: bounds.height)
-        x += ReviewMetrics.chevron + gap
-        let right = bounds.width - ReviewMetrics.fileRowTrailing
-        let countWidth = measured(count).width
-        let titleWidth = min(measured(title).width, max(0, right - x - DesignTokens.Space.s8 - countWidth))
-        place(title, x: x, width: titleWidth)
-        place(count, x: x + titleWidth + DesignTokens.Space.s8)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control) {
-            rightMouseDown(with: event)
-            return
-        }
-        // Not a row to select: a click anywhere opens or closes the group; the second click of a double
-        // click does nothing, or the group would fold back.
-        if event.clickCount == 1 { onToggle?() }
-    }
-}
-
-/// A project row of a copy of several repositories: chevron, folder icon, the project's name, `vs <base> ▾`
-/// that opens its base list, notes and the lines its tracked files add and remove.
-private final class ProjectRow: TreeRow {
-    var onToggle: (() -> Void)?
-    var onSelect: (() -> Void)?
-    /// `vs <base> ▾` was clicked.
-    var onBase: (() -> Void)?
-    /// What the base list opens under.
-    var baseAnchor: NSView { base }
-    private let chevron: IconView
-    private let icon = FileIconView(.folder)
-    private let name: TextLabel
-    private let base = ProjectBase()
-    private let notes: TextLabel?
-    private let stat: TextLabel
-
-    init(_ project: ReviewTreeProject, additions: Int, deletions: Int, notes: Int, open: Bool) {
-        chevron = IconView(
-            open ? .chevronDown : .chevronRight,
-            size: ReviewMetrics.chevron,
-            color: Theme.Color.textMuted
-        )
-        name = TextLabel(project.name, font: ReviewType.folder, color: Theme.Color.textPrimary)
-        self.notes =
-            notes > 0 ? TextLabel("● \(notes)", style: DesignTokens.Text.monoSmall, color: Theme.Color.accentText) : nil
-        stat = RichText.counts(additions, deletions, font: DesignTokens.Text.monoSmall.nsFont).label()
-        super.init()
-        base.show(project.base)
-        base.onPress = { [weak self] in self?.onBase?() }
-        [chevron, icon, name, base, stat].forEach(addSubview)
-        if let notes = self.notes { addSubview(notes) }
-        showsPointingHand = true
-        setAccessibilityRole(.button)
-        setAccessibilityLabel(project.name + (project.base.map { " vs \($0)" } ?? ""))
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override func layout() {
-        super.layout()
-        let gap = DesignTokens.Space.s6
-        var x = rowStart(0)
-        place(chevron, x: x, height: bounds.height)
-        x += ReviewMetrics.chevron + gap
-        place(icon, x: x, height: bounds.height)
-        x += FileIcon.slot + gap
-        var right = bounds.width - ReviewMetrics.fileRowTrailing - measured(stat).width
-        place(stat, x: right)
-        if let notes {
-            right -= gap + measured(notes).width
-            place(notes, x: right)
-        }
-        let nameWidth = min(measured(name).width, max(0, right - gap - x))
-        place(name, x: x, width: nameWidth)
-        x += nameWidth + gap
-        let baseSize = base.fittingSize
-        let baseWidth = min(baseSize.width, max(0, right - gap - x))
-        base.isHidden = base.isEmpty || baseWidth <= 0
-        base.frame = NSRect(x: x, y: (bounds.height - baseSize.height) / 2, width: baseWidth, height: baseSize.height)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control) {
-            rightMouseDown(with: event)
-            return
-        }
-        // As a folder row: a click selects, the chevron or a double click toggles.
-        let x = convert(event.locationInWindow, from: nil).x
-        let start = rowStart(0)
-        let onChevron = x >= start - DesignTokens.Space.s6 && x <= start + ReviewMetrics.chevron + DesignTokens.Space.s6
-        if event.clickCount >= 2 || onChevron { onToggle?() } else { onSelect?() }
-    }
-}
-
-/// `vs main ▾` of a project row: its base, which opens the project's base list.
-private final class ProjectBase: Surface {
-    var onPress: (() -> Void)?
-    private let label = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let arrow = IconView(.chevronDown, size: ReviewMetrics.chevron, color: Theme.Color.textMuted)
-
-    /// True when the project has no base to show.
-    var isEmpty: Bool { label.stringValue.isEmpty }
-
-    init() {
-        super.init()
-        showsPointingHand = true
-        [label, arrow].forEach(addSubview)
-        setAccessibilityRole(.button)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    func show(_ base: String?) {
-        label.stringValue = base.map { "vs \($0)" } ?? ""
-        toolTip = base.map { "Compared with \($0): click to pick another base" }
-        setAccessibilityLabel(label.stringValue)
-    }
-
-    override var fittingSize: NSSize {
-        NSSize(
-            width: label.fittingWidth + DesignTokens.Space.s4 + ReviewMetrics.chevron,
-            height: max(label.fittingSize.height, ReviewMetrics.chevron)
-        )
-    }
-
-    override func layout() {
-        super.layout()
-        let arrowX = bounds.width - ReviewMetrics.chevron
-        place(arrow, x: arrowX, height: bounds.height)
-        place(label, x: 0, height: bounds.height, width: max(0, arrowX - DesignTokens.Space.s4))
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        onPress?()
-    }
-}
-
-/// A file row: file icon, name in the colour of its change, the pencil of a note draft, notes, `+a −d`.
-private final class FileRow: TreeRow {
-    /// What an agent file's row says in place of `+a −d`.
-    enum Mark {
-        case counts
-        /// Not carried: the base changed the same lines.
-        case conflict
-        /// A side could not read it: what changed is unknown, so the name is grey.
-        case unreadable
-
-        init(_ path: String, conflicts: Set<String>, unreadable: Set<String>) {
-            if unreadable.contains(path) {
-                self = .unreadable
-            } else if conflicts.contains(path) {
-                self = .conflict
-            } else {
-                self = .counts
-            }
-        }
-    }
-
-    var onSelect: (() -> Void)?
-    private let icon: FileIconView
-    private let name: TextLabel
-    private let draft: DraftMark?
-    private let notes: TextLabel?
-    private let stat: TextLabel
-    private let depth: Int
-
-    init(
-        _ file: ReviewFile,
-        depth: Int,
-        notes: Int,
-        draft: String?,
-        mark: Mark
-    ) {
-        self.depth = depth
-        icon = FileIconView(GitColors.icon(file.name, kind: file.kind))
-        icon.isIgnored = GitColors.dimsIcon(file.kind)
-        name =
-            mark == .unreadable
-            ? TextLabel(file.name, font: Typography.row, color: Theme.Color.textMuted)
-            : GitColors.name(file.name, kind: file.kind, font: Typography.row)
-        self.notes =
-            notes > 0 ? TextLabel("● \(notes)", style: DesignTokens.Text.monoSmall, color: Theme.Color.accentText) : nil
-        self.draft = draft.map { DraftMark(hint: $0) }
-        if mark == .unreadable {
-            stat = TextLabel(Self.unreadableWord, style: DesignTokens.Text.monoSmall, color: Theme.Color.statusError)
-        } else if mark == .conflict {
-            stat = TextLabel("conflict", style: DesignTokens.Text.monoSmall, color: Theme.Color.statusError)
-        } else if let standIn = file.countsStandIn {
-            stat = TextLabel(standIn, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-        } else {
-            // `+a −d` in green and red, as the counts of the targets and the commit dialog; none for a file
-            // whose lines did not change, such as a rename.
-            stat = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-            if file.additions > 0 || file.deletions > 0 {
-                stat.attributedStringValue = GitFormat.counts(
-                    additions: file.additions > 0 ? file.additions : nil,
-                    deletions: file.deletions,
-                    font: DesignTokens.Text.monoSmall.nsFont
-                )
-            }
-        }
-        super.init()
-        showsPointingHand = true
-        toolTip = file.deletedHint
-        // In reading order: name, counts.
-        [icon, name, stat].forEach(addSubview)
-        if let notes = self.notes { addSubview(notes) }
-        if let draft = self.draft { addSubview(draft) }
-        setAccessibilityRole(.button)
-        let word = mark == .unreadable ? Self.unreadableWord : Self.word(file)
-        setAccessibilityLabel("\(file.path) · \(word)" + (draft.map { " · \($0)" } ?? ""))
-    }
-
-    private static let unreadableWord = "can’t read"
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    /// The change in words for VoiceOver, as the Files tree words its marks.
-    static func word(_ file: ReviewFile) -> String {
-        switch file.kind {
-        case .added: "added"
-        case .copied: file.oldPath.map { "copied from \($0)" } ?? "copied"
-        case .untracked: "not in git"
-        case .modified: "modified"
-        case .deleted: "deleted"
-        case .renamed: file.oldPath.map { "renamed from \($0)" } ?? "renamed"
-        case .conflicted: "conflicted"
-        }
-    }
-
-    override func layout() {
-        super.layout()
-        let gap = DesignTokens.Space.s6
-        var x = rowStart(depth) + ReviewMetrics.chevron + gap
-        place(icon, x: x, height: bounds.height)
-        x += FileIcon.slot + gap
-        var right = bounds.width - ReviewMetrics.fileRowTrailing - measured(stat).width
-        place(stat, x: right)
-        if let notes {
-            right -= gap + measured(notes).width
-            place(notes, x: right)
-        }
-        if let draft {
-            let side = ReviewMetrics.draftIcon
-            right -= gap + side
-            draft.frame = NSRect(x: right, y: (bounds.height - side) / 2, width: side, height: side)
-        }
-        place(name, x: x, width: max(0, right - gap - x))
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control) {
-            rightMouseDown(with: event)
-            return
-        }
-        onSelect?()
-    }
-
-    override func isAccessibilityElement() -> Bool { true }
-
-    /// Selects the file as a click does.
-    override func accessibilityPerformPress() -> Bool {
-        onSelect?()
-        return true
-    }
-}
-
-/// The pencil of a file with a note draft, in the colour of notes; its hint names the line.
-private final class DraftMark: NSView {
-    init(hint: String) {
-        let side = ReviewMetrics.draftIcon
-        super.init(frame: NSRect(x: 0, y: 0, width: side, height: side))
-        toolTip = hint
-        let icon = IconView(.pencil, size: side, color: Theme.Color.accentText)
-        icon.autoresizingMask = [.width, .height]
-        icon.frame = bounds
-        addSubview(icon)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
+/// What a project's base list opens under; clicks pass through it to the row.
+private final class BaseAnchor: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 extension ReviewFile {

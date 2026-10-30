@@ -30,6 +30,7 @@ enum PushManyScenario {
             "Sources/DrakkarUI/Git/GitFeature.swift",
             "Sources/DrakkarUI/Git/GitViews.swift",
             "Sources/DrakkarUI/Review/ChangedFilesTree.swift",
+            "Sources/DrakkarUI/Review/ChangedFilesTreeRows.swift",
             "Sources/DrakkarUI/Components/DividerHandle.swift",
             "Sources/DrakkarUI/Components/TreeControls.swift",
             "Sources/DrakkarState/Git/PushStore.swift",
@@ -117,7 +118,7 @@ enum PushManyScenario {
             // All changes is selected: every file that goes to the remote is in the tree, each one added.
             try requireHeader("All changes", in: dialog, s: s)
             try requireHeader(GitText.count(outgoing, "file"), in: dialog, s: s)
-            let files = try fileRows(in: dialog, s: s).compactMap { $0.accessibilityLabel() }
+            let files = try fileRows(in: dialog, s: s).map(\.name)
             let expected = (1...outgoing).map { "steps/step-\($0).txt · added" }
             try ScenarioCheckFailure.requireEqual(files.sorted(), expected.sorted(), "the files in the tree")
             try requireBranchCut(branch, in: dialog, window: window, s: s)
@@ -204,10 +205,10 @@ enum PushManyScenario {
 
         try await s.step("Click the folder steps in the files") {
             let dialog = try s.ui.requireDialog("Push", in: window)
-            try s.user.click(at: try UIProbe.emptySpot(of: try treeRow("steps", in: dialog, s: s)), in: window)
+            try s.user.click(at: try UIProbe.spot(of: try treeRow("steps", in: dialog, s: s)), in: window)
         } expect: {
             let dialog = try s.ui.requireDialog("Push", in: window)
-            let files = try fileRows(in: dialog, s: s).compactMap { $0.accessibilityLabel() }
+            let files = try fileRows(in: dialog, s: s).map(\.name)
             try s.check(files.isEmpty, "steps folded", got: files.joined(separator: ", "))
             try requireHeader("2 commits", in: dialog, s: s)
             try requireCommitsKeyboard(in: window, s: s)
@@ -226,7 +227,7 @@ enum PushManyScenario {
         try await s.step("Click the file \(file) in the files") {
             let dialog = try s.ui.requireDialog("Push", in: window)
             let row = try treeRow("\(file) · added", in: dialog, s: s)
-            try s.user.click(at: try UIProbe.emptySpot(of: row), in: window)
+            try s.user.click(at: try UIProbe.spot(of: row), in: window)
         } expect: {
             let dialog = try s.ui.requireDialog("Push", in: window)
             try requireSelected(hashes[2], in: dialog, s: s)
@@ -254,7 +255,7 @@ enum PushManyScenario {
             let dialog = try s.ui.requireDialog("Push", in: window)
             try requireHeader(GitText.count(range.count, "commit"), in: dialog, s: s)
             try requireHeader(GitText.count(range.count, "file"), in: dialog, s: s)
-            let files = try fileRows(in: dialog, s: s).compactMap { $0.accessibilityLabel() }
+            let files = try fileRows(in: dialog, s: s).map(\.name)
             try ScenarioCheckFailure.requireEqual(files.sorted(), rangeFiles, "the files in the tree")
             try requireCommitsKeyboard(in: window, s: s)
         }
@@ -265,7 +266,7 @@ enum PushManyScenario {
             try s.user.press(try treeControl("Collapse all", in: dialog, s: s))
         } expect: {
             let dialog = try s.ui.requireDialog("Push", in: window)
-            let files = try fileRows(in: dialog, s: s).compactMap { $0.accessibilityLabel() }
+            let files = try fileRows(in: dialog, s: s).map(\.name)
             try s.check(files.isEmpty, "every folder folded", got: files.joined(separator: ", "))
         }
 
@@ -274,7 +275,7 @@ enum PushManyScenario {
             try s.user.press(try treeControl("Expand all", in: dialog, s: s))
         } expect: {
             let dialog = try s.ui.requireDialog("Push", in: window)
-            let files = try fileRows(in: dialog, s: s).compactMap { $0.accessibilityLabel() }
+            let files = try fileRows(in: dialog, s: s).map(\.name)
             try ScenarioCheckFailure.requireEqual(files.sorted(), rangeFiles, "the files in the tree")
         }
 
@@ -480,17 +481,20 @@ enum PushManyScenario {
     }
 
     /// The rows of files in the tree, by what VoiceOver reads: `steps/step-1.txt · added`.
-    private static func fileRows(in dialog: DialogView, s: ScenarioContext) throws -> [NSView] {
-        UIProbe.subtree(try filesTree(in: dialog, s: s)).filter {
-            $0.accessibilityRole() == .button && $0.accessibilityLabel()?.contains(" · ") == true
-        }
+    private static func fileRows(in dialog: DialogView, s: ScenarioContext) throws -> [AccessibleElement] {
+        let window = try s.found(dialog.window, "the window of Push")
+        return s.ui.changedFileRows(in: window, inside: dialog).filter { $0.name.contains(" · ") }
     }
 
     /// The row of the tree VoiceOver reads as `label`: the folder's path, or `path · added` for a file.
-    private static func treeRow(_ label: String, in dialog: DialogView, s: ScenarioContext) throws -> NSView {
-        try s.found(
-            UIProbe.subtree(try filesTree(in: dialog, s: s)).first { $0.accessibilityLabel() == label },
-            "the row “\(label)” in the tree"
+    private static func treeRow(_ label: String, in dialog: DialogView, s: ScenarioContext) throws -> AccessibleElement
+    {
+        let window = try s.found(dialog.window, "the window of Push")
+        let rows = s.ui.changedFileRows(in: window, inside: dialog)
+        return try s.found(
+            rows.first { $0.name == label },
+            "the row “\(label)” in the tree",
+            got: rows.map(\.name).joined(separator: " | ")
         )
     }
 

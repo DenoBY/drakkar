@@ -53,17 +53,22 @@ enum GitColors {
     /// struck through, as IDEs show one, so it does not read as a problem.
     static func name(_ text: String, kind: FileChangeKind, font: NSFont) -> TextLabel {
         let label = TextLabel(text, font: font, color: Self.kind(kind))
-        if kind == .deleted {
-            label.attributedStringValue = NSAttributedString(
-                string: text,
-                attributes: [
-                    .font: font,
-                    .foregroundColor: Self.kind(kind).nsColor,
-                    .strikethroughStyle: NSUnderlineStyle.single.rawValue,
-                ]
-            )
-        }
+        if let struck = struckName(text, kind: kind, font: font) { label.attributedStringValue = struck }
         return label
+    }
+
+    /// The struck-through name of a deleted file, as ``name(_:kind:font:)`` shows it; `nil` for any other change,
+    /// whose name is plain text in the colour of its change.
+    static func struckName(_ text: String, kind: FileChangeKind, font: NSFont) -> NSAttributedString? {
+        guard kind == .deleted else { return nil }
+        return NSAttributedString(
+            string: text,
+            attributes: [
+                .font: font,
+                .foregroundColor: Self.kind(kind).nsColor,
+                .strikethroughStyle: NSUnderlineStyle.single.rawValue,
+            ]
+        )
     }
 
     /// True when a file's type icon is dimmed like an ignored file's: the file is deleted.

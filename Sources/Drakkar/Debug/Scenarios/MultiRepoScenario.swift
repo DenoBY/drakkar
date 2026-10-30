@@ -43,6 +43,7 @@ enum MultiRepoScenario {
             "Sources/DrakkarState/Review/ReviewStore+Projects.swift",
             "Sources/DrakkarState/Review/ReviewTypes.swift",
             "Sources/DrakkarUI/Review/ChangedFilesTree.swift",
+            "Sources/DrakkarUI/Review/ChangedFilesTreeRows.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
             "Sources/DrakkarUI/Review/ConflictDialog.swift",
             "Sources/DrakkarUI/Review/GroupFinishDialogs.swift",
@@ -654,9 +655,7 @@ enum MultiRepoScenario {
 
     /// What VoiceOver reads on the project rows of CHANGED FILES, top to bottom: `api vs main`.
     static func projectRows(in window: NSWindow, s: ScenarioContext) -> [String] {
-        let trees = s.ui.views(in: window).compactMap { $0 as? ChangedFilesTree }
-        let labels = trees.flatMap { UIProbe.subtree($0) }.filter { $0.accessibilityRole() == .button }
-            .compactMap { $0.accessibilityLabel() }
+        let labels = s.ui.changedFileRows(in: window).map(\.name)
         return labels.filter { label in projects.contains { label == $0 || label.hasPrefix("\($0) vs ") } }
     }
 

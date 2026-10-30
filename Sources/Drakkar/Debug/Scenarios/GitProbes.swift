@@ -225,17 +225,45 @@ extension UIProbe {
         return found
     }
 
+    /// The rows of the trees of changed files on screen in `window`, inside `container` when given, as VoiceOver
+    /// reads them: CHANGED FILES and SYNCED FILES, the files of a commit, the files of Push.
+    func changedFileRows(in window: NSWindow, inside container: NSView? = nil) -> [AccessibleElement] {
+        let trees = views(in: window).compactMap { $0 as? ChangedFilesTree }.filter { tree in
+            container.map { tree.isDescendant(of: $0) } != false
+        }
+        return trees.flatMap { $0.accessibilityChildren() ?? [] }.map {
+            AccessibleElement(object: $0 as AnyObject, depth: 0)
+        }
+        .filter { $0.role == .button }
+    }
+
     /// The CHANGED FILES row of the file at `path`, found by what VoiceOver reads: `notes.txt · modified`.
-    func changedFileRow(_ path: String, in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
-        let trees = views(in: window).compactMap { $0 as? ChangedFilesTree }
-        let rows = trees.flatMap { Self.subtree($0) }.filter { $0.accessibilityRole() == .button }
-        guard let row = rows.first(where: { $0.accessibilityLabel()?.hasPrefix("\(path) · ") == true }) else {
+    func changedFileRow(_ path: String, in window: NSWindow) throws(ScenarioCheckFailure) -> AccessibleElement {
+        let rows = changedFileRows(in: window)
+        guard let row = rows.first(where: { $0.name.hasPrefix("\(path) · ") }) else {
             throw ScenarioCheckFailure(
                 expected: "a CHANGED FILES row for \(path)",
-                actual: "rows: \(rows.compactMap { $0.accessibilityLabel() }.joined(separator: " | "))"
+                actual: "rows: \(rows.map(\.name).joined(separator: " | "))"
             )
         }
         return row
+    }
+
+    /// The middle of `row`, a row of a tree of changed files, in window coordinates, scrolled into sight: where a
+    /// click on it lands.
+    static func spot(of row: AccessibleElement) throws(ScenarioCheckFailure) -> NSPoint {
+        guard let tree = (row.object.accessibilityParent?() ?? nil) as? ChangedFilesTree,
+            let frame = row.object.accessibilityFrameInParentSpace?(), let window = tree.window,
+            let content = window.contentView, let root = content.superview
+        else {
+            throw ScenarioCheckFailure(expected: "\(row.description) in a tree on screen", actual: "no tree")
+        }
+        tree.scrollToVisible(frame)
+        let point = tree.convert(NSPoint(x: frame.midX, y: frame.midY), to: nil)
+        guard let hit = content.hitTest(root.convert(point, from: nil)), hit.isDescendant(of: tree) else {
+            throw ScenarioCheckFailure(expected: "\(row.description) shown", actual: "covered or out of sight")
+        }
+        return point
     }
 
     /// The SYNCED FILES row of Review's sidebar; its VoiceOver value says whether it is open.

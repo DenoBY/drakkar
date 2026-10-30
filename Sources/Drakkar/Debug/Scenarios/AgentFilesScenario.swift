@@ -373,7 +373,7 @@ enum AgentFilesScenario {
             let row = try s.ui.agentFilesRow(in: window)
             try ScenarioCheckFailure.requireEqual(row.accessibilityValue() as? String, "open", "SYNCED FILES")
             let unread = try s.ui.changedFileRow(reviewer, in: window)
-            try ScenarioCheckFailure.requireEqual(unread.accessibilityLabel(), "\(reviewer) · can’t read", "its row")
+            try ScenarioCheckFailure.requireEqual(unread.name, "\(reviewer) · can’t read", "its row")
             _ = try s.ui.changedFileRow(file, in: window)
         }
         await s.shot("unreadable-open", of: window)

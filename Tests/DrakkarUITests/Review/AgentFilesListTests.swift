@@ -6,13 +6,15 @@ import Testing
 
 @testable import DrakkarUI
 
-/// Visible labels under `view`, in the order the list adds them: top to bottom.
+/// Visible labels under `view`, in the order the list adds them: top to bottom; a tree's drawn texts in its place.
 @MainActor
 private func visibleTexts(in view: NSView) -> [String] {
     var texts: [String] = []
     func walk(_ view: NSView) {
         guard !view.isHidden else { return }
-        if let label = view as? NSTextField, !label.stringValue.isEmpty {
+        if let tree = view as? ChangedFilesTree {
+            texts += tree.drawnTexts().flatMap { $0 }.map(\.plain).filter { !$0.isEmpty }
+        } else if let label = view as? NSTextField, !label.stringValue.isEmpty {
             texts.append(label.stringValue)
         } else if let button = view as? ChromeButton {
             texts.append(button.title)
@@ -178,12 +180,16 @@ struct AgentFilesListTests {
         let texts = visibleTexts(in: list)
         let name = try #require(texts.firstIndex(of: "reviewer.md"))
         #expect(texts[name + 1] == "can’t read")
-        let labels = allViews(in: list).compactMap { $0 as? NSTextField }
-        let mark = try #require(labels.first { $0.stringValue == "can’t read" })
-        #expect(mark.textColor == Theme.Color.statusError.nsColor)
-        let nameLabel = try #require(labels.first { $0.stringValue == "reviewer.md" })
-        #expect(nameLabel.textColor == Theme.Color.textMuted.nsColor)
-        let row = try #require(allViews(in: list).first { $0.accessibilityLabel()?.hasPrefix(agent.path) == true })
+        let drawn = allViews(in: list).compactMap { $0 as? ChangedFilesTree }.flatMap { $0.drawnTexts().joined() }
+        let mark = try #require(drawn.first { $0.plain == "can’t read" })
+        #expect(mark.color == Theme.Color.statusError)
+        let nameText = try #require(drawn.first { $0.plain == "reviewer.md" })
+        #expect(nameText.color == Theme.Color.textMuted)
+        let rows = allViews(in: list).compactMap { $0 as? ChangedFilesTree }.flatMap {
+            $0.accessibilityChildren() ?? []
+        }
+        .compactMap { $0 as? NSAccessibilityElement }
+        let row = try #require(rows.first { $0.accessibilityLabel()?.hasPrefix(agent.path) == true })
         #expect(row.accessibilityLabel() == "\(agent.path) · can’t read")
     }
 
