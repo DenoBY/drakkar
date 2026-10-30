@@ -219,7 +219,6 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
     private var isFollowingModel = false
     /// Characters the last hand edit put in, for colouring them.
     private var editedRange: NSRange?
-    private var keyMonitor: Any?
     private var hasRevealed = false
     /// The scrollers of the code's sideways offset, under the left, middle and right columns; they move together.
     private let offsetScrollers = MergeEditorLayout.Column.allCases.map { _ in
@@ -547,35 +546,6 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         isForwardingWheel = true
         defer { isForwardingWheel = false }
         canvas.scrollWheel(with: event)
-    }
-
-    // MARK: Keys
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
-        keyMonitor = nil
-        guard window != nil else { return }
-        // F7 reaches the code view first, which has no use for it.
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, event.window === window, Int(event.keyCode) == FilesKeyCode.f7, hasKeyboard else {
-                return event
-            }
-            let flags = event.modifierFlags.intersection([.shift, .command, .option, .control])
-            guard flags.isEmpty || flags == .shift else { return event }
-            moveConflict(forward: flags.isEmpty)
-            return nil
-        }
-    }
-
-    isolated deinit {
-        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
-    }
-
-    /// Whether the keyboard is in the editor, not in a question over it.
-    private var hasKeyboard: Bool {
-        guard let responder = window?.firstResponder as? NSView else { return false }
-        return responder.isDescendant(of: self) || responder === enclosingDialog
     }
 
     // MARK: Layout
@@ -1297,8 +1267,8 @@ private final class MergeEditorToolbar: Surface {
         dividers = [.bottom]
         previous.color = Theme.Color.textMuted
         next.color = Theme.Color.textMuted
-        previous.toolTip = "Previous conflict ⇧F7"
-        next.toolTip = "Next conflict F7"
+        previous.toolTip = "Previous conflict"
+        next.toolTip = "Next conflict"
         previous.setAccessibilityLabel("Previous conflict")
         next.setAccessibilityLabel("Next conflict")
         left.toolTip = "Apply non-conflicting changes from the left (\(leftName))"

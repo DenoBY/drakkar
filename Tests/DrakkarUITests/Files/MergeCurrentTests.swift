@@ -36,7 +36,7 @@ struct MergeCurrentTests {
             && abs(one.blueComponent - other.blueComponent) <= tolerance
     }
 
-    @Test("F7 lights the next strip and scrolls to it, rows keep their colours; a choice recolours its rows")
+    @Test("The next difference lights its strip and scrolls to it, rows keep their colours; a choice recolours its rows")
     func nextDifference() async throws {
         let project = try BenchProject(name: "shop")
         defer { project.remove() }
@@ -82,7 +82,7 @@ struct MergeCurrentTests {
         let muted = Theme.Color.textMuted
         #expect(stripNumbers(in: view).map(\.color) == [Theme.Color.textPrimary, muted, muted])
 
-        view.keyDown(with: try Bench.key(98, "\u{F70A}"))
+        files.moveDifference(by: 1, in: document)
         for _ in 0..<4 { await Task.yield() }
         Bench.settle(window)
         #expect(document.merge?.current == 1)
@@ -104,7 +104,7 @@ struct MergeCurrentTests {
         #expect(dropped.redComponent > dropped.greenComponent + 0.02)
         #expect(kept.greenComponent > kept.redComponent + 0.01)
 
-        view.keyDown(with: try Bench.key(98, "\u{F70A}"))
+        files.moveDifference(by: 1, in: document)
         for _ in 0..<4 { await Task.yield() }
         Bench.settle(window)
         #expect(document.merge?.current == 1)

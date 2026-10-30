@@ -92,16 +92,11 @@ final class MergeView: FlippedView {
     }
 
     override func keyDown(with event: NSEvent) {
-        let flags = event.modifierFlags.intersection([.shift, .command, .option, .control])
-        let offset = flags == .shift ? -1 : 1
-        switch Int(event.keyCode) {
-        case FilesKeyCode.f7:
-            store.moveDifference(by: offset, in: document)
-        case FilesKeyCode.escape:
-            store.cancelComparison(document)
-        default:
+        guard Int(event.keyCode) == FilesKeyCode.escape else {
             super.keyDown(with: event)
+            return
         }
+        store.cancelComparison(document)
     }
 }
 

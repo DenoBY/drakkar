@@ -550,8 +550,8 @@ package final class MergeToolbar: Surface {
         super.init(background: Theme.Color.promptFill)
         dividers = [.bottom]
         dividerColor = Theme.Color.promptBorder
-        up.toolTip = "Previous difference (⇧F7)"
-        down.toolTip = "Next difference (F7)"
+        up.toolTip = "Previous difference"
+        down.toolTip = "Next difference"
         up.onPress = { [weak self] in self?.onMove?(-1) }
         down.onPress = { [weak self] in self?.onMove?(1) }
         cancel.keyHint = "Esc"

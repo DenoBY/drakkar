@@ -414,7 +414,7 @@ extension FilesStore {
         document.merge = merge
     }
 
-    /// Moves to the next or previous difference (F7 / ⇧F7).
+    /// Moves to the next or previous difference (the arrows ↓ ↑).
     package func moveDifference(by offset: Int, in document: EditorDocument) {
         guard var merge = document.merge, !merge.choices.isEmpty else { return }
         merge.current = (merge.current + offset + merge.choices.count) % merge.choices.count

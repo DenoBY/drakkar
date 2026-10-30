@@ -249,7 +249,7 @@ package struct MergeEditorModel: Sendable, Hashable {
     package let right: [String]
     package private(set) var result: [String]
     package private(set) var changes: [Change]
-    /// The conflict F7 and ⇧F7 stand on: one still unresolved, `nil` when none is.
+    /// The conflict the arrows ↑ ↓ stand on: one still unresolved, `nil` when none is.
     package private(set) var currentConflict: Int?
     /// Whether runs of unchanged lines fold into strips; switching it unfolds every strip opened.
     package var isCollapsed = true {
@@ -512,7 +512,7 @@ package struct MergeEditorModel: Sendable, Hashable {
 
     // MARK: - Moving between conflicts
 
-    /// Moves to the next unresolved conflict, from the last to the first (F7).
+    /// Moves to the next unresolved conflict, from the last to the first (↓).
     package mutating func moveToNextConflict() {
         let open = openConflicts
         if let current = currentConflict, let next = open.first(where: { $0 > current }) {
@@ -522,7 +522,7 @@ package struct MergeEditorModel: Sendable, Hashable {
         }
     }
 
-    /// Moves to the previous unresolved conflict, from the first to the last (⇧F7).
+    /// Moves to the previous unresolved conflict, from the first to the last (↑).
     package mutating func moveToPreviousConflict() {
         let open = openConflicts
         if let current = currentConflict, let previous = open.last(where: { $0 < current }) {
