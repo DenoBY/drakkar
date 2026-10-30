@@ -64,6 +64,9 @@ enum MergeEditorMetrics {
     static let foldGap: CGFloat = 10
     /// Characters of room left beside the caret that the code scrolls to.
     static let revealColumns: CGFloat = 4
+    /// Where the columns' rows line up while they scroll, and where a conflict brought into sight stands: a quarter
+    /// down the rows on screen.
+    static let anchor: CGFloat = 0.25
     /// The scrollers of the code's sideways offset: how long they stay after the code stops, and their fade.
     static let scrollerFadeDelay = Duration.milliseconds(900)
     static let scrollerFade: TimeInterval = 0.4
@@ -327,6 +330,106 @@ struct MergeEditorLayout {
             result: part(run.result, fold.result),
             right: part(run.right, fold.right)
         )
+    }
+}
+
+// MARK: - Scrolling together
+
+/// How the columns scroll along the axis: the rows a band of the axis holds at the anchor, a quarter down the rows
+/// on screen, are the column's rows of that band, as far into them as the anchor is into the band. Unchanged lines
+/// stay side by side; while a band runs taller than a column's part of it, the column waits.
+extension MergeEditorLayout {
+    /// Where `y` of the axis falls in a column's rows: as far into the column's part of its band as `y` is into the
+    /// band, scaled to the part's height; above and under the bands, as far from their ends.
+    func columnY(_ y: CGFloat, in column: Column) -> CGFloat {
+        let segments = self.column(column).segments
+        guard let first = bands.first, let last = segments.last, let lastBand = bands.last else { return y }
+        if y < first.top { return segments[0].lowerBound - (first.top - y) }
+        if y >= lastBand.bottom { return last.upperBound + (y - lastBand.bottom) }
+        // The last band starting at or above `y`.
+        var low = 0
+        var high = bands.count
+        while high - low > 1 {
+            let middle = (low + high) / 2
+            if bands[middle].top <= y { low = middle } else { high = middle }
+        }
+        let band = bands[low]
+        let segment = segments[low]
+        return segment.lowerBound + (y - band.top) * (segment.upperBound - segment.lowerBound) / band.height
+    }
+
+    /// The span of the axis whose points fall on `y` of a column's rows: one point, or a whole band where the
+    /// column has no rows there.
+    func axisSpan(of y: CGFloat, in column: Column) -> ClosedRange<CGFloat> {
+        let segments = self.column(column).segments
+        guard let firstSegment = segments.first, let lastSegment = segments.last, let first = bands.first,
+            let last = bands.last
+        else { return y...y }
+        func point(_ index: Int) -> CGFloat {
+            let segment = segments[index]
+            let band = bands[index]
+            return band.top + (y - segment.lowerBound) * band.height / (segment.upperBound - segment.lowerBound)
+        }
+        let lower: CGFloat
+        if y < firstSegment.lowerBound {
+            lower = first.top - (firstSegment.lowerBound - y)
+        } else if let index = segments.firstIndex(where: { $0.upperBound >= y }) {
+            lower = segments[index].isEmpty ? bands[index].top : point(index)
+        } else {
+            lower = last.bottom + (y - lastSegment.upperBound)
+        }
+        let upper: CGFloat
+        if y > lastSegment.upperBound {
+            upper = last.bottom + (y - lastSegment.upperBound)
+        } else if let index = segments.lastIndex(where: { $0.lowerBound <= y }) {
+            upper = segments[index].isEmpty ? bands[index].bottom : point(index)
+        } else {
+            upper = first.top - (firstSegment.lowerBound - y)
+        }
+        return lower...max(lower, upper)
+    }
+
+    /// How far a column's rows are scrolled while the axis is scrolled to `offset`, `viewport` of it on screen: the
+    /// column's rows of the axis's anchor stay at the anchor, within the column's own rows.
+    func columnOffset(_ column: Column, at offset: CGFloat, viewport: CGFloat) -> CGFloat {
+        let anchor = viewport * MergeEditorMetrics.anchor
+        let limit = max(0, self.column(column).height - viewport)
+        return min(max(0, columnY(offset + anchor, in: column) - anchor), limit)
+    }
+
+    /// The axis offset nearest to `offset` that scrolls a column's rows the least to bring `rows` of them into
+    /// sight, their top when they are taller than the viewport; `offset` while they are in sight.
+    ///
+    /// - Parameters:
+    ///   - rows: Top and bottom in the column's rows.
+    ///   - column: The column.
+    ///   - offset: The axis's offset now.
+    ///   - viewport: Height of the rows on screen.
+    /// - Returns: The axis's offset, between 0 and the axis's height less the viewport.
+    func offset(showing rows: Range<CGFloat>, in column: Column, from offset: CGFloat, viewport: CGFloat) -> CGFloat {
+        let current = columnOffset(column, at: offset, viewport: viewport)
+        let target: CGFloat
+        if rows.lowerBound < current {
+            target = rows.lowerBound
+        } else if rows.upperBound > current + viewport {
+            target = min(rows.lowerBound, rows.upperBound - viewport)
+        } else {
+            return offset
+        }
+        let wanted = min(max(0, target), max(0, self.column(column).height - viewport))
+        guard wanted != current else { return offset }
+        let anchor = viewport * MergeEditorMetrics.anchor
+        let span = axisSpan(of: wanted + anchor, in: column)
+        // Down, the first point that gets there; up, the last: either way the least the axis moves.
+        let axis = (wanted > current ? span.lowerBound : span.upperBound) - anchor
+        return min(max(0, axis), max(0, height - viewport))
+    }
+
+    /// The axis offset that brings a change's first rows in every column to the anchor: the start of its band, where
+    /// each column's part of it starts.
+    func offset(revealing change: Int, viewport: CGFloat) -> CGFloat? {
+        guard let band = bands.first(where: { $0.kind == .change(change) }) else { return nil }
+        return min(max(0, band.top - viewport * MergeEditorMetrics.anchor), max(0, height - viewport))
     }
 }
 

@@ -228,6 +228,8 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
     private var isPointingAtScrollers = false
     /// True while the current conflict is brought into sight, which moves the caret and the code itself.
     private var isRevealing = false
+    /// A range of the result its code view asked to bring into sight, waiting for the layout.
+    private var pendingSight: NSRange?
     private var isForwardingWheel = false
     private var fadeTask: Task<Void, Never>?
 
@@ -297,6 +299,7 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
             render()
         }
         textView.delegate = self
+        textView.bringsIntoSight = { [weak self] request in self?.bringIntoSight(request) ?? false }
         let center = NotificationCenter.default
         center.addObserver(
             self,
@@ -357,8 +360,9 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         needsLayout = true
     }
 
-    /// Scrolls the current conflict's rows in the result into sight, a quarter down from the top, and the code
-    /// back to the lines' start; puts the caret at the start of the conflict's first line in the result.
+    /// Scrolls the current conflict's rows into sight, their first rows in every column at the anchor a quarter
+    /// down, and the code back to the lines' start; puts the caret at the start of the conflict's first line in the
+    /// result.
     private func revealCurrent() {
         guard let index = model.currentConflict, let top = canvas.resultTop(ofChange: index) else { return }
         let start = model.result.prefix(model.changes[index].resultRange.lowerBound)
@@ -367,10 +371,13 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         textView.setSelectedRange(NSRange(location: min(start, (textView.string as NSString).length), length: 0))
         isRevealing = false
         canvas.scroll(toOffset: 0)
-        let visible = scroll.contentView.bounds
-        guard top < visible.minY || top > visible.maxY - MergeEditorMetrics.row * 3 else { return }
-        scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, top - visible.height / 4)))
-        scroll.reflectScrolledClipView(scroll.contentView)
+        let clip = scroll.contentView
+        let visible = clip.bounds
+        guard top < visible.minY || top > visible.maxY - MergeEditorMetrics.row * 3,
+            let offset = canvas.rows.offset(revealing: index, viewport: visible.height)
+        else { return }
+        clip.scroll(to: NSPoint(x: 0, y: offset))
+        scroll.reflectScrolledClipView(clip)
     }
 
     // MARK: The result's text
@@ -449,8 +456,37 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
     }
 
     @objc private func scrolled(_ notification: Notification) {
+        canvas.follow()
         // The code view is not the scroll view's document, so nothing else tells it to lay out what came into sight.
         textView.textLayoutManager?.textViewportLayoutController.layoutViewport()
+    }
+
+    // MARK: Scrolling the result
+
+    /// Brings what the result's code view asks for into sight by the result's own rows.
+    ///
+    /// A range waits for the layout after the edit or move that asked: the rows may change with it.
+    private func bringIntoSight(_ request: CodeTextView.SightRequest) -> Bool {
+        switch request {
+        case .range(let range):
+            pendingSight = range
+            needsLayout = true
+            return true
+        case .rect(let rect):
+            return showResultRows(rect.minY..<rect.maxY)
+        }
+    }
+
+    /// Scrolls the rows the least that brings `rows` of the result into sight; false when they are in sight.
+    @discardableResult
+    private func showResultRows(_ rows: Range<CGFloat>) -> Bool {
+        let clip = scroll.contentView
+        let visible = clip.bounds
+        let offset = canvas.rows.offset(showing: rows, in: .result, from: visible.minY, viewport: visible.height)
+        guard offset != visible.minY else { return false }
+        clip.scroll(to: NSPoint(x: visible.minX, y: offset))
+        scroll.reflectScrolledClipView(clip)
+        return true
     }
 
     // MARK: Sideways
@@ -575,9 +611,17 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         }
         placeOffsetKnobs()
         updateTrackingAreas()
+        // A taller or shorter viewport moves the anchor the columns line up on.
+        canvas.follow()
         if !hasRevealed, window != nil, content.height > 0 {
             hasRevealed = true
             revealCurrent()
+        }
+        if let range = pendingSight {
+            pendingSight = nil
+            canvas.layoutSubtreeIfNeeded()
+            let caret = textView.caretFrame(at: range.location).map { $0.minY..<$0.maxY }
+            if let rows = canvas.resultRows(of: range) ?? caret { showResultRows(rows) }
         }
     }
 }
@@ -617,6 +661,14 @@ private final class MergeEditorCanvas: ClipWidthView {
     /// in the result's rows.
     private var undoButtons: [(button: GlyphButton, top: CGFloat)] = []
     private var strips: [PlacedStrip] = []
+    /// How far down the canvas each column's rows are drawn from where its own layout puts them: the axis's offset
+    /// less the column's own; 0 for every column while nothing is scrolled.
+    private var shifts: [MergeEditorLayout.Column: CGFloat] = [:]
+    /// The controls on each column's rows, moved down with them: the left gutter's buttons and the left column's fold
+    /// strips, the result's `×` and strips, the right gutter's buttons and the right column's strips.
+    private let controls = Dictionary(
+        uniqueKeysWithValues: MergeEditorLayout.Column.allCases.map { ($0, RowControls()) }
+    )
     private var spacingStyles: [CGFloat: NSParagraphStyle] = [:]
     /// The result's column: the code view inside, wider than it and moved left by the offset.
     private let resultClip = FlippedView()
@@ -814,6 +866,9 @@ private final class MergeEditorCanvas: ClipWidthView {
         resultClip.addSubview(padding)
         resultPadding = padding
         addSubview(resultClip)
+        for column in MergeEditorLayout.Column.allCases {
+            controls[column].map(addSubview)
+        }
     }
 
     @available(*, unavailable)
@@ -825,15 +880,71 @@ private final class MergeEditorCanvas: ClipWidthView {
         MergeEditorColumns(width: bounds.width, maxNumber: max(model.left.count, model.result.count, model.right.count))
     }
 
-    /// How far down the canvas a column's rows are drawn from where its own layout puts them; 0 while the columns
-    /// scroll as one.
+    /// How far down the canvas a column's rows are drawn from where its own layout puts them.
     private func rowShift(_ column: MergeEditorLayout.Column) -> CGFloat {
-        0
+        shifts[column] ?? 0
     }
 
     /// Where on the canvas the result's rows of a change start.
     func resultTop(ofChange index: Int) -> CGFloat? {
         rows.span(ofChange: index, in: .result).map { $0.lowerBound + rowShift(.result) }
+    }
+
+    /// Top and bottom of the result's lines that `range` of its text runs over, in the result's rows; `nil` when
+    /// one of them is folded.
+    func resultRows(of range: NSRange) -> Range<CGFloat>? {
+        let layout = rows.column(.result)
+        guard let top = layout.top(of: resultLine(at: range.location)),
+            let bottom = layout.top(of: resultLine(at: NSMaxRange(range)))
+        else { return nil }
+        return top..<(bottom + MergeEditorMetrics.row)
+    }
+
+    /// The result's line holding a text offset.
+    private func resultLine(at offset: Int) -> Int {
+        let starts = folded.starts
+        var low = 0
+        var high = starts.count
+        while high - low > 1 {
+            let middle = (low + high) / 2
+            if starts[middle] <= offset { low = middle } else { high = middle }
+        }
+        return low
+    }
+
+    /// Moves each column's rows to where the axis on screen puts them; when one moves, redraws the rows on screen
+    /// and brings the result's code view and the controls along.
+    func follow() {
+        guard updateShifts() else { return }
+        placeRows()
+    }
+
+    /// Works out each column's shift for the rows on screen and redraws them when one changed; false when none did.
+    private func updateShifts() -> Bool {
+        guard let clip = superview as? NSClipView else { return false }
+        let visible = clip.bounds
+        let scale = window?.backingScaleFactor ?? 2
+        var wanted: [MergeEditorLayout.Column: CGFloat] = [:]
+        for column in MergeEditorLayout.Column.allCases {
+            let shift = visible.minY - rows.columnOffset(column, at: visible.minY, viewport: visible.height)
+            // On whole pixels, so the code stays sharp.
+            wanted[column] = (shift * scale).rounded() / scale
+        }
+        guard wanted != shifts else { return false }
+        shifts = wanted
+        // The rows drawn ahead of the scroll moved too.
+        setNeedsDisplay(visibleRect.union(preparedContentRect))
+        return true
+    }
+
+    /// Puts the result's code view and each column's controls on the column's rows.
+    private func placeRows() {
+        let shift = rowShift(.result)
+        textView.frame.origin.y = shift
+        resultPadding?.frame.origin.y = shift
+        for (column, layer) in controls {
+            layer.frame = NSRect(x: 0, y: rowShift(column), width: bounds.width, height: bounds.height)
+        }
     }
 
     /// The furthest the code scrolls sideways: the longest line of the three columns, with the code's padding on
@@ -1018,7 +1129,7 @@ private final class MergeEditorCanvas: ClipWidthView {
             let undo = GlyphButton(MergeIcon.ignore, idle: Theme.Color.textMuted, fillsOnHover: false)
             undo.toolTip = "Undo Resolve simple"
             undo.onPress = { [weak self] in self?.onUndoMerge?(index) }
-            addSubview(undo)
+            controls[.result]?.addSubview(undo)
             undoButtons.append((undo, result[place].lowerBound))
         }
         for column in MergeEditorLayout.Column.allCases {
@@ -1026,7 +1137,7 @@ private final class MergeEditorCanvas: ClipWidthView {
                 // The three strips of a run open the same lines: VoiceOver gets one.
                 let strip = FoldStrip(count: fold.lines.count, isAccessible: column == .result)
                 strip.onPress = { [weak self] in self?.onExpand?(fold.gap) }
-                addSubview(strip)
+                controls[column]?.addSubview(strip)
                 strips.append(PlacedStrip(strip: strip, column: column, top: fold.top))
             }
         }
@@ -1040,10 +1151,11 @@ private final class MergeEditorCanvas: ClipWidthView {
             var result: [GlyphButton] = []
             if change.canTake(side) {
                 let appends = change.takeAppends(side)
-                let icon = switch side {
-                case .left: appends ? MergeIcon.appendLeft : MergeIcon.takeLeft
-                case .right: appends ? MergeIcon.appendRight : MergeIcon.takeRight
-                }
+                let icon =
+                    switch side {
+                    case .left: appends ? MergeIcon.appendLeft : MergeIcon.takeLeft
+                    case .right: appends ? MergeIcon.appendRight : MergeIcon.takeRight
+                    }
                 let take = GlyphButton(icon)
                 take.toolTip = appends ? "Append to Result" : "Accept into Result"
                 take.onPress = { [weak self] in self?.onTake?(side, index) }
@@ -1058,7 +1170,8 @@ private final class MergeEditorCanvas: ClipWidthView {
             return side == .left ? result.reversed() : result
         }
         let row = GutterRow(leftTop: leftTop, rightTop: rightTop, left: buttons(.left), right: buttons(.right))
-        (row.left + row.right).forEach(addSubview)
+        row.left.forEach { controls[.left]?.addSubview($0) }
+        row.right.forEach { controls[.right]?.addSubview($0) }
         return row
     }
 
@@ -1068,6 +1181,8 @@ private final class MergeEditorCanvas: ClipWidthView {
         let columns = columns
         // A new width or text may leave less room to scroll.
         setOffset(offset)
+        // New rows or a new height on screen may move the columns.
+        let moved = updateShifts()
         resultClip.frame = NSRect(
             x: columns.codeX(.result),
             y: 0,
@@ -1083,6 +1198,9 @@ private final class MergeEditorCanvas: ClipWidthView {
         // In the code view's rows, so the caret line's band and the changes' fills and outlines under it line up.
         resultPadding?.frame = NSRect(x: 0, y: rowShift(.result), width: Dims.codePadding, height: bounds.height)
         resultPadding?.isHidden = shift == 0
+        placeRows()
+        if moved { textView.textLayoutManager?.textViewportLayoutController.layoutViewport() }
+        // The controls ride on their column's rows: placed where the column's own layout puts the rows.
         let glyphTop = (Dims.row - Dims.glyphButton) / 2
         for row in gutterRows {
             // Pressed against the side's numbers: the left buttons end where the slot ends, the right start there.
@@ -1091,7 +1209,7 @@ private final class MergeEditorCanvas: ClipWidthView {
                 let count = CGFloat(row.buttons(side).count)
                 let total = count * Dims.glyphButton + max(0, count - 1) * Dims.glyphGap
                 var x = side == .left ? slot.upperBound - total : slot.lowerBound
-                let y = row.top(side) + rowShift(side == .left ? .left : .right) + glyphTop
+                let y = row.top(side) + glyphTop
                 for button in row.buttons(side) {
                     button.frame = NSRect(x: x, y: y, width: Dims.glyphButton, height: Dims.glyphButton)
                     x += Dims.glyphButton + Dims.glyphGap
@@ -1101,7 +1219,7 @@ private final class MergeEditorCanvas: ClipWidthView {
         for placed in strips {
             placed.strip.frame = NSRect(
                 x: columns.codeX(placed.column),
-                y: placed.top + rowShift(placed.column),
+                y: placed.top,
                 width: columns.codeWidth(placed.column),
                 height: Dims.foldStrip
             )
@@ -1110,7 +1228,7 @@ private final class MergeEditorCanvas: ClipWidthView {
         for (button, top) in undoButtons {
             button.frame = NSRect(
                 x: columns.codeX(.result) + columns.codeWidth(.result) - Dims.undoInset - Dims.glyphButton,
-                y: top + rowShift(.result) + glyphTop,
+                y: top + glyphTop,
                 width: Dims.glyphButton,
                 height: Dims.glyphButton
             )
@@ -1374,11 +1492,15 @@ private final class MergeEditorCanvas: ClipWidthView {
                 let across = codeX..<(codeX + codeWidth)
                 drawRows(span, across: across, canvasX: codeX, paint: look.paint(of: side), context: context)
             }
-            for (offset, line) in band.lines.of(column).enumerated() {
+            let lines = band.lines.of(column)
+            for offset in Self.offsets(of: lines.count, from: span.lowerBound, crossing: rect) {
+                let line = lines.lowerBound + offset
                 let top = span.lowerBound + CGFloat(offset) * Dims.row
                 let key = PreparedKey(side: side, line: line, word: fill == nil ? nil : look?.word)
-                let words = index.map { model.changes[$0].changedWords(of: side, line: offset) } ?? []
-                let prepared = self.prepared[key] ?? prepare(key, words: words)
+                // The words only for a line not drawn before: rows redraw on every step while the columns part.
+                let prepared =
+                    self.prepared[key]
+                    ?? prepare(key, words: index.map { model.changes[$0].changedWords(of: side, line: offset) } ?? [])
                 context.saveGState()
                 context.clip(to: CGRect(x: textX, y: top, width: max(0, codeX + codeWidth - textX), height: Dims.row))
                 renderer.draw(
@@ -1391,6 +1513,14 @@ private final class MergeEditorCanvas: ClipWidthView {
                 context.restoreGState()
             }
         }
+    }
+
+    /// Which of `count` rows from `top` cross `rect`.
+    private static func offsets(of count: Int, from top: CGFloat, crossing rect: NSRect) -> Range<Int> {
+        let row = MergeEditorMetrics.row
+        let first = max(0, Int(((rect.minY - top) / row).rounded(.down)))
+        let last = min(count, Int(((rect.maxY - top) / row).rounded(.up)))
+        return first..<max(first, last)
     }
 
     private func prepare(_ key: PreparedKey, words: [Range<Int>]) -> DiffLineRenderer.Line {
@@ -1435,7 +1565,9 @@ private final class MergeEditorCanvas: ClipWidthView {
         ]
         let currentLine = currentConflictStart(in: column)
         for (band, span) in bands(of: column, crossing: rect, shift: rowShift(column)) {
-            for (offset, line) in band.lines.of(column).enumerated() {
+            let lines = band.lines.of(column)
+            for offset in Self.offsets(of: lines.count, from: span.lowerBound, crossing: rect) {
+                let line = lines.lowerBound + offset
                 let text = NSAttributedString(string: "\(line + 1)", attributes: line == currentLine ? current : plain)
                 let size = text.size()
                 text.draw(
@@ -2013,6 +2145,15 @@ private final class GlyphButton: NSControl {
     override func accessibilityPerformPress() -> Bool {
         onPress?()
         return true
+    }
+}
+
+/// The controls riding on one column's rows, as tall and wide as the canvas; a click between them goes on to the rows
+/// under it.
+private final class RowControls: FlippedView {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit === self ? nil : hit
     }
 }
 

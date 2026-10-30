@@ -79,6 +79,12 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         case cancel
     }
 
+    /// What the view wants in sight: a range of its text, or a rectangle of its own.
+    enum SightRequest {
+        case range(NSRange)
+        case rect(NSRect)
+    }
+
     weak var commands: (any CodeTextViewCommands)?
     /// Controls floating over the text, such as the Markdown mode switch: the I-beam stays off them.
     var controlsOnTop: [NSView] = [] {
@@ -111,6 +117,10 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     /// Paints under the text, over the background and the caret line band, in the dirty rectangle given:
     /// the fills and outlines of the changes in the Merge… editor's result.
     var underlay: ((NSRect) -> Void)?
+    /// Scrolls in place of AppKit for a code view that is not its scroll view's document and whose rows scroll by
+    /// a rule of their own, as the Merge… editor's result: gets what typing, the arrows, ⇞ ⇟ and a drag past the
+    /// edge want in sight, returns whether it scrolled.
+    var bringsIntoSight: ((SightRequest) -> Bool)?
     /// The ⌘-hover link: an identifier with a definition, in the link colour, underlined, under
     /// the pointing hand.
     var definitionLink: NSRange? {
@@ -907,6 +917,41 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     override func scrollWheel(with event: NSEvent) {
         super.scrollWheel(with: event)
         if isMouseOverText { reportHover(flags: NSEvent.modifierFlags) }
+    }
+
+    // MARK: - Scrolling into sight
+
+    // Typing, the arrows, ⌘↑ ⌘↓, Home and End ask for their range; outside its scroll view's document TextKit 2
+    // scrolls nothing for it.
+    override func scrollRangeToVisible(_ range: NSRange) {
+        guard let bringsIntoSight else { return super.scrollRangeToVisible(range) }
+        _ = bringsIntoSight(.range(range))
+    }
+
+    override func scrollToVisible(_ rect: NSRect) -> Bool {
+        bringsIntoSight?(.rect(rect)) ?? super.scrollToVisible(rect)
+    }
+
+    // ⇞ ⇟ scroll the scroll view's document by its page: here, a page of this view's own rows.
+    override func scrollPageDown(_ sender: Any?) {
+        guard let bringsIntoSight else { return super.scrollPageDown(sender) }
+        _ = bringsIntoSight(.rect(visibleRect.offsetBy(dx: 0, dy: pageHeight)))
+    }
+
+    override func scrollPageUp(_ sender: Any?) {
+        guard let bringsIntoSight else { return super.scrollPageUp(sender) }
+        _ = bringsIntoSight(.rect(visibleRect.offsetBy(dx: 0, dy: -pageHeight)))
+    }
+
+    /// One step of ⇞ ⇟: the rows on screen less the scroll view's overlap of pages.
+    private var pageHeight: CGFloat {
+        max(0, visibleRect.height - (enclosingScrollView?.verticalPageScroll ?? 0))
+    }
+
+    // A drag past the edge brings the text under the pointer into sight.
+    override func autoscroll(with event: NSEvent) -> Bool {
+        guard let bringsIntoSight else { return super.autoscroll(with: event) }
+        return bringsIntoSight(.rect(NSRect(origin: convert(event.locationInWindow, from: nil), size: .zero)))
     }
 
     override func viewDidMoveToWindow() {
