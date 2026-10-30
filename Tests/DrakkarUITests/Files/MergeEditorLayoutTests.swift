@@ -120,7 +120,7 @@ struct MergeEditorLayoutTests {
         #expect(layout.resultPlacement().spaceAfter.isEmpty)
     }
 
-    @Test("The gutters are 168 and 128 wide, their parts in place; the code columns share the rest")
+    @Test("The gutters are 168 and 106 wide, their parts in place; the code columns share the rest")
     func gutters() {
         let columns = MergeEditorColumns(width: 1400, maxNumber: 9_999)
         let left = columns.gutter(.left)
@@ -137,13 +137,13 @@ struct MergeEditorLayoutTests {
         #expect(left.sideRows == l..<(l + 78))
         #expect(left.resultRows == (l + 122)..<(l + 168))
         let r = right.span.lowerBound
-        #expect(width(right.span) == 128)
+        #expect(width(right.span) == 106)
         #expect(right.resultFill == r..<(r + 6))
-        #expect(right.bend == (r + 6)..<(r + 50))
-        #expect(right.numbers == (r + 50)..<(r + 84))
-        #expect(right.buttons == (r + 84)..<(r + 124))
+        #expect(right.bend == (r + 6)..<(r + 28))
+        #expect(right.numbers == (r + 28)..<(r + 62))
+        #expect(right.buttons == (r + 62)..<(r + 102))
         #expect(right.resultRows == r..<(r + 6))
-        #expect(right.sideRows == (r + 50)..<(r + 128))
+        #expect(right.sideRows == (r + 28)..<(r + 106))
         #expect(right.markerStrip == nil)
         #expect(columns.codeX(.left) == 0)
         #expect(l == columns.codeWidth(.left))
@@ -156,7 +156,7 @@ struct MergeEditorLayoutTests {
         #expect(columns.numbers(of: .right) == right.numbers)
     }
 
-    @Test("Numbers of five digits widen their columns and each gutter by as much; the bend keeps its width")
+    @Test("Numbers of five digits widen their columns and each gutter by as much; the bends keep their widths")
     func wideNumbers() {
         let narrow = MergeEditorColumns(width: 1400, maxNumber: 9_999)
         let wide = MergeEditorColumns(width: 1400, maxNumber: 10_000)
@@ -166,9 +166,10 @@ struct MergeEditorLayoutTests {
         let number = ("10000" as NSString).size(withAttributes: [.font: MergeEditorFonts.number]).width
         #expect(wide.numberWidth >= number)
         #expect(width(wide.gutter(.left).span) == 168 + growth * 2)
-        #expect(width(wide.gutter(.right).span) == 128 + growth)
+        #expect(width(wide.gutter(.right).span) == 106 + growth)
+        #expect(width(wide.gutter(.left).bend) == Dims.leftBend)
+        #expect(width(wide.gutter(.right).bend) == Dims.rightBend)
         for side in [MergeEditorModel.Side.left, .right] {
-            #expect(width(wide.gutter(side).bend) == Dims.bend)
             #expect(width(wide.gutter(side).buttons) == Dims.gutterButtons)
             #expect(width(wide.gutter(side).numbers) == wide.numberWidth)
         }

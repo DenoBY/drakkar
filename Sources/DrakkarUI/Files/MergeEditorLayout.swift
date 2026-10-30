@@ -33,14 +33,15 @@ enum MergeEditorMetrics {
     static let headerGap = Scale.length(8)
     /// The code 8 past its column's left edge.
     static let codePadding: CGFloat = 8
-    /// The gutters between the columns: 168 and 128 wide while the numbers fit 34.
+    /// The gutters between the columns: 168 and 106 wide while the numbers fit 34.
     ///
     /// The left one: a side's buttons in 40 from 4 off its outer edge, the side's line numbers, the ribbons' 44
     /// bend, the result's numbers, the result's change markers in the last 12. The right one: the result's fill
-    /// 6 into it, the bend, the side's numbers, its buttons, 4 to the edge.
+    /// 6 into it, a 22 bend, the side's numbers close to the result, its buttons, 4 to the edge.
     static let gutterInset: CGFloat = 4
     static let gutterButtons: CGFloat = 40
-    static let bend: CGFloat = 44
+    static let leftBend: CGFloat = 44
+    static let rightBend: CGFloat = 22
     static let markerColumn: CGFloat = 12
     static let resultFillInset: CGFloat = 6
     /// The result's change marker: a strip 9 wide in its column, against the gutter's edge.
@@ -441,7 +442,7 @@ extension MergeEditorLayout {
 /// The line numbers live in the gutters: the left one holds the left side's buttons and numbers, the ribbons'
 /// bend, the result's numbers and its change markers; the right one the result's fill running in, the bend, the
 /// right side's numbers and buttons. A column of numbers is as wide as the longest number, at least
-/// ``MergeEditorMetrics/numberSlot``; a wider one widens its gutter, the bend keeps its width.
+/// ``MergeEditorMetrics/numberSlot``; a wider one widens its gutter, the bends keep their widths.
 struct MergeEditorColumns: Equatable {
     /// The parts of one gutter, as spans of the canvas's x.
     struct Gutter: Equatable {
@@ -483,12 +484,12 @@ struct MergeEditorColumns: Equatable {
 
     private var leftGutterWidth: CGFloat {
         typealias Dims = MergeEditorMetrics
-        return Dims.gutterInset + Dims.gutterButtons + numberWidth * 2 + Dims.bend + Dims.markerColumn
+        return Dims.gutterInset + Dims.gutterButtons + numberWidth * 2 + Dims.leftBend + Dims.markerColumn
     }
 
     private var rightGutterWidth: CGFloat {
         typealias Dims = MergeEditorMetrics
-        return Dims.resultFillInset + Dims.bend + numberWidth + Dims.gutterButtons + Dims.gutterInset
+        return Dims.resultFillInset + Dims.rightBend + numberWidth + Dims.gutterButtons + Dims.gutterInset
     }
 
     /// Width of the left and middle columns' code; the right one takes what rounding leaves.
@@ -523,7 +524,7 @@ struct MergeEditorColumns: Equatable {
             x += Dims.gutterInset
             let buttons = next(Dims.gutterButtons)
             let numbers = next(numberWidth)
-            let bend = next(Dims.bend)
+            let bend = next(Dims.leftBend)
             let resultNumbers = next(numberWidth)
             let end = start + leftGutterWidth
             return Gutter(
@@ -538,7 +539,7 @@ struct MergeEditorColumns: Equatable {
             )
         case .right:
             let resultFill = next(Dims.resultFillInset)
-            let bend = next(Dims.bend)
+            let bend = next(Dims.rightBend)
             let numbers = next(numberWidth)
             let end = start + rightGutterWidth
             return Gutter(
