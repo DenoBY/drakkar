@@ -61,12 +61,14 @@ struct MergeEditorWordsTests {
             let code = columns.codeX(column) + MergeEditorMetrics.codePadding
             return (NSPoint(x: code + character * advance, y: y), NSPoint(x: code + 40 * advance, y: y))
         }
-        // 200 | 100 | total: a stronger shade of the conflict's yellow band.
+        // 200 | 100 | total: a stronger red over the conflict's red rows.
         for point in points {
             let word = try color(of: canvas, at: point.word)
             let band = try color(of: canvas, at: point.band)
             #expect(!isSame(word, band))
-            #expect(word.redComponent - word.blueComponent > band.redComponent - band.blueComponent + 0.05)
+            #expect(band.redComponent - band.greenComponent > 0.08)
+            #expect(word.redComponent - word.greenComponent > band.redComponent - band.greenComponent + 0.05)
+            #expect(abs(word.greenComponent - word.blueComponent) < 0.04)
         }
 
         let take = try #require(

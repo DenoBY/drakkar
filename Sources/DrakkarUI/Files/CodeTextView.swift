@@ -109,7 +109,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     /// Width of the longest line with its padding: the view is never narrower.
     var widestLineWidth: CGFloat = 0
     /// Paints under the text, over the background and the caret line band, in the dirty rectangle given:
-    /// the strips of the Merge… editor's result.
+    /// the fills and outlines of the changes in the Merge… editor's result.
     var underlay: ((NSRect) -> Void)?
     /// The ⌘-hover link: an identifier with a definition, in the link colour, underlined, under
     /// the pointing hand.

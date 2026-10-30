@@ -597,7 +597,7 @@ private final class MergeEditorCanvas: ClipWidthView {
     let textView = CodeTextView.make()
     /// How far the code of the three columns is scrolled sideways, one offset for all three.
     ///
-    /// From 0 up to ``maxOffset``; line numbers, gutters, fold strips and the bars of the bands stay.
+    /// From 0 up to ``maxOffset``; line numbers, gutters, fold strips and the changes' fills and outlines stay.
     private(set) var offset: CGFloat = 0
     private(set) var rows: MergeEditorLayout
     private var model: MergeEditorModel
@@ -607,6 +607,10 @@ private final class MergeEditorCanvas: ClipWidthView {
     /// Changed words of the base lines the result holds in waiting changes, by line, the sides still waiting and
     /// whether a side is taken.
     private var baseWords: [BaseWordsKey: [Range<Int>]] = [:]
+    /// How each change paints, by its index.
+    private var looks: [Look] = []
+    /// The result's lines that differ from the base.
+    private var markers: [Marker] = []
     private let folded = FoldedParagraphs()
     private var gutterRows: [GutterRow] = []
     /// `×` at the right of the result's column on the first row of each conflict Resolve simple joined, its top
@@ -627,7 +631,6 @@ private final class MergeEditorCanvas: ClipWidthView {
     private struct PreparedKey: Hashable {
         var side: MergeEditorModel.Side
         var line: Int
-        var muted: Bool
         /// How the line's changed words are marked; `nil` when they are not.
         var word: LineHighlight.Style?
     }
@@ -662,21 +665,123 @@ private final class MergeEditorCanvas: ClipWidthView {
         var top: CGFloat
     }
 
-    /// How a column paints a band: the strip's fill and bar, its changed words while the change waits, and code
-    /// dimmed once the change is settled.
-    private struct Look {
-        var fill: RGBA?
-        var bar: RGBA?
-        var word: LineHighlight.Style?
-        var muted = false
+    /// How a side of a change runs through its gutter.
+    private enum Ribbon {
+        /// The side waits: its rows, the result's and the bend between them filled.
+        case open
+        /// The side of a conflict still waiting after the other was taken: a faint fill, no strip where a column
+        /// has no line.
+        case pending
+        /// Resolved: a dotted outline.
+        case outline
+    }
 
-        static let plain = Look()
-        static let pending = Look(fill: Theme.Color.diffHunkFill, bar: Theme.Color.statusWorking, word: .changeWord)
-        static let conflict = Look(fill: Theme.Color.promptFill, bar: Theme.Color.promptBorder, word: .conflictWord)
-        static let current = Look(fill: Theme.Color.promptFill, bar: Theme.Color.accent, word: .conflictWord)
-        static let taken = Look(fill: Theme.Color.diffAddFill, bar: Theme.Color.statusDone)
-        static let merged = Look(fill: Theme.Color.mergeAutoFill, bar: Theme.Color.statusRemote)
-        static let settled = Look(muted: true)
+    /// How a change paints its rows: each side's ribbon, the fill of waiting rows by the change's type, the
+    /// outline's colour and how its changed words are marked.
+    private struct Look {
+        /// The ribbon of each side; `nil` where the side kept the base, or was taken while the other waits.
+        var left: Ribbon?
+        var right: Ribbon?
+        /// The fill of waiting rows: green added, blue modified, grey deleted, red a conflict, stronger the current.
+        var fill: RGBA
+        /// The fill of the result's rows; `nil` once the change is resolved.
+        var resultFill: RGBA?
+        /// Whether one side of a conflict is taken while the other waits.
+        var isHalf: Bool
+        /// The outline's colour over the code's background: the marker's tone, purple for a join.
+        var outline: RGBA
+        var word: LineHighlight.Style
+
+        init(_ change: MergeEditorModel.Change, isCurrent: Bool) {
+            func ribbon(_ side: MergeEditorModel.Side) -> Ribbon? {
+                guard change.kind.changes(side) else { return nil }
+                if let waiting = change.waitingSide { return waiting == side ? .pending : nil }
+                return !change.isResolved && change.state(of: side) == .open ? .open : .outline
+            }
+            left = ribbon(.left)
+            right = ribbon(.right)
+            isHalf = change.waitingSide != nil
+            let tone: RGBA
+            switch change.type {
+            case .added:
+                fill = Theme.Color.mergeAddFill
+                tone = Theme.Color.mergeMarkerAdd
+            case .deleted:
+                fill = Theme.Color.mergeDeleteFill
+                tone = Theme.Color.mergeMarkerDelete
+            case .modified:
+                fill = Theme.Color.mergeChangeFill
+                tone = Theme.Color.mergeMarkerChange
+            case .conflict:
+                fill = isCurrent ? Theme.Color.mergeConflictCurrentFill : Theme.Color.mergeConflictFill
+                tone = Theme.Color.mergeMarkerConflict
+            }
+            resultFill = isHalf ? Theme.Color.mergeConflictPendingFill : change.isResolved ? nil : fill
+            outline = (change.isMerged ? Theme.Color.mergeMarkerMerged : tone).over(Theme.Color.surfaceTerminal)
+            word = change.kind.isConflict ? .conflictWord : .changeWord
+        }
+
+        func ribbon(_ side: MergeEditorModel.Side) -> Ribbon? {
+            side == .left ? left : right
+        }
+
+        /// The fill of a side's rows: by type while the side waits, faint while it waits on the taken one.
+        func fill(of side: MergeEditorModel.Side) -> RGBA? {
+            switch ribbon(side) {
+            case .open: fill
+            case .pending: Theme.Color.mergeConflictPendingFill
+            case .outline, nil: nil
+            }
+        }
+
+        /// Whether the result's rows are filled in the gutter of `side`: its ribbon waits; in the left gutter, where
+        /// the result's numbers are, also while a half-taken conflict waits on either side.
+        func fillsResult(in side: MergeEditorModel.Side) -> Bool {
+            switch ribbon(side) {
+            case .open, .pending: true
+            case .outline, nil: side == .left && isHalf
+            }
+        }
+
+        /// What a side's rows get in its column.
+        func paint(of side: MergeEditorModel.Side) -> RowPaint {
+            RowPaint(
+                fill: fill(of: side),
+                strip: ribbon(side) == .open,
+                outline: ribbon(side) == .outline ? outline : nil
+            )
+        }
+
+        /// What the result's rows get in its column: the strip while a side waits by its type, the outline once a
+        /// side is settled.
+        var resultPaint: RowPaint {
+            RowPaint(
+                fill: resultFill,
+                strip: left == .open || right == .open,
+                outline: left == .outline || right == .outline ? outline : nil
+            )
+        }
+
+        /// Whether the result's changed words are marked: the change waits and no side is taken.
+        var marksResultWords: Bool { resultFill != nil && !isHalf }
+    }
+
+    /// What a change's rows get in one column.
+    private struct RowPaint {
+        /// The rows' fill; `nil` for none.
+        var fill: RGBA?
+        /// Whether a column with no line of the change gets a strip of the fill where its lines would go.
+        var strip: Bool
+        /// The dotted outline's colour; `nil` for none.
+        var outline: RGBA?
+    }
+
+    /// A result line that differs from the base.
+    private struct Marker {
+        var line: Int
+        var color: RGBA
+        /// Whether the marker reaches a point above the line, over the outline of the change it starts.
+        var rises: Bool
     }
 
     init(_ model: MergeEditorModel, language: SyntaxLanguage?) {
@@ -691,13 +796,14 @@ private final class MergeEditorCanvas: ClipWidthView {
             max(widest, renderer.line(line, color: color, tokens: [], highlights: []).width)
         }
         super.init(frame: .zero)
+        restyle()
         textView.isHorizontallyResizable = false
         textView.isVerticallyResizable = false
         textView.autoresizingMask = []
         textView.clipsToBounds = true
         textView.textContainerInset = NSSize(width: MergeEditorMetrics.codePadding, height: 0)
         textView.textContentStorage?.delegate = folded
-        textView.underlay = { [weak self] rect in self?.drawResultStrips(in: rect) }
+        textView.underlay = { [weak self] rect in self?.drawResultRows(in: rect) }
         resultClip.autoresizingMask = []
         resultClip.clipsToBounds = true
         resultClip.addSubview(textView)
@@ -791,12 +897,37 @@ private final class MergeEditorCanvas: ClipWidthView {
     func show(_ model: MergeEditorModel) {
         self.model = model
         rows = MergeEditorLayout(model)
+        restyle()
         place(rows.resultPlacement())
         makeControls()
         needsLayout = true
         needsDisplay = true
         textView.needsDisplay = true
         resultPadding?.needsDisplay = true
+    }
+
+    /// Works out how each change paints and which of the result's lines carry a marker.
+    private func restyle() {
+        looks = model.changes.indices.map { Look(model.changes[$0], isCurrent: $0 == model.currentConflict) }
+        let starts = Set(model.changes.compactMap { $0.resultRange.isEmpty ? nil : $0.resultRange.lowerBound })
+        let lines = model.resultMarkers
+        markers = lines.indices.compactMap { line in
+            lines[line].map { marker in
+                Marker(
+                    line: line,
+                    color: Self.color(of: marker),
+                    rises: starts.contains(line) && (line == 0 || lines[line - 1] == nil)
+                )
+            }
+        }
+    }
+
+    private static func color(of marker: MergeEditorModel.ResultMarker) -> RGBA {
+        switch marker {
+        case .merged: Theme.Color.mergeMarkerMerged
+        case .changed: Theme.Color.mergeMarkerChange
+        case .added: Theme.Color.mergeMarkerAdd
+        }
     }
 
     /// Redraws what follows the caret beside the result's text: the caret line's band under the padding.
@@ -943,7 +1074,7 @@ private final class MergeEditorCanvas: ClipWidthView {
             width: columns.codeWidth(.result) + maxOffset,
             height: bounds.height
         )
-        // In the code view's rows, so the caret line's band and the strips under it line up.
+        // In the code view's rows, so the caret line's band and the changes' fills and outlines under it line up.
         resultPadding?.frame = NSRect(x: 0, y: rowShift(.result), width: Dims.codePadding, height: bounds.height)
         resultPadding?.isHidden = shift == 0
         let glyphTop = (Dims.row - Dims.glyphButton) / 2
@@ -1014,16 +1145,53 @@ private final class MergeEditorCanvas: ClipWidthView {
         Theme.Color.surfaceTerminal.nsColor.setFill()
         dirtyRect.fill()
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        drawGutters(in: dirtyRect)
-        drawSide(.left, in: dirtyRect, context: context)
-        drawSide(.right, in: dirtyRect, context: context)
+        let columns = columns
+        let changes = changeRows(crossing: dirtyRect)
+        drawGutters(changes, columns: columns, in: dirtyRect, context: context)
+        drawMarkers(columns: columns, in: dirtyRect, context: context)
+        drawRibbons(changes, columns: columns, context: context)
+        drawSide(.left, columns: columns, in: dirtyRect, context: context)
+        drawSide(.right, columns: columns, in: dirtyRect, context: context)
         for column in MergeEditorLayout.Column.allCases {
-            drawNumbers(of: column, in: dirtyRect)
+            drawNumbers(of: column, columns: columns, in: dirtyRect)
         }
+    }
+
+    /// A change's rows in each column, where the canvas draws them.
+    private struct ChangeRows {
+        var index: Int
+        var left: Range<CGFloat>
+        var result: Range<CGFloat>
+        var right: Range<CGFloat>
+
+        func of(_ side: MergeEditorModel.Side) -> Range<CGFloat> {
+            side == .left ? left : right
+        }
+    }
+
+    /// The changes with rows in some column near `rect`: a strip on a border just past it counts.
+    private func changeRows(crossing rect: NSRect) -> [ChangeRows] {
+        let segments = MergeEditorLayout.Column.allCases.map { column in
+            (rows.column(column).segments, rowShift(column))
+        }
+        var changes: [ChangeRows] = []
+        for (place, band) in rows.bands.enumerated() {
+            guard let index = band.kind.change, looks.indices.contains(index) else { continue }
+            let spans = segments.map { segments, shift in
+                (segments[place].lowerBound + shift)..<(segments[place].upperBound + shift)
+            }
+            let top = spans.map(\.lowerBound).min() ?? 0
+            let bottom = spans.map(\.upperBound).max() ?? 0
+            guard bottom + MergeRibbon.strip >= rect.minY, top - MergeRibbon.strip <= rect.maxY else { continue }
+            changes.append(ChangeRows(index: index, left: spans[0], result: spans[1], right: spans[2]))
+        }
+        return changes
     }
 
     /// The bands of the axis whose rows of `column` cross `rect`, each with the top and bottom of those rows
     /// `shift` down from the column's own layout; strips of folded lines left out.
+    ///
+    /// A strip or a dotted line on a border just past `rect` counts.
     private func bands(
         of column: MergeEditorLayout.Column,
         crossing rect: NSRect,
@@ -1032,49 +1200,179 @@ private final class MergeEditorCanvas: ClipWidthView {
         zip(rows.bands, rows.column(column).segments).compactMap { band, segment in
             if case .fold = band.kind { return nil }
             let span = (segment.lowerBound + shift)..<(segment.upperBound + shift)
-            return span.upperBound >= rect.minY && span.lowerBound <= rect.maxY ? (band, span) : nil
+            let reach = MergeRibbon.strip
+            return span.upperBound + reach >= rect.minY && span.lowerBound - reach <= rect.maxY ? (band, span) : nil
         }
     }
 
-    /// The gutters between the columns, along the rows: a chrome band between two dividers.
-    private func drawGutters(in rect: NSRect) {
-        guard let first = rows.bands.first, let last = rows.bands.last else { return }
-        let top = max(first.top, rect.minY)
-        let bottom = min(last.bottom, rect.maxY)
-        guard bottom > top else { return }
+    /// The gutters between the columns: a chrome band, the fills of waiting rows running through it, its edges
+    /// wherever no fill reaches them.
+    private func drawGutters(
+        _ changes: [ChangeRows],
+        columns: MergeEditorColumns,
+        in rect: NSRect,
+        context: CGContext
+    ) {
         for side in [MergeEditorModel.Side.left, .right] {
-            let span = columns.gutter(side).span
+            let gutter = columns.gutter(side)
             Theme.Color.surfaceChrome.nsColor.setFill()
-            NSRect(x: span.lowerBound, y: top, width: span.upperBound - span.lowerBound, height: bottom - top).fill()
-            Theme.Color.borderDivider.nsColor.setFill()
-            NSRect(x: span.lowerBound, y: top, width: 1, height: bottom - top).fill()
-            NSRect(x: span.upperBound - 1, y: top, width: 1, height: bottom - top).fill()
+            NSRect(
+                x: gutter.span.lowerBound,
+                y: rect.minY,
+                width: gutter.span.upperBound - gutter.span.lowerBound,
+                height: rect.height
+            )
+            .fill()
+            let fills = changes.flatMap { gutterFills(of: $0, in: gutter, on: side) }
+            for fill in fills {
+                fill.color.nsColor.setFill()
+                fill.rect.fill()
+            }
+            var edges: [CGRect] = []
+            for x in [gutter.span.lowerBound, gutter.span.upperBound - 1] {
+                let covered = fills.filter { $0.rect.minX <= x && $0.rect.maxX >= x + 1 }.map {
+                    $0.rect.minY..<$0.rect.maxY
+                }
+                for part in MergeRibbon.uncovered(rect.minY..<rect.maxY, by: covered) {
+                    edges.append(CGRect(x: x, y: part.lowerBound, width: 1, height: part.upperBound - part.lowerBound))
+                }
+            }
+            context.setFillColor(Theme.Color.borderDivider.nsColor.cgColor)
+            context.fill(edges)
         }
     }
 
-    private func drawSide(_ side: MergeEditorModel.Side, in rect: NSRect, context: CGContext) {
+    /// The fills of a change's rows in the gutter of `side`: the side's rows from its edge to the bend, the result's
+    /// from the bend to its edge; where a waiting ribbon's column has no line, a strip on the border.
+    private func gutterFills(
+        of change: ChangeRows,
+        in gutter: MergeEditorColumns.Gutter,
+        on side: MergeEditorModel.Side
+    ) -> [(rect: NSRect, color: RGBA)] {
+        let look = looks[change.index]
+        let opens = look.ribbon(side) == .open
+        var fills: [(rect: NSRect, color: RGBA)] = []
+        func add(_ rows: Range<CGFloat>, across x: Range<CGFloat>, _ color: RGBA) {
+            if !rows.isEmpty {
+                let width = x.upperBound - x.lowerBound
+                fills.append((NSRect(x: x.lowerBound, y: rows.lowerBound, width: width, height: rows.length), color))
+            } else if opens {
+                fills.append((MergeRibbon.insertion(at: rows.lowerBound, across: x), color))
+            }
+        }
+        if let fill = look.fill(of: side) { add(change.of(side), across: gutter.sideRows, fill) }
+        if look.fillsResult(in: side), let fill = look.resultFill {
+            add(change.result, across: gutter.resultRows, fill)
+        }
+        return fills
+    }
+
+    /// The bends of the gutters: a waiting ribbon filled between the side's rows and the result's, a resolved
+    /// change's dotted edges.
+    private func drawRibbons(_ changes: [ChangeRows], columns: MergeEditorColumns, context: CGContext) {
+        for change in changes {
+            let look = looks[change.index]
+            for side in [MergeEditorModel.Side.left, .right] {
+                guard let ribbon = look.ribbon(side) else { continue }
+                let gutter = columns.gutter(side)
+                // A ribbon runs left to right: from the side's rows to the result's in the left gutter, back in the
+                // right one.
+                let (start, end) = side == .left ? (change.left, change.result) : (change.result, change.right)
+                switch ribbon {
+                case .open, .pending:
+                    guard let fill = look.fill(of: side) else { continue }
+                    context.addPath(MergeRibbon.band(across: gutter.bend, from: start, to: end))
+                    context.setFillColor(fill.nsColor.cgColor)
+                    context.fillPath()
+                case .outline:
+                    var borders = [(start.lowerBound, end.lowerBound)]
+                    if !start.isEmpty || !end.isEmpty { borders.append((start.upperBound, end.upperBound)) }
+                    for (from, to) in borders {
+                        let edge = MergeRibbon.edge(through: gutter.span, bend: gutter.bend, from: from, to: to)
+                        drawEdge(edge, color: look.outline, context: context)
+                    }
+                }
+            }
+        }
+    }
+
+    /// One dotted edge of an outline through a gutter: dots on the grid over the flats, the S dashed in step.
+    private func drawEdge(_ edge: MergeRibbon.Edge, color: RGBA, context: CGContext) {
+        context.setFillColor(color.nsColor.cgColor)
+        context.fill(edge.flats.flatMap { dots(across: $0.x, border: $0.border) })
+        context.saveGState()
+        context.addPath(edge.curve)
+        context.setStrokeColor(color.nsColor.cgColor)
+        context.setLineWidth(MergeRibbon.dot)
+        context.setLineDash(phase: edge.phase, lengths: edge.dashes)
+        context.strokePath()
+        context.restoreGState()
+    }
+
+    /// The dots of a dotted line in the point above the border `y`, on the canvas's grid across `x`, moved `offset`
+    /// for a view whose x is not the canvas's.
+    private func dots(across x: Range<CGFloat>, border y: CGFloat, offset: CGFloat = 0) -> [CGRect] {
+        MergeRibbon.dots(across: x).map { dot in
+            CGRect(x: dot + offset, y: y - MergeRibbon.dot, width: MergeRibbon.dot, height: MergeRibbon.dot)
+        }
+    }
+
+    /// A change's rows across a column: their fill, a strip where the column has no line of a waiting change, the
+    /// dotted outline on their borders.
+    ///
+    /// - Parameters:
+    ///   - rows: Top and bottom of the change's rows, a point where the column has none.
+    ///   - x: Where the column runs, in the view drawn in.
+    ///   - canvasX: Where `x` starts on the canvas, which sets the grid of dots.
+    ///   - paint: What the rows get.
+    ///   - context: The context drawn in.
+    private func drawRows(
+        _ rows: Range<CGFloat>,
+        across x: Range<CGFloat>,
+        canvasX: CGFloat,
+        paint: RowPaint,
+        context: CGContext
+    ) {
+        if let fill = paint.fill {
+            context.setFillColor(fill.nsColor.cgColor)
+            if !rows.isEmpty {
+                context.fill(CGRect(x: x.lowerBound, y: rows.lowerBound, width: x.length, height: rows.length))
+            } else if paint.strip {
+                context.fill(MergeRibbon.insertion(at: rows.lowerBound, across: x))
+            }
+        }
+        guard let outline = paint.outline else { return }
+        let offset = x.lowerBound - canvasX
+        let span = canvasX..<(canvasX + x.length)
+        let borders = rows.isEmpty ? [rows.lowerBound] : [rows.lowerBound, rows.upperBound]
+        context.setFillColor(outline.nsColor.cgColor)
+        context.fill(borders.flatMap { dots(across: span, border: $0, offset: offset) })
+    }
+
+    private func drawSide(
+        _ side: MergeEditorModel.Side,
+        columns: MergeEditorColumns,
+        in rect: NSRect,
+        context: CGContext
+    ) {
         typealias Dims = MergeEditorMetrics
         let column: MergeEditorLayout.Column = side == .left ? .left : .right
         let codeX = columns.codeX(column)
         let codeWidth = columns.codeWidth(column)
         let textX = codeX + Dims.codePadding
         for (band, span) in bands(of: column, crossing: rect, shift: rowShift(column)) {
-            let look = look(of: band, in: column)
-            let height = span.upperBound - span.lowerBound
-            if let fill = look.fill {
-                fill.nsColor.setFill()
-                NSRect(x: codeX, y: span.lowerBound, width: codeWidth, height: height).fill()
+            let index = band.kind.change.flatMap { looks.indices.contains($0) ? $0 : nil }
+            let look = index.map { looks[$0] }
+            let fill = look?.fill(of: side)
+            if let look {
+                let across = codeX..<(codeX + codeWidth)
+                drawRows(span, across: across, canvasX: codeX, paint: look.paint(of: side), context: context)
             }
-            if let bar = look.bar {
-                bar.nsColor.setFill()
-                NSRect(x: codeX, y: span.lowerBound, width: Dims.bar, height: height).fill()
-            }
-            let change = band.kind.change.flatMap { model.changes.indices.contains($0) ? model.changes[$0] : nil }
             for (offset, line) in band.lines.of(column).enumerated() {
                 let top = span.lowerBound + CGFloat(offset) * Dims.row
-                let key = PreparedKey(side: side, line: line, muted: look.muted, word: look.word)
-                let prepared =
-                    self.prepared[key] ?? prepare(key, words: change?.changedWords(of: side, line: offset) ?? [])
+                let key = PreparedKey(side: side, line: line, word: fill == nil ? nil : look?.word)
+                let words = index.map { model.changes[$0].changedWords(of: side, line: offset) } ?? []
+                let prepared = self.prepared[key] ?? prepare(key, words: words)
                 context.saveGState()
                 context.clip(to: CGRect(x: textX, y: top, width: max(0, codeX + codeWidth - textX), height: Dims.row))
                 renderer.draw(
@@ -1094,7 +1392,7 @@ private final class MergeEditorCanvas: ClipWidthView {
         let tokens = key.side == .left ? colors.left : colors.right
         let line = renderer.line(
             lines.indices.contains(key.line) ? lines[key.line] : "",
-            color: (key.muted ? Theme.Color.textMuted : Theme.Color.textTerminal).nsColor,
+            color: Theme.Color.textTerminal.nsColor,
             tokens: tokens.indices.contains(key.line) ? tokens[key.line] : [],
             highlights: key.word.map { style in words.map { LineHighlight(range: $0, style: style) } } ?? []
         )
@@ -1102,16 +1400,37 @@ private final class MergeEditorCanvas: ClipWidthView {
         return line
     }
 
-    /// A column's line numbers, centred in its column of a gutter on the column's rows.
-    private func drawNumbers(of column: MergeEditorLayout.Column, in rect: NSRect) {
+    /// The result's change markers in the left gutter, against its edge: one strip down lines in a row, reaching a
+    /// point above a change's first line to meet its outline.
+    private func drawMarkers(columns: MergeEditorColumns, in rect: NSRect, context: CGContext) {
+        guard let strip = columns.gutter(.left).markerStrip else { return }
+        let layout = rows.column(.result)
+        let shift = rowShift(.result)
+        for marker in markers {
+            guard let top = layout.top(of: marker.line).map({ $0 + shift - (marker.rises ? MergeRibbon.dot : 0) })
+            else { continue }
+            let bottom = top + MergeEditorMetrics.row + (marker.rises ? MergeRibbon.dot : 0)
+            guard bottom >= rect.minY, top <= rect.maxY else { continue }
+            context.setFillColor(marker.color.nsColor.cgColor)
+            context.fill(CGRect(x: strip.lowerBound, y: top, width: strip.length, height: bottom - top))
+        }
+    }
+
+    /// A column's line numbers, centred in its column of a gutter on the column's rows; the current conflict's
+    /// first line brighter and bold.
+    private func drawNumbers(of column: MergeEditorLayout.Column, columns: MergeEditorColumns, in rect: NSRect) {
         typealias Dims = MergeEditorMetrics
         let slot = columns.numbers(of: column)
-        let attributes: [NSAttributedString.Key: Any] = [
+        let plain: [NSAttributedString.Key: Any] = [
             .font: MergeEditorFonts.number, .foregroundColor: Theme.Color.textFaint.nsColor,
         ]
+        let current: [NSAttributedString.Key: Any] = [
+            .font: MergeEditorFonts.currentNumber, .foregroundColor: Theme.Color.textPrimary.nsColor,
+        ]
+        let currentLine = currentConflictStart(in: column)
         for (band, span) in bands(of: column, crossing: rect, shift: rowShift(column)) {
             for (offset, line) in band.lines.of(column).enumerated() {
-                let text = NSAttributedString(string: "\(line + 1)", attributes: attributes)
+                let text = NSAttributedString(string: "\(line + 1)", attributes: line == currentLine ? current : plain)
                 let size = text.size()
                 text.draw(
                     at: NSPoint(
@@ -1123,14 +1442,26 @@ private final class MergeEditorCanvas: ClipWidthView {
         }
     }
 
-    /// The strips of the result's changes, under its text in the code view's coordinates: on the part of the
-    /// view the column shows, the bar at its left edge.
-    private func drawResultStrips(in rect: NSRect) {
+    /// The current conflict's first line in a column; `nil` with no current conflict, or none of its lines there.
+    private func currentConflictStart(in column: MergeEditorLayout.Column) -> Int? {
+        guard let index = model.currentConflict, model.changes.indices.contains(index) else { return nil }
+        let change = model.changes[index]
+        let lines =
+            switch column {
+            case .left: change.leftRange
+            case .result: change.resultRange
+            case .right: change.rightRange
+            }
+        return lines.isEmpty ? nil : lines.lowerBound
+    }
+
+    /// The result's rows under its text, in the code view's coordinates, on the part of the view the column shows.
+    private func drawResultRows(in rect: NSRect) {
         drawResultBands(in: rect, left: shift, width: resultClip.bounds.width, words: true)
     }
 
-    /// The result's code padding, in the code view's rows: its background, the caret line's band and the strips,
-    /// without text or words.
+    /// The result's code padding, in the code view's rows: its background, the caret line's band and the rows'
+    /// fills and outlines, without text or words.
     private func drawResultPadding(in rect: NSRect) {
         Theme.Color.surfaceTerminal.nsColor.setFill()
         rect.fill()
@@ -1141,22 +1472,17 @@ private final class MergeEditorCanvas: ClipWidthView {
         drawResultBands(in: rect, left: 0, width: MergeEditorMetrics.codePadding, words: false)
     }
 
-    /// The fills and bars of the result's bands from `left`, `width` wide, in the code view's rows; with `words`,
-    /// the changed words too.
+    /// The fills, strips and outlines of the result's changes from `left`, `width` wide, where the column's left
+    /// edge is `left`, in the code view's rows; with `words`, the changed words too.
     private func drawResultBands(in rect: NSRect, left: CGFloat, width: CGFloat, words: Bool) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let canvasX = columns.codeX(.result)
         for (band, span) in bands(of: .result, crossing: rect, shift: 0) {
-            let look = look(of: band, in: .result)
-            let height = span.upperBound - span.lowerBound
-            if let fill = look.fill {
-                fill.nsColor.setFill()
-                NSRect(x: left, y: span.lowerBound, width: width, height: height).fill()
-            }
-            if let bar = look.bar {
-                bar.nsColor.setFill()
-                NSRect(x: left, y: span.lowerBound, width: MergeEditorMetrics.bar, height: height).fill()
-            }
-            if words, let word = look.word, let index = band.kind.change, model.changes.indices.contains(index) {
-                drawResultWords(of: model.changes[index], in: band, top: span.lowerBound, color: word.fill)
+            guard let index = band.kind.change, looks.indices.contains(index) else { continue }
+            let look = looks[index]
+            drawRows(span, across: left..<(left + width), canvasX: canvasX, paint: look.resultPaint, context: context)
+            if words, look.marksResultWords {
+                drawResultWords(of: model.changes[index], in: band, top: span.lowerBound, color: look.word.fill)
             }
         }
     }
@@ -1186,37 +1512,11 @@ private final class MergeEditorCanvas: ClipWidthView {
             }
         }
     }
+}
 
-    private func look(of band: MergeEditorLayout.Band, in column: MergeEditorLayout.Column) -> Look {
-        guard case .change(let index) = band.kind, model.changes.indices.contains(index) else { return .plain }
-        let change = model.changes[index]
-        switch column {
-        case .left: return Self.look(of: change, on: .left)
-        case .right: return Self.look(of: change, on: .right)
-        case .result: return Self.resultLook(of: change, isCurrent: index == model.currentConflict)
-        }
-    }
-
-    /// A side's column: marked while the side waits, dimmed once it is taken or ignored or the change is settled;
-    /// unmarked where the side kept the base.
-    private static func look(of change: MergeEditorModel.Change, on side: MergeEditorModel.Side) -> Look {
-        guard change.kind.changes(side) else { return .plain }
-        if change.isResolved || change.state(of: side) != .open { return .settled }
-        return change.kind.isConflict ? .conflict : .pending
-    }
-
-    /// The result's column: purple once Resolve simple joined a conflict; green once a side is taken, even while
-    /// the other side of a conflict waits; marked while nothing is taken and the change waits, the current
-    /// conflict by the accent.
-    private static func resultLook(of change: MergeEditorModel.Change, isCurrent: Bool) -> Look {
-        if change.isMerged { return .merged }
-        if change.leftState == .taken || change.rightState == .taken { return .taken }
-        guard change.isResolved else {
-            guard change.kind.isConflict else { return .pending }
-            return isCurrent ? .current : .conflict
-        }
-        return .plain
-    }
+extension Range where Bound == CGFloat {
+    /// How far the range runs.
+    fileprivate var length: CGFloat { upperBound - lowerBound }
 }
 
 /// Keeps the result's folded lines out of the code view's layout: TextKit 2 skips a paragraph its content

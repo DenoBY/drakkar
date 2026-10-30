@@ -43,6 +43,8 @@ enum MergeEditorMetrics {
     static let bend: CGFloat = 44
     static let markerColumn: CGFloat = 12
     static let resultFillInset: CGFloat = 6
+    /// The result's change marker: a strip 9 wide in its column, against the gutter's edge.
+    static let marker: CGFloat = 9
     /// A column of line numbers: as wide as the longest number, at least 34.
     static let numberSlot: CGFloat = 34
     /// Rows: the editor's 22-point lines, 4 above the first and under the last.
@@ -73,6 +75,8 @@ enum MergeEditorMetrics {
 enum MergeEditorFonts {
     /// Line numbers: mono 11.5.
     static var number: NSFont { DesignTokens.Text.code.resized(to: 11.5) }
+    /// The number of the current conflict's first line in each column: mono 11.5 bold.
+    static var currentNumber: NSFont { NSFontManager.shared.convert(number, toHaveTrait: .boldFontMask) }
     /// The take buttons and the glyphs of the toolbar buttons: the code font.
     static var glyph: NSFont { FilesFonts.code }
     /// × and the dashes of a fold strip: mono 12.
@@ -349,6 +353,15 @@ struct MergeEditorColumns: Equatable {
         var markers: Range<CGFloat>?
         /// The result's fill running in before the bend; in the right gutter only.
         var resultFill: Range<CGFloat>?
+        /// Where the fill of the side's rows runs: from the gutter's edge at the side to the bend.
+        var sideRows: Range<CGFloat>
+        /// Where the fill of the result's rows runs: from the bend to the gutter's edge at the result.
+        var resultRows: Range<CGFloat>
+        /// The result's change markers: a strip in their column, against the gutter's edge; in the left gutter
+        /// only.
+        var markerStrip: Range<CGFloat>? {
+            markers.map { ($0.upperBound - 1 - MergeEditorMetrics.marker)..<($0.upperBound - 1) }
+        }
     }
 
     var width: CGFloat
@@ -407,24 +420,30 @@ struct MergeEditorColumns: Equatable {
             let numbers = next(numberWidth)
             let bend = next(Dims.bend)
             let resultNumbers = next(numberWidth)
+            let end = start + leftGutterWidth
             return Gutter(
-                span: start..<(start + leftGutterWidth),
+                span: start..<end,
                 buttons: buttons,
                 numbers: numbers,
                 bend: bend,
                 resultNumbers: resultNumbers,
-                markers: next(Dims.markerColumn)
+                markers: next(Dims.markerColumn),
+                sideRows: start..<bend.lowerBound,
+                resultRows: bend.upperBound..<end
             )
         case .right:
             let resultFill = next(Dims.resultFillInset)
             let bend = next(Dims.bend)
             let numbers = next(numberWidth)
+            let end = start + rightGutterWidth
             return Gutter(
-                span: start..<(start + rightGutterWidth),
+                span: start..<end,
                 buttons: next(Dims.gutterButtons),
                 numbers: numbers,
                 bend: bend,
-                resultFill: resultFill
+                resultFill: resultFill,
+                sideRows: bend.upperBound..<end,
+                resultRows: start..<bend.lowerBound
             )
         }
     }

@@ -57,12 +57,13 @@ struct MergeResolveSimpleTests {
         return try #require(rep.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB))
     }
 
-    /// Whether `color` is the purple of `status-remote`, not the yellow, orange or green of the other bars.
+    /// Whether `color` is the purple of `merge-marker-merged`, not the blue, green or red of the other markers and
+    /// fills.
     private func isPurple(_ color: NSColor) -> Bool {
-        color.blueComponent - color.greenComponent > 0.1 && color.redComponent - color.greenComponent > 0.05
+        color.blueComponent - color.greenComponent > 0.08 && color.redComponent - color.greenComponent > 0.05
     }
 
-    @Test("Resolve simple joins the words into Result on a purple band with × at the column's right; × undoes it")
+    @Test("Resolve simple joins the words into Result, marked purple, × at the column's right; × undoes it")
     func joinAndUndo() throws {
         let window = Bench.window(with: FlippedView(), size: NSSize(width: 1400, height: 600))
         defer { window.close() }
@@ -81,8 +82,9 @@ struct MergeResolveSimpleTests {
         #expect(!resolve.isEnabled)
         let columns = MergeEditorColumns(width: canvas.bounds.width, maxNumber: 7)
         let rowTop = MergeEditorMetrics.bodyPadding + MergeEditorMetrics.row
-        let bar = try color(of: canvas, at: NSPoint(x: columns.codeX(.result) + 0.5, y: rowTop + 1))
-        #expect(isPurple(bar))
+        let strip = try #require(columns.gutter(.left).markerStrip)
+        let marker = NSPoint(x: strip.lowerBound + 4.5, y: rowTop + MergeEditorMetrics.row / 2)
+        #expect(isPurple(try color(of: canvas, at: marker)))
         let undo = try #require(controls("Undo Resolve simple", in: dialog).first)
         #expect(undo.toolTip == "Undo Resolve simple")
         let frame = undo.convert(undo.bounds, to: canvas)
@@ -105,8 +107,7 @@ struct MergeResolveSimpleTests {
         #expect(!code.string.contains("diff(ws)"))
         #expect(resolve.isEnabled)
         #expect(controls("Undo Resolve simple", in: dialog).isEmpty)
-        let conflictBar = try color(of: canvas, at: NSPoint(x: columns.codeX(.result) + 0.5, y: rowTop + 1))
-        #expect(!isPurple(conflictBar))
+        #expect(!isPurple(try color(of: canvas, at: marker)))
     }
 
     @Test("With no conflict whose sides changed different words, Resolve simple is off")
