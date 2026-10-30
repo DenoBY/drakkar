@@ -430,6 +430,7 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
 
     // The caret, or the moving end of a selection, past the edge of the result's column brings the code to it.
     func textViewDidChangeSelection(_ notification: Notification) {
+        canvas.caretMoved()
         guard !isFollowingModel, !isRevealing, let caret = textView.caretFrame(at: textView.caretLineOffset) else {
             return
         }
@@ -681,6 +682,9 @@ private final class MergeEditorCanvas: ClipWidthView {
     private var spacingStyles: [CGFloat: NSParagraphStyle] = [:]
     /// The result's column: the code view inside, wider than it and moved left by the offset.
     private let resultClip = FlippedView()
+    /// Over the result's code padding while the code is scrolled sideways: text moved past the column's left
+    /// edge is cut there, as in the other columns.
+    private var resultPadding: DrawingView?
     /// Width of the longest line of the left and right columns.
     private let widestSide: CGFloat
     /// Columns of the result's longest line.
@@ -746,6 +750,12 @@ private final class MergeEditorCanvas: ClipWidthView {
         resultClip.autoresizingMask = []
         resultClip.clipsToBounds = true
         resultClip.addSubview(textView)
+        let padding = DrawingView { [weak self] rect in self?.drawResultPadding(in: rect) }
+        padding.isHidden = true
+        // AppKit hands it a dirty rect past its bounds, over the text.
+        padding.clipsToBounds = true
+        resultClip.addSubview(padding)
+        resultPadding = padding
         addSubview(resultClip)
     }
 
@@ -858,6 +868,7 @@ private final class MergeEditorCanvas: ClipWidthView {
         offset = clamped
         needsDisplay = true
         textView.needsDisplay = true
+        resultPadding?.needsDisplay = true
         onOffset?()
         return true
     }
@@ -870,6 +881,12 @@ private final class MergeEditorCanvas: ClipWidthView {
         needsLayout = true
         needsDisplay = true
         textView.needsDisplay = true
+        resultPadding?.needsDisplay = true
+    }
+
+    /// Redraws what follows the caret beside the result's text: the caret line's band under the padding.
+    func caretMoved() {
+        resultPadding?.needsDisplay = true
     }
 
     private static func colors(_ lines: [String], language: SyntaxLanguage?) -> [[SyntaxToken]] {
@@ -1000,6 +1017,8 @@ private final class MergeEditorCanvas: ClipWidthView {
             width: columns.codeWidth(.result) + maxOffset,
             height: bounds.height
         )
+        resultPadding?.frame = NSRect(x: 0, y: 0, width: Dims.codePadding, height: bounds.height)
+        resultPadding?.isHidden = shift == 0
         for row in gutterRows {
             for (side, buttons) in [(MergeEditorModel.Side.left, row.left), (.right, row.right)] {
                 let count = CGFloat(buttons.count)
@@ -1142,8 +1161,23 @@ private final class MergeEditorCanvas: ClipWidthView {
     /// The strips of the result's changes, under its text in the code view's coordinates: on the part of the
     /// view the column shows, the bar at its left edge.
     private func drawResultStrips(in rect: NSRect) {
-        let left = shift
-        let width = resultClip.bounds.width
+        drawResultBands(in: rect, left: shift, width: resultClip.bounds.width, words: true)
+    }
+
+    /// The result's code padding, in the column's coordinates: its background, the caret line's band and the
+    /// strips, without text or words.
+    private func drawResultPadding(in rect: NSRect) {
+        Theme.Color.surfaceTerminal.nsColor.setFill()
+        rect.fill()
+        if let band = textView.lineBand(at: textView.caretLineOffset) {
+            Theme.Color.surfaceChrome.nsColor.setFill()
+            NSRect(x: 0, y: band.minY, width: MergeEditorMetrics.codePadding, height: band.height).fill()
+        }
+        drawResultBands(in: rect, left: 0, width: MergeEditorMetrics.codePadding, words: false)
+    }
+
+    /// The fills and bars of the result's bands from `left`, `width` wide; with `words`, the changed words too.
+    private func drawResultBands(in rect: NSRect, left: CGFloat, width: CGFloat, words: Bool) {
         for band in rows.bands where band.bottom >= rect.minY && band.top <= rect.maxY {
             let look = look(of: band, in: .result)
             if let fill = look.fill {
@@ -1154,7 +1188,7 @@ private final class MergeEditorCanvas: ClipWidthView {
                 bar.nsColor.setFill()
                 NSRect(x: left, y: band.top, width: MergeEditorMetrics.bar, height: band.height).fill()
             }
-            if let word = look.word, let index = band.kind.change, model.changes.indices.contains(index) {
+            if words, let word = look.word, let index = band.kind.change, model.changes.indices.contains(index) {
                 drawResultWords(of: model.changes[index], in: band, color: word.fill)
             }
         }
