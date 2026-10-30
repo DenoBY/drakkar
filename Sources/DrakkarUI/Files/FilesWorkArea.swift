@@ -158,7 +158,8 @@ final class FilesWorkArea: FlippedView {
         renderConflictBars(active)
         permissionBar.isHidden = active == nil || !store.asksToStartServers
         if !permissionBar.isHidden, let project = store.project { permissionBar.show(project: project.project.name) }
-        findBar.isHidden = !findBar.isOpen || active == nil || merge != nil || active?.content != .text
+        findBar.isHidden =
+            !findBar.isOpen || active == nil || merge != nil || active?.content != .text || showsSVGPreview(active)
         let view = contentView(for: active)
         let switched = shown !== view
         if switched {
@@ -181,6 +182,12 @@ final class FilesWorkArea: FlippedView {
         unreadable.isHidden = view !== unreadable
         presentDeleteDialog()
         needsLayout = true
+    }
+
+    /// True for an SVG shown as its picture alone: the find bar has no text there, and ⌘F moves to Split.
+    private func showsSVGPreview(_ document: EditorDocument?) -> Bool {
+        guard let document, document.isSVG else { return false }
+        return store.markdownMode(of: document) == .preview
     }
 
     /// Gives the viewer the bytes of the file, once read; the viewer decodes each read once.
@@ -545,6 +552,7 @@ final class FilesWorkArea: FlippedView {
 extension FilesWorkArea: EditorPaneOwner {
     func paneWantsFind(replace: Bool) {
         guard let pane = activePane else { return }
+        pane.revealCodeForFind()
         findBar.allowsReplace = !pane.searchesPreview
         let selection = pane.codeView.selectedRange()
         // The editor keeps its selection while the bar has focus; only a live editor selection seeds the query.

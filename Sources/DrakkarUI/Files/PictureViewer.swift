@@ -149,11 +149,6 @@ final class PictureViewer: FlippedView {
         needsLayout = true
     }
 
-    /// Forgets the read shown, so the next ``show(_:name:)`` decodes again.
-    func forgetShown() {
-        shownVersion = nil
-    }
-
     private func hideMessage() {
         message.isHidden = true
         detail.isHidden = true
