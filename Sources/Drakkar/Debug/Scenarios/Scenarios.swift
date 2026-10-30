@@ -29,6 +29,7 @@ enum Scenarios {
         ("second-launch", SecondLaunchScenario.scenario),
         ("files-editor", FilesEditorScenario.scenario),
         ("files-wide-line", FilesWideLineScenario.scenario),
+        ("files-image-viewer", FilesImageViewerScenario.scenario),
         ("sessions", SessionsScenario.scenario),
         ("settings", SettingsScenario.scenario),
         ("agent-copies", AgentCopiesScenario.scenario),
