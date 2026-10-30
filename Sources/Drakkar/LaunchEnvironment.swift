@@ -28,6 +28,9 @@ struct LaunchEnvironment {
     /// Where a file deleted from a skill on Settings › Flows goes: the Finder's Trash, or a scenario's
     /// own folder, so it never lands in the user's.
     var flowTrash: FlowTrash = FileFlowStore.systemTrash
+    /// Where a choice that resolves a conflict (Delete, Keep folder, Accept over an edit) moves what it takes
+    /// off the disk: the Finder's Trash, or a scenario's own folder.
+    var gitTrash: CLIGitClient.Trash = CLIGitClient.systemTrash
 
     /// The user's launch on the data folder `folder`.
     static func user(folder: AppSupportFolder) -> LaunchEnvironment {
@@ -39,6 +42,7 @@ struct LaunchEnvironment {
         let home = root.appending(path: "home", directoryHint: .isDirectory)
         // Without a trailing slash, as a shell spells HOME.
         let homePath = root.appending(path: "home", directoryHint: .notDirectory).path(percentEncoded: false)
+        let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
         return LaunchEnvironment(
             folder: AppSupportFolder(url: root.appending(path: "support", directoryHint: .isDirectory)),
             homes: SandboxHomes(root: home),
@@ -49,7 +53,8 @@ struct LaunchEnvironment {
             // zsh reads its startup files and history from `ZDOTDIR`, the rest of the shell from `HOME`:
             // neither the user's rc files nor their history are touched.
             processVariables: ["HOME": homePath, "ZDOTDIR": homePath],
-            flowTrash: FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
+            flowTrash: trash,
+            gitTrash: { _ = try trash($0) }
         )
     }
 

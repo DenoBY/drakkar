@@ -87,11 +87,19 @@ final class FakeAgentFiles: AgentFilesSyncing {
     }
 }
 
+extension ReviewStore {
+    /// Accept of `side` on the selected `paths`, as its button runs it when it asks nothing.
+    func acceptConflicts(_ side: ConflictSide, paths: [String]) async {
+        guard let choice = await conflictsChoice(.accept(side), paths: paths) else { return }
+        await resolveConflicts(choice)
+    }
+}
+
 @MainActor
 @Suite("Resolve myself and the Conflicts dialog", .timeLimit(.minutes(2)))
 struct ResolveConflictsTests {
     /// A project on the fakes with the `fix` workspace in Review; keep it while the test runs.
-    private struct Opened {
+    struct Opened {
         let harness: ReviewHarness
         let project: ProjectStore
         let review: ReviewStore
@@ -105,7 +113,7 @@ struct ResolveConflictsTests {
         }
     }
 
-    private func open(
+    func open(
         synced: [String: AgentFileVersions] = [:],
         _ change: (inout ReviewRepository) -> Void = { _ in }
     ) async throws -> Opened {
@@ -124,7 +132,7 @@ struct ResolveConflictsTests {
     }
 
     /// Opens Merge for the workspace and runs it `way`, which stops on the conflict.
-    private func mergeIntoConflict(_ opened: Opened, way: MergeWay = .mergeCommit, deleteAfter: Bool = false)
+    func mergeIntoConflict(_ opened: Opened, way: MergeWay = .mergeCommit, deleteAfter: Bool = false)
         async throws -> ConflictFacts
     {
         await opened.review.beginMerge(opened.workspace)
@@ -136,7 +144,7 @@ struct ResolveConflictsTests {
         return facts
     }
 
-    private func conflicts(_ review: ReviewStore) throws -> ConflictsFacts {
+    func conflicts(_ review: ReviewStore) throws -> ConflictsFacts {
         guard case .conflicts(let facts) = review.dialog else {
             Issue.record("expected Conflicts, got \(String(describing: review.dialog))")
             throw CancellationError()
@@ -335,10 +343,24 @@ struct ResolveConflictsTests {
         _ = try await mergeIntoConflict(opened)
         await opened.review.resolveMyself()
         let facts = try conflicts(opened.review)
-        #expect(facts.mergeRefusal(for: ["a.py"]) == nil)
-        #expect(facts.mergeRefusal(for: ["b.py"]) == "Deleted on main: Accept main deletes it, Accept fix keeps it.")
-        #expect(facts.mergeRefusal(for: ["logo.png"]) == "Binary file: accept one side.")
-        #expect(facts.mergeRefusal(for: ["a.py", "b.py"]) == "Merge… takes one file at a time.")
+        let accept: [ConflictsResolve] = [.accept(.branch), .accept(.incoming)]
+        #expect(facts.actions(for: ["a.py"]) == ConflictsActions(resolves: accept, merge: true, line: nil))
+        #expect(
+            facts.actions(for: ["b.py"])
+                == ConflictsActions(
+                    resolves: accept,
+                    merge: false,
+                    line: "Deleted on main: Accept main deletes it, Accept fix keeps it."
+                )
+        )
+        #expect(
+            facts.actions(for: ["logo.png"])
+                == ConflictsActions(resolves: accept, merge: false, line: "Binary file: accept one side.")
+        )
+        #expect(
+            facts.actions(for: ["a.py", "b.py"])
+                == ConflictsActions(resolves: accept, merge: false, line: "Merge… takes one file at a time.")
+        )
         await opened.review.openMergeEditor("logo.png")
         #expect(try conflicts(opened.review).editor == nil)
     }

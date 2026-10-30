@@ -32,7 +32,7 @@ struct ClipWidthGitTests {
             message: nil
         )
         await store.load()
-        let (dialog, _) = CommitDialog.make(store: store, onResolve: { _ in }, onDone: { _, _ in })
+        let (dialog, _) = CommitDialog.make(store: store, onDone: { _, _ in })
         let window = Bench.window(with: dialog, size: NSSize(width: 920, height: 700))
         defer { window.close() }
         Bench.settle(window)

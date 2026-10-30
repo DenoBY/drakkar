@@ -26,6 +26,11 @@ package enum GitError: Error, Sendable, Hashable {
     /// The file at `path` changed on disk since its resolution was made against it, as when an agent wrote
     /// it meanwhile: nothing was written over it.
     case changedOnDisk(path: String)
+    /// A choice would remove the folder `folder` of a conflict, which holds a git repository of its own: its
+    /// history would go with it. Nothing was changed.
+    case holdsRepository(folder: String)
+    /// `path` could not be moved to the Trash, as on a volume without one; nothing more was changed.
+    case trashFailed(path: String, message: String)
     /// The target had staged changes right before a squash, which its commit would take along.
     case stagedChanges
     /// A merge without a working copy found `branch` checked out in `folder`: moving the branch would leave
@@ -216,25 +221,23 @@ package enum OperationStart: Sendable, Hashable {
     case finished
 }
 
-/// A side of a stopped merge or rebase, named the same for both, whichever one git calls ours.
-package enum ConflictSide: Sendable, Hashable, CaseIterable {
-    /// The branch it runs on (``GitOperation/branch``): the one checked out for a merge, the one replayed
-    /// for a rebase.
-    case branch
-    /// What comes in (``GitOperation/incoming``): the branch merged, or the one rebased onto.
-    case incoming
+/// What came of a choice that resolved a conflict, beyond the resolution itself.
+package enum ConflictChoiceOutcome: Sendable, Hashable {
+    case resolved
+    /// The submodule at `path` records the chosen commit, while its folder stays where it was, for `reason`.
+    case submoduleLeft(path: String, reason: SubmoduleLeft)
+}
 
-    /// Returns the index stage that holds this side's version of a file `stop` could not merge.
-    ///
-    /// The one place where Drakkar's sides become git's: a merge keeps the branch checked out, so it is
-    /// ours (stage 2) and what comes in is theirs (stage 3); a rebase checks out what it replays onto and
-    /// replays the branch's commits on top of it, so git calls that ours and the branch's commit theirs.
-    package func stage(at stop: GitOperation) -> Int {
-        switch (self, stop.isMerge) {
-        case (.branch, true), (.incoming, false): 2
-        case (.incoming, true), (.branch, false): 3
-        }
-    }
+/// Why a submodule's folder was not moved to the commit chosen for it.
+package enum SubmoduleLeft: Sendable, Hashable {
+    /// The folder is not checked out.
+    case notCheckedOut
+    /// The folder holds changes or files git does not track.
+    case changed
+    /// The folder is at a commit neither side nor the base has, as one made in it during the stop.
+    case ownCommits
+    /// The folder does not have the chosen commit.
+    case missingCommit
 }
 
 /// What a side of a stopped merge or rebase did to a file it could not merge.

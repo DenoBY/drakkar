@@ -62,8 +62,21 @@ struct StatusParserTests {
         )
         #expect(
             status.unmerged == [
-                UnmergedEntry(path: "staged-new.txt", code: "UD", theirsMode: "000000"),
-                UnmergedEntry(path: "заметка.md", code: "UU"),
+                UnmergedEntry(
+                    path: "staged-new.txt",
+                    code: "UD",
+                    theirsMode: "000000",
+                    baseObject: "3e757656cf36eca53338e520d134963a44f793f8",
+                    oursObject: "ba2906d0666cf726c7eaadd2cd3db615dedfdf3a",
+                    theirsObject: "0000000000000000000000000000000000000000"
+                ),
+                UnmergedEntry(
+                    path: "заметка.md",
+                    code: "UU",
+                    baseObject: "2d70f87180af4132ec306e7ff6eeebffb6bd67a2",
+                    oursObject: "abd82dff563c33bd93afe51ee53d60e7aa20123d",
+                    theirsObject: "77c4ef0acd923d2771fae5f01dcab266c95b8628"
+                ),
             ]
         )
     }

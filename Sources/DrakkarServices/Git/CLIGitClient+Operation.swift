@@ -45,6 +45,7 @@ extension CLIGitClient {
             stop: operation,
             in: repository
         )
+        var terminal: [UnmergedEntry] = []
         for entry in entries {
             let readable =
                 entry.isContentConflict && UnmergedEntry.mergesWithMarkers(attribute: attributes[entry.path])
@@ -58,8 +59,10 @@ extension CLIGitClient {
             case .unreadable:
                 operation.conflictedPaths.append(entry.path)
                 operation.terminalPaths.append(entry.path)
+                terminal.append(entry)
             }
         }
+        operation.conflictKinds = try await conflictKinds(of: terminal, among: entries, stop: operation, in: repository)
         // Off the caller's path, once per stop: the refresh that found the stop does not wait for it.
         let client = self
         let stop = operation
@@ -238,7 +241,7 @@ extension CLIGitClient {
         try Self.requireSameStop(current, as: operation)
         if current.hasConflicts { throw GitError.unresolvedConflicts(paths: current.conflictedPaths) }
         // Only text files merged with markers and without any left are unmerged here: every other kind
-        // counts as conflicted until `git add` or `git rm` in a terminal resolved it.
+        // counts as conflicted until a choice or `git add` / `git rm` resolved it.
         if !current.unmergedPaths.isEmpty {
             try await git(["add"] + Self.pathspec(current.unmergedPaths), in: repository)
         }

@@ -16,7 +16,10 @@ import Foundation
 /// checkout, checkout-query, log, log-filtered, log-none, log-branches, log-users, log-dates, log-paths (each filter's
 /// popover open), log-range (Select… of the dates pressed), log-range-set (the dates popover of a range picked), log-resized, log-toggled, log-scrolled, log-diff, log-filemenu;
 /// commit-abort and log-abort press Abort in the bar of a stopped merge or rebase, for a demo repository with one;
-/// commit-skip and log-skip press Skip there; commit-fail presses Commit and branch-fail Create for fix-hooks, for a
+/// commit-skip and log-skip press Skip there; commit-resolve-<kind> clicks Resolve… of a conflict no edit of the file
+/// resolves (deleted, binary, link, submodule, folder), for a demo repository with a merge stopped on each, and
+/// commit-resolve-delete, -replace and -keepfile then press Delete, Accept main and Keep file, which ask when the
+/// demo changed the file or put untracked files in the folder after the stop; commit-fail presses Commit and branch-fail Create for fix-hooks, for a
 /// demo repository whose pre-commit and post-checkout hooks print a long output and fail.
 @MainActor
 final class GitHarness {
@@ -35,7 +38,9 @@ final class GitHarness {
             url: URL(filePath: environment["DRAKKAR_SUPPORT_DIR"] ?? NSTemporaryDirectory() + "drakkar-git-support")
         )
         let runner = SystemProcessRunner()
-        let git = CLIGitClient(runner: runner)
+        // What a conflict's choice removes goes to a Trash in the demo folder, never the user's.
+        let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
+        let git = CLIGitClient(runner: runner) { _ = try trash($0) }
         let watcher = SystemFileWatcher()
         let homes = SandboxHomes(root: root)
         store = AppStore(
@@ -90,25 +95,22 @@ final class GitHarness {
         "push-run": ["Push "], "push-update": ["Push ", "Update and push"], "update-run": ["Update"],
         "commit-abort": ["Abort"], "log-abort": ["Abort"], "commit-skip": ["Skip"], "log-skip": ["Skip"],
         "commit-fail": ["Commit "], "branch-fail": ["Create"],
+        "commit-resolve-delete": ["Delete"], "commit-resolve-replace": ["Accept main"],
+        "commit-resolve-keepfile": ["Keep file"],
+    ]
+
+    /// The file whose Resolve… a `commit-resolve-…` state clicks.
+    private static let resolved: [String: String] = [
+        "commit-resolve-deleted": "helper.py", "commit-resolve-delete": "helper.py",
+        "commit-resolve-binary": "Drakkar.icns", "commit-resolve-replace": "Drakkar.icns",
+        "commit-resolve-link": "SETUP.md", "commit-resolve-submodule": "lib",
+        "commit-resolve-folder": "config~HEAD", "commit-resolve-keepfile": "config~HEAD",
     ]
 
     private func apply(_ state: String, to project: ProjectStore) async {
         switch state.split(separator: "-").first.map(String.init) ?? state {
         case "commit", "amend":
-            let message =
-                "feat(daemon): own one pty per session\n\nTabs reattach after the app restarts; the daemon keeps\n"
-                + "the shells and replays their output."
-            let copy = state == "commit-workspace" ? project.workspaces.first ?? project.main : project.main
-            let commit = await feature.showCommit(
-                project,
-                request: CommitRequest(copy: copy, allFiles: false, message: message) { _ in }
-            )
-            commit?.setAmending(state == "amend")
-            if state == "commit-tree", let commit {
-                // One changed file out and one untracked file in: dashed boxes on their folders.
-                commit.toggle(commit.selectedPath.map { [$0] } ?? [])
-                commit.toggle(Array(commit.unversioned.prefix(1).map(\.path)))
-            }
+            await showCommit(project, state: state)
         case "push":
             await feature.showPush(project)
             if state == "push-keys" { await pressDown(times: 7) }
@@ -129,6 +131,29 @@ final class GitHarness {
         for title in Self.presses[state] ?? [] {
             await settle()
             press(prefix: title)
+        }
+    }
+
+    /// The Commit window: `commit`, `commit-workspace`, `commit-tree`, `amend`, and Resolve… clicked for
+    /// `commit-resolve-…`.
+    private func showCommit(_ project: ProjectStore, state: String) async {
+        let message =
+            "feat(daemon): own one pty per session\n\nTabs reattach after the app restarts; the daemon keeps\n"
+            + "the shells and replays their output."
+        let copy = state == "commit-workspace" ? project.workspaces.first ?? project.main : project.main
+        let commit = await feature.showCommit(
+            project,
+            request: CommitRequest(copy: copy, allFiles: false, message: message) { _ in }
+        )
+        commit?.setAmending(state == "amend")
+        if state == "commit-tree", let commit {
+            // One changed file out and one untracked file in: dashed boxes on their folders.
+            commit.toggle(commit.selectedPath.map { [$0] } ?? [])
+            commit.toggle(Array(commit.unversioned.prefix(1).map(\.path)))
+        }
+        if let file = Self.resolved[state] {
+            await settle()
+            clickResolve(of: file)
         }
     }
 
@@ -244,6 +269,29 @@ final class GitHarness {
             )
             if let event { window.firstResponder?.keyDown(with: event) }
             try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    /// Clicks Resolve… on the row of the Commit window that names `file`, wherever the list is scrolled.
+    private func clickResolve(of file: String) {
+        guard let window = NSApp.windows.first(where: \.isVisible) else { return }
+        for label in views(of: NSTextField.self, in: window.contentView) where label.stringValue == "Resolve…" {
+            guard let row = label.superview,
+                views(of: NSTextField.self, in: row).contains(where: { $0.stringValue == file })
+            else { continue }
+            let event = NSEvent.mouseEvent(
+                with: .leftMouseDown,
+                location: label.convert(NSPoint(x: label.bounds.midX, y: label.bounds.midY), to: nil),
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 1
+            )
+            if let event { row.mouseDown(with: event) }
+            return
         }
     }
 

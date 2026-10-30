@@ -23,6 +23,18 @@ struct NumstatParserTests {
         #expect(!stats[0].isBinary)
     }
 
+    @Test("Two blobs compared by their names read as one file, with a path made of their names")
+    func numstatOfBlobs() {
+        // Captured from `git diff --numstat -z <blob> <blob>`: no path, then both object names as a rename sends.
+        let base = "422c2b7ab3b3c668038da977e4e93a5fc623169c"
+        let side = "63720831039cc40e6b74a24ccf18a9294d28437c"
+        #expect(
+            GitParser.numstat("2\t1\t\0\(base)\0\(side)\0")
+                == [DiffStat(path: side, oldPath: base, additions: 2, deletions: 1)]
+        )
+        #expect(GitParser.numstat("-\t-\t\0\(base)\0\(side)\0").first?.isBinary == true)
+    }
+
     @Test("Changed files come from raw records with the counts beside them, binary and renamed ones too")
     func changedFiles() {
         // Captured from `git show --format= --raw --numstat -z --find-renames HEAD`.

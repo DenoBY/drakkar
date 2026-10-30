@@ -36,7 +36,9 @@ import os
 /// lines unfolded), merge-editor-ask (after »« All, the question Apply asks), merge-editor-long (a conflict on a line
 /// wider than a column); resolving a conflict yourself, on
 /// daemon/conn.py, daemon/helper.py (deleted on main) and a binary assets/Drakkar.icns: resolve (Can't merge
-/// cleanly with Resolve myself), conflicts (Conflicts on the merge of main into fix-reattach), conflicts-rebase (on
+/// cleanly with Resolve myself), conflicts (Conflicts on the merge of main into fix-reattach), conflicts-deleted
+/// (daemon/helper.py selected: Keep, Delete), conflicts-binary (assets/Drakkar.icns selected), conflicts-replace
+/// (assets/Drakkar.icns changed after the stop, Accept main pressed: the question it asks), conflicts-rebase (on
 /// the rebase onto main), conflicts-done (every file resolved); Conflicts closed halfway: stopped (the bar over
 /// Review and a grey Merge), stopped-rebase (the same for a rebase), stopped-menu (the menu of Merge),
 /// stopped-sidebar (the workspace's yellow row in the Workspaces sidebar). Git runs for real (a bare `origin` sits next to the project); claude is a
@@ -58,7 +60,9 @@ final class ReviewHarness {
         let environment = ProcessInfo.processInfo.environment
         root = URL(filePath: environment["DRAKKAR_DEMO_ROOT"] ?? NSTemporaryDirectory() + "drakkar-review-demo")
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "review"
-        let git = CLIGitClient(runner: runner)
+        // What a conflict's choice removes goes to a Trash in the demo folder, never the user's.
+        let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
+        let git = CLIGitClient(runner: runner) { _ = try trash($0) }
         let claude = root.appending(path: "fake-claude.sh")
         let homes = SandboxHomes(root: root)
         let services = StoreServices(
@@ -288,8 +292,8 @@ final class ReviewHarness {
             await settle(0.4)
             press { $0.title == "Squash" }
             press { $0.title == "Delete workspace after merge" }
-        case "conflict", "resolve", "conflicts", "conflicts-rebase", "conflicts-done", "stopped", "stopped-rebase",
-            "stopped-menu", "stopped-sidebar":
+        case "conflict", "resolve", "conflicts", "conflicts-deleted", "conflicts-binary", "conflicts-replace",
+            "conflicts-rebase", "conflicts-done", "stopped", "stopped-rebase", "stopped-menu", "stopped-sidebar":
             await resolveMyself(state, store: reviewStore, fix: fix, project: project)
         case "merged", "mergeddeleted":
             guard let docs = workspace("docs-update", in: project) else { return true }
@@ -346,12 +350,61 @@ final class ReviewHarness {
         guard state != "conflict", state != "resolve" else { return }
         // Its claude waits for a permission here: going on anyway, as after the question.
         await reviewStore.resolveMyself(anyway: true)
-        guard state == "conflicts-done" else { return }
-        await reviewStore.acceptConflicts(.incoming, paths: ["daemon/helper.py"])
-        await reviewStore.acceptConflicts(.branch, paths: ["assets/Drakkar.icns"])
+        switch state {
+        case "conflicts-deleted":
+            await settle(0.4)
+            selectConflict("daemon/helper.py")
+            return
+        case "conflicts-binary":
+            await settle(0.4)
+            selectConflict("assets/Drakkar.icns")
+            return
+        case "conflicts-replace":
+            // Changed after the stop, as by its agent: Accept writes over work no side keeps, so it asks.
+            let icns = fix.path.appending(path: "assets/Drakkar.icns")
+            try? Data("icns\u{0}\u{1}\u{2}edited".utf8).write(to: icns)
+            await settle(0.4)
+            selectConflict("assets/Drakkar.icns")
+            await settle(0.4)
+            press { $0.title == "Accept main" }
+            return
+        case "conflicts-done":
+            break
+        default:
+            return
+        }
+        await resolve(.choose(.delete), "daemon/helper.py", store: reviewStore)
+        await resolve(.choose(.accept(.branch)), "assets/Drakkar.icns", store: reviewStore)
         await reviewStore.openMergeEditor("daemon/conn.py")
         guard case .conflicts(let facts) = reviewStore.dialog, let input = facts.editor else { return }
         await reviewStore.applyMerge(input.left.joined(separator: "\n"))
+    }
+
+    /// Resolves the conflict at `path` of the open Conflicts with `resolve`, without the question it may ask.
+    private func resolve(_ resolve: ConflictsResolve, _ path: String, store reviewStore: ReviewStore) async {
+        guard let choice = await reviewStore.conflictsChoice(resolve, paths: [path]) else { return }
+        await reviewStore.resolveConflicts(choice)
+    }
+
+    /// Clicks the row of Conflicts that lists `path`.
+    private func selectConflict(_ path: String) {
+        guard let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }),
+            let row = views(of: NSView.self, in: window.contentView).first(where: {
+                $0.accessibilityRole() == .row && $0.accessibilityLabel() == path
+            })
+        else { return }
+        let click = NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil),
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 1
+        )
+        if let click { row.mouseDown(with: click) }
     }
 
     /// The states of a workspace left with a merge or rebase stopped halfway: Conflicts closed, Review with the
@@ -366,7 +419,7 @@ final class ReviewHarness {
         await reviewStore.beginMerge(fix)
         await reviewStore.runMerge(state == "stopped-rebase" ? .rebase : .mergeCommit, deleteAfter: false)
         await reviewStore.resolveMyself(anyway: true)
-        await reviewStore.acceptConflicts(.incoming, paths: ["daemon/helper.py"])
+        await resolve(.choose(.delete), "daemon/helper.py", store: reviewStore)
         reviewStore.closeDialog()
         await settle(0.4)
         switch state {

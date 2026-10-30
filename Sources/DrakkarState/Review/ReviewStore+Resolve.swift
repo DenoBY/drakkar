@@ -246,30 +246,63 @@ extension ReviewStore {
         return facts
     }
 
-    /// The files `operation` stopped on, with what each side did and why Merge… cannot open one.
+    /// The files `operation` stopped on, with what each side did, the kind of a conflict no edit of the file
+    /// resolves and the line under the buttons.
     private func gitEntries(of operation: GitOperation, in facts: ConflictsFacts) async throws -> [ConflictEntry] {
         guard let project else { throw CancellationError() }
         let git = project.services.git
         let folder = facts.workspace.path
         var entries: [ConflictEntry] = []
+        // Both paths of a file against a link read as one conflict.
+        var read: [String: ConflictDetails] = [:]
         for file in try await git.unmergedFiles(of: operation, in: folder) {
-            var sides: [Data?] = []
-            if file.branch != .deleted, file.incoming != .deleted {
-                for side in [ConflictSide.branch, .incoming] {
-                    let stage = Revision.stage(side.stage(at: operation))
-                    sides.append(try await git.fileContents(file.path, at: stage, in: folder))
+            var entry = ConflictEntry(path: file.path, branch: file.branch, incoming: file.incoming)
+            if let kind = operation.conflictKinds[file.path] {
+                entry.kind = kind
+                entry.opensMerge = kind == .unmarkedText
+                var details = read[file.path]
+                if details == nil { details = try await git.conflictDetails(file.path, of: operation, in: folder) }
+                if let details {
+                    for path in details.paths { read[path] = details }
+                    let whole =
+                        kind == .whole ? try await wholeKind(file.path, at: operation, in: folder, git: git) : ""
+                    entry.line = OperationText.conflictLine(details, names: facts.names, whole: whole)
                 }
+            } else {
+                var sides: [Data?] = []
+                if file.branch != .deleted, file.incoming != .deleted {
+                    for side in [ConflictSide.branch, .incoming] {
+                        let stage = Revision.stage(side.stage(at: operation))
+                        sides.append(try await git.fileContents(file.path, at: stage, in: folder))
+                    }
+                }
+                entry.line = Self.mergeRefusal(file.branch, file.incoming, sides: sides, of: facts)
+                entry.opensMerge = entry.line == nil
             }
-            entries.append(
-                ConflictEntry(
-                    path: file.path,
-                    branch: file.branch,
-                    incoming: file.incoming,
-                    mergeRefusal: Self.mergeRefusal(file.branch, file.incoming, sides: sides, of: facts)
-                )
-            )
+            entries.append(entry)
         }
         return entries
+    }
+
+    /// What a file kept whole is, for the line under the buttons: `Binary`, `Too large for Merge…` or
+    /// `Not UTF-8`, by the first side that does not read as text.
+    private func wholeKind(_ path: String, at operation: GitOperation, in folder: URL, git: any GitClient)
+        async throws -> String
+    {
+        for side in [ConflictSide.branch, .incoming] {
+            let stage = Revision.stage(side.stage(at: operation))
+            guard let data = try await git.fileContents(path, at: stage, in: folder) else { continue }
+            do {
+                _ = try TextFormat.decode(data)
+            } catch .binary {
+                return "Binary"
+            } catch .tooLarge {
+                return "Too large for Merge…"
+            } catch {
+                return "Not UTF-8"
+            }
+        }
+        return "Binary"
     }
 
     /// Reads the synced files that conflict again, with their versions; a choice whose copy or base changed
@@ -290,13 +323,15 @@ extension ReviewStore {
             let branch = Self.change(from: read.snapshot, to: read.copy)
             let incoming = Self.change(from: read.snapshot, to: read.base)
             let sides = branch == .deleted || incoming == .deleted ? [] : [read.copy, read.base]
+            let line = Self.mergeRefusal(branch, incoming, sides: sides, of: facts)
             entries.append(
                 ConflictEntry(
                     path: file.path,
                     branch: branch,
                     incoming: incoming,
                     isSynced: true,
-                    mergeRefusal: Self.mergeRefusal(branch, incoming, sides: sides, of: facts)
+                    line: line,
+                    opensMerge: line == nil
                 )
             )
             versions[file.path] = read

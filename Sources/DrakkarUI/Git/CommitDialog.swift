@@ -76,14 +76,11 @@ enum CommitDialog {
     ///
     /// - Parameters:
     ///   - store: The loaded model.
-    ///   - onResolve: Opens a file of a stopped merge or rebase in Files, after the window closed: one Merge…
-    ///     does not open.
     ///   - onDone: Runs after a commit (`true`) or when the window closes without one; `push`
     ///     asks for the Push window next.
     /// - Returns: The window and the message field, which takes focus.
     static func make(
         store: CommitStore,
-        onResolve: @escaping (_ path: String) -> Void,
         onDone: @escaping (_ committed: Bool, _ push: Bool) -> Void
     ) -> (dialog: DialogView, focus: NSView) {
         let body = CommitBody(store: store)
@@ -126,13 +123,15 @@ enum CommitDialog {
         cancel.onPress = { finish(false, false) }
         dialog.onCancel = { finish(false, false) }
         body.onResolve = { [weak dialog] path in
-            // A text conflict opens Merge… over the window; any other is resolved in the file or a terminal.
-            guard store.opensMerge(path) else {
-                finish(false, false)
-                onResolve(path)
-                return
-            }
+            // A text conflict opens Merge… over the window; any other kind opens Resolve conflict there.
             Task {
+                guard store.opensMerge(path) else {
+                    guard let pick = await store.openConflict(path), let window = dialog?.window else { return }
+                    ResolveConflictDialog.show(pick, in: window) { choice in
+                        Task { await store.resolveConflict(pick, choosing: choice) }
+                    }
+                    return
+                }
                 guard let merge = await store.openMerge(path), let window = dialog?.window else { return }
                 MergeEditor.show(
                     MergeEditorInput(merge),

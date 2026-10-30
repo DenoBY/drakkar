@@ -109,6 +109,12 @@ package struct UnmergedEntry: Sendable, Hashable {
     package var theirsMode: String
     /// Mode of the file in the work tree.
     package var workTreeMode: String
+    /// Object of the common base (stage 1); all zeros where the stage is absent.
+    package var baseObject: String
+    /// Object of our side (stage 2).
+    package var oursObject: String
+    /// Object of their side (stage 3).
+    package var theirsObject: String
 
     package init(
         path: String,
@@ -117,7 +123,10 @@ package struct UnmergedEntry: Sendable, Hashable {
         baseMode: String = "100644",
         oursMode: String = "100644",
         theirsMode: String = "100644",
-        workTreeMode: String = "100644"
+        workTreeMode: String = "100644",
+        baseObject: String = "",
+        oursObject: String = "",
+        theirsObject: String = ""
     ) {
         self.path = path
         self.code = code
@@ -126,6 +135,38 @@ package struct UnmergedEntry: Sendable, Hashable {
         self.oursMode = oursMode
         self.theirsMode = theirsMode
         self.workTreeMode = workTreeMode
+        self.baseObject = baseObject
+        self.oursObject = oursObject
+        self.theirsObject = theirsObject
+    }
+
+    /// Returns the mode of stage `stage` (1 base, 2 ours, 3 theirs), as git prints it.
+    package func mode(at stage: Int) -> String {
+        switch stage {
+        case 1: baseMode
+        case 2: oursMode
+        default: theirsMode
+        }
+    }
+
+    /// Returns the object of stage `stage` (1 base, 2 ours, 3 theirs).
+    package func object(at stage: Int) -> String {
+        switch stage {
+        case 1: baseObject
+        case 2: oursObject
+        default: theirsObject
+        }
+    }
+
+    /// Returns true when stage `stage` holds the path.
+    package func has(stage: Int) -> Bool {
+        mode(at: stage) != Self.absent
+    }
+
+    /// The objects of the stages that hold the path: what git keeps of it, so nothing else is lost by removing a
+    /// file that holds one of them.
+    package var stageObjects: Set<String> {
+        Set((1...3).filter(has(stage:)).map(object(at:)))
     }
 
     /// Returns true when the `merge` attribute of a path, as `git check-attr` prints its value, lets git

@@ -237,6 +237,8 @@ enum ReviewMetrics {
     static let conflictsRowMargin = Scale.length(4)
     static let conflictsRowLeft = Scale.length(8)
     static let conflictsRowRight = Scale.length(10)
+    /// The arrow after a link's name, as in Files.
+    static let conflictsLinkArrow: CGFloat = 10
     static let conflictsButtons = Scale.length(168)
     static let conflictsButtonsGap = Scale.length(12)
     /// The summary once all is resolved: rows 28 tall, `padding: 0 10px`, in a box with `padding: 4px 0`.

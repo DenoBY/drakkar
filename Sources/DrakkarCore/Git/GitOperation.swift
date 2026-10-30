@@ -36,6 +36,8 @@ package struct GitOperation: Sendable, Hashable {
     /// The ones of ``conflictedPaths`` that no edit of the file resolves: a side's deletion, a binary file,
     /// a file merged without markers (`.gitattributes`), a submodule, a symlink, a file against a folder.
     package var terminalPaths: [String]
+    /// What kind of conflict each of ``terminalPaths`` is, by path: it says which choices resolve it.
+    package var conflictKinds: [String: ConflictKind]
 
     package init(
         kind: Kind,
@@ -48,7 +50,8 @@ package struct GitOperation: Sendable, Hashable {
         isCommitted: Bool = false,
         unmergedPaths: [String],
         conflictedPaths: [String],
-        terminalPaths: [String] = []
+        terminalPaths: [String] = [],
+        conflictKinds: [String: ConflictKind] = [:]
     ) {
         self.kind = kind
         self.branch = branch
@@ -61,6 +64,7 @@ package struct GitOperation: Sendable, Hashable {
         self.unmergedPaths = unmergedPaths
         self.conflictedPaths = conflictedPaths
         self.terminalPaths = terminalPaths
+        self.conflictKinds = conflictKinds
     }
 
     /// A key that names the stop: equal for two reads of the same stop (``isSameStop(as:)``).

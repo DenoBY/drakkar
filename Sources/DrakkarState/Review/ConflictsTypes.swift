@@ -15,10 +15,32 @@ package enum ResolveFirst: Sendable, Hashable {
 package enum ConflictResolution: Sendable, Hashable {
     /// One side's version taken whole: kept, or deleted where that side deleted the file.
     case accepted(ConflictSide)
+    /// The file a side deleted, kept: Keep.
+    case kept
+    /// Deleted: Delete, or Accept of the side that deleted it.
+    case deleted
+    /// The file of a file against a folder or a link kept, the other gone: Keep file.
+    case fileKept
+    /// The folder of a file against a folder kept, the file gone: Keep folder.
+    case folderKept
+    /// The link of a file against a link kept, the file gone: Keep link.
+    case linkKept
     /// The result of Merge….
     case merged
     /// Resolved outside Drakkar, as with `git add` in a terminal.
     case outside
+
+    /// How `choice` resolved a conflict no edit of a file resolves.
+    init(_ choice: ConflictChoice) {
+        switch choice {
+        case .keep: self = .kept
+        case .delete: self = .deleted
+        case .accept(let side): self = .accepted(side)
+        case .keepFile: self = .fileKept
+        case .keepFolder: self = .folderKept
+        case .keepLink: self = .linkKept
+        }
+    }
 }
 
 /// A file a merge or rebase stopped on, as the Conflicts dialog lists it.
@@ -30,8 +52,14 @@ package struct ConflictEntry: Sendable, Hashable {
     package var incoming: ConflictChange
     /// True for a synced file, which git does not merge: Drakkar writes it right before the merge.
     package var isSynced = false
-    /// Why Merge… does not open it, `nil` when it does: a side deleted it, or it is not text.
-    package var mergeRefusal: String?
+    /// What the conflict is when no edit of the file resolves it; `nil` for a text file with markers and for a
+    /// synced file, which Accept and Merge… resolve.
+    package var kind: ConflictKind?
+    /// The line under the buttons while the file is selected alone: what each side holds, or why Merge… does
+    /// not open it; `nil` for none.
+    package var line: String?
+    /// True when Merge… opens it: text on both sides.
+    package var opensMerge = true
 
     /// Returns what `side` did to the file.
     package func change(on side: ConflictSide) -> ConflictChange {
@@ -39,6 +67,54 @@ package struct ConflictEntry: Sendable, Hashable {
         case .branch: branch
         case .incoming: incoming
         }
+    }
+}
+
+/// A button of Conflicts that resolves the selected files.
+package enum ConflictsResolve: Sendable, Hashable {
+    /// Accept: each file as `side` has it, or what `side` did to a conflict no edit resolves
+    /// (``ConflictKind/choice(accepting:)``).
+    case accept(ConflictSide)
+    /// One choice of the one conflict no edit resolves selected: Keep, Delete, Keep file….
+    case choose(ConflictChoice)
+
+    /// Returns the button's title, the sides named `names`: `Accept fix-reattach`, `Keep`, `Keep folder`.
+    package func title(names: OperationText.SideNames) -> String {
+        switch self {
+        case .accept(let side): OperationText.choiceTitle(.accept(side), names: names)
+        case .choose(let choice): OperationText.choiceTitle(choice, names: names)
+        }
+    }
+}
+
+/// The buttons beside the Conflicts table for what is selected, and the line under them.
+package struct ConflictsActions: Sendable, Hashable {
+    /// The buttons that resolve the selection, in order.
+    package var resolves: [ConflictsResolve]
+    /// Merge… after them: `nil` where the kind has none, true when it opens.
+    package var merge: Bool?
+    package var line: String?
+}
+
+/// A resolution of Conflicts read and ready to run: the files it resolves, each conflict no edit resolves with
+/// the choice it takes, and the question it asks first when it loses work.
+package struct ConflictsChoice: Sendable, Hashable {
+    package var resolve: ConflictsResolve
+    /// The stop the conflicts were read at.
+    package var operation: GitOperation?
+    /// The synced files it resolves.
+    package var synced: [String]
+    /// The text files git stopped on that it resolves.
+    package var texts: [String]
+    /// The conflicts no edit of a file resolves, as read for this choice, with the choice each takes.
+    package var picks: [Pick]
+    /// What it asks before it goes ahead; `nil` when it loses no work.
+    package var question: ConflictQuestion?
+
+    /// A conflict no edit of a file resolves and the choice that resolves it.
+    package struct Pick: Sendable, Hashable {
+        package var details: ConflictDetails
+        package var choice: ConflictChoice
     }
 }
 
@@ -225,12 +301,31 @@ package struct ConflictsFacts {
         }
     }
 
-    /// Why Merge… does not open for the selected `paths`, `nil` when it does.
-    package func mergeRefusal(for paths: [String]) -> String? {
-        guard paths.count == 1, let path = paths.first else {
-            return paths.isEmpty ? nil : "Merge… takes one file at a time."
+    /// The names of the sides: the workspace's and the target's.
+    package var names: OperationText.SideNames {
+        OperationText.SideNames(branch: workspace.name, incoming: into.name)
+    }
+
+    /// The buttons for the selected `paths`: the choices of one conflict no edit of a file resolves, Accept
+    /// either side for anything else, with Merge… after them and the line under them.
+    package func actions(for paths: [String]) -> ConflictsActions {
+        let accept: [ConflictsResolve] = [.accept(.branch), .accept(.incoming)]
+        guard paths.count == 1, let entry = entries.first(where: { $0.path == paths[0] }) else {
+            return ConflictsActions(
+                resolves: accept,
+                merge: false,
+                line: paths.count > 1 ? "Merge… takes one file at a time." : nil
+            )
         }
-        return entries.first { $0.path == path }?.mergeRefusal
+        guard let kind = entry.kind else {
+            return ConflictsActions(resolves: accept, merge: entry.opensMerge, line: entry.line)
+        }
+        let merge: Bool? =
+            switch kind {
+            case .fileAgainstFolder, .fileAgainstLink: nil
+            default: entry.opensMerge
+            }
+        return ConflictsActions(resolves: kind.choices.map(ConflictsResolve.choose), merge: merge, line: entry.line)
     }
 
     /// The paths of the git files resolved at this stop.

@@ -1,3 +1,4 @@
+import DrakkarCore
 import Foundation
 
 @testable import DrakkarServices
@@ -20,7 +21,9 @@ final class TempRepository {
 
     static let gitAvailable = SystemProcessRunner.resolve("git", searchPath: environment["PATH"]) != nil
     static let runner = SystemProcessRunner(environment: environment)
-    static let client = CLIGitClient(runner: runner)
+    /// A client whose Trash refuses everything: a test that removes a file by a conflict's choice takes
+    /// ``trashingClient``, and nothing ever reaches the user's Trash.
+    static let client = CLIGitClient(runner: runner) { _ in throw CocoaError(.featureUnsupported) }
 
     let url: URL
     private let cleanupRoot: URL
@@ -53,6 +56,15 @@ final class TempRepository {
     /// A sibling folder inside the same temporary root, removed together with the repository.
     func sibling(_ name: String) -> URL {
         cleanupRoot.appending(path: name, directoryHint: .isDirectory)
+    }
+
+    /// A client whose Trash is the folder `Trash` next to the repository, never the user's.
+    var trashingClient: CLIGitClient {
+        let bin = sibling("Trash")
+        return CLIGitClient(runner: Self.runner) { item in
+            try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: item, to: bin.appending(path: item.lastPathComponent))
+        }
     }
 
     @discardableResult
@@ -95,5 +107,29 @@ final class TempRepository {
         try await git("add", "--all", in: folder)
         try await git("commit", "--quiet", "-m", message, in: folder)
         return try await git("rev-parse", "HEAD", in: folder)
+    }
+}
+
+extension CLIGitClient {
+    /// Takes `side` for `paths` of the stopped `operation` as Review's Accept does: the text files by
+    /// ``accept(_:paths:of:in:)``, each conflict no edit resolves by the choice that takes `side`.
+    ///
+    /// - Returns: What came of the choices beyond their resolutions.
+    @discardableResult
+    func accepting(_ side: ConflictSide, paths: [String], of operation: GitOperation, in repository: URL)
+        async throws -> [ConflictChoiceOutcome]
+    {
+        let texts = paths.filter { operation.conflictKinds[$0] == nil }
+        if !texts.isEmpty { try await accept(side, paths: texts, of: operation, in: repository) }
+        var outcomes: [ConflictChoiceOutcome] = []
+        var resolved = Set<String>()
+        for path in paths where operation.conflictKinds[path] != nil && !resolved.contains(path) {
+            guard let details = try await conflictDetails(path, of: operation, in: repository) else { continue }
+            resolved.formUnion(details.paths)
+            let choice = details.kind.choice(accepting: side)
+            let outcome = try await resolve(details, choosing: choice, of: operation, in: repository)
+            if outcome != .resolved { outcomes.append(outcome) }
+        }
+        return outcomes
     }
 }

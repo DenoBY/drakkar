@@ -71,8 +71,7 @@ final class ConflictsDialog {
     }
 
     private func wire(_ store: ReviewStore) {
-        table.acceptLeft.onPress = { [weak self] in self?.accept(left: true) }
-        table.acceptRight.onPress = { [weak self] in self?.accept(left: false) }
+        table.onResolve = { [weak self] resolve in self?.resolve(resolve) }
         table.merge.onPress = { [weak self] in self?.openEditor() }
         table.onSelect = { [weak self] paths in
             self?.selected = paths
@@ -129,14 +128,7 @@ final class ConflictsDialog {
         selected = selected.filter(open.contains)
         if selected.isEmpty, let first = open.first { selected = [first] }
         let (left, right) = (facts.workspace.name, facts.into.name)
-        table.show(
-            facts.open,
-            selected: selected,
-            left: left,
-            right: right,
-            reason: facts.mergeRefusal(for: selected)
-        )
-        table.merge.isEnabled = !selected.isEmpty && facts.mergeRefusal(for: selected) == nil
+        table.show(facts.open, selected: selected, names: facts.names, actions: facts.actions(for: selected))
         checkbox.isOn = facts.deleteAfter
         afterHint.stringValue =
             facts.deleteAfter
@@ -279,8 +271,13 @@ final class ConflictsDialog {
         case .accepted(let side)?:
             let name = side == .branch ? left : right
             how =
-                entry.change(on: side) == .deleted
+                entry.change(on: side) == .deleted && entry.kind == nil
                 ? ("deleted, as on \(name)", Theme.Color.textBody) : ("\(name)’s", Theme.Color.textBody)
+        case .kept?: how = ("kept", Theme.Color.textBody)
+        case .deleted?: how = ("deleted", Theme.Color.textBody)
+        case .fileKept?: how = ("file kept", Theme.Color.textBody)
+        case .folderKept?: how = ("folder kept", Theme.Color.textBody)
+        case .linkKept?: how = ("link kept", Theme.Color.textBody)
         case .merged?: how = ("merged", Theme.Color.statusDone)
         case .outside?: how = ("resolved outside Drakkar", Theme.Color.textBody)
         case nil: how = ("", Theme.Color.textBody)
@@ -288,7 +285,11 @@ final class ConflictsDialog {
         let tag: [BoxRow.Part] = entry.isSynced ? [.init(view: AgentFileTag())] : []
         return BoxRow(
             [
-                .init(view: FileIconView(FileIconContent(fileName: parts.name)), width: FileIcon.slot, gapBefore: 0),
+                .init(
+                    view: FileIconView(entry.kind == .submodule ? .folder : FileIconContent(fileName: parts.name)),
+                    width: FileIcon.slot,
+                    gapBefore: 0
+                ),
                 .init(view: TextLabel(parts.name, font: Typography.row, color: Theme.Color.textPrimary)),
                 .init(view: TextLabel(parts.folder, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)),
             ] + tag + [
@@ -359,14 +360,25 @@ final class ConflictsDialog {
         }
     }
 
-    private func accept(left: Bool) {
+    /// Resolves the selected files with `resolve`, after the question it asks when work no side keeps is lost.
+    private func resolve(_ resolve: ConflictsResolve) {
         guard let store, !selected.isEmpty else { return }
         let paths = selected
-        Task { await store.acceptConflicts(left ? .branch : .incoming, paths: paths) }
+        Task { [weak self] in
+            guard let choice = await store.conflictsChoice(resolve, paths: paths) else { return }
+            guard let question = choice.question else {
+                await store.resolveConflicts(choice)
+                return
+            }
+            guard let window = self?.view.window else { return }
+            ConflictChoiceQuestion.ask(question, in: window) {
+                Task { await store.resolveConflicts(choice) }
+            }
+        }
     }
 
     private func openEditor() {
-        guard let store, selected.count == 1, let path = selected.first, facts.mergeRefusal(for: selected) == nil
+        guard let store, selected.count == 1, let path = selected.first, facts.actions(for: selected).merge == true
         else { return }
         Task { await store.openMergeEditor(path) }
     }

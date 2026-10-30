@@ -53,6 +53,10 @@ struct FakeRepository: Sendable {
     /// The work tree's files as `workTreeContents` reads them, by path; `resolve` writes only over the bytes
     /// the caller read.
     var workTree: [String: Data] = [:]
+    /// Why the next choice that resolves a conflict is refused; `nil` lets it through.
+    var choiceFailure: GitError?
+    /// What a choice that goes through comes to.
+    var choiceOutcome = ConflictChoiceOutcome.resolved
 }
 
 /// Git that answers from a ``FakeRepository``; workspaces live in `<root>/.worktrees`.
@@ -276,6 +280,45 @@ final class FakeGit: GitClient, Sendable {
 
     func accept(_ side: ConflictSide, paths: [String], of operation: GitOperation, in repository: URL) async throws {
         try resolving(paths, of: operation, call: "accept \(side) \(paths.joined(separator: ","))")
+    }
+
+    func conflictDetails(_ path: String, of operation: GitOperation, in repository: URL) async throws
+        -> ConflictDetails?
+    {
+        operation.conflictKinds[path].map { kind in
+            // Both paths of a file against a link are one conflict.
+            let paths: [String] =
+                if case .fileAgainstLink = kind {
+                    operation.conflictKinds.filter { $0.value == kind }.keys.sorted()
+                } else {
+                    [path]
+                }
+            return ConflictDetails(
+                kind: kind,
+                entries: paths.map { UnmergedEntry(path: $0, code: "UU") },
+                branch: .changed(added: 1, removed: 1),
+                incoming: .changed(added: 1, removed: 1),
+                onDisk: ConflictDisk(workTree: [:])
+            )
+        }
+    }
+
+    func resolve(
+        _ details: ConflictDetails,
+        choosing choice: ConflictChoice,
+        of operation: GitOperation,
+        in repository: URL
+    ) async throws -> ConflictChoiceOutcome {
+        let refusal = self.repository.withLock { state in
+            defer { state.choiceFailure = nil }
+            return state.choiceFailure
+        }
+        if let refusal {
+            self.repository.withLock { $0.operationCalls.append("refused \(choice)") }
+            throw refusal
+        }
+        try resolving(details.paths, of: operation, call: "choose \(choice) \(details.paths.joined(separator: ","))")
+        return self.repository.withLock { $0.choiceOutcome }
     }
 
     func workTreeContents(_ path: String, in repository: URL) async -> Data? {
