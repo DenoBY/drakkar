@@ -659,7 +659,7 @@ private final class MergeEditorCanvas: ClipWidthView {
     private var gutterRows: [GutterRow] = []
     /// `×` at the right of the result's column on the first row of each conflict Resolve simple joined, its top
     /// in the result's rows.
-    private var undoButtons: [(button: GlyphButton, top: CGFloat)] = []
+    private var undoButtons: [(button: IconButton, top: CGFloat)] = []
     private var strips: [PlacedStrip] = []
     /// How far down the canvas each column's rows are drawn from where its own layout puts them: the axis's offset
     /// less the column's own; 0 for every column while nothing is scrolled.
@@ -699,10 +699,10 @@ private final class MergeEditorCanvas: ClipWidthView {
     private struct GutterRow {
         var leftTop: CGFloat
         var rightTop: CGFloat
-        var left: [GlyphButton]
-        var right: [GlyphButton]
+        var left: [IconButton]
+        var right: [IconButton]
 
-        func buttons(_ side: MergeEditorModel.Side) -> [GlyphButton] {
+        func buttons(_ side: MergeEditorModel.Side) -> [IconButton] {
             side == .left ? left : right
         }
 
@@ -1127,7 +1127,7 @@ private final class MergeEditorCanvas: ClipWidthView {
             guard let index = band.kind.change else { continue }
             gutterRows.append(gutterRow(for: index, leftTop: left[place].lowerBound, rightTop: right[place].lowerBound))
             guard model.changes[index].isMerged else { continue }
-            let undo = GlyphButton(MergeIcon.ignore, idle: Theme.Color.textMuted, fillsOnHover: false)
+            let undo = IconButton(MergeIcon.ignore, idle: Theme.Color.textMuted, fillsOnHover: false)
             undo.toolTip = "Undo Resolve simple"
             undo.onPress = { [weak self] in self?.onUndoMerge?(index) }
             controls[.result]?.addSubview(undo)
@@ -1148,8 +1148,8 @@ private final class MergeEditorCanvas: ClipWidthView {
     /// conflict waits on appends instead of `»` or `«`.
     private func gutterRow(for index: Int, leftTop: CGFloat, rightTop: CGFloat) -> GutterRow {
         let change = model.changes[index]
-        func buttons(_ side: MergeEditorModel.Side) -> [GlyphButton] {
-            var result: [GlyphButton] = []
+        func buttons(_ side: MergeEditorModel.Side) -> [IconButton] {
+            var result: [IconButton] = []
             if change.canTake(side) {
                 let appends = change.takeAppends(side)
                 let icon =
@@ -1157,13 +1157,13 @@ private final class MergeEditorCanvas: ClipWidthView {
                     case .left: appends ? MergeIcon.appendLeft : MergeIcon.takeLeft
                     case .right: appends ? MergeIcon.appendRight : MergeIcon.takeRight
                     }
-                let take = GlyphButton(icon)
+                let take = IconButton(icon)
                 take.toolTip = appends ? "Append to Result" : "Accept into Result"
                 take.onPress = { [weak self] in self?.onTake?(side, index) }
                 result.append(take)
             }
             if change.canIgnore(side) {
-                let ignore = GlyphButton(MergeIcon.ignore)
+                let ignore = IconButton(MergeIcon.ignore)
                 ignore.toolTip = "Ignore"
                 ignore.onPress = { [weak self] in self?.onIgnore?(side, index) }
                 result.append(ignore)
@@ -1197,18 +1197,18 @@ private final class MergeEditorCanvas: ClipWidthView {
         placeRows()
         if moved { textView.textLayoutManager?.textViewportLayoutController.layoutViewport() }
         // The controls ride on their column's rows: placed where the column's own layout puts the rows.
-        let glyphTop = (Dims.row - Dims.glyphButton) / 2
+        let buttonTop = (Dims.row - Dims.rowButton) / 2
         for row in gutterRows {
             // Pressed against the side's numbers: the left buttons end where the slot ends, the right start there.
             for side in [MergeEditorModel.Side.left, .right] {
                 let slot = columns.gutter(side).buttons
                 let count = CGFloat(row.buttons(side).count)
-                let total = count * Dims.glyphButton + max(0, count - 1) * Dims.glyphGap
+                let total = count * Dims.rowButton + max(0, count - 1) * Dims.rowButtonGap
                 var x = side == .left ? slot.upperBound - total : slot.lowerBound
-                let y = row.top(side) + glyphTop
+                let y = row.top(side) + buttonTop
                 for button in row.buttons(side) {
-                    button.frame = NSRect(x: x, y: y, width: Dims.glyphButton, height: Dims.glyphButton)
-                    x += Dims.glyphButton + Dims.glyphGap
+                    button.frame = NSRect(x: x, y: y, width: Dims.rowButton, height: Dims.rowButton)
+                    x += Dims.rowButton + Dims.rowButtonGap
                 }
             }
         }
@@ -1223,10 +1223,10 @@ private final class MergeEditorCanvas: ClipWidthView {
         // Over the result's column, not its code view: the code scrolls sideways under it.
         for (button, top) in undoButtons {
             button.frame = NSRect(
-                x: columns.codeX(.result) + columns.codeWidth(.result) - Dims.undoInset - Dims.glyphButton,
-                y: top + glyphTop,
-                width: Dims.glyphButton,
-                height: Dims.glyphButton
+                x: columns.codeX(.result) + columns.codeWidth(.result) - Dims.undoInset - Dims.rowButton,
+                y: top + buttonTop,
+                width: Dims.rowButton,
+                height: Dims.rowButton
             )
         }
     }
@@ -2059,7 +2059,7 @@ private enum MergeIcon {
 
 /// A stroked icon on an 18-point square: brighter and on a selected-surface square while hovered; `×` of a joined
 /// conflict on the result's band only brightens.
-private final class GlyphButton: NSControl {
+private final class IconButton: NSControl {
     var onPress: (() -> Void)?
     private let icon: CGPath
     private let idle: RGBA
@@ -2087,14 +2087,14 @@ private final class GlyphButton: NSControl {
             NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
         }
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let size = MergeEditorMetrics.glyphIcon
+        let size = MergeEditorMetrics.rowIcon
         let scale = size / MergeIcon.viewBox
         context.saveGState()
         context.translateBy(x: (bounds.width - size) / 2, y: (bounds.height - size) / 2)
         context.scaleBy(x: scale, y: scale)
         context.addPath(icon)
         context.setStrokeColor((hovering ? Theme.Color.textPrimary : idle).nsColor.cgColor)
-        context.setLineWidth(MergeEditorMetrics.glyphStroke / scale)
+        context.setLineWidth(MergeEditorMetrics.rowIconStroke / scale)
         context.setLineCap(.round)
         context.setLineJoin(.round)
         context.strokePath()

@@ -89,7 +89,7 @@ struct MergeResolveSimpleTests {
         #expect(undo.toolTip == "Undo Resolve simple")
         let frame = undo.convert(undo.bounds, to: canvas)
         #expect(frame.maxX == columns.codeX(.result) + columns.codeWidth(.result) - MergeEditorMetrics.undoInset)
-        #expect(frame.minY == rowTop + (MergeEditorMetrics.row - MergeEditorMetrics.glyphButton) / 2)
+        #expect(frame.minY == rowTop + (MergeEditorMetrics.row - MergeEditorMetrics.rowButton) / 2)
 
         // The code scrolled sideways moves under ×, which stays.
         let inWindow = undo.convert(undo.bounds, to: nil)

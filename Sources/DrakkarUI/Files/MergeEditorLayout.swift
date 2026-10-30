@@ -51,13 +51,12 @@ enum MergeEditorMetrics {
     /// Rows: the editor's 22-point lines, 4 above the first and under the last.
     static let row: CGFloat = FilesMetrics.codeLineHeight
     static let bodyPadding: CGFloat = 4
-    /// The bar at the left of a change's code.
-    static let bar: CGFloat = 2
-    /// The gutters' take and ignore buttons: 18-point squares 2 apart, radius 4, an icon on 14 stroked 1.2.
-    static let glyphButton: CGFloat = 18
-    static let glyphGap: CGFloat = 2
-    static let glyphIcon: CGFloat = 14
-    static let glyphStroke: CGFloat = 1.2
+    /// The rows' buttons, take and ignore in the gutters and `×` of a joined conflict: 18-point squares 2 apart,
+    /// radius 4, an icon on 14 stroked 1.2.
+    static let rowButton: CGFloat = 18
+    static let rowButtonGap: CGFloat = 2
+    static let rowIcon: CGFloat = 14
+    static let rowIconStroke: CGFloat = 1.2
     /// `×` of a joined conflict: 6 from the right edge of the result's column.
     static let undoInset: CGFloat = 6
     /// A strip of folded unchanged lines: 24 high, the dashes 10 from the words.
@@ -83,7 +82,7 @@ enum MergeEditorFonts {
     static var number: NSFont { DesignTokens.Text.code.resized(to: 11.5) }
     /// The number of the current conflict's first line in each column: mono 11.5 bold.
     static var currentNumber: NSFont { NSFontManager.shared.convert(number, toHaveTrait: .boldFontMask) }
-    /// The glyphs of the toolbar buttons: the code font.
+    /// `»`, `»«` and `«` of the toolbar's buttons: the code font.
     static var glyph: NSFont { FilesFonts.code }
     /// The dashes of a fold strip: mono 12.
     static var smallGlyph: NSFont { FilesFonts.codeCaption }

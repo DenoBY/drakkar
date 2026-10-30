@@ -218,7 +218,7 @@ struct MergeEditorSidewaysTests {
         #expect(isSame(try editor.color(at: NSPoint(x: oldX, y: y)), try editor.color(at: band)))
         #expect(try editor.image(of: numbers) == numbersBefore)
         // The result's text scrolled past its column's left edge is cut at the code's padding, as on the sides.
-        let padding = editor.columns.codeX(.result) + MergeEditorMetrics.bar + 2
+        let padding = editor.columns.codeX(.result) + MergeEditorMetrics.codePadding / 2
         for row in stride(from: rowTop + 1, to: rowTop + MergeEditorMetrics.row - 1, by: 2) {
             #expect(
                 isSame(

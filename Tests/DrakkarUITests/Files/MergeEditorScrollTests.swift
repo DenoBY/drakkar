@@ -252,7 +252,7 @@ private struct OpenInsertion {
         return frames.sorted { $0.minY < $1.minY }[index]
     }
 
-    var glyphTop: CGFloat { (MergeEditorMetrics.row - MergeEditorMetrics.glyphButton) / 2 }
+    var buttonTop: CGFloat { (MergeEditorMetrics.row - MergeEditorMetrics.rowButton) / 2 }
 
     /// The colour drawn at `point` of the rows.
     func color(at point: NSPoint) throws -> NSColor {
@@ -315,7 +315,7 @@ struct MergeEditorInsertionScrollTests {
         editor.scroll(to: try editor.offset(rowsUnderInsertion: 10))
         #expect(editor.resultOffset > result)
         for line in [40, 60] {
-            #expect(try editor.leftTake(ofLine: line).minY - editor.glyphTop == editor.resultTop(of: line))
+            #expect(try editor.leftTake(ofLine: line).minY - editor.buttonTop == editor.resultTop(of: line))
         }
     }
 
@@ -331,7 +331,7 @@ struct MergeEditorInsertionScrollTests {
         // Two rows up, an unchanged line.
         let background = try editor.color(at: NSPoint(x: x, y: take.midY - MergeEditorMetrics.row * 2))
         #expect(!isSame(try editor.color(at: NSPoint(x: x, y: take.midY)), background))
-        #expect(isSame(try editor.color(at: NSPoint(x: x, y: take.minY - editor.glyphTop - 3)), background))
+        #expect(isSame(try editor.color(at: NSPoint(x: x, y: take.minY - editor.buttonTop - 3)), background))
     }
 
     @Test("Typing and ↓ at the bottom of the result under the insertion keep the caret in sight, the columns lined up")
@@ -354,7 +354,7 @@ struct MergeEditorInsertionScrollTests {
         }
         #expect(editor.code.selectedRange().location > (editor.code.string as NSString).length - 10)
         for line in [60, 75] {
-            #expect(try editor.leftTake(ofLine: line).minY - editor.glyphTop == editor.resultTop(of: line))
+            #expect(try editor.leftTake(ofLine: line).minY - editor.buttonTop == editor.resultTop(of: line))
         }
     }
 
