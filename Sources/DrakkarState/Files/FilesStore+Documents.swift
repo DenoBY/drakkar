@@ -9,6 +9,17 @@ enum DiskVersion: Equatable {
     case unreadable(String)
 }
 
+extension DiskSnapshot {
+    /// Size of the file in bytes; `nil` when it is not there.
+    var size: Int? {
+        switch self {
+        case .missing: nil
+        case .bytes(let data): data.count
+        case .tooLarge(let bytes): bytes
+        }
+    }
+}
+
 /// What decides a tab's change base: the file, the commit of its copy, the main checkout's commit
 /// for a workspace (the fork point follows it) and whether git knows the file.
 struct ChangeBaseCommits: Equatable {
@@ -43,6 +54,10 @@ extension FilesStore {
     // MARK: - Loading
 
     func load(_ document: EditorDocument) async {
+        if document.pictureKind?.isViewOnly == true {
+            await readPicture(document)
+            return
+        }
         let snapshot: DiskSnapshot
         do {
             snapshot = try await filesServices.files.snapshot(document.url, readingAtMost: TextFormat.maximumBytes)
@@ -50,6 +65,7 @@ extension FilesStore {
             document.content = .unreadable("Cannot read \(document.name): \(Self.describe(error))")
             return
         }
+        document.fileSize = snapshot.size
         switch Self.version(of: snapshot, name: document.name) {
         case .text(let text, let format):
             document.format = format
@@ -67,6 +83,62 @@ extension FilesStore {
         }
         await refreshChanges(document)
         await openLanguageServer(for: document)
+    }
+
+    /// Reads an image or a PDF for the viewer; a missing, too large or unreadable file gets words instead.
+    private func readPicture(_ document: EditorDocument) async {
+        let snapshot: DiskSnapshot
+        do {
+            snapshot = try await filesServices.files.snapshot(document.url, readingAtMost: PictureKind.largestRead)
+        } catch {
+            document.content = .unreadable("Cannot read \(document.name): \(Self.describe(error))")
+            return
+        }
+        showPicture(snapshot, in: document)
+    }
+
+    /// Shows what is on disk in the viewer.
+    ///
+    /// Nothing can be edited there, so a change on disk is shown at once, never held as a conflict.
+    private func showPicture(_ snapshot: DiskSnapshot, in document: EditorDocument) {
+        document.savedSnapshot = snapshot
+        document.fileSize = snapshot.size
+        switch snapshot {
+        case .bytes(let data):
+            document.pictureReads += 1
+            document.picture = PictureBytes(data: data, version: document.pictureReads)
+            document.content = .picture
+        case .missing:
+            document.picture = nil
+            document.viewerFacts = nil
+            document.content = .unreadable("\(document.name) is not on disk")
+        case .tooLarge(let bytes):
+            document.picture = nil
+            document.viewerFacts = nil
+            let reason = UnreadableText.tooLarge(bytes: bytes).sentence(name: document.name, use: "show")
+            document.content = .unreadable(reason)
+        }
+    }
+
+    /// Reads a renamed file again when its new name shows it another way, as a picture or as text.
+    ///
+    /// A tab with edits not on disk keeps its text: reading the file again would lose them.
+    func renamed(_ document: EditorDocument, wasViewOnly: Bool) {
+        guard (document.pictureKind?.isViewOnly == true) != wasViewOnly, !document.isDirty,
+            document.conflict == nil, document.merge == nil
+        else { return }
+        Task {
+            await serialized(document) { [weak self] in
+                guard let self, self.tabs.contains(where: { $0 === document }) else { return }
+                await self.closeLanguageServer(of: document)
+                document.content = .loading
+                document.picture = nil
+                document.viewerFacts = nil
+                document.changes = nil
+                document.diagnostics = []
+                await self.load(document)
+            }
+        }
     }
 
     static func version(of snapshot: DiskSnapshot, name: String) -> DiskVersion {
@@ -208,6 +280,10 @@ extension FilesStore {
     }
 
     private func compareWithDiskNow(_ document: EditorDocument) async {
+        if document.pictureKind?.isViewOnly == true, document.content != .text {
+            await comparePictureWithDisk(document)
+            return
+        }
         guard document.content == .text else { return }
         let snapshot: DiskSnapshot
         do {
@@ -233,6 +309,21 @@ extension FilesStore {
         document.saveState = .saved
         textChanged(document, startingServer: false)
         await refreshChanges(document)
+    }
+
+    /// Shows an image or a PDF again after a change on disk: rewritten, deleted, brought back, grown
+    /// or shrunk past the limit.
+    private func comparePictureWithDisk(_ document: EditorDocument) async {
+        guard document.content != .loading else { return }
+        let snapshot: DiskSnapshot
+        do {
+            snapshot = try await filesServices.files.snapshot(document.url, readingAtMost: PictureKind.largestRead)
+        } catch {
+            Self.log.error("Reading \(document.name) after a change failed: \(String(describing: error))")
+            return
+        }
+        if snapshot == document.savedSnapshot { return }
+        showPicture(snapshot, in: document)
     }
 
     private func raiseConflict(_ document: EditorDocument, snapshot: DiskSnapshot) {

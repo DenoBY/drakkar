@@ -70,7 +70,7 @@ package final class FilesStore {
     package let search: FileSearch
     /// Folders per copy whose first read is slow enough for the tree to say Loading….
     package internal(set) var loadingFolders: [URL: Set<String>] = [:]
-    /// Editor, Split or Preview of each Markdown file shown other than in Editor, while Drakkar runs.
+    /// Editor, Split or Preview of each Markdown or SVG file switched from where it starts, while Drakkar runs.
     package internal(set) var markdownModes: [MarkdownModeKey: MarkdownViewMode] = [:]
 
     @ObservationIgnored let services: StoreServices

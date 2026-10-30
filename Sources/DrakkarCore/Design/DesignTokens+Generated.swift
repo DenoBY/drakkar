@@ -99,6 +99,8 @@ extension DesignTokens {
         package static let editorIndentGuide = RGBA(hex: 0x393B3E)
         /// Right margin of the editor: a 1px line after column 120, the full height.
         package static let editorRightMargin = RGBA(hex: 0x45484B)
+        /// Paper of a PDF page in the Files viewer, on surface-terminal: the document's own colour, not chrome.
+        package static let pdfPage = RGBA(hex: 0xFFFFFF)
         /// Pill of the current search hit — the selection colour, so the hit reads as selected; the text on it keeps its own colour.
         package static let searchMatchCurrent = RGBA(hex: 0x214283)
         /// Tool output in the session transcript. 7.3:1 on its background.

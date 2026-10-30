@@ -1,7 +1,7 @@
 import DrakkarCore
 import Foundation
 
-/// How the editor shows a Markdown file: the source, the source beside its preview, or the preview.
+/// How the editor shows a Markdown or SVG file: the source, the source beside its preview, or the preview.
 package enum MarkdownViewMode: String, Sendable, CaseIterable {
     case editor
     case split
@@ -17,7 +17,7 @@ package enum MarkdownViewMode: String, Sendable, CaseIterable {
     }
 }
 
-/// A file of a copy, which keeps its Markdown mode even after its tab closes.
+/// A file of a copy, which keeps its Markdown or SVG mode even after its tab closes.
 package struct MarkdownModeKey: Sendable, Hashable {
     package var copy: URL
     package var path: String
@@ -26,22 +26,39 @@ package struct MarkdownModeKey: Sendable, Hashable {
 extension EditorDocument {
     /// True for `.md` and `.markdown` files, which can show a preview.
     package var isMarkdown: Bool { MarkdownFile.isMarkdown(path) }
+
+    /// True for an SVG file: text with its picture beside it or in its place.
+    package var isSVG: Bool { pictureKind == .svg }
+
+    /// True for the files that switch between Editor, Split and Preview: Markdown and SVG.
+    package var hasPreview: Bool { isMarkdown || isSVG }
 }
 
 extension FilesStore {
-    /// The mode a file shows in: Editor for any file that is not Markdown or was never switched.
+    /// The mode a file shows in: Editor for a file without a preview; a Markdown file starts in
+    /// Editor, an SVG in Preview, until switched.
     package func markdownMode(of document: EditorDocument) -> MarkdownViewMode {
-        guard document.isMarkdown else { return .editor }
-        return markdownModes[MarkdownModeKey(copy: document.copy, path: document.path)] ?? .editor
+        guard document.hasPreview else { return .editor }
+        return markdownModes[MarkdownModeKey(copy: document.copy, path: document.path)]
+            ?? (document.isSVG ? .preview : .editor)
     }
 
-    /// Shows a Markdown file in `mode`; the choice lasts until Drakkar quits.
+    /// Shows a Markdown or SVG file in `mode`; the choice lasts until Drakkar quits.
     package func setMarkdownMode(_ mode: MarkdownViewMode, for document: EditorDocument) {
-        guard document.isMarkdown else { return }
+        guard document.hasPreview else { return }
         markdownModes[MarkdownModeKey(copy: document.copy, path: document.path)] = mode
     }
 
-    /// Moves a Markdown file to the next mode (⌥⌘P).
+    /// Takes what the viewer found in the picture it shows, for the status bar.
+    ///
+    /// - Parameters:
+    ///   - facts: The size or the page; `nil` when the viewer shows no picture.
+    ///   - document: The file shown.
+    package func viewerShowed(_ facts: ViewerFacts?, in document: EditorDocument) {
+        if document.viewerFacts != facts { document.viewerFacts = facts }
+    }
+
+    /// Moves a Markdown or SVG file to the next mode (⌥⌘P).
     package func cycleMarkdownMode(of document: EditorDocument) {
         setMarkdownMode(markdownMode(of: document).next, for: document)
     }

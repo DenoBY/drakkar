@@ -62,7 +62,7 @@ package enum FileType: String, Sendable, CaseIterable {
             .shell: ["sh", "bash", "zsh"],
             .database: ["sql", "sqlite", "sqlite3"],
             .lock: ["lock"],
-            .image: ["png", "jpg", "jpeg", "gif", "webp", "ico"],
+            .image: ["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic", "ico", "icns"],
             .svg: ["svg"],
             .docker: ["dockerfile"],
             .python: ["py"],

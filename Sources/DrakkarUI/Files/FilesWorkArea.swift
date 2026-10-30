@@ -236,7 +236,7 @@ final class FilesWorkArea: FlippedView {
         switch document.content {
         case .loading:
             return pane(for: document)
-        case .unreadable:
+        case .unreadable, .picture:
             return unreadable
         case .text:
             if document.merge != nil {

@@ -13,6 +13,8 @@ package final class EditorDocument: Identifiable {
     package enum Content: Sendable, Hashable {
         case loading
         case text
+        /// An image or a PDF the viewer shows from ``picture``.
+        case picture
         /// The file is binary, not UTF-8, too large or unreadable; the words say which.
         case unreadable(String)
     }
@@ -64,6 +66,12 @@ package final class EditorDocument: Identifiable {
     package internal(set) var caret = BufferPosition(line: 0, column: 0)
     /// Length of the selection in UTF-16 units; 0 for a caret.
     package internal(set) var selectionLength = 0
+    /// The bytes of an image or a PDF the viewer shows, while ``content`` is ``Content/picture``.
+    package internal(set) var picture: PictureBytes?
+    /// Size of the file on disk when it was last read, for the status bar; `nil` when it is not there.
+    package internal(set) var fileSize: Int?
+    /// What the viewer found in the picture it shows, for the status bar; `nil` when it shows none.
+    package internal(set) var viewerFacts: ViewerFacts?
 
     /// The text the editor shows, as it last reported it.
     @ObservationIgnored package internal(set) var buffer = ""
@@ -77,6 +85,8 @@ package final class EditorDocument: Identifiable {
     /// The save or disk check running now; the next one waits for it, so they never overlap.
     @ObservationIgnored var operation: Task<Void, Never>?
     @ObservationIgnored var replacementCount = 0
+    /// Reads of the picture so far; numbers ``PictureBytes/version``.
+    @ObservationIgnored var pictureReads = 0
     @ObservationIgnored var revealCount = 0
     /// The language server serving the file, once it started.
     @ObservationIgnored var server: DocumentServer?
@@ -129,6 +139,11 @@ package final class EditorDocument: Identifiable {
     /// The file name, shown on the tab.
     package var name: String {
         (path as NSString).lastPathComponent
+    }
+
+    /// How the viewer shows the file, by its extension; `nil` for a file shown only as text.
+    package var pictureKind: PictureKind? {
+        PictureKind.of(path)
     }
 
     /// The folder part with its trailing `/`, empty at the root.
@@ -185,6 +200,21 @@ package final class EditorDocument: Identifiable {
         revealCount += 1
         reveal = TextReveal(id: revealCount, place: place)
     }
+}
+
+/// The bytes of an image or a PDF as last read from disk.
+package struct PictureBytes: Sendable {
+    package var data: Data
+    /// Grows with every read, so the viewer decodes the bytes only once per read.
+    package var version: Int
+}
+
+/// What the viewer found in the picture it shows, for the status bar.
+package enum ViewerFacts: Sendable, Hashable {
+    /// An image in pixels, or an SVG in its own units.
+    case size(width: Int, height: Int)
+    /// A PDF: the page at the middle of the view, one-based, and the number of pages.
+    case page(Int, of: Int)
 }
 
 /// Text the editor loads in place of its own.
