@@ -609,7 +609,8 @@ private final class ProjectTabButton: Surface, NSDraggingSource {
         showsPointingHand = true
         dividers = [.right]
         dot.style = TitleBarView.status(of: project).dotStyle
-        dot.unseenRing = project.unseenEvent?.dotStyle
+        // The project shown rings its news on the Workspaces item and the tab row instead.
+        dot.unseenRing = isSelected ? nil : project.unseenEvent?.dotStyle
         toolTip = project.project.root.path(percentEncoded: false)
         close.iconSize = TitleBarMetrics.closeIcon
         close.toolTip = "Close project"
