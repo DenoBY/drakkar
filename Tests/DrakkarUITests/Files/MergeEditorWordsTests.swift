@@ -52,7 +52,8 @@ struct MergeEditorWordsTests {
         // the middle of a changed word, and on the band past the end of the text.
         let font = FilesFonts.code
         let advance = ("0" as NSString).size(withAttributes: [.font: font]).width
-        let y = MergeEditorMetrics.bodyPadding + MergeEditorMetrics.row + CodeTextView.centredBaseline - font.descender / 2
+        let rowTop = MergeEditorMetrics.bodyPadding + MergeEditorMetrics.row
+        let y = rowTop + CodeTextView.centredBaseline - font.descender / 2
         let columns = MergeEditorColumns(width: canvas.bounds.width)
         let points: [(word: NSPoint, band: NSPoint)] = [
             (.left, 13.5), (.result, 13.5), (.right, 20.5),

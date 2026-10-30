@@ -138,7 +138,9 @@ package struct MergeEditorModel: Sendable, Hashable {
         /// Lines pair by position, as `WordDiff` pairs a block; a settled change, a side taken or
         /// ignored and a line without a base line to compare have none.
         ///
-        /// - Parameter offset: The line's index in `lines(of: side)`.
+        /// - Parameters:
+        ///   - side: The side whose line it is.
+        ///   - offset: The line's index in `lines(of: side)`.
         /// - Returns: UTF-16 ranges in the line, without spaces at their ends.
         package func changedWords(of side: Side, line offset: Int) -> [Range<Int>] {
             let lines = lines(of: side)
