@@ -104,14 +104,20 @@ struct BenchProject {
     let git: CLIGitClient
     let store: ProjectStore
 
-    init(name: String) throws {
+    /// Makes the project in a new temporary folder, or on the repository at `existing`, which stays where it is.
+    ///
+    /// - Parameters:
+    ///   - name: The folder of a new repository.
+    ///   - existing: A repository to use instead of a new one.
+    ///   - runner: Runs the project's processes.
+    /// - Throws: An error of the file system when the folders cannot be made.
+    init(name: String, existing: URL? = nil, runner: any ProcessRunner = SystemProcessRunner()) throws {
         base = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-bench-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
             .resolvingSymlinksInPath()
-        root = base.appending(path: name, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        root = existing?.resolvingSymlinksInPath() ?? base.appending(path: name, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: existing == nil ? root : base, withIntermediateDirectories: true)
         homes = SandboxHomes(root: base)
-        let runner = SystemProcessRunner()
         git = CLIGitClient(runner: runner)
         let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
         let watcher = SystemFileWatcher()

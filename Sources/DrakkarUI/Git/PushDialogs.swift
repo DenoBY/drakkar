@@ -124,6 +124,8 @@ private final class PushBody: FlippedView, DialogBody {
     let commitList = CommitList()
     /// All changes, then the commits newest first.
     private var listRows: [PushListRow] = []
+    /// What ``listRows`` were made of.
+    private var listedContent: ListContent?
     /// The selection the list was last scrolled to.
     private var shownSelection: PushStore.Selection?
     /// The edge between the commits and the files.
@@ -144,6 +146,14 @@ private final class PushBody: FlippedView, DialogBody {
     private var treeSelection: PushStore.Selection?
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private var loop: ObservationLoop?
+
+    /// What the rows of the list show besides the selection.
+    private struct ListContent: Equatable {
+        var commits: [Commit]
+        var files: Int
+        /// Whose commits show no author.
+        var userName: String?
+    }
 
     init(store: PushStore) {
         self.store = store
@@ -225,14 +235,32 @@ private final class PushBody: FlippedView, DialogBody {
     }
 
     /// All changes, then a row per commit; nothing while there are no commits to push.
+    ///
+    /// The rows are made again only for other commits: another selection lights other rows, as making 240 rows
+    /// took longer than a key repeat.
     private func renderList() {
+        let content = ListContent(
+            commits: store.outgoing,
+            files: store.totals.count,
+            userName: store.userName
+        )
+        if content != listedContent {
+            listedContent = content
+            buildList()
+        }
+        for (index, row) in listRows.enumerated() {
+            row.isSelected =
+                index == 0 ? store.selection == .allChanges : store.selection.contains(store.outgoing[index - 1].hash)
+        }
+    }
+
+    private func buildList() {
         listRows.forEach { $0.removeFromSuperview() }
         listRows = []
         guard !store.outgoing.isEmpty else { return }
         let all = PushListRow(
             title: "All changes",
-            meta: "\(GitText.count(store.outgoing.count, "commit")) · \(GitText.count(store.totals.count, "file"))",
-            isSelected: store.selection == .allChanges
+            meta: "\(GitText.count(store.outgoing.count, "commit")) · \(GitText.count(store.totals.count, "file"))"
         )
         all.onPick = { [weak self] _ in self?.pick { $0.selectAllChanges() } }
         listRows.append(all)
@@ -240,8 +268,7 @@ private final class PushBody: FlippedView, DialogBody {
             let author = store.showsAuthor(of: commit) ? " · \(commit.author)" : ""
             let row = PushListRow(
                 title: commit.subject,
-                meta: "\(GitText.short(commit.hash))\(author) · \(GitFormat.date(commit.date))",
-                isSelected: store.selection.contains(commit.hash)
+                meta: "\(GitText.short(commit.hash))\(author) · \(GitFormat.date(commit.date))"
             )
             row.onPick = { [weak self] keys in
                 self?.pick { store in
@@ -505,20 +532,26 @@ private final class PushListRow: ClickableSurface {
     private static let titleHeight = Scale.length(18)
     private static let metaHeight = Scale.length(16)
 
-    init(title text: String, meta line: String, isSelected: Bool) {
-        title = TextLabel(
-            text,
-            style: DesignTokens.Text.body,
-            color: isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
-        )
-        meta = TextLabel(
-            line,
-            style: DesignTokens.Text.monoSmall,
-            color: isSelected ? Theme.Color.textBody : Theme.Color.textMuted
-        )
-        super.init(background: isSelected ? Theme.Color.surfaceSelected : nil, cornerRadius: DesignTokens.Radius.sm)
+    /// Lit as the selection: a fill, a brighter title and meta.
+    var isSelected = false {
+        didSet {
+            guard isSelected != oldValue else { return }
+            light()
+        }
+    }
+
+    init(title text: String, meta line: String) {
+        title = TextLabel(text, style: DesignTokens.Text.body, color: Theme.Color.textBody)
+        meta = TextLabel(line, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+        super.init(background: nil, cornerRadius: DesignTokens.Radius.sm)
         addSubview(title)
         addSubview(meta)
+    }
+
+    private func light() {
+        title.color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
+        meta.color = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
+        background = isSelected ? Theme.Color.surfaceSelected : nil
     }
 
     @available(*, unavailable)
