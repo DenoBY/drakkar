@@ -26,7 +26,7 @@ private struct OpenEditor {
         )
         canvas = try #require(scroll.documentView)
         code = try #require(Self.descendants(of: canvas).compactMap { $0 as? CodeTextView }.first)
-        columns = MergeEditorColumns(width: canvas.bounds.width)
+        columns = MergeEditorColumns(width: canvas.bounds.width, maxNumber: code.string.split(separator: "\n").count)
     }
 
     static func descendants(of view: NSView) -> [NSView] {
@@ -197,7 +197,13 @@ struct MergeEditorSidewaysTests {
         // The middle of `true` on the right, and a spot of its band over the letters and the marks.
         func trueX(at offset: CGFloat) -> CGFloat { rightText + (CGFloat(Self.squash) + 2.5) * advance - offset }
         let band = NSPoint(x: rightText + 2 * advance, y: rowTop + 1)
-        let numbers = NSRect(x: 0, y: rowTop, width: MergeEditorMetrics.numberColumn, height: MergeEditorMetrics.row)
+        let slot = editor.columns.numbers(of: .left)
+        let numbers = NSRect(
+            x: slot.lowerBound,
+            y: rowTop,
+            width: slot.upperBound - slot.lowerBound,
+            height: MergeEditorMetrics.row
+        )
         let numbersBefore = try editor.image(of: numbers)
         // The editor opens with the code at the lines' start: first bring `true` to the middle of its column.
         try editor.wheel(by: NSSize(width: CGFloat(Self.squash) * advance - editor.shown / 2, height: 0))

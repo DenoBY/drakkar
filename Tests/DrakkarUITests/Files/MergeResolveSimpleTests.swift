@@ -79,7 +79,7 @@ struct MergeResolveSimpleTests {
         #expect(code.string.contains("files = try await diff(ws)"))
         #expect(code.string.contains("let way = Way.merge"))
         #expect(!resolve.isEnabled)
-        let columns = MergeEditorColumns(width: canvas.bounds.width)
+        let columns = MergeEditorColumns(width: canvas.bounds.width, maxNumber: 7)
         let rowTop = MergeEditorMetrics.bodyPadding + MergeEditorMetrics.row
         let bar = try color(of: canvas, at: NSPoint(x: columns.codeX(.result) + 0.5, y: rowTop + 1))
         #expect(isPurple(bar))

@@ -121,7 +121,7 @@ struct ClipWidthFilesTests {
         #expect(scroll.contentSize.width < scroll.frame.width)
         #expect(canvas.frame.width == scroll.contentSize.width)
         // The result's column, its code view inside, and the column titles follow the narrower rows.
-        let columns = MergeEditorColumns(width: scroll.contentSize.width)
+        let columns = MergeEditorColumns(width: scroll.contentSize.width, maxNumber: base.count)
         let code = try #require(descendants(of: canvas).compactMap { $0 as? CodeTextView }.first)
         let column = try #require(code.superview)
         #expect(column.frame.minX == columns.codeX(.result))
@@ -130,7 +130,7 @@ struct ClipWidthFilesTests {
         let result = try #require(
             descendants(of: dialog).compactMap { $0 as? TextLabel }.first { $0.stringValue == "Result" }
         )
-        #expect(result.frame.minX == columns.x(.result) + MergeEditorMetrics.headerLeft)
+        #expect(result.frame.minX == columns.codeX(.result) + MergeEditorMetrics.headerLeft)
     }
 
     @Test("Open file's rows stay as wide as the list when fewer matches hide its scroller")

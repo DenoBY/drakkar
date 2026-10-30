@@ -54,7 +54,7 @@ struct MergeEditorWordsTests {
         let advance = ("0" as NSString).size(withAttributes: [.font: font]).width
         let rowTop = MergeEditorMetrics.bodyPadding + MergeEditorMetrics.row
         let y = rowTop + CodeTextView.centredBaseline - font.descender / 2
-        let columns = MergeEditorColumns(width: canvas.bounds.width)
+        let columns = MergeEditorColumns(width: canvas.bounds.width, maxNumber: 3)
         let points: [(word: NSPoint, band: NSPoint)] = [
             (.left, 13.5), (.result, 13.5), (.right, 20.5),
         ].map { column, character in

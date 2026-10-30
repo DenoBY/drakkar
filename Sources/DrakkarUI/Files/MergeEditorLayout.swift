@@ -31,11 +31,20 @@ enum MergeEditorMetrics {
     static let headerLeft = Scale.length(10)
     static let headerRight = Scale.length(12)
     static let headerGap = Scale.length(8)
-    /// Columns: line numbers in 30 (6 of it padding), the code 8 past them, a 44 gutter between columns.
-    static let numberColumn: CGFloat = 30
-    static let numberPadding: CGFloat = 6
+    /// The code 8 past its column's left edge.
     static let codePadding: CGFloat = 8
-    static let gutter: CGFloat = 44
+    /// The gutters between the columns: 168 and 128 wide while the numbers fit 34.
+    ///
+    /// The left one: a side's buttons in 40 from 4 off its outer edge, the side's line numbers, the ribbons' 44
+    /// bend, the result's numbers, the result's change markers in the last 12. The right one: the result's fill
+    /// 6 into it, the bend, the side's numbers, its buttons, 4 to the edge.
+    static let gutterInset: CGFloat = 4
+    static let gutterButtons: CGFloat = 40
+    static let bend: CGFloat = 44
+    static let markerColumn: CGFloat = 12
+    static let resultFillInset: CGFloat = 6
+    /// A column of line numbers: as wide as the longest number, at least 34.
+    static let numberSlot: CGFloat = 34
     /// Rows: the editor's 22-point lines, 4 above the first and under the last.
     static let row: CGFloat = FilesMetrics.codeLineHeight
     static let bodyPadding: CGFloat = 4
@@ -70,8 +79,12 @@ enum MergeEditorFonts {
     static var smallGlyph: NSFont { FilesFonts.codeCaption }
 }
 
-/// Where the rows of the Merge… editor go: the lines of the three columns side by side, each change as tall
-/// as its longest column (at least one row), and a folded run of unchanged lines as one strip across.
+/// Where the rows of the Merge… editor go, two ways.
+///
+/// Each column lays out its own lines one under another, a strip where a run of its unchanged lines is folded
+/// (``ColumnLayout``). The axis the rows scroll along lines the three columns up in bands: a run of unchanged
+/// lines, a change as tall as its longest column (at least one row), a strip of folded lines; the canvas is as
+/// tall as the axis.
 struct MergeEditorLayout {
     /// The three columns, left to right.
     enum Column: CaseIterable {
@@ -95,7 +108,7 @@ struct MergeEditorLayout {
         }
     }
 
-    /// A run of rows: unchanged lines, one change, or a strip of folded lines.
+    /// A run of the axis: unchanged lines, one change, or a strip of folded lines.
     struct Band: Equatable {
         enum Kind: Equatable {
             case unchanged
@@ -117,17 +130,68 @@ struct MergeEditorLayout {
         var bottom: CGFloat { top + height }
     }
 
+    /// One column's rows: its lines one under another from the top, a strip where its unchanged lines fold.
+    struct ColumnLayout: Equatable {
+        /// A strip of the column's folded lines.
+        struct Strip: Equatable {
+            var gap: Int
+            var top: CGFloat
+            /// The lines it hides.
+            var lines: Range<Int>
+        }
+
+        /// Top and bottom of the column's rows in each band of the axis, by the band's index; a band with no line
+        /// in the column is a point there, its top and bottom the same.
+        private(set) var segments: [Range<CGFloat>] = []
+        private(set) var strips: [Strip] = []
+        /// Top of each line; `nil` while it is folded.
+        private(set) var tops: [CGFloat?]
+        /// Bottom of the rows laid out so far.
+        private var bottom = MergeEditorMetrics.bodyPadding
+
+        /// Height of the column's rows with the padding above and below.
+        var height: CGFloat { bottom + MergeEditorMetrics.bodyPadding }
+
+        fileprivate init(lineCount: Int) {
+            tops = Array(repeating: nil, count: lineCount)
+        }
+
+        /// Top of a line, `nil` while it is folded or past the end.
+        func top(of line: Int) -> CGFloat? {
+            tops.indices.contains(line) ? tops[line] : nil
+        }
+
+        /// Puts `lines` one under another under the rows so far, as the column's part of a band.
+        fileprivate mutating func lay(_ lines: Range<Int>) {
+            let top = bottom
+            for (offset, line) in lines.enumerated() where tops.indices.contains(line) {
+                tops[line] = top + CGFloat(offset) * MergeEditorMetrics.row
+            }
+            bottom += CGFloat(lines.count) * MergeEditorMetrics.row
+            segments.append(top..<bottom)
+        }
+
+        /// Puts a strip hiding `lines` under the rows so far.
+        fileprivate mutating func fold(_ lines: Range<Int>, gap: Int) {
+            let top = bottom
+            strips.append(Strip(gap: gap, top: top, lines: lines))
+            bottom += MergeEditorMetrics.foldStrip
+            segments.append(top..<bottom)
+        }
+    }
+
     private(set) var bands: [Band] = []
-    /// Height of all the rows with the padding above and below.
+    /// Height of the axis: all the bands with the padding above and below.
     private(set) var height: CGFloat = 0
-    /// Top of each line of each column; `nil` while it is folded.
-    private var tops: [Column: [CGFloat?]] = [:]
+    private var left: ColumnLayout
+    private var result: ColumnLayout
+    private var right: ColumnLayout
 
     init(_ model: MergeEditorModel) {
         typealias Dims = MergeEditorMetrics
-        tops[.left] = Array(repeating: nil, count: model.left.count)
-        tops[.result] = Array(repeating: nil, count: model.result.count)
-        tops[.right] = Array(repeating: nil, count: model.right.count)
+        left = ColumnLayout(lineCount: model.left.count)
+        result = ColumnLayout(lineCount: model.result.count)
+        right = ColumnLayout(lineCount: model.right.count)
         var y = Dims.bodyPadding
         let folds = Dictionary(model.folds.map { ($0.gap, $0) }) { first, _ in first }
         for gap in 0...model.changes.count {
@@ -136,6 +200,9 @@ struct MergeEditorLayout {
                 let hidden = Lines(left: fold.left, result: fold.result, right: fold.right)
                 add(.unchanged, Self.lines(run, upTo: hidden), y: &y)
                 bands.append(Band(kind: .fold(gap: gap), top: y, height: Dims.foldStrip, lines: hidden))
+                for column in Column.allCases {
+                    update(column) { $0.fold(hidden.of(column), gap: gap) }
+                }
                 y += Dims.foldStrip
                 add(.unchanged, Self.lines(run, after: hidden), y: &y)
             } else {
@@ -152,23 +219,28 @@ struct MergeEditorLayout {
         height = y + Dims.bodyPadding
     }
 
-    /// Top of a line of a column, `nil` while it is folded or past the end.
-    func top(of line: Int, in column: Column) -> CGFloat? {
-        guard let columnTops = tops[column], columnTops.indices.contains(line) else { return nil }
-        return columnTops[line]
+    /// The rows of one column.
+    func column(_ column: Column) -> ColumnLayout {
+        switch column {
+        case .left: left
+        case .result: result
+        case .right: right
+        }
     }
 
-    /// The band of a change.
-    func band(ofChange index: Int) -> Band? {
-        bands.first { $0.kind == .change(index) }
+    /// Top and bottom of a change's rows in a column; a point where the column has no line of it.
+    func span(ofChange index: Int, in column: Column) -> Range<CGFloat>? {
+        guard let band = bands.firstIndex(where: { $0.kind == .change(index) }) else { return nil }
+        return self.column(column).segments[band]
     }
 
-    /// How the result's lines sit in a text that lays them out one under another: how far down the first
-    /// one shown starts, the space under each line before the next one shown, and the lines folded away.
+    /// How the result's lines sit in a text that lays them out one under another: how far down the first one
+    /// shown starts, the space under a line where a strip of the result's folded lines follows, and the lines
+    /// folded away.
     func resultPlacement() -> ResultPlacement {
         var placement = ResultPlacement(firstTop: MergeEditorMetrics.bodyPadding)
         var previous: (line: Int, top: CGFloat)?
-        for (line, top) in (tops[.result] ?? []).enumerated() {
+        for (line, top) in result.tops.enumerated() {
             guard let top else {
                 placement.hidden.insert(line)
                 continue
@@ -196,13 +268,19 @@ struct MergeEditorLayout {
         let rows = max(lines.left.count, lines.result.count, lines.right.count, isChange ? 1 : 0)
         guard rows > 0 else { return }
         for column in Column.allCases {
-            for (offset, line) in lines.of(column).enumerated() where tops[column]?.indices.contains(line) == true {
-                tops[column]?[line] = y + CGFloat(offset) * MergeEditorMetrics.row
-            }
+            update(column) { $0.lay(lines.of(column)) }
         }
         let height = CGFloat(rows) * MergeEditorMetrics.row
         bands.append(Band(kind: kind, top: y, height: height, lines: lines))
         y += height
+    }
+
+    private mutating func update(_ column: Column, _ change: (inout ColumnLayout) -> Void) {
+        switch column {
+        case .left: change(&left)
+        case .result: change(&result)
+        case .right: change(&right)
+        }
     }
 
     /// The lines of an unchanged run in each column: from the end of the change before to the start of the next.
@@ -243,5 +321,121 @@ struct MergeEditorLayout {
             result: part(run.result, fold.result),
             right: part(run.right, fold.right)
         )
+    }
+}
+
+// MARK: - Columns
+
+/// Where the parts of the Merge… editor lie across a width: the left column's code, the left gutter, the
+/// result's code, the right gutter and the right column's code.
+///
+/// The line numbers live in the gutters: the left one holds the left side's buttons and numbers, the ribbons'
+/// bend, the result's numbers and its change markers; the right one the result's fill running in, the bend, the
+/// right side's numbers and buttons. A column of numbers is as wide as the longest number, at least
+/// ``MergeEditorMetrics/numberSlot``; a wider one widens its gutter, the bend keeps its width.
+struct MergeEditorColumns: Equatable {
+    /// The parts of one gutter, as spans of the canvas's x.
+    struct Gutter: Equatable {
+        var span: Range<CGFloat>
+        /// The side's buttons, at the gutter's outer edge.
+        var buttons: Range<CGFloat>
+        /// The side's line numbers.
+        var numbers: Range<CGFloat>
+        /// Where a ribbon bends between the side's rows and the result's.
+        var bend: Range<CGFloat>
+        /// The result's line numbers; in the left gutter only.
+        var resultNumbers: Range<CGFloat>?
+        /// The result's change markers, at its edge; in the left gutter only.
+        var markers: Range<CGFloat>?
+        /// The result's fill running in before the bend; in the right gutter only.
+        var resultFill: Range<CGFloat>?
+    }
+
+    var width: CGFloat
+    /// Width of a column of line numbers.
+    var numberWidth: CGFloat
+
+    /// Lays the parts out across `width` for line numbers up to `maxNumber`.
+    init(width: CGFloat, maxNumber: Int) {
+        self.width = width
+        let digits = CGFloat(String(max(maxNumber, 1)).count)
+        let advance = ("0" as NSString).size(withAttributes: [.font: MergeEditorFonts.number]).width
+        numberWidth = max(MergeEditorMetrics.numberSlot, (digits * advance).rounded(.up))
+    }
+
+    private var leftGutterWidth: CGFloat {
+        typealias Dims = MergeEditorMetrics
+        return Dims.gutterInset + Dims.gutterButtons + numberWidth * 2 + Dims.bend + Dims.markerColumn
+    }
+
+    private var rightGutterWidth: CGFloat {
+        typealias Dims = MergeEditorMetrics
+        return Dims.resultFillInset + Dims.bend + numberWidth + Dims.gutterButtons + Dims.gutterInset
+    }
+
+    /// Width of the left and middle columns' code; the right one takes what rounding leaves.
+    private var code: CGFloat {
+        max(0, ((width - leftGutterWidth - rightGutterWidth) / 3).rounded(.down))
+    }
+
+    /// Left edge of a column's code.
+    func codeX(_ column: MergeEditorLayout.Column) -> CGFloat {
+        switch column {
+        case .left: 0
+        case .result: code + leftGutterWidth
+        case .right: code * 2 + leftGutterWidth + rightGutterWidth
+        }
+    }
+
+    func codeWidth(_ column: MergeEditorLayout.Column) -> CGFloat {
+        column == .right ? max(0, width - codeX(.right)) : code
+    }
+
+    /// The gutter right of the left column (`.left`) or left of the right one (`.right`).
+    func gutter(_ side: MergeEditorModel.Side) -> Gutter {
+        typealias Dims = MergeEditorMetrics
+        let start = side == .left ? code : codeX(.result) + code
+        var x = start
+        func next(_ width: CGFloat) -> Range<CGFloat> {
+            defer { x += width }
+            return x..<(x + width)
+        }
+        switch side {
+        case .left:
+            x += Dims.gutterInset
+            let buttons = next(Dims.gutterButtons)
+            let numbers = next(numberWidth)
+            let bend = next(Dims.bend)
+            let resultNumbers = next(numberWidth)
+            return Gutter(
+                span: start..<(start + leftGutterWidth),
+                buttons: buttons,
+                numbers: numbers,
+                bend: bend,
+                resultNumbers: resultNumbers,
+                markers: next(Dims.markerColumn)
+            )
+        case .right:
+            let resultFill = next(Dims.resultFillInset)
+            let bend = next(Dims.bend)
+            let numbers = next(numberWidth)
+            return Gutter(
+                span: start..<(start + rightGutterWidth),
+                buttons: next(Dims.gutterButtons),
+                numbers: numbers,
+                bend: bend,
+                resultFill: resultFill
+            )
+        }
+    }
+
+    /// Where a column's line numbers go, centred: the left side's and the result's in the left gutter, the right
+    /// side's in the right one.
+    func numbers(of column: MergeEditorLayout.Column) -> Range<CGFloat> {
+        switch column {
+        case .left: gutter(.left).numbers
+        case .result: gutter(.left).resultNumbers ?? 0..<0
+        case .right: gutter(.right).numbers
+        }
     }
 }

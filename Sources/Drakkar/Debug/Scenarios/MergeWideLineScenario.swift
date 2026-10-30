@@ -140,10 +140,12 @@ enum MergeWideLineScenario {
             return canvas.convert(NSPoint(x: visible.midX, y: visible.midY), to: nil)
         }
 
-        /// The image of the left column's line numbers of the rows on screen.
+        /// The image of the Result's line numbers of the rows on screen: the last 48 points of the gutter left of
+        /// the Result's column, the numbers' column and the markers' beside it.
         func numbers(s: ScenarioContext) throws -> Data {
             let visible = canvas.visibleRect
-            let rect = NSRect(x: 0, y: visible.minY, width: 24, height: visible.height)
+            let column = code.superview.map { $0.convert(NSPoint.zero, to: canvas).x } ?? 0
+            let rect = NSRect(x: column - 48, y: visible.minY, width: 48, height: visible.height)
             let rep = try s.found(canvas.bitmapImageRepForCachingDisplay(in: rect), "an image of the line numbers")
             canvas.cacheDisplay(in: rect, to: rep)
             return try s.found(rep.representation(using: .png, properties: [:]), "a PNG of the line numbers")
