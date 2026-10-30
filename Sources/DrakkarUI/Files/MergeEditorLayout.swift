@@ -45,7 +45,7 @@ enum MergeEditorMetrics {
     /// A strip of folded unchanged lines: 24 high, the dashes 10 from the words.
     static let foldStrip: CGFloat = 24
     static let foldGap: CGFloat = 10
-    /// Characters of room left beside the caret or a changed word that the code scrolls to.
+    /// Characters of room left beside the caret that the code scrolls to.
     static let revealColumns: CGFloat = 4
     /// The scrollers of the code's sideways offset: how long they stay after the code stops, and their fade.
     static let scrollerFadeDelay = Duration.milliseconds(900)

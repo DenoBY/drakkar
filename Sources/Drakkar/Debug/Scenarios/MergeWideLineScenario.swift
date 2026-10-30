@@ -3,14 +3,14 @@ import DrakkarCore
 import DrakkarUI
 import Foundation
 
-/// Merge… on a conflict whose line is wider than a column: it opens scrolled sideways to the first changed
-/// word; the wheel sideways moves the code of the three columns while the line numbers stay.
+/// Merge… on a conflict whose line is wider than a column: it opens with the caret and the code at the line's
+/// start; the wheel sideways moves the code of the three columns while the line numbers stay.
 enum MergeWideLineScenario {
     static let file = "way.swift"
     static let wideLine =
         "        let way = Way.merge(into: target, squash: prefs.squash, message: draft.message, timeout: 30)"
     static let base = "func merge() {\n\(wideLine)\n}\n"
-    /// How far the wheel scrolls back, and then on again.
+    /// How far the wheel scrolls the code right, and then back.
     static let scrollBy: CGFloat = 40
 
     static let scenario = Scenario(
@@ -21,8 +21,8 @@ enum MergeWideLineScenario {
             "Sources/DrakkarState/Files/MergeEditorModel.swift"
         ),
         summary:
-            "Merge… on a conflict wider than a column opens scrolled to its first changed word; the wheel moves "
-            + "the code of the three columns sideways, the line numbers stay"
+            "Merge… on a conflict wider than a column opens with the caret and the code at the line's start; the "
+            + "wheel moves the code of the three columns sideways and back, the line numbers stay"
     ) { s in
         let repo = try await s.prepare("Make shop with \(file); topic and main change its long line apart") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -60,31 +60,23 @@ enum MergeWideLineScenario {
             let editor = try s.ui.requireDialog("Merge \(file)", in: window)
             _ = try s.ui.label("1 change · 1 conflict", in: window, inside: editor)
             let rows = try Rows(in: editor, s: s)
-            try s.check(rows.offset > 0, "the code scrolled sideways to the changed word", got: "not scrolled")
-            let word = (wideLine as NSString).range(of: "prefs.squash").location
+            try s.check(rows.offset == 0, "the code at the line's start", got: "\(rows.offset) points sideways")
             let caret = rows.code.selectedRange().location - ("func merge() {\n" as NSString).length
-            try ScenarioCheckFailure.requireEqual(caret, word, "the caret's column in the Result")
+            try ScenarioCheckFailure.requireEqual(caret, 0, "the caret's column in the Result")
         }
-        await s.shot("merge-wide-opened", of: window)
+        await s.shot("merge-wide-line-start", of: window)
 
         var numbers = Data()
-        var opened: CGFloat = 0
-        try await s.step("Scroll the rows sideways back by \(Int(scrollBy)) points") {
+        try await s.step("Scroll the rows sideways right by \(Int(scrollBy)) points") {
             let rows = try Rows(in: try s.ui.requireDialog("Merge \(file)", in: window), s: s)
-            opened = rows.offset
             numbers = try rows.numbers(s: s)
-            try s.user.scroll(at: rows.middle, by: NSSize(width: -scrollBy, height: 0), in: window)
+            try s.user.scroll(at: rows.middle, by: NSSize(width: scrollBy, height: 0), in: window)
         } expect: {
             let rows = try Rows(in: try s.ui.requireDialog("Merge \(file)", in: window), s: s)
-            try s.check(
-                rows.offset == max(0, opened - scrollBy),
-                "the code \(max(0, opened - scrollBy)) points sideways",
-                got: "\(rows.offset)"
-            )
+            try s.check(rows.offset == scrollBy, "the code \(Int(scrollBy)) points sideways", got: "\(rows.offset)")
             try s.check(try rows.numbers(s: s) == numbers, "the line numbers where they were", got: "moved")
         }
-
-        await s.shot("merge-wide-back", of: window)
+        await s.shot("merge-wide-right", of: window)
 
         try await s.step("Scroll the rows up and down") {
             let rows = try Rows(in: try s.ui.requireDialog("Merge \(file)", in: window), s: s)
@@ -92,12 +84,23 @@ enum MergeWideLineScenario {
         } expect: {
             let rows = try Rows(in: try s.ui.requireDialog("Merge \(file)", in: window), s: s)
             try s.check(
-                rows.offset == max(0, opened - scrollBy),
-                "the code still \(max(0, opened - scrollBy)) points sideways",
+                rows.offset == scrollBy,
+                "the code still \(Int(scrollBy)) points sideways",
                 got: "\(rows.offset)"
             )
         }
         await s.shot("merge-wide-scrolled", of: window)
+
+        try await s.step("Scroll the rows sideways back by \(Int(scrollBy)) points") {
+            let rows = try Rows(in: try s.ui.requireDialog("Merge \(file)", in: window), s: s)
+            numbers = try rows.numbers(s: s)
+            try s.user.scroll(at: rows.middle, by: NSSize(width: -scrollBy, height: 0), in: window)
+        } expect: {
+            let rows = try Rows(in: try s.ui.requireDialog("Merge \(file)", in: window), s: s)
+            try s.check(rows.offset == 0, "the code at the line's start", got: "\(rows.offset) points sideways")
+            try s.check(try rows.numbers(s: s) == numbers, "the line numbers where they were", got: "moved")
+        }
+        await s.shot("merge-wide-back", of: window)
 
         try await s.step("Click Cancel") {
             let editor = try s.ui.requireDialog("Merge \(file)", in: window)

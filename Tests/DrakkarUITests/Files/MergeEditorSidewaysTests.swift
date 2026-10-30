@@ -120,18 +120,46 @@ struct MergeEditorSidewaysTests {
             && abs(one.blueComponent - other.blueComponent) <= tolerance
     }
 
-    @Test("Opening on a conflict past the edge scrolls to its first changed word and puts the caret on it")
-    func opensAtWord() throws {
+    @Test("Opening on a conflict past the edge puts the caret at its line's start and leaves the code there")
+    func opensAtLineStart() throws {
         let editor = try OpenEditor(Self.input)
         defer { editor.window.close() }
-        #expect(editor.offset > 0)
-        #expect(editor.code.selectedRange() == NSRange(location: Self.lineStart + Self.squash, length: 0))
-        #expect(try editor.shows(resultOffset: Self.lineStart + Self.squash))
-        #expect(try editor.shows(resultOffset: Self.lineStart + Self.squash + "prefs.squash".utf16.count))
+        #expect(editor.offset == 0)
+        #expect(editor.code.selectedRange() == NSRange(location: Self.lineStart, length: 0))
+        #expect(try editor.shows(resultOffset: Self.lineStart))
+        #expect(try !editor.shows(resultOffset: Self.lineStart + Self.squash + "prefs.squash".utf16.count))
     }
 
-    @Test("A conflict whose first row marks nothing scrolls to the word of the row that does")
-    func opensAtSecondRow() throws {
+    @Test("Moving to a conflict brings the code scrolled sideways back to the lines' start")
+    func movingScrollsBack() throws {
+        let editor = try OpenEditor(Self.input)
+        defer { editor.window.close() }
+        try editor.wheel(by: NSSize(width: 40, height: 0))
+        #expect(editor.offset == 40)
+        // The arrow takes a click, not a VoiceOver press.
+        let next = try editor.leftmost("Next conflict")
+        let point = next.convert(NSPoint(x: next.bounds.midX, y: next.bounds.midY), to: nil)
+        let click = try #require(
+            NSEvent.mouseEvent(
+                with: .leftMouseUp,
+                location: point,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: editor.window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 0
+            )
+        )
+        next.mouseUp(with: click)
+        Bench.settle(editor.window)
+        #expect(editor.offset == 0)
+        #expect(editor.code.selectedRange() == NSRange(location: Self.lineStart, length: 0))
+    }
+
+    @Test("A conflict whose first row marks nothing puts the caret at the start of that row, not on a word below")
+    func opensAtFirstRow() throws {
         let base = ["let a = 1", "let x = 0", Self.long, "let b = 2"]
         var left = base
         left[1] = "let x = 0 "
@@ -153,10 +181,8 @@ struct MergeEditorSidewaysTests {
             )
         )
         defer { editor.window.close() }
-        let word = ("let a = 1\nlet x = 0\n" as NSString).length + Self.squash
-        #expect(editor.offset > 0)
-        #expect(editor.code.selectedRange() == NSRange(location: word, length: 0))
-        #expect(try editor.shows(resultOffset: word))
+        #expect(editor.offset == 0)
+        #expect(editor.code.selectedRange() == NSRange(location: Self.lineStart, length: 0))
     }
 
     @Test("The wheel sideways moves the code of every column, the numbers stay; up and down it does not")
@@ -173,7 +199,10 @@ struct MergeEditorSidewaysTests {
         let band = NSPoint(x: rightText + 2 * advance, y: rowTop + 1)
         let numbers = NSRect(x: 0, y: rowTop, width: MergeEditorMetrics.numberColumn, height: MergeEditorMetrics.row)
         let numbersBefore = try editor.image(of: numbers)
+        // The editor opens with the code at the lines' start: first bring `true` to the middle of its column.
+        try editor.wheel(by: NSSize(width: CGFloat(Self.squash) * advance - editor.shown / 2, height: 0))
         let before = editor.offset
+        #expect(before > 0)
         let oldX = trueX(at: before)
         #expect(!isSame(try editor.color(at: NSPoint(x: oldX, y: y)), try editor.color(at: band)))
 

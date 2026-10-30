@@ -355,18 +355,16 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         needsLayout = true
     }
 
-    /// Scrolls the current conflict into sight, a quarter down from the top, and its first changed word
-    /// sideways; puts the caret on that word when it is in the result, else at the conflict's start.
+    /// Scrolls the current conflict into sight, a quarter down from the top, and the code back to the lines'
+    /// start; puts the caret at the start of the conflict's first line in the result.
     private func revealCurrent() {
         guard let index = model.currentConflict, let band = canvas.rows.band(ofChange: index) else { return }
-        let word = canvas.firstChangedWord(ofChange: index)
         let start = model.result.prefix(model.changes[index].resultRange.lowerBound)
             .reduce(0) { $0 + $1.utf16.count + 1 }
-        let caret = word?.resultOffset ?? start
         isRevealing = true
-        textView.setSelectedRange(NSRange(location: min(caret, (textView.string as NSString).length), length: 0))
+        textView.setSelectedRange(NSRange(location: min(start, (textView.string as NSString).length), length: 0))
         isRevealing = false
-        if let word { canvas.reveal(word.span) }
+        canvas.scroll(toOffset: 0)
         let visible = scroll.contentView.bounds
         guard band.top < visible.minY || band.top > visible.maxY - MergeEditorMetrics.row * 3 else { return }
         scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, band.top - visible.height / 4)))
@@ -781,55 +779,6 @@ private final class MergeEditorCanvas: ClipWidthView {
             let end = span.upperBound + Dims.codePadding + room - shown
             scroll(toOffset: min(end, span.lowerBound - Dims.codePadding - room))
         }
-    }
-
-    /// Where the first changed word of a change is: on its first row that marks a word in any column, the
-    /// leftmost word there.
-    struct ChangedWord {
-        /// The word's left and right edges, as ``reveal(_:)`` takes them.
-        var span: Range<CGFloat>
-        /// The word's UTF-16 offset in the result's text, when the word is in the result.
-        var resultOffset: Int?
-    }
-
-    /// The first changed word of a change, `nil` when it marks none.
-    func firstChangedWord(ofChange index: Int) -> ChangedWord? {
-        guard model.changes.indices.contains(index) else { return nil }
-        let change = model.changes[index]
-        let color = Theme.Color.textTerminal.nsColor
-        for row in 0..<max(change.base.count, change.left.count, change.right.count) {
-            var words: [ChangedWord] = []
-            if let word = change.changedBaseWords(line: row).first {
-                words.append(resultWord(word, line: change.resultRange.lowerBound + row))
-            }
-            for side in [MergeEditorModel.Side.left, .right] {
-                guard let word = change.changedWords(of: side, line: row).first else { continue }
-                let edges = renderer.line(change.lines(of: side)[row], color: color, tokens: [], highlights: [])
-                    .offsets(of: word)
-                let x = MergeEditorMetrics.codePadding
-                words.append(ChangedWord(span: (x + edges.lowerBound)..<(x + edges.upperBound)))
-            }
-            // On a tie the result's word wins: the caret can go there.
-            if let first = words.min(by: { $0.span.lowerBound < $1.span.lowerBound }) { return first }
-        }
-        return nil
-    }
-
-    /// A changed word of the result's line `line`: where its code view lays it out, or by columns while that line
-    /// is not laid out yet.
-    private func resultWord(_ word: Range<Int>, line: Int) -> ChangedWord {
-        let start = folded.starts.indices.contains(line) ? folded.starts[line] : 0
-        let range = NSRange(location: start + word.lowerBound, length: word.count)
-        if let rect = textView.rects(for: range).first {
-            return ChangedWord(span: rect.minX..<rect.maxX, resultOffset: range.location)
-        }
-        let text = model.result.indices.contains(line) ? model.result[line] : ""
-        let units = Array(text.utf16)
-        func x(_ offset: Int) -> CGFloat {
-            let prefix = String(decoding: units[..<min(offset, units.count)], as: UTF16.self)
-            return MergeEditorMetrics.codePadding + CGFloat(DiffColumns.columns(of: prefix)) * CodeTextView.columnWidth
-        }
-        return ChangedWord(span: x(word.lowerBound)..<x(word.upperBound), resultOffset: range.location)
     }
 
     /// Sets the offset, kept between 0 and ``maxOffset``, and redraws the code; false when it stays.
