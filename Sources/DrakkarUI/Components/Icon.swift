@@ -6,7 +6,7 @@ package enum Icon: Sendable, CaseIterable {
     case sidebar, splitRight, splitDown, plus, minus, chevronDown, chevronRight, terminal, search, more
     case folder, folderOpen, file, branch, star, commit, sessions, workspaces, review, close, merge, push, pullRequest
     case currentBranch, currentBranchFavourite
-    case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note, check, rollback
+    case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note, check, rollback, closeOthers
     case locate, expandAll, collapseAll, moveToNewTab, moveToTab, swap, markdownEditor, preview
     case eye, eyeOff, lock, symlink, gear, worktree, unlock, warning, info, noLineBreak
 
@@ -48,6 +48,8 @@ package enum Icon: Sendable, CaseIterable {
         case .pencil: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4"
         case .reveal: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"
         case .copy: "M9 9h11v11H9zM5 15H4V4h11v1"
+        // The tabs behind, the × on the stack: Close other tabs.
+        case .closeOthers: "M9 9h11v11H9zM5 15H4V4h11v1M12.5 12.5l4 4M16.5 12.5l-4 4"
         case .trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"
         case .update: "M12 4v12M6 10l6 6 6-6M4 20h16"
         case .tag: "M20 12l-8 8-9-9V3h8z"

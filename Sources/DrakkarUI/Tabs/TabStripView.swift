@@ -724,7 +724,7 @@ package final class TabStripView: Surface {
         let close = MenuItem("Close tab", icon: .close, key: closeKey, hint: closeHint) { [weak self] in
             self?.close(tab)
         }
-        let others = MenuItem("Close other tabs") { [weak self] in
+        let others = MenuItem("Close other tabs", icon: .closeOthers) { [weak self] in
             guard let self, let project = self.project else { return }
             project.closeOtherTabs(than: tab, foregrounds: self.pool.foregrounds(in: project.openTabs))
         }
