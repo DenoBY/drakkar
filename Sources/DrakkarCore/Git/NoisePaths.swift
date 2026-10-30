@@ -17,6 +17,14 @@ package enum NoisePaths {
     /// Names the Files tree, Open file and Find in files never show, at any depth.
     package static let alwaysHidden: Set<String> = [".git", ".DS_Store"]
 
+    /// Lowercased folder names the Files tree, Open file and Find in files leave out at any depth.
+    ///
+    /// At the root ``rootOnly`` is excluded too. The always hidden names are not among them:
+    /// those never show, excluded folders do on request.
+    package static let excludedAnywhere: Set<String> = Set(
+        anywhere.subtracting(alwaysHidden).union(["Pods", "Carthage", "DerivedData"]).map { $0.lowercased() }
+    )
+
     /// Returns whether a path relative to the repository root lies in a noise folder.
     ///
     /// A folder's own path ends with `/`: `vendor/` is noise, `vendor` alone is a file name.
@@ -26,5 +34,17 @@ package enum NoisePaths {
             return true
         }
         return components.contains { anywhere.contains(String($0)) }
+    }
+
+    /// Returns whether a path relative to the repository root lies in an excluded folder, whatever its case.
+    ///
+    /// Only folders are matched, and a folder's own path ends with `/`: `Vendor/` is excluded,
+    /// `vendor` alone is a file name.
+    package static func isExcluded(_ path: String) -> Bool {
+        let folders = path.lowercased().split(separator: "/", omittingEmptySubsequences: false).dropLast()
+        if let first = folders.first, rootOnly.contains(String(first)) {
+            return true
+        }
+        return folders.contains { excludedAnywhere.contains(String($0)) }
     }
 }

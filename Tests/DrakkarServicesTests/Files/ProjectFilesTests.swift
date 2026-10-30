@@ -37,14 +37,16 @@ struct ProjectFilesTests {
         #expect(try await files.size(of: link) == 12)
     }
 
-    @Test("A plain folder is walked; noise folders are not entered")
+    @Test("A plain folder is walked; excluded folders are not entered, whatever their case")
     func plainFolder() async throws {
         let folder = try await TempRepository(initialise: false)
         try folder.write("a.txt", "a\n")
         try folder.write("node_modules/x/index.js", "x\n")
+        try folder.write("Vendor/autoload.php", "x\n")
+        try folder.write("ios/Pods/Lib/x.swift", "x\n")
         let listing = try await files.list(in: folder.url, isRepository: false)
         #expect(listing.files == ["a.txt"])
-        #expect(listing.ignored == ["node_modules/"])
+        #expect(listing.ignored == ["Vendor/", "ios/Pods/", "node_modules/"])
     }
 
     @Test("git grep finds lines in tracked and new files, within a folder and a mask")
@@ -372,9 +374,10 @@ struct ProjectFilesTests {
         let folder = try await TempRepository(initialise: false)
         try folder.write("index.js", "reconnect\n")
         try folder.write("node_modules/ws/index.js", "reconnect\n")
+        try folder.write("Vendor/ws/index.php", "reconnect\n")
         let skipped = try await files.search(plain, in: folder.url, isRepository: false, limit: 10)
         #expect(skipped.map(\.path) == ["index.js"])
         let searched = try await files.search(everything, in: folder.url, isRepository: false, limit: 10)
-        #expect(Set(searched.map(\.path)) == ["index.js", "node_modules/ws/index.js"])
+        #expect(Set(searched.map(\.path)) == ["index.js", "node_modules/ws/index.js", "Vendor/ws/index.php"])
     }
 }

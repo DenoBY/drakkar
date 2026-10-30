@@ -533,10 +533,10 @@ package struct SystemProjectFiles: ProjectFiles {
         }
     }
 
-    /// Pathspecs that leave the noise folders out of a search of a plain folder.
+    /// Pathspecs that leave the excluded folders out of a search of a plain folder, whatever their case.
     static let noiseExclusions: [String] =
-        NoisePaths.anywhere.subtracting(NoisePaths.alwaysHidden).sorted().map { ":(exclude,top,glob)**/\($0)/**" }
-        + NoisePaths.rootOnly.sorted().map { ":(exclude,top,glob)\($0)/**" }
+        NoisePaths.excludedAnywhere.sorted().map { ":(exclude,top,glob,icase)**/\($0)/**" }
+        + NoisePaths.rootOnly.sorted().map { ":(exclude,top,glob,icase)\($0)/**" }
 
     /// A folder name inside a glob pathspec: `*`, `?`, `[` and `\` match themselves.
     static func escapingGlob(_ text: String) -> String {
@@ -603,7 +603,7 @@ package struct SystemProjectFiles: ProjectFiles {
         text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
     }
 
-    /// Lists a plain folder: noise folders such as `node_modules` stand for ignored ones and are not entered,
+    /// Lists a plain folder: excluded folders such as `node_modules` stand for ignored ones and are not entered,
     /// nor are the first-level `folders` left out.
     private static func walk(_ root: URL, leavingOut folders: Set<String> = []) throws -> FileListing {
         let manager = FileManager.default
@@ -627,7 +627,7 @@ package struct SystemProjectFiles: ProjectFiles {
             if isFolder {
                 if folders.contains(relative) {
                     enumerator.skipDescendants()
-                } else if NoisePaths.isNoise(relative + "/") {
+                } else if NoisePaths.isExcluded(relative + "/") {
                     ignored.append(relative + "/")
                     enumerator.skipDescendants()
                 }
