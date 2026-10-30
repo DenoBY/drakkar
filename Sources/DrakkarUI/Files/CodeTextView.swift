@@ -596,7 +596,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     }
 
     /// The caret at a text offset as AppKit places its own: no width, the line's height.
-    private func caretFrame(at offset: Int) -> NSRect? {
+    func caretFrame(at offset: Int) -> NSRect? {
         if let rect = rects(for: NSRange(location: offset, length: 0)).first {
             return NSRect(x: rect.minX, y: rect.minY, width: 0, height: rect.height)
         }
