@@ -113,8 +113,8 @@ package struct MenuItem {
     package var detail: String?
     /// ``detail`` in mono, as copy names are.
     package var monoDetail = false
-    /// The current one of a list, such as the active tab: highlighted when the menu opens, title
-    /// semibold, detail and key in the body colour.
+    /// The current one of a list, such as the active tab: title semibold, detail and key in the body
+    /// colour, no fill of its own; ↑↓ start from it and ↵ picks it while nothing is lit.
     package var isCurrent = false
     /// Colour of an enabled title in place of the primary text colour, such as the body colour of
     /// All N sessions….
@@ -458,9 +458,11 @@ package final class PopupMenu: Surface, OverlayMenu {
             origin = host.convert(point, from: nil)
         }
         present(in: host, at: origin, height: height) { [weak self] in self?.close() }
-        if let current = rows.firstIndex(where: { $0.item.isCurrent && $0.item.isEnabled }) {
-            highlight(current)
-        }
+    }
+
+    /// The enabled current row of a list, such as the active tab: the keys start from it.
+    private var currentRow: Int? {
+        rows.firstIndex { $0.item.isCurrent && $0.item.isEnabled }
     }
 
     /// Puts the menu at `origin`, kept inside the host, and presents it there.
@@ -911,7 +913,7 @@ package final class PopupMenu: Surface, OverlayMenu {
     private func moveHighlight(by offset: Int) {
         let enabled = rows.indices.filter { rows[$0].item.isEnabled }
         guard !enabled.isEmpty else { return }
-        guard let current = highlighted, let position = enabled.firstIndex(of: current) else {
+        guard let current = highlighted ?? currentRow, let position = enabled.firstIndex(of: current) else {
             highlight(returnDefault ?? (offset > 0 ? enabled.first : enabled.last))
             return
         }
@@ -927,11 +929,11 @@ package final class PopupMenu: Surface, OverlayMenu {
         rows.indices.first { rows[$0].item.isEnabled && rows[$0].item.isReturnDefault }
     }
 
-    /// Picks the highlighted row, else the return default, else the first one that is enabled.
+    /// Picks the highlighted row, else the return default, else the current one, else the first one enabled.
     private func submit(shifted: Bool) {
         if let highlighted, highlighted < rows.count {
             pick(rows[highlighted], shifted: shifted, byKeyboard: true)
-        } else if let index = returnDefault ?? rows.indices.first(where: { rows[$0].item.isEnabled }) {
+        } else if let index = returnDefault ?? currentRow ?? rows.indices.first(where: { rows[$0].item.isEnabled }) {
             pick(rows[index], shifted: shifted, byKeyboard: true)
         }
     }
@@ -1059,8 +1061,9 @@ final class MenuRowView: Surface {
             showStar()
         }
     }
-    /// Whether the row shows the selected fill: highlighted, or the selected or current choice.
-    var isLit: Bool { isHighlighted || item.isSelected || item.isCurrent }
+    /// Whether the row shows the selected fill: highlighted, or the selected choice; the current one of a
+    /// list has only its semibold title.
+    var isLit: Bool { isHighlighted || item.isSelected }
     private let disclosure: IconView?
     private let iconView: NSView?
     private let title: TextLabel
