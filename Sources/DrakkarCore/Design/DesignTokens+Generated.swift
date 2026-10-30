@@ -77,6 +77,8 @@ extension DesignTokens {
         package static let mergeChangeWord = RGBA(hex: 0x6897BB, alpha: 0.30)
         /// Changed words inside a line of a waiting conflict in Merge…, on its prompt-fill band.
         package static let mergeConflictWord = RGBA(hex: 0xBE9117, alpha: 0.30)
+        /// Band of a conflict joined by Resolve simple in Merge…'s Result; its bar is status-remote.
+        package static let mergeAutoFill = RGBA(hex: 0xB08FC2, alpha: 0.10)
         /// Hunk header row background; its text is status-working.
         package static let diffHunkFill = RGBA(hex: 0x6897BB, alpha: 0.08)
         /// Cursor line of a focused diff on an unchanged row; in Final on every row. Its numbers are text-body.
