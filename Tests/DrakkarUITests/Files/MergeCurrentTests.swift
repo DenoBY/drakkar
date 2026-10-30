@@ -36,7 +36,9 @@ struct MergeCurrentTests {
             && abs(one.blueComponent - other.blueComponent) <= tolerance
     }
 
-    @Test("The next difference lights its strip and scrolls to it, rows keep their colours; a choice recolours its rows")
+    @Test(
+        "The next difference lights its strip and scrolls to it, rows keep their colours; a choice recolours its rows"
+    )
     func nextDifference() async throws {
         let project = try BenchProject(name: "shop")
         defer { project.remove() }
