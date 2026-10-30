@@ -222,7 +222,10 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
     private var keyMonitor: Any?
     private var hasRevealed = false
     /// The scrollers of the code's sideways offset, under the left, middle and right columns; they move together.
-    private let offsetScrollers = MergeEditorLayout.Column.allCases.map { _ in ChromeScroller() }
+    private let offsetScrollers = MergeEditorLayout.Column.allCases.map { _ in
+        // A scroller takes its direction from the frame it starts with.
+        ChromeScroller(frame: NSRect(x: 0, y: 0, width: 100, height: 10))
+    }
     private var isPointingAtScrollers = false
     private var isForwardingWheel = false
     private var fadeTask: Task<Void, Never>?
@@ -250,7 +253,8 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         footerLine.dividers = [.bottom]
         [toolbar, header, scroll, footerLine].forEach(addSubview)
         for scroller in offsetScrollers {
-            scroller.scrollerStyle = .overlay
+            // A scroll view enables its own scrollers; one on its own stays disabled and draws no knob.
+            scroller.isEnabled = true
             scroller.target = self
             scroller.action = #selector(offsetScrollerMoved)
             scroller.isHidden = true
