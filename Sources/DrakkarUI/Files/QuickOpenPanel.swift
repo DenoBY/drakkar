@@ -123,14 +123,22 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
             files: listing?.files ?? [],
             marks: listing?.marks ?? [:],
             ignoredFiles: store.ignoredFiles[active] ?? [],
-            includesExcluded: store.quickOpenIncludesExcluded
+            includesExcluded: store.quickOpenIncludesExcluded,
+            roots: store.nestedRoots(of: active)
         )
         let others: [QuickOpenCandidate.Copy] =
             scope.selectedIndex == 0
             ? []
             : store.copies.map(\.path).filter { $0 != active }.compactMap { copy in
                 guard let other = store.listings[copy] else { return nil }
-                return QuickOpenCandidate.Copy(root: copy, name: store.name(of: copy), files: [], marks: other.marks)
+                return QuickOpenCandidate.Copy(
+                    root: copy,
+                    name: store.name(of: copy),
+                    files: [],
+                    marks: other.marks,
+                    includesExcluded: store.quickOpenIncludesExcluded,
+                    roots: store.nestedRoots(of: copy)
+                )
             }
         search.search(field.stringValue, active: current, others: others, limit: 200)
     }

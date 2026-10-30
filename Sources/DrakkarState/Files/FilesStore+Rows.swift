@@ -47,7 +47,8 @@ extension FilesStore {
             ignored: listing.ignored,
             marks: listing.marks,
             hidden: hiddenPaths(of: copy),
-            isListed: listing.isListed
+            isListed: listing.isListed,
+            roots: nestedRoots(of: copy)
         )
     }
 
@@ -114,7 +115,7 @@ extension FilesStore {
         let folders = tree.expandableFolders(ignoredFiles: ignoredFiles[copy] ?? [])
         expanded[copy] = (expanded[copy] ?? []).union(folders)
         readShown(under: "", in: copy)
-        let ignoredFolders = listings[copy]?.ignored.filter { $0.hasSuffix("/") && !NoisePaths.isExcluded($0) } ?? []
+        let ignoredFolders = listings[copy]?.ignored.filter { $0.hasSuffix("/") && !tree.isExcluded($0) } ?? []
         guard ignoredFiles[copy] == nil, !ignoredFolders.isEmpty else { return }
         // The list is read once the listing arrives; a read still running is waited for, not started again.
         if ignoredFilesTasks[copy] == nil { loadIgnoredFiles(in: copy) }
@@ -173,7 +174,7 @@ extension FilesStore {
         guard let document = active else { return nil }
         if document.copy != copyPath { showCopy(document.copy) }
         if filter == .changes, listings[document.copy]?.marks[document.path]?.isChange != true { filter = .project }
-        if !showsExcluded, NoisePaths.isExcluded(document.path) {
+        if !showsExcluded, tree(of: document.copy)?.isExcluded(document.path) == true {
             excludedShown.insert(document.copy)
         }
         expandParents(of: document.path)
@@ -202,11 +203,13 @@ extension FilesStore {
     /// copy leaves it be.
     package func loadIgnoredFiles(in copy: URL) {
         guard let listing = listings[copy], listing.isLoaded, let tree = tree(of: copy) else { return }
+        let includingExcluded = quickOpenIncludesExcluded
+        // The walk counts excluded folders from the copy's root only: a project's own (`web/vendor/`) is left out here.
         let entries = listing.ignored.filter { entry in
             !tree.hidden.contains(entry.hasSuffix("/") ? String(entry.dropLast()) : entry)
+                && (includingExcluded || !tree.isExcluded(entry))
         }
         let files = filesServices.files
-        let includingExcluded = quickOpenIncludesExcluded
         ignoredFilesTasks[copy]?.cancel()
         ignoredFilesTasks[copy] = Task { [weak self] in
             let found =

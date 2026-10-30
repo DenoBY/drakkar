@@ -161,15 +161,9 @@ package final class FileSearch {
     package var searchesExcluded: Bool {
         guard !includesExcluded else { return true }
         guard case .folder(let folder) = scope else { return false }
-        let path = folder + "/"
-        guard !NoisePaths.isExcluded(path) else { return true }
         // Each project of a folder of several is searched with exclusions from its own root: `web/build`.
-        guard let store, let copy = searchedCopy else { return false }
-        return store.repositories(of: copy).contains { repository in
-            let prefix = repository.prefix
-            guard !prefix.isEmpty, path.hasPrefix(prefix) else { return false }
-            return NoisePaths.isExcluded(String(path.dropFirst(prefix.count)))
-        }
+        let roots = searchedCopy.flatMap { copy in store?.nestedRoots(of: copy) } ?? []
+        return NoisePaths.isExcluded(folder + "/", roots: roots)
     }
 
     /// One hit per match: git finds the lines, the query finds the matches in each; hits in ignored files

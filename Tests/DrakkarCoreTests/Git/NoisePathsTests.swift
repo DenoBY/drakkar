@@ -46,6 +46,16 @@ struct NoisePathsTests {
         #expect(!NoisePaths.isExcluded("docs/node_modules"))
     }
 
+    @Test("In a folder of several repositories the root-only names count from each repository's root too")
+    func excludedFromRoots() {
+        #expect(NoisePaths.isExcluded("web/vendor/", roots: ["api/", "web/"]))
+        #expect(NoisePaths.isExcluded("web/Build/out.js", roots: ["web/"]))
+        #expect(NoisePaths.isExcluded("vendor/", roots: ["web/"]))
+        #expect(!NoisePaths.isExcluded("web/resources/views/vendor/", roots: ["web/"]))
+        #expect(!NoisePaths.isExcluded("web/vendor/", roots: []))
+        #expect(!NoisePaths.isExcluded("docs/vendor/", roots: ["web/"]))
+    }
+
     @Test("The always hidden names are not excluded folders, and Review's noise keeps its case")
     func excludedApart() {
         #expect(!NoisePaths.isExcluded(".git/"))

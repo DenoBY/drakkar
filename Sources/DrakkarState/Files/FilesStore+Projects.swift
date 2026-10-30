@@ -50,6 +50,12 @@ extension FilesStore {
         }
     }
 
+    /// Where the repositories nested in `copy` start (`web/`): excluded folders count from each of them as
+    /// from the copy's root.
+    package func nestedRoots(of copy: URL) -> [String] {
+        repositories(of: copy).map(\.prefix).filter { !$0.isEmpty }
+    }
+
     /// The project of a workspace of several that `place` is in; `nil` for a copy that is no such workspace.
     func groupMember(of place: RepositoryPlace, in copy: URL) -> WorkspaceGroup.Member? {
         let key = PathKey.normalized(copy)

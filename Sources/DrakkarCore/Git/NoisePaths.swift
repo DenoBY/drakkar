@@ -47,4 +47,11 @@ package enum NoisePaths {
         }
         return folders.contains { excludedAnywhere.contains(String($0)) }
     }
+
+    /// Returns whether a path of a copy lies in an excluded folder, counted from the copy's root and from
+    /// each repository in it: in a folder of several repositories `web/vendor/` is excluded as `vendor/` is.
+    /// `roots` are where the copy's nested repositories start, each ending with `/`: `web/`.
+    package static func isExcluded(_ path: String, roots: [String]) -> Bool {
+        isExcluded(path) || roots.contains { path.hasPrefix($0) && isExcluded(String(path.dropFirst($0.count))) }
+    }
 }

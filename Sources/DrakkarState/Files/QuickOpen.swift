@@ -67,21 +67,20 @@ package nonisolated enum QuickOpen {
     /// Candidates of the active copy, its ignored files, then the files that differ in the other copies.
     ///
     /// An unchanged file is the same in every copy, so it is listed once, in the active copy;
-    /// a file changed in another copy is listed again with that copy's name. Files of the active copy in
-    /// excluded folders, git's or ignored, are left out unless ``QuickOpenCandidate/Copy/includesExcluded``.
+    /// a file changed in another copy is listed again with that copy's name. Files in excluded folders, git's
+    /// or ignored, are left out unless ``QuickOpenCandidate/Copy/includesExcluded``.
     package static func candidates(
         active: QuickOpenCandidate.Copy,
         others: [QuickOpenCandidate.Copy]
     ) -> [QuickOpenCandidate] {
-        let isShown: (String) -> Bool = active.includesExcluded ? { _ in true } : { !NoisePaths.isExcluded($0) }
-        var result = active.files.filter(isShown).map {
+        var result = active.files.filter(active.shows).map {
             QuickOpenCandidate(copy: active.root, copyName: active.name, path: $0, mark: active.marks[$0])
         }
-        result += active.ignoredFiles.filter(isShown).map {
+        result += active.ignoredFiles.filter(active.shows).map {
             QuickOpenCandidate(copy: active.root, copyName: active.name, path: $0, mark: .ignored)
         }
         for other in others {
-            for (path, mark) in other.marks where mark.isChange {
+            for (path, mark) in other.marks where mark.isChange && other.shows(path) {
                 result.append(QuickOpenCandidate(copy: other.root, copyName: other.name, path: path, mark: mark))
             }
         }
@@ -233,6 +232,8 @@ extension QuickOpenCandidate {
         package var ignoredFiles: [String]
         /// Include excluded: files in excluded folders are listed too.
         package var includesExcluded: Bool
+        /// Where the repositories nested in the copy start (`web/`): excluded folders count from each of them too.
+        package var roots: [String]
 
         package init(
             root: URL,
@@ -240,7 +241,8 @@ extension QuickOpenCandidate {
             files: [String],
             marks: [String: GitMark],
             ignoredFiles: [String] = [],
-            includesExcluded: Bool = false
+            includesExcluded: Bool = false,
+            roots: [String] = []
         ) {
             self.root = root
             self.name = name
@@ -248,6 +250,12 @@ extension QuickOpenCandidate {
             self.marks = marks
             self.ignoredFiles = ignoredFiles
             self.includesExcluded = includesExcluded
+            self.roots = roots
+        }
+
+        /// Whether Open file lists a file of the copy: any with Include excluded, else none in an excluded folder.
+        func shows(_ path: String) -> Bool {
+            includesExcluded || !NoisePaths.isExcluded(path, roots: roots)
         }
     }
 }

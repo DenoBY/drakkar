@@ -123,15 +123,21 @@ package struct FileTreeRow: Sendable, Hashable, Identifiable {
         isFolder && !isExcluded && link == nil
     }
 
-    /// True for a row drawn grey: ignored by git or in an excluded folder, and not changed.
+    /// True for a row drawn grey: ignored by git or in an excluded folder, and its change not shown.
     package var isDimmed: Bool {
-        mark?.isChange != true && (mark == .ignored || isExcluded)
+        !showsChange && (mark == .ignored || isExcluded)
     }
 
     /// The word for the row's tooltip: its change, else `excluded` or `ignored`.
     package var word: String? {
-        if let mark, mark.isChange { return mark.word }
+        if showsChange { return mark?.word }
         return isExcluded ? "excluded" : mark?.word
+    }
+
+    /// True when the row takes its change's colour: a file new to git in an excluded folder (`.idea`) stays grey.
+    private var showsChange: Bool {
+        guard let mark, mark.isChange else { return false }
+        return mark != .untracked || !isExcluded
     }
 
     /// The folders a row stands for, its own path first: `Sources/Drakkar` is `Sources` and `Sources/Drakkar`.
@@ -160,6 +166,8 @@ package struct FileTree: Sendable {
     package var hidden: Set<String>
     /// True once ``files`` and the ignored entries arrived: an unread folder they leave out holds nothing to show.
     package var isListed: Bool
+    /// Where the repositories nested in the copy start (`web/`): excluded folders count from each of them too.
+    package var roots: [String]
     private let ignoredEntries: [String]
 
     package init(
@@ -168,7 +176,8 @@ package struct FileTree: Sendable {
         ignored: [String] = [],
         marks: [String: GitMark] = [:],
         hidden: Set<String> = [],
-        isListed: Bool = false
+        isListed: Bool = false,
+        roots: [String] = []
     ) {
         self.contents = contents
         self.files = files
@@ -176,7 +185,15 @@ package struct FileTree: Sendable {
         self.marks = marks
         self.hidden = hidden
         self.isListed = isListed
+        self.roots = roots
         ignoredEntries = ignored
+    }
+
+    /// Whether a path lies in an excluded folder, counted from the copy's root and from each of ``roots``.
+    ///
+    /// A folder's own path ends with `/`.
+    package func isExcluded(_ path: String) -> Bool {
+        NoisePaths.isExcluded(path, roots: roots)
     }
 
     /// Visible rows, folders before files at every level.
@@ -216,7 +233,7 @@ package struct FileTree: Sendable {
     }
 
     private func onlyFolder(in folder: String, pass: Pass) -> String? {
-        guard !ignored.contains(folder), !NoisePaths.isExcluded(folder + "/"), case .some(.entries) = contents[folder]
+        guard !ignored.contains(folder), !isExcluded(folder + "/"), case .some(.entries) = contents[folder]
         else { return nil }
         let children = visibleChildren(of: folder, pass: pass)
         guard children.count == 1, let only = children.first, only.entry.isFolder, only.entry.link == nil,
@@ -260,7 +277,7 @@ package struct FileTree: Sendable {
             if !isHidden(path) { folders.insert(path) }
         }
         for file in ignoredFiles where !isHidden(file) { insertFolders(above: file, into: &folders) }
-        return folders.filter { !NoisePaths.isExcluded($0 + "/") }
+        return folders.filter { !isExcluded($0 + "/") }
     }
 
     /// The folders that hold something to show, from git's lists; `nil` before they arrived.
@@ -269,7 +286,7 @@ package struct FileTree: Sendable {
     private func listedFolders(showsExcluded: Bool) -> Set<String>? {
         guard isListed else { return nil }
         var folders = folders(filter: .project)
-        for entry in ignoredEntries where showsExcluded || !NoisePaths.isExcluded(entry) {
+        for entry in ignoredEntries where showsExcluded || !isExcluded(entry) {
             let path = entry.hasSuffix("/") ? String(entry.dropLast()) : entry
             if !isHidden(path) { insertFolders(above: path, into: &folders) }
         }
@@ -318,9 +335,9 @@ package struct FileTree: Sendable {
         let children = entries.compactMap { entry -> Child? in
             let path = folder.isEmpty ? entry.name : folder + "/" + entry.name
             guard !hidden.contains(path) else { return nil }
-            let isExcluded = NoisePaths.isExcluded(entry.isFolder ? path + "/" : path)
-            if isExcluded, !pass.showsExcluded { return nil }
-            let child = Child(entry: entry, path: path, isIgnored: ignored.contains(path), isExcluded: isExcluded)
+            let excluded = isExcluded(entry.isFolder ? path + "/" : path)
+            if excluded, !pass.showsExcluded { return nil }
+            let child = Child(entry: entry, path: path, isIgnored: ignored.contains(path), isExcluded: excluded)
             return !entry.isFolder || shows(child, pass: pass) ? child : nil
         }
         return children.sorted { lhs, rhs in

@@ -105,15 +105,29 @@ struct FileTreeTests {
         let all = disk.rows(filter: .project, expanded: [".idea"], showsExcluded: true)
         let shownAgain = all.map(\.id).filter { !$0.hasPrefix(".claude") && !$0.hasPrefix("src") }
         #expect(shownAgain == [".idea/", ".idea/workspace.xml", "Vendor/", "CLAUDE.md"])
-        let idea = all.first { $0.id == ".idea/workspace.xml" }
-        // Untracked in an excluded folder: the change colours it, the eye's rows are grey otherwise.
-        #expect(idea?.isExcluded == true)
-        #expect(idea?.isDimmed == false)
-        #expect(idea?.word == "not in git")
+        #expect(all.first { $0.id == ".idea/workspace.xml" }?.isExcluded == true)
         let vendor = all.first { $0.id == "Vendor/" }
         #expect(vendor?.isDimmed == true)
         #expect(vendor?.word == "excluded")
         #expect(vendor?.opensWithExpandAll == false)
+    }
+
+    @Test("In an excluded folder a file new to git stays grey and excluded; a modified or added one takes its colour")
+    func changesInExcludedFolder() {
+        let disk = FileTree(
+            contents: ["": Self.folder(".idea/"), ".idea": Self.folder("added.xml", "misc.xml", "workspace.xml")],
+            files: [".idea/added.xml", ".idea/misc.xml", ".idea/workspace.xml"],
+            marks: [".idea/added.xml": .added, ".idea/misc.xml": .modified, ".idea/workspace.xml": .untracked],
+            isListed: true
+        )
+        let rows = disk.rows(filter: .project, expanded: [".idea"], showsExcluded: true)
+        let untracked = rows.first { $0.id == ".idea/workspace.xml" }
+        #expect(untracked?.isDimmed == true)
+        #expect(untracked?.word == "excluded")
+        let modified = rows.first { $0.id == ".idea/misc.xml" }
+        #expect(modified?.isDimmed == false)
+        #expect(modified?.word == "modified")
+        #expect(rows.first { $0.id == ".idea/added.xml" }?.isDimmed == false)
     }
 
     @Test("Expand all opens git's folders and the ignored ones with their subfolders, never an excluded one")
@@ -536,6 +550,21 @@ struct QuickOpenTests {
         #expect(shown == Set(active.files + ["resources/views/vendor/mail.php", ".env"]))
         copy.includesExcluded = true
         #expect(Set(QuickOpen.candidates(active: copy, others: []).map(\.path)) == Set(copy.files + copy.ignoredFiles))
+    }
+
+    @Test("Other copies' changes in excluded folders, counted from each nested repository too, need Include excluded")
+    func excludedInOtherCopies() {
+        var other = main
+        other.marks[".idea/workspace.xml"] = .untracked
+        other.marks["web/vendor/autoload.php"] = .modified
+        other.marks["web/resources/views/vendor/mail.php"] = .modified
+        other.roots = ["web/"]
+        let listed = { (copy: QuickOpenCandidate.Copy) in
+            Set(QuickOpen.candidates(active: active, others: [copy]).filter { $0.copy == copy.root }.map(\.path))
+        }
+        #expect(listed(other) == ["daemon/conn.py", "notes/conn_retry.txt", "web/resources/views/vendor/mail.php"])
+        other.includesExcluded = true
+        #expect(listed(other) == Set(other.marks.keys))
     }
 
     @Test("A pasted path loses its quotes, spaces, ./ and line; the line and column are kept")
