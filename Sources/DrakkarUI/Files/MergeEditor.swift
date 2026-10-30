@@ -481,6 +481,8 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
     private func showOffsetScrollers() {
         guard canvas.maxOffset > 0 else { return }
         fadeTask?.cancel()
+        // A fade under way must not hide them when it ends: its task is no longer the current one.
+        fadeTask = nil
         NSAnimationContext.runAnimationGroup { context in
             // A zero-length animation ends a fade under way.
             context.duration = 0
@@ -661,7 +663,7 @@ private final class MergeEditorCanvas: ClipWidthView {
     var onTake: ((MergeEditorModel.Side, Int) -> Void)?
     var onIgnore: ((MergeEditorModel.Side, Int) -> Void)?
     var onExpand: ((Int) -> Void)?
-    /// Runs when the code moves sideways or the room it has to move changes.
+    /// Runs when the code moves sideways.
     var onOffset: (() -> Void)?
     let textView = CodeTextView.make()
     /// How far the code of the three columns is scrolled sideways, one offset for all three.

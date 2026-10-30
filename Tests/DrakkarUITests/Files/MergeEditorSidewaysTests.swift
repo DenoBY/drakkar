@@ -285,6 +285,20 @@ struct MergeEditorSidewaysTests {
         #expect(try editor.shows(resultOffset: end))
     }
 
+    @Test("Typing at the end of the longest line keeps the caret in sight as the line grows")
+    func typingAtEnd() throws {
+        let editor = try OpenEditor(Self.input)
+        defer { editor.window.close() }
+        let end = Self.lineStart + Self.long.utf16.count
+        editor.code.setSelectedRange(NSRange(location: end, length: 0))
+        Bench.settle(editor.window)
+        let before = editor.offset
+        editor.code.insertText(", retries: 3", replacementRange: editor.code.selectedRange())
+        Bench.settle(editor.window)
+        #expect(editor.offset > before)
+        #expect(try editor.shows(resultOffset: end + ", retries: 3".utf16.count))
+    }
+
     @Test("» with the code scrolled keeps it where it is")
     func takeKeepsOffset() throws {
         let editor = try OpenEditor(Self.input)
