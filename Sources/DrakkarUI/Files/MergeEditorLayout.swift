@@ -45,6 +45,9 @@ enum MergeEditorMetrics {
     /// A strip of folded unchanged lines: 24 high, the dashes 10 from the words.
     static let foldStrip: CGFloat = 24
     static let foldGap: CGFloat = 10
+    /// The scrollers of the code's sideways offset: how long they stay after the code stops, and their fade.
+    static let scrollerFadeDelay = Duration.milliseconds(900)
+    static let scrollerFade: TimeInterval = 0.4
     /// The `synced file` tag after the folder: 18 high, `padding: 0 6px`, 10 after the title.
     static let tagHeight = Scale.length(18)
     static let tagPadding = Scale.length(6)
