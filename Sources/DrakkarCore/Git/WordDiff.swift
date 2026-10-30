@@ -45,6 +45,22 @@ package enum WordDiff {
         return (oldRanges, newRanges)
     }
 
+    /// Returns the changed parts of each line of an edited block, its lines paired by position.
+    ///
+    /// - Parameters:
+    ///   - old: The block's lines before the edit.
+    ///   - new: The block's lines after it.
+    /// - Returns: Ranges per line of each side, as `changedRanges(old:new:)` gives them for a pair;
+    ///   lines left without a pair on the longer side have none.
+    package static func changedRanges(old: [String], new: [String]) -> (old: [[Range<Int>]], new: [[Range<Int>]]) {
+        var oldRanges = [[Range<Int>]](repeating: [], count: old.count)
+        var newRanges = [[Range<Int>]](repeating: [], count: new.count)
+        for offset in 0..<min(old.count, new.count) {
+            (oldRanges[offset], newRanges[offset]) = changedRanges(old: old[offset], new: new[offset])
+        }
+        return (oldRanges, newRanges)
+    }
+
     /// Fills `changedRanges` for each removed line followed by an added line in the hunk.
     ///
     /// A run of removed lines followed by a run of added lines is one edited block;
@@ -61,14 +77,15 @@ package enum WordDiff {
             while index < lines.count, lines[index].kind == .removed { index += 1 }
             let addedStart = index
             while index < lines.count, lines[index].kind == .added { index += 1 }
-            let pairs = min(addedStart - removedStart, index - addedStart)
-            for offset in 0..<pairs {
-                let ranges = changedRanges(
-                    old: lines[removedStart + offset].text,
-                    new: lines[addedStart + offset].text
-                )
-                hunk.lines[removedStart + offset].changedRanges = ranges.old
-                hunk.lines[addedStart + offset].changedRanges = ranges.new
+            let ranges = changedRanges(
+                old: lines[removedStart..<addedStart].map(\.text),
+                new: lines[addedStart..<index].map(\.text)
+            )
+            for (offset, old) in ranges.old.enumerated() {
+                hunk.lines[removedStart + offset].changedRanges = old
+            }
+            for (offset, new) in ranges.new.enumerated() {
+                hunk.lines[addedStart + offset].changedRanges = new
             }
         }
     }

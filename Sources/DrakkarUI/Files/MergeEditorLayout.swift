@@ -92,6 +92,11 @@ struct MergeEditorLayout {
             case unchanged
             case change(Int)
             case fold(gap: Int)
+
+            /// The index of the change a change band shows.
+            var change: Int? {
+                if case .change(let index) = self { index } else { nil }
+            }
         }
 
         var kind: Kind

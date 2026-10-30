@@ -73,4 +73,17 @@ struct WordDiffTests {
         WordDiff.apply(to: &hunk)
         #expect(hunk.lines.map(\.changedRanges) == [[8..<9], [], [8..<10], [], []])
     }
+
+    @Test("A block's lines pair by position; the longer side's extra lines and an empty side have none")
+    func blockPairsLines() {
+        let ranges = WordDiff.changedRanges(
+            old: ["let a = 1", "let b = 2"],
+            new: ["let a = 10", "let b = 20", "let c = 3"]
+        )
+        #expect(ranges.old == [[8..<9], [8..<9]])
+        #expect(ranges.new == [[8..<10], [8..<10], []])
+        let inserted = WordDiff.changedRanges(old: [], new: ["let c = 3"])
+        #expect(inserted.old.isEmpty)
+        #expect(inserted.new == [[]])
+    }
 }

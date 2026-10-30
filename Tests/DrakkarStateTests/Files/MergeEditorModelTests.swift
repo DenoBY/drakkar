@@ -264,4 +264,58 @@ struct MergeEditorModelTests {
         #expect(!model.changes[0].canTake(.left))
         #expect(model.summary == "All changes resolved")
     }
+
+    @Test("Words: each side against the base, the base against both sides, without spaces at the ends")
+    func changedWords() {
+        var versions = Versions()
+        versions.same("u", 2)
+        versions.change(
+            base: ["        let way = Way.merge"],
+            left: ["        let way = lastWay"],
+            right: ["        let way = prefs.way"]
+        )
+        versions.same("v", 2)
+        versions.change(base: ["        dialog = nil"], left: ["        dialog = .merged"])
+        versions.same("w", 2)
+        versions.change(
+            base: ["        files = await diff()"],
+            left: ["        files = await diff(ws)"],
+            right: ["        files = try await diff()"]
+        )
+        versions.same("x", 2)
+        versions.change(base: [], left: ["    var isBusy = false"])
+        versions.same("y", 2)
+        let changes = versions.model.changes
+        // let way = lastWay | Way.merge | prefs.way
+        #expect(changes[0].changedWords(of: .left, line: 0) == [18..<25])
+        #expect(changes[0].changedBaseWords(line: 0) == [18..<27])
+        #expect(changes[0].changedWords(of: .right, line: 0) == [18..<23, 24..<27])
+        // dialog = .merged | nil; the right side kept the base
+        #expect(changes[1].changedWords(of: .left, line: 0) == [17..<24])
+        #expect(changes[1].changedBaseWords(line: 0) == [17..<20])
+        #expect(changes[1].changedWords(of: .right, line: 0).isEmpty)
+        // Both sides only inserted: nothing in the base, `try` without its space
+        #expect(changes[2].changedWords(of: .left, line: 0) == [27..<29])
+        #expect(changes[2].changedWords(of: .right, line: 0) == [16..<19])
+        #expect(changes[2].changedBaseWords(line: 0).isEmpty)
+        // A whole new line has no base line to compare with
+        #expect(changes[3].changedWords(of: .left, line: 0).isEmpty)
+    }
+
+    @Test("Words go once a side is taken or ignored: ignoring takes only that side's out of the base")
+    func changedWordsSettle() {
+        var versions = Versions()
+        versions.same("u", 2)
+        versions.change(base: ["let a = one + two"], left: ["let a = uno + two"], right: ["let a = one + dos"])
+        versions.same("v", 2)
+        var model = versions.model
+        #expect(model.changes[0].changedBaseWords(line: 0) == [8..<11, 14..<17])
+        model.ignore(.left, at: 0)
+        #expect(model.changes[0].changedWords(of: .left, line: 0).isEmpty)
+        #expect(model.changes[0].changedBaseWords(line: 0) == [14..<17])
+        #expect(model.changes[0].changedWords(of: .right, line: 0) == [14..<17])
+        _ = model.apply(.right, at: 0)
+        #expect(model.changes[0].changedWords(of: .right, line: 0).isEmpty)
+        #expect(model.changes[0].changedBaseWords(line: 0).isEmpty)
+    }
 }

@@ -1,3 +1,4 @@
+import DrakkarCore
 import Foundation
 
 /// The Merge… editor: two versions of a file joined by hand over the version both grew from.
@@ -130,6 +131,58 @@ package struct MergeEditorModel: Sendable, Hashable {
         /// Whether `×` of the side shows.
         package func canIgnore(_ side: Side) -> Bool {
             canTake(side) && !isResolved
+        }
+
+        /// The words a line of the side changed against the base line in its place, while the side waits.
+        ///
+        /// Lines pair by position, as `WordDiff` pairs a block; a settled change, a side taken or
+        /// ignored and a line without a base line to compare have none.
+        ///
+        /// - Parameter offset: The line's index in `lines(of: side)`.
+        /// - Returns: UTF-16 ranges in the line, without spaces at their ends.
+        package func changedWords(of side: Side, line offset: Int) -> [Range<Int>] {
+            let lines = lines(of: side)
+            guard canIgnore(side), base.indices.contains(offset), lines.indices.contains(offset) else { return [] }
+            let line = lines[offset]
+            return Self.trimmed(WordDiff.changedRanges(old: base[offset], new: line).new, in: line)
+        }
+
+        /// The words of a base line that a waiting side changed: what the result, the base until the change is
+        /// settled, would lose there.
+        ///
+        /// - Parameter offset: The line's index in `base`.
+        /// - Returns: UTF-16 ranges in the line, sorted, overlaps of the two sides joined, without spaces at
+        ///   their ends.
+        package func changedBaseWords(line offset: Int) -> [Range<Int>] {
+            guard base.indices.contains(offset) else { return [] }
+            let line = base[offset]
+            let ranges = [Side.left, .right].flatMap { side -> [Range<Int>] in
+                let lines = lines(of: side)
+                guard canIgnore(side), lines.indices.contains(offset) else { return [] }
+                return WordDiff.changedRanges(old: line, new: lines[offset]).old
+            }
+            var joined: [Range<Int>] = []
+            for range in ranges.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+                if let last = joined.last, range.lowerBound <= last.upperBound {
+                    joined[joined.count - 1] = last.lowerBound..<max(last.upperBound, range.upperBound)
+                } else {
+                    joined.append(range)
+                }
+            }
+            return Self.trimmed(joined, in: line)
+        }
+
+        /// `ranges` without the spaces and tabs at their ends; a range of spaces only is dropped.
+        private static func trimmed(_ ranges: [Range<Int>], in line: String) -> [Range<Int>] {
+            let units = Array(line.utf16)
+            let isSpace = { (unit: UTF16.CodeUnit) in unit == 0x20 || unit == 0x09 }
+            return ranges.compactMap { range in
+                var lower = range.lowerBound
+                var upper = range.upperBound
+                while lower < upper, isSpace(units[lower]) { lower += 1 }
+                while upper > lower, isSpace(units[upper - 1]) { upper -= 1 }
+                return lower < upper ? lower..<upper : nil
+            }
         }
 
         private var isResolvedBySides: Bool {

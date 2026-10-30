@@ -525,6 +525,8 @@ private final class MergeEditorCanvas: ClipWidthView {
     private let colors: (left: [[SyntaxToken]], right: [[SyntaxToken]])
     private let renderer: DiffLineRenderer
     private var prepared: [PreparedKey: DiffLineRenderer.Line] = [:]
+    /// Changed words of the base lines the result holds in waiting changes, by line and the sides still waiting.
+    private var baseWords: [BaseWordsKey: [Range<Int>]] = [:]
     private let folded = FoldedParagraphs()
     private var gutterRows: [GutterRow] = []
     private var strips: [(strip: FoldStrip, top: CGFloat)] = []
@@ -534,6 +536,14 @@ private final class MergeEditorCanvas: ClipWidthView {
         var side: MergeEditorModel.Side
         var line: Int
         var muted: Bool
+        /// How the line's changed words are marked; `nil` when they are not.
+        var word: LineHighlight.Style?
+    }
+
+    private struct BaseWordsKey: Hashable {
+        var line: Int
+        var left: Bool
+        var right: Bool
     }
 
     /// The buttons of one change in the gutters, on its first row.
@@ -543,16 +553,18 @@ private final class MergeEditorCanvas: ClipWidthView {
         var right: [GlyphButton]
     }
 
-    /// How a column paints a band: the strip's fill and bar, and code dimmed once the change is settled.
+    /// How a column paints a band: the strip's fill and bar, its changed words while the change waits, and code
+    /// dimmed once the change is settled.
     private struct Look {
         var fill: RGBA?
         var bar: RGBA?
+        var word: LineHighlight.Style?
         var muted = false
 
         static let plain = Look()
-        static let pending = Look(fill: Theme.Color.diffHunkFill, bar: Theme.Color.statusWorking)
-        static let conflict = Look(fill: Theme.Color.promptFill, bar: Theme.Color.promptBorder)
-        static let current = Look(fill: Theme.Color.promptFill, bar: Theme.Color.accent)
+        static let pending = Look(fill: Theme.Color.diffHunkFill, bar: Theme.Color.statusWorking, word: .changeWord)
+        static let conflict = Look(fill: Theme.Color.promptFill, bar: Theme.Color.promptBorder, word: .conflictWord)
+        static let current = Look(fill: Theme.Color.promptFill, bar: Theme.Color.accent, word: .conflictWord)
         static let taken = Look(fill: Theme.Color.diffAddFill, bar: Theme.Color.statusDone)
         static let settled = Look(muted: true)
     }
@@ -780,11 +792,14 @@ private final class MergeEditorCanvas: ClipWidthView {
             NSRect(x: codeX, y: band.top, width: Dims.bar, height: band.height).fill()
         }
         let textX = codeX + Dims.codePadding
+        let change = band.kind.change.flatMap { model.changes.indices.contains($0) ? model.changes[$0] : nil }
+        // Ignoring one side of a conflict keeps its look but takes its words away.
+        let word = change?.canIgnore(side) == true ? look.word : nil
         for (offset, line) in band.lines.of(column).enumerated() {
             let top = band.top + CGFloat(offset) * Dims.row
             drawNumber(line + 1, in: column, top: top)
-            let key = PreparedKey(side: side, line: line, muted: look.muted)
-            let prepared = self.prepared[key] ?? prepare(key)
+            let key = PreparedKey(side: side, line: line, muted: look.muted, word: word)
+            let prepared = self.prepared[key] ?? prepare(key, words: change?.changedWords(of: side, line: offset) ?? [])
             context.saveGState()
             context.clip(to: CGRect(x: textX, y: top, width: max(0, codeX + codeWidth - textX), height: Dims.row))
             renderer.draw(prepared, x: textX, rowTop: top, baseline: CodeTextView.centredBaseline, in: context)
@@ -792,14 +807,14 @@ private final class MergeEditorCanvas: ClipWidthView {
         }
     }
 
-    private func prepare(_ key: PreparedKey) -> DiffLineRenderer.Line {
+    private func prepare(_ key: PreparedKey, words: [Range<Int>]) -> DiffLineRenderer.Line {
         let lines = key.side == .left ? model.left : model.right
         let tokens = key.side == .left ? colors.left : colors.right
         let line = renderer.line(
             lines.indices.contains(key.line) ? lines[key.line] : "",
             color: (key.muted ? Theme.Color.textMuted : Theme.Color.textTerminal).nsColor,
             tokens: tokens.indices.contains(key.line) ? tokens[key.line] : [],
-            highlights: []
+            highlights: key.word.map { style in words.map { LineHighlight(range: $0, style: style) } } ?? []
         )
         prepared[key] = line
         return line
@@ -832,6 +847,29 @@ private final class MergeEditorCanvas: ClipWidthView {
             if let bar = look.bar {
                 bar.nsColor.setFill()
                 NSRect(x: 0, y: band.top, width: MergeEditorMetrics.bar, height: band.height).fill()
+            }
+            if let word = look.word, let index = band.kind.change, model.changes.indices.contains(index) {
+                drawResultWords(of: model.changes[index], in: band, color: word.fill)
+            }
+        }
+    }
+
+    /// The changed words of a waiting change in the result, which still holds its base lines there.
+    private func drawResultWords(of change: MergeEditorModel.Change, in band: MergeEditorLayout.Band, color: NSColor) {
+        let font = FilesFonts.code
+        let left = change.canIgnore(.left)
+        let right = change.canIgnore(.right)
+        color.setFill()
+        for (offset, line) in band.lines.result.enumerated() where folded.starts.indices.contains(line) {
+            let key = BaseWordsKey(line: change.baseRange.lowerBound + offset, left: left, right: right)
+            let words = baseWords[key] ?? change.changedBaseWords(line: offset)
+            baseWords[key] = words
+            let top = band.top + CGFloat(offset) * MergeEditorMetrics.row + CodeTextView.centredBaseline - font.ascender
+            for word in words {
+                let range = NSRange(location: folded.starts[line] + word.lowerBound, length: word.count)
+                for rect in textView.rects(for: range) {
+                    NSRect(x: rect.minX, y: top, width: rect.width, height: font.ascender - font.descender).fill()
+                }
             }
         }
     }
