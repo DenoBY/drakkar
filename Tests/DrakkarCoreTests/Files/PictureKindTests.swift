@@ -43,12 +43,12 @@ struct PictureKindTests {
         #expect(UnviewablePicture.notImage.detail == nil)
     }
 
-    @Test("A binary file's type is its extension in capitals, Binary without one")
+    @Test("A file's type is its extension in capitals, none without one")
     func typeNames() {
         #expect(UnreadableText.typeName(of: "assets/broken.png") == "PNG")
         #expect(UnreadableText.typeName(of: "dist/app.zip") == "ZIP")
-        #expect(UnreadableText.typeName(of: "bin/tool") == "Binary")
-        #expect(UnreadableText.typeName(of: ".DS_Store") == "Binary")
+        #expect(UnreadableText.typeName(of: "bin/tool") == nil)
+        #expect(UnreadableText.typeName(of: ".DS_Store") == nil)
     }
 
     @Test("Well-formed XML has no syntax error")

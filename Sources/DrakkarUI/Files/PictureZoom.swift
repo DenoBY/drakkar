@@ -9,6 +9,8 @@ struct PictureZoom: Equatable {
     static let steps: [CGFloat] = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8, 12, 16]
     static let smallest: CGFloat = 0.1
     static let largest: CGFloat = 16
+    /// The most an SVG fits to: a small icon fitted to a large view would show only its blur of edges.
+    static let largestSVGFit: CGFloat = 4
     /// From this scale up an image shows its pixels sharp, not smoothed.
     static let sharpPixels: CGFloat = 2
     /// Below this difference two scales are one: 1:1 lights at 100% reached by steps or the wheel.
@@ -55,30 +57,31 @@ struct PictureZoom: Equatable {
         abs(scale(fitting: fitScale) - 1) < Self.tolerance
     }
 
-    /// The scale that fits a picture into an area with a margin on every side, within 10%…1600%.
+    /// The scale that fits a picture into an area with a margin on every side, from 10% up to `limit`.
     ///
     /// - Parameters:
     ///   - size: The picture at 100%.
     ///   - area: The view.
     ///   - margin: Space kept on each side.
+    ///   - limit: The largest scale it fits to: 1600%, 400% for an SVG.
     /// - Returns: The scale; 1 for a picture without size.
-    static func fitScale(of size: CGSize, in area: CGSize, margin: CGFloat) -> CGFloat {
+    static func fitScale(of size: CGSize, in area: CGSize, margin: CGFloat, upTo limit: CGFloat = largest) -> CGFloat {
         guard size.width > 0, size.height > 0 else { return 1 }
         let fitted = min((area.width - margin * 2) / size.width, (area.height - margin * 2) / size.height)
-        return clamped(fitted)
+        return min(clamped(fitted), limit)
     }
 
-    /// The scale that fits a PDF's widest page and its margins, which scale with it, into the view's
-    /// width, within 10%…1600%; the pages scroll down.
+    /// The scale that fits a PDF's widest page into the view's width with a margin on each side,
+    /// within 10%…1600%; the pages scroll down.
     ///
     /// - Parameters:
     ///   - width: The widest page at 100%.
     ///   - area: The view's width.
-    ///   - margin: Space on each side of a page at 100%.
+    ///   - margin: Space kept on each side, on screen.
     /// - Returns: The scale; 1 for pages without width.
     static func fitWidthScale(of width: CGFloat, in area: CGFloat, margin: CGFloat) -> CGFloat {
         guard width > 0 else { return 1 }
-        return clamped(area / (width + margin * 2))
+        return clamped((area - margin * 2) / width)
     }
 
     private static func clamped(_ scale: CGFloat) -> CGFloat {

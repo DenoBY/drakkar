@@ -41,9 +41,18 @@ struct PictureZoomTests {
         #expect(PictureZoom.fitScale(of: picture, in: .zero, margin: 24) == 0.1)
     }
 
-    @Test("A PDF fits its widest page with the margins that scale with it")
+    @Test("An SVG fits up to 400%; a smaller fit is its own")
+    func svgFit() {
+        let icon = CGSize(width: 56, height: 40)
+        let area = CGSize(width: 848, height: 560)
+        #expect(PictureZoom.fitScale(of: icon, in: area, margin: 24, upTo: PictureZoom.largestSVGFit) == 4)
+        let large = CGSize(width: 1600, height: 1024)
+        #expect(PictureZoom.fitScale(of: large, in: area, margin: 24, upTo: PictureZoom.largestSVGFit) == 0.5)
+    }
+
+    @Test("A PDF fits its widest page with a margin on each side")
     func fitWidth() {
-        #expect(PictureZoom.fitWidthScale(of: 595, in: 1286, margin: 24) == 2)
+        #expect(PictureZoom.fitWidthScale(of: 595, in: 1238, margin: 24) == 2)
         #expect(PictureZoom.fitWidthScale(of: 0, in: 800, margin: 24) == 1)
     }
 

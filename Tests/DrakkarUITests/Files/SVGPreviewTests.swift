@@ -84,9 +84,11 @@ struct SVGPreviewTests {
         let viewer = try #require(opened.pane.svgViewer)
         #expect(await eventually { viewer.showsPicture })
         type(#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 40"><rect width="9">"#, in: opened.pane)
-        try await Task.sleep(for: FilesMetrics.markdownRenderDelay + .milliseconds(150))
+        // The broken text is read and the pause before the words runs: the last picture stays meanwhile.
+        #expect(await eventually { opened.pane.svgProblemWaits })
         #expect(viewer.showsPicture)
         #expect(await eventually { !viewer.showsPicture })
+        #expect(!opened.pane.svgProblemWaits)
         #expect(opened.document.viewerFacts == nil)
         type(mark, in: opened.pane)
         #expect(await eventually { viewer.showsPicture })

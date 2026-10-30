@@ -78,6 +78,7 @@ extension FilesStore {
             document.content = .unreadable("\(document.name) is not on disk")
             return
         case .unreadable(let reason):
+            document.isBinary = Self.isBinary(snapshot)
             document.content = .unreadable(reason)
             return
         }
@@ -138,6 +139,17 @@ extension FilesStore {
                 document.diagnostics = []
                 await self.load(document)
             }
+        }
+    }
+
+    /// True for bytes that read as a binary file, not as text in another encoding or too large.
+    static func isBinary(_ snapshot: DiskSnapshot) -> Bool {
+        guard case .bytes(let data) = snapshot else { return false }
+        do {
+            _ = try TextFormat.decode(data)
+            return false
+        } catch {
+            return error == .binary
         }
     }
 

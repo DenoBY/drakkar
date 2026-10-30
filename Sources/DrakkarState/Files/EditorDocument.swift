@@ -70,6 +70,9 @@ package final class EditorDocument: Identifiable {
     package internal(set) var picture: PictureBytes?
     /// Size of the file on disk when it was last read, for the status bar; `nil` when it is not there.
     package internal(set) var fileSize: Int?
+    /// True when the file reads as binary, not as text in another encoding or too large: the status
+    /// bar calls one without an extension `Binary`.
+    package internal(set) var isBinary = false
     /// What the viewer found in the picture it shows, for the status bar; `nil` when it shows none.
     package internal(set) var viewerFacts: ViewerFacts?
 

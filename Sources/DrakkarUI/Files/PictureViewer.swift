@@ -57,6 +57,7 @@ final class PictureViewer: FlippedView {
         message.alignment = .center
         detail.alignment = .center
         zoomControl.onPress = { [weak self] action in self?.pressed(action) }
+        zoomControl.keymap = { [weak self] in self?.keymap() ?? [:] }
         [scroll, message, detail, zoomControl].forEach(addSubview)
         scroll.isHidden = true
         zoomControl.isHidden = true
@@ -131,6 +132,8 @@ final class PictureViewer: FlippedView {
         hideMessage()
         report(.size(width: Int(decoded.size.width.rounded()), height: Int(decoded.size.height.rounded())))
         needsLayout = true
+        layoutSubtreeIfNeeded()
+        updateControl()
     }
 
     /// Shows why there is no picture, in the middle, the detail under it.
@@ -179,19 +182,26 @@ final class PictureViewer: FlippedView {
         pendingPage = min(page, document.pageCount - 1)
         needsLayout = true
         layoutSubtreeIfNeeded()
+        updateControl()
         reportPage()
+        // A tab opened from Open file or a search took the keyboard before its pages came: the
+        // pages take it now, so the arrows, Page Down, ⌘A and ⌘C work at once.
+        if let window, let pages = view.documentView, window.firstResponder === canvas || window.firstResponder === self {
+            window.makeFirstResponder(pages)
+        }
     }
 
-    /// Scrolls the PDF so that `page` starts at the top of the view, its gap above it.
-    ///
-    /// `PDFView.go(to:)` does not move a view laid out at a new scale in the same pass.
+    /// Scrolls the PDF so that `page` starts at the top of the view, the viewer's margin above it.
     private func scrollPDF(toTopOf page: PDFPage) {
+        // Workaround: PDFView.go(to:) right after a new scale in the same layout pass leaves the
+        // pages where PDFKit centred them for the scale. Remove when go(to:) alone opens the
+        // files-image-viewer scenario's PDF at the top of page 1.
         guard let pdfView, let document = pdfView.documentView, let scroll = document.enclosingScrollView else { return }
         let inView = pdfView.convert(page.bounds(for: pdfView.displayBox), from: page)
         let inDocument = document.convert(inView, from: pdfView)
-        let gap = pdfView.pageBreakMargins.top
-        let top = document.isFlipped ? inDocument.minY - gap : inDocument.maxY + gap - scroll.contentView.bounds.height
         let clip = scroll.contentView
+        let gap = FilesMetrics.viewerMargin / max(pdfView.scaleFactor, PictureZoom.smallest)
+        let top = document.isFlipped ? inDocument.minY - gap : inDocument.maxY + gap - clip.bounds.height
         let target = NSPoint(x: clip.bounds.minX, y: top)
         clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: target, size: clip.bounds.size)).origin)
         scroll.reflectScrolledClipView(clip)
@@ -202,9 +212,6 @@ final class PictureViewer: FlippedView {
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
         view.displaysPageBreaks = true
-        let gap = FilesMetrics.pdfPageGap / 2
-        let margin = FilesMetrics.viewerMargin
-        view.pageBreakMargins = NSEdgeInsets(top: gap, left: margin, bottom: gap, right: margin)
         view.pageShadowsEnabled = false
         view.backgroundColor = Theme.Color.surfaceTerminal.nsColor
         view.autoScales = false
@@ -250,6 +257,7 @@ final class PictureViewer: FlippedView {
     @objc private func pdfScaled() {
         guard !settingPDFScale, let pdfView else { return }
         zoom = .scale(pdfView.scaleFactor)
+        fitPDFMargins(to: pdfView.scaleFactor)
         updateControl()
         reportPage()
     }
@@ -283,11 +291,16 @@ final class PictureViewer: FlippedView {
 
     /// The scale that fits the picture into the view now.
     ///
-    /// A PDF fits its width beside the vertical scroller, which its pages taller than the view always
-    /// show; PDFKit scales the margins around its pages with them.
+    /// An SVG fits up to 400%. A PDF fits its width beside the vertical scroller, which its pages taller
+    /// than the view always show.
     private var fitScale: CGFloat {
         guard kind == .pdf else {
-            return PictureZoom.fitScale(of: contentSize, in: bounds.size, margin: FilesMetrics.viewerMargin)
+            return PictureZoom.fitScale(
+                of: contentSize,
+                in: bounds.size,
+                margin: FilesMetrics.viewerMargin,
+                upTo: kind == .svg ? PictureZoom.largestSVGFit : PictureZoom.largest
+            )
         }
         let scroller = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
         return PictureZoom.fitWidthScale(
@@ -336,6 +349,7 @@ final class PictureViewer: FlippedView {
         let target = NSPoint(x: share.x * size.width - offset.x, y: share.y * size.height - offset.y)
         clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: target, size: clip.bounds.size)).origin)
         activeScroll?.reflectScrolledClipView(clip)
+        updateControl()
         if kind == .pdf { reportPage() }
     }
 
@@ -347,11 +361,15 @@ final class PictureViewer: FlippedView {
 
     /// Sizes the picture or the pages for the zoom and shows it in the group.
     private func applyZoom() {
-        guard showsPicture else { return }
+        guard showsPicture, bounds.width > 0, bounds.height > 0 else { return }
         let fit = fitScale
-        if zoom == nil { zoom = .initial(fitScale: fit, alwaysFits: kind != .raster) }
+        if zoom == nil {
+            zoom = .initial(fitScale: fit, alwaysFits: kind != .raster)
+            updateControl()
+        }
         let scale = self.scale
         if let pdfView {
+            fitPDFMargins(to: scale)
             if abs(pdfView.scaleFactor - scale) > 0.0001 {
                 settingPDFScale = true
                 pdfView.scaleFactor = scale
@@ -375,13 +393,35 @@ final class PictureViewer: FlippedView {
             )
             canvas.place(NSRect(origin: origin, size: size), sharp: scale >= PictureZoom.sharpPixels)
         }
-        updateControl()
+        // A fitted scale follows the view: its percent too.
+        if zoom?.fits == true { updateControl() }
     }
 
+    /// Shows the scale in the group, which lights Fit or 1:1 when the zoom equals them.
     private func updateControl() {
         let zoom = zoom ?? .fit
-        zoomControl.show(scale: scale, fits: zoom.fits, fitsWidth: kind == .pdf, keymap: keymap())
+        zoomControl.show(scale: scale, fits: zoom.fits, fitsWidth: kind == .pdf)
         zoomControl.isHidden = !showsPicture
+    }
+
+    /// Keeps the space around the pages at the viewer's margins on screen at any scale: PDFKit scales
+    /// the margins of its pages with them, and the space above the first page and below the last is
+    /// the scroll view's inset.
+    private func fitPDFMargins(to scale: CGFloat) {
+        guard let pdfView, scale > 0 else { return }
+        let gap = FilesMetrics.pdfPageGap / 2
+        let side = FilesMetrics.viewerMargin
+        let margins = NSEdgeInsets(top: gap / scale, left: side / scale, bottom: gap / scale, right: side / scale)
+        let old = pdfView.pageBreakMargins
+        if abs(old.top - margins.top) > 0.0001 || abs(old.left - margins.left) > 0.0001 {
+            pdfView.pageBreakMargins = margins
+        }
+        guard let scroll = pdfView.documentView?.enclosingScrollView else { return }
+        let ends = side - gap
+        if scroll.contentInsets.top != ends || scroll.contentInsets.bottom != ends {
+            scroll.automaticallyAdjustsContentInsets = false
+            scroll.contentInsets = NSEdgeInsets(top: ends, left: 0, bottom: ends, right: 0)
+        }
     }
 
     /// Zooms on ⌘ with the wheel over the picture; other wheel events scroll as usual.
@@ -390,7 +430,11 @@ final class PictureViewer: FlippedView {
             event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command)
         else { return false }
         let point = convert(event.locationInWindow, from: nil)
-        guard bounds.contains(point), zoomControl.isHidden || !zoomControl.frame.contains(point) else { return false }
+        // Only the picture under the pointer zooms: not a dialog or menu over it, not the zoom group.
+        guard let content = window?.contentView,
+            let hit = content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? point),
+            hit.isDescendant(of: self), !hit.isDescendant(of: zoomControl)
+        else { return false }
         let delta = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 0.01 : 0.1)
         guard delta != 0 else { return true }
         zoom(to: .scale(scale * exp(delta)), at: point)
@@ -438,11 +482,12 @@ final class PictureViewer: FlippedView {
         scroll.frame = bounds
         pdfView?.frame = bounds
         applyZoom()
+        // The page to show is known only once the pages have the view's size and scale; scrolling
+        // to it tells the page through `pdfScrolled`.
         if let page = pendingPage, bounds.width > 0, let shown = pdfView?.document?.page(at: page) {
             pendingPage = nil
             pdfView?.layoutDocumentView()
             scrollPDF(toTopOf: shown)
-            reportPage()
         }
         let size = zoomControl.fittingSize
         zoomControl.frame = NSRect(

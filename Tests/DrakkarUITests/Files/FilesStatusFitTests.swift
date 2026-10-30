@@ -92,6 +92,7 @@ struct FilesStatusFitTests {
         #expect(StatusFileInfo.text(facts: nil, type: "PNG", bytes: 12_000) == "PNG · 12 kB")
         #expect(StatusFileInfo.text(facts: .size(width: 56, height: 40), type: "SVG", bytes: 521) == "56 × 40 · SVG · 521 bytes")
         #expect(StatusFileInfo.text(facts: nil, type: "ZIP", bytes: nil) == "ZIP")
+        #expect(StatusFileInfo.text(facts: nil, type: nil, bytes: 3_100_000) == "3.1 MB")
 
         var picture = StatusBarWidths(
             available: 0,

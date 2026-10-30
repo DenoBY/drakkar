@@ -103,9 +103,11 @@ extension EditorPane {
         owner?.paneTextChanged()
     }
 
-    /// Brings the code's start into view: laid out first while Preview hid it, at no width, the clip
-    /// view starts at zero instead of left of it under the gutter, and the first columns hide there.
+    /// Brings the code's start into view when it is shown for the first time after Preview.
     private func showCodeStart() {
+        // Workaround: a clip view first laid out hidden at no width keeps its origin at zero instead of
+        // left of it under the gutter's inset, so the first columns hide under the gutter. Remove when
+        // SVGPreviewTests.findShowsCode passes without it.
         layoutSubtreeIfNeeded()
         let clip = scroll.contentView
         clip.scroll(to: NSPoint(x: -clip.contentInsets.left, y: clip.bounds.minY))
@@ -217,15 +219,18 @@ extension EditorPane {
             }
             guard let viewer else { return }
             let decoded = DecodedPicture.svg(Data(text.utf8))
+            self?.svgProblemWaits = false
             switch decoded {
             case .success(let picture):
                 viewer.show(picture)
             case .failure(let problem):
                 if delay != nil, viewer.showsPicture {
+                    self?.svgProblemWaits = true
                     try? await Task.sleep(for: FilesMetrics.svgErrorDelay)
                     // Re-check after await: typing goes on, or the mode or the pane changed.
                     guard !Task.isCancelled, let self, self.svgViewer === viewer, self.markdownMode != .editor
                     else { return }
+                    self.svgProblemWaits = false
                 }
                 viewer.show(problem: problem, name: name)
             }

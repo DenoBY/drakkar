@@ -162,7 +162,7 @@ enum FilesImageViewerScenario {
         }
     }
 
-    /// The SVG: fitted in Preview, ⌘F moves to Split, the picture follows the typed code.
+    /// The SVG: fitted in Preview, no larger than 400%, ⌘F moves to Split, the picture follows the typed code.
     private static func vector(window: NSWindow, mode: FilesStore, s: ScenarioContext) async throws {
         let bytes = UnreadableText.size(svgText.utf8.count)
         try await open(svg, in: window, s: s) {
@@ -171,8 +171,8 @@ enum FilesImageViewerScenario {
             try ScenarioCheckFailure.requireEqual(mode.markdownMode(of: active), .preview, "the SVG's mode")
             try requireStatus("56 × 40 · SVG · \(bytes)", in: window, s: s)
             try s.check(statusTexts(in: window, s: s).contains("Saved"), "Saved in the bar", got: "none")
-            let percent = try zoomPercent(in: window, s: s)
-            try requireZoom(percent, lit: "Fit", in: window, s: s)
+            // 56 × 40 would fit far larger: a fitted SVG stops at 400%.
+            try requireZoom("400%", lit: "Fit", in: window, s: s)
         }
         await s.shot("svg-preview", of: window)
 

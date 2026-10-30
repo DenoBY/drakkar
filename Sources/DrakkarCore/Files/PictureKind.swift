@@ -169,14 +169,14 @@ private final class OpenElements: NSObject, XMLParserDelegate {
 }
 
 extension UnreadableText {
-    /// Names a file's type for the status bar: its extension in capitals, `Binary` without one.
+    /// Names a file's type for the status bar: its extension in capitals.
     ///
     /// - Parameter path: A file name or a path.
-    /// - Returns: `PNG`, `ZIP`, `Binary`.
-    package static func typeName(of path: String) -> String {
+    /// - Returns: `PNG`, `ZIP`; `nil` without an extension.
+    package static func typeName(of path: String) -> String? {
         let name = (path as NSString).lastPathComponent
         let ext = (name as NSString).pathExtension
-        guard !ext.isEmpty, !(name.hasPrefix(".") && !name.dropFirst().contains(".")) else { return "Binary" }
+        guard !ext.isEmpty, !(name.hasPrefix(".") && !name.dropFirst().contains(".")) else { return nil }
         return ext.uppercased()
     }
 }

@@ -196,7 +196,7 @@ final class FilesWorkArea: FlippedView {
         viewer.show(picture, name: document.name)
     }
 
-    /// Removes the editors and comparisons of closed tabs.
+    /// Removes the editors, comparisons and picture viewers of closed tabs.
     private func dropViews(keeping alive: Set<UUID>) {
         for (id, pane) in panes where !alive.contains(id) {
             pane.removeFromSuperview()
@@ -241,8 +241,8 @@ final class FilesWorkArea: FlippedView {
         return sequence(first: view, next: \.superview).contains { $0 is any KeyboardPanel }
     }
 
-    /// Puts the caret into the active tab; a tab not shown yet takes it when it appears, since the
-    /// tree no longer holds the keyboard.
+    /// Puts the keyboard into the active tab, its code or its picture; a tab not shown yet takes it when
+    /// it appears, since the tree no longer holds the keyboard.
     func focusActiveEditor() {
         guard let window else { return }
         if let pane = activePane, shown === pane {

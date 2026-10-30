@@ -110,19 +110,18 @@ enum StatusFileInfo {
     ///
     /// - Parameters:
     ///   - facts: What the viewer found in the picture; `nil` when it shows none.
-    ///   - type: The file's type, as `PNG`.
+    ///   - type: The file's type, as `PNG`; `nil` when it has none to name.
     ///   - bytes: The file's size; `nil` when it is unknown, as for a file not on disk.
     /// - Returns: The text for the right of the bar.
-    static func text(facts: ViewerFacts?, type: String, bytes: Int?) -> String {
+    static func text(facts: ViewerFacts?, type: String?, bytes: Int?) -> String {
         let size = bytes.map(UnreadableText.size)
-        switch facts {
-        case .size(let width, let height)?:
-            return (["\(width) × \(height)", type] + [size].compactMap { $0 }).joined(separator: " · ")
-        case .page(let page, let pages)?:
-            return (["Page \(page) of \(pages)"] + [size].compactMap { $0 }).joined(separator: " · ")
-        case nil:
-            return ([type] + [size].compactMap { $0 }).joined(separator: " · ")
-        }
+        let parts: [String?] =
+            switch facts {
+            case .size(let width, let height)?: ["\(width) × \(height)", type, size]
+            case .page(let page, let pages)?: ["Page \(page) of \(pages)", size]
+            case nil: [type, size]
+            }
+        return parts.compactMap { $0 }.joined(separator: " · ")
     }
 }
 

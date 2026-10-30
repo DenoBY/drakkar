@@ -144,6 +144,17 @@ struct PictureDocumentTests {
         #expect(await eventually { document.content != .loading })
         #expect(reason(document) == "app.zip is a binary file")
         #expect(document.fileSize == 4)
+        #expect(document.isBinary)
+    }
+
+    @Test("Text in another encoding is unreadable but not binary")
+    func notUTF8IsNotBinary() async {
+        let (store, project) = await makeStore()
+        files.putData(url(project, "legacy"), Data([0x63, 0xE9, 0x0A]))
+        let document = store.open("legacy", in: project.main.path)
+        #expect(await eventually { document.content != .loading })
+        #expect(reason(document) == "legacy is not UTF-8 text")
+        #expect(!document.isBinary)
     }
 
     @Test("Renaming a text file to an image name reads it again as a picture")

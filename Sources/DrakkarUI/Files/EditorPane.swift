@@ -56,6 +56,8 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     var findsInPreview = false
     /// True once the code was laid out on screen; a file opened in Preview has it hidden until then.
     var codeLaidOut = false
+    /// True while an SVG broken by typing keeps its last picture, until a further pause says why.
+    var svgProblemWaits = false
 
     init(document: EditorDocument, store: FilesStore) {
         self.document = document

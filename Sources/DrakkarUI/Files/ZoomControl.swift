@@ -8,6 +8,9 @@ import DrakkarCore
 final class ZoomControl: Surface {
     /// Runs when a segment is pressed.
     var onPress: ((Action) -> Void)?
+    /// The user's keymap, read for the tooltips' shortcuts as the pointer comes in.
+    var keymap: () -> [String: String] = { [:] }
+    private var fitsWidth = false
 
     /// What a segment does.
     enum Action {
@@ -55,17 +58,40 @@ final class ZoomControl: Surface {
     ///   - scale: The scale shown, 1 for 100%.
     ///   - fits: True while the zoom follows the view.
     ///   - fitsWidth: True for a PDF, which fits its width.
-    ///   - keymap: The user's keymap, for the shortcuts in the tooltips.
-    func show(scale: CGFloat, fits: Bool, fitsWidth: Bool, keymap: [String: String]) {
-        percent.stringValue = PictureZoom.percent(scale)
+    func show(scale: CGFloat, fits: Bool, fitsWidth: Bool) {
+        let text = PictureZoom.percent(scale)
+        if percent.stringValue != text { percent.stringValue = text }
         zoomOut.isEnabled = scale > PictureZoom.smallest + 0.0001
         zoomIn.isEnabled = scale < PictureZoom.largest - 0.0001
         fit.isLit = fits
         actualSize.isLit = abs(scale - 1) < 0.0001
+        if self.fitsWidth != fitsWidth || fit.toolTip == nil {
+            self.fitsWidth = fitsWidth
+            fit.setAccessibilityLabel(fitsWidth ? "Fit width" : "Fit")
+            updateHints()
+        }
+    }
+
+    /// Names the keys in the tooltips as Settings › Keymap has them now.
+    private func updateHints() {
+        let keymap = keymap()
         zoomOut.toolTip = Self.hint("Zoom out", .zoomOut, keymap)
         zoomIn.toolTip = Self.hint("Zoom in", .zoomIn, keymap)
         fit.toolTip = Self.hint(fitsWidth ? "Fit width" : "Fit", .fit, keymap)
-        fit.setAccessibilityLabel(fitsWidth ? "Fit width" : "Fit")
+    }
+
+    // The keys may change in Settings › Keymap while the group shows: the tooltips read them as the
+    // pointer comes in, before any of them shows.
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(
+            NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        )
+        super.updateTrackingAreas()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        updateHints()
     }
 
     private static func hint(_ name: String, _ command: ViewerZoomCommand, _ keymap: [String: String]) -> String {

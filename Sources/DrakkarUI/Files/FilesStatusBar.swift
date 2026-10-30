@@ -124,7 +124,9 @@ package final class FilesStatusBar: Surface {
             text = StatusFileInfo.text(facts: document.viewerFacts, type: type, bytes: document.fileSize)
             showsSave = false
         case .unreadable:
-            text = StatusFileInfo.text(facts: nil, type: type, bytes: document.fileSize)
+            // Text in another encoding or too large has no type to name without an extension.
+            let named = type ?? (document.isBinary ? "Binary" : nil)
+            text = StatusFileInfo.text(facts: nil, type: named, bytes: document.fileSize)
             showsSave = false
         case .text where document.isSVG && store.markdownMode(of: document) == .preview:
             // The picture of the text as typed: saved or not, the bytes are the buffer's.
