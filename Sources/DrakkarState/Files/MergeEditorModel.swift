@@ -110,9 +110,12 @@ package struct MergeEditorModel: Sendable, Hashable {
             return isResolvedBySides ? .ignored : .untouched
         }
 
-        /// Whether nothing more is asked of this change: a side taken, every side ignored, or edited by hand.
+        /// Whether nothing more is asked of this change: every side that changed the place taken or ignored, or
+        /// the result edited there by hand.
+        ///
+        /// Taking one side of a conflict leaves the other waiting: it can still go after it or be ignored.
         package var isResolved: Bool {
-            isEdited || leftState == .taken || rightState == .taken || isResolvedBySides
+            isEdited || [Side.left, .right].allSatisfy { !kind.changes($0) || state(of: $0) != .open }
         }
 
         /// Whether `»` or `«` of the side shows.
@@ -149,14 +152,14 @@ package struct MergeEditorModel: Sendable, Hashable {
             return Self.trimmed(WordDiff.changedRanges(old: base[offset], new: line).new, in: line)
         }
 
-        /// The words of a base line that a waiting side changed: what the result, the base until the change is
-        /// settled, would lose there.
+        /// The words of a base line that a waiting side changed: what the result, the base until a side is
+        /// taken, would lose there.
         ///
         /// - Parameter offset: The line's index in `base`.
         /// - Returns: UTF-16 ranges in the line, sorted, overlaps of the two sides joined, without spaces at
         ///   their ends.
         package func changedBaseWords(line offset: Int) -> [Range<Int>] {
-            guard base.indices.contains(offset) else { return [] }
+            guard base.indices.contains(offset), leftState != .taken, rightState != .taken else { return [] }
             let line = base[offset]
             let ranges = [Side.left, .right].flatMap { side -> [Range<Int>] in
                 let lines = lines(of: side)
@@ -272,6 +275,8 @@ package struct MergeEditorModel: Sendable, Hashable {
     /// Takes a side's lines of a change into the result (`»` / `«`); in a conflict whose other side is
     /// taken, they go after it.
     ///
+    /// A conflict whose other side only deleted the lines is resolved at once: that side has nothing to add.
+    ///
     /// - Parameters:
     ///   - side: The side to take.
     ///   - index: The change.
@@ -295,6 +300,9 @@ package struct MergeEditorModel: Sendable, Hashable {
             changes[index].isEdited = false
         }
         changes[index].set(.taken, side)
+        if change.kind.isConflict, change.lines(of: side.other).isEmpty, change.state(of: side.other) == .open {
+            changes[index].set(.ignored, side.other)
+        }
         settleCurrent()
         return edit
     }

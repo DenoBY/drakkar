@@ -45,8 +45,8 @@ enum MergeInProgressScenario {
         ),
         summary:
             "A merge stopped on a conflict: main · merging, the bar, Abort merge; then resolved and Continue; "
-            + "Merge… over the file in Files, Cancel writes nothing; Resolve… in Commit opens Merge…, », Apply "
-            + "stages the file, Continue commits the merge"
+            + "Merge… over the file in Files, Cancel writes nothing; Resolve… in Commit opens Merge…, » and × of the "
+            + "other side, Apply stages the file, Continue commits the merge"
     ) { s in
         let repo = try await s.prepare("Make shop with branches main, topic and hotfix that change one line apart") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -212,8 +212,8 @@ enum MergeInProgressScenario {
         }
     }
 
-    /// Resolve… of the file in Commit opens Merge… over the window; » takes main's line, Apply writes and
-    /// stages the file, and Continue of the bar commits the merge.
+    /// Resolve… of the file in Commit opens Merge… over the window; » takes main's line, × ignores hotfix's,
+    /// Apply writes and stages the file, and Continue of the bar commits the merge.
     private static func mergeInCommit(repo: URL, window: NSWindow, s: ScenarioContext) async throws {
         let before = try await s.disk.hash(in: repo)
         try await s.step("Press ⌘K (Commit…)") {
@@ -245,8 +245,17 @@ enum MergeInProgressScenario {
         }
         await s.shot("commit-merge-editor", of: window)
 
+        var ignore: NSView?
         try await s.step("Click » of the conflict") {
             try s.user.press(try s.found(take, "» of the conflict"))
+        } expect: {
+            let editor = try s.ui.requireDialog("Merge \(file)", in: window)
+            _ = try s.ui.label("1 change · 1 conflict", in: window, inside: editor)
+            ignore = try s.ui.mergeRightSideWaiting(in: editor)
+        }
+
+        try await s.step("Click × of the conflict's right side") {
+            try s.user.press(try s.found(ignore, "× of the conflict's right side"))
         } expect: {
             let editor = try s.ui.requireDialog("Merge \(file)", in: window)
             _ = try s.ui.label("All changes resolved", in: window, inside: editor)

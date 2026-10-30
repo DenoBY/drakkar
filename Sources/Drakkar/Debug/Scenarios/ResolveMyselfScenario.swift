@@ -6,8 +6,8 @@ import Foundation
 
 /// Merge stops on conflicts and the user resolves them in Drakkar: Resolve myself merges main into the
 /// workspace in its own folder and opens Conflicts; Accept main takes one file, Merge… merges the other in
-/// three columns (»« All, then » on the conflict), Apply writes it, and Commit and merge into main commits the
-/// merge in the workspace and merges it into main.
+/// three columns (»« All, then » and × on the conflict), Apply writes it, and Commit and merge into main
+/// commits the merge in the workspace and merges it into main.
 ///
 /// A second conflict closed halfway shows in the sidebar row and as a bar over Review with Merge grey;
 /// Resolve… opens Conflicts again and Abort merge puts the workspace's branch back. A third, merged with
@@ -32,7 +32,7 @@ enum ResolveMyselfScenario {
     static let workspaceCheckout = lines([1: "step 1: cart with coupons", 5: "step 5: review the order"])
     /// Main changes step 5 and step 9 alone.
     static let mainCheckout = lines([5: "step 5: review and pay", 9: "step 9: thanks"])
-    /// »« All takes step 1 and step 9, » the workspace's step 5.
+    /// »« All takes step 1 and step 9, » the workspace's step 5, × leaves main's out.
     static let mergedCheckout = lines([
         1: "step 1: cart with coupons", 5: "step 5: review the order", 9: "step 9: thanks",
     ])
@@ -71,7 +71,7 @@ enum ResolveMyselfScenario {
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "Can’t merge cleanly offers Resolve myself: Conflicts lists both files, Accept main takes one, Merge… "
-            + "»« All and » on the conflict, Apply, Commit and merge into main: a merge commit on main; a second "
+            + "»« All, » and × on the conflict, Apply, Commit and merge into main: a merge commit on main; a second "
             + "conflict closed halfway reads merging · 1 conflict in the sidebar, the bar over Review, Merge grey, "
             + "Resolve… and Abort merge put the branch back; Rebase stops at commit 1 of 2 and 2 of 2, Continue, "
             + "Continue and merge into main fast-forwards main"
@@ -221,8 +221,22 @@ enum ResolveMyselfScenario {
             take = takes.min { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
         }
 
+        var ignore: NSView?
         try await s.step("Click » of the conflict") {
             try s.user.press(try s.found(take, "» of the conflict"))
+        } expect: {
+            let editor = try s.ui.requireDialog("Merge \(checkout)", in: window)
+            _ = try s.ui.label("1 conflict left", in: window, inside: editor)
+            ignore = try s.ui.mergeRightSideWaiting(in: editor)
+            try ScenarioCheckFailure.requireEqual(
+                try result(in: editor, s: s),
+                String(mergedCheckout.dropLast()),
+                "the Result"
+            )
+        }
+
+        try await s.step("Click × of the conflict's right side") {
+            try s.user.press(try s.found(ignore, "× of the conflict's right side"))
         } expect: {
             let editor = try s.ui.requireDialog("Merge \(checkout)", in: window)
             _ = try s.ui.label("All changes resolved", in: window, inside: editor)

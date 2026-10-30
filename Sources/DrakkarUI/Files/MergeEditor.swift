@@ -525,7 +525,8 @@ private final class MergeEditorCanvas: ClipWidthView {
     private let colors: (left: [[SyntaxToken]], right: [[SyntaxToken]])
     private let renderer: DiffLineRenderer
     private var prepared: [PreparedKey: DiffLineRenderer.Line] = [:]
-    /// Changed words of the base lines the result holds in waiting changes, by line and the sides still waiting.
+    /// Changed words of the base lines the result holds in waiting changes, by line, the sides still waiting and
+    /// whether a side is taken.
     private var baseWords: [BaseWordsKey: [Range<Int>]] = [:]
     private let folded = FoldedParagraphs()
     private var gutterRows: [GutterRow] = []
@@ -544,6 +545,7 @@ private final class MergeEditorCanvas: ClipWidthView {
         var line: Int
         var left: Bool
         var right: Bool
+        var taken: Bool
     }
 
     /// The buttons of one change in the gutters, on its first row.
@@ -793,12 +795,10 @@ private final class MergeEditorCanvas: ClipWidthView {
         }
         let textX = codeX + Dims.codePadding
         let change = band.kind.change.flatMap { model.changes.indices.contains($0) ? model.changes[$0] : nil }
-        // Ignoring one side of a conflict keeps its look but takes its words away.
-        let word = change?.canIgnore(side) == true ? look.word : nil
         for (offset, line) in band.lines.of(column).enumerated() {
             let top = band.top + CGFloat(offset) * Dims.row
             drawNumber(line + 1, in: column, top: top)
-            let key = PreparedKey(side: side, line: line, muted: look.muted, word: word)
+            let key = PreparedKey(side: side, line: line, muted: look.muted, word: look.word)
             let prepared = self.prepared[key] ?? prepare(key, words: change?.changedWords(of: side, line: offset) ?? [])
             context.saveGState()
             context.clip(to: CGRect(x: textX, y: top, width: max(0, codeX + codeWidth - textX), height: Dims.row))
@@ -859,9 +859,10 @@ private final class MergeEditorCanvas: ClipWidthView {
         let font = FilesFonts.code
         let left = change.canIgnore(.left)
         let right = change.canIgnore(.right)
+        let taken = change.leftState == .taken || change.rightState == .taken
         color.setFill()
         for (offset, line) in band.lines.result.enumerated() where folded.starts.indices.contains(line) {
-            let key = BaseWordsKey(line: change.baseRange.lowerBound + offset, left: left, right: right)
+            let key = BaseWordsKey(line: change.baseRange.lowerBound + offset, left: left, right: right, taken: taken)
             let words = baseWords[key] ?? change.changedBaseWords(line: offset)
             baseWords[key] = words
             let top = band.top + CGFloat(offset) * MergeEditorMetrics.row + CodeTextView.centredBaseline - font.ascender
@@ -884,21 +885,23 @@ private final class MergeEditorCanvas: ClipWidthView {
         }
     }
 
-    /// A side's column: marked while the change waits, dimmed once it is settled; unmarked where the side kept the base.
+    /// A side's column: marked while the side waits, dimmed once it is taken or ignored or the change is settled;
+    /// unmarked where the side kept the base.
     private static func look(of change: MergeEditorModel.Change, on side: MergeEditorModel.Side) -> Look {
         guard change.kind.changes(side) else { return .plain }
-        if change.isResolved { return .settled }
+        if change.isResolved || change.state(of: side) != .open { return .settled }
         return change.kind.isConflict ? .conflict : .pending
     }
 
-    /// The result's column: marked while the change waits, the current conflict by the accent, green once a
-    /// side is taken.
+    /// The result's column: green once a side is taken, even while the other side of a conflict waits; marked
+    /// while nothing is taken and the change waits, the current conflict by the accent.
     private static func resultLook(of change: MergeEditorModel.Change, isCurrent: Bool) -> Look {
+        if change.leftState == .taken || change.rightState == .taken { return .taken }
         guard change.isResolved else {
             guard change.kind.isConflict else { return .pending }
             return isCurrent ? .current : .conflict
         }
-        return change.leftState == .taken || change.rightState == .taken ? .taken : .plain
+        return .plain
     }
 }
 

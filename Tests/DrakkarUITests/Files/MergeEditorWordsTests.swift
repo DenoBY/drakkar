@@ -27,7 +27,7 @@ struct MergeEditorWordsTests {
             && abs(one.blueComponent - other.blueComponent) <= tolerance
     }
 
-    @Test("A waiting conflict marks its changed words in all three columns; taking a side clears them")
+    @Test("A waiting conflict marks its changed words in all three columns; each side's go once it is settled")
     func conflictWords() throws {
         let host = FlippedView()
         let window = Bench.window(with: host, size: NSSize(width: 1400, height: 600))
@@ -75,6 +75,17 @@ struct MergeEditorWordsTests {
                 .min { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
         )
         #expect(take.accessibilityPerformPress())
+        Bench.settle(window)
+        // The left side taken: its words and the base's go, the right side still waits with its own.
+        for point in points.prefix(2) {
+            #expect(isSame(try color(of: canvas, at: point.word), try color(of: canvas, at: point.band)))
+        }
+        #expect(!isSame(try color(of: canvas, at: points[2].word), try color(of: canvas, at: points[2].band)))
+
+        let ignore = try #require(
+            descendants(of: dialog).compactMap { $0 as? NSControl }.first { $0.accessibilityLabel() == "Ignore" }
+        )
+        #expect(ignore.accessibilityPerformPress())
         Bench.settle(window)
         for point in points {
             #expect(isSame(try color(of: canvas, at: point.word), try color(of: canvas, at: point.band)))

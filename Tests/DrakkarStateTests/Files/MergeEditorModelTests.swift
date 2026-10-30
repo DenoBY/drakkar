@@ -92,6 +92,11 @@ struct MergeEditorModelTests {
         var model = Self.sample.model
         model.apply(.left, at: 2)
         model.apply(.right, at: 4)
+        #expect(model.openConflictCount == 2)
+        #expect(model.summary == "5 changes · 2 conflicts")
+        #expect(model.applyQuestion == "Apply with 2 unresolved conflicts?")
+        model.ignore(.right, at: 2)
+        model.ignore(.left, at: 4)
         #expect(model.openConflictCount == 0)
         #expect(model.hasUnaccepted)
         #expect(model.summary == "3 changes left")
@@ -119,14 +124,53 @@ struct MergeEditorModelTests {
         var model = Self.sample.model
         model.apply(.right, at: 2)
         #expect(model.changes[2].resolution == .right)
+        #expect(!model.changes[2].isResolved)
+        #expect(model.openConflictCount == 2)
         #expect(model.changes[2].canTake(.left))
         #expect(model.changes[2].takeAppends(.left))
-        #expect(!model.changes[2].canIgnore(.left))
+        #expect(model.changes[2].canIgnore(.left))
+        #expect(!model.changes[2].canTake(.right) && !model.changes[2].canIgnore(.right))
         model.apply(.left, at: 2)
         let range = model.changes[2].resultRange
         #expect(Array(model.result[range]) == ["c right", "c left"])
         #expect(model.changes[2].resolution == .both)
+        #expect(model.changes[2].isResolved)
+        #expect(model.openConflictCount == 1)
         #expect(model.changes[3].resultRange == (range.upperBound + 1)..<(range.upperBound + 2))
+    }
+
+    @Test("Ignoring the second side of a conflict resolves it with the first side's lines")
+    func ignoreSecondSide() {
+        var model = Self.sample.model
+        model.apply(.left, at: 2)
+        #expect(model.currentConflict == 2)
+        model.ignore(.right, at: 2)
+        #expect(model.changes[2].isResolved)
+        #expect(model.changes[2].resolution == .left)
+        #expect(Array(model.result[model.changes[2].resultRange]) == ["c left"])
+        #expect(model.currentConflict == 4)
+    }
+
+    @Test("A conflict whose other side only deleted the lines is resolved by taking the first")
+    func secondSideEmpty() {
+        var versions = Versions()
+        versions.same("u", 2)
+        versions.change(base: ["c"], left: ["c left"], right: [])
+        versions.same("v", 2)
+        var model = versions.model
+        #expect(model.changes.map(\.kind) == [.conflict])
+        model.apply(.left, at: 0)
+        #expect(model.changes[0].isResolved)
+        #expect(model.changes[0].rightState == .ignored)
+        #expect(model.changes[0].resolution == .left)
+        #expect(model.summary == "All changes resolved")
+        #expect(model.currentConflict == nil)
+
+        var deletedFirst = versions.model
+        deletedFirst.apply(.right, at: 0)
+        #expect(!deletedFirst.changes[0].isResolved)
+        #expect(deletedFirst.changes[0].takeAppends(.left))
+        #expect(deletedFirst.openConflictCount == 1)
     }
 
     @Test("Ignoring keeps the result; a conflict is resolved once both sides are ignored")
@@ -171,10 +215,14 @@ struct MergeEditorModelTests {
         model.moveToPreviousConflict()
         #expect(model.currentConflict == 4)
         model.apply(.left, at: 4)
+        #expect(model.currentConflict == 4)
+        model.ignore(.right, at: 4)
         #expect(model.currentConflict == 2)
         model.moveToNextConflict()
         #expect(model.currentConflict == 2)
         model.apply(.left, at: 2)
+        #expect(model.currentConflict == 2)
+        model.ignore(.right, at: 2)
         #expect(model.currentConflict == nil)
         model.moveToNextConflict()
         #expect(model.currentConflict == nil)
@@ -302,7 +350,7 @@ struct MergeEditorModelTests {
         #expect(changes[3].changedWords(of: .left, line: 0).isEmpty)
     }
 
-    @Test("Words go once a side is taken or ignored: ignoring takes only that side's out of the base")
+    @Test("A side's words go once it is taken or ignored; the base's, once a side is taken")
     func changedWordsSettle() {
         var versions = Versions()
         versions.same("u", 2)
@@ -317,5 +365,14 @@ struct MergeEditorModelTests {
         _ = model.apply(.right, at: 0)
         #expect(model.changes[0].changedWords(of: .right, line: 0).isEmpty)
         #expect(model.changes[0].changedBaseWords(line: 0).isEmpty)
+
+        var taken = versions.model
+        _ = taken.apply(.left, at: 0)
+        #expect(taken.changes[0].changedWords(of: .left, line: 0).isEmpty)
+        #expect(taken.changes[0].changedWords(of: .right, line: 0) == [14..<17])
+        #expect(taken.changes[0].changedBaseWords(line: 0).isEmpty)
+        taken.ignore(.right, at: 0)
+        #expect(taken.changes[0].changedWords(of: .right, line: 0).isEmpty)
+        #expect(taken.changes[0].changedBaseWords(line: 0).isEmpty)
     }
 }
