@@ -79,11 +79,12 @@ package final class SidebarView: Surface {
             switch item.mode {
             case .workspaces:
                 // The worst status of the whole project and the ring of an event not seen, as on the project
-                // tab: from Sessions, Review or Files the agents' news shows here too.
+                // tab: from Sessions, Review or Files the agents' news shows here too. In Workspaces the rows
+                // below ring it, as the shown project's tab leaves it to them.
                 let status = project.status
                 item.show(
                     dot: project.tabs.isEmpty ? .hidden : status.dotStyle,
-                    unseen: project.tabs.isEmpty ? nil : project.unseenEvent?.dotStyle,
+                    unseen: project.tabs.isEmpty || item.isSelected ? nil : project.unseenEvent?.dotStyle,
                     count: countText(project.workspaces.count)
                 )
             case .sessions:

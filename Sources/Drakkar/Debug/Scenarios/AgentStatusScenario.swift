@@ -11,7 +11,7 @@ import Foundation
 /// question; a subagent waiting for its own background shell still counts as an agent, though only the shell
 /// is listed; a background shell keeps it waiting the same way (`waiting · 1 shell`); one "Finished" when
 /// the last is done. That finish rings the status dot of its tab in the
-/// strip, of its row and of the Workspaces item, not of the shown project's tab, until a click opens the tab; a failure does the same, and Go
+/// strip and of its row, not of the Workspaces item or the shown project's tab, until a click opens the tab; a failure does the same, and Go
 /// to tab takes its ring off. An agent in sight that asks to run a command shows only `needs you` in its
 /// pane's header, not the command. A failure out of sight whose agent works again loses its rings by itself.
 /// A background shell that listens on a TCP port of its own, outside the temporary ports tests get, is a
@@ -36,7 +36,7 @@ enum AgentStatusScenario {
             + "it ends its turn waiting for its own tests in a background shell, and the agent stops with only that shell "
             + "listed — waiting · 1 agent, no Finished; "
             + "the last one done, the agent stops with a background shell — waiting · 1 shell, a blue ring, "
-            + "○ 1 waiting, no Finished; the shell done — one Finished that rings its tab in the strip, its row and the Workspaces item, × keeps "
+            + "○ 1 waiting, no Finished; the shell done — one Finished that rings its tab in the strip and its row, not the Workspaces item, × keeps "
             + "the rings, a click on the tab takes them off; a failure gives Failed · rate limit, Go to tab takes its "
             + "rings off; the claude in sight asks to run cd <repo> && swift test — its header says needs you, "
             + "without the command; tab 1 fails on a server error out of sight and works again — its rings go by themselves; ⇧⌘[ "
@@ -172,7 +172,7 @@ enum AgentStatusScenario {
         }
         // The notice fades in 3 s; the other checks may take longer.
         var sawFinished = false
-        try await s.step("Look at the notice, the tab row and the Workspaces item") {
+        try await s.step("Look at the notice and the tab row") {
         } expect: {
             if !sawFinished {
                 let notice = try s.ui.label("backend · main · tab 1", in: window)
@@ -191,7 +191,7 @@ enum AgentStatusScenario {
                 "no waiting count in the status bar",
                 got: "still there"
             )
-            try requireRings(3, in: window, s: s)
+            try requireRings(2, in: window, s: s)
             try requireDot(on: stripTab(first, of: project, in: window, s: s), .done, ringed: true, s: s)
         }
         await s.shot("finished-unseen", of: window)
@@ -210,7 +210,7 @@ enum AgentStatusScenario {
                 AgentStatus.done,
                 "the event of tab 1"
             )
-            try requireRings(3, in: window, s: s)
+            try requireRings(2, in: window, s: s)
         }
 
         try await s.step("Click tab 1 in the tab strip") {
@@ -249,7 +249,7 @@ enum AgentStatusScenario {
                 AgentStatus.error,
                 "the event of the project tab"
             )
-            try requireRings(3, in: window, s: s)
+            try requireRings(2, in: window, s: s)
             try requireDot(on: stripTab(second, of: project, in: window, s: s), .error, ringed: true, s: s)
         }
         await s.shot("failed-unseen", of: window)
@@ -303,7 +303,7 @@ enum AgentStatusScenario {
                 AgentStatus.error,
                 "the event of tab 1"
             )
-            try requireRings(3, in: window, s: s)
+            try requireRings(2, in: window, s: s)
         }
         try await s.prepare("The claude of tab 1 works again (UserPromptSubmit)") {
             send(.userPromptSubmit, from: agent, s: s)
