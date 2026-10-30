@@ -48,6 +48,11 @@ struct CodeSelectionCaretTests {
         return view
     }
 
+    @Test("The caret is the terminal's light grey, not the accent")
+    func caretColor() {
+        #expect(view().insertionPointColor == Theme.Color.textBody.nsColor)
+    }
+
     @Test("A selection made in one step has the caret at its end")
     func oneStep() {
         let view = view()

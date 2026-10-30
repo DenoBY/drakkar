@@ -166,7 +166,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         smartInsertDeleteEnabled = false
         drawsBackground = false
         backgroundColor = Theme.Color.surfaceTerminal.nsColor
-        insertionPointColor = Theme.Color.accent.nsColor
+        insertionPointColor = Theme.Color.textBody.nsColor
         selectedTextAttributes = [.backgroundColor: Theme.Color.termSelection.nsColor]
         textContainerInset = NSSize(width: FilesMetrics.codePadding, height: 0)
         textContainer?.lineFragmentPadding = 0
