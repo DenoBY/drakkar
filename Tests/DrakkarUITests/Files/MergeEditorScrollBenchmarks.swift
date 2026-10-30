@@ -71,14 +71,16 @@ struct MergeEditorScrollBenchmarks {
             scroll.reflectScrolledClipView(scroll.contentView)
             Bench.settle(window)
         }
-        Bench.measure("Merge… scroll step, columns together", steps: 200) { step in
-            move(to: 200 * row + CGFloat(step) * 40)
-        }
-        Bench.measure("Merge… scroll step, through the insertion", steps: 200) { step in
-            move(to: 1_990 * row + CGFloat(step) * 40)
-        }
-        Bench.measure("Merge… scroll step, over changes", steps: 400) { step in
-            move(to: 6_000 * row + CGFloat(step) * 40)
+        // Each run starts where it scrolls from: the jump there is no step.
+        for (label, start, steps) in [
+            ("columns together", 200 * row, 200),
+            ("through the insertion", 1_990 * row, 200),
+            ("over changes", 6_000 * row, 400),
+        ] {
+            move(to: start - 40)
+            Bench.measure("Merge… scroll step, \(label)", steps: steps) { step in
+                move(to: start + CGFloat(step) * 40)
+            }
         }
         window.makeFirstResponder(code)
         code.setSelectedRange(NSRange(location: (code.string as NSString).length, length: 0))

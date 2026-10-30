@@ -670,7 +670,8 @@ private final class MergeEditorCanvas: ClipWidthView {
         uniqueKeysWithValues: MergeEditorLayout.Column.allCases.map { ($0, RowControls()) }
     )
     private var spacingStyles: [CGFloat: NSParagraphStyle] = [:]
-    /// The result's column: the code view inside, wider than it and moved left by the offset.
+    /// The result's column: the code view inside, wider than it and moved left by the offset; the column's bounds
+    /// start the result's shift above its top, which brings the code view down to its rows.
     private let resultClip = FlippedView()
     /// Over the result's code padding while the code is scrolled sideways: text moved past the column's left
     /// edge is cut there, as in the other columns.
@@ -939,9 +940,9 @@ private final class MergeEditorCanvas: ClipWidthView {
 
     /// Puts the result's code view and each column's controls on the column's rows.
     private func placeRows() {
-        let shift = rowShift(.result)
-        textView.frame.origin.y = shift
-        resultPadding?.frame.origin.y = shift
+        // The result's column moves what it shows, not the code view: TextKit 2 lays its viewport out anew, several
+        // times slower, when the view itself moves.
+        resultClip.setBoundsOrigin(NSPoint(x: 0, y: -rowShift(.result)))
         for (column, layer) in controls {
             layer.frame = NSRect(x: 0, y: rowShift(column), width: bounds.width, height: bounds.height)
         }
@@ -1189,14 +1190,9 @@ private final class MergeEditorCanvas: ClipWidthView {
             width: columns.codeWidth(.result),
             height: bounds.height
         )
-        textView.frame = NSRect(
-            x: -shift,
-            y: rowShift(.result),
-            width: columns.codeWidth(.result) + maxOffset,
-            height: bounds.height
-        )
+        textView.frame = NSRect(x: -shift, y: 0, width: columns.codeWidth(.result) + maxOffset, height: bounds.height)
         // In the code view's rows, so the caret line's band and the changes' fills and outlines under it line up.
-        resultPadding?.frame = NSRect(x: 0, y: rowShift(.result), width: Dims.codePadding, height: bounds.height)
+        resultPadding?.frame = NSRect(x: 0, y: 0, width: Dims.codePadding, height: bounds.height)
         resultPadding?.isHidden = shift == 0
         placeRows()
         if moved { textView.textLayoutManager?.textViewportLayoutController.layoutViewport() }
