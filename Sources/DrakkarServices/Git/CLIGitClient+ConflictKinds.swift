@@ -136,10 +136,11 @@ extension CLIGitClient {
             let data = try await git(["cat-file", "blob", object], in: repository).stdout
             guard Self.readsAsText(data) else { return .whole(bytes: size) }
             guard entry.has(stage: 1) else { return .changed(added: Self.lineCount(data), removed: 0) }
-            let printed = try await git(["diff", "--numstat", entry.baseObject, object], in: repository)
+            let printed = try await git(["diff", "--numstat", "-z", entry.baseObject, object], in: repository)
             // Nothing printed: the same text as the base.
-            let counts = printed.stdoutText.split(separator: "\t").prefix(2).compactMap { Int($0) }
-            return counts.count == 2 ? .changed(added: counts[0], removed: counts[1]) : .changed(added: 0, removed: 0)
+            guard let stat = GitParser.numstat(printed.stdoutText).first else { return .changed(added: 0, removed: 0) }
+            guard let added = stat.additions, let removed = stat.deletions else { return .whole(bytes: size) }
+            return .changed(added: added, removed: removed)
         }
     }
 

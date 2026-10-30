@@ -395,19 +395,15 @@ package protocol GitClient: Sendable {
     /// Returns each file the stopped `operation` could not merge, with what each side did to it.
     func unmergedFiles(of operation: GitOperation, in repository: URL) async throws -> [UnmergedFile]
 
-    /// Resolves `paths` of the stopped `operation` with what `side` did: a text file checked out from it and
-    /// staged; a conflict no edit resolves by the choice that takes `side`'s
-    /// (``ConflictKind/choice(accepting:)``), as ``resolve(_:choosing:of:in:)`` makes it.
+    /// Resolves the text files `paths` of the stopped `operation`, which git left with conflict markers, with
+    /// what `side` did: each checked out from it over what the work tree holds and staged.
     ///
-    /// Paths no longer unmerged are left alone; both paths of a file against a link are one conflict. A file
-    /// edited since the stop goes to the Trash before `side`'s version takes its place.
-    /// - Returns: What came of the choices beyond their resolutions, as a submodule's folder left where it was.
+    /// Paths no longer unmerged are left alone. A conflict no edit resolves takes a choice of its own
+    /// (``resolve(_:choosing:of:in:)``), which asks before it loses work: one among `paths` refuses them all.
     /// - Throws: `GitError.operationChanged` when another stop took its place meanwhile, or none is left;
-    ///   `GitError.holdsRepository` or `GitError.trashFailed` when a folder or file could not be removed; or
-    ///   another `GitError`.
-    @discardableResult
+    ///   `GitError.commandFailed` when a path is a conflict no edit resolves, nothing changed; or another
+    ///   `GitError`.
     func accept(_ side: ConflictSide, paths: [String], of operation: GitOperation, in repository: URL) async throws
-        -> [ConflictChoiceOutcome]
 
     /// Returns what the conflict at `path` of the stopped `operation` is, what each side holds there and what
     /// the work tree does, for the user to choose how it is resolved.

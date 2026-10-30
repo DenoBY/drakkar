@@ -1568,9 +1568,7 @@ private actor DemoGit: GitClient {
     func startMerge(_ target: String, in repository: URL) async throws -> OperationStart { .finished }
     func startRebase(onto target: String, in repository: URL) async throws -> OperationStart { .finished }
     func unmergedFiles(of operation: GitOperation, in repository: URL) async throws -> [UnmergedFile] { [] }
-    func accept(_ side: ConflictSide, paths: [String], of operation: GitOperation, in repository: URL) async throws
-        -> [ConflictChoiceOutcome]
-    { [] }
+    func accept(_ side: ConflictSide, paths: [String], of operation: GitOperation, in repository: URL) async throws {}
     func conflictDetails(_ path: String, of operation: GitOperation, in repository: URL) async throws
         -> ConflictDetails?
     { nil }

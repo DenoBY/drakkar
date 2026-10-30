@@ -182,8 +182,9 @@ extension GitOperationTests {
     @Test("Accepting the workspace's side takes its text, binary and deletion; Continue commits the merge")
     func acceptBranchSide() async throws {
         let repo = try await workspaceAndTarget()
+        let git = repo.trashingClient
         let operation = try stop(try await git.startMerge("main", in: repo.url))
-        try await git.accept(.branch, paths: ["a.txt", "bin.dat", "gone.txt"], of: operation, in: repo.url)
+        try await git.accepting(.branch, paths: ["a.txt", "bin.dat", "gone.txt"], of: operation, in: repo.url)
         #expect(repo.read("a.txt") == "workspace\n")
         #expect(repo.read("bin.dat") == "workspace\u{0}")
         #expect(!repo.exists("gone.txt"))
@@ -191,7 +192,7 @@ extension GitOperationTests {
         #expect(left.unmergedPaths == ["b.txt"])
         #expect(try await git.unmergedFiles(of: left, in: repo.url).map(\.path) == ["b.txt"])
 
-        try await git.accept(.branch, paths: ["b.txt", "a.txt"], of: left, in: repo.url)
+        try await git.accepting(.branch, paths: ["b.txt", "a.txt"], of: left, in: repo.url)
         #expect(try await git.continueOperation(left, in: repo.url) == nil)
         #expect(try await repo.git("rev-list", "--parents", "-1", "HEAD").split(separator: " ").count == 3)
         #expect(try await repo.git("show", "HEAD:a.txt") == "workspace")
@@ -205,13 +206,27 @@ extension GitOperationTests {
     func acceptIncomingSide() async throws {
         let repo = try await workspaceAndTarget()
         let operation = try stop(try await git.startMerge("main", in: repo.url))
-        try await git.accept(.incoming, paths: operation.unmergedPaths, of: operation, in: repo.url)
+        try await git.accepting(.incoming, paths: operation.unmergedPaths, of: operation, in: repo.url)
         #expect(repo.read("a.txt") == "main\n")
         #expect(repo.read("bin.dat") == "main\u{0}")
         #expect(repo.read("gone.txt") == "main\n")
         #expect(try await git.unmergedFiles(of: operation, in: repo.url).isEmpty)
         #expect(try await git.continueOperation(operation, in: repo.url) == nil)
         #expect(try await repo.git("show", "HEAD:gone.txt") == "main")
+    }
+
+    @Test("Accept takes text files alone: a conflict no edit resolves among them refuses them all, nothing changed")
+    func acceptRefusesConflictKinds() async throws {
+        let repo = try await workspaceAndTarget()
+        let operation = try stop(try await git.startMerge("main", in: repo.url))
+        for path in ["bin.dat", "gone.txt"] {
+            await #expect(throws: GitError.self) {
+                try await git.accept(.incoming, paths: ["a.txt", path], of: operation, in: repo.url)
+            }
+        }
+        #expect(try await git.unmergedFiles(of: operation, in: repo.url).count == 4)
+        #expect(repo.read("a.txt")?.hasPrefix("<<<<<<<") == true)
+        #expect(repo.read("gone.txt") == "main\n")
     }
 
     @Test("A result written for a file is staged as it is, the file's mode kept")
@@ -299,7 +314,8 @@ extension GitOperationTests {
             ]
         )
 
-        try await git.accept(.branch, paths: ["a.txt", "gone.txt"], of: operation, in: repo.url)
+        let trashing = repo.trashingClient
+        try await trashing.accepting(.branch, paths: ["a.txt", "gone.txt"], of: operation, in: repo.url)
         #expect(repo.read("a.txt") == "feature\n")
         #expect(!repo.exists("gone.txt"))
         let next = try #require(try await git.continueOperation(operation, in: repo.url))

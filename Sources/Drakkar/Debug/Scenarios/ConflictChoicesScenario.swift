@@ -320,6 +320,8 @@ enum ConflictChoicesScenario {
             )
             let status = try await s.disk.porcelainStatus(of: repo)
             try s.check(status.isEmpty, "git status clean", got: status)
+            // Commit lays itself out again without the bar: its footer is pressed only once it fits.
+            _ = try s.ui.requireDialog("Commit to", in: window)
         }
         await s.shot("commit-merged", of: window)
 

@@ -38,7 +38,9 @@ final class GitHarness {
             url: URL(filePath: environment["DRAKKAR_SUPPORT_DIR"] ?? NSTemporaryDirectory() + "drakkar-git-support")
         )
         let runner = SystemProcessRunner()
-        let git = CLIGitClient(runner: runner)
+        // What a conflict's choice removes goes to a Trash in the demo folder, never the user's.
+        let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
+        let git = CLIGitClient(runner: runner) { _ = try trash($0) }
         let watcher = SystemFileWatcher()
         let homes = SandboxHomes(root: root)
         store = AppStore(

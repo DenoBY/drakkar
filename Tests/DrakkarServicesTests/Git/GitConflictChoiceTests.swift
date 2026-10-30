@@ -32,11 +32,7 @@ struct GitConflictChoiceTests {
 
     /// A client whose Trash is the folder `Trash` next to `repo`, never the user's.
     func client(trashingNextTo repo: TempRepository) -> CLIGitClient {
-        let bin = repo.sibling("Trash")
-        return CLIGitClient(runner: TempRepository.runner) { item in
-            try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
-            try FileManager.default.moveItem(at: item, to: bin.appending(path: item.lastPathComponent))
-        }
+        repo.trashingClient
     }
 
     /// The names of what went to the Trash of ``client(trashingNextTo:)``.
@@ -149,7 +145,7 @@ struct GitConflictChoiceTests {
         #expect(both.branch == .deleted && both.incoming == .deleted)
         try await git.resolve(both, choosing: .delete, of: operation, in: repo.url)
         // Accepting the branch's side keeps its new name and deletes the incoming one.
-        #expect(try await git.accept(.branch, paths: ["m.txt", "t.txt"], of: operation, in: repo.url).isEmpty)
+        #expect(try await git.accepting(.branch, paths: ["m.txt", "t.txt"], of: operation, in: repo.url).isEmpty)
         #expect(repo.exists("m.txt") && !repo.exists("t.txt"))
         try await finish(git, repo)
         #expect(try await repo.git("ls-tree", "--name-only", "HEAD") == "keep.txt\nm.txt")
@@ -357,7 +353,7 @@ struct GitConflictChoiceTests {
         try repo.write("lib.txt", "own\n", in: folder)
         let own = try await repo.commitAll("own", in: folder)
         let (operation, details) = try await details("lib", git, repo)
-        let outcome = try await git.accept(.incoming, paths: ["lib"], of: operation, in: repo.url)
+        let outcome = try await git.accepting(.incoming, paths: ["lib"], of: operation, in: repo.url)
         #expect(outcome == [.submoduleLeft(path: "lib", reason: .ownCommits)])
         #expect(details.onDisk.submoduleHead == own)
         #expect(try await repo.git("ls-files", "--stage", "lib").hasPrefix("160000 \(two) 0"))

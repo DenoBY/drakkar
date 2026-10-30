@@ -60,7 +60,7 @@ extension GitConflictChoiceTests {
         let (operation, details) = try await details("config~feature_pty", git, repo)
         #expect(details.kind == .fileAgainstFolder(name: "config", fileSide: .incoming))
         #expect(details.branch == .folder(files: 1))
-        #expect(try await git.accept(.incoming, paths: operation.unmergedPaths, of: operation, in: repo.url).isEmpty)
+        #expect(try await git.accepting(.incoming, paths: operation.unmergedPaths, of: operation, in: repo.url).isEmpty)
         #expect(repo.read("config") == "topic\n")
         try await finish(git, repo)
         #expect(try await repo.git("ls-tree", "-r", "--name-only", "HEAD") == "config\nkeep.txt")
@@ -209,7 +209,7 @@ extension GitConflictChoiceTests {
         let repo = try await linkOnMain()
         let git = client(trashingNextTo: repo)
         let operation = try #require(try await git.operationInProgress(in: repo.url))
-        try await git.accept(.incoming, paths: ["l", "l~topic"], of: operation, in: repo.url)
+        try await git.accepting(.incoming, paths: ["l", "l~topic"], of: operation, in: repo.url)
         #expect(repo.read("l") == "topic\n")
         try await finish(git, repo)
     }

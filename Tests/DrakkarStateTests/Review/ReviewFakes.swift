@@ -344,11 +344,8 @@ final class ReviewGit: GitClient, Sendable {
         }
     }
 
-    func accept(_ side: ConflictSide, paths: [String], of operation: GitOperation, in repository: URL) async throws
-        -> [ConflictChoiceOutcome]
-    {
+    func accept(_ side: ConflictSide, paths: [String], of operation: GitOperation, in repository: URL) async throws {
         try resolving(paths, of: operation, in: repository, call: "accept \(side) \(paths.joined(separator: ","))")
-        return []
     }
 
     func conflictDetails(_ path: String, of operation: GitOperation, in repository: URL) async throws

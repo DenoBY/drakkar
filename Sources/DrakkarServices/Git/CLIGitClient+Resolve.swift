@@ -86,36 +86,22 @@ extension CLIGitClient {
         Self.distinct(try await status(in: repository).unmerged).map { Self.unmergedFile($0, at: operation) }
     }
 
-    @discardableResult
     package func accept(
         _ side: ConflictSide,
         paths: [String],
         of operation: GitOperation,
         in repository: URL
-    ) async throws -> [ConflictChoiceOutcome] {
+    ) async throws {
         let (stop, entries) = try await sameStop(as: operation, in: repository)
         let wanted = Set(paths)
-        let chosen = entries.filter { wanted.contains($0.path) }
-        let texts = chosen.filter { stop.conflictKinds[$0.path] == nil }.map(\.path)
-        if !texts.isEmpty {
-            let option = Self.gitSide(side, at: stop).checkoutOption
-            try await git(["checkout", option] + Self.pathspec(texts), in: repository)
-            try await git(["add"] + Self.pathspec(texts), in: repository)
+        let chosen = Self.distinct(entries.filter { wanted.contains($0.path) }).map(\.path)
+        if let path = chosen.first(where: { stop.conflictKinds[$0] != nil }) {
+            throw GitError.commandFailed(command: "accept", status: -1, message: "\(path) needs a choice of its own")
         }
-        var outcomes: [ConflictChoiceOutcome] = []
-        var resolved = Set<String>()
-        for entry in chosen where stop.conflictKinds[entry.path] != nil && !resolved.contains(entry.path) {
-            guard let details = try await conflictDetails(entry.path, of: stop, in: repository) else { continue }
-            resolved.formUnion(details.paths)
-            let outcome = try await resolve(
-                details,
-                choosing: details.kind.choice(accepting: side),
-                of: stop,
-                in: repository
-            )
-            if outcome != .resolved { outcomes.append(outcome) }
-        }
-        return outcomes
+        guard !chosen.isEmpty else { return }
+        let option = Self.gitSide(side, at: stop).checkoutOption
+        try await git(["checkout", option] + Self.pathspec(chosen), in: repository)
+        try await git(["add"] + Self.pathspec(chosen), in: repository)
     }
 
     package func conflictDetails(_ path: String, of operation: GitOperation, in repository: URL) async throws

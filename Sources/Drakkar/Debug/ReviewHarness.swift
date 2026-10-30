@@ -59,7 +59,9 @@ final class ReviewHarness {
         let environment = ProcessInfo.processInfo.environment
         root = URL(filePath: environment["DRAKKAR_DEMO_ROOT"] ?? NSTemporaryDirectory() + "drakkar-review-demo")
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "review"
-        let git = CLIGitClient(runner: runner)
+        // What a conflict's choice removes goes to a Trash in the demo folder, never the user's.
+        let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
+        let git = CLIGitClient(runner: runner) { _ = try trash($0) }
         let claude = root.appending(path: "fake-claude.sh")
         let homes = SandboxHomes(root: root)
         let services = StoreServices(
