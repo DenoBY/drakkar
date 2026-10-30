@@ -494,4 +494,116 @@ struct MergeEditorModelTests {
         #expect(taken.changes[0].changedWords(of: .right, line: 0).isEmpty)
         #expect(taken.changes[0].changedBaseWords(line: 0).isEmpty)
     }
+
+    @Test("A change is typed by what it does to the base; one made alike by its one edit")
+    func changeTypes() {
+        var versions = Versions()
+        versions.same("a", 2)
+        versions.change(base: [], left: ["added"])
+        versions.same("b", 2)
+        versions.change(base: ["dropped"], right: [])
+        versions.same("c", 2)
+        versions.change(base: ["old"], left: ["new"])
+        versions.same("d", 2)
+        versions.change(base: ["both"], left: ["left"], right: [])
+        versions.same("e", 2)
+        versions.change(base: ["gone"], left: [], right: [])
+        versions.same("f", 2)
+        versions.change(base: [], left: ["same"], right: ["same"])
+        versions.same("g", 2)
+        let model = versions.model
+        #expect(
+            model.changes.map(\.kind) == [
+                .oneSide(.left), .oneSide(.right), .oneSide(.left), .conflict, .alike, .alike,
+            ]
+        )
+        #expect(model.changes.map(\.type) == [.added, .deleted, .modified, .conflict, .deleted, .added])
+    }
+
+    @Test("Taking one side of a conflict leaves the other waiting until it goes after it or is ignored")
+    func waitingSide() {
+        var model = Self.sample.model
+        #expect(model.changes.allSatisfy { $0.waitingSide == nil })
+        model.apply(.left, at: 0)
+        #expect(model.changes[0].waitingSide == nil)
+        model.apply(.left, at: 2)
+        #expect(model.changes[2].waitingSide == .right && !model.changes[2].isResolved)
+        model.apply(.right, at: 2)
+        #expect(model.changes[2].waitingSide == nil && model.changes[2].isResolved)
+        model.apply(.right, at: 4)
+        #expect(model.changes[4].waitingSide == .left)
+        model.ignore(.left, at: 4)
+        #expect(model.changes[4].waitingSide == nil)
+
+        var edited = Self.sample.model
+        edited.apply(.right, at: 2)
+        #expect(edited.changes[2].waitingSide == .left)
+        edited.editResult(lines: edited.changes[2].resultRange, with: ["c mine"])
+        #expect(edited.changes[2].waitingSide == nil)
+
+        var ignored = Self.sample.model
+        ignored.ignore(.left, at: 2)
+        #expect(ignored.changes[2].waitingSide == nil)
+    }
+
+    @Test("A change marks its result lines once a side is taken, it is joined or edited; ignored marks none")
+    func resultMarkers() {
+        var versions = Versions()
+        versions.same("a", 6)
+        versions.change(base: ["one"], left: ["one left", "two left"])
+        versions.same("b", 6)
+        versions.change(
+            base: ["files = await diff()"],
+            left: ["files = await diff(ws)"],
+            right: ["files = try await diff()"]
+        )
+        versions.same("c", 6)
+        versions.change(base: ["x"], left: ["x left"], right: ["x right"])
+        versions.same("d", 6)
+        var model = versions.model
+        #expect(model.resultMarkers == Array(repeating: nil, count: model.result.count))
+
+        model.apply(.left, at: 0)
+        model.resolveSimple()
+        model.apply(.right, at: 2)
+        var markers = model.resultMarkers
+        #expect(markers.count == model.result.count)
+        #expect(Array(markers[model.changes[0].resultRange]) == [.changed, .added])
+        #expect(Array(markers[model.changes[1].resultRange]) == [.merged])
+        #expect(model.changes[2].waitingSide == .left)
+        #expect(Array(markers[model.changes[2].resultRange]) == [.changed])
+        #expect(markers.count { $0 != nil } == 4)
+
+        model.apply(.left, at: 2)
+        #expect(Array(model.resultMarkers[model.changes[2].resultRange]) == [.changed, .added])
+        model.editResult(lines: model.changes[1].resultRange, with: ["files = try await diff(ws, all)"])
+        #expect(Array(model.resultMarkers[model.changes[1].resultRange]) == [.changed])
+
+        var ignored = versions.model
+        ignored.ignore(.left, at: 0)
+        ignored.ignore(.left, at: 2)
+        ignored.ignore(.right, at: 2)
+        #expect(ignored.changes[0].isResolved && ignored.changes[2].isResolved)
+        markers = ignored.resultMarkers
+        #expect(markers.allSatisfy { $0 == nil })
+
+        var edited = versions.model
+        edited.editResult(lines: edited.changes[2].resultRange, with: ["x mine", "y mine"])
+        #expect(Array(edited.resultMarkers[edited.changes[2].resultRange]) == [.changed, .added])
+    }
+
+    @Test("A hand edit between the changes marks the lines it made, matched against the base")
+    func gapMarkers() {
+        var model = Self.sample.model
+        model.editResult(lines: 20..<21, with: ["w8", "typed"])
+        model.editResult(lines: 0..<1, with: ["u1 edited"])
+        model.editResult(lines: 5..<6, with: [])
+        #expect(model.changes.allSatisfy { !$0.isEdited })
+        let markers = model.resultMarkers
+        #expect(markers.count == model.result.count)
+        #expect(markers[0] == .changed)
+        #expect(model.result[19] == "w8" && markers[19] == nil)
+        #expect(model.result[20] == "typed" && markers[20] == .changed)
+        #expect(markers.count { $0 != nil } == 2)
+    }
 }

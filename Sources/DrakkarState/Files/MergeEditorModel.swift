@@ -67,6 +67,28 @@ package struct MergeEditorModel: Sendable, Hashable {
         case ignored
     }
 
+    /// What a change does to the base, and so the colour it waits in.
+    package enum ChangeType: Sendable, Hashable {
+        /// Lines where the base had none.
+        case added
+        /// Base lines the side dropped.
+        case deleted
+        /// Base lines the side changed.
+        case modified
+        /// Both sides changed the base differently.
+        case conflict
+    }
+
+    /// The mark beside a result line that differs from the base.
+    package enum ResultMarker: Sendable, Hashable {
+        /// Joined by Resolve simple.
+        case merged
+        /// In place of a base line.
+        case changed
+        /// Past the base lines of its change.
+        case added
+    }
+
     /// One place where a side changed the base.
     package struct Change: Sendable, Hashable {
         package let kind: Kind
@@ -103,6 +125,28 @@ package struct MergeEditorModel: Sendable, Hashable {
 
         package func range(of side: Side) -> Range<Int> {
             side == .left ? leftRange : rightRange
+        }
+
+        /// What the change does to the base; a change both sides made alike is typed by its one edit.
+        package var type: ChangeType {
+            let lines: [String]
+            switch kind {
+            case .conflict: return .conflict
+            case .oneSide(let side): lines = self.lines(of: side)
+            case .alike: lines = left
+            }
+            if base.isEmpty { return .added }
+            return lines.isEmpty ? .deleted : .modified
+        }
+
+        /// The side of a conflict still waiting after the other was taken, `nil` in any other state.
+        ///
+        /// The conflict stays unresolved: the side can go after the taken one or be ignored.
+        package var waitingSide: Side? {
+            guard kind.isConflict, !isResolved else { return nil }
+            if leftState == .taken, rightState == .open { return .right }
+            if rightState == .taken, leftState == .open { return .left }
+            return nil
         }
 
         package var resolution: Resolution {
@@ -193,6 +237,16 @@ package struct MergeEditorModel: Sendable, Hashable {
                 while upper > lower, isSpace(units[upper - 1]) { upper -= 1 }
                 return lower < upper ? lower..<upper : nil
             }
+        }
+
+        /// The marker at a line of the change in the result, `nil` while the result keeps the base there.
+        ///
+        /// - Parameter offset: The line's index in `resultRange`.
+        /// - Returns: Merged for a join, changed in place of a base line, added past the base lines.
+        fileprivate func resultMarker(line offset: Int) -> ResultMarker? {
+            if isMerged { return .merged }
+            guard isEdited || leftState == .taken || rightState == .taken else { return nil }
+            return offset < base.count ? .changed : .added
         }
 
         /// Whether Resolve simple joins it: a conflict of different words nobody took, ignored or edited yet.
@@ -470,6 +524,28 @@ package struct MergeEditorModel: Sendable, Hashable {
             floor = upper
         }
         settleCurrent()
+    }
+
+    /// The marker of each result line, `nil` where it keeps the base.
+    ///
+    /// A change marks its lines once a side is taken, it is joined or it is edited by hand; a hand edit
+    /// between changes marks the lines it made, found by matching the run against the base.
+    package var resultMarkers: [ResultMarker?] {
+        var markers = [ResultMarker?](repeating: nil, count: result.count)
+        for change in changes {
+            for (offset, line) in change.resultRange.enumerated() { markers[line] = change.resultMarker(line: offset) }
+        }
+        for gap in 0...changes.count {
+            let lines = gapLines(gap)
+            let run = Array(result[lines.result])
+            let original = Array(base[lines.base])
+            guard run != original else { continue }
+            let kept = Set(LineDiff.matches(original, run).map(\.b))
+            for offset in run.indices where !kept.contains(offset) {
+                markers[lines.result.lowerBound + offset] = .changed
+            }
+        }
+        return markers
     }
 
     // MARK: - Counting
