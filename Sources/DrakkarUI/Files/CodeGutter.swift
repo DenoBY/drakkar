@@ -75,7 +75,18 @@ struct LineIndex {
 final class CodeGutter: NSRulerView {
     weak var codeView: CodeTextView?
     var lines = LineIndex() {
-        didSet { needsDisplay = true }
+        didSet {
+            numberColumn = FilesMetrics.numberColumn(lineCount: lines.lineCount)
+            needsDisplay = true
+        }
+    }
+    /// Width of the numbers' column, grown with the digits of the last line's number.
+    private var numberColumn = FilesMetrics.numberColumn {
+        didSet {
+            guard numberColumn != oldValue else { return }
+            ruleThickness = numberColumn + FilesMetrics.changeBarWidth + FilesMetrics.gutterDivider
+            scrollView?.tile()
+        }
     }
     /// Change kind by one-based line, kept with `changes` so drawing only looks it up.
     private var changedByLine: [Int: LineChange.Kind] = [:]
@@ -166,7 +177,7 @@ final class CodeGutter: NSRulerView {
         change: LineChange.Kind?
     ) {
         let font = FilesFonts.code
-        let right = FilesMetrics.numberColumn - FilesMetrics.numberPadding
+        let right = numberColumn - FilesMetrics.numberPadding
         let natural = font.ascender - font.descender
         let height = FilesMetrics.codeLineHeight
         if isCaretLine {
@@ -181,7 +192,7 @@ final class CodeGutter: NSRulerView {
         let width = number.size().width
         number.draw(at: NSPoint(x: right - width, y: y + (height - natural) / 2 - (font.leading / 2)))
         guard let change else { return }
-        let barX = FilesMetrics.numberColumn
+        let barX = numberColumn
         switch change {
         case .added, .changed:
             (change == .added ? Theme.Color.statusDone : Theme.Color.statusWorking).nsColor.setFill()
@@ -197,7 +208,7 @@ final class CodeGutter: NSRulerView {
         let tick = FilesMetrics.removedTick
         // As wide as before, ending at the bar's right edge so it stays inside the gutter.
         let width = FilesMetrics.changeBarWidth * 2
-        let x = FilesMetrics.numberColumn + FilesMetrics.changeBarWidth - width
+        let x = numberColumn + FilesMetrics.changeBarWidth - width
         NSRect(x: x, y: y - tick / 2, width: width, height: tick).fill()
     }
 

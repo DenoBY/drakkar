@@ -81,6 +81,8 @@ enum FilesMetrics {
     /// Gutter: numbers in 50 (10 of it padding), a 3 wide change bar against the gutter's right
     /// edge, a 1-point divider; the code starts 10 past the divider.
     static let numberColumn: CGFloat = 50
+    /// Digits the 50-point number column fits; each digit past them widens it by one column.
+    static let numberColumnDigits = 4
     static let numberPadding: CGFloat = 10
     static let changeBarWidth: CGFloat = 3
     static let gutterDivider: CGFloat = 1
@@ -90,6 +92,13 @@ enum FilesMetrics {
     /// The gutter's whole width, and where the code starts; the comparison's columns use the same.
     static let gutterWidth: CGFloat = numberColumn + changeBarWidth + gutterDivider
     static let codeOrigin: CGFloat = gutterWidth + codePadding
+
+    /// The editor's number column for a file of `lineCount` lines: wider than ``numberColumn``
+    /// once the numbers have more than ``numberColumnDigits`` digits, so they keep their left space.
+    static func numberColumn(lineCount: Int) -> CGFloat {
+        let extra = max(0, String(max(1, lineCount)).count - numberColumnDigits)
+        return numberColumn + (CGFloat(extra) * CodeTextView.columnWidth).rounded(.up)
+    }
     /// Change map right of the code.
     static let changeMapWidth: CGFloat = 10
     static let changeMapInset: CGFloat = 2
