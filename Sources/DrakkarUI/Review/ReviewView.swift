@@ -355,10 +355,12 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         emptyWords = [title, error]
     }
 
-    /// Keeps the notices above the footer while it is shown.
+    /// Keeps the notices above the footer while it is shown under them: with the Git log open the footer
+    /// sits above the log, and the notices stay in the corner as in every other mode.
     private func liftNotices() {
         guard let window, let host = OverlayHost.of(window) else { return }
-        if !footer.isHidden && !isHiddenOrHasHiddenAncestor {
+        let footerUnderNotices = convert(bounds, to: nil).minY <= host.noticeBase
+        if !footer.isHidden && !isHiddenOrHasHiddenAncestor && footerUnderNotices {
             host.noticeLift = ReviewMetrics.footerHeight
             liftsNotices = true
         } else if liftsNotices {
