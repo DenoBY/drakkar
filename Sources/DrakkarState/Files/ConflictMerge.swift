@@ -19,12 +19,14 @@ package struct ConflictMerge: Sendable, Hashable {
     /// What the result is: `main after the merge`.
     package var result: String { OperationText.mergeResult(operation) }
 
-    /// Returns true when Merge… opens `path` of `operation`: a text file git still waits on.
+    /// Returns true when Merge… opens `path` of `operation`: a text file git still waits on, with markers or
+    /// merged without them as `.gitattributes` asks.
     ///
-    /// A binary file, a side's deletion and the other conflicts no edit of the file resolves are left to
-    /// the file itself or a terminal.
+    /// A binary file, a side's deletion and the other conflicts no edit of the file resolves are resolved by
+    /// a choice instead.
     package static func opens(_ path: String, of operation: GitOperation) -> Bool {
-        operation.conflictedPaths.contains(path) && !operation.terminalPaths.contains(path)
+        operation.conflictedPaths.contains(path)
+            && (!operation.terminalPaths.contains(path) || operation.conflictKinds[path] == .unmarkedText)
     }
 }
 

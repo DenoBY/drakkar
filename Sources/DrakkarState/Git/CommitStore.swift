@@ -135,8 +135,8 @@ package final class CommitStore {
             && !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (!included.isEmpty || isAmending)
     }
 
-    /// The files of the stopped merge or rebase not resolved yet, with the tooltip of their Resolve…:
-    /// Files for a text file with markers, a terminal for any other kind.
+    /// The files of the stopped merge or rebase not resolved yet, with the tooltip of their Resolve…: Merge…
+    /// for a text file, the choices of Resolve conflict for any other kind.
     package var resolveHints: [String: String] {
         guard let operation else { return [:] }
         return Dictionary(
@@ -460,7 +460,8 @@ package final class CommitStore {
         await finishOperation { project, copy in await project.skipOperation(operation, in: copy) }
     }
 
-    /// Returns true when Resolve… of `path` opens Merge…: a text file the stop still waits on.
+    /// Returns true when Resolve… of `path` opens Merge…: a text file the stop still waits on; any other
+    /// conflict opens Resolve conflict (``openConflict(_:)``).
     package func opensMerge(_ path: String) -> Bool {
         operation.map { ConflictMerge.opens(path, of: $0) } ?? false
     }
@@ -484,6 +485,33 @@ package final class CommitStore {
     /// shows under the message.
     package func applyMerge(_ merge: ConflictMerge, text: String) async {
         await finishOperation { project, _ in await project.applyConflictMerge(merge, text: text) }
+    }
+
+    /// Reads `path` of the stop for Resolve conflict (Resolve… of a conflict no edit of the file resolves);
+    /// `nil` when it does not open, the reason under the message.
+    ///
+    /// Either path of a file against a link opens the pair. A conflict resolved meanwhile reads the copy again.
+    package func openConflict(_ path: String) async -> ConflictPick? {
+        guard phase == .ready, let operation, operation.conflictedPaths.contains(path), !opensMerge(path) else {
+            return nil
+        }
+        let copy = copy
+        do {
+            let pick = try await project.conflictPick(path, of: operation, in: copy.path)
+            // Re-check after await: another copy may have been picked meanwhile.
+            guard copy === self.copy else { return nil }
+            if pick == nil { await load() }
+            return pick
+        } catch {
+            if copy === self.copy { self.error = error.detail }
+            return nil
+        }
+    }
+
+    /// Resolves the conflict of `pick` with `choice`, after the question it asked when it loses work, then
+    /// reads the copy again; a refusal shows under the message.
+    package func resolveConflict(_ pick: ConflictPick, choosing choice: ConflictChoice) async {
+        await finishOperation { project, _ in await project.resolveConflict(pick, choosing: choice) }
     }
 
     private func finishOperation(_ run: (ProjectStore, WorkspaceModel) async -> String?) async {

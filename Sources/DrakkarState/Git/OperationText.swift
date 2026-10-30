@@ -227,10 +227,20 @@ package enum OperationText {
             : "Continue in the bar above goes on: the rebase commits each replayed commit itself"
     }
 
-    /// The tooltip of Resolve… on `path`, a conflicted file of `operation`.
+    /// The tooltip of Resolve… on `path`, a conflicted file of `operation`: what Merge… or Resolve conflict
+    /// offers for its kind.
     package static func resolveHint(_ path: String, of operation: GitOperation) -> String {
-        operation.terminalPaths.contains(path)
-            ? "Resolve it in a terminal: git add or git rm" : "Opens Merge…: both versions beside the result"
+        switch operation.conflictKinds[path] {
+        case nil:
+            operation.terminalPaths.contains(path)
+                ? "Resolve it in a terminal: git add or git rm" : "Opens Merge…: both versions beside the result"
+        case .unmarkedText: "Open in Merge…"
+        case .deletedOnOneSide: "Keep or delete it"
+        case .deletedOnBoth: "Delete it"
+        case .whole, .link, .submodule: "Choose a side"
+        case .fileAgainstFolder: "Keep the file or the folder"
+        case .fileAgainstLink: "Keep the file or the link"
+        }
     }
 
     private static func branch(_ operation: GitOperation) -> String {
