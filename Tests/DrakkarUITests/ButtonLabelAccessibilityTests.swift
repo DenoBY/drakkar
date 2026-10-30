@@ -10,8 +10,8 @@ struct ButtonLabelAccessibilityTests {
     @Test("A button keeps the accessibility label it is given; without one it reads its title, else its tooltip")
     func labels() {
         let icon = ChromeButton(icon: .eyeOff, style: .statusIcon)
-        icon.setAccessibilityLabel("Show ignored files")
-        #expect(icon.accessibilityLabel() == "Show ignored files")
+        icon.setAccessibilityLabel("Show excluded folders")
+        #expect(icon.accessibilityLabel() == "Show excluded folders")
         let titled = ChromeButton("Run", style: .secondary)
         #expect(titled.accessibilityLabel() == "Run")
         let tipped = ChromeButton(icon: .search, style: .statusIcon)
@@ -21,19 +21,19 @@ struct ButtonLabelAccessibilityTests {
 
     @Test("The tree's header buttons are named: their icons alone say nothing")
     func treeControls() {
-        let controls = TreeControls(locates: true, togglesIgnored: true)
+        let controls = TreeControls(locates: true, togglesExcluded: true)
         let names = controls.subviews.compactMap { ($0 as? ChromeButton)?.accessibilityLabel() }
-        #expect(names == ["Select opened file", "Expand all", "Collapse all", "Show ignored files"])
+        #expect(names == ["Select opened file", "Expand all", "Collapse all", "Show excluded folders"])
     }
 
-    @Test("The eye says what a press does: show the ignored files, or hide them again")
+    @Test("The eye says what a press does: show the excluded folders, or hide them again")
     func eyeToggles() throws {
-        let controls = TreeControls(locates: false, togglesIgnored: true)
+        let controls = TreeControls(locates: false, togglesExcluded: true)
         let eye = try #require(controls.subviews.compactMap { $0 as? ChromeButton }.last)
         let folds = TreeFolds(canExpand: false, canCollapse: false)
-        controls.update(folds, hidesIgnored: false)
-        #expect(eye.accessibilityLabel() == "Hide ignored files")
-        controls.update(folds, hidesIgnored: true)
-        #expect(eye.accessibilityLabel() == "Show ignored files")
+        controls.update(folds, hidesExcluded: false)
+        #expect(eye.accessibilityLabel() == "Hide excluded folders")
+        controls.update(folds, hidesExcluded: true)
+        #expect(eye.accessibilityLabel() == "Show excluded folders")
     }
 }

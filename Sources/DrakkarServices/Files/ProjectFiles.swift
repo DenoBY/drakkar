@@ -47,10 +47,10 @@ package struct TextSearchRequest: Sendable, Hashable {
     package var folder: String?
     /// File name pattern such as `*.py`; `nil` for every file.
     package var mask: String?
-    /// Also searches files git ignores, and tool folders such as `node_modules` outside a repository.
-    package var includesIgnored: Bool
+    /// Also searches the excluded folders such as `node_modules`; files git ignores are searched either way.
+    package var includesExcluded: Bool
     /// Folders relative to the copy's root the search leaves out: the repositories of a folder of several,
-    /// which are searched one by one.
+    /// which are searched one by one, and the hidden worktrees.
     package var leftOut: [String]
 
     package init(
@@ -60,7 +60,7 @@ package struct TextSearchRequest: Sendable, Hashable {
         isRegex: Bool = false,
         folder: String? = nil,
         mask: String? = nil,
-        includesIgnored: Bool = false,
+        includesExcluded: Bool = false,
         leftOut: [String] = []
     ) {
         self.pattern = pattern
@@ -69,7 +69,7 @@ package struct TextSearchRequest: Sendable, Hashable {
         self.isRegex = isRegex
         self.folder = folder
         self.mask = mask
-        self.includesIgnored = includesIgnored
+        self.includesExcluded = includesExcluded
         self.leftOut = leftOut
     }
 }
@@ -119,16 +119,18 @@ package protocol ProjectFiles: Sendable {
     ///
     /// - Throws: ``ProjectFilesError/failed(_:)`` when the folder cannot be read, such as without permission.
     func entries(of folder: URL) async throws -> [FolderEntry]
-    /// Lists the files inside ignored entries of a copy, for Open file's Include ignored.
+    /// Lists the files inside ignored entries of a copy, for Open file and Expand all.
     ///
     /// Symbolic links to folders are not followed; `.git` and `.DS_Store` are skipped.
     /// - Parameters:
     ///   - entries: Ignored entries relative to `root`; a folder ends with `/`.
     ///   - root: The copy's root.
     ///   - limit: Files to return at most.
+    ///   - includingExcluded: False to skip excluded folders, `tmp/node_modules` inside an ignored one too,
+    ///     so they do not use up `limit`.
     /// - Returns: Paths relative to `root`.
     /// - Throws: `CancellationError` when the task is cancelled, as a newer list replaces this one.
-    func ignoredFiles(_ entries: [String], in root: URL, limit: Int) async throws -> [String]
+    func ignoredFiles(_ entries: [String], in root: URL, limit: Int, includingExcluded: Bool) async throws -> [String]
     /// Reads a whole file.
     func read(_ file: URL) async throws -> Data
     /// Returns the size of a file in bytes, its links followed, without reading it; `nil` when there
@@ -164,7 +166,7 @@ package protocol ProjectFiles: Sendable {
     func move(_ source: URL, to destination: URL) async throws
     /// Moves a file or folder to the Trash.
     func trash(_ item: URL) async throws
-    /// Finds the lines that match in a copy's files (`git grep`, also outside a repository).
+    /// Finds the lines that match in a copy's files, ignored ones too (`git grep`, also outside a repository).
     ///
     /// Lines are found by git; callers locate the matches inside each line themselves.
     /// - Parameters:
@@ -268,16 +270,26 @@ package struct SystemProjectFiles: ProjectFiles {
     }
 
     @concurrent
-    package func ignoredFiles(_ entries: [String], in root: URL, limit: Int) async throws -> [String] {
-        try Self.walkIgnored(entries, in: root, limit: limit)
+    package func ignoredFiles(
+        _ entries: [String],
+        in root: URL,
+        limit: Int,
+        includingExcluded: Bool
+    ) async throws -> [String] {
+        try Self.walkIgnored(entries, in: root, limit: limit, includingExcluded: includingExcluded)
     }
 
     /// Lists the files of the ignored `entries` one level at a time across all of them, so a file near the
     /// root comes before the deep contents of a big folder, such as build output, use up `limit`.
-    private static func walkIgnored(_ entries: [String], in root: URL, limit: Int) throws -> [String] {
+    private static func walkIgnored(
+        _ entries: [String],
+        in root: URL,
+        limit: Int,
+        includingExcluded: Bool
+    ) throws -> [String] {
         var files: [String] = []
         var folders: [String] = []
-        for entry in entries {
+        for entry in entries where includingExcluded || !NoisePaths.isExcluded(entry) {
             if entry.hasSuffix("/") {
                 if !NestedRepositories.holdsRepository(root.appending(path: entry, directoryHint: .isDirectory)) {
                     folders.append(entry)
@@ -289,14 +301,21 @@ package struct SystemProjectFiles: ProjectFiles {
         var next = 0
         while next < folders.count, files.count < limit {
             try Task.checkCancellation()
-            readFolder(folders[next], in: root, files: &files, folders: &folders)
+            readFolder(folders[next], in: root, includingExcluded: includingExcluded, files: &files, folders: &folders)
             next += 1
         }
         return Array(files.prefix(limit))
     }
 
-    /// Appends the regular files of the ignored folder `folder` to `files`, and its folders to `folders`.
-    private static func readFolder(_ folder: String, in root: URL, files: inout [String], folders: inout [String]) {
+    /// Appends the regular files of the ignored folder `folder` to `files`, and its folders to `folders`;
+    /// excluded folders only when `includingExcluded`.
+    private static func readFolder(
+        _ folder: String,
+        in root: URL,
+        includingExcluded: Bool,
+        files: inout [String],
+        folders: inout [String]
+    ) {
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isDirectoryKey]
         guard
             let items = try? FileManager.default.contentsOfDirectory(
@@ -309,7 +328,8 @@ package struct SystemProjectFiles: ProjectFiles {
             let isFolder = values?.isDirectory == true
             if isLeftOut(item, isFolder: isFolder) { continue }
             if isFolder {
-                folders.append(folder + item.lastPathComponent + "/")
+                let path = folder + item.lastPathComponent + "/"
+                if includingExcluded || !NoisePaths.isExcluded(path) { folders.append(path) }
             } else if values?.isRegularFile == true {
                 files.append(folder + item.lastPathComponent)
             }
@@ -492,9 +512,9 @@ package struct SystemProjectFiles: ProjectFiles {
         isRepository: Bool,
         limit: Int
     ) async throws -> [GrepLine] {
-        // Outside a repository git greps the folder's files with --no-index.
-        var arguments = GitParser.grepArguments + [isRepository ? "--untracked" : "--no-index"]
-        if isRepository, request.includesIgnored { arguments.append("--no-exclude-standard") }
+        // Outside a repository git greps the folder's files with --no-index; in one, ignored files too.
+        var arguments =
+            GitParser.grepArguments + (isRepository ? ["--untracked", "--no-exclude-standard"] : ["--no-index"])
         if !request.matchCase { arguments.append("-i") }
         if request.wholeWords { arguments.append("-w") }
         if request.isRegex {
@@ -505,8 +525,7 @@ package struct SystemProjectFiles: ProjectFiles {
         arguments += ["-e", request.pattern, "--"]
         arguments += Self.pathspecs(folder: request.folder, mask: request.mask)
         arguments += request.leftOut.map { ":(exclude,top,literal)\($0)" }
-        // A plain folder has no ignore rules: its tool folders stand in for them.
-        if !isRepository, !request.includesIgnored { arguments += Self.noiseExclusions }
+        if !request.includesExcluded { arguments += Self.noiseExclusions }
         var result = try await runGrep(arguments, in: root, limit: limit)
         if result.status > 1, request.isRegex, result.stderrText.contains("PCRE") {
             // A git built without PCRE: extended regular expressions cover the common cases.
@@ -533,10 +552,10 @@ package struct SystemProjectFiles: ProjectFiles {
         }
     }
 
-    /// Pathspecs that leave the noise folders out of a search of a plain folder.
+    /// Pathspecs that leave the excluded folders out of a search, whatever their case.
     static let noiseExclusions: [String] =
-        NoisePaths.anywhere.subtracting(NoisePaths.alwaysHidden).sorted().map { ":(exclude,top,glob)**/\($0)/**" }
-        + NoisePaths.rootOnly.sorted().map { ":(exclude,top,glob)\($0)/**" }
+        NoisePaths.excludedAnywhere.sorted().map { ":(exclude,top,glob,icase)**/\($0)/**" }
+        + NoisePaths.rootOnly.sorted().map { ":(exclude,top,glob,icase)\($0)/**" }
 
     /// A folder name inside a glob pathspec: `*`, `?`, `[` and `\` match themselves.
     static func escapingGlob(_ text: String) -> String {
@@ -603,7 +622,7 @@ package struct SystemProjectFiles: ProjectFiles {
         text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
     }
 
-    /// Lists a plain folder: noise folders such as `node_modules` stand for ignored ones and are not entered,
+    /// Lists a plain folder: excluded folders such as `node_modules` stand for ignored ones and are not entered,
     /// nor are the first-level `folders` left out.
     private static func walk(_ root: URL, leavingOut folders: Set<String> = []) throws -> FileListing {
         let manager = FileManager.default
@@ -627,7 +646,7 @@ package struct SystemProjectFiles: ProjectFiles {
             if isFolder {
                 if folders.contains(relative) {
                     enumerator.skipDescendants()
-                } else if NoisePaths.isNoise(relative + "/") {
+                } else if NoisePaths.isExcluded(relative + "/") {
                     ignored.append(relative + "/")
                     enumerator.skipDescendants()
                 }

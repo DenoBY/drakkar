@@ -44,7 +44,7 @@ struct FileTreeTests {
 
     @Test("Project shows the disk: folders first, ignored entries dimmed, a read chain of single folders joined")
     func projectRows() {
-        let rows = tree.rows(filter: .project, expanded: ["daemon"], showsIgnored: true)
+        let rows = tree.rows(filter: .project, expanded: ["daemon"], showsExcluded: true)
         #expect(
             rows.map(\.name) == [
                 ".venv", "daemon", "__pycache__", "conn.py", "session.py", "node_modules", "Sources/Drakkar", ".env",
@@ -57,21 +57,96 @@ struct FileTreeTests {
         #expect(rows.first { $0.name == "scratch.py" }?.mark == .untracked)
         #expect(rows.first { $0.name == "__pycache__" }?.mark == .ignored)
         #expect(rows.first { $0.name == ".env" }?.mark == .ignored)
+        #expect(rows.first { $0.name == "__pycache__" }?.isExcluded == true)
+        #expect(rows.first { $0.name == ".env" }?.isExcluded == false)
         #expect(rows.first { $0.name == "Sources/Drakkar" }?.id == "Sources/Drakkar/")
         #expect(rows.first { $0.name == "conn.py" }?.depth == 1)
     }
 
-    @Test("The eye hides ignored files and folders; Changes lists changed files only, folders closed")
+    @Test("Without the eye excluded folders stay out, ignored files show; Changes lists changed files, folders closed")
     func hiddenAndChanges() {
-        let hidden = tree.rows(filter: .project, expanded: ["daemon"], showsIgnored: false)
+        let hidden = tree.rows(filter: .project, expanded: ["daemon"], showsExcluded: false)
         #expect(
             hidden.map(\.name) == [
-                "daemon", "conn.py", "session.py", "Sources/Drakkar", ".gitignore", "README.md", "scratch.py",
+                "daemon", "conn.py", "session.py", "Sources/Drakkar", ".env", ".gitignore", "README.md", "scratch.py",
             ]
         )
-        let changes = tree.rows(filter: .changes, expanded: ["daemon"], showsIgnored: true)
+        let changes = tree.rows(filter: .changes, expanded: ["daemon"], showsExcluded: true)
         #expect(changes.map(\.name) == ["daemon", "conn.py", "scratch.py"])
-        #expect(tree.rows(filter: .changes, expanded: [], showsIgnored: true).first?.isExpanded == false)
+        #expect(tree.rows(filter: .changes, expanded: [], showsExcluded: true).first?.isExpanded == false)
+    }
+
+    @Test("Excluded folders hide by name whatever git says or their case; ignored ones show grey")
+    func excludedFolders() {
+        let disk = FileTree(
+            contents: [
+                "": Self.folder(".claude/", ".idea/", "src/", "Vendor/", "CLAUDE.md"),
+                ".claude": Self.folder("skills/", "settings.json"),
+                ".idea": Self.folder("workspace.xml"),
+                "src": Self.folder("main.swift", "vendor/"),
+            ],
+            files: [".idea/workspace.xml", "src/main.swift", "src/vendor/a.swift"],
+            ignored: [".claude/", "CLAUDE.md", "Vendor/"],
+            marks: [".idea/workspace.xml": .untracked, "src/vendor/a.swift": .modified],
+            isListed: true
+        )
+        let rows = disk.rows(filter: .project, expanded: [".claude", "src"], showsExcluded: false)
+        // `vendor` is excluded only at the root: in `src` it is sources.
+        #expect(
+            rows.map(\.id) == [
+                ".claude/", ".claude/skills/", ".claude/settings.json", "src/", "src/vendor/", "src/main.swift",
+                "CLAUDE.md",
+            ]
+        )
+        #expect(rows.first { $0.id == ".claude/" }?.isDimmed == true)
+        #expect(rows.first { $0.id == ".claude/" }?.word == "ignored")
+        #expect(rows.first { $0.id == ".claude/" }?.opensWithExpandAll == true)
+
+        let all = disk.rows(filter: .project, expanded: [".idea"], showsExcluded: true)
+        let shownAgain = all.map(\.id).filter { !$0.hasPrefix(".claude") && !$0.hasPrefix("src") }
+        #expect(shownAgain == [".idea/", ".idea/workspace.xml", "Vendor/", "CLAUDE.md"])
+        #expect(all.first { $0.id == ".idea/workspace.xml" }?.isExcluded == true)
+        let vendor = all.first { $0.id == "Vendor/" }
+        #expect(vendor?.isDimmed == true)
+        #expect(vendor?.word == "excluded")
+        #expect(vendor?.opensWithExpandAll == false)
+    }
+
+    @Test("In an excluded folder a file new to git stays grey and excluded; a modified or added one takes its colour")
+    func changesInExcludedFolder() {
+        let disk = FileTree(
+            contents: ["": Self.folder(".idea/"), ".idea": Self.folder("added.xml", "misc.xml", "workspace.xml")],
+            files: [".idea/added.xml", ".idea/misc.xml", ".idea/workspace.xml"],
+            marks: [".idea/added.xml": .added, ".idea/misc.xml": .modified, ".idea/workspace.xml": .untracked],
+            isListed: true
+        )
+        let rows = disk.rows(filter: .project, expanded: [".idea"], showsExcluded: true)
+        let untracked = rows.first { $0.id == ".idea/workspace.xml" }
+        #expect(untracked?.isDimmed == true)
+        #expect(untracked?.word == "excluded")
+        let modified = rows.first { $0.id == ".idea/misc.xml" }
+        #expect(modified?.isDimmed == false)
+        #expect(modified?.word == "modified")
+        #expect(rows.first { $0.id == ".idea/added.xml" }?.isDimmed == false)
+    }
+
+    @Test("Expand all opens git's folders and the ignored ones with their subfolders, never an excluded one")
+    func expandableFolders() {
+        let disk = FileTree(
+            files: ["src/main.swift", ".idea/workspace.xml"],
+            ignored: [".claude/", "logs/today.log", "node_modules/", ".worktrees/"],
+            hidden: [".worktrees"],
+            isListed: true
+        )
+        let ignoredFiles = [
+            ".claude/skills/feature/SKILL.md", ".claude/settings.json", "node_modules/pkg/index.js",
+            "tmp/node_modules/x.js",
+        ]
+        #expect(disk.expandableFolders(ignoredFiles: []) == ["src", ".claude", "logs"])
+        #expect(
+            disk.expandableFolders(ignoredFiles: ignoredFiles)
+                == ["src", ".claude", ".claude/skills", ".claude/skills/feature", "logs", "tmp"]
+        )
     }
 
     @Test("A path is ignored when it or a folder above it is; changes win over ignored")
@@ -101,7 +176,7 @@ struct FileTreeTests {
                 "private": .unreadable,
             ]
         )
-        let rows = disk.rows(filter: .project, expanded: ["loop", "private", "shared"], showsIgnored: true)
+        let rows = disk.rows(filter: .project, expanded: ["loop", "private", "shared"], showsExcluded: true)
         #expect(rows.map(\.name) == ["loop", "private", "shared", "proto"])
         // A link is never joined with what it holds.
         #expect(rows.first { $0.name == "shared" }?.link == "../shared")
@@ -128,11 +203,9 @@ struct FileTreeTests {
         )
         // `a` is read down to `b`, which git lists nothing in; `dust` holds only `.DS_Store`; `sub` is a
         // submodule git lists as one entry; the empty `gone` and `z/c` leave one folder to join with.
-        let rows = disk.rows(filter: .project, expanded: [], showsIgnored: false)
-        #expect(rows.map(\.name) == ["src/app", "sub", "z/keep", "README.md"])
         // A folder holding only ignored files shows with them.
-        let all = disk.rows(filter: .project, expanded: [], showsIgnored: true)
-        #expect(all.map(\.name) == ["env", "src/app", "sub", "z/keep", "README.md"])
+        let rows = disk.rows(filter: .project, expanded: [], showsExcluded: false)
+        #expect(rows.map(\.name) == ["env", "src/app", "sub", "z/keep", "README.md"])
     }
 
     @Test("Before git's lists arrive, an unread folder shows unless its parent's read found it empty")
@@ -145,7 +218,7 @@ struct FileTreeTests {
                 ])
             ]
         )
-        #expect(disk.rows(filter: .project, expanded: [], showsIgnored: true).map(\.name) == ["src"])
+        #expect(disk.rows(filter: .project, expanded: [], showsExcluded: true).map(\.name) == ["src"])
     }
 
     @Test("A joined row stands for each of its folders")
@@ -455,17 +528,43 @@ struct QuickOpenTests {
         #expect(ranked.first?.candidate.path == "daemon/conn.py")
     }
 
-    @Test("Include ignored adds ignored files, marked and after the project's even when they match better")
+    @Test("Ignored files come marked and after the project's even when they match better")
     func ignored() {
         var withIgnored = active
-        withIgnored.ignoredFiles = ["node_modules/ws/lib/conn.js", ".venv/lib/connection.py"]
+        withIgnored.ignoredFiles = [".claude/conn.md", "tmp/connection.py"]
         let ranked = QuickOpen.rank("conn", in: QuickOpen.candidates(active: withIgnored, others: []))
-        #expect(Set(ranked.map(\.candidate.name).suffix(2)) == ["conn.js", "connection.py"])
+        #expect(Set(ranked.map(\.candidate.name).suffix(2)) == ["conn.md", "connection.py"])
         #expect(ranked.suffix(2).allSatisfy { $0.candidate.mark == .ignored })
         #expect(
             QuickOpen.rank("", in: QuickOpen.candidates(active: withIgnored, others: [])).last?.candidate.mark
                 == .ignored
         )
+    }
+
+    @Test("Files in excluded folders, git's or ignored, are left out unless Include excluded is ticked")
+    func excluded() {
+        var copy = active
+        copy.files += [".idea/workspace.xml", "vendor/autoload.php", "resources/views/vendor/mail.php"]
+        copy.ignoredFiles = [".env", "node_modules/ws/index.js", "tmp/Pods/a.m"]
+        let shown = Set(QuickOpen.candidates(active: copy, others: []).map(\.path))
+        #expect(shown == Set(active.files + ["resources/views/vendor/mail.php", ".env"]))
+        copy.includesExcluded = true
+        #expect(Set(QuickOpen.candidates(active: copy, others: []).map(\.path)) == Set(copy.files + copy.ignoredFiles))
+    }
+
+    @Test("Other copies' changes in excluded folders, counted from each nested repository too, need Include excluded")
+    func excludedInOtherCopies() {
+        var other = main
+        other.marks[".idea/workspace.xml"] = .untracked
+        other.marks["web/vendor/autoload.php"] = .modified
+        other.marks["web/resources/views/vendor/mail.php"] = .modified
+        other.roots = ["web/"]
+        let listed = { (copy: QuickOpenCandidate.Copy) in
+            Set(QuickOpen.candidates(active: active, others: [copy]).filter { $0.copy == copy.root }.map(\.path))
+        }
+        #expect(listed(other) == ["daemon/conn.py", "notes/conn_retry.txt", "web/resources/views/vendor/mail.php"])
+        other.includesExcluded = true
+        #expect(listed(other) == Set(other.marks.keys))
     }
 
     @Test("A pasted path loses its quotes, spaces, ./ and line; the line and column are kept")

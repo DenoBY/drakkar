@@ -43,11 +43,12 @@ package final class FilesStore {
     package internal(set) var listings: [URL: Listing] = [:]
     /// Folders opened in Project per copy, paths without the trailing `/`; everything starts closed.
     package internal(set) var expanded: [URL: Set<String>] = [:]
-    /// Copies whose tree lists ignored files (the eye button); ignored files are hidden by default.
-    package internal(set) var ignoredShown: Set<URL> = []
-    /// Open file's Include ignored box, kept while Drakkar runs.
-    package var quickOpenIncludesIgnored = false
-    /// Files inside ignored folders per copy, read from disk for Open file's Include ignored.
+    /// Copies whose tree lists excluded folders (the eye button); excluded folders are hidden by default.
+    package internal(set) var excludedShown: Set<URL> = []
+    /// Open file's Include excluded box, kept while Drakkar runs.
+    package internal(set) var quickOpenIncludesExcluded = false
+    /// Files inside ignored entries per copy, read from disk once the copy is listed, for Open file and Expand all;
+    /// files in excluded folders only with Include excluded.
     package internal(set) var ignoredFiles: [URL: [String]] = [:]
     /// Folders opened in Changes per copy; like Project, everything starts closed.
     package internal(set) var expandedChanges: [URL: Set<String>] = [:]
@@ -397,7 +398,7 @@ package final class FilesStore {
         listing.isLoaded = true
         if listings[copy] != listing { listings[copy] = listing }
         if status != nil { conflictStateChanged(in: copy) }
-        if ignoredChanged, quickOpenIncludesIgnored || ignoredFiles[copy] != nil { loadIgnoredFiles(in: copy) }
+        if listing.isListed, ignoredChanged || ignoredFilesTasks[copy] == nil { loadIgnoredFiles(in: copy) }
         return copy == project?.main.path && listing.head != headBefore
     }
 

@@ -71,6 +71,70 @@ struct MultiRepoFilesTests {
         withExtendedLifetime(disk) {}
     }
 
+    @Test("A folder excluded within its project is searched as the scope without the box, else skipped")
+    func excludedFolderOfProject() async throws {
+        let (disk, files) = try await openRoot()
+        try disk.write("build/out.txt", "needle in the build\n", in: disk.repo("ivroshe/web"))
+        let search = files.search
+        search.timeLimit = .seconds(600)
+        search.query = TextQuery("needle")
+        await search.run()
+        #expect(search.hits.map(\.path) == ["README.md", "web/shared.txt"])
+        search.scope = .folder("web/build")
+        #expect(search.searchesExcluded)
+        await search.run()
+        #expect(search.hits.map(\.path) == ["web/build/out.txt"])
+        search.scope = .folder("web")
+        #expect(!search.searchesExcluded)
+        withExtendedLifetime(disk) {}
+    }
+
+    @Test("A project's root-only excluded folders (`web/vendor`) hide, stay closed and out of Open file until asked")
+    func excludedFoldersOfProjectInTree() async throws {
+        let (disk, files) = try await openRoot()
+        let web = disk.repo("ivroshe/web")
+        try disk.write(".gitignore", "/vendor/\n", in: web)
+        try disk.write("vendor/lib/a.php", "<?php\n", in: web)
+        try disk.write("build/out.js", "out\n", in: web)
+        try disk.write("resources/views/vendor/mail.php", "mail\n", in: web)
+        // Committed: git lists `build/out.js` file by file, though its folder is excluded.
+        _ = try await disk.commitAll("Build and views", in: web)
+        let copy = files.copyPath
+        await files.refresh(copy)
+        // The walk of ignored files leaves `web/vendor` out without Include excluded.
+        #expect(await eventually { files.ignoredFiles[copy] == [] })
+        func candidates() -> Set<String> {
+            let listing = files.listings[copy]
+            let current = QuickOpenCandidate.Copy(
+                root: copy,
+                name: "ivroshe",
+                files: listing?.files ?? [],
+                marks: listing?.marks ?? [:],
+                ignoredFiles: files.ignoredFiles[copy] ?? [],
+                includesExcluded: files.quickOpenIncludesExcluded,
+                roots: files.nestedRoots(of: copy)
+            )
+            return Set(QuickOpen.candidates(active: current, others: []).map(\.path))
+        }
+        #expect(!candidates().contains { $0.hasPrefix("web/vendor/") || $0.hasPrefix("web/build/") })
+        #expect(candidates().contains("web/resources/views/vendor/mail.php"))
+
+        files.expandAll()
+        #expect(await eventually { files.rows.contains { $0.id == "web/resources/views/vendor/" } })
+        let opened = files.expanded[copy] ?? []
+        #expect(!opened.contains("web/vendor") && !opened.contains("web/build"))
+        #expect(!files.rows.contains { $0.id == "web/vendor/" || $0.id == "web/build/" })
+
+        files.toggleExcludedShown()
+        #expect(await eventually { files.rows.first { $0.id == "web/vendor/" }?.isDimmed == true })
+        #expect(files.rows.first { $0.id == "web/build/" }?.word == "excluded")
+
+        files.setQuickOpenIncludesExcluded(true, in: copy)
+        #expect(await eventually { files.ignoredFiles[copy] == ["web/vendor/lib/a.php"] })
+        #expect(candidates().isSuperset(of: ["web/vendor/lib/a.php", "web/build/out.js"]))
+        withExtendedLifetime(disk) {}
+    }
+
     @Test("A root that is a repository itself is one of the projects: its files without a prefix, the other's behind")
     func repositoryRoot() async throws {
         let disk = try await DiskWorkspaces(repositories: ["shop", "shop/vendor"])
@@ -186,5 +250,13 @@ struct MultiRepoFilesTests {
         #expect(FilesStore.rootRequest(deep, nested: ["api/", "web/"]) == nil)
         let whole = TextSearchRequest(pattern: "x", folder: "web")
         #expect(FilesStore.request(whole, inside: "web/")?.folder == nil)
+        // Hidden worktrees stay out of the project that holds them, behind its folder.
+        let hidden = TextSearchRequest(pattern: "x", leftOut: [".worktrees", "web/.claude/worktrees/a"])
+        #expect(FilesStore.request(hidden, inside: "web/")?.leftOut == [".claude/worktrees/a"])
+        #expect(FilesStore.request(hidden, inside: "api/")?.leftOut == [])
+        #expect(
+            FilesStore.rootRequest(hidden, nested: ["api/", "web/"])?.leftOut
+                == [".worktrees", "web/.claude/worktrees/a", "api", "web"]
+        )
     }
 }

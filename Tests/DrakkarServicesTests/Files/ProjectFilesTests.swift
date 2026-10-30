@@ -37,14 +37,16 @@ struct ProjectFilesTests {
         #expect(try await files.size(of: link) == 12)
     }
 
-    @Test("A plain folder is walked; noise folders are not entered")
+    @Test("A plain folder is walked; excluded folders are not entered, whatever their case")
     func plainFolder() async throws {
         let folder = try await TempRepository(initialise: false)
         try folder.write("a.txt", "a\n")
         try folder.write("node_modules/x/index.js", "x\n")
+        try folder.write("Vendor/autoload.php", "x\n")
+        try folder.write("ios/Pods/Lib/x.swift", "x\n")
         let listing = try await files.list(in: folder.url, isRepository: false)
         #expect(listing.files == ["a.txt"])
-        #expect(listing.ignored == ["node_modules/"])
+        #expect(listing.ignored == ["Vendor/", "ios/Pods/", "node_modules/"])
     }
 
     @Test("git grep finds lines in tracked and new files, within a folder and a mask")
@@ -324,9 +326,10 @@ struct ProjectFilesTests {
         try folder.write(".venv/lib/b.py", "b\n")
         try folder.write(".venv/.DS_Store", "x")
         try folder.write(".env", "KEY=1\n")
-        let all = try await files.ignoredFiles([".venv/", ".env"], in: folder.url, limit: 10)
+        let entries = [".venv/", ".env"]
+        let all = try await files.ignoredFiles(entries, in: folder.url, limit: 10, includingExcluded: true)
         #expect(Set(all) == [".venv/lib/a.py", ".venv/lib/b.py", ".env"])
-        let capped = try await files.ignoredFiles([".venv/", ".env"], in: folder.url, limit: 1)
+        let capped = try await files.ignoredFiles(entries, in: folder.url, limit: 1, includingExcluded: true)
         #expect(capped.count == 1)
     }
 
@@ -335,8 +338,23 @@ struct ProjectFilesTests {
         let folder = try await TempRepository(initialise: false)
         for index in 1...3 { try folder.write(".build/a/b/\(index).o", "o") }
         try folder.write(".claude/notes.md", "n\n")
-        let capped = try await files.ignoredFiles([".build/", ".claude/"], in: folder.url, limit: 2)
+        let entries = [".build/", ".claude/"]
+        let capped = try await files.ignoredFiles(entries, in: folder.url, limit: 2, includingExcluded: true)
         #expect(capped == [".claude/notes.md", ".build/a/b/1.o"])
+    }
+
+    @Test("Ignored files skip excluded folders, inside ignored ones too, unless asked for them")
+    func ignoredSkipsExcluded() async throws {
+        let folder = try await TempRepository(initialise: false)
+        try folder.write("tmp/node_modules/x.js", "x\n")
+        try folder.write("tmp/a.txt", "a\n")
+        try folder.write("Vendor/b.php", "b\n")
+        try folder.write(".env", "KEY=1\n")
+        let entries = ["tmp/", "Vendor/", ".env"]
+        let shown = try await files.ignoredFiles(entries, in: folder.url, limit: 10, includingExcluded: false)
+        #expect(Set(shown) == ["tmp/a.txt", ".env"])
+        let all = try await files.ignoredFiles(entries, in: folder.url, limit: 10, includingExcluded: true)
+        #expect(Set(all) == ["tmp/a.txt", ".env", "tmp/node_modules/x.js", "Vendor/b.php"])
     }
 
     @Test("Ignored files are not listed from inside folders with their own .git, file or directory")
@@ -347,34 +365,51 @@ struct ProjectFilesTests {
         try folder.write(".claude/worktrees/b/.git/HEAD", "ref\n")
         try folder.write(".claude/worktrees/b/y.swift", "y\n")
         try folder.write(".claude/settings.local.json", "{}\n")
-        let all = try await files.ignoredFiles([".claude/"], in: folder.url, limit: 10)
+        let all = try await files.ignoredFiles([".claude/"], in: folder.url, limit: 10, includingExcluded: false)
         #expect(all == [".claude/settings.local.json"])
         // The ignored entry may itself be a nested worktree.
-        let own = try await files.ignoredFiles([".claude/worktrees/a/"], in: folder.url, limit: 10)
+        let own = try await files.ignoredFiles(
+            [".claude/worktrees/a/"],
+            in: folder.url,
+            limit: 10,
+            includingExcluded: false
+        )
         #expect(own.isEmpty)
     }
 
-    @Test("Include ignored searches what git ignores; a plain folder skips tool folders unless asked")
-    func searchIgnored() async throws {
+    @Test("Find in files reads what git ignores and skips excluded folders, whatever their case, unless asked")
+    func searchExcluded() async throws {
         let repository = try await TempRepository()
-        try repository.write(".gitignore", ".venv/\n")
+        try repository.write(".gitignore", ".env\n.venv/\nnode_modules/\nVendor/\n")
         try repository.write("conn.py", "reconnect\n")
         try await repository.commitAll("Initial")
+        try repository.write(".env", "reconnect\n")
+        try repository.write(".claude/skills/a.md", "reconnect\n")
         try repository.write(".venv/lib/connection.py", "reconnect\n")
+        try repository.write("web/node_modules/ws/index.js", "reconnect\n")
+        try repository.write("Vendor/ws/index.php", "reconnect\n")
+        // Untracked and not ignored: the folder's name alone leaves it out.
+        try repository.write(".idea/workspace.xml", "reconnect\n")
         let plain = TextSearchRequest(pattern: "reconnect")
         var everything = plain
-        everything.includesIgnored = true
-        let tracked = try await files.search(plain, in: repository.url, isRepository: true, limit: 10)
-        #expect(tracked.map(\.path) == ["conn.py"])
+        everything.includesExcluded = true
+        let found = try await files.search(plain, in: repository.url, isRepository: true, limit: 10)
+        #expect(Set(found.map(\.path)) == ["conn.py", ".env", ".claude/skills/a.md"])
         let all = try await files.search(everything, in: repository.url, isRepository: true, limit: 10)
-        #expect(Set(all.map(\.path)) == ["conn.py", ".venv/lib/connection.py"])
+        #expect(
+            Set(all.map(\.path)) == [
+                "conn.py", ".env", ".claude/skills/a.md", ".venv/lib/connection.py", "web/node_modules/ws/index.js",
+                "Vendor/ws/index.php", ".idea/workspace.xml",
+            ]
+        )
 
         let folder = try await TempRepository(initialise: false)
         try folder.write("index.js", "reconnect\n")
         try folder.write("node_modules/ws/index.js", "reconnect\n")
+        try folder.write("Vendor/ws/index.php", "reconnect\n")
         let skipped = try await files.search(plain, in: folder.url, isRepository: false, limit: 10)
         #expect(skipped.map(\.path) == ["index.js"])
         let searched = try await files.search(everything, in: folder.url, isRepository: false, limit: 10)
-        #expect(Set(searched.map(\.path)) == ["index.js", "node_modules/ws/index.js"])
+        #expect(Set(searched.map(\.path)) == ["index.js", "node_modules/ws/index.js", "Vendor/ws/index.php"])
     }
 }

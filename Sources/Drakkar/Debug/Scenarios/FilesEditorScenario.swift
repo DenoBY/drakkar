@@ -4,11 +4,12 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The Files mode: the tree is the folder on disk with ignored entries hidden until the eye shows them and
-/// no empty folders; a file opened from the tree, edited and
-/// saved with ⌘S; ⇧⌘O opens a file by part of its name, or by a pasted absolute `path:line:column` on that
+/// The Files mode: the tree is the folder on disk, what git ignores in grey, excluded folders (`build`,
+/// `node_modules`) hidden until the eye shows them, grey too, and no empty folders; a file opened from the tree,
+/// edited and saved with ⌘S; ⇧⌘O opens a file by part of its name, or by a pasted absolute `path:line:column` on that
 /// line; ⇧⌘F finds a line, a click picks the match and
-/// Return opens the file on that line; a click on an empty spot of either panel keeps it open; code nested
+/// Return opens the file on that line; both find what git ignores and skip excluded folders until Include excluded is
+/// ticked; a click on an empty spot of either panel keeps it open; code nested
 /// in code — a template string in JSX — is coloured by what it is; ⇧⌘O in a project without files says what
 /// to type; a dropped final line break is a removal under the last line and a note in Review's diff;
 /// Rollback… in the tree's menu takes a file back.
@@ -19,7 +20,7 @@ enum FilesEditorScenario {
     static let notesText = "first line\n"
     static let typed = "hello "
     static let files: [String: String] = [
-        ".gitignore": ".env\nbuild/\n",
+        ".gitignore": ".env\nbuild/\nlogs/\nnode_modules/\n",
         notes: notesText,
         cart: "from src.checkout import SHIPPING_FEE\n\n\ndef total(items):\n    return sum(items) + SHIPPING_FEE\n",
         checkout: "\"\"\"Checkout.\"\"\"\n\nSHIPPING_FEE = 5\n",
@@ -39,8 +40,15 @@ enum FilesEditorScenario {
         ("const", .keyword), ("banner", .function), ("h1", .markupTag), ("title", .markupAttribute),
         ("\"hi\"", .string), ("`Hello", .string), ("${name", nil), ("name.toUpperCase", nil), ("`}", .string),
     ]
-    /// Ignored by `.gitignore`: on disk, hidden in the tree until the eye is pressed.
-    static let ignored: [String: String] = [".env": "TOKEN=secret\n", "build/out.log": "built\n"]
+    /// Ignored by `.gitignore`: `.env` and `logs/` shown grey, `build/` and `node_modules/` excluded besides, so
+    /// hidden in the tree until the eye is pressed.
+    static let ignored: [String: String] = [
+        ".env": "TOKEN=secret\n", "build/out.log": "built\n", "logs/app.log": "started\n",
+        "node_modules/left-pad/index.js": "module.exports = pad;\n",
+    ]
+    /// The ignored folders the tree hides by name until the eye is pressed: `build` at the root, `node_modules`
+    /// anywhere.
+    static let excluded = ["build/", "node_modules/"]
     /// Folders with nothing the tree shows, one quite empty, one with only `.DS_Store`: never in the tree.
     static let empty = ["drafts", "dust"]
     /// The match Find in files picks: not the first one, which is selected already.
@@ -60,17 +68,15 @@ enum FilesEditorScenario {
             "Sources/DrakkarCore/Highlight/",
         ),
         summary:
-            "Files: the tree is the disk, the eye shows ignored; edit and ⌘S; ⇧⌘O opens by name or path:line; "
-            + "⇧⌘F opens a match"
+            "Files: the tree is the disk, ignored in grey, the eye shows excluded; edit and ⌘S; "
+            + "⇧⌘O opens by name or path:line; ⇧⌘F opens a match"
     ) { s in
-        let repo = try await s.prepare("Make shop: src/, notes.txt, ignored .env and build/, empty drafts/ and dust/") {
+        let repo = try await s.prepare(
+            "Make shop: src/, notes.txt, ignored .env, logs/, build/ and node_modules/, empty drafts/ and dust/"
+        ) {
             let repo = try await s.disk.makeGitRepository("shop")
             try FileManager.default.createDirectory(at: repo.appending(path: "src"), withIntermediateDirectories: true)
             try await s.disk.commit("Add the shop", writing: files, in: repo)
-            try FileManager.default.createDirectory(
-                at: repo.appending(path: "build"),
-                withIntermediateDirectories: true
-            )
             for (path, text) in ignored { try s.disk.write(text, to: path, in: repo) }
             try FileManager.default.createDirectory(
                 at: repo.appending(path: "drafts"),
@@ -81,44 +87,48 @@ enum FilesEditorScenario {
         }
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
-        let shown = try await s.prepare("Read what the tree should show: the root without .git, ignored and empty") {
+        let shown = try await s.prepare("Read what the tree should show: the root without .git and empty folders") {
             try await rootEntries(of: repo, s: s)
         }
 
+        let mode = try s.ui.files(of: project)
+        // Ignored ones show by default, named and drawn as ignored; excluded ones only with the eye pressed.
+        let byDefault = shown.visible + shown.ignored.map { "\($0) · ignored" }
         try await s.step("Press ⌘4 (Files)") {
             try s.user.press("4", .command, in: window)
         } expect: {
             try s.check(project.mode == .files, "the Files mode", got: "\(project.mode)")
             try ScenarioCheckFailure.requireEqual(
                 s.ui.treeRowNames(in: window).sorted(),
-                shown.visible.sorted(),
-                "the tree's rows"
+                byDefault.sorted(),
+                "the tree's rows: ignored in grey, excluded hidden"
             )
+            try requireDimmed(shown.ignored, in: mode, s: s)
         }
         await s.shot("files", of: window)
 
-        try await s.step("Click the eye (Show ignored files)") {
-            try s.user.press(try s.ui.treeButton("Show ignored files", in: window))
+        try await s.step("Click the eye (Show excluded folders)") {
+            try s.user.press(try s.ui.treeButton("Show excluded folders", in: window))
         } expect: {
             let names = s.ui.treeRowNames(in: window)
-            let expected = shown.visible + shown.ignored.map { "\($0) · ignored" }
-            try ScenarioCheckFailure.requireEqual(names.sorted(), expected.sorted(), "the tree's rows with ignored")
+            let expected = byDefault + shown.excluded.map { "\($0) · excluded" }
+            try ScenarioCheckFailure.requireEqual(names.sorted(), expected.sorted(), "the tree's rows with excluded")
+            try requireDimmed(shown.ignored + shown.excluded, in: mode, s: s)
             // The eye is a toggle: pressed now, it says it hides them.
-            _ = try s.ui.treeButton("Hide ignored files", in: window)
+            _ = try s.ui.treeButton("Hide excluded folders", in: window)
         }
-        await s.shot("ignored-shown", of: window)
+        await s.shot("excluded-shown", of: window)
 
-        try await s.step("Click the eye again (Hide ignored files)") {
-            try s.user.press(try s.ui.treeButton("Hide ignored files", in: window))
+        try await s.step("Click the eye again (Hide excluded folders)") {
+            try s.user.press(try s.ui.treeButton("Hide excluded folders", in: window))
         } expect: {
             try ScenarioCheckFailure.requireEqual(
                 s.ui.treeRowNames(in: window).sorted(),
-                shown.visible.sorted(),
-                "the tree's rows, ignored hidden again"
+                byDefault.sorted(),
+                "the tree's rows, excluded hidden again"
             )
         }
 
-        let mode = try s.ui.files(of: project)
         try await s.step("Click \(notes) in the tree") {
             try s.user.press(try s.ui.treeRow(notes, in: window))
         } expect: {
@@ -259,6 +269,8 @@ enum FilesEditorScenario {
         await s.shot("opened-at-line", of: window)
 
         try await openPastedPathAtLine(repo: repo, window: window, project: project, s: s)
+        try await openFileIgnoredAndExcluded(window: window, project: project, s: s)
+        try await findInFilesIgnoredAndExcluded(window: window, project: project, s: s)
 
         try await s.step("Press ⇧⌘O (Open File…) for the banner") {
             try s.user.press("O", .command, in: window)
@@ -479,6 +491,147 @@ enum FilesEditorScenario {
         await s.shot("opened-pasted-path", of: window)
     }
 
+    /// Open file finds what git ignores (`logs/app.log`), grey and counted as ignored, and leaves out excluded
+    /// folders (`node_modules`) until ⇧⌘O again ticks Include excluded; ⇧⌘O once more clears it.
+    private static func openFileIgnoredAndExcluded(
+        window: NSWindow,
+        project: ProjectStore,
+        s: ScenarioContext
+    ) async throws {
+        let mode = try s.ui.files(of: project)
+        let copy = mode.copyPath
+        let ignored = "logs/app.log"
+        let excluded = "node_modules/left-pad/index.js"
+        let nothing = "0 files in 0 copies"
+        try await s.step("Press ⇧⌘O (Open File…) for an ignored file") {
+            try s.user.press("O", .command, in: window)
+        } expect: {
+            _ = try s.found(s.ui.quickOpen(in: window), "the Open file panel")
+            try requireFieldFocused(in: window, s: s)
+        }
+
+        try await s.step("Type “app.log”") {
+            s.user.type("app.log", in: window)
+        } expect: {
+            // The rows are drawn; the footer counts the ignored one, drawn grey with its chip.
+            _ = try s.ui.label("1 file · 1 ignored", in: window)
+            let listed = mode.ignoredFiles[copy] ?? []
+            try s.check(listed.contains(ignored), "\(ignored) among the ignored files", got: "\(listed)")
+            try s.check(!listed.contains(excluded), "\(excluded) left out", got: "\(listed)")
+        }
+        await s.shot("open-file-ignored", of: window)
+
+        try await s.step("Erase it and type “left-pad/”, a path: the name alone is index.js") {
+            s.user.type(String(repeating: "\u{7f}", count: "app.log".count) + "left-pad/", in: window)
+        } expect: {
+            // In node_modules, an excluded folder: not offered without Include excluded.
+            _ = try s.ui.label(nothing, in: window)
+        }
+
+        try await s.step("Press ⇧⌘O again (Include excluded)") {
+            try s.user.press("O", .command, in: window)
+        } expect: {
+            let panel = try s.found(s.ui.quickOpen(in: window), "the Open file panel, still open")
+            try s.check(mode.quickOpenIncludesExcluded, "Include excluded on", got: "off")
+            let box = try s.ui.checkbox("Include excluded", in: window, inside: panel)
+            try s.check(box.isOn, "the box ticked", got: "clear")
+            _ = try s.ui.label("1 file · 1 ignored", in: window)
+            let listed = mode.ignoredFiles[copy] ?? []
+            try s.check(listed.contains(excluded), "\(excluded) among the ignored files", got: "\(listed)")
+        }
+        await s.shot("open-file-excluded", of: window)
+
+        try await s.step("Press ⇧⌘O once more (Include excluded off)") {
+            try s.user.press("O", .command, in: window)
+        } expect: {
+            try s.check(!mode.quickOpenIncludesExcluded, "Include excluded off", got: "on")
+            _ = try s.ui.label(nothing, in: window)
+        }
+
+        try await s.step("Erase it and type “app.log”") {
+            s.user.type(String(repeating: "\u{7f}", count: "left-pad/".count) + "app.log", in: window)
+        } expect: {
+            _ = try s.ui.label("1 file · 1 ignored", in: window)
+        }
+
+        try await s.step("Press Return") {
+            s.user.type("\n", in: window)
+        } expect: {
+            try s.check(s.ui.quickOpen(in: window) == nil, "the panel closed", got: "still open")
+            try ScenarioCheckFailure.requireEqual(mode.active?.path, ignored, "the open file")
+            // The editor shows it on the next pass: the next panel opens after that.
+            try ScenarioCheckFailure.requireEqual(
+                try s.ui.editorText(in: window).string,
+                Self.ignored[ignored],
+                "the editor's text"
+            )
+        }
+    }
+
+    /// Find in files reads what git ignores (`logs/app.log`) and skips excluded folders (`node_modules`) until
+    /// Include excluded is ticked.
+    private static func findInFilesIgnoredAndExcluded(
+        window: NSWindow,
+        project: ProjectStore,
+        s: ScenarioContext
+    ) async throws {
+        let mode = try s.ui.files(of: project)
+        let ignoredHit = "logs/app.log:1 · started"
+        let excludedHit = "node_modules/left-pad/index.js:1 · module.exports = pad;"
+        try await s.step("Press ⇧⌘F (Find in Files…) for an ignored file") {
+            try s.user.press("F", .command, in: window)
+        } expect: {
+            _ = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            try requireFieldFocused(in: window, s: s)
+        }
+
+        try await s.step("Type “started” over the last query") {
+            s.user.type("started", in: window)
+        } expect: {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            let names = (s.ui.drawnRows(inListLabeled: "Matches", in: window, inside: panel) ?? []).map(\.name)
+            try ScenarioCheckFailure.requireEqual(names, [ignoredHit], "the matches: the ignored log")
+            _ = try s.ui.label("1 match in 1 file · 1 ignored", in: window)
+            let box = try s.ui.checkbox("Include excluded", in: window, inside: panel)
+            try s.check(!box.isOn, "Include excluded clear", got: "ticked")
+        }
+        await s.shot("find-in-files-ignored", of: window)
+
+        try await s.step("Erase it and type “module.exports”") {
+            s.user.type(String(repeating: "\u{7f}", count: "started".count) + "module.exports", in: window)
+        } expect: {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            // Only in node_modules, an excluded folder: skipped without Include excluded.
+            _ = try s.ui.label(SearchCounter.none, in: window, inside: panel)
+            let names = (s.ui.drawnRows(inListLabeled: "Matches", in: window, inside: panel) ?? []).map(\.name)
+            try s.check(names.isEmpty, "no matches", got: names.joined(separator: " | "))
+        }
+
+        try await s.step("Tick Include excluded") {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            try s.user.press(try s.ui.checkbox("Include excluded", in: window, inside: panel))
+        } expect: {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            let names = (s.ui.drawnRows(inListLabeled: "Matches", in: window, inside: panel) ?? []).map(\.name)
+            try ScenarioCheckFailure.requireEqual(names, [excludedHit], "the matches: the excluded module")
+            _ = try s.ui.label("1 match in 1 file · 1 ignored", in: window)
+        }
+        await s.shot("find-in-files-excluded", of: window)
+
+        try await s.step("Press Return (open in editor)") {
+            s.user.type("\n", in: window)
+        } expect: {
+            try s.check(s.ui.findInFiles(in: window) == nil, "the panel closed", got: "still open")
+            let module = "node_modules/left-pad/index.js"
+            try ScenarioCheckFailure.requireEqual(mode.active?.path, module, "the open file")
+            try ScenarioCheckFailure.requireEqual(
+                try s.ui.editorText(in: window).string,
+                Self.ignored[module],
+                "the editor's text"
+            )
+        }
+    }
+
     /// ⇧⌘O in a project with no files says what to type in place of the empty list.
     private static func openFileWithoutFiles(s: ScenarioContext) async throws {
         let blank = try await s.prepare("Make blank: a repository whose only commit removed its last file") {
@@ -537,11 +690,18 @@ enum FilesEditorScenario {
         )
     }
 
-    /// The names the tree's root should show, split into the ones always shown and the ones git ignores:
-    /// what is on disk without `.git`, `.DS_Store` and the empty folders, a folder with its `/`.
-    private static func rootEntries(of repo: URL, s: ScenarioContext) async throws -> (
-        visible: [String], ignored: [String]
-    ) {
+    /// The names of the tree's root, a folder's with its `/`.
+    private struct RootEntries {
+        /// Shown as they are.
+        var visible: [String]
+        /// Ignored by git, shown grey.
+        var ignored: [String]
+        /// Shown, grey, only with the eye pressed.
+        var excluded: [String]
+    }
+
+    /// The names the tree's root should show: what is on disk without `.git`, `.DS_Store` and the empty folders.
+    private static func rootEntries(of repo: URL, s: ScenarioContext) async throws -> RootEntries {
         let manager = FileManager.default
         let names = try manager.contentsOfDirectory(atPath: repo.path(percentEncoded: false))
             .filter { $0 != ".git" && $0 != ".DS_Store" && !empty.contains($0) }
@@ -552,6 +712,20 @@ enum FilesEditorScenario {
             }
         let status = try await s.disk.git(["status", "--porcelain", "--ignored"], in: repo)
         let ignored = Set(status.split(separator: "\n").filter { $0.hasPrefix("!! ") }.map { String($0.dropFirst(3)) })
-        return (names.filter { !ignored.contains($0) }, names.filter { ignored.contains($0) })
+        let shown = names.filter { !excluded.contains($0) }
+        return RootEntries(
+            visible: shown.filter { !ignored.contains($0) },
+            ignored: shown.filter { ignored.contains($0) },
+            excluded: names.filter(excluded.contains)
+        )
+    }
+
+    /// Fails unless the tree's rows `names` (`logs/`, `.env`) are drawn grey.
+    private static func requireDimmed(_ names: [String], in mode: FilesStore, s: ScenarioContext) throws {
+        let rows = Dictionary(mode.rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for name in names {
+            let row = try s.found(rows[name], "the row \(name)")
+            try s.check(row.isDimmed, "\(name) grey", got: "drawn in full colour")
+        }
     }
 }

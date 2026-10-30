@@ -50,6 +50,12 @@ extension FilesStore {
         }
     }
 
+    /// Where the repositories nested in `copy` start (`web/`): excluded folders count from each of them as
+    /// from the copy's root.
+    package func nestedRoots(of copy: URL) -> [String] {
+        repositories(of: copy).map(\.prefix).filter { !$0.isEmpty }
+    }
+
     /// The project of a workspace of several that `place` is in; `nil` for a copy that is no such workspace.
     func groupMember(of place: RepositoryPlace, in copy: URL) -> WorkspaceGroup.Member? {
         let key = PathKey.normalized(copy)
@@ -160,6 +166,9 @@ extension FilesStore {
     /// and in the root's files outside them without one; in a workspace of several, in the root's files its
     /// folder links to too.
     func searchProjects(_ request: TextSearchRequest, in copy: URL, limit: Int) async throws -> [GrepLine] {
+        // Ignored files are searched, so nothing but this keeps the hidden worktrees' folders out.
+        var request = request
+        request.leftOut += hiddenPaths(of: copy).sorted()
         let found = try await searchRepositories(request, in: copy, limit: limit)
         guard found.count < limit else { return found }
         // A file found in the folder itself is not read again through a link.
@@ -171,15 +180,14 @@ extension FilesStore {
     /// Finds the lines that match in the root's files the folder of a workspace of several repositories links to.
     ///
     /// Git does not follow those links: they are searched in the folder of several itself, without the index as
-    /// the root's own files are, their paths as in the workspace's folder. Empty for any other copy, and for a
-    /// root that is a repository unless the search reads ignored files: it links only those.
+    /// the root's own files are, their paths as in the workspace's folder; linked excluded folders only when the
+    /// search reads excluded ones. Empty for any other copy.
     private func searchRootLinks(_ request: TextSearchRequest, in copy: URL, limit: Int) async throws -> [GrepLine] {
         let key = PathKey.normalized(copy)
         guard limit > 0, let project,
             let group = project.workspaceGroups.first(where: { PathKey.normalized($0.folder) == key })
         else { return [] }
         let isRepository = project.repository.isGit
-        if isRepository, !request.includesIgnored { return [] }
         let files = filesServices.files
         let names = try await files.entries(of: copy).filter { $0.link != nil }.map(\.name)
         let linked = await project.services.worktrees.rootLinks(among: names, in: copy, root: group.root)
@@ -192,7 +200,8 @@ extension FilesStore {
         // Everything of the root but the linked entries is left out: its projects, the agents' files, the location.
         var inner = request
         let rootNames = try await files.entries(of: group.root).map(\.name) + NoisePaths.alwaysHidden
-        inner.leftOut = Array(Set(rootNames).subtracting(linked)).sorted()
+        // The linked paths are the root's own, so the copy's hidden ones stay out there too.
+        inner.leftOut = Array(Set(rootNames).subtracting(linked)).sorted() + request.leftOut
         return try await files.search(inner, in: group.root, isRepository: isRepository, limit: limit)
     }
 
@@ -237,17 +246,18 @@ extension FilesStore {
     nonisolated static func rootRequest(_ request: TextSearchRequest, nested: [String]) -> TextSearchRequest? {
         if let folder = request.folder, RootRepository.isInside(folder + "/", nested) { return nil }
         var own = request
-        own.leftOut = nested.map { String($0.dropLast()) }
+        own.leftOut += nested.map { String($0.dropLast()) }
         return own
     }
 
-    /// The search of the project behind `prefix`, its folder made the project's own; `nil` when the request's
-    /// folder is outside it.
+    /// The search of the project behind `prefix`, its folder and left-out folders made the project's own; `nil`
+    /// when the request's folder is outside it.
     nonisolated static func request(_ request: TextSearchRequest, inside prefix: String) -> TextSearchRequest? {
-        guard let folder = request.folder else { return request }
+        var inner = request
+        inner.leftOut = request.leftOut.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
+        guard let folder = request.folder else { return inner }
         let path = folder.hasSuffix("/") ? folder : folder + "/"
         guard path.hasPrefix(prefix) else { return nil }
-        var inner = request
         let rest = String(path.dropFirst(prefix.count))
         inner.folder = rest.isEmpty ? nil : String(rest.dropLast())
         return inner

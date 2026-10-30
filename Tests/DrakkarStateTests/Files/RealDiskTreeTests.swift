@@ -54,8 +54,10 @@ struct RealDiskTreeTests {
         )
         let store = FilesStore(project: project, services: services)
         store.start()
-        store.toggleIgnoredShown()
         #expect(await eventually { store.listings[store.copyPath]?.isLoaded == true && !store.rows.isEmpty })
+        // `vendor` is ignored and excluded: only the eye shows it.
+        #expect(store.rows.map(\.name) == ["app", ".gitignore", "composer.json", "NEW.md", "README.md"])
+        store.toggleExcludedShown()
         #expect(store.rows.map(\.name) == ["app", "vendor", ".gitignore", "composer.json", "NEW.md", "README.md"])
         #expect(store.rows.first { $0.name == "vendor" }?.mark == .ignored)
 
@@ -65,5 +67,48 @@ struct RealDiskTreeTests {
 
         store.filter = .changes
         #expect(store.rows.map(\.name) == ["composer.json", "NEW.md"])
+    }
+
+    @Test("Find in files reads ignored files, never the workspaces folder, and an excluded folder only as asked")
+    func searchesIgnoredNotExcluded() async throws {
+        let root = try await Self.makeRepository()
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
+        let manager = FileManager.default
+        for folder in [".claude/skills", ".worktrees/stale"] {
+            try manager.createDirectory(at: root.appending(path: folder), withIntermediateDirectories: true)
+        }
+        try Data("/.claude\n/.env\n/vendor\n".utf8).write(to: root.appending(path: ".gitignore"))
+        let files = [
+            ".env": "needle\n", ".claude/skills/a.md": "needle\n", "app/needle.txt": "needle\n",
+            "vendor/laravel/x.php": "needle\n", ".worktrees/stale/note.txt": "needle\n",
+        ]
+        for (path, text) in files { try Data(text.utf8).write(to: root.appending(path: path)) }
+        let harness = Harness(root: root, client: CLIGitClient(runner: Self.runner))
+        let project = await harness.open()
+        let services = FilesServices(
+            files: SystemProjectFiles(runner: Self.runner),
+            languageServers: { _ in NoLanguageServers() }
+        )
+        let store = FilesStore(project: project, services: services)
+        store.start()
+        #expect(await eventually { store.listings[store.copyPath]?.isLoaded == true })
+        let search = store.search
+        search.timeLimit = .seconds(600)
+        search.query = TextQuery("needle")
+        await search.run()
+        #expect(Set(search.hits.map(\.path)) == [".env", ".claude/skills/a.md", "app/needle.txt"])
+
+        // An excluded folder as the scope is searched without the box.
+        search.scope = .folder("vendor")
+        #expect(search.searchesExcluded)
+        await search.run()
+        #expect(search.hits.map(\.path) == ["vendor/laravel/x.php"])
+
+        search.scope = .project
+        search.includesExcluded = true
+        await search.run()
+        #expect(
+            Set(search.hits.map(\.path)) == [".env", ".claude/skills/a.md", "app/needle.txt", "vendor/laravel/x.php"]
+        )
     }
 }

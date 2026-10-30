@@ -53,8 +53,12 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
     /// While true, folder reads wait: a slow read that ends when the test says so.
     let entriesHeld = Mutex<Bool>(false)
     let folderReads = Mutex<Int>(0)
-    /// What Include ignored finds, whatever the entries.
+    /// The ignored files every read finds, whatever the entries.
     let ignoredList = Mutex<[String]>([])
+    /// Whether each read of the ignored files asked for the excluded folders too, in order.
+    let ignoredReads = Mutex<[Bool]>([])
+    /// While true, reads of the ignored files wait: a slow walk that ends when the test says so.
+    let ignoredHeld = Mutex(false)
 
     func entries(of folder: URL) async throws -> [FolderEntry] {
         while entriesHeld.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
@@ -73,8 +77,10 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
         return entries.map { FolderEntry(name: $0.key, isFolder: $0.value) }.sorted { $0.name < $1.name }
     }
 
-    func ignoredFiles(_ entries: [String], in root: URL, limit: Int) async throws -> [String] {
-        Array(ignoredList.withLock { $0 }.prefix(limit))
+    func ignoredFiles(_ entries: [String], in root: URL, limit: Int, includingExcluded: Bool) async throws -> [String] {
+        ignoredReads.withLock { $0.append(includingExcluded) }
+        while ignoredHeld.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
+        return Array(ignoredList.withLock { $0 }.prefix(limit))
     }
 
     func read(_ file: URL) async throws -> Data {

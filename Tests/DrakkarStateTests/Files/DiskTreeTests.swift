@@ -38,7 +38,7 @@ struct DiskTreeTests {
     @Test("Opening a folder reads it from disk, a level at a time; an ignored folder opens like any other")
     func opensLevelByLevel() async throws {
         let (store, project) = await makeStore()
-        store.toggleIgnoredShown()
+        store.toggleExcludedShown()
         disk(project, ["vendor/autoload.php", "vendor/laravel/framework/src.php", "app.php"], ignored: ["vendor/"])
         await store.refresh(project.main.path)
         #expect(store.rows.map(\.name) == ["vendor", "app.php"])
@@ -55,7 +55,6 @@ struct DiskTreeTests {
     @Test("A folder holding one folder opens it too, as one row")
     func chainOpens() async throws {
         let (store, project) = await makeStore()
-        store.toggleIgnoredShown()
         disk(project, ["Sources/Drakkar/App.swift", "Sources/Drakkar/Pane.swift", "README.md"])
         await store.refresh(project.main.path)
         store.toggle(try #require(row(store, "Sources")))
@@ -71,7 +70,7 @@ struct DiskTreeTests {
     @Test("A slow first read shows Loading… until the contents arrive; a quick one never does")
     func loading() async throws {
         let (store, project) = await makeStore()
-        store.toggleIgnoredShown()
+        store.toggleExcludedShown()
         disk(project, ["node_modules/x/index.js", "a.js"], ignored: ["node_modules/"])
         await store.refresh(project.main.path)
         files.entriesHeld.withLock { $0 = true }
@@ -144,19 +143,19 @@ struct DiskTreeTests {
         #expect(modified.documents.isEmpty)
     }
 
-    @Test("The eye hides ignored entries in the shown copy only, while Drakkar runs")
+    @Test("The eye shows excluded folders in the shown copy only, while Drakkar runs; ignored files show anyway")
     func eye() async throws {
         let (store, project) = await makeStore()
-        disk(project, [".env", "app.py"], ignored: [".env"])
+        disk(project, [".env", "app.py", "node_modules/x.js"], ignored: [".env", "node_modules/"])
         await store.refresh(project.main.path)
-        #expect(!store.showsIgnored)
-        #expect(store.rows.map(\.name) == ["app.py"])
-        store.toggleIgnoredShown()
-        #expect(store.showsIgnored)
+        #expect(!store.showsExcluded)
         #expect(store.rows.map(\.name) == [".env", "app.py"])
-        #expect(!store.showsIgnored(in: project.main.path.appending(path: "other")))
-        store.toggleIgnoredShown()
-        #expect(store.rows.count == 1)
+        store.toggleExcludedShown()
+        #expect(store.showsExcluded)
+        #expect(store.rows.map(\.name) == ["node_modules", ".env", "app.py"])
+        #expect(!store.showsExcluded(in: project.main.path.appending(path: "other")))
+        store.toggleExcludedShown()
+        #expect(store.rows.count == 2)
     }
 
     @Test("A folder that cannot be read opens to a note; an empty one has no row")
@@ -183,7 +182,7 @@ struct DiskTreeTests {
     @Test("Without git: Changes is unavailable and tool folders count as ignored")
     func plainFolder() async throws {
         let (store, project) = await makeStore(git: false)
-        store.toggleIgnoredShown()
+        store.toggleExcludedShown()
         disk(project, ["node_modules/x.js", "index.html"], ignored: ["node_modules/"])
         await store.refresh(project.main.path)
         store.filter = .changes
@@ -192,17 +191,60 @@ struct DiskTreeTests {
         #expect(row(store, "index.html")?.mark == nil)
     }
 
-    @Test("Include ignored reads the ignored files for Open file; clearing it keeps the box off")
-    func includeIgnored() async {
+    @Test("The ignored files are read once the copy is listed; Include excluded reads them again either way")
+    func includeExcluded() async {
         let (store, project) = await makeStore()
         let copy = project.main.path
-        disk(project, ["app.py", ".venv/lib/conn.py"], ignored: [".venv/"])
-        files.ignoredList.withLock { $0 = [".venv/lib/conn.py"] }
+        disk(project, ["app.py", ".claude/notes.md", ".venv/lib/conn.py"], ignored: [".claude/", ".venv/"])
+        files.ignoredList.withLock { $0 = [".claude/notes.md"] }
         await store.refresh(copy)
-        store.setQuickOpenIncludesIgnored(true, in: copy)
-        #expect(await eventually { store.ignoredFiles[copy] == [".venv/lib/conn.py"] })
-        store.setQuickOpenIncludesIgnored(false, in: copy)
-        #expect(!store.quickOpenIncludesIgnored)
+        #expect(await eventually { store.ignoredFiles[copy] == [".claude/notes.md"] })
+        #expect(files.ignoredReads.withLock { $0 } == [false])
+        // Listed again with the same ignored entries, the copy keeps its list.
+        await store.refresh(copy)
+        files.ignoredList.withLock { $0 = [".claude/notes.md", ".venv/lib/conn.py"] }
+        store.setQuickOpenIncludesExcluded(true, in: copy)
+        #expect(await eventually { store.ignoredFiles[copy]?.count == 2 })
+        store.setQuickOpenIncludesExcluded(false, in: copy)
+        #expect(!store.quickOpenIncludesExcluded)
+        #expect(await eventually { files.ignoredReads.withLock { $0 } == [false, true, false] })
         #expect(store.isIgnored(".venv/lib/conn.py", in: copy))
+    }
+
+    @Test("Expand all stays on while an ignored folder opened by hand has a closed subfolder")
+    func expandAllAfterHandOpened() async throws {
+        let (store, project) = await makeStore()
+        let copy = project.main.path
+        disk(project, ["app.py", ".claude/skills/feature/SKILL.md"], ignored: [".claude/"])
+        files.ignoredList.withLock { $0 = [".claude/skills/feature/SKILL.md"] }
+        await store.refresh(copy)
+        store.toggle(try #require(row(store, ".claude")))
+        #expect(await eventually { row(store, ".claude/skills") != nil && store.ignoredFiles[copy] != nil })
+        #expect(store.folds(of: store.rows).canExpand)
+    }
+
+    @Test("Expand all waits for the list of ignored files a new listing reads again, then opens their subfolders")
+    func expandAllWhileIgnoredReadReplaced() async {
+        let (store, project) = await makeStore()
+        let copy = project.main.path
+        // Only on disk, not in git's list: their folders come from the list of ignored files alone.
+        let ignored = [".claude/settings.json", ".claude/skills/feature/SKILL.md", ".claude/skills/README.md"]
+        disk(project, ["app.py"], ignored: [".claude/"])
+        files.folders.withLock {
+            $0[copy.path(percentEncoded: false).trimmingSuffix("/")] = [
+                FolderEntry(name: ".claude", isFolder: true), FolderEntry(name: "app.py", isFolder: false),
+            ]
+        }
+        files.ignoredList.withLock { $0 = ignored }
+        files.ignoredHeld.withLock { $0 = true }
+        await store.refresh(copy)
+        store.expandAll()
+        // Listed again with another ignored entry while the read runs: the read starts over.
+        files.ignored.withLock { $0 = [".claude/", ".env"] }
+        await store.refresh(copy)
+        #expect(await eventually { files.ignoredReads.withLock { $0.count } == 2 })
+        files.ignoredHeld.withLock { $0 = false }
+        #expect(await eventually { store.ignoredFiles[copy] != nil })
+        #expect(await eventually { store.expanded[copy] == [".claude", ".claude/skills", ".claude/skills/feature"] })
     }
 }

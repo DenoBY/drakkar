@@ -6,7 +6,7 @@ import DrakkarState
 ///
 /// ↵ opens the file in a file tab, on the line a pasted `path:77` names; ⌥↵ opens a changed file in
 /// Review for its copy; ⇥ switches between this tab's copy and all copies; ⇧⌘O again ticks or clears
-/// Include ignored.
+/// Include excluded. Files git ignores are listed anyway, grey and last.
 package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
     private let store: FilesStore
     private weak var actions: (any FilesActions)?
@@ -15,7 +15,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         font: DesignTokens.Text.body.resized(to: Scale.font(14)),
         placeholder: "File name or path"
     )
-    private let includeIgnored: Checkbox
+    private let includeExcluded: Checkbox
     private let scope = SegmentedControl(
         [
             Segment("This tab's copy"),
@@ -41,9 +41,9 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
     init(store: FilesStore, actions: any FilesActions) {
         self.store = store
         self.actions = actions
-        includeIgnored = Checkbox(
-            "Include ignored",
-            isOn: store.quickOpenIncludesIgnored,
+        includeExcluded = Checkbox(
+            "Include excluded",
+            isOn: store.quickOpenIncludesExcluded,
             font: DesignTokens.Text.small.nsFont
         )
         super.init(
@@ -53,9 +53,11 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         )
         field.delegate = self
         scope.onChange = { [weak self] _ in self?.requestMatches() }
-        includeIgnored.toolTip = "Also files git ignores: .venv, node_modules, vendor, build output. ⇧⌘O again flips it"
-        includeIgnored.onChange = { [weak self] on in self?.setIncludesIgnored(on) }
-        if store.quickOpenIncludesIgnored { store.loadIgnoredFiles(in: store.active?.copy ?? store.copyPath) }
+        includeExcluded.toolTip =
+            "Also excluded folders: node_modules, vendor, build output, .idea. ⇧⌘O again flips it"
+        includeExcluded.onChange = { [weak self] on in self?.setIncludesExcluded(on) }
+        // The ignored files were read with the box as it was then: read again with excluded folders.
+        if store.quickOpenIncludesExcluded { store.loadIgnoredFiles(in: store.active?.copy ?? store.copyPath) }
         listScroll.drawsBackground = false
         listScroll.hasVerticalScroller = true
         listScroll.autohidesScrollers = true
@@ -67,7 +69,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         }
         footer.onClose = { [weak self] in self?.close() }
         empty.isHidden = true
-        [searchIcon, field, includeIgnored, scope, headerLine, listScroll, empty, footer].forEach(addSubview)
+        [searchIcon, field, includeExcluded, scope, headerLine, listScroll, empty, footer].forEach(addSubview)
         store.loadAllCopies()
         // Ranks again when a copy's files arrive; the results come back to `showMatches`.
         loop = ObservationLoop { [weak self] in self?.requestMatches() }
@@ -120,14 +122,23 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
             name: store.name(of: active),
             files: listing?.files ?? [],
             marks: listing?.marks ?? [:],
-            ignoredFiles: store.quickOpenIncludesIgnored ? store.ignoredFiles[active] ?? [] : []
+            ignoredFiles: store.ignoredFiles[active] ?? [],
+            includesExcluded: store.quickOpenIncludesExcluded,
+            roots: store.nestedRoots(of: active)
         )
         let others: [QuickOpenCandidate.Copy] =
             scope.selectedIndex == 0
             ? []
             : store.copies.map(\.path).filter { $0 != active }.compactMap { copy in
                 guard let other = store.listings[copy] else { return nil }
-                return QuickOpenCandidate.Copy(root: copy, name: store.name(of: copy), files: [], marks: other.marks)
+                return QuickOpenCandidate.Copy(
+                    root: copy,
+                    name: store.name(of: copy),
+                    files: [],
+                    marks: other.marks,
+                    includesExcluded: store.quickOpenIncludesExcluded,
+                    roots: store.nestedRoots(of: copy)
+                )
             }
         search.search(field.stringValue, active: current, others: others, limit: 200)
     }
@@ -164,25 +175,25 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
             hints.append(("⌥↵", "open in review"))
         }
         hints.append(("⇥", "scope"))
-        if let openFileKeys { hints.append((openFileKeys, "include ignored")) }
+        if let openFileKeys { hints.append((openFileKeys, "include excluded")) }
         hints.append(("Esc", "close"))
         return hints
     }
 
-    /// The Open file shortcut, ⇧⌘O unless the keymap changed it: pressed here, it flips Include ignored.
+    /// The Open file shortcut, ⇧⌘O unless the keymap changed it: pressed here, it flips Include excluded.
     private var openFileKeys: String? {
         Keymap.keys(ofCommand: "openFile", in: store.project?.app?.settings.keymap ?? [:])
     }
 
-    private func setIncludesIgnored(_ on: Bool) {
-        if includeIgnored.isOn != on { includeIgnored.isOn = on }
-        store.setQuickOpenIncludesIgnored(on, in: activeCopy)
+    private func setIncludesExcluded(_ on: Bool) {
+        if includeExcluded.isOn != on { includeExcluded.isOn = on }
+        store.setQuickOpenIncludesExcluded(on, in: activeCopy)
         requestMatches()
     }
 
     override package func performKeyEquivalent(with event: NSEvent) -> Bool {
         if Keymap.command("openFile", isPressedBy: event, in: store.project?.app?.settings.keymap ?? [:]) {
-            setIncludesIgnored(!includeIgnored.isOn)
+            setIncludesExcluded(!includeExcluded.isOn)
             return true
         }
         return super.performKeyEquivalent(with: event)
@@ -264,8 +275,8 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
             width: scopeSize.width,
             height: scopeSize.height
         )
-        let boxSize = includeIgnored.fittingSize
-        includeIgnored.frame = NSRect(
+        let boxSize = includeExcluded.fittingSize
+        includeExcluded.frame = NSRect(
             x: scope.frame.minX - DesignTokens.Space.s10 - boxSize.width,
             y: (header - boxSize.height) / 2,
             width: boxSize.width,
@@ -276,7 +287,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         field.frame = NSRect(
             x: fieldX,
             y: (header - fieldHeight) / 2,
-            width: includeIgnored.frame.minX - fieldX - DesignTokens.Space.s10,
+            width: includeExcluded.frame.minX - fieldX - DesignTokens.Space.s10,
             height: fieldHeight
         )
         headerLine.frame = NSRect(x: 0, y: header - 1, width: bounds.width, height: 1)

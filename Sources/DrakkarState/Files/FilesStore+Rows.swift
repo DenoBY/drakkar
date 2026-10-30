@@ -1,7 +1,7 @@
 import DrakkarCore
 import Foundation
 
-/// The rows of the Files tree, its folds, the eye button and the ignored files Open file can add.
+/// The rows of the Files tree, its folds, the eye button and the ignored files Open file and Expand all read.
 extension FilesStore {
     /// Files inside ignored folders Open file reads at most: `node_modules` can hold far more.
     static let ignoredFileLimit = 20_000
@@ -11,19 +11,20 @@ extension FilesStore {
         isRepository ? filter : .project
     }
 
-    /// True when the shown copy's tree lists ignored files (the eye button released).
-    package var showsIgnored: Bool {
-        showsIgnored(in: copyPath)
+    /// True when the shown copy's tree lists excluded folders (the eye button pressed).
+    package var showsExcluded: Bool {
+        showsExcluded(in: copyPath)
     }
 
-    func showsIgnored(in copy: URL) -> Bool {
-        ignoredShown.contains(copy)
+    func showsExcluded(in copy: URL) -> Bool {
+        excludedShown.contains(copy)
     }
 
-    /// The eye button: shows or hides ignored files in the shown copy's tree, until Drakkar quits; hidden by default.
-    package func toggleIgnoredShown() {
+    /// The eye button: shows or hides excluded folders in the shown copy's tree, until Drakkar quits; hidden by
+    /// default.
+    package func toggleExcludedShown() {
         let copy = copyPath
-        if ignoredShown.remove(copy) == nil { ignoredShown.insert(copy) }
+        if excludedShown.remove(copy) == nil { excludedShown.insert(copy) }
     }
 
     /// Rows of the tree for the shown copy.
@@ -33,7 +34,7 @@ extension FilesStore {
         return tree.rows(
             filter: filter,
             expanded: (filter == .changes ? expandedChanges[copyPath] : expanded[copyPath]) ?? [],
-            showsIgnored: showsIgnored
+            showsExcluded: showsExcluded
         )
     }
 
@@ -46,7 +47,8 @@ extension FilesStore {
             ignored: listing.ignored,
             marks: listing.marks,
             hidden: hiddenPaths(of: copy),
-            isListed: listing.isListed
+            isListed: listing.isListed,
+            roots: nestedRoots(of: copy)
         )
     }
 
@@ -100,17 +102,42 @@ extension FilesStore {
 
     /// Expand all of the tree's header: opens every listed folder of the shown view.
     ///
-    /// In Project it opens the folders git lists: ignored and tool folders stay closed (folders opened by
-    /// hand stay open); the newly shown folders are read from disk.
+    /// In Project it opens the folders git lists and the ignored ones with the subfolders the list of ignored
+    /// files holds; excluded folders stay closed (folders opened by hand stay open). The newly shown folders
+    /// are read from disk. Without the list of ignored files yet, it is read, and its subfolders open once it arrives.
     package func expandAll() {
-        guard let tree = tree(of: copyPath) else { return }
+        let copy = copyPath
+        guard let tree = tree(of: copy) else { return }
         guard shownFilter == .project else {
-            expandedChanges[copyPath] = tree.folders(filter: .changes)
+            expandedChanges[copy] = tree.folders(filter: .changes)
             return
         }
-        let folders = tree.folders(filter: .project).filter { !NoisePaths.isNoise($0 + "/") }
-        expanded[copyPath] = (expanded[copyPath] ?? []).union(folders)
-        readShown(under: "", in: copyPath)
+        let folders = tree.expandableFolders(ignoredFiles: ignoredFiles[copy] ?? [])
+        expanded[copy] = (expanded[copy] ?? []).union(folders)
+        readShown(under: "", in: copy)
+        let ignoredFolders = listings[copy]?.ignored.filter { $0.hasSuffix("/") && !tree.isExcluded($0) } ?? []
+        guard ignoredFiles[copy] == nil, !ignoredFolders.isEmpty else { return }
+        // The list is read once the listing arrives; a read still running is waited for, not started again.
+        if ignoredFilesTasks[copy] == nil { loadIgnoredFiles(in: copy) }
+        let loading = ignoredFilesTasks[copy]
+        Task { [weak self] in
+            // A newer listing or Include excluded replaces the read: wait for the latest one, not the cancelled one.
+            var waited = loading
+            while let task = waited {
+                await task.value
+                guard let self else { return }
+                let latest = self.ignoredFilesTasks[copy]
+                waited = self.ignoredFiles[copy] == nil && latest != task ? latest : nil
+            }
+            // Re-check after await: a fold since the click, or the copy gone, leaves the tree as it is.
+            guard let self, let opened = self.expanded[copy], opened.isSuperset(of: folders),
+                let tree = self.tree(of: copy)
+            else { return }
+            let more = tree.expandableFolders(ignoredFiles: self.ignoredFiles[copy] ?? []).subtracting(opened)
+            guard !more.isEmpty else { return }
+            self.expanded[copy] = opened.union(more)
+            self.readShown(under: "", in: copy)
+        }
     }
 
     /// Collapse all of the tree's header: closes every folder of the shown view.
@@ -124,25 +151,31 @@ extension FilesStore {
 
     /// What Expand all and Collapse all can do on `rows`, the rows the tree shows.
     package func folds(of rows: [FileTreeRow]) -> TreeFolds {
-        // In Changes Expand all opens every folder; in Project it leaves ignored and tool folders closed.
-        let opens: (FileTreeRow) -> Bool = shownFilter == .changes ? \.isFolder : \.opensWithExpandAll
-        return TreeFolds(
-            canExpand: rows.contains { opens($0) && !$0.isExpanded },
-            canCollapse: rows.contains { $0.isFolder && $0.isExpanded }
-        )
+        let canCollapse = rows.contains { $0.isFolder && $0.isExpanded }
+        // In Changes Expand all opens every folder.
+        guard shownFilter == .project else {
+            return TreeFolds(canExpand: rows.contains { $0.isFolder && !$0.isExpanded }, canCollapse: canCollapse)
+        }
+        // In Project only the folders Expand all would open count: once they are open, the button goes off.
+        let closed = rows.filter { $0.opensWithExpandAll && !$0.isExpanded }
+        guard !closed.isEmpty, let tree = tree(of: copyPath) else {
+            return TreeFolds(canExpand: false, canCollapse: canCollapse)
+        }
+        let opens = tree.expandableFolders(ignoredFiles: ignoredFiles[copyPath] ?? [])
+        return TreeFolds(canExpand: closed.contains { opens.contains($0.path) }, canCollapse: canCollapse)
     }
 
     /// Select opened file: shows the active tab's file in the tree.
     ///
     /// Switches to the tab's copy, and to Project when Changes leaves the file out, then opens the
-    /// folders above it; an ignored file shows the ignored files again.
+    /// folders above it; a file in an excluded folder shows the excluded folders again.
     /// - Returns: The file's path in its copy; `nil` without an active tab.
     package func revealActive() -> String? {
         guard let document = active else { return nil }
         if document.copy != copyPath { showCopy(document.copy) }
         if filter == .changes, listings[document.copy]?.marks[document.path]?.isChange != true { filter = .project }
-        if !showsIgnored, tree(of: document.copy)?.ignored.contains(document.path) == true {
-            ignoredShown.insert(document.copy)
+        if !showsExcluded, tree(of: document.copy)?.isExcluded(document.path) == true {
+            excludedShown.insert(document.copy)
         }
         expandParents(of: document.path)
         treeReveal = TreeReveal(copy: copyPath, path: document.path)
@@ -156,25 +189,36 @@ extension FilesStore {
         tree(of: copy)?.ignored.contains(path) ?? false
     }
 
-    /// Ticks or clears Open file's Include ignored; ticking reads the ignored files of `copy` again.
-    package func setQuickOpenIncludesIgnored(_ on: Bool, in copy: URL) {
-        quickOpenIncludesIgnored = on
-        if on { loadIgnoredFiles(in: copy) }
+    /// Ticks or clears Open file's Include excluded, and reads the ignored files of `copy` again with or
+    /// without the excluded folders.
+    package func setQuickOpenIncludesExcluded(_ on: Bool, in copy: URL) {
+        quickOpenIncludesExcluded = on
+        loadIgnoredFiles(in: copy)
     }
 
-    /// Reads the files inside the ignored folders of `copy` from disk, for Open file's Include ignored.
+    /// Reads the files inside the ignored entries of `copy` from disk, for Open file and Expand all.
     ///
-    /// The list is capped at ``ignoredFileLimit``; a newer call for the same copy replaces a read still
-    /// running, one for another copy leaves it be.
+    /// Excluded folders are read only with Open file's Include excluded. The list is capped at
+    /// ``ignoredFileLimit``; a newer call for the same copy replaces a read still running, one for another
+    /// copy leaves it be.
     package func loadIgnoredFiles(in copy: URL) {
         guard let listing = listings[copy], listing.isLoaded, let tree = tree(of: copy) else { return }
+        let includingExcluded = quickOpenIncludesExcluded
+        // The walk counts excluded folders from the copy's root only: a project's own (`web/vendor/`) is left out here.
         let entries = listing.ignored.filter { entry in
             !tree.hidden.contains(entry.hasSuffix("/") ? String(entry.dropLast()) : entry)
+                && (includingExcluded || !tree.isExcluded(entry))
         }
         let files = filesServices.files
         ignoredFilesTasks[copy]?.cancel()
         ignoredFilesTasks[copy] = Task { [weak self] in
-            let found = (try? await files.ignoredFiles(entries, in: copy, limit: Self.ignoredFileLimit)) ?? []
+            let found =
+                (try? await files.ignoredFiles(
+                    entries,
+                    in: copy,
+                    limit: Self.ignoredFileLimit,
+                    includingExcluded: includingExcluded
+                )) ?? []
             guard !Task.isCancelled, let self else { return }
             if self.ignoredFiles[copy] != found { self.ignoredFiles[copy] = found }
         }

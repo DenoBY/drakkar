@@ -23,10 +23,10 @@ struct TreeFoldsTests {
             files: ["src/app/a.py", "src/b.py"],
             marks: ["src/app/a.py": .modified, "src/b.py": .added]
         )
-        let closed = tree.rows(filter: .changes, expanded: [], showsIgnored: true)
+        let closed = tree.rows(filter: .changes, expanded: [], showsExcluded: true)
         #expect(closed.map(\.id) == ["src/"])
         #expect(closed.first?.isExpanded == false)
-        #expect(tree.rows(filter: .changes, expanded: ["src"], showsIgnored: true).count == 3)
+        #expect(tree.rows(filter: .changes, expanded: ["src"], showsExcluded: true).count == 3)
     }
 
     @Test("The shown rows decide what Expand all and Collapse all can do")
@@ -79,10 +79,10 @@ struct FilesTreeButtonsTests {
         return listing
     }()
 
-    @Test("Expand all in Project opens every listed folder but ignored and tool ones; Collapse all closes all")
+    @Test("Expand all in Project opens every listed folder but excluded ones; Collapse all closes all")
     func expandAndCollapseAll() async {
         let (store, project) = await makeStore(Self.listing)
-        store.toggleIgnoredShown()
+        store.toggleExcludedShown()
         store.expandAll()
         #expect(store.expanded[project.main.path] == ["src", "src/app"])
         #expect(await eventually { store.rows.contains { $0.id == "src/app/a.py" } })
@@ -95,13 +95,34 @@ struct FilesTreeButtonsTests {
         #expect(store.folds(of: store.rows) == TreeFolds(canExpand: true, canCollapse: false))
     }
 
-    @Test("Expand all keeps an ignored folder opened by hand open")
+    @Test("Expand all keeps an excluded folder opened by hand open")
     func expandAllKeepsHandOpened() async {
         let (store, project) = await makeStore(Self.listing)
         let venv = FileTreeRow(id: ".venv/", name: ".venv", depth: 0, isFolder: true, isExpanded: false, mark: .ignored)
         store.toggle(venv)
         store.expandAll()
         #expect(store.expanded[project.main.path] == [".venv", "src", "src/app"])
+    }
+
+    @Test("Expand all opens an ignored folder with its subfolders, never an excluded one, and then goes off")
+    func expandAllIgnored() async {
+        var listing = FilesStore.Listing()
+        listing.files = ["src/a.py"]
+        listing.ignored = [".claude/", "node_modules/"]
+        listing.isListed = true
+        let (store, project) = await makeStore(listing)
+        let copy = project.main.path
+        let ignored = [".claude/skills/feature/SKILL.md", ".claude/settings.json", "node_modules/pkg/index.js"]
+        for path in ignored { files.put(copy.appending(path: path), "x\n") }
+        files.ignoredList.withLock { $0 = ignored }
+        await store.readFolders([""], in: copy)
+        store.toggleExcludedShown()
+        #expect(store.rows.first { $0.id == ".claude/" }?.opensWithExpandAll == true)
+        store.expandAll()
+        #expect(await eventually { store.rows.contains { $0.id == ".claude/skills/feature/SKILL.md" } })
+        #expect(store.expanded[copy] == ["src", ".claude", ".claude/skills", ".claude/skills/feature"])
+        #expect(store.rows.first { $0.id == "node_modules/" }?.isExpanded == false)
+        #expect(store.folds(of: store.rows) == TreeFolds(canExpand: false, canCollapse: true))
     }
 
     @Test("Changes folds on its own: Collapse all, a click and Expand all leave Project as the reveal left it")
@@ -132,13 +153,13 @@ struct FilesTreeButtonsTests {
         #expect(await eventually { store.rows.contains { $0.id == "src/b.py" } })
     }
 
-    @Test("Select opened file on an ignored file shows the ignored files again")
-    func revealIgnored() async {
+    @Test("Select opened file on a file in an excluded folder shows the excluded folders again")
+    func revealExcluded() async {
         let (store, project) = await makeStore(Self.listing)
         #expect(!store.rows.contains { $0.id == ".venv/" })
         store.open(".venv/pyvenv.cfg", in: project.main.path)
         #expect(store.revealActive() == ".venv/pyvenv.cfg")
-        #expect(store.showsIgnored)
+        #expect(store.showsExcluded)
         #expect(await eventually { store.rows.contains { $0.id == ".venv/pyvenv.cfg" } })
     }
 
