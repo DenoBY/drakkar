@@ -172,7 +172,7 @@ enum AgentStatusScenario {
         }
         // The notice fades in 3 s; the other checks may take longer.
         var sawFinished = false
-        try await s.step("Look at the notice, the tab row and the project tab") {
+        try await s.step("Look at the notice, the tab row, the project tab and the Workspaces item") {
         } expect: {
             if !sawFinished {
                 let notice = try s.ui.label("backend · main · tab 1", in: window)
@@ -191,7 +191,7 @@ enum AgentStatusScenario {
                 "no waiting count in the status bar",
                 got: "still there"
             )
-            try requireRings(3, in: window, s: s)
+            try requireRings(4, in: window, s: s)
             try requireDot(on: stripTab(first, of: project, in: window, s: s), .done, ringed: true, s: s)
         }
         await s.shot("finished-unseen", of: window)
@@ -210,7 +210,7 @@ enum AgentStatusScenario {
                 AgentStatus.done,
                 "the event of tab 1"
             )
-            try requireRings(3, in: window, s: s)
+            try requireRings(4, in: window, s: s)
         }
 
         try await s.step("Click tab 1 in the tab strip") {
@@ -249,7 +249,7 @@ enum AgentStatusScenario {
                 AgentStatus.error,
                 "the event of the project tab"
             )
-            try requireRings(3, in: window, s: s)
+            try requireRings(4, in: window, s: s)
             try requireDot(on: stripTab(second, of: project, in: window, s: s), .error, ringed: true, s: s)
         }
         await s.shot("failed-unseen", of: window)
@@ -303,7 +303,7 @@ enum AgentStatusScenario {
                 AgentStatus.error,
                 "the event of tab 1"
             )
-            try requireRings(3, in: window, s: s)
+            try requireRings(4, in: window, s: s)
         }
         try await s.prepare("The claude of tab 1 works again (UserPromptSubmit)") {
             send(.userPromptSubmit, from: agent, s: s)
