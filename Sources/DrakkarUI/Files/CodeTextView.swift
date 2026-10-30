@@ -897,6 +897,13 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         super.setFrameSize(NSSize(width: max(newSize.width, widestLineWidth), height: newSize.height))
     }
 
+    // AppKit's version lays the whole text out on every call, seconds in a long file, and drawing, hit
+    // testing and each frame change ask for it. The container sits at the top left, so the inset
+    // is the origin.
+    override var textContainerOrigin: NSPoint {
+        NSPoint(x: textContainerInset.width, y: textContainerInset.height)
+    }
+
     override func scrollWheel(with event: NSEvent) {
         super.scrollWheel(with: event)
         if isMouseOverText { reportHover(flags: NSEvent.modifierFlags) }
