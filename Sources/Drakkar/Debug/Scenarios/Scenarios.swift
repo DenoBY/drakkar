@@ -53,6 +53,7 @@ enum Scenarios {
         ("merged-child-agent-files", MergedChildScenario.scenario),
         ("merge-safety", MergeSafetyScenario.scenario),
         ("resolve-myself", ResolveMyselfScenario.scenario),
+        ("conflict-choices", ConflictChoicesScenario.scenario),
         ("terminal-find", TerminalFindScenario.scenario),
         ("multi-repo", MultiRepoScenario.scenario),
         ("multi-repo-mcp", MultiRepoMCPScenario.scenario),

@@ -470,7 +470,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A scenario's claude typed in a shell is its stand-in, whatever claude is on PATH.
         let shellClaude = environment.fakeClaude
         let runner = SystemProcessRunner()
-        let git = CLIGitClient(runner: runner)
+        let git = CLIGitClient(runner: runner, trash: environment.gitTrash)
         let watcher = SystemFileWatcher()
         let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
         let integration = ShellIntegration(folder: folder)
