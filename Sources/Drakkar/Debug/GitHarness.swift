@@ -13,8 +13,8 @@ import Foundation
 /// `DRAKKAR_SUPPORT_DIR=<scratch settings folder>` and `DRAKKAR_HARNESS_STATE=<state>`: commit,
 /// commit-workspace (in the first workspace), commit-tree (one file in and one out), amend,
 /// firstcommit, firstcommit-run, push, push-keys (↓ pressed 7 times in its commits), push-run, push-update, update, update-run, branch, branch-named,
-/// checkout, checkout-query, log, log-filtered, log-none, log-branches, log-dates, log-paths (each filter's
-/// popover open), log-resized, log-toggled, log-scrolled, log-diff, log-filemenu;
+/// checkout, checkout-query, log, log-filtered, log-none, log-branches, log-users, log-dates, log-paths (each filter's
+/// popover open), log-range (Select… of the dates pressed), log-range-set (the dates popover of a range picked), log-resized, log-toggled, log-scrolled, log-diff, log-filemenu;
 /// commit-abort and log-abort press Abort in the bar of a stopped merge or rebase, for a demo repository with one;
 /// commit-skip and log-skip press Skip there; commit-fail presses Commit and branch-fail Create for fix-hooks, for a
 /// demo repository whose pre-commit and post-checkout hooks print a long output and fail.
@@ -134,7 +134,8 @@ final class GitHarness {
 
     /// The Git log: `log`, `log-filtered` (branch and author), `log-none` (filters that match nothing),
     /// `log-diff` (a file of the newest commit in the diff tab), `log-filemenu` (the menu of the newest
-    /// commit's first folder in its files tree).
+    /// commit's first folder in its files tree), the filters' popovers, `log-range` and `log-range-set` (the Date
+    /// filter's range by Select… and with a range picked).
     private func showLog(_ project: ProjectStore, state: String) async {
         let log = feature.log(of: project)
         project.toggleGitLog()
@@ -146,9 +147,8 @@ final class GitHarness {
         case "log-none":
             log.filters.author = "K.Novak"
             log.filters.paths = ["docs/"]
-        case "log-branches", "log-dates", "log-paths":
-            let chips = ["log-branches": "Branch", "log-dates": "Date", "log-paths": "Paths"]
-            press(where: { ($0 as? FilterChip)?.name == chips[state] && !$0.isHiddenOrHasHiddenAncestor })
+        case "log-branches", "log-users", "log-dates", "log-paths", "log-range", "log-range-set":
+            await showFilter(log: log)
         case "log-diff":
             guard let commit = log.commits.first else { return }
             log.select(commit.hash)
@@ -252,6 +252,35 @@ final class GitHarness {
         press { view in
             guard let button = view as? ChromeButton else { return false }
             return button.title.hasPrefix(prefix) && button.isEnabled
+        }
+    }
+
+    /// Opens the popover of the state's filter; for the Date filter's range, on a range picked three days back or by
+    /// Select… without one.
+    private func showFilter(log: GitLogStore) async {
+        if state == "log-range-set" {
+            let today = Calendar.current.startOfDay(for: Date())
+            log.filters.date = .range(from: today.addingTimeInterval(-3 * 86_400), to: today)
+            await settle()
+        }
+        let chips = ["log-branches": "Branch", "log-users": "User", "log-paths": "Paths"]
+        let chip = chips[state] ?? "Date"
+        press(where: { ($0 as? FilterChip)?.name == chip && !$0.isHiddenOrHasHiddenAncestor })
+        guard state == "log-range" else { return }
+        await settle()
+        pressElement("Select…")
+    }
+
+    /// Presses the first accessibility element of the window's views labelled `label`, as VoiceOver would.
+    private func pressElement(_ label: String) {
+        var stack = NSApp.windows.filter(\.isVisible).compactMap(\.contentView)
+        while let view = stack.popLast() {
+            let elements = (view.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
+            if let element = elements.first(where: { $0.accessibilityLabel() == label }) {
+                _ = element.accessibilityPerformPress()
+                return
+            }
+            stack += view.subviews
         }
     }
 
