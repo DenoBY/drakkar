@@ -22,6 +22,7 @@ enum Scenarios {
         ("review-rollback", ReviewRollbackScenario.scenario),
         ("review-wide-line", ReviewWideLineScenario.scenario),
         ("merge-wide-line", MergeWideLineScenario.scenario),
+        ("merge-resolve-simple", MergeResolveSimpleScenario.scenario),
         ("review-notes-kept", ReviewNotesKeptScenario.scenario),
         ("agent-files", AgentFilesScenario.scenario),
         ("tabs", TabsScenario.scenario),
