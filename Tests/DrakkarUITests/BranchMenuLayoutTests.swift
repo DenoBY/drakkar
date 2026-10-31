@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarServices
 import Foundation
 import Testing
 
@@ -42,7 +43,9 @@ struct BranchMenuLayoutTests {
         ]
         let favourites = BranchFavourites(starred: ["refs/heads/feature/x"])
         let defaults = BranchFavourites.defaults(defaultBranch: "main", remote: "origin")
-        let slots = BranchMenu.slots(refs, holders: [:]) { favourites.split($0, defaults: defaults) }
+        let slots = BranchMenu.slots(refs, holders: [:], agents: AgentAdapters.registry) {
+            favourites.split($0, defaults: defaults)
+        }
         #expect(
             Self.lines(slots) == [
                 "Recent/", " feature/", "   x", "   bots", " main",
@@ -55,7 +58,9 @@ struct BranchMenuLayoutTests {
     @Test("Local and Remote start folded; Recent leaves out a branch another copy holds")
     func foldsAndHolders() {
         let refs = [Self.ref("main", .local), Self.ref("ws", .local, age: 1), Self.ref("origin/main", .remote)]
-        let slots = BranchMenu.slots(refs, holders: ["ws": "ws-1"]) { (favourites: [], others: $0) }
+        let slots = BranchMenu.slots(refs, holders: ["ws": "ws-1"], agents: AgentAdapters.registry) {
+            (favourites: [], others: $0)
+        }
         #expect(Self.lines(slots) == ["Recent/", " main", "Local/", " main", " ws", "Remote/", " origin/", "   main"])
         let folded = slots.compactMap { slot -> String? in
             guard case .group(let title, _, false, true) = slot else { return nil }
@@ -71,7 +76,9 @@ struct BranchMenuLayoutTests {
             Self.ref("feat/login", .local, age: 1),
             Self.ref("origin/feature/bots", .remote),
         ]
-        let slots = BranchMenu.slots(refs, holders: [:]) { (favourites: [], others: $0) }
+        let slots = BranchMenu.slots(refs, holders: [:], agents: AgentAdapters.registry) {
+            (favourites: [], others: $0)
+        }
         let folders = slots.compactMap { slot -> String? in
             guard case .group(let title, let depth, true, let isCollapsed) = slot else { return nil }
             return String(repeating: " ", count: depth) + title + (isCollapsed ? " folded" : " open")
@@ -95,7 +102,9 @@ struct BranchMenuLayoutTests {
             Self.ref("origin/main", .remote),
             Self.ref("origin/drakkar/agent-a1b2c3", .remote),
         ]
-        let slots = BranchMenu.slots(refs, holders: [:]) { (favourites: [], others: $0) }
+        let slots = BranchMenu.slots(refs, holders: [:], agents: AgentAdapters.registry) {
+            (favourites: [], others: $0)
+        }
         #expect(
             Self.lines(slots) == [
                 "Recent/", " drakkar/", "   notes", " main",
@@ -105,7 +114,7 @@ struct BranchMenuLayoutTests {
         )
         // A star the user put on one keeps it in its place among the favourites.
         let starred = refs[1]
-        let withStar = BranchMenu.slots(refs, holders: [:]) { refs in
+        let withStar = BranchMenu.slots(refs, holders: [:], agents: AgentAdapters.registry) { refs in
             (favourites: refs.filter { $0 == starred }, others: refs.filter { $0 != starred })
         }
         #expect(Self.lines(withStar).contains(" drakkar/agent-a1b2c3"))

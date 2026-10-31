@@ -10,14 +10,16 @@ import Foundation
 /// end of that session's turn shows it never started: a declined `Agent` call leaves a copy whose
 /// subagent never starts.
 ///
-/// A subagent's copy is named after its agent (`agent-<id>`); a workflow agent's (`wf_<run>-<n>`) is
-/// not, so the first `SubagentStart` whose `cwd` is such a folder names its agent. Later ones there
-/// are that agent's own subagents.
+/// A subagent's copy is named after its agent; a workflow agent's is not (``SubagentCopyNames``), so the
+/// first `SubagentStart` whose `cwd` is such a folder names its agent. Later ones there are that agent's
+/// own subagents.
 ///
 /// A `claude -w` or EnterWorktree copy has no subagent: its own session works in it. `/clear` and
 /// `/resume` end that session but not the `claude` in the copy, so such an end does not count; the
 /// sessions one pane ran end together when its `claude` really ends.
 struct SubagentActivity: Equatable {
+    /// How the agents Drakkar runs name their subagents' copies (``AgentRegistry/subagentCopyNames``).
+    let copyNames: [SubagentCopyNames]
     /// Subagents that started or reported and have not stopped, by `agent_id`.
     private(set) var running: Set<String> = []
     /// Subagents that stopped, by `agent_id`.
@@ -53,6 +55,11 @@ struct SubagentActivity: Equatable {
     /// Subagents some list of background work named in flight, by id: a later list of their session
     /// without them means they are over.
     private(set) var listed: Set<String> = []
+
+    /// Starts with nothing heard of, for the agents whose copies are named as `copyNames` says.
+    init(copyNames: [SubagentCopyNames]) {
+        self.copyNames = copyNames
+    }
 
     /// Takes what one agent event says.
     mutating func record(_ event: AgentEvent) {
@@ -151,7 +158,7 @@ struct SubagentActivity: Equatable {
     func unstartedAgent(of marker: DrakkarWorktreeMarker, endingTurn event: AgentEvent) -> String? {
         guard event.endsTurn, event.subagentID == nil,
             let inFlight = event.work?.agents, marker.sessionID == event.sessionID,
-            let id = SubagentCopy.agentID(name: marker.agentName), !inFlight.contains(id), !launched.contains(id),
+            let id = copyNames.agentID(name: marker.agentName), !inFlight.contains(id), !launched.contains(id),
             !running.contains(id), !stopped.contains(id)
         else { return nil }
         return id
@@ -217,7 +224,7 @@ struct SubagentActivity: Equatable {
 
     /// Ties a workflow agent's copy at `cwd` to the subagent `id` that started there, unless one did first.
     private mutating func claimWorkflowCopy(at cwd: URL?, for id: String) {
-        guard let cwd, SubagentCopy.isWorkflowName(cwd.lastPathComponent) else { return }
+        guard let cwd, copyNames.isWorkflowName(cwd.lastPathComponent) else { return }
         let key = PathKey.normalized(cwd)
         guard workflowAgents[key] == nil else { return }
         workflowAgents[key] = id
@@ -227,8 +234,8 @@ struct SubagentActivity: Equatable {
 
     /// The subagent the copy at `path` with `marker` was made for, when known.
     func agentID(of marker: DrakkarWorktreeMarker, at path: URL) -> String? {
-        if let id = SubagentCopy.agentID(name: marker.agentName) { return id }
-        guard SubagentCopy.isWorkflowName(marker.agentName) else { return nil }
+        if let id = copyNames.agentID(name: marker.agentName) { return id }
+        guard copyNames.isWorkflowName(marker.agentName) else { return nil }
         return workflowAgents[PathKey.normalized(path)]
     }
 
@@ -258,7 +265,7 @@ struct SubagentActivity: Equatable {
             if stopped.contains(agent) || unstarted.contains(agent) { return false }
         }
         guard let session = marker.sessionID else { return false }
-        let ofAgent = agent != nil || SubagentCopy.isWorkflowName(marker.agentName)
+        let ofAgent = agent != nil || copyNames.isWorkflowName(marker.agentName)
         let earlier = earlierCopies.contains(PathKey.normalized(path))
         // A resumed session does not bring back the agents of an earlier run; one it launches again
         // is heard of first.

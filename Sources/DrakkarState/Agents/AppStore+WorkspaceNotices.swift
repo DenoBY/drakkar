@@ -187,7 +187,7 @@ extension AppStore {
         }
         // Reads the disk: only while such a notice is up.
         guard workspaceNotices.contains(where: isNotice),
-            ProjectWorkspaceSettings.isSetUp(project: entry.root, preferences: entry)
+            ProjectWorkspaceSettings.isSetUp(project: entry.root, preferences: entry, agents: services.agents)
         else { return }
         workspaceNotices.removeAll(where: isNotice)
     }

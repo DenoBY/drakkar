@@ -134,7 +134,11 @@ extension WorkspacesSidebar {
             let display = CopyStateDisplay(copy, in: project)
             let mergedHint = "Its changes are already in \(parent.branch ?? parent.name)"
             row.show(
-                name: SubagentCopy.rowName(branch: copy.branch, madeOn: copy.markerBranch, folder: copy.folderName),
+                name: project.agents.copyRowName(
+                    branch: copy.branch,
+                    madeOn: copy.markerBranch,
+                    folder: copy.folderName
+                ),
                 state: display,
                 hint: copy.ownerName.map { "\($0)'s copy" },
                 stateHint: display == .state(.merged) ? mergedHint : nil

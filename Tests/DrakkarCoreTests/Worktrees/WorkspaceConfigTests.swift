@@ -31,8 +31,8 @@ struct WorkspaceConfigTests {
     @Test(".worktreeinclude: comments and blanks dropped, patterns kept")
     func worktreeInclude() {
         let text = "# local files\r\n.env*\n\n  config/local.php  \n!.env.example\n#.secret\n"
-        #expect(WorkspaceConfig.worktreeInclude(text) == [".env*", "config/local.php", "!.env.example"])
-        #expect(WorkspaceConfig.worktreeInclude("").isEmpty)
+        #expect(WorkspaceConfig.copyListPatterns(text) == [".env*", "config/local.php", "!.env.example"])
+        #expect(WorkspaceConfig.copyListPatterns("").isEmpty)
     }
 
     @Test("A copy pattern naming .drakkar/ itself is recognised and left out; one inside it is not")

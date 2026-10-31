@@ -129,21 +129,21 @@ struct DrakkarWorktreeMarkerTests {
         #expect(!SubagentCopy.isRemovable(uncommitted: 0, head: "b", base: "a", commitsBeyondParent: 2))
         #expect(SubagentCopy.isRemovable(uncommitted: 0, head: "b", base: "a", commitsBeyondParent: 0))
         #expect(!SubagentCopy.isRemovable(uncommitted: 0, head: "b", base: "a", commitsBeyondParent: nil))
-        #expect(SubagentCopy.agentID(name: "agent-a69a147c9ee25803e") == "a69a147c9ee25803e")
-        #expect(SubagentCopy.agentID(name: "mywt") == nil)
-        #expect(SubagentCopy.agentID(name: "agent-") == nil)
-        #expect(SubagentCopy.name(agentID: "a1") == "agent-a1")
-        #expect(SubagentCopy.isWorkflowName("wf_27dbab16-c23-1"))
-        #expect(!SubagentCopy.isWorkflowName("wf_"))
-        #expect(!SubagentCopy.isWorkflowName("agent-a1"))
-        #expect(!SubagentCopy.isWorkflowName(nil))
-        #expect(SubagentCopy.agentID(name: "wf_27dbab16-c23-1") == nil)
+        #expect(TestAgents.copyNames.agentID(name: "agent-a69a147c9ee25803e") == "a69a147c9ee25803e")
+        #expect(TestAgents.copyNames.agentID(name: "mywt") == nil)
+        #expect(TestAgents.copyNames.agentID(name: "agent-") == nil)
+        #expect(TestAgents.copyNames.name(agentID: "a1") == "agent-a1")
+        #expect(TestAgents.copyNames.isWorkflowName("wf_27dbab16-c23-1"))
+        #expect(!TestAgents.copyNames.isWorkflowName("wf_"))
+        #expect(!TestAgents.copyNames.isWorkflowName("agent-a1"))
+        #expect(!TestAgents.copyNames.isWorkflowName(nil))
+        #expect(TestAgents.copyNames.agentID(name: "wf_27dbab16-c23-1") == nil)
     }
 
     @Test("A copy's row is named by a branch other than the one it was made on; else, or detached, the folder")
     func copyRowName() {
         func name(_ branch: String?, madeOn: String?, folder: String = "agent-a19") -> String {
-            SubagentCopy.rowName(branch: branch, madeOn: madeOn, folder: folder)
+            TestAgents.registry.copyRowName(branch: branch, madeOn: madeOn, folder: folder)
         }
         // With a marker: its branch decides.
         #expect(name("fix/io", madeOn: "drakkar/agent-a19") == "fix/io")
@@ -168,15 +168,15 @@ struct DrakkarWorktreeMarkerTests {
     func mayBeCopy() {
         func folder(_ path: String) -> URL { URL(filePath: path, directoryHint: .isDirectory) }
         let agents = "/Users/me/.drakkar/worktrees/repo-1/agents/main/"
-        #expect(SubagentCopy.mayBeCopy(folder(agents + "agent-a10"), of: "a10"))
-        #expect(SubagentCopy.mayBeCopy(folder(agents + "agent-a10/src/app"), of: "a10"))
-        #expect(!SubagentCopy.mayBeCopy(folder(agents + "agent-a11"), of: "a10"))
-        #expect(!SubagentCopy.mayBeCopy(folder(agents + "agent-a100"), of: "a10"))
-        #expect(SubagentCopy.mayBeCopy(folder(agents + "wf_x"), of: "a10"))
-        #expect(SubagentCopy.mayBeCopy(folder(agents + "wf_x/src"), of: "a10"))
-        #expect(!SubagentCopy.mayBeCopy(folder(agents + "wf_"), of: "a10"))
-        #expect(!SubagentCopy.mayBeCopy(folder("/Users/me/repo"), of: "a10"))
-        #expect(!SubagentCopy.mayBeCopy(nil, of: "a10"))
+        #expect(TestAgents.copyNames.mayBeCopy(folder(agents + "agent-a10"), of: "a10"))
+        #expect(TestAgents.copyNames.mayBeCopy(folder(agents + "agent-a10/src/app"), of: "a10"))
+        #expect(!TestAgents.copyNames.mayBeCopy(folder(agents + "agent-a11"), of: "a10"))
+        #expect(!TestAgents.copyNames.mayBeCopy(folder(agents + "agent-a100"), of: "a10"))
+        #expect(TestAgents.copyNames.mayBeCopy(folder(agents + "wf_x"), of: "a10"))
+        #expect(TestAgents.copyNames.mayBeCopy(folder(agents + "wf_x/src"), of: "a10"))
+        #expect(!TestAgents.copyNames.mayBeCopy(folder(agents + "wf_"), of: "a10"))
+        #expect(!TestAgents.copyNames.mayBeCopy(folder("/Users/me/repo"), of: "a10"))
+        #expect(!TestAgents.copyNames.mayBeCopy(nil, of: "a10"))
     }
 
     @Test("Data that is not a marker decodes to nil")

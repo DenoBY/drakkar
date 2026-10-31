@@ -591,7 +591,10 @@ struct WorkspaceSettingsView: View {
             Text(
                 form.place == .folder
                     ? WorkspaceSettingsForm.folderCopyNote(form.projectName)
-                    : WorkspaceSettingsForm.copyNote(fromRepository: form.snapshot.copyFromRepository)
+                    : WorkspaceSettingsForm.copyNote(
+                        fromRepository: form.snapshot.copyFromRepository,
+                        copyListFiles: form.snapshot.copyListFiles
+                    )
             )
             .font(fonts.small)
             .foregroundStyle(Theme.Color.textMuted.color)

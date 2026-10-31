@@ -63,7 +63,7 @@ struct ProjectWorkspaceSettingsTests {
     @Test(".worktreeinclude lines are copied; a preset in it is synced, as before modes")
     func worktreeInclude() throws {
         let folder = try TempFolder()
-        try folder.write("vendor/\n.claude/\n", to: WorkspaceConfig.worktreeIncludePath)
+        try folder.write("vendor/\n.claude/\n", to: ".worktreeinclude")
         let entry = ProjectPreferences(root: folder.url, syncPaths: ["notes"], removedPresets: ["CLAUDE.md"])
         let settings = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
         #expect(settings.copyFromRepository)

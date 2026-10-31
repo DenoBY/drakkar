@@ -26,6 +26,9 @@ package struct AgentWorktreeConvention: Sendable, Hashable, Identifiable {
     package var locksCopies: Bool
     /// Regular expressions matching the whole folder name of a worktree the agent throws away itself.
     package var disposableNames: [String]
+    /// How the agent names the copies Drakkar's hook makes for its subagents; `nil` for an agent that asks
+    /// for none.
+    package var subagentCopies: SubagentCopyNames?
 
     package init(
         id: String,
@@ -35,7 +38,8 @@ package struct AgentWorktreeConvention: Sendable, Hashable, Identifiable {
         branchPrefixes: [String] = [],
         provingBranchPrefixes: [String]? = nil,
         locksCopies: Bool = false,
-        disposableNames: [String] = []
+        disposableNames: [String] = [],
+        subagentCopies: SubagentCopyNames? = nil
     ) {
         self.id = id
         self.displayName = displayName
@@ -45,6 +49,7 @@ package struct AgentWorktreeConvention: Sendable, Hashable, Identifiable {
         self.provingBranchPrefixes = provingBranchPrefixes ?? branchPrefixes
         self.locksCopies = locksCopies
         self.disposableNames = disposableNames
+        self.subagentCopies = subagentCopies
     }
 
     /// Returns whether a worktree folder name is one the agent removes on its own when done.

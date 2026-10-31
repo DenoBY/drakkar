@@ -24,8 +24,11 @@ enum TestAgents {
         branchPrefixes: ["worktree-"],
         provingBranchPrefixes: ["worktree-agent-"],
         locksCopies: true,
-        disposableNames: ["agent-a(?:[0-9a-f]{7}|[0-9a-f]{16})", "wf_.+", "bg-.+", "job-.+", "bridge-.+"]
+        disposableNames: ["agent-a(?:[0-9a-f]{7}|[0-9a-f]{16})", "wf_.+", "bg-.+", "job-.+", "bridge-.+"],
+        subagentCopies: copyNames
     )
+
+    static let copyNames = SubagentCopyNames(agentPrefix: "agent-", workflowPrefix: "wf_")
 
     static let registry = AgentRegistry([
         AgentProfile(
@@ -33,6 +36,7 @@ enum TestAgents {
             files: files,
             worktrees: worktrees,
             defaultCopy: [".claude/settings.local.json"],
+            copyListFile: ".worktreeinclude",
             readLock: lock(reason:)
         )
     ])

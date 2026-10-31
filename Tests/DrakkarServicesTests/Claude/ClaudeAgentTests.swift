@@ -57,6 +57,22 @@ struct ClaudeAgentTests {
         #expect(WorktreeExcludes.folders(agents: agents) == [".claude/worktrees", ".worktrees"])
     }
 
+    @Test("The registry names Claude's subagent copies, their branches and its copy-list file as before")
+    func copyNames() throws {
+        let agents = AgentAdapters.registry
+        let names = try #require(agents[.claude]?.worktrees.subagentCopies)
+        #expect(names.name(agentID: "a1b2") == "agent-a1b2")
+        #expect(names.agentID(name: "agent-a1b2") == "a1b2")
+        #expect(names.isWorkflowName("wf_27dbab16-c23-1"))
+        #expect(agents.subagentCopyNames == [names])
+        #expect(agents.isCopyBranch("drakkar/agent-a1b2"))
+        #expect(agents.isCopyBranch("drakkar/wf_run-1"))
+        #expect(!agents.isCopyBranch("drakkar/notes"))
+        #expect(!agents.isCopyBranch("worktree-agent-a1b2"))
+        #expect(agents.copyRowName(branch: "worktree-fix", madeOn: nil, folder: "fix") == "fix")
+        #expect(agents.copyListFiles == [".worktreeinclude"])
+    }
+
     @Test("The texts for the agent name Claude's files as they always did")
     func agentTexts() throws {
         let agents = AgentAdapters.registry

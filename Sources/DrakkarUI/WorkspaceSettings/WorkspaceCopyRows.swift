@@ -154,12 +154,20 @@ extension WorkspaceSettingsForm {
     static let addHint = "Pick an untracked file or folder of the project"
 
     /// The note under the copy list.
-    static func copyNote(fromRepository: Bool) -> String {
-        "Copy: made once, edits stay. Sync: edits come back on Merge; agent copies use the original. "
-            + "Folders are cloned on APFS: no extra space, a big one takes a few seconds. "
-            + (fromRepository
-                ? "The list comes from the repository: \(WorkspaceConfig.relativePath) or .worktreeinclude."
-                : "Also reads .worktreeinclude if there is one.")
+    ///
+    /// - Parameters:
+    ///   - fromRepository: Whether the list comes from the repository.
+    ///   - copyListFiles: The agents' copy-list files read without a project file, such as `.worktreeinclude`.
+    /// - Returns: What the list keeps and where it comes from.
+    static func copyNote(fromRepository: Bool, copyListFiles: [String]) -> String {
+        let files = copyListFiles.joined(separator: " or ")
+        let source =
+            fromRepository
+            ? "The list comes from the repository: "
+                + ([WorkspaceConfig.relativePath] + copyListFiles).joined(separator: " or ") + "."
+            : files.isEmpty ? "" : "Also reads \(files) if there is one."
+        return "Copy: made once, edits stay. Sync: edits come back on Merge; agent copies use the original. "
+            + "Folders are cloned on APFS: no extra space, a big one takes a few seconds. " + source
     }
 }
 

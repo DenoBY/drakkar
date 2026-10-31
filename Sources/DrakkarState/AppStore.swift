@@ -145,7 +145,7 @@ package final class AppStore {
     @ObservationIgnored let trash: TrashKeeper
     /// What the hooks told about subagents and sessions this run, so Drakkar never removes the copy
     /// of a subagent that may still work in it.
-    @ObservationIgnored var subagentActivity = SubagentActivity()
+    @ObservationIgnored var subagentActivity: SubagentActivity
     /// The folders of subagents' copies of workspaces of several repositories being checked for removal, by
     /// normalized path: each project's store asks for its own copy, and one check takes them all.
     @ObservationIgnored var removingGroupCopies: Set<String> = []
@@ -199,6 +199,7 @@ package final class AppStore {
     /// Creates the store; nothing runs until ``start(launchDirectory:)``.
     package init(services: StoreServices) {
         self.services = services
+        subagentActivity = SubagentActivity(copyNames: services.agents.subagentCopyNames)
         agentWakeGrace = services.hookServer.timings.wakeGrace
         promptGrace = services.hookServer.timings.promptGrace
         sleepKeeper = SleepKeeper(sleepGuard: services.sleepGuard)

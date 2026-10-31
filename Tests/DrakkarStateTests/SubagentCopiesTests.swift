@@ -587,7 +587,7 @@ struct SubagentCopiesTests {
             sessionID: "other-session",
             paneID: "pane-1"
         )
-        let activity = SubagentActivity()
+        let activity = SubagentActivity(copyNames: AgentAdapters.registry.subagentCopyNames)
         let stop = { (session: String) in
             ClaudeHookEvent(name: .stop, sessionID: session, agentID: "pane-1", backgroundAgents: [])
         }
@@ -1065,7 +1065,7 @@ struct SubagentCopiesTests {
         let start = { (id: String, session: String) in
             ClaudeHookEvent(name: .subagentStart, sessionID: session, agentID: "pane-1", subagentID: id)
         }
-        var activity = SubagentActivity()
+        var activity = SubagentActivity(copyNames: AgentAdapters.registry.subagentCopyNames)
         activity.record(start("a25", Self.session))
         activity.record(start("a26", other))
         activity.record(
@@ -1150,7 +1150,7 @@ struct SubagentCopiesTests {
             let path = URL(filePath: "/tmp/shop-agents/agent-\(id)", directoryHint: .isDirectory)
             return activity.mayWork(in: marker(id), at: path, liveSessions: [Self.session])
         }
-        var activity = SubagentActivity()
+        var activity = SubagentActivity(copyNames: AgentAdapters.registry.subagentCopyNames)
         for id in ["a65", "a66"] {
             activity.record(event(.subagentStart, id, nil, nil))
             activity.record(launch(id))
@@ -1327,7 +1327,7 @@ struct SubagentCopiesTests {
             paneID: "pane-2"
         )
         let path = URL(filePath: "/tmp/shop-agents/agent-a62", directoryHint: .isDirectory)
-        var activity = SubagentActivity()
+        var activity = SubagentActivity(copyNames: AgentAdapters.registry.subagentCopyNames)
         // `claude -r` of the session in a second pane, which does not fork it.
         for pane in ["pane-1", "pane-2"] {
             activity.record(ClaudeHookEvent(name: .sessionStart, sessionID: Self.session, agentID: pane))

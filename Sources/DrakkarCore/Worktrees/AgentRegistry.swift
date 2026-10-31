@@ -10,6 +10,10 @@ package struct AgentProfile: Sendable {
     /// Copy-list lines a project copies when it names none, such as the agent's settings a workspace keeps
     /// its own.
     package var defaultCopy: [String]
+    /// A file in the repository, relative to its root, listing in gitignore syntax the ignored files the agent
+    /// copies into its worktrees, such as `.worktreeinclude`: the project's copy list when it has no
+    /// `.drakkar/workspace.json` one; `nil` for an agent without one.
+    package var copyListFile: String?
     /// Reads a reason the agent gives `git worktree lock`; `nil` for one it did not write.
     package var readLock: @Sendable (String) -> AgentLock?
 
@@ -18,12 +22,14 @@ package struct AgentProfile: Sendable {
         files: AgentFileSet,
         worktrees: AgentWorktreeConvention,
         defaultCopy: [String] = [],
+        copyListFile: String? = nil,
         readLock: @escaping @Sendable (String) -> AgentLock? = { _ in nil }
     ) {
         self.kind = kind
         self.files = files
         self.worktrees = worktrees
         self.defaultCopy = defaultCopy
+        self.copyListFile = copyListFile
         self.readLock = readLock
     }
 }
@@ -96,6 +102,12 @@ package struct AgentRegistry: Sendable {
     /// workspace keeps its own.
     package var defaultCopy: [String] {
         [".env*"] + all.flatMap(\.defaultCopy)
+    }
+
+    /// The agents' copy-list files (``AgentProfile/copyListFile``), in the order the first one present is
+    /// read.
+    package var copyListFiles: [String] {
+        all.compactMap(\.copyListFile)
     }
 
     /// The worktree conventions of the agents Drakkar runs, then those it only recognises, in the order a

@@ -36,8 +36,18 @@ package enum ClaudeAgent {
         // Subagents (`agent-a` + 7 or 16 hex), workflows, background jobs and bridge sessions.
         disposableNames: [
             "agent-a(?:[0-9a-f]{7}|[0-9a-f]{16})", "wf_.+", "bg-.+", "job-.+", "bridge-.+",
-        ]
+        ],
+        subagentCopies: subagentCopies
     )
+
+    /// The names Claude Code gives the copies `WorktreeCreate` asks for: `agent-<agent_id>` for a subagent,
+    /// `wf_<run id>-<n>` for a workflow's agent (`isolation: "worktree"`), which says nothing of the agent's
+    /// id.
+    package static let subagentCopies = SubagentCopyNames(agentPrefix: "agent-", workflowPrefix: "wf_")
+
+    /// Claude Code's list of ignored files to copy into the worktrees it makes, relative to the repository
+    /// root, in gitignore syntax.
+    package static let copyListFile = ".worktreeinclude"
 
     /// The file in a copy's gitdir where Claude Code writes the commit it made the copy from.
     static let baseFileName = "CLAUDE_BASE"
@@ -52,6 +62,7 @@ package enum ClaudeAgent {
         files: files,
         worktrees: worktrees,
         defaultCopy: defaultCopy,
+        copyListFile: copyListFile,
         readLock: lock(reason:)
     )
 

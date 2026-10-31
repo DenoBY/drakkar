@@ -1063,7 +1063,7 @@ struct LiveClaudeTests {
         // after the hold check), once, and both succeed (a copy someone else had removed would fail
         // `worktree remove`).
         let key = PathKey.normalized(copy)
-        let branch = "drakkar/" + SubagentCopy.name(agentID: agentID)
+        let branch = "drakkar/" + ClaudeAgent.subagentCopies.name(agentID: agentID)
         let removals = runner.gitStatuses.withLock { results in
             results.filter {
                 $0.command.starts(with: ["worktree", "remove"]) || $0.command.starts(with: ["branch", "-D"])
@@ -1348,9 +1348,9 @@ struct LiveClaudeTests {
             )
             #expect(PathKey.normalized(copy.path).hasPrefix(folderKey + "/agent-"))
             #expect(copy.marker?["createdBy"] as? String == "subagent")
-            #expect(copy.marker?["agentName"] as? String == SubagentCopy.name(agentID: copy.agentID))
+            #expect(copy.marker?["agentName"] as? String == ClaudeAgent.subagentCopies.name(agentID: copy.agentID))
             #expect(copy.marker?["base"] as? String == base)
-            #expect(copy.path.lastPathComponent == SubagentCopy.name(agentID: copy.agentID))
+            #expect(copy.path.lastPathComponent == ClaudeAgent.subagentCopies.name(agentID: copy.agentID))
             #expect(copy.commits >= 1)
             #expect(copy.keptUnmergedAt != nil)
             #expect(copy.sidebar?.hasPrefix("unmerged") == true)
@@ -1360,7 +1360,9 @@ struct LiveClaudeTests {
             // Drakkar's own git, not Claude Code's WorktreeRemove hook, removed the copy and its branch.
             let key = PathKey.normalized(copy.path)
             #expect(removals.contains { $0.starts(with: ["worktree", "remove"]) && $0.last.map(normalized) == key })
-            #expect(removals.contains(["branch", "-D", "drakkar/" + SubagentCopy.name(agentID: copy.agentID)]))
+            #expect(
+                removals.contains(["branch", "-D", "drakkar/" + ClaudeAgent.subagentCopies.name(agentID: copy.agentID)])
+            )
         }
 
         let files = try await disk.git("ls-tree", "--name-only", "HEAD", in: workspace.path)

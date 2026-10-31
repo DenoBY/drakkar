@@ -44,7 +44,7 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     package var task: String?
     /// Who asked for it; markers written before the field read as the user's.
     package var createdBy: WorkspaceCreator
-    /// The name Claude Code gave a subagent's copy: `agent-<agent_id>` for a subagent.
+    /// The name the agent gave a subagent's copy (``SubagentCopyNames``), such as `agent-<agent_id>`.
     package var agentName: String?
     /// The Claude Code session whose agent asked for a subagent's copy or, with `create_workspaces`, for
     /// a child workspace.

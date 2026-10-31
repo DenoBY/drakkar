@@ -362,7 +362,7 @@ private final class CopyTargetRow: TargetMenuRow {
         super.init(workspace: copy, isCurrent: isCurrent)
         row.depthIndent = CGFloat(depth - 1) * ReviewMetrics.targetChildIndent
         row.show(
-            name: SubagentCopy.rowName(branch: copy.branch, madeOn: copy.markerBranch, folder: copy.folderName),
+            name: project.agents.copyRowName(branch: copy.branch, madeOn: copy.markerBranch, folder: copy.folderName),
             state: CopyStateDisplay(copy, in: project),
             hint: nil
         )

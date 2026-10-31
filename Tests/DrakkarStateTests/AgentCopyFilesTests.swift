@@ -32,7 +32,7 @@ struct AgentCopyFilesTests {
         let repo = disk.repo()
         try disk.write(".gitignore", "vendor/\n.claude/settings.local.json\nnotes\n", in: repo)
         if !notes {
-            try disk.write(WorkspaceConfig.worktreeIncludePath, "vendor/\n.claude/settings.local.json\n", in: repo)
+            try disk.write(".worktreeinclude", "vendor/\n.claude/settings.local.json\n", in: repo)
         }
         try await disk.commitAll("ignores", in: repo)
         try disk.write("vendor/lib/a.php", "lib\n", in: repo)

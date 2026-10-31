@@ -313,8 +313,9 @@ extension ProjectStore {
         if let scope = watchFilter.refreshScope(for: events) { scheduleRefresh(scope) }
     }
 
-    private nonisolated static func isWorkspaceConfig(_ path: String) -> Bool {
-        path.hasSuffix("/\(WorkspaceConfig.relativePath)") || path.hasSuffix("/.worktreeinclude")
+    /// Returns whether `path` is the project's settings file or an agent's copy-list file.
+    private func isWorkspaceConfig(_ path: String) -> Bool {
+        ([WorkspaceConfig.relativePath] + agents.copyListFiles).contains { path.hasSuffix("/" + $0) }
     }
 
     /// Follows the project folder on disk; a member takes the events of its folder from its owner's stream
@@ -343,7 +344,7 @@ extension ProjectStore {
     /// Refreshes what a batch of events under the project folder can change; an empty batch stands for
     /// events that were dropped.
     func takeEvents(_ events: [FileEvent]) {
-        if events.isEmpty || events.contains(where: { Self.isWorkspaceConfig($0.path) }) {
+        if events.isEmpty || events.contains(where: { isWorkspaceConfig($0.path) }) {
             workspaceConfigRevision += 1
             promoteSharedDatabaseStrips()
         }

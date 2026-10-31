@@ -48,8 +48,11 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     /// Presets the user removed from the copy list.
     package var removedPresets: [String]
     package var commandSource: CommandSource
-    /// True when the copy list, both modes, comes from `.drakkar/workspace.json` or `.worktreeinclude`.
+    /// True when the copy list, both modes, comes from `.drakkar/workspace.json` or an agent's copy-list file.
     package var copyFromRepository: Bool
+    /// The agent's copy-list file the list was read from (``AgentProfile/copyListFile``), such as
+    /// `.worktreeinclude`; `nil` for a list from `.drakkar/workspace.json` or the preferences.
+    package var copyListFile: String?
     /// Every agent's presets of the copy list (``AgentRegistry/presets``).
     package var presets: [SyncPreset]
 
@@ -90,7 +93,8 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     ///
     /// With `.drakkar/workspace.json` present its commands are the project's, even when it leaves one
     /// out; else each command waiting for Allow in place of the user's, else Drakkar's own. The copy list
-    /// is the file's `copy` and `sync`, else `.worktreeinclude` (copied lines only), else the preferences'
+    /// is the file's `copy` and `sync`, else the first agent's copy-list file present
+    /// (``AgentRegistry/copyListFiles``; copied lines only), else the preferences'
     /// lists, else ``AgentRegistry/defaultCopy``, without the patterns that name `.drakkar/`, which
     /// Drakkar brings itself. A list kept without `sync` is read as before lines had modes
     /// (``WorkspaceCopyList/init(stored:sync:removedPresets:agents:)``).
@@ -106,11 +110,13 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
         agents: AgentRegistry = AgentAdapters.registry
     ) -> ProjectWorkspaceSettings {
         let config = repositoryConfig(project: project)
-        let include = FileManager.default
-            .contents(atPath: project.appending(path: WorkspaceConfig.worktreeIncludePath).path(percentEncoded: false))
-            .map { WorkspaceConfig.worktreeInclude($0.lossyUTF8) }
+        let include = agents.copyListFiles.lazy.compactMap { file in
+            FileManager.default.contents(atPath: project.appending(path: file).path(percentEncoded: false))
+                .map { (file: file, patterns: WorkspaceConfig.copyListPatterns($0.lossyUTF8)) }
+        }.first
         let list: WorkspaceCopyList
         let fromRepository: Bool
+        var listFile: String?
         if let config, config.copy != nil || config.sync != nil {
             list = WorkspaceCopyList(
                 stored: config.copy ?? [],
@@ -120,8 +126,9 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
             )
             fromRepository = true
         } else if let include {
-            list = WorkspaceCopyList(stored: include, sync: nil, removedPresets: nil, agents: agents)
+            list = WorkspaceCopyList(stored: include.patterns, sync: nil, removedPresets: nil, agents: agents)
             fromRepository = true
+            listFile = include.file
         } else {
             list = WorkspaceCopyList(
                 stored: preferences.copyPaths ?? agents.defaultCopy,
@@ -139,6 +146,7 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
             copyFromRepository: fromRepository,
             agents: agents
         )
+        settings.copyListFile = listFile
         if let config {
             settings.setup = nonEmpty(config.setup)
             settings.teardown = nonEmpty(config.teardown)
@@ -180,15 +188,20 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
 
     /// Tells whether a project's workspaces are set up, so its first New workspace need not ask.
     ///
-    /// They are with `.drakkar/workspace.json` or `.worktreeinclude` in the project, or with a setup, a
+    /// They are with `.drakkar/workspace.json` or an agent's copy-list file in the project, or with a setup, a
     /// teardown, a full setup, a copy list, approved commands or commands waiting for Allow kept in Drakkar, or once
     /// the user answered the question.
     ///
     /// - Parameters:
     ///   - project: Root of the main checkout.
     ///   - preferences: What the user set in Drakkar for the project.
+    ///   - agents: The agents whose copy-list files count.
     /// - Returns: True when set up.
-    package static func isSetUp(project: URL, preferences: ProjectPreferences) -> Bool {
+    package static func isSetUp(
+        project: URL,
+        preferences: ProjectPreferences,
+        agents: AgentRegistry = AgentAdapters.registry
+    ) -> Bool {
         if preferences.workspaceSetupAnswered || preferences.copyPaths != nil || preferences.syncPaths != nil
             || !preferences.removedPresets.isEmpty || preferences.pendingCommands != nil
             || !preferences.approvedCommands.isEmpty || nonEmpty(preferences.setupCommand) != nil
@@ -196,7 +209,7 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
         {
             return true
         }
-        return [WorkspaceConfig.relativePath, WorkspaceConfig.worktreeIncludePath].contains { path in
+        return ([WorkspaceConfig.relativePath] + agents.copyListFiles).contains { path in
             FileManager.default.fileExists(atPath: project.appending(path: path).path(percentEncoded: false))
         }
     }

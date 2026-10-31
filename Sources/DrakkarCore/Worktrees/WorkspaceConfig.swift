@@ -3,8 +3,9 @@ import Foundation
 /// A project's workspace settings: what to run when a workspace is made, brought to the full setup and
 /// removed, what to copy into it.
 ///
-/// Read from `.drakkar/workspace.json`, plus `.worktreeinclude` for the copy list. Commands from the
-/// repository run only after the user approves them; ``WorkspaceCommands`` is what is remembered.
+/// Read from `.drakkar/workspace.json`, plus an agent's copy-list file (``AgentProfile/copyListFile``) for
+/// the copy list. Commands from the repository run only after the user approves them; ``WorkspaceCommands``
+/// is what is remembered.
 package struct WorkspaceConfig: Sendable, Hashable, Codable {
     package var setup: String?
     package var teardown: String?
@@ -22,8 +23,6 @@ package struct WorkspaceConfig: Sendable, Hashable, Codable {
 
     /// The settings file, relative to the repository root.
     package static let relativePath = ".drakkar/workspace.json"
-    /// Claude Code's list of ignored files to copy into worktrees, relative to the repository root.
-    package static let worktreeIncludePath = ".worktreeinclude"
 
     package init(
         setup: String? = nil,
@@ -83,10 +82,10 @@ package struct WorkspaceConfig: Sendable, Hashable, Codable {
         patterns.filter { !namesDrakkarFolder($0) }
     }
 
-    /// Returns the patterns of a `.worktreeinclude` file, in gitignore syntax.
+    /// Returns the patterns of an agent's copy-list file (``AgentProfile/copyListFile``), in gitignore syntax.
     ///
     /// Blank lines and `#` comments are dropped; patterns, including `!` negations, are kept as written.
-    package static func worktreeInclude(_ text: String) -> [String] {
+    package static func copyListPatterns(_ text: String) -> [String] {
         text.split(omittingEmptySubsequences: true) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && !$0.hasPrefix("#") }

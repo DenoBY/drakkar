@@ -168,7 +168,7 @@ struct WaitingSubagentTests {
             paneID: "pane-1"
         )
         let path = URL(filePath: "/tmp/shop-agents/agent-a1", directoryHint: .isDirectory)
-        var activity = SubagentActivity()
+        var activity = SubagentActivity(copyNames: AgentAdapters.registry.subagentCopyNames)
         var translator = ClaudeHookTranslator()
         let record = { (json: String) in
             guard let event = translator.translate(try ClaudeHookEvent(json: Data(json.utf8), agentID: "pane-1")) else {

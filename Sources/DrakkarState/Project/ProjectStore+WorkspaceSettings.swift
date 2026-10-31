@@ -23,8 +23,12 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     package var sync: [String] = []
     /// Presets the user removed: neither lines nor synced on their own.
     package var removedPresets: [String] = []
-    /// True when the copy list comes from the repository (`.drakkar/workspace.json` or `.worktreeinclude`).
+    /// True when the copy list comes from the repository (`.drakkar/workspace.json` or an agent's copy-list
+    /// file).
     package var copyFromRepository: Bool
+    /// The agent's copy-list file the list was read from, such as `.worktreeinclude`; `nil` for a list from
+    /// `.drakkar/workspace.json` or this Mac.
+    package var copyListFile: String?
     /// The repository's commands as written in its file; `nil` for Drakkar's own.
     package var repositoryCommands: WorkspaceCommands?
     /// True when the commands may run without asking: the user's own, or approved exactly as they are now.
@@ -39,6 +43,9 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     package var pendingSync: [String] = []
     /// Every agent's presets of the copy list (``AgentRegistry/presets``).
     package var presets: [SyncPreset] = AgentAdapters.registry.presets
+    /// The agents' copy-list files read when the project has no `.drakkar/workspace.json` list
+    /// (``AgentRegistry/copyListFiles``).
+    package var copyListFiles: [String] = AgentAdapters.registry.copyListFiles
     /// The commands with the fingerprints of `.drakkar/` that run only once approved: the
     /// repository's, those waiting for Allow and those the user allowed; `nil` for the user's own.
     package var approvable: WorkspaceCommands?
@@ -154,6 +161,8 @@ extension ProjectStore {
         )
         let marked = Set(preferences.pendingSyncPaths)
         snapshot.presets = settings.presets
+        snapshot.copyListFile = settings.copyListFile
+        snapshot.copyListFiles = services.agents.copyListFiles
         snapshot.pendingSync = settings.sync.filter(marked.contains)
         switch settings.commandSource {
         case .repository(let commands):

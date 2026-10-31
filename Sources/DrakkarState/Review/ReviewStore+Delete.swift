@@ -584,7 +584,7 @@ extension ReviewStore {
         // The branch Drakkar's hook made for an agent's copy is no branch of the user's: once merged it goes
         // with the copy (`-d`), whatever the setting for workspace branches says.
         let ownsCopyBranch =
-            workspace.copyState != nil && SubagentCopy.isCopyBranch(facts.branch ?? workspace.branch ?? "")
+            workspace.copyState != nil && project.agents.isCopyBranch(facts.branch ?? workspace.branch ?? "")
         let settingsChoice = project.app?.settings.defaultBranchChoice ?? .ifMerged
         let choice = RemovalChoice(deleteBranch: ownsCopyBranch ? .ifMerged : settingsChoice)
         // At the squashed tip every change is in the target, as is a branch wholly merged into a target the

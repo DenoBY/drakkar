@@ -175,7 +175,7 @@ extension WorkspaceSettingsToolBroker {
             "copy_read_from": .string(
                 inFile
                     ? WorkspaceConfig.relativePath
-                    : settings.copyFromRepository ? WorkspaceConfig.worktreeIncludePath : "this Mac"
+                    : settings.copyListFile ?? "this Mac"
             ),
             "presets": .array(presets(of: list)),
             "brought_by_drakkar": .array(brought(folder: folder, inFile: inFile, sharing: sharing)),

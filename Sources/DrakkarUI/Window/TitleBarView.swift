@@ -1049,7 +1049,8 @@ enum BranchMenu {
             item.indent = CGFloat(depth) * TitleBarMetrics.menuIndent
             return .item(item)
         }
-        for slot in slots(refs, holders: inWorkspace, favouritesFirst: project.favouritesFirst) {
+        for slot in slots(refs, holders: inWorkspace, agents: project.agents, favouritesFirst: project.favouritesFirst)
+        {
             switch slot {
             case .group(let title, let depth, let isFolder, let isCollapsed):
                 entries.append(group(title, depth: depth, folder: isFolder, collapsed: isCollapsed))
@@ -1071,14 +1072,17 @@ enum BranchMenu {
     /// - Parameters:
     ///   - refs: Every branch and tag of the project; tags and `origin/HEAD` are left out.
     ///   - holders: The copy that has each branch checked out, by branch name; Recent leaves those out.
+    ///   - agents: The agents whose copies' branches stand apart.
     ///   - favouritesFirst: Splits branches into the favourites, in the order they lead, and the rest.
-    /// - Returns: The rows in menu order. The branches of agents' copies (`drakkar/agent-…`) are left
+    /// - Returns: The rows in menu order. The branches of agents' copies (``isCopyBranch(_:agents:)``) are left
     ///   out of Recent and stand last in Local and Remote for a search only, unless starred.
     static func slots(
         _ refs: [BranchRef],
         holders: [String: String],
+        agents: AgentRegistry,
         favouritesFirst: ([BranchRef]) -> (favourites: [BranchRef], others: [BranchRef])
     ) -> [Slot] {
+        let isCopyBranch = { (ref: BranchRef) in Self.isCopyBranch(ref, agents: agents) }
         var slots: [Slot] = []
         let locals = refs.filter { $0.kind == .local }
         let recent = locals.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
@@ -1134,10 +1138,10 @@ enum BranchMenu {
         return slots
     }
 
-    /// True for the branch of an agent's copy, `drakkar/agent-…`, local or `origin/drakkar/agent-…`.
-    static func isCopyBranch(_ ref: BranchRef) -> Bool {
-        guard ref.kind == .remote else { return SubagentCopy.isCopyBranch(ref.name) }
+    /// True for the branch of an agent's copy (``AgentRegistry/isCopyBranch(_:)``), local or on a remote.
+    static func isCopyBranch(_ ref: BranchRef, agents: AgentRegistry) -> Bool {
+        guard ref.kind == .remote else { return agents.isCopyBranch(ref.name) }
         guard let slash = ref.name.firstIndex(of: "/") else { return false }
-        return SubagentCopy.isCopyBranch(String(ref.name[ref.name.index(after: slash)...]))
+        return agents.isCopyBranch(String(ref.name[ref.name.index(after: slash)...]))
     }
 }

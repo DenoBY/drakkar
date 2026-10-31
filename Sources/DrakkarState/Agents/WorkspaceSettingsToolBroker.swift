@@ -307,10 +307,10 @@ final class WorkspaceSettingsToolBroker {
         let written = WorkspaceSettingsFields(after)
         let marked = waiting.filter(after.pendingSyncPaths.contains)
         guard previous != written else { return Saved(undo: nil, note: Self.unchanged, waiting: marked) }
-        // Without the project file a repository's copy list is `.worktreeinclude`'s: `copyPaths` waits behind it.
+        // Without the project file a repository's copy list is an agent's copy-list file's: `copyPaths` waits
+        // behind it.
         let note =
-            caller.project.workspaceSettings().copyFromRepository
-            ? Self.savedBesideWorktreeInclude : Self.savedOnThisMac
+            caller.project.workspaceSettings().copyListFile.map(Self.savedBeside(copyListFile:)) ?? Self.savedOnThisMac
         return Saved(undo: .preferences(previous: previous, written: written), note: note, waiting: marked)
     }
 
@@ -548,9 +548,10 @@ final class WorkspaceSettingsToolBroker {
 
     private static let savedOnThisMac =
         "Saved on this Mac. The copy list applies now; the commands wait for the user's Allow."
-    private static let savedBesideWorktreeInclude =
-        "Saved on this Mac. The copy list is read from \(WorkspaceConfig.worktreeIncludePath); edit that file to "
-        + "change it. The commands wait for the user's Allow."
+    private static func savedBeside(copyListFile file: String) -> String {
+        "Saved on this Mac. The copy list is read from \(file); edit that file to change it. The commands wait for "
+            + "the user's Allow."
+    }
     private static let savedToFile =
         "Saved to \(WorkspaceConfig.relativePath). The copy list applies now; the commands wait for the "
         + "user's Allow."

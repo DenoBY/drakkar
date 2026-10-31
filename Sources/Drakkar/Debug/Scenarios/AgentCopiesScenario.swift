@@ -751,7 +751,7 @@ enum AgentCopiesScenario {
                 // Agent files stay ignored: a workspace gets them, and git must not see them in the copy.
                 // `.claude/` matches folders only, so the copy gets no .claude link, which git would see.
                 writing: [
-                    ".gitignore": "CLAUDE.md\n.claude/\n" + include, WorkspaceConfig.worktreeIncludePath: include,
+                    ".gitignore": "CLAUDE.md\n.claude/\n" + include, ClaudeAgent.copyListFile: include,
                 ],
                 in: repo
             )

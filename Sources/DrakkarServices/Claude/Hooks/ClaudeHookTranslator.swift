@@ -100,7 +100,7 @@ package struct ClaudeHookTranslator: Sendable {
         case .subagentStop:
             // A background `Agent` call's `PostToolUse` names no copy (Claude Code 2.1.302), but its subagent
             // stops in it, or in a folder inside it.
-            let inCopy = event.subagentID.map { SubagentCopy.mayBeCopy(event.cwd, of: $0) } ?? false
+            let inCopy = event.subagentID.map { ClaudeAgent.subagentCopies.mayBeCopy(event.cwd, of: $0) } ?? false
             return .subagentEnded(work: work(of: event), maybeInCopy: inCopy)
         case .notification, .other:
             return nil

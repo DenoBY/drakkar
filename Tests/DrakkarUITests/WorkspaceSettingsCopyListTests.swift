@@ -277,15 +277,16 @@ struct WorkspaceSettingsCopyListTests {
     @Test("The note under the list, on this Mac and from the repository")
     func note() {
         #expect(
-            WorkspaceSettingsForm.copyNote(fromRepository: false)
+            WorkspaceSettingsForm.copyNote(fromRepository: false, copyListFiles: AgentAdapters.registry.copyListFiles)
                 == "Copy: made once, edits stay. Sync: edits come back on Merge; agent copies use the original. "
                 + "Folders are cloned on APFS: no extra space, a big one takes a few seconds. "
                 + "Also reads .worktreeinclude if there is one."
         )
         #expect(
-            WorkspaceSettingsForm.copyNote(fromRepository: true).hasSuffix(
-                "a few seconds. The list comes from the repository: .drakkar/workspace.json or .worktreeinclude."
-            )
+            WorkspaceSettingsForm.copyNote(fromRepository: true, copyListFiles: AgentAdapters.registry.copyListFiles)
+                .hasSuffix(
+                    "a few seconds. The list comes from the repository: .drakkar/workspace.json or .worktreeinclude."
+                )
         )
     }
 }
