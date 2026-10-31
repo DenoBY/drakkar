@@ -184,12 +184,9 @@ struct GitListBenchmarks {
         var mine = base
         var disk = base
         for line in stride(from: 10, to: 3000, by: 20) {
-            // Every other difference is yours, the rest the agent's.
-            if line % 40 == 10 {
-                mine[line] = "        $mine = \(line);"
-            } else {
-                disk[line] = "        $disk = \(line);"
-            }
+            // Both of you changed the line, so every difference waits for a side and the arrows go to it.
+            mine[line] = "        $mine = \(line);"
+            disk[line] = "        $disk = \(line);"
         }
         let document = EditorDocument(copy: project.root, path: "app/Big.php")
         document.merge = FilesStore.mergeSession(

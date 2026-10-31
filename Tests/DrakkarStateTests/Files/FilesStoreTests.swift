@@ -328,6 +328,74 @@ struct FilesStoreTests {
         #expect(await eventually { files.text(url(project, "a.py")) == "a\nB mine\nc\nd\n" })
     }
 
+    /// A comparison of four differences: both of you changed lines 2, 8 and 14, only the agent line 5.
+    private func comparisonOfFour(in project: ProjectStore) -> EditorDocument {
+        let base = (0..<20).map { "line \($0)" }
+        var mine = base
+        var disk = base
+        for line in [2, 8, 14] {
+            mine[line] = "mine \(line)"
+            disk[line] = "agent \(line)"
+        }
+        disk[5] = "agent 5"
+        let document = EditorDocument(copy: project.main.path, path: "a.py")
+        document.merge = FilesStore.mergeSession(
+            base: base.joined(separator: "\n"),
+            mine: mine.joined(separator: "\n"),
+            disk: disk.joined(separator: "\n"),
+            agent: "claude"
+        )
+        return document
+    }
+
+    @Test("The arrows go round the differences still to choose and skip the chosen ones; none left, they stay")
+    func arrowsSkipChosen() async throws {
+        let (store, project) = await makeStore()
+        let document = comparisonOfFour(in: project)
+        let start = try #require(document.merge)
+        #expect(start.choices == [nil, .theirs, nil, nil])
+        #expect(start.current == 0)
+        var visited: [Int] = []
+        for offset in [1, 1, 1, -1, -1] {
+            store.moveDifference(by: offset, in: document)
+            visited.append(try #require(document.merge).current)
+        }
+        #expect(visited == [2, 3, 0, 3, 2])
+        store.choose(.mine, at: 2, in: document)
+        store.moveDifference(by: -1, in: document)
+        #expect(document.merge?.current == 0)
+        store.moveDifference(by: -1, in: document)
+        #expect(document.merge?.current == 3)
+
+        store.choose(.mine, at: 0, in: document)
+        store.choose(.theirs, at: 3, in: document)
+        #expect(document.merge?.openCount == 0)
+        store.focusDifference(1, in: document)
+        store.moveDifference(by: 1, in: document)
+        #expect(document.merge?.current == 1)
+        store.moveDifference(by: -1, in: document)
+        #expect(document.merge?.current == 1)
+    }
+
+    @Test("Choosing the chosen side again keeps it and focuses the difference; the other side changes it")
+    func chooseAgainKeeps() async throws {
+        let (store, project) = await makeStore()
+        let document = comparisonOfFour(in: project)
+        store.choose(.mine, at: 2, in: document)
+        store.focusDifference(0, in: document)
+        store.choose(.mine, at: 2, in: document)
+        var merge = try #require(document.merge)
+        #expect(merge.choices[2] == .mine)
+        #expect(merge.current == 2)
+        store.choose(.theirs, at: 1, in: document)
+        merge = try #require(document.merge)
+        #expect(merge.choices[1] == .theirs)
+        store.choose(.mine, at: 1, in: document)
+        merge = try #require(document.merge)
+        #expect(merge.choices == [nil, .mine, .mine, nil])
+        #expect(merge.current == 1)
+    }
+
     @Test("Rename moves the file and its tab; Delete asks, trashes and closes the tab")
     func treeActions() async {
         let (store, project) = await makeStore()
