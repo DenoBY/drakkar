@@ -18,6 +18,8 @@ private enum MenuMetrics {
     /// The left column of a row: icon or glyph.
     static let iconColumn: CGFloat = 16
     static let icon: CGFloat = 14
+    /// Between a folder's chevron and its icon: with the glyphs' own margins, as wide as from the icon to the name.
+    static let disclosureGap = Scale.length(4)
     /// The `›` column of rows that lead further.
     static let moreColumn: CGFloat = 12
     /// Room kept for the title when a note is long.
@@ -222,6 +224,11 @@ package enum MenuEntry {
 /// a ⌘ or ⌃ shortcut (which then runs) or the window losing key. Arrow keys move the highlight
 /// and Return picks it.
 package final class PopupMenu: Surface, OverlayMenu {
+    /// From a folder row's indent to its name: chevron, icon and the gaps after them. Its rows start there.
+    static var folderNameOffset: CGFloat {
+        MenuMetrics.iconColumn + MenuMetrics.disclosureGap + MenuMetrics.iconColumn + DesignTokens.Space.s8
+    }
+
     /// Where the menu sits relative to its anchor.
     package enum Placement: Equatable {
         /// Under the anchor, left edges aligned.
@@ -1200,8 +1207,7 @@ final class MenuRowView: Surface {
         if let disclosure {
             let side = MenuMetrics.iconColumn
             disclosure.frame = NSRect(x: x, y: (height - side) / 2, width: side, height: side)
-            x += side
-            if iconView == nil { x += DesignTokens.Space.s8 }
+            x += side + (iconView == nil ? DesignTokens.Space.s8 : MenuMetrics.disclosureGap)
         }
         if let iconView {
             let side = MenuMetrics.iconColumn

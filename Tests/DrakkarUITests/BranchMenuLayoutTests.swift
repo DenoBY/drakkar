@@ -1,3 +1,4 @@
+import AppKit
 import DrakkarCore
 import DrakkarServices
 import Foundation
@@ -131,5 +132,23 @@ struct BranchMenuLayoutTests {
         let none = BranchMenu.counts(ahead: 0, behind: 0)
         #expect(none.behind == nil)
         #expect(none.ahead == nil)
+    }
+
+    @Test("A branch in a folder has its icon under the folder's name")
+    func folderBranchUnderName() throws {
+        var folder = MenuItem("feature", icon: .folder)
+        folder.isCollapsible = true
+        folder.showsDisclosure = true
+        folder.indent = BranchMenu.indent(depth: 1)
+        var branch = MenuItem("escape-fields", icon: .branch)
+        branch.indent = BranchMenu.indent(depth: 3)
+        let rows = [MenuRowView(item: folder, entryIndex: 0), MenuRowView(item: branch, entryIndex: 1)]
+        for row in rows {
+            row.frame = NSRect(x: 0, y: 0, width: 300, height: 28)
+            row.layoutSubtreeIfNeeded()
+        }
+        let name = try #require(rows[0].subviews.compactMap { $0 as? TextLabel }.first { $0.stringValue == "feature" })
+        let icon = try #require(rows[1].subviews.compactMap { $0 as? IconView }.first)
+        #expect(icon.frame.minX == name.frame.minX)
     }
 }

@@ -852,6 +852,13 @@ enum BranchMenu {
         case searchOnly(BranchRef, depth: Int)
     }
 
+    /// The indent of a row `depth` levels in: a group's rows one step in, a folder's rows two levels deeper and
+    /// under the folder's name, as in the IDE.
+    static func indent(depth: Int) -> CGFloat {
+        guard depth > 0 else { return 0 }
+        return TitleBarMetrics.menuIndent + CGFloat((depth - 1) / 2) * PopupMenu.folderNameOffset
+    }
+
     /// The counts after Update project and Push…, only the non-zero ones, in the title bar's colours:
     /// what comes in purple, what goes out green.
     static func counts(ahead: Int, behind: Int) -> (behind: TitleCount?, ahead: TitleCount?) {
@@ -1027,7 +1034,7 @@ enum BranchMenu {
                 return actions(project, ref)
             }
             item.searchText = ref.name
-            item.indent = CGFloat(depth) * TitleBarMetrics.menuIndent
+            item.indent = Self.indent(depth: depth)
             item.iconColor = Theme.Color.statusRemote
             item.star = MenuStar(
                 isOn: { [weak project] in project?.isFavourite(ref) ?? false },
@@ -1053,7 +1060,7 @@ enum BranchMenu {
             item.isCollapsed = collapsed
             item.showsDisclosure = true
             item.iconColor = Theme.Color.textMuted
-            item.indent = CGFloat(depth) * TitleBarMetrics.menuIndent
+            item.indent = Self.indent(depth: depth)
             return .item(item)
         }
         for slot in slots(refs, holders: inWorkspace, agents: project.agents, favouritesFirst: project.favouritesFirst)
