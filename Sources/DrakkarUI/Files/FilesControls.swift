@@ -101,6 +101,20 @@ final class PathButton: NSControl {
         needsDisplay = true
         if isEnabled, bounds.contains(convert(event.locationInWindow, from: nil)) { onPress?() }
     }
+
+    override func isAccessibilityElement() -> Bool { true }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+
+    override func accessibilityLabel() -> String? { super.accessibilityLabel() ?? toolTip }
+
+    override func isAccessibilityEnabled() -> Bool { isEnabled }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled else { return false }
+        onPress?()
+        return true
+    }
 }
 
 /// A transparent view that draws with a closure; clicks go to the view under it.
