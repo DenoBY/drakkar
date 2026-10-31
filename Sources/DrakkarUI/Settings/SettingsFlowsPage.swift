@@ -180,12 +180,12 @@ struct SettingsFlowsPage: View {
         case .line:
             return [
                 SettingsMenuItem(id: "rename", label: "Rename", icon: Icon.pencil.pathData),
-                SettingsMenuItem(id: "duplicate", label: "Duplicate", note: "⌘D", icon: Icon.copy.pathData),
+                SettingsMenuItem(id: "duplicate", label: "Duplicate", key: "⌘D", icon: Icon.copy.pathData),
                 SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: FlowIcon.reveal),
                 SettingsMenuItem(
                     id: "delete",
                     label: "Delete",
-                    note: "⌫",
+                    key: "⌫",
                     isDanger: true,
                     startsSection: true,
                     icon: Icon.trash.pathData

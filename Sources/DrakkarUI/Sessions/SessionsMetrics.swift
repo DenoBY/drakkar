@@ -59,13 +59,18 @@ enum SessionListMetrics {
     static let starIcon: CGFloat = 13
     /// The right-click menu of a row.
     static let rowMenuWidth = Scale.length(232)
-    /// Row buttons: 24 tall, `padding: 0 10px`, `gap: 6px`; Esc has `padding: 0 8px`.
+    /// Row buttons: 24 tall, `padding: 0 10px`, `gap: 6px`.
     static let actionHeight = Scale.length(24)
     static let actionPadding = Scale.length(10)
-    static let escPadding = Scale.length(8)
     static let actionGap = Scale.length(6)
     /// The rename field: 24 tall, `padding: 0 8px`.
     static let renamePadding = Scale.length(8)
+    /// `↵ rename · Esc cancel` under the rename field: 4 below it, 6 above the row's bottom; the row grows by it.
+    static let renameHintGap = Scale.length(4)
+    static let renameHintHeight = CGFloat(DesignTokens.Text.monoSmall.lineHeight)
+    static let renameHintBottom = Scale.length(6)
+    static let renamingRowHeight =
+        (rowHeight + actionHeight) / 2 + renameHintGap + renameHintHeight + renameHintBottom
     /// Branch mark and name: `gap: 6px`; status dot 8 and word: `gap: 6px`.
     static let markGap = Scale.length(6)
     /// Search highlights: 3-point corners.

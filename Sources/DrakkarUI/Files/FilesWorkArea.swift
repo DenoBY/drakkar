@@ -133,12 +133,20 @@ final class FilesWorkArea: FlippedView {
 
     // MARK: - Render
 
+    /// The shortcuts Settings › Keymap gives Open file, Find in files and Replace, where they show.
+    private func showKeys() {
+        let keymap = store.project?.app?.settings.keymap ?? [:]
+        noFile.showKeys(keymap: keymap)
+        findBar.replaceKeys = Keymap.keys(ofCommand: "replaceInFile", in: keymap)
+    }
+
     private func render() {
         dropViews(keeping: Set(store.tabs.map(\.id)))
         let active = store.active
         let hasTabs = active != nil
         tabStrip.isHidden = !hasTabs
         noFile.isHidden = hasTabs
+        showKeys()
         let merge = active?.merge
         banner.isHidden = active?.conflict == nil || merge != nil
         mergeBar.isHidden = merge == nil
@@ -373,12 +381,13 @@ final class FilesWorkArea: FlippedView {
                 break
             }
         }
-        if (key, flags) == ("w", .command) {
+        // Close pane closes the file tab in front, Next tab and Previous tab walk the file tabs, with the
+        // keys Settings › Keymap gives them.
+        let keymap = store.project?.app?.settings.keymap ?? [:]
+        if Keymap.command("closep", isPressedBy: event, in: keymap) {
             store.closeActiveTab()
             return true
         }
-        // Next tab and Previous tab walk the file tabs here, with the keys Settings › Keymap gives them.
-        let keymap = store.project?.app?.settings.keymap ?? [:]
         for (id, offset) in [("nextTab", 1), ("previousTab", -1)]
         where Keymap.command(id, isPressedBy: event, in: keymap) {
             store.selectTab(by: offset)
@@ -624,8 +633,8 @@ private final class NoFileView: FlippedView {
         didSet { findRow.onPress = onFindInFiles }
     }
     private let mark = MarkView()
-    private let openRow = NoFileRow(label: "Open file", key: "⇧⌘O")
-    private let findRow = NoFileRow(label: "Find in files", key: "⇧⌘F")
+    private let openRow = NoFileRow(label: "Open file")
+    private let findRow = NoFileRow(label: "Find in files")
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -636,6 +645,12 @@ private final class NoFileView: FlippedView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    /// Shows the shortcuts Settings › Keymap gives Open file and Find in files.
+    func showKeys(keymap: [String: String]) {
+        openRow.key = Keymap.keys(ofCommand: "openFile", in: keymap) ?? ""
+        findRow.key = Keymap.keys(ofCommand: "findInFiles", in: keymap) ?? ""
     }
 
     override func layout() {
@@ -661,26 +676,33 @@ private final class NoFileView: FlippedView {
 /// One row of "No file open": label left, shortcut right, filled and brightened under the mouse.
 private final class NoFileRow: Surface {
     var onPress: (() -> Void)?
+    /// The shortcut on the right; empty for none.
+    var key = "" {
+        didSet {
+            guard key != oldValue else { return }
+            keyLabel.stringValue = key
+            needsLayout = true
+        }
+    }
     private let label: TextLabel
-    private let key: TextLabel
+    private let keyLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private var pressing = false
 
-    init(label: String, key: String) {
+    init(label: String) {
         self.label = TextLabel(label, style: DesignTokens.Text.body, color: Theme.Color.textBody)
-        self.key = TextLabel(key, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         super.init(cornerRadius: DesignTokens.Radius.sm)
         showsPointingHand = true
-        self.key.alignment = .right
+        keyLabel.alignment = .right
         addSubview(self.label)
-        addSubview(self.key)
+        addSubview(keyLabel)
     }
 
     override func layout() {
         super.layout()
         let pad = FilesMetrics.emptyRowPadding
-        let keyWidth = key.fittingWidth
+        let keyWidth = keyLabel.fittingWidth
         place(label, x: pad, height: bounds.height, width: max(0, bounds.width - pad * 2 - keyWidth))
-        place(key, x: bounds.width - pad - keyWidth, height: bounds.height, width: keyWidth)
+        place(keyLabel, x: bounds.width - pad - keyWidth, height: bounds.height, width: keyWidth)
     }
 
     override func updateTrackingAreas() {

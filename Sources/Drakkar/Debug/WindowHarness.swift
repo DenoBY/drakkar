@@ -59,6 +59,7 @@ final class WindowHarness {
     private let pool: TerminalPool
     /// The Git screens of the states that show them: the root's branch menu and its Git log.
     private let gitFeature: GitFeature?
+    private let backlog: BacklogMode
 
     init(terminalApp: TerminalApp) {
         let environment = ProcessInfo.processInfo.environment
@@ -75,13 +76,16 @@ final class WindowHarness {
             realCommandLines: state == "closepane-live",
             asksFirstWorkspaceSetup: state == "setupquestion",
             visibleToGit: state == "wssettings-visible"
-                ? ["CLAUDE.local.md"] : state.hasPrefix("multi-wssettings-waits") ? [".env", ".env.local"] : []
+                ? ["CLAUDE.local.md"] : state.hasPrefix("multi-wssettings-waits") ? [".env", ".env.local"] : [],
+            backlog: BacklogHarness.storage(for: state)
         )
         store = AppStore(services: demo.services)
         if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) { store.resizeSidebar(to: width) }
         welcome = WelcomeStore(app: store, finder: DemoFinder(root: root), home: root)
         pool = TerminalPool(app: terminalApp, store: store)
         let hooks = WindowHooks()
+        backlog = BacklogMode(hooks: hooks)
+        hooks.backlog = backlog
         if state == "multi-branch" || state == "multi-log" {
             let feature = GitFeature(services: GitScreenServices(details: DemoGitDetails(), files: SystemFileReader()))
             feature.install(in: hooks)
@@ -296,6 +300,10 @@ final class WindowHarness {
             return
         }
         if openMenu(state, project: project, controller: controller, window: window) { return }
+        if state.hasPrefix("backlog") {
+            await BacklogHarness.show(state, project: project, mode: backlog, window: window)
+            return
+        }
         await runFlow(state, project: project, controller: controller, window: window)
     }
 
@@ -1074,6 +1082,17 @@ final class WindowHarness {
         case "multi-runsetup", "multi-setupfailed":
             await makeAuthWorkspace(ivroshe)
         default:
+            await showMultiRepoState(ivroshe, controller: controller, window: nsWindow)
+        }
+    }
+
+    /// The folder's backlog (multi-backlog), or its Workspace settings in the other states.
+    private func showMultiRepoState(_ ivroshe: ProjectStore, controller: ProjectWindowController, window: NSWindow)
+        async
+    {
+        if state == "multi-backlog" {
+            await BacklogHarness.show(state, project: ivroshe, mode: backlog, window: window)
+        } else {
             await showMultiRepoSettings(ivroshe, in: controller)
         }
     }
@@ -1314,7 +1333,8 @@ private final class DemoServices: Sendable {
         withSessions: Bool,
         realCommandLines: Bool = false,
         asksFirstWorkspaceSetup: Bool = false,
-        visibleToGit: Set<String> = []
+        visibleToGit: Set<String> = [],
+        backlog: (any BacklogStorage)? = nil
     ) {
         git = DemoGit(root: root)
         locator = DemoLocator(claude: claude)
@@ -1341,6 +1361,7 @@ private final class DemoServices: Sendable {
             files: SystemFileProbe(),
             inventory: worktrees,
             occupancy: DemoOccupancy(),
+            backlog: backlog,
             commandLines: realCommandLines ? SystemProcessCommandLines() : DemoCommandLines(),
             workspaceFiles: DemoWorkspaceFiles(visibleToGit: visibleToGit),
             asksFirstWorkspaceSetup: asksFirstWorkspaceSetup

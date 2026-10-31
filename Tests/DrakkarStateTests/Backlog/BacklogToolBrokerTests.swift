@@ -1,0 +1,202 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// The backlog tools for agents in the main checkout and in a workspace, on a real repository.
+@Suite("Backlog tools", .serialized, .timeLimit(.minutes(2)))
+@MainActor
+struct BacklogToolBrokerTests {
+    private struct Fixture {
+        let disk: DiskWorkspaces
+        let project: ProjectStore
+        let workspace: WorkspaceModel
+        let tools: DrakkarTools
+        /// The pane of the main checkout's agent.
+        let mainPane: PaneModel
+        /// The pane of the workspace's agent.
+        let workspacePane: PaneModel
+
+        var backlog: BacklogStore {
+            get throws { try #require(project.rootBacklog) }
+        }
+
+        func call(_ tool: String, _ arguments: [String: LSPAny] = [:], from pane: PaneModel? = nil) async
+            -> MCPToolResult
+        {
+            await tools.call(tool: tool, arguments: arguments, agentID: (pane ?? mainPane).agentID)
+        }
+    }
+
+    private func fixture() async throws -> Fixture {
+        let disk = try await DiskWorkspaces()
+        await disk.app.start(launchDirectory: nil)
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
+        let main = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let own = try #require(project.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first)
+        return Fixture(
+            disk: disk,
+            project: project,
+            workspace: workspace,
+            tools: DrakkarTools(app: disk.app),
+            mainPane: main,
+            workspacePane: own
+        )
+    }
+
+    private func json(_ result: MCPToolResult) throws -> LSPAny {
+        let line = result.text.split(separator: "\n").last.map(String.init) ?? ""
+        return try JSONDecoder().decode(LSPAny.self, from: Data(line.utf8))
+    }
+
+    private func add(_ fixture: Fixture, _ title: String = "Show the Todo count", label: String = "feature") async {
+        let added = await fixture.call(BacklogMCPTools.backlogAdd, ["title": .string(title), "label": .string(label)])
+        #expect(!added.isError, "\(added.text)")
+    }
+
+    @Test("backlog_add puts a task at the top of Todo; backlog_list and backlog_get show it")
+    func addListGet() async throws {
+        let fixture = try await fixture()
+        let added = await fixture.call(
+            BacklogMCPTools.backlogAdd,
+            ["title": "Git log keeps the old branch", "body": "See `GitLog.swift:12`.", "label": "bug"]
+        )
+        #expect(!added.isError, "\(added.text)")
+        #expect(added.text.hasPrefix("Added task #1 to the top of Todo."))
+        await add(fixture)
+
+        let list = try json(await fixture.call(BacklogMCPTools.backlogList))
+        #expect(list["project"] == .string(fixture.project.project.name))
+        #expect(list["tasks"]?.arrayValue?.compactMap { $0["number"]?.intValue } == [2, 1])
+        #expect(list["tasks"]?.arrayValue?.first?["body"] == nil)
+        let bugs = try json(await fixture.call(BacklogMCPTools.backlogList, ["label": "bug"]))
+        #expect(bugs["tasks"]?.arrayValue?.compactMap { $0["number"]?.intValue } == [1])
+        let done = try json(await fixture.call(BacklogMCPTools.backlogList, ["status": "done"]))
+        #expect(done["tasks"] == [])
+
+        let task = try json(await fixture.call(BacklogMCPTools.backlogGet, ["number": "#1"]))
+        #expect(task["title"] == "Git log keeps the old branch")
+        #expect(task["body"] == "See `GitLog.swift:12`.")
+        #expect(task["status"] == "todo")
+        #expect(task["label"] == "bug")
+        #expect(try fixture.backlog.task(1)?.title == "Git log keeps the old branch")
+
+        let missing = await fixture.call(BacklogMCPTools.backlogGet, ["number": 9])
+        #expect(missing.isError)
+        #expect(missing.text == "The backlog has no task #9; backlog_list shows the tasks.")
+        let projects = await fixture.call(BacklogMCPTools.backlogAdd, ["title": "T", "projects": ["api"]])
+        #expect(projects.isError)
+        #expect(projects.text == "`projects` is only for a project of several repositories.")
+    }
+
+    @Test("in_progress from the main checkout links the task to the caller's pane")
+    func takeInMain() async throws {
+        let fixture = try await fixture()
+        await add(fixture)
+        let result = await fixture.call(BacklogMCPTools.backlogUpdate, ["number": 1, "status": "in_progress"])
+        #expect(!result.isError, "\(result.text)")
+        #expect(try json(result)["where"] == "main")
+        let task = try #require(try fixture.backlog.task(1))
+        #expect(task.status == .inProgress)
+        #expect(task.link == fixture.project.backlogLink(of: fixture.mainPane))
+        #expect(fixture.project.backlogPane(of: task) === fixture.mainPane)
+    }
+
+    @Test("in_progress from a workspace links the task to it, which then holds it")
+    func takeInWorkspace() async throws {
+        let fixture = try await fixture()
+        await add(fixture)
+        let result = await fixture.call(
+            BacklogMCPTools.backlogUpdate,
+            ["number": 1, "status": "in_progress"],
+            from: fixture.workspacePane
+        )
+        #expect(!result.isError, "\(result.text)")
+        #expect(try json(result)["where"] == .string(fixture.project.toolName(of: fixture.workspace)))
+        let task = try #require(try fixture.backlog.task(1))
+        #expect(task.link == fixture.project.backlogLink(of: fixture.workspace))
+        #expect(try fixture.backlog.isHeld(task))
+    }
+
+    @Test("done from the main checkout records its HEAD")
+    func doneInMain() async throws {
+        let fixture = try await fixture()
+        await add(fixture)
+        _ = await fixture.call(BacklogMCPTools.backlogUpdate, ["number": 1, "status": "in_progress"])
+        try fixture.disk.write("count.txt", "count\n", in: fixture.disk.repo())
+        let head = try await fixture.disk.commitAll("Show the count", in: fixture.disk.repo())
+        let result = await fixture.call(BacklogMCPTools.backlogUpdate, ["number": 1, "status": "done"])
+        #expect(!result.isError, "\(result.text)")
+        #expect(try json(result)["commit"] == .string(head))
+        #expect(try fixture.backlog.task(1)?.status == .done)
+        #expect(try fixture.backlog.task(1)?.commit == head)
+    }
+
+    @Test("A task its workspace holds is not moved: the error says how it leaves; the rest of the call is not applied")
+    func heldTask() async throws {
+        let fixture = try await fixture()
+        await add(fixture)
+        _ = await fixture.call(
+            BacklogMCPTools.backlogUpdate,
+            ["number": 1, "status": "in_progress"],
+            from: fixture.workspacePane
+        )
+        for status in ["todo", "done"] {
+            let refused = await fixture.call(
+                BacklogMCPTools.backlogUpdate,
+                ["number": 1, "status": .string(status), "title": "Renamed"]
+            )
+            #expect(refused.isError)
+            #expect(refused.text.hasSuffix("merged into main (Done) or deleted (Todo)."))
+        }
+        #expect(try fixture.backlog.task(1)?.title == "Show the Todo count")
+        #expect(try fixture.backlog.task(1)?.status == .inProgress)
+        let label = await fixture.call(BacklogMCPTools.backlogUpdate, ["number": 1, "label": "chore"])
+        #expect(!label.isError, "\(label.text)")
+        #expect(try fixture.backlog.task(1)?.label == .chore)
+    }
+
+    @Test("A field refused after a status leaves the status as it was too: the call changes all or nothing")
+    func refusedFieldKeepsStatus() async throws {
+        let fixture = try await fixture()
+        await add(fixture)
+        let refused = await fixture.call(
+            BacklogMCPTools.backlogUpdate,
+            ["number": 1, "status": "in_progress", "title": "  ", "label": "bug"],
+            from: fixture.workspacePane
+        )
+        #expect(refused.isError)
+        #expect(refused.text == "A task needs a title.")
+        let task = try #require(try fixture.backlog.task(1))
+        #expect(task.status == .todo)
+        #expect(task.link == nil)
+        #expect(task.label == .feature)
+        #expect(task.title == "Show the Todo count")
+    }
+
+    @Test("create_workspaces with a backlog task puts the task in progress in the new workspace")
+    func createWorkspacesForTask() async throws {
+        let fixture = try await fixture()
+        await add(fixture, "Git log keeps the old branch", label: "bug")
+        let unknown = await fixture.call(
+            DrakkarMCPTools.createWorkspaces,
+            ["tasks": [["task": "Fix it", "name": "git-log-keeps", "type": "fix", "backlog_task": 7]]]
+        )
+        #expect(unknown.isError)
+        #expect(unknown.text == "The backlog has no task #7; backlog_list shows the tasks.")
+
+        let result = await fixture.call(
+            DrakkarMCPTools.createWorkspaces,
+            ["tasks": [["task": "Fix it", "name": "git-log-keeps", "type": "fix", "backlog_task": 1]]]
+        )
+        #expect(!result.isError, "\(result.text)")
+        #expect(await eventuallyOnDisk { fixture.project.creatingWorkspaces.isEmpty })
+        let child = try #require(fixture.project.workspaces.first { $0.branch == "fix/git-log-keeps" })
+        let task = try #require(try fixture.backlog.task(1))
+        #expect(task.status == .inProgress)
+        #expect(task.link == fixture.project.backlogLink(of: child))
+    }
+}

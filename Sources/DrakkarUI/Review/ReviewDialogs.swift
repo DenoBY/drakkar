@@ -99,7 +99,7 @@ private final class MergeDialog {
             accessory: DialogParts.branch(facts.target),
             width: ReviewMetrics.dialogWidth,
             body: body,
-            hint: "⌘↵ merge · Esc cancel",
+            hint: [.confirm("merge"), .cancel],
             buttons: [DialogParts.cancel { store.closeDialog() }, run]
         )
         showCommits()

@@ -15,6 +15,8 @@ package final class WorkspacesArea: FlippedView {
     private let content = FlippedView()
     private var tabViews: [UUID: TabContentView] = [:]
     private var empty: EmptyStateView?
+    /// The message of ``empty``: it names New tab's shortcut, which Settings › Keymap may change.
+    private var emptyMessage = ""
     private var loop: ObservationLoop?
     private var shownTabID: UUID?
     /// Lights the drop zones of the shown panes while a pane header is dragged.
@@ -118,7 +120,11 @@ package final class WorkspacesArea: FlippedView {
             empty = nil
             return
         }
-        guard empty == nil else { return }
+        let newTab = Keymap.keys(ofCommand: "newTab", in: project.app?.settings.keymap ?? [:]).map { " or \($0)" }
+        let message = "Open a tab with +\(newTab ?? ""), or click a workspace in the sidebar."
+        guard empty == nil || message != emptyMessage else { return }
+        empty?.removeFromSuperview()
+        emptyMessage = message
         let shell = ChromeButton("New shell tab", style: .secondary) { [weak project] in project?.newTab(.shell) }
         let agent = ChromeButton("New \(AgentKind.defaultAgent.name) tab", style: .primary) { [weak project] in
             project?.newTab(.defaultAgent)
@@ -127,7 +133,7 @@ package final class WorkspacesArea: FlippedView {
         [shell, agent].forEach { $0.ignoresRepeatClicks = true }
         let view = EmptyStateView(
             title: "No tab open",
-            message: "Open a tab with + or ⌘T, or click a workspace in the sidebar.",
+            message: message,
             actions: [shell, agent]
         )
         content.addSubview(view)

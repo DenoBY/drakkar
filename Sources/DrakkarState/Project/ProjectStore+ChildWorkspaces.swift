@@ -24,19 +24,23 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
     /// The projects the child takes in a folder of several repositories, each with where its branch starts;
     /// empty in a single repository.
     package var projects: [ChildWorkspaceProject]
+    /// The number of the backlog task the child is made for; it goes in progress there.
+    package var backlogTask: Int?
 
     package init(
         task: String,
         name: String,
         type: String? = nil,
         base: ChildWorkspaceBase = .parent,
-        projects: [ChildWorkspaceProject] = []
+        projects: [ChildWorkspaceProject] = [],
+        backlogTask: Int? = nil
     ) {
         self.task = task
         self.name = name
         self.type = type
         self.base = base
         self.projects = projects
+        self.backlogTask = backlogTask
     }
 }
 
@@ -235,7 +239,8 @@ extension ProjectStore {
                 parentBranch: parentBranch,
                 createdBy: .agent,
                 requester: requester,
-                startsWithTask: true
+                startsWithTask: true,
+                backlogTask: request.backlogTask
             )
         )
     }

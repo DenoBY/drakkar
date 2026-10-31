@@ -8,13 +8,7 @@ import Testing
 @Suite("Return and digit keys in a menu")
 struct PopupReturnTests {
     private let window: NSWindow = {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
-            styleMask: [.titled],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
+        let window = OffscreenWindow(size: NSSize(width: 900, height: 600))
         return window
     }()
 

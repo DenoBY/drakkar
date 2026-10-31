@@ -172,7 +172,7 @@ enum OperationSkipQuestion {
             title: OperationText.skipTitle(operation),
             width: OperationMetrics.skipQuestionWidth,
             body: TextDialogBody([commit, lost], spacing: OperationMetrics.questionGap),
-            hint: "↵ skip · Esc cancel",
+            hint: [.confirm("skip"), .cancel],
             buttons: [cancel, skip]
         )
         let close: () -> Void = { [weak dialog] in dialog?.close() }
@@ -220,7 +220,7 @@ enum OperationAbortQuestion {
             title: OperationText.confirmTitle(operation),
             width: OperationMetrics.questionWidth,
             body: TextDialogBody(parts, spacing: OperationMetrics.questionGap),
-            hint: "↵ abort · Esc cancel",
+            hint: [.confirm("abort"), .cancel],
             buttons: [cancel, abort]
         )
         let close: () -> Void = { [weak dialog] in dialog?.close() }

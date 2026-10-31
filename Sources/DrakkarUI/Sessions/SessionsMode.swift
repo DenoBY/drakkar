@@ -150,7 +150,7 @@ private final class SessionsStatusBar: SessionsBarView {
 
     init(store: SessionsStore) {
         self.store = store
-        super.init(project: store.project)
+        super.init()
         rendering = VisibleRendering(self) { [weak self] in self?.render() }
     }
 
@@ -169,7 +169,13 @@ private final class SessionsStatusBar: SessionsBarView {
             let sessions = total == 1 ? "1 session" : "\(total) sessions"
             show(
                 left: branch + [StatusText.make("\(sessions) · \(store.listed?.live ?? 0) live")],
-                right: [StatusText.make("↑↓ select · ↵ view, or go to a live tab · Esc clear filters")]
+                right: [
+                    KeyHintLine.attributed([
+                        KeyHint("↑↓", "select"),
+                        KeyHint("↵", "view, or go to a live tab"),
+                        KeyHint("Esc", "clear filters"),
+                    ])
+                ]
             )
             return
         }
@@ -189,7 +195,7 @@ private final class SessionsStatusBar: SessionsBarView {
                 StatusText.make(prompt),
             ],
             right: [
-                StatusText.make("Esc back to sessions"),
+                KeyHintLine.attributed([KeyHint("Esc", "back to sessions")]),
                 StatusText.make(row.liveness.isLive ? "live" : "read-only"),
                 StatusText.make(
                     SessionDates.span(from: summary.startedAt, to: summary.updatedAt, now: Date(), calendar: .current)

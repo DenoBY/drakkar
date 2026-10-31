@@ -84,7 +84,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
             store?.toggleFavourite(viewer.summary.id)
         }
         [back, slash, glyph, titleLabel, favourite].forEach(pathBar.addSubview)
-        findButton.keyHint = "⌘F"
+        findButton.toolTip = "Find (⌘F)"
         findButton.onPress = { [weak self] in self?.toggleFind() }
         expandButton.onPress = { [weak self] in self?.transcript.toggleAllExpanded() }
         forkButton.onPress = { [weak self] in self?.fork() }
@@ -93,8 +93,8 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         findField.delegate = self
         findField.textColor = Theme.Color.textPrimary.nsColor
         [findIcon, findField].forEach(findBox.addSubview)
-        previousMatch.toolTip = "Previous match (⇧↩)"
-        nextMatch.toolTip = "Next match (↩)"
+        previousMatch.toolTip = "Previous match (⇧↵)"
+        nextMatch.toolTip = "Next match (↵)"
         closeFind.toolTip = "Close find (Esc)"
         closeFind.iconColor = Theme.Color.textMuted
         previousMatch.onPress = { [weak self] in self?.step(forward: false) }

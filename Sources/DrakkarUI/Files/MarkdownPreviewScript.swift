@@ -41,7 +41,16 @@ enum MarkdownPreviewScript {
 
     /// The page: no script of the document runs, nothing loads from the network; images and media
     /// come only from the copy, through ``fileScheme``.
-    static func page(body: String, page: MarkdownPage, base: URL, split: Bool) -> String {
+    ///
+    /// `flush` sets the text on the page without its margins and column, over `background`: a backlog task's
+    /// description reads as text under its title.
+    static func page(
+        body: String,
+        page: MarkdownPage,
+        base: URL,
+        split: Bool,
+        flush background: RGBA? = nil
+    ) -> String {
         let policy = [
             "default-src 'none'", "img-src \(fileScheme): data:", "media-src \(fileScheme):",
             "style-src 'unsafe-inline'",
@@ -58,13 +67,18 @@ enum MarkdownPreviewScript {
             <meta http-equiv="Content-Security-Policy" content="\(policy.joined(separator: "; "))">
             <base href="\(MarkdownHTML.escape(base.absoluteString))">
             <style>\(faces.joined(separator: "\n"))
-            \(MarkdownStylesheet.css)</style></head>
+            \(MarkdownStylesheet.css)\(background.map(flushCSS) ?? "")</style></head>
             <body class="\(classes.joined(separator: " "))" data-lines="\(page.lineCount)">
             <div id="md-root">\(body)</div>
             <div id="md-empty"><span class="title">Nothing to preview</span>\
             <span class="hint">The file is empty; what you type shows up here.</span></div>
             </body></html>
             """
+    }
+
+    /// The rules that set the text flush with the view's edges over `background`.
+    private static func flushCSS(_ background: RGBA) -> String {
+        "\nhtml, body { background: \(background.css); }\n#md-root, body.split #md-root { max-width: none; padding: 0; }"
     }
 
     /// The script, run in the app's content world when the page has loaded.
@@ -269,6 +283,10 @@ enum MarkdownPreviewScript {
                   post({ kind: 'link', href });
                 }
               }, true);
+              document.addEventListener('dblclick', (event) => {
+                if (event.target.closest && event.target.closest('a[href], button')) return;
+                post({ kind: 'doubleClick' });
+              });
               document.addEventListener('error', (event) => {
                 if (event.target.tagName === 'IMG') missing(event.target);
               }, true);

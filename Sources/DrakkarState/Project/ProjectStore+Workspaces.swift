@@ -16,17 +16,29 @@ extension ProjectStore {
     ///
     /// - Parameter request: Branch, base and what starts in the new tab.
     package func newWorkspace(_ request: NewWorkspaceRequest = NewWorkspaceRequest()) async {
+        await makeWorkspace(request)
+    }
+
+    /// Creates a workspace as ``newWorkspace(_:)`` does and returns how it went.
+    ///
+    /// - Parameters:
+    ///   - request: Branch, base and what starts in the new tab.
+    ///   - quietWhenTaken: Shows nothing when the branch turns out taken: the caller tries another name.
+    /// - Returns: How the creation ended; `nil` when nothing was tried, or a dialog asks first.
+    @discardableResult
+    func makeWorkspace(_ request: NewWorkspaceRequest, quietWhenTaken: Bool = false) async -> WorkspaceCreationResult? {
         guard case .git(let hasCommits) = repository else {
-            await newWorkspaceOfSeveral(request)
-            return
+            return await newWorkspaceOfSeveral(request, quietWhenTaken: quietWhenTaken)
         }
         guard hasCommits else {
             dialog = .firstCommit(agent: request.agent, request: request)
-            return
+            return nil
         }
-        if await asksWorkspaceSetup(before: request) { return }
+        if await asksWorkspaceSetup(before: request) { return nil }
         workspaceError = nil
-        guard case .failure(let failure) = await createWorkspace(request) else { return }
+        let result = await createWorkspace(request)
+        guard case .failure(let failure) = result else { return result }
+        if quietWhenTaken, failure.isTakenBranch { return result }
         switch failure {
         case .notARepository:
             break
@@ -39,13 +51,17 @@ extension ProjectStore {
         case .refused(let error):
             workspaceError = error
         }
+        return result
     }
 
     /// Creates a workspace of a folder of several repositories; nothing in a folder without any.
-    private func newWorkspaceOfSeveral(_ request: NewWorkspaceRequest) async {
-        guard case .multiRepo = repository else { return }
+    private func newWorkspaceOfSeveral(
+        _ request: NewWorkspaceRequest,
+        quietWhenTaken: Bool
+    ) async -> WorkspaceCreationResult? {
+        guard case .multiRepo = repository else { return nil }
         workspaceError = nil
-        await newGroupWorkspace(request)
+        return await newGroupWorkspace(request, quietWhenTaken: quietWhenTaken)
     }
 
     /// Creates a workspace with the defaults for `agent`.
@@ -195,6 +211,7 @@ extension ProjectStore {
         forgetEarlierWorkspace(at: created.workspace.path)
         let model = adoptCreated(created.workspace, origin: Self.origin(of: request), ports: created.ports)
         followRequesterSession(of: model)
+        linkBacklogTask(of: request, to: model)
         creatingWorkspaces.removeAll { $0.id == pending }
         reportProblems(of: created)
         if request.setupTrial {
@@ -481,7 +498,8 @@ extension ProjectStore {
             workspaces: workspaceLayouts,
             selectedWorkspace: activeTab.map(\.workspacePath),
             mode: mode.rawValue,
-            review: reviewPosition
+            review: reviewPosition,
+            backlogCardWidth: backlogCardWidth
         )
     }
 
@@ -494,6 +512,7 @@ extension ProjectStore {
         layoutToRestore = nil
         restoreTabs(layout)
         reviewPosition = layout.review
+        backlogCardWidth = layout.backlogCardWidth
         // After the tabs: activating one switches to Workspaces.
         show(layout.mode.flatMap(WorkMode.init(rawValue:)) ?? .workspaces)
     }

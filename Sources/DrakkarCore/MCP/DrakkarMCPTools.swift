@@ -38,7 +38,8 @@ package enum DrakkarMCPTools {
                     + "worktree on its own branch `type/name` with its own agent that starts working on the "
                     + "task immediately; in a project of several repositories, a worktree of each project its task "
                     + "names, all on that branch. Use when the user asks to split work into tasks, do things in "
-                    + "parallel, or hand a task off to a separate workspace. Pass ALL tasks in a single call.",
+                    + "parallel, or hand a task off to a separate workspace. Pass ALL tasks in a single call. For a "
+                    + "task of the Drakkar backlog, pass its number as backlog_task: the task goes in progress there.",
                 inputSchema: [
                     "type": "object",
                     "properties": [
@@ -233,6 +234,15 @@ package enum DrakkarMCPTools {
                     ),
                 ],
                 "type": .object(type),
+                "backlog_task": [
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": .string(
+                        "The number of the Drakkar backlog task this workspace is for, 12 for task #12; the task "
+                            + "goes in progress in the workspace. Take type from the task's label: bug → fix, "
+                            + "feature or idea → feature, chore → chore. Keep the number out of name."
+                    ),
+                ],
                 "base": [
                     "type": "string",
                     "description": .string(

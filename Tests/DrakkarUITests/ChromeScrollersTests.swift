@@ -18,12 +18,7 @@ struct ChromeScrollersTests {
         }
         let hosting = NSHostingView(rootView: tall.frame(width: 300, height: 200))
         hosting.frame = NSRect(x: 0, y: 0, width: 300, height: 200)
-        let window = NSWindow(
-            contentRect: hosting.frame,
-            styleMask: [.titled],
-            backing: .buffered,
-            defer: false
-        )
+        let window = OffscreenWindow(size: hosting.frame.size)
         window.contentView = hosting
         hosting.layoutSubtreeIfNeeded()
 

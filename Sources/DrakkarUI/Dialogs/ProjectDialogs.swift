@@ -99,7 +99,7 @@ enum ProjectDialogs {
             accessory: accessory,
             width: ProjectDialogMetrics.closeWidth,
             body: body,
-            hint: canKeep ? "↵ keep running · Esc cancel" : "↵ stop · Esc cancel",
+            hint: [.confirm(canKeep ? "keep running" : "stop"), .cancel],
             buttons: canKeep ? [cancel, stop, keep] : [cancel, stop]
         )
         cancel.onPress = { [weak project] in project?.answerClose(.cancel) }
@@ -139,7 +139,7 @@ enum ProjectDialogs {
             title: "Close the pane?",
             width: ProjectDialogMetrics.closePaneWidth,
             body: body,
-            hint: "↵ close · Esc cancel",
+            hint: [.confirm("close"), .cancel],
             buttons: [cancel, close]
         )
         let confirm: () -> Void = { [weak project, weak dontAsk] in
@@ -205,7 +205,7 @@ enum ProjectDialogs {
             title: title,
             width: ProjectDialogMetrics.closePaneWidth,
             body: body,
-            hint: "↵ close · Esc cancel",
+            hint: [.confirm("close"), .cancel],
             buttons: [cancel, close]
         )
         let confirm: () -> Void = { [weak project, weak dontAsk] in
@@ -260,7 +260,7 @@ enum ProjectDialogs {
             title: "New workspace needs a first commit",
             width: ProjectDialogMetrics.firstCommitWidth,
             body: body,
-            hint: "↵ commit all files · Esc cancel",
+            hint: [.confirm("commit all files"), .cancel],
             buttons: [cancel, commit]
         )
         // The Commit window comes from another part of the app; without it nothing is committed.
@@ -326,7 +326,7 @@ enum ProjectDialogs {
             title: "Set up workspaces for \(project.project.name)?",
             width: ProjectDialogMetrics.setUpWidth,
             body: body,
-            hint: "↵ set up · Esc cancel",
+            hint: [.confirm("set up"), .cancel],
             buttons: [ask, setUp],
             leadingButtons: [nothing]
         )

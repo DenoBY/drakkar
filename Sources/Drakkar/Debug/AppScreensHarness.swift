@@ -24,7 +24,8 @@ import os
 /// `plugin.json`), -menu (the flow menu), -add (+ Add with a line of the set selected), -projects
 /// (Projects…), -history (History, no earlier versions), -line-menu, -set-menu, -file-menu (the
 /// right-click menus of the plan check, the Swift set and the collect.sh tab), -undo (after
-/// collect.sh was deleted), -claude (Mine after ✻ Edit with claude); settings-flows-delete,
+/// collect.sh was deleted), -claude (Mine after ✻ Edit with claude), -rename-line (the release-notes skill's
+/// name typed in, its key hint under it); settings-flows-delete,
 /// -delete-set, -rename, -git, -allow (the Flows dialogs over Strict review). A file deleted goes to
 /// a Trash inside the harness's folder.
 /// settings-installing (Languages after Install in terminal on Java, with a `lsp.json` that changes
@@ -392,6 +393,7 @@ final class AppScreensHarness {
             rowMenu: "Menu for scripts/collect.sh"
         ),
         "settings-flows-undo": FlowsShot(selection: .file(line: "release-notes", path: "scripts/collect.sh")),
+        "settings-flows-rename-line": FlowsShot(selection: .line("release-notes")),
     ]
 
     /// Settings › Flows in the state named, the flows of ``FlowsHarnessFixture``.
@@ -411,11 +413,30 @@ final class AppScreensHarness {
         if let tab = shot.tab { page.selectTab(tab) }
         model.openMenu = shot.menu
         if let label = shot.rowMenu { Task { await showRowMenu(label) } }
+        if state == "settings-flows-rename-line" { Task { await focusField(showing: "release-notes") } }
         if state == "settings-flows-undo" {
             Task { [store] in
                 try? await page.delete(shot.selection, in: "strict-review", flows: store.flows)
             }
         }
+    }
+
+    /// Puts the keyboard in the text field showing `text` once the page shows it.
+    private func focusField(showing text: String) async {
+        for _ in 0..<50 {
+            try? await Task.sleep(for: .milliseconds(100))
+            for window in NSApp.windows {
+                if let field = Self.textFields(in: window.contentView).first(where: { $0.stringValue == text }) {
+                    window.makeFirstResponder(field)
+                    return
+                }
+            }
+        }
+    }
+
+    private static func textFields(in view: NSView?) -> [NSTextField] {
+        guard let view else { return [] }
+        return ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap { textFields(in: $0) }
     }
 
     /// Opens the right-click menu of the row or tab labelled `label`, the rightmost of them, once the

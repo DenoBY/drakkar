@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// A work area another part of the app draws: the Sessions, Files and Review modes.
+/// A work area another part of the app draws: the Sessions, Files, Review and Backlog modes.
 @MainActor
 package protocol WorkAreaProvider: AnyObject {
     /// Content of the sidebar under the mode items; `nil` leaves it empty (as Sessions does).
@@ -90,8 +90,8 @@ package final class WindowHooks {
     package var branchActions: ((ProjectStore, BranchRef) -> PopupMenu)?
     /// The Git log panel at the bottom of the work area (⌘9), in every mode; `nil` leaves the slot empty.
     package var gitLogPanel: ((ProjectStore) -> NSView)?
-    /// Opens the Git log panel, filtered to a branch when one is given.
-    package var showGitLog: ((ProjectStore, String?) -> Void)?
+    /// Opens the Git log panel, filtered to a branch or on a commit when one is given.
+    package var showGitLog: ((ProjectStore, GitLogFocus?) -> Void)?
 
     // MARK: - Modes and tabs (U6, U7)
 
@@ -101,6 +101,8 @@ package final class WindowHooks {
     package var files: (any WorkAreaProvider)?
     /// The Review mode (⌘3).
     package var reviewMode: (any WorkAreaProvider)?
+    /// The Backlog mode (⌘5).
+    package var backlog: (any WorkAreaProvider)?
     /// Views of custom tabs by ``CustomTabContent/kind``, such as a commit diff or all sessions.
     package var tabContent: [String: (ProjectStore, TabModel) -> NSView] = [:]
     /// Icons of custom tabs by ``CustomTabContent/kind``; a kind without one shows its text glyph.
@@ -109,6 +111,9 @@ package final class WindowHooks {
     package var openFile: ((ProjectStore) -> Void)?
     /// Opens an absolute file URL in an editor tab of the Files mode, at a one-based line when given.
     package var openFileInEditor: ((ProjectStore, URL, Int?) -> Void)?
+    /// Opens the file a file-line link names, at its line, in the first of the copies (their roots) that has
+    /// it; false when none has it, for the caller to say "File not found".
+    package var openFileReference: ((ProjectStore, FileReference, [URL]) async -> Bool)?
     /// Runs before a window closes with its projects, such as to save editor tabs; `false` keeps it open.
     package var beforeClose: (([ProjectStore]) async -> Bool)?
     /// Find in files ⇧⌘F.
@@ -141,6 +146,7 @@ package final class WindowHooks {
         case .sessions: sessions
         case .files: files
         case .review: reviewMode
+        case .backlog: backlog
         }
     }
 
@@ -149,7 +155,7 @@ package final class WindowHooks {
     package func currentCopy(of project: ProjectStore) -> WorkspaceModel {
         switch project.mode {
         case .workspaces: project.activeTab.map(project.workspace(of:)) ?? project.main
-        case .sessions: project.main
+        case .sessions, .backlog: project.main
         case .files, .review: provider(for: project.mode)?.shownCopy(of: project) ?? project.main
         }
     }

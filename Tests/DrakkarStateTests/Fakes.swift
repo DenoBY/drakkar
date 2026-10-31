@@ -27,8 +27,10 @@ struct FakeRepository: Sendable {
     var workspaces: [String] = []
     /// Local branches `refs` reports.
     var branches: [String] = []
-    /// What `log` returns.
+    /// What `log` returns, at most the query's limit after its skip.
     var commits: [Commit] = []
+    /// The limits of the `log` queries, in order.
+    var logLimits: [Int] = []
     /// Commits whose files `diff` was asked for, in order.
     var diffedCommits: [String] = []
     /// File contents at every revision, by path relative to the root.
@@ -131,7 +133,12 @@ final class FakeGit: GitClient, Sendable {
         self.repository.withLock { $0.mergeBase }
     }
     func commitCount(_ revisions: String, in repository: URL) async throws -> Int { 0 }
-    func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] { self.repository.withLock { $0.commits } }
+    func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] {
+        self.repository.withLock {
+            $0.logLimits.append(query.limit)
+            return Array($0.commits.dropFirst(query.skip).prefix(query.limit))
+        }
+    }
     func refs(in repository: URL) async throws -> [BranchRef] {
         self.repository.withLock { $0.branches }.map {
             BranchRef(name: $0, fullName: "refs/heads/\($0)", kind: .local, target: "abc")
@@ -914,6 +921,7 @@ struct Harness {
     ///   - workspaceFiles: Tells what new workspaces miss; git on the disk by default.
     ///   - asksFirstWorkspaceSetup: Whether the first New workspace asks "Set up workspaces for …?".
     ///   - probe: Finds servers among background shells instead of ``serverProbe``, such as the real one.
+    ///   - backlog: Keeps the backlogs; none by default, so they live only in memory.
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
@@ -928,7 +936,8 @@ struct Harness {
         },
         workspaceFiles: (any WorkspaceFileTools)? = nil,
         asksFirstWorkspaceSetup: Bool = false,
-        probe: (any ServerProbe)? = nil
+        probe: (any ServerProbe)? = nil,
+        backlog: (any BacklogStorage)? = nil
     ) {
         self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         files.add(self.root, .folder)
@@ -956,6 +965,7 @@ struct Harness {
                 dropWorktreeEntry: { try entries.drop($0) },
                 flowStore: flowStore,
                 flowPlugins: flowPlugins,
+                backlog: backlog,
                 flowCommands: flowCommands,
                 commandLines: commandLines,
                 serverProbe: probe ?? serverProbe,

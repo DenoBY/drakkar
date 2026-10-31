@@ -352,13 +352,7 @@ struct AgentFilesListTests {
 @Suite("Arrows across CHANGED FILES and SYNCED FILES")
 struct AgentFilesKeyboardTests {
     private let window: NSWindow = {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 280, height: 600),
-            styleMask: [.titled],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
+        let window = OffscreenWindow(size: NSSize(width: 280, height: 600))
         return window
     }()
     private let files = [

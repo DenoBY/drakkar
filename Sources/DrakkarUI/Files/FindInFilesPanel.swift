@@ -157,7 +157,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
         copyLabel.stringValue = copy
         let maskText = search.mask ?? "all"
         mask.title = "Files"
-        mask.keyHint = maskText + " ▾"
+        mask.detail = maskText + " ▾"
         folderBox.isHidden = scope.selectedIndex == 0
         // A Directory scope inside an excluded folder searches it with the box ticked.
         let searchesExcluded = search.searchesExcluded
@@ -199,8 +199,11 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
         }
         footer.show(
             hints: hasHits
-                ? [("↑↓", "select"), ("↵", "open in editor"), ("⌘↵", "open in new tab"), ("Esc", "close")]
-                : [("Esc", "close")],
+                ? [
+                    KeyHint("↑↓", "select"), KeyHint("↵", "open in editor"), KeyHint("⌘↵", "open in new tab"),
+                    KeyHint("Esc", "close"),
+                ]
+                : [KeyHint("Esc", "close")],
             trailing: count,
             failed: !hasHits && isCurrent && !search.isSearching && !typed.text.isEmpty
         )

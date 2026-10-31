@@ -51,6 +51,7 @@ extension GitLogStore {
         let nested = repositories.map(\.prefix).filter { !$0.isEmpty }
         let details = services.details
         let now = Date()
+        let limit = readLimit
         async let defaultBranches: Void = Self.refreshDefaultBranches(of: repositories.map(\.store))
         var reads: [String: Result<ProjectRead, any Error>] = [:]
         await withTaskGroup(of: (String, Result<ProjectRead, any Error>).self) { group in
@@ -59,9 +60,16 @@ extension GitLogStore {
                 let folder = repository.project.path
                 let git = repository.store.services.git
                 let own = Self.filters(wanted, of: name, prefix: repository.prefix, nested: nested)
+                let query = own.map { Self.query(for: $0, now: now, limit: limit) }
                 group.addTask {
                     do {
-                        let read = try await Self.read(folder, filters: own, now: now, git: git, details: details)
+                        let read = try await Self.read(
+                            folder,
+                            query: query,
+                            branch: own?.branch,
+                            git: git,
+                            details: details
+                        )
                         return (name, .success(read))
                     } catch {
                         return (name, .failure(error))
@@ -117,7 +125,7 @@ extension GitLogStore {
         hasCommits = !projects.isEmpty || failure != nil
         loaded = Self.merged(logs)
         projectCounts = Dictionary(zip(projects.map(\.name), logs.map(\.count))) { first, _ in first }
-        isTruncated = logs.contains { $0.count >= Self.limit }
+        isTruncated = logs.contains { $0.count >= limit }
         if wanted == LogFilters() {
             totalCount = loaded.count
             authors = Self.authors(of: loaded)
@@ -134,12 +142,12 @@ extension GitLogStore {
         }
     }
 
-    /// Reads one project: whether it has commits, its branches, remotes and merged branches, and its commits
-    /// that pass `filters`; none when the filters leave it out (`nil`) or name a branch it does not have.
+    /// Reads one project: whether it has commits, its branches, remotes and merged branches, and the commits
+    /// of `query`; none when the filters leave it out (`nil`) or name a `branch` it does not have.
     private static func read(
         _ folder: URL,
-        filters: LogFilters?,
-        now: Date,
+        query: LogQuery?,
+        branch: String?,
         git: any GitClient,
         details: any GitDetails
     ) async throws -> ProjectRead {
@@ -148,9 +156,8 @@ extension GitLogStore {
         var read = ProjectRead(hasCommits: true)
         read.refs = try await git.refs(in: folder)
         read.remotes = try await details.remotes(in: folder)
-        let branch = filters?.branch
-        if let filters, branch.map({ name in read.refs.contains { $0.name == name } }) ?? true {
-            read.log = try await git.log(query(for: filters, now: now), in: folder)
+        if let query, branch.map({ name in read.refs.contains { $0.name == name } }) ?? true {
+            read.log = try await git.log(query, in: folder)
         }
         read.merged = await merged
         return read

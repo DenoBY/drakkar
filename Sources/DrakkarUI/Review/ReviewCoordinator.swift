@@ -160,7 +160,7 @@ package final class ReviewCoordinator {
             openURL: { url in NSWorkspace.shared.open(url) },
             showLog: { [weak self, weak project] branch in
                 guard let project else { return }
-                self?.hooks?.showGitLog?(project, branch)
+                self?.hooks?.showGitLog?(project, branch.map(GitLogFocus.branch))
             }
         )
     }

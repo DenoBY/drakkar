@@ -9,6 +9,7 @@ package enum Icon: Sendable, CaseIterable {
     case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note, check, rollback, closeOthers
     case locate, expandAll, collapseAll, moveToNewTab, moveToTab, swap, markdownEditor, preview
     case eye, eyeOff, lock, symlink, gear, worktree, unlock, warning, info, noLineBreak, magicWand
+    case backlog, label, chevronLeft
 
     /// SVG path data on the 24×24 grid.
     package var pathData: String {
@@ -20,6 +21,7 @@ package enum Icon: Sendable, CaseIterable {
         case .minus: "M5 12h14"
         case .chevronDown: "m6 9 6 6 6-6"
         case .chevronRight: "m9 6 6 6-6 6"
+        case .chevronLeft: "m15 6-6 6 6 6"
         case .terminal: "m5 8 4 4-4 4M12 16h7"
         case .search: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm2 9-3.5-3.5"
         case .more: "M5 12h.01M12 12h.01M19 12h.01"
@@ -30,6 +32,8 @@ package enum Icon: Sendable, CaseIterable {
         // A price tag turned 45°, its hole at the top right: the top and right edges sit on pixel
         // centres at 14 points.
         case .currentBranch: Self.priceTag + "M16.771 9.429a2.2 2.2 0 1 1-4.4 0 2.2 2.2 0 0 1 4.4 0z"
+        case .backlog: "M3.5 6.5 5 8l3-3.5M11 7h10M11 12.5h10M11 18h10M4.5 12.5h2M4.5 18h2"
+        case .label: Self.priceTag + "M16.771 9.429a2.2 2.2 0 1 1-4.4 0 2.2 2.2 0 0 1 4.4 0z"
         case .currentBranchFavourite:
             Self.priceTag + "M18.471 9.429A3.9 3.9 0 1 0 10.671 9.429A3.9 3.9 0 1 0 18.471 9.429z"
         case .star: "m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"
@@ -117,7 +121,7 @@ package enum Icon: Sendable, CaseIterable {
         switch self {
         case .magicWand: 0
         case .plus, .search, .terminal, .close, .check, .expandAll, .collapseAll, .swap, .eye, .eyeOff: 2
-        case .chevronDown, .chevronRight: 2.4
+        case .chevronDown, .chevronRight, .chevronLeft: 2.4
         case .more, .symlink: 3
         default: Metrics.iconStroke
         }

@@ -88,13 +88,7 @@ private final class FocusableView: NSView {
 
 /// A split view with one focusable pane, in a window.
 private func makeWindowedSplitView() -> (window: NSWindow, splitView: SplitView) {
-    let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
-        styleMask: [.titled],
-        backing: .buffered,
-        defer: false
-    )
-    window.isReleasedWhenClosed = false
+    let window = OffscreenWindow(size: NSSize(width: 800, height: 600))
     let first = FocusableView()
     let splitView = SplitView(pane: first)
     splitView.frame = NSRect(x: 0, y: 0, width: 800, height: 600)

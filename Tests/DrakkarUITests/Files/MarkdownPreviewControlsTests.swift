@@ -25,12 +25,7 @@ struct MarkdownPreviewControlsTests {
 
     @Test("Under a control on top the page shows the pointing hand, beside it the text's own cursor, as it moves")
     func handUnderControl() async {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
-            styleMask: [.titled],
-            backing: .buffered,
-            defer: false
-        )
+        let window = OffscreenWindow(size: NSSize(width: 600, height: 400))
         let host = FlippedView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
         window.contentView = host
         let preview = MarkdownPreviewView(directory: "") { _ in nil }

@@ -60,6 +60,8 @@ extension EditorPane {
             needsLayout = true
         }
         modeSwitch?.mode = mode
+        let keymap = store.project?.app?.settings.keymap ?? [:]
+        modeSwitch?.cycleKeys = Keymap.keys(ofCommand: "markdownPreview", in: keymap)
         if mode != markdownMode { switchMode(to: mode) }
     }
 
@@ -356,7 +358,8 @@ extension EditorPane: MarkdownPreviewOwner {
             store.openMarkdownLink(to: path, from: document)
         case .anchor(let anchor):
             preview?.scroll(toAnchor: anchor)
-        case .blocked:
+        case .fileLine, .blocked:
+            // Files renders without file-line links: a path with a line is plain code here.
             break
         }
     }

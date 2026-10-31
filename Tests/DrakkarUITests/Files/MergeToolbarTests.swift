@@ -63,6 +63,6 @@ struct MergeToolbarTests {
         bar.show(session, conflict: nil)
         #expect(arrows.map(\.isEnabled) == [false, false])
         #expect(apply.isEnabled)
-        #expect(apply.toolTip == nil)
+        #expect(apply.toolTip == "Apply (⌘S)")
     }
 }

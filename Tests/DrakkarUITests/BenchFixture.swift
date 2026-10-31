@@ -13,19 +13,14 @@ import Testing
 enum Bench {
     nonisolated static var isOn: Bool { ProcessInfo.processInfo.environment["DRAKKAR_BENCH"] != nil }
 
-    /// A window holding `view` at `size`, ordered behind the others so it draws without taking focus.
+    /// A window holding `view` at `size`, ordered in past the displays so it draws without taking focus or
+    /// showing.
     ///
     /// The window draws in sRGB rather than the main display's profile, so translucent colours blend the same and
     /// the pixels a test samples do not depend on which display is main.
     static func window(with view: NSView, size: NSSize) -> NSWindow {
         _ = NSApplication.shared
-        let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.titled, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
+        let window = OffscreenWindow(size: size, styleMask: [.titled, .resizable])
         window.colorSpace = .sRGB
         window.contentView = view
         view.wantsLayer = true

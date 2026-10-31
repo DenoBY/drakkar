@@ -66,6 +66,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var sessionsBranchRequest: SessionBranchFilter?
     /// The copy and file the Review mode shows, saved for the next launch; Review keeps it current.
     package internal(set) var reviewPosition: ReviewPosition?
+    /// Width the user dragged the Backlog's task card to, saved with the project; `nil` for the default.
+    package internal(set) var backlogCardWidth: Double?
     /// The UNVERSIONED group of the Commit window, per copy; the window comes and goes, the fold stays
     /// while Drakkar runs.
     var commitUnversionedFolds = CopyFolds()

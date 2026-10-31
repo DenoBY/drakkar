@@ -31,9 +31,7 @@ package final class InlineRenameField: FlippedView {
     package var onCancel: (() -> Void)?
 
     private let box: FieldBox
-    private let commitLink = ChromeButton("↵ rename", style: .link)
-    private let separator = TextLabel("·", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let cancelLink = ChromeButton("Esc cancel", style: .link)
+    private let hints = EditKeyHints(action: "rename")
     private let note: TextLabel?
     private var finished = false
 
@@ -48,13 +46,10 @@ package final class InlineRenameField: FlippedView {
         box.showsFocus = true
         self.note = note.map { TextLabel($0, style: DesignTokens.Text.caption, color: Theme.Color.textMuted).wraps() }
         super.init(frame: .zero)
-        commitLink.textFont = DesignTokens.Text.monoSmall.nsFont
-        cancelLink.textFont = DesignTokens.Text.monoSmall.nsFont
-        cancelLink.textColor = Theme.Color.textMuted
-        commitLink.onPress = { [weak self] in self?.commit() }
-        cancelLink.onPress = { [weak self] in self?.cancel() }
+        hints.onCommit = { [weak self] in self?.commit() }
+        hints.onCancel = { [weak self] in self?.cancel() }
         box.field.delegate = self
-        [box, commitLink, separator, cancelLink].forEach(addSubview)
+        [box, hints].forEach(addSubview)
         if let note = self.note { addSubview(note) }
     }
 
@@ -81,12 +76,12 @@ package final class InlineRenameField: FlippedView {
         super.layout()
         typealias Dims = RenameMetrics
         box.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Dims.fieldHeight)
-        var x: CGFloat = 0
-        for view in [commitLink, separator, cancelLink] as [NSView] {
-            let width = (view as? ChromeButton)?.intrinsicContentSize.width ?? (view as? TextLabel)?.fittingWidth ?? 0
-            view.frame = NSRect(x: x, y: Dims.fieldHeight + Dims.gap, width: width, height: Dims.hintHeight)
-            x += width + Dims.gap
-        }
+        hints.frame = NSRect(
+            x: 0,
+            y: Dims.fieldHeight + Dims.gap,
+            width: min(bounds.width, hints.fittingWidth),
+            height: Dims.hintHeight
+        )
         if let note {
             let top = Dims.fieldHeight + Dims.gap + Dims.hintHeight + Dims.gap
             note.frame = NSRect(x: 0, y: top, width: bounds.width, height: note.fittingHeight(width: bounds.width))

@@ -20,7 +20,7 @@ private enum ButtonMetrics {
 /// such as "+ New workspace".
 ///
 /// A disabled button is never dimmed with alpha: a filled one turns `fill-disabled` with a `text-muted`
-/// label, any other draws its label, icon and shortcut in `text-disabled`.
+/// label, any other draws its label, icon and detail in `text-disabled`.
 package class ChromeButton: NSControl {
     /// How the button looks.
     package enum Style: Sendable {
@@ -36,7 +36,7 @@ package class ChromeButton: NSControl {
         case link
         /// Icon only, muted; filled while ``ChromeButton/isOn``.
         case toolbar
-        /// Control border, primary text, icon and key hint: `Commit ⌘K`.
+        /// Control border, small primary text and an icon.
         case outline
         /// Left-aligned row with an icon, accent text: `+ New workspace`.
         case row
@@ -55,8 +55,9 @@ package class ChromeButton: NSControl {
     package var icon: Icon? {
         didSet { contentChanged() }
     }
-    /// Shortcut shown after the title in mono, such as `⌘K`.
-    package var keyHint: String? {
+    /// A value after the title in mono and muted, such as the chosen mask of `Files *.py ▾`; shortcuts go in
+    /// the tooltip and the key hint line, never here.
+    package var detail: String? {
         didSet { contentChanged() }
     }
     /// Pressed look for toggles and buttons whose menu is open.
@@ -177,9 +178,9 @@ package class ChromeButton: NSControl {
         title.isEmpty ? 0 : ceil((title as NSString).size(withAttributes: [.font: titleFont]).width)
     }
 
-    private var hintWidth: CGFloat {
-        guard let keyHint else { return 0 }
-        return ceil((keyHint as NSString).size(withAttributes: [.font: DesignTokens.Text.monoSmall.nsFont]).width)
+    private var detailWidth: CGFloat {
+        guard let detail else { return 0 }
+        return ceil((detail as NSString).size(withAttributes: [.font: DesignTokens.Text.monoSmall.nsFont]).width)
     }
 
     private var iconGap: CGFloat {
@@ -195,7 +196,7 @@ package class ChromeButton: NSControl {
         }
         var width = padding * 2 + titleWidth
         if icon != nil { width += iconSize + (title.isEmpty ? 0 : iconGap) }
-        if keyHint != nil { width += DesignTokens.Space.s6 + hintWidth }
+        if detail != nil { width += DesignTokens.Space.s6 + detailWidth }
         return NSSize(width: ceil(width), height: Metrics.dialogButtonHeight)
     }
 
@@ -247,7 +248,7 @@ package class ChromeButton: NSControl {
     private func drawContent() {
         var contentWidth = titleWidth
         if icon != nil { contentWidth += iconSize + (title.isEmpty ? 0 : iconGap) }
-        if keyHint != nil { contentWidth += DesignTokens.Space.s6 + hintWidth }
+        if detail != nil { contentWidth += DesignTokens.Space.s6 + detailWidth }
         var x = style == .row || alignsLeading ? padding : max(0, (bounds.width - contentWidth) / 2)
         if let icon {
             let iconRect = NSRect(x: x, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
@@ -279,16 +280,14 @@ package class ChromeButton: NSControl {
             )
             x += min(titleWidth, available)
         }
-        if let keyHint {
+        if let detail {
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: DesignTokens.Text.monoSmall.nsFont,
                 .foregroundColor: (isEnabled ? Theme.Color.textMuted : foreground).nsColor,
             ]
-            let size = (keyHint as NSString).size(withAttributes: attributes)
-            // A row keeps its shortcut at the right edge, as menu rows do.
-            let hintX = style == .row ? bounds.width - padding - size.width : x + DesignTokens.Space.s6
-            (keyHint as NSString).draw(
-                at: NSPoint(x: hintX, y: (bounds.height - size.height) / 2),
+            let size = (detail as NSString).size(withAttributes: attributes)
+            (detail as NSString).draw(
+                at: NSPoint(x: x + DesignTokens.Space.s6, y: (bounds.height - size.height) / 2),
                 withAttributes: attributes
             )
         }

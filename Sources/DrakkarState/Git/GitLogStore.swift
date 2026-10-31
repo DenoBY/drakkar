@@ -63,6 +63,15 @@ package struct LogFilters: Sendable, Hashable {
     }
 }
 
+/// What the Git log opens on.
+package enum GitLogFocus: Sendable, Hashable {
+    /// The log filtered to a branch.
+    case branch(String)
+    /// A commit selected, by its hash or the start of it; in the project of that name of a folder of several
+    /// when one is given.
+    case commit(String, project: String? = nil)
+}
+
 /// An author of the log and how many commits they made.
 package struct AuthorCount: Sendable, Hashable {
     package var name: String
@@ -78,6 +87,7 @@ package final class GitLogStore {
         didSet {
             guard filters != oldValue else { return }
             if filters.gitSide != oldValue.gitSide {
+                readLimit = Self.limit
                 Task { await reload() }
             } else {
                 applyText(readFilesAfter: Self.typingPause)
@@ -104,6 +114,8 @@ package final class GitLogStore {
     /// True when the log has more commits than were read.
     package internal(set) var isTruncated = false
     package private(set) var selectedHash: String?
+    /// Counts the commits ``reveal(_:in:)`` selected, so the panel scrolls each one into view.
+    package private(set) var revealCount = 0
     /// The project of the selected commit in a folder of several repositories.
     package private(set) var selectedProject: String?
     /// Files of the selected commit.
@@ -135,9 +147,18 @@ package final class GitLogStore {
     @ObservationIgnored private var selectionTask: Task<Void, Never>?
     /// Reads the message and the branches of the selected commit again after a reload.
     @ObservationIgnored private var rereadTask: Task<Void, Never>?
+    /// The commit ``reveal(_:in:)`` selects once a read of the log has it.
+    @ObservationIgnored private var revealing: CommitPick?
+    /// Commits read per repository: ``limit``, more once ``reveal(_:in:)`` read back to an old commit, until the
+    /// filters git applies change; so later reloads keep that commit.
+    @ObservationIgnored var readLimit = limit
 
     /// Commits read per query; the log says when there are more.
     package static let limit = 1000
+
+    /// The most commits per repository ``reveal(_:in:)`` reads back to: an older commit is not looked for,
+    /// as laying out the graph of a longer history would hold up the window.
+    package static let revealLimit = 64 * limit
 
     /// How long typing in the search pauses before the files of the commit it selected are read.
     static let typingPause = Duration.milliseconds(150)
@@ -177,6 +198,15 @@ package final class GitLogStore {
         guard current == generation else { return }
         isLoading = false
         applyText()
+        guard revealing != nil else { return }
+        if isTruncated, error == nil, readLimit < Self.revealLimit {
+            // The commit is older than those read: read twice as far back.
+            readLimit = min(readLimit * 2, Self.revealLimit)
+            await reload()
+        } else {
+            // It is not in the history the log shows, or too far back.
+            revealing = nil
+        }
     }
 
     /// Drops the reloads under way: what they read is not applied.
@@ -212,7 +242,7 @@ package final class GitLogStore {
             async let defaultBranchRead: Void = project.refreshDefaultBranch()
             let refs = try await git.refs(in: root)
             let wanted = filters.gitSide
-            let log = try await git.log(Self.query(for: wanted, now: Date()), in: root)
+            let log = try await git.log(Self.query(for: wanted, now: Date(), limit: readLimit), in: root)
             let remotes = try await services.details.remotes(in: root)
             if userName == nil { userName = try await services.details.userName(in: root) }
             await defaultBranchRead
@@ -224,7 +254,7 @@ package final class GitLogStore {
             self.remotes = remotes
             self.merged = merged
             loaded = log
-            isTruncated = log.count >= Self.limit
+            isTruncated = log.count >= readLimit
             if wanted == LogFilters() {
                 totalCount = log.count
                 authors = Self.authors(of: log)
@@ -248,8 +278,13 @@ package final class GitLogStore {
         }
     }
 
-    /// The `git log` query for the filters git applies.
-    package static func query(for filters: LogFilters, now: Date, calendar: Calendar = .current) -> LogQuery {
+    /// The `git log` query for the filters git applies, reading at most `limit` commits.
+    package static func query(
+        for filters: LogFilters,
+        now: Date,
+        calendar: Calendar = .current,
+        limit: Int = limit
+    ) -> LogQuery {
         let bounds = filters.date?.bounds(now: now, calendar: calendar)
         return LogQuery(
             scope: filters.branch.map { .revisions([$0]) } ?? .all,
@@ -287,7 +322,11 @@ package final class GitLogStore {
         commits = Self.matching(Self.inProjects(loaded, filters.projects), text: filters.text)
         let repositories = Set(commits.map(\.project))
         graph = filters.cutsHistory || repositories.count > 1 ? [] : CommitGraph.layout(commits)
-        if selected == nil {
+        if let wanted = revealing, let commit = commits.first(where: wanted.matches) {
+            revealing = nil
+            select(commit.hash, project: commit.project, readFilesAfter: .zero)
+            revealCount += 1
+        } else if selected == nil {
             select(commits.first?.hash, project: commits.first?.project, readFilesAfter: delay)
         }
     }
@@ -306,6 +345,31 @@ package final class GitLogStore {
     /// Selects a commit of the log and reads its files.
     package func select(_ commit: Commit) {
         select(commit.hash, project: commit.project, readFilesAfter: .zero)
+    }
+
+    /// Selects a commit by its hash or the start of it, though the filters hide it or it is older than the
+    /// commits read: the filters are cleared and the log is read further back until it has the commit.
+    ///
+    /// The selection comes once the commit is read; a commit not in the history, or more than
+    /// ``revealLimit`` commits back, leaves the log as read.
+    ///
+    /// - Parameters:
+    ///   - hash: The hash or its start, as `git log` shows it.
+    ///   - name: The project of a folder of several the commit is in; `nil` for any.
+    package func reveal(_ hash: String, in name: String? = nil) {
+        let wanted = CommitPick(hash: hash.lowercased(), project: name)
+        guard !wanted.hash.isEmpty else { return }
+        if let commit = commits.first(where: wanted.matches) {
+            select(commit)
+            revealCount += 1
+            return
+        }
+        revealing = wanted
+        // Filters git applies read the log again by themselves; the text and the projects only show what is read.
+        let readsAgain = filters.gitSide != LogFilters()
+        filters = LogFilters()
+        guard revealing != nil, !readsAgain else { return }
+        Task { await reload() }
     }
 
     private func select(_ hash: String?, project name: String?, readFilesAfter delay: Duration) {
@@ -482,5 +546,17 @@ package final class GitLogStore {
             project.notice = .failure(title: "Rebase not skipped", detail: failure)
         }
         await reload()
+    }
+}
+
+/// The commit ``GitLogStore/reveal(_:in:)`` looks for.
+private struct CommitPick {
+    /// The hash or its start, lowercased.
+    var hash: String
+    /// The project of a folder of several; `nil` for any.
+    var project: String?
+
+    func matches(_ commit: Commit) -> Bool {
+        commit.hash.hasPrefix(hash) && (project == nil || commit.project == project)
     }
 }

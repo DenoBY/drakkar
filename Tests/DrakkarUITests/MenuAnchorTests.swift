@@ -11,13 +11,7 @@ struct MenuAnchorTests {
         let box = MenuAnchorBox()
         let shown = MenuAnchorView()
         shown.box = box
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 100, height: 100),
-            styleMask: [],
-            backing: .buffered,
-            defer: true
-        )
-        window.isReleasedWhenClosed = false
+        let window = OffscreenWindow(size: NSSize(width: 100, height: 100), styleMask: [])
         window.contentView?.addSubview(shown)
         #expect(box.view === shown)
 

@@ -142,6 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         git.install(in: hooks)
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks.sessions = SessionsMode()
+        hooks.backlog = BacklogMode(hooks: hooks)
         let welcome = WelcomeStore(
             app: store,
             finder: ClaudeProjectScanner(
@@ -524,6 +525,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             flowStore: FileFlowStore(folder: folder, watcher: watcher, trash: environment.flowTrash),
             flowPlugins: FlowPluginWriter(folder: folder),
             flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeHome.root),
+            backlog: FileBacklogStore(folder: folder),
             asksFirstWorkspaceSetup: true,
             workspaceRuns: WorkspaceRunLog(folder: folder),
             supportFolder: folder.url,

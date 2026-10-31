@@ -292,9 +292,10 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
             title: "Delete group \(row.name)?",
             width: WelcomeMetrics.dialogWidth,
             body: body,
-            hint: "↵ delete · Esc cancel",
+            hint: [.confirm("delete"), .cancel],
             buttons: [cancel, delete]
         )
+        dialog.requiresCommandForDefault = true
         let close: () -> Void = { [weak dialog] in dialog?.close() }
         let confirm: () -> Void = { [weak self, weak dialog] in
             dialog?.close()

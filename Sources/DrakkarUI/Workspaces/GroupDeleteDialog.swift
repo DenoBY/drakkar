@@ -50,7 +50,7 @@ final class GroupDeleteDialog {
             ]),
             width: ReviewMetrics.dialogWidth,
             body: body,
-            hint: "⌘↵ delete · Esc cancel",
+            hint: [.confirm("delete"), .cancel],
             buttons: [cancel, run]
         )
         cancel.onPress = { [weak self] in self?.close() }

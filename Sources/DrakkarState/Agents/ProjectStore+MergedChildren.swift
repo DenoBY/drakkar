@@ -120,7 +120,10 @@ extension ProjectStore {
         // A branch without commits of its own holds nothing to merge: a child whose agent has not
         // committed yet, or one only synced with its parent or renamed.
         guard ownWork else { return }
-        if child.mergedTip != merged.head { child.markMerged(tip: merged.head, commit: merged.mergeCommit) }
+        if child.mergedTip != merged.head {
+            child.markMerged(tip: merged.head, commit: merged.mergeCommit)
+            noteMergedInBacklog(child, commit: merged.mergeCommit)
+        }
         guard merged.isClean, merged.isOwnBranch, onlyIdleAgents(in: child) else { return }
         await removeMerged(merged)
     }
@@ -234,6 +237,9 @@ extension ProjectStore {
             trash: TrashRequest(root: worktreeLayout?.root, batch: batch, mergedInto: merged.target.branch)
         )
         app.trash.keep(result.trashed, batch: batch)
+        if !result.stopped {
+            recordInBacklog(.deleted(workspace: key, batch: app.trash.holds(batch) ? batch : nil))
+        }
         await refreshGit()
         let undo = DeleteUndo(batch: batch, name: child.name)
         guard result.stopped else {
@@ -312,6 +318,7 @@ extension ProjectStore {
         for merged in worktrees where merged.workspace.mergedTip != merged.head {
             merged.workspace.markMerged(tip: merged.head, commit: merged.mergeCommit)
         }
+        noteMergedInBacklog(row, commit: worktrees.lazy.compactMap(\.mergeCommit).first, wholeGroup: true)
         guard worktrees.allSatisfy({ $0.isClean && $0.isOwnBranch }), onlyIdleAgents(in: row) else { return }
         await removeMergedGroup(row, into: worktrees[0].target)
     }

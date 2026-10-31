@@ -17,7 +17,9 @@ import Foundation
 /// pane's header, not the command. A failure out of sight whose agent works again loses its rings by itself.
 /// A background shell that listens on a TCP port of its own, outside the temporary ports tests get, is a
 /// server, which nobody waits for, once it has listened for a while: the turn that ends with only a server
-/// running is done then, with one "Finished".
+/// running is done then, with one "Finished". A monitor with a time limit that a subagent armed before it
+/// finished wakes nobody once it is stopped: the agent waits for it until its deadline, then is done with one
+/// "Finished".
 ///
 /// The stand-in claude sends no hooks: its agents' events are sent as the hook server hands them over.
 enum AgentStatusScenario {
@@ -27,6 +29,7 @@ enum AgentStatusScenario {
             "Sources/DrakkarUI/Window/AgentNoticeStack.swift",
             "Sources/DrakkarCore/Hooks/AgentAsk.swift",
             "Sources/DrakkarState/Agents/AppStore+ServerShells.swift",
+            "Sources/DrakkarState/Agents/AppStore+TaskDeadlines.swift",
             "Sources/DrakkarState/Tabs/PaneSubagents.swift",
             "Sources/DrakkarServices/Claude/Hooks/BackgroundTaskOwners.swift",
             "Sources/DrakkarServices/Claude/Hooks/ClaudeHookTranslator.swift",
@@ -43,7 +46,9 @@ enum AgentStatusScenario {
             + "rings off; the claude in sight asks to run cd <repo> && swift test — its header says needs you, "
             + "without the command; tab 1 fails on a server error out of sight and works again — its rings go by themselves; ⇧⌘[ "
             + "goes back to tab 1; tab 2 stops with only a dev server running in the background, a real process "
-            + "that listens on a port — done, one Finished, nothing waits"
+            + "that listens on a port — done, one Finished, nothing waits; ⇧⌘] goes to tab 2, and tab 1 stops waiting "
+            + "for the 3 s monitor its finished background agent a3 armed — waiting · 1 agent, no Finished; past its "
+            + "deadline — done, one Finished"
     ) { s in
         let repo = try await s.prepare("Make the repository backend on main") {
             try await s.disk.makeGitRepository("backend")
@@ -357,6 +362,59 @@ enum AgentStatusScenario {
             try s.check(waiting.isEmpty, "nothing waits for the server", got: "\(waiting.count) labels")
         }
         await s.shot("server-done", of: window)
+
+        try await s.step("Press ⇧⌘] (Next Tab)") {
+            try s.user.press("}", .command, in: window)
+        } expect: {
+            try s.check(
+                project.activeTab === second,
+                "tab 2 in front",
+                got: project.activeTab.map { project.title(of: $0) } ?? "none"
+            )
+        }
+        try await s.prepare(
+            "The claude of tab 1 starts background agent a3, which arms a monitor with a 3 s limit and finishes; "
+                + "Claude Code wakes claude, which stops with only the monitor listed (SubagentStart, PostToolUse "
+                + "Monitor read as long ago as the deadline's margin, SubagentStop, UserPromptSubmit, Stop)"
+        ) {
+            let margin = Double(ClaudeHookTranslator.deadlineMargin.components.seconds)
+            send(.subagentStart, subagent: "a3", from: agent, s: s)
+            send(
+                .postToolUse,
+                subagent: "a3",
+                tool: "Monitor",
+                startedTask: "m3",
+                timeLimit: .seconds(3),
+                readAt: Date(timeIntervalSinceNow: -margin),
+                from: agent,
+                s: s
+            )
+            send(.subagentStop, subagent: "a3", running: ["a3"], tasks: ["m3": .shell], from: agent, s: s)
+            send(.userPromptSubmit, prompt: wakeUp("a3"), from: agent, s: s)
+            send(.stop, running: [], tasks: ["m3": .shell], from: agent, s: s)
+        }
+        try await s.step("Look at tab 1's row while a3's monitor runs") {
+        } expect: {
+            _ = try s.ui.label("waiting · 1 agent", in: window)
+            try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.waiting(agents: 1), "the agent's status")
+            let notices = s.app.store.notices.filter { $0.tabID == first.id }
+            try s.check(notices.isEmpty, "no notice of tab 1", got: "\(notices.map(\.body))")
+        }
+        var sawDeadlineFinished = false
+        try await s.step("Look at the notice and tab 1 past the monitor's deadline", within: .seconds(20)) {
+        } expect: {
+            if !sawDeadlineFinished {
+                let notice = try s.ui.label("backend · main · tab 1", in: window)
+                _ = try s.ui.label("Finished", in: window, inside: notice.superview)
+                let finished = s.app.store.notices.filter { $0.tabID == first.id && $0.body == "Finished" }
+                try ScenarioCheckFailure.requireEqual(finished.count, 1, "Finished notices of tab 1")
+                sawDeadlineFinished = true
+            }
+            try ScenarioCheckFailure.requireEqual(agent.displayStatus, AgentStatus.done, "the status of tab 1")
+            let waiting = s.ui.labels("waiting · 1 agent", in: window)
+            try s.check(waiting.isEmpty, "nothing waits for the monitor", got: "\(waiting.count) labels")
+        }
+        await s.shot("monitor-deadline-done", of: window)
     }
 
     /// Starts a stand-in for the claude of `pane` with a dev server in the background, and its registry file.
@@ -464,25 +522,28 @@ enum AgentStatusScenario {
         commands: [String: String]? = nil,
         prompt: String? = nil,
         startedTask: String? = nil,
+        timeLimit: Duration? = nil,
+        readAt: Date? = nil,
         from pane: PaneModel,
         s: ScenarioContext
     ) {
-        s.app.store.handle(
-            ClaudeHookEvent(
-                name: name,
-                sessionID: pane.sessionID ?? "session",
-                agentID: pane.agentID,
-                subagentID: subagent,
-                toolName: tool,
-                toolInput: input,
-                error: error,
-                prompt: prompt,
-                startedTaskID: startedTask,
-                backgroundAgents: running,
-                backgroundTasks: tasks,
-                backgroundCommands: commands
-            )
+        var event = ClaudeHookEvent(
+            name: name,
+            sessionID: pane.sessionID ?? "session",
+            agentID: pane.agentID,
+            subagentID: subagent,
+            toolName: tool,
+            toolInput: input,
+            error: error,
+            prompt: prompt,
+            startedTaskID: startedTask,
+            startedTaskTimeLimit: timeLimit,
+            backgroundAgents: running,
+            backgroundTasks: tasks,
+            backgroundCommands: commands
         )
+        event.receivedAt = readAt
+        s.app.store.handle(event)
     }
 
     /// Waits past the check for servers a Stop with a background shell starts at once.

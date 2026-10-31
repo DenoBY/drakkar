@@ -39,19 +39,30 @@ final class DeleteDialog {
         let runTitle = summary?.isBusy == true ? "Delete anyway" : "Delete \(kind.noun)"
         run = FilledButton(runTitle, fill: Theme.Color.statusError)
         let cancel = DialogParts.cancel { store.closeDialog() }
-        view = DialogView(
+        view = Self.card(
             title: "Delete \(kind.noun)",
             accessory: Self.accessory(kind, name: facts.workspace.name),
-            width: ReviewMetrics.dialogWidth,
             body: body,
-            hint: "⌘↵ delete · Esc cancel",
             buttons: [cancel, run]
         )
         run.onPress = { [weak self] in self?.delete() }
         view.onDefault = { [weak self] in self?.delete() }
         view.onCancel = { store.closeDialog() }
-        view.requiresCommandForDefault = true
         update()
+    }
+
+    /// The dialog's card, which deletes on ⌘↵ only, as every deletion does.
+    static func card(title: String, accessory: NSView?, body: any DialogBody, buttons: [ChromeButton]) -> DialogView {
+        let view = DialogView(
+            title: title,
+            accessory: accessory,
+            width: ReviewMetrics.dialogWidth,
+            body: body,
+            hint: [.confirm("delete"), .cancel],
+            buttons: buttons
+        )
+        view.requiresCommandForDefault = true
+        return view
     }
 
     // MARK: - Choice

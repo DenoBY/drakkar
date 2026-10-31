@@ -8,13 +8,7 @@ import Testing
 @Suite("The star of a menu row")
 struct MenuStarTests {
     private let window: NSWindow = {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 200),
-            styleMask: [.titled],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
+        let window = OffscreenWindow(size: NSSize(width: 400, height: 200))
         return window
     }()
 

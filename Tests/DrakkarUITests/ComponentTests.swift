@@ -119,15 +119,9 @@ func oneScrim() {
 @MainActor
 @Test("A dialog stays centred and fits the window as the window is resized")
 func dialogFollowsResize() throws {
-    let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
-        styleMask: [.titled, .resizable],
-        backing: .buffered,
-        defer: true
-    )
-    window.isReleasedWhenClosed = false
+    let window = OffscreenWindow(size: NSSize(width: 800, height: 600), styleMask: [.titled, .resizable])
     let host = try #require(OverlayHost.of(window))
-    let dialog = DialogView(title: "Delete?", width: 400, body: TextDialogBody([]), hint: "", buttons: [])
+    let dialog = DialogView(title: "Delete?", width: 400, body: TextDialogBody([]), hint: [], buttons: [])
     dialog.show(in: window)
     #expect(abs(dialog.frame.midX - host.bounds.midX) <= 1)
     window.setContentSize(NSSize(width: 300, height: 400))
@@ -139,13 +133,7 @@ func dialogFollowsResize() throws {
 @MainActor
 @Test("A dialog taller than the window stays inside it; its body scrolls to a focused field")
 func tallDialogScrollsBody() throws {
-    let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 760, height: 420),
-        styleMask: [.titled, .resizable],
-        backing: .buffered,
-        defer: true
-    )
-    window.isReleasedWhenClosed = false
+    let window = OffscreenWindow(size: NSSize(width: 760, height: 420), styleMask: [.titled, .resizable])
     let host = try #require(OverlayHost.of(window))
     let lines = (1...40).map { TextLabel("line \($0)", style: DesignTokens.Text.body, color: Theme.Color.textBody) }
     let field = NSTextField(string: "last")
@@ -153,7 +141,7 @@ func tallDialogScrollsBody() throws {
         title: "Save changes?",
         width: 460,
         body: TextDialogBody(lines + [field], spacing: 0),
-        hint: "",
+        hint: [],
         buttons: [ChromeButton("Save", style: .primary)]
     )
     dialog.show(in: window)
@@ -195,20 +183,14 @@ private final class ListBody: NSView, DialogBody {
 @MainActor
 @Test("A dialog with a list grows to half the window, never below its shortest body, and fits a short list")
 func listDialogGrowsToHalfTheWindow() throws {
-    let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
-        styleMask: [.titled, .resizable],
-        backing: .buffered,
-        defer: true
-    )
-    window.isReleasedWhenClosed = false
+    let window = OffscreenWindow(size: NSSize(width: 1400, height: 900), styleMask: [.titled, .resizable])
     let host = try #require(OverlayHost.of(window))
     func cardHeight(needed: CGFloat, shortest: CGFloat) -> CGFloat {
         let dialog = DialogView(
             title: "Push",
             width: 760,
             body: ListBody(needed: needed, shortest: shortest),
-            hint: "",
+            hint: [],
             buttons: [ChromeButton("Push", style: .primary)]
         )
         dialog.show(in: window)
@@ -226,20 +208,14 @@ func listDialogGrowsToHalfTheWindow() throws {
 @MainActor
 @Test("A dialog too short for its list's shortest body scrolls the body whole at that height")
 func listDialogScrollsWholeBelowItsShortest() throws {
-    let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 760, height: 420),
-        styleMask: [.titled, .resizable],
-        backing: .buffered,
-        defer: true
-    )
-    window.isReleasedWhenClosed = false
+    let window = OffscreenWindow(size: NSSize(width: 760, height: 420), styleMask: [.titled, .resizable])
     func shown(shortest: CGFloat) -> (body: NSRect, scroll: NSScrollView?) {
         let body = ListBody(needed: 8000, shortest: shortest)
         let dialog = DialogView(
             title: "Merge into",
             width: 540,
             body: body,
-            hint: "",
+            hint: [],
             buttons: [ChromeButton("Merge", style: .primary)]
         )
         dialog.show(in: window)
@@ -288,15 +264,9 @@ private final class MessageBody: NSView, DialogBody, NSTextViewDelegate {
 @MainActor
 @Test("A dialog's body scrolls to a focused text view whose delegate is the body, not to the body's top")
 func dialogScrollsToTextViewDelegatingToBody() throws {
-    let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 760, height: 420),
-        styleMask: [.titled, .resizable],
-        backing: .buffered,
-        defer: true
-    )
-    window.isReleasedWhenClosed = false
+    let window = OffscreenWindow(size: NSSize(width: 760, height: 420), styleMask: [.titled, .resizable])
     let body = MessageBody()
-    let dialog = DialogView(title: "Commit to", width: 460, body: body, hint: "", buttons: [])
+    let dialog = DialogView(title: "Commit to", width: 460, body: body, hint: [], buttons: [])
     dialog.show(in: window)
     dialog.layoutSubtreeIfNeeded()
     window.makeFirstResponder(body.text)
@@ -408,13 +378,7 @@ func noticeLinesUnderTitle() throws {
 @MainActor
 @Test("Show full output keeps its notice, so Undo is still there when the output closes")
 func noticeLinkKeepsNotice() throws {
-    let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
-        styleMask: [.titled],
-        backing: .buffered,
-        defer: false
-    )
-    window.isReleasedWhenClosed = false
+    let window = OffscreenWindow(size: NSSize(width: 800, height: 600))
     var shown = 0
     var undone = 0
     let notice = NoticeView(

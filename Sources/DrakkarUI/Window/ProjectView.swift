@@ -142,6 +142,7 @@ package final class ProjectView: FlippedView {
         case .sessions: "Sessions"
         case .files: "Files"
         case .review: "Review"
+        case .backlog: "Backlog"
         }
     }
 
@@ -155,6 +156,7 @@ package final class ProjectView: FlippedView {
             gitLog.removeFromSuperview()
             self.gitLog = nil
         }
+        gitLog?.hideTip = Keymap.tip("Hide", command: "gitlog", in: project.app?.settings.keymap ?? [:])
         logEdge.isHidden = gitLog == nil
         needsLayout = true
     }

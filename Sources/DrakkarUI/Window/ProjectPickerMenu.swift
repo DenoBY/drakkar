@@ -62,7 +62,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
     private let list: ProjectPickerList
     private let searchIcon = IconView(.search, size: PickerMetrics.searchIcon, color: Theme.Color.textMuted)
     private let searchField = NSTextField()
-    private let clearHint = TextLabel("esc clear", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let clearHint = KeyHintLine([KeyHint("Esc", "clear")])
     private let openFolder: MenuRowView
     private let divider = Surface(background: Theme.Color.borderDivider)
     private let listArea = FlippedView()

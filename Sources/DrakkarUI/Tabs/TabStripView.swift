@@ -88,11 +88,7 @@ package final class TabStripView: Surface {
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.bottom]
         newButton.iconSize = StripMetrics.icon
-        newButton.toolTip = "New tab (⌘T)"
         newButton.onPress = { [weak self] in self?.showNewTabMenu() }
-        let agent = AgentKind.defaultAgent.name
-        splitRightButton.toolTip = "Split right: a shell or \(agent) in this tab's folder"
-        splitDownButton.toolTip = "Split down: a shell or \(agent) in this tab's folder"
         splitRightButton.onPress = { [weak self] in self?.showSplitMenu(.sideBySide) }
         splitDownButton.onPress = { [weak self] in self?.showSplitMenu(.stacked) }
         overflowButton.onPress = { [weak self] in self?.showAllTabsMenu() }
@@ -130,6 +126,11 @@ package final class TabStripView: Surface {
             scroller.addSubview(button)
             return button
         }
+        let keymap = project.app?.settings.keymap ?? [:]
+        let folder = ": a shell or \(AgentKind.defaultAgent.name) in this tab's folder"
+        newButton.toolTip = Keymap.tip("New tab", command: "newTab", in: keymap)
+        splitRightButton.toolTip = Keymap.tip("Split right", command: "splitr", in: keymap) + folder
+        splitDownButton.toolTip = Keymap.tip("Split down", command: "splitd", in: keymap) + folder
         let hasPanes = project.activeTab?.content == .panes && project.activeTab?.retirement == nil
         splitRightButton.isEnabled = hasPanes
         splitDownButton.isEnabled = hasPanes
@@ -847,7 +848,10 @@ private final class TabButton: Surface {
         dot.toolTip =
             tab.retirement?.note ?? tab.statusPane?.statusWord
         close.iconSize = StripMetrics.closeIcon
-        close.toolTip = "Close tab"
+        // Close pane's key closes this tab only when it is the one in front and has one pane.
+        let keyClosesTab = project.activeTab === tab && tab.orderedPanes.count == 1
+        let keymap = keyClosesTab ? project.app?.settings.keymap : nil
+        close.toolTip = keymap.map { Keymap.tip("Close tab", command: "closep", in: $0) } ?? "Close tab"
         close.onPress = { [weak self] in self?.onClose?() }
         [icon, name, dot, count, close, accentLine, hoverBar].forEach(addSubview)
         accentLine.isHidden = !isSelected

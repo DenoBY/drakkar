@@ -29,7 +29,7 @@ final class PullRequestDialog {
             accessory: accessory,
             width: ReviewMetrics.pullRequestWidth,
             body: form,
-            hint: "uses gh" + (facts.repository.map { " · \($0)" } ?? ""),
+            hint: [.confirm("create"), .cancel, .note("uses gh")] + (facts.repository.map { [.note($0)] } ?? []),
             buttons: [DialogParts.cancel { store.closeDialog() }, create],
             sizeKey: .pullRequest
         )
@@ -70,7 +70,7 @@ final class PullRequestDialog {
                 item.iconColor = Theme.Color.statusRemote
                 item.monoTitle = true
                 item.note = base.isDefault ? "default" : nil
-                item.key = base.name == form.base ? "✓" : nil
+                item.tick = base.name == form.base
                 item.isSelected = base.name == form.base
                 item.indent = DesignTokens.Space.s8
                 entries.append(.item(item))

@@ -8,13 +8,7 @@ import Testing
 @Suite("Menus and dropdown lists cast shadow-menu")
 struct MenuShadowTests {
     private let window: NSWindow = {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
-            styleMask: [.titled],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
+        let window = OffscreenWindow(size: NSSize(width: 600, height: 400))
         // A white page under the menu, so the shadow shows as darker pixels.
         let page = Surface(background: RGBA(hex: 0xFFFFFF))
         page.frame = NSRect(x: 0, y: 0, width: 600, height: 400)

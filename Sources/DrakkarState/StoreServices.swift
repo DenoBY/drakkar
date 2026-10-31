@@ -39,6 +39,8 @@ package struct StoreServices: Sendable {
     package var flowPlugins: (any FlowPlugins)?
     /// Imports plugins, agents and skills into flows and exports flows; `nil` offers neither.
     package var flowImports: (any FlowPluginImports)?
+    /// Keeps the projects' backlogs between launches; `nil` keeps them only while Drakkar runs.
+    package var backlog: (any BacklogStorage)?
     /// Runs the commands of flow checks.
     package var flowCommands: any ProcessRunner
     /// Reads the command line of the program running in a pane, for "Close the pane?".
@@ -83,6 +85,7 @@ package struct StoreServices: Sendable {
         flowStore: (any FlowStore)? = nil,
         flowPlugins: (any FlowPlugins)? = nil,
         flowImports: (any FlowPluginImports)? = nil,
+        backlog: (any BacklogStorage)? = nil,
         flowCommands: any ProcessRunner = SystemProcessRunner(),
         commandLines: any ProcessCommandLines = SystemProcessCommandLines(),
         leftBehind: (any LeftBehindProcesses)? = nil,
@@ -116,6 +119,7 @@ package struct StoreServices: Sendable {
         self.flowStore = flowStore
         self.flowPlugins = flowPlugins
         self.flowImports = flowImports
+        self.backlog = backlog
         self.flowCommands = flowCommands
         self.commandLines = commandLines
         self.leftBehind = leftBehind ?? SystemLeftBehindProcesses(commandLines: commandLines)
@@ -222,7 +226,8 @@ package struct RootProject: Sendable, Hashable {
     }
 }
 
-/// The area the window shows: each mode replaces the whole work area (⌘1 Workspaces, ⌘2 Sessions, ⌘3 Review, ⌘4 Files).
+/// The area the window shows: each mode replaces the whole work area (⌘1 Workspaces, ⌘2 Sessions, ⌘3 Review, ⌘4 Files,
+/// ⌘5 Backlog).
 ///
 /// The raw value is saved with the project.
 package enum WorkMode: String, Sendable, Hashable, CaseIterable {
@@ -231,6 +236,8 @@ package enum WorkMode: String, Sendable, Hashable, CaseIterable {
     /// The changes of one copy; a folder without git has none.
     case review
     case files
+    /// The project's backlog of tasks.
+    case backlog
 }
 
 /// A name being edited in place.
@@ -271,6 +278,9 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
     /// True for a trial workspace of `try_workspace_setup`: no agent starts and nothing asks "Run this
     /// setup?"; its marker says so.
     package var setupTrial = false
+    /// The number of the backlog task the workspace is made for; the task goes in progress there once it
+    /// is made, also after "Set up workspaces?" answered.
+    package var backlogTask: Int?
 
     package init(
         branchType: String? = nil,
@@ -283,7 +293,8 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         parentBranch: String? = nil,
         createdBy: WorkspaceCreator = .user,
         requester: AgentRequester = AgentRequester(),
-        startsWithTask: Bool = false
+        startsWithTask: Bool = false,
+        backlogTask: Int? = nil
     ) {
         self.branchType = branchType
         self.branchName = branchName
@@ -296,6 +307,7 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         self.createdBy = createdBy
         self.requester = requester
         self.startsWithTask = startsWithTask
+        self.backlogTask = backlogTask
     }
 }
 
@@ -392,6 +404,14 @@ package enum WorkspaceCreationFailure: Error {
         case .branchName(let problem): problem.message
         case .unavailable(let message): message
         case .refused(let error): [error.explanation, error.gitMessage].compactMap(\.self).joined(separator: " ")
+        }
+    }
+
+    /// True when the branch the request names exists already, here or in a project of the workspace.
+    var isTakenBranch: Bool {
+        switch self {
+        case .branchName(.taken), .branchName(.takenIn): true
+        default: false
         }
     }
 }

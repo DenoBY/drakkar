@@ -641,6 +641,11 @@ extension ReviewStore {
                 let commit = result.projects.first { $0.project == end.name }?.commit
                 end.worktree.markMerged(tip: end.tip, commit: commit)
             }
+            project.noteMergedInBacklog(
+                workspace,
+                commit: result.projects.lazy.compactMap(\.commit).first,
+                wholeGroup: true
+            )
             mergedGroups[key] = facts.projects.map { "\($0.name) → \($0.into.branch)" }.joined(separator: ", ")
             groupConflicts[key] = nil
             await carryGroupRootAgentFiles(of: workspace)

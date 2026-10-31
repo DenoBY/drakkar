@@ -483,7 +483,10 @@ extension ProjectStore {
             copy.noteAhead(at: (head, target))
             return
         }
-        if let seen = copy.aheadTip, seen == (head, target), !copy.isMerged { copy.markMerged(tip: head) }
+        if let seen = copy.aheadTip, seen == (head, target), !copy.isMerged {
+            copy.markMerged(tip: head)
+            noteMergedInBacklog(copy, commit: copy.mergeCommit)
+        }
         copy.noteAhead(at: nil)
     }
 
@@ -729,6 +732,7 @@ extension ProjectStore {
             close(tab, answer: .stop)
         }
         if workspaces.contains(where: { $0 === copy }) {
+            recordInBacklog(.deleted(workspace: key, batch: nil))
             workspaces.removeAll { $0 === copy }
             forgetWorkspaceState(at: copy.path)
             restartSessionCount()

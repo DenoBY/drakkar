@@ -17,6 +17,12 @@ protocol MarkdownPreviewOwner: AnyObject {
     func previewWantsFindNext(backwards: Bool)
     func previewCancelled()
     func previewWantsSave()
+    /// A double click on the page's text, away from its links and buttons.
+    func previewDoubleClicked()
+}
+
+extension MarkdownPreviewOwner {
+    func previewDoubleClicked() {}
 }
 
 /// The rendered Markdown file: a web view that runs none of the document's scripts, loads nothing
@@ -25,7 +31,11 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
     weak var owner: (any MarkdownPreviewOwner)?
     private let webView: PreviewWebView
     private let directory: String
+    /// The links the page was rendered with besides those its text writes; a click reads them the same way.
+    private let links: MarkdownLinkOptions
     private let base: URL
+    /// The background of a page set flush with the view's edges; `nil` for the page with its margins.
+    private let flushBackground: RGBA?
     private(set) var isLoaded = false
     private var isSplit = true
     /// The page to show once the first load finished, the line to scroll it to and whether it is split.
@@ -41,10 +51,20 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
     ///
     /// - Parameters:
     ///   - directory: Folder of the file in the copy: empty, or ending with `/`.
+    ///   - links: The ``MarkdownHTML/render(_:at:options:)`` options of the pages it shows.
+    ///   - flush: Sets the text flush with the view's edges, without the page's margins and column, over this
+    ///     background; `nil` for the page of a file.
     ///   - read: Reads a file of the copy by its path from the root, as a URL writes it; `nil`
     ///     for one outside the copy.
-    init(directory: String, read: @escaping @MainActor (String) async -> Data?) {
+    init(
+        directory: String,
+        links: MarkdownLinkOptions = [],
+        flush: RGBA? = nil,
+        read: @escaping @MainActor (String) async -> Data?
+    ) {
         self.directory = directory
+        self.links = links
+        flushBackground = flush
         base = MarkdownPreviewScript.fileURL(directory)
         let configuration = WKWebViewConfiguration()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
@@ -66,7 +86,8 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
         controller.add(messages, contentWorld: .defaultClient, name: MarkdownPreviewScript.handler)
         webView = PreviewWebView(frame: .zero, configuration: configuration)
         super.init(frame: .zero)
-        webView.underPageBackgroundColor = Theme.Color.surfaceTerminal.nsColor
+        let background = flush ?? Theme.Color.surfaceTerminal
+        webView.underPageBackgroundColor = background.nsColor
         webView.allowsMagnification = false
         webView.allowsBackForwardNavigationGestures = false
         webView.navigationDelegate = navigation
@@ -77,7 +98,7 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
         webView.isHidden = true
         messages.onMessage = { [weak self] body in self?.received(body) }
         wantsLayer = true
-        layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
+        layer?.backgroundColor = background.nsColor.cgColor
         addSubview(webView)
     }
 
@@ -182,7 +203,13 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
         shown = page
         navigation.allowsNextLoad = true
         webView.loadHTMLString(
-            MarkdownPreviewScript.page(body: page.html, page: page, base: base, split: isSplit),
+            MarkdownPreviewScript.page(
+                body: page.html,
+                page: page,
+                base: base,
+                split: isSplit,
+                flush: flushBackground
+            ),
             baseURL: base
         )
     }
@@ -271,7 +298,9 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
             NSPasteboard.general.setString(text, forType: .string)
         case "link":
             guard let href = message["href"] as? String else { return }
-            owner?.previewOpens(MarkdownLinkTarget.resolve(href, from: directory))
+            owner?.previewOpens(MarkdownLinkTarget.resolve(href, from: directory, options: links))
+        case "doubleClick":
+            owner?.previewDoubleClicked()
         default:
             break
         }

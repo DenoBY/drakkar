@@ -189,7 +189,7 @@ enum GitLogBranchDeleteScenario {
                     + "and do not come back.",
                 "1 not merged — commits on no other branch\n\(coupons)  1 commit",
                 "1 on origin — deleted on the server\norigin/\(coupons)",
-                "Esc cancel",
+                "⌘↵ delete · Esc cancel",
             ] {
                 try s.check(shown.contains(text), "“\(text)” in the dialog", got: shown.joined(separator: " | "))
             }
@@ -198,9 +198,14 @@ enum GitLogBranchDeleteScenario {
         }
         await s.shot("delete-dialog", of: window)
 
-        try await s.step("Press Delete anyway") {
-            let dialog = try s.ui.requireDialog("Delete 2 branches?", in: window)
-            try s.user.press(try s.ui.button("Delete anyway", in: window, inside: dialog))
+        try await s.step("Press ↵: a deletion does not confirm on it") {
+            s.user.type("\n", in: window)
+        } expect: {
+            try s.check(s.ui.dialog("Delete 2 branches?", in: window) != nil, "the dialog stays open", got: "closed")
+        }
+
+        try await s.step("Press ⌘↵ to delete anyway") {
+            try s.user.press("\r", .command, in: window)
         } expect: {
             try s.check(s.ui.dialog("Delete 2 branches?", in: window) == nil, "the dialog closed", got: "open")
             let local = try await s.disk.branches(of: repo)

@@ -138,7 +138,7 @@ final class GroupMergeDialog {
             accessory: accessory,
             width: ReviewMetrics.dialogWidth,
             body: body,
-            hint: "⌘↵ merge · Esc close",
+            hint: [.confirm("merge"), .cancel],
             buttons: [DialogParts.cancel { store.closeDialog() }, run]
         )
         run.isEnabled = facts.refusal == nil
@@ -280,7 +280,7 @@ final class GroupPullRequestDialog {
             accessory: DialogParts.branch(facts.branch),
             width: ReviewMetrics.pullRequestWidth,
             body: body,
-            hint: "⌘↵ create · Esc close · uses gh",
+            hint: [.confirm("create"), .cancel, .note("uses gh")],
             buttons: [DialogParts.cancel { store.closeDialog() }, create]
         )
         create.onPress = { [weak self] in self?.submit() }

@@ -53,8 +53,8 @@ package final class GitFeature {
             let state = self.state(of: project)
             return GitLogPanel(store: state.log, diff: state.diff, project: project, feature: self)
         }
-        hooks.showGitLog = { [weak self] project, branch in
-            self?.showLog(project, branch: branch)
+        hooks.showGitLog = { [weak self] project, focus in
+            self?.showLog(project, focus: focus)
         }
         hooks.tabIcons[CommitDiffStore.tabKind] = .commit
         hooks.tabContent[CommitDiffStore.tabKind] = { [weak self] project, _ in
@@ -193,12 +193,17 @@ package final class GitFeature {
         state(of: project).log
     }
 
-    /// Opens the Git log panel and reads it again; a branch replaces the filters with that branch alone.
-    func showLog(_ project: ProjectStore, branch: String? = nil) {
+    /// Opens the Git log panel and reads it again; a branch replaces the filters with that branch alone, a
+    /// commit is selected, read back to and shown through any filter.
+    func showLog(_ project: ProjectStore, focus: GitLogFocus? = nil) {
         let window = host(of: project)
         if !window.isGitLogOpen { window.toggleGitLog() }
         let log = state(of: project).log
-        if let branch {
+        if case .commit(let hash, let name) = focus {
+            log.reveal(hash, in: name)
+            return
+        }
+        if case .branch(let branch) = focus {
             var filters = LogFilters()
             filters.branch = branch
             var gitSide = log.filters

@@ -7,13 +7,7 @@ import Testing
 @Suite("Clicks on and around a menu shown in the overlay")
 struct OverlayClickTests {
     private let window: NSWindow = {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
-            styleMask: [.titled],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
+        let window = OffscreenWindow(size: NSSize(width: 600, height: 400))
         window.contentView = FlippedView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
         return window
     }()
@@ -66,7 +60,7 @@ struct OverlayClickTests {
         let footer = PanelFooter()
         footer.frame = NSRect(x: 0, y: 368, width: 600, height: 32)
         try #require(window.contentView).addSubview(footer)
-        footer.show(hints: [("Esc", "close")], trailing: "")
+        footer.show(hints: [KeyHint("Esc", "close")], trailing: "")
         footer.layoutSubtreeIfNeeded()
         var closes = 0
         footer.onClose = { closes += 1 }
@@ -75,6 +69,24 @@ struct OverlayClickTests {
         #expect(closes == 0)
         _ = try click(.leftMouseDown, at: NSPoint(x: FilesMetrics.panelInset + 6, y: 16))
         #expect(closes == 1)
+    }
+
+    @Test("The key hints by a name edited in place act on a click: ↵ rename commits, Esc cancel cancels")
+    func editHintClicks() throws {
+        var pressed: [String] = []
+        let hints = EditKeyHints(
+            action: "rename",
+            onCommit: { pressed.append("commit") },
+            onCancel: { pressed.append("cancel") }
+        )
+        hints.frame = NSRect(x: 0, y: 384, width: hints.fittingWidth, height: 16)
+        try #require(window.contentView).addSubview(hints)
+        hints.layoutSubtreeIfNeeded()
+        // The hints sit at the bottom of the flipped content view, the window's y runs up.
+        _ = try click(.leftMouseDown, at: NSPoint(x: 4, y: 8))
+        _ = try click(.leftMouseDown, at: NSPoint(x: hints.fittingWidth - 12, y: 8))
+        _ = try click(.leftMouseDown, at: NSPoint(x: hints.fittingWidth + 40, y: 8))
+        #expect(pressed == ["commit", "cancel"])
     }
 
     @Test("A click or right click outside the panel closes it")

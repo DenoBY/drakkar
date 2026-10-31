@@ -509,6 +509,18 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         project?.show(.files)
     }
 
+    /// Switches to the Backlog mode (⌘5).
+    @objc package func showBacklog(_ sender: Any?) {
+        project?.show(.backlog)
+    }
+
+    /// Opens Add to Backlog over the window, in any mode (⇧⌘B).
+    @objc package func addToBacklog(_ sender: Any?) {
+        guard let project, let window else { return }
+        let screen = (hooks.backlog as? BacklogMode)?.screen(of: project.owner ?? project)
+        BacklogAddDialog.show(for: project, in: window, screen: screen)
+    }
+
     /// Switches to the Review mode (⌘3) on the current copy: the active tab's in Workspaces, the shown one in Files.
     ///
     /// In the Review mode it changes nothing: the review stays on its copy, file and line.

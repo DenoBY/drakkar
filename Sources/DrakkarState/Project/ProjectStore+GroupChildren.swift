@@ -158,7 +158,8 @@ extension ProjectStore {
                 parentBranch: parent.isMain ? main.branch : parent.branch,
                 createdBy: .agent,
                 requester: requester,
-                startsWithTask: true
+                startsWithTask: true,
+                backlogTask: request.backlogTask
             )
         )
     }

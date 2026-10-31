@@ -329,7 +329,8 @@ struct SettingsPageView: View {
                     .pane,
                     text: "Ask before closing a pane or tab with a running program",
                     hint:
-                        "Names the program. ⌘W, the tab’s ×, Close tab and Close other tabs ask; "
+                        "Names the program. \(Keymap.keys(ofCommand: "closep", in: settings.keymap) ?? "Close pane"), "
+                        + "the tab’s ×, Close tab and Close other tabs ask; "
                         + "a pane at the shell prompt closes without asking.",
                     value: settings.askBeforeClosingRunningPane
                 ) { $0.askBeforeClosingRunningPane = $1 }
@@ -407,7 +408,7 @@ struct SettingsPageView: View {
                 .zIndex(model.openMenu == "font" ? 1 : 0)
                 SettingsRow(
                     .termSize,
-                    hint: "⌘+ and ⌘− change one pane for now; ⌘0 brings it back to this size.",
+                    hint: "⌘+ and ⌘- change one pane for now; ⌘0 brings it back to this size.",
                     highlighted: lit(.termSize)
                 ) {
                     SettingsStepper(value: settings.terminalFontSize, range: SettingsMetrics.terminalSizes) { size in

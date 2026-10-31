@@ -74,6 +74,7 @@ struct MCPResponder: Sendable {
                 await handler?.tools()
                 ?? DrakkarMCPTools.definitions(branchTypes: BranchName.defaultTypes, agents: agents)
                 + FlowMCPTools.definitions() + WorkspaceSettingsMCPTools.definitions(agents: agents)
+                + BacklogMCPTools.definitions()
             return HTTPStatus.ok.response(json: MCPProtocol.toolsResponse(id: id, tools: list))
         case .callTool(let id, let name, let arguments):
             let result: MCPToolResult

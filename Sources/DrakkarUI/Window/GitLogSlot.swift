@@ -35,12 +35,17 @@ final class GitLogSlot: Surface {
         dividers = [.top]
         header.dividers = [.bottom]
         hide.iconSize = GitLogMetrics.hideIcon
-        hide.toolTip = "Hide (⌘9)"
         hide.onPress = onHide
         header.addSubview(title)
         header.addSubview(hide)
         addSubview(header)
         if let body { addSubview(body) }
+    }
+
+    /// The tooltip of the hide button, with the shortcut of the Git log.
+    var hideTip: String? {
+        get { hide.toolTip }
+        set { hide.toolTip = newValue }
     }
 
     @available(*, unavailable)

@@ -129,6 +129,11 @@ package final class WorkspaceRowView: Surface {
     var onStopSetup: (() -> Void)?
     /// Opens the row menu at a point in window coordinates.
     var onMenu: ((NSPoint) -> Void)?
+    /// The tooltip of the `+a −d` chip, with the shortcut of Review.
+    var reviewTip: String? {
+        get { chip.toolTip }
+        set { chip.toolTip = newValue }
+    }
     /// The press began on this row as a single click; see `mouseDown(with:)`.
     private var isPressed = false
     private let dot = StatusDotView(diameter: Metrics.dotLarge)

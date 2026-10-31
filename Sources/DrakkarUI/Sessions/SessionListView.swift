@@ -95,6 +95,7 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
     private var buttons: [SessionButton] = []
     private var buttonsRowID: String?
     private var renameBox: FieldBox?
+    private var renameHints: EditKeyHints?
     private let renameNote = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textBody)
     private(set) var contentHeight: CGFloat = 0
     /// The rows to VoiceOver, kept while the entries stay the same; `nil` until asked for.
@@ -125,13 +126,15 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         typealias Dims = SessionListMetrics
         var entries: [Entry] = []
         var y = Dims.listTop
+        self.selectedID = selectedID
+        self.renamingID = renamingID
         for (index, group) in groups.enumerated() {
             if index > 0 { y += Dims.headingGap }
             entries.append(.heading(group.day, count: group.rows.count, top: y))
             y += Dims.headingHeight
             for row in group.rows {
                 entries.append(.row(row, top: y))
-                y += Dims.rowHeight
+                y += rowHeight(of: row.id)
             }
         }
         contentHeight = y + Dims.listBottom
@@ -144,8 +147,6 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         if let rowElements {
             for (id, element) in rowElements { element.setAccessibilitySelected(id == selectedID) }
         }
-        self.selectedID = selectedID
-        self.renamingID = renamingID
         self.query = query
         updateOverlay()
         needsDisplay = true
@@ -160,12 +161,17 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
     }
 
     var selectedRect: NSRect? {
-        selectedRow.map { rowRect(top: $0.top) }
+        selectedRow.map { rowRect(of: $0.row.id, top: $0.top) }
     }
 
-    private func rowRect(top: CGFloat) -> NSRect {
+    /// The row renamed in place is taller: the key hint goes under its field.
+    private func rowHeight(of id: String) -> CGFloat {
+        id == renamingID && id == selectedID ? SessionListMetrics.renamingRowHeight : SessionListMetrics.rowHeight
+    }
+
+    private func rowRect(of id: String, top: CGFloat) -> NSRect {
         let side = SessionListMetrics.listSide
-        return NSRect(x: side, y: top, width: max(0, bounds.width - side * 2), height: SessionListMetrics.rowHeight)
+        return NSRect(x: side, y: top, width: max(0, bounds.width - side * 2), height: rowHeight(of: id))
     }
 
     // MARK: - Overlay on the selected row
@@ -277,14 +283,23 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         addSubview(box)
         renameNote.stringValue = actions.renameNote()
         addSubview(renameNote)
-        let save = SessionButton("Rename ↵", look: .accent, padding: SessionListMetrics.actionPadding) { [weak self] in
+        let save = SessionButton("Rename", look: .accent, padding: SessionListMetrics.actionPadding) { [weak self] in
             self?.commitRename()
         }
-        let cancel = SessionButton("Esc", padding: SessionListMetrics.escPadding) { [weak self] in
+        save.toolTip = "Rename (↵)"
+        let cancel = SessionButton("Cancel", padding: SessionListMetrics.actionPadding) { [weak self] in
             self?.actions.cancelRename()
         }
+        cancel.toolTip = "Cancel (Esc)"
         buttons = [save, cancel]
         buttons.forEach(addSubview)
+        let hints = EditKeyHints(
+            action: "rename",
+            onCommit: { [weak self] in self?.commitRename() },
+            onCancel: { [weak self] in self?.actions.cancelRename() }
+        )
+        renameHints = hints
+        addSubview(hints)
         layoutSubtreeIfNeeded()
         DispatchQueue.main.async { [weak self, weak box] in
             guard let box else { return }
@@ -298,6 +313,8 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         let hadFocus = box.field.currentEditor() != nil
         box.removeFromSuperview()
         renameNote.removeFromSuperview()
+        renameHints?.removeFromSuperview()
+        renameHints = nil
         renameBox = nil
         clearButtons()
         if hadFocus { window?.makeFirstResponder(self) }
@@ -337,7 +354,9 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
     private func columns(in rect: NSRect, actionsWidth: CGFloat) -> Columns {
         typealias Dims = SessionListMetrics
         let gap = Dims.columnGap
-        let inner = rect.insetBy(dx: Dims.rowPadding, dy: 0)
+        // A row renamed in place keeps its columns on its first line.
+        var inner = rect.insetBy(dx: Dims.rowPadding, dy: 0)
+        inner.size.height = Dims.rowHeight
         func column(_ x: CGFloat, _ width: CGFloat) -> NSRect {
             NSRect(x: x, y: inner.minY, width: max(0, width), height: inner.height)
         }
@@ -368,9 +387,9 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
 
     override func layout() {
         super.layout()
-        guard let (_, top) = selectedRow else { return }
+        guard let (row, top) = selectedRow else { return }
         typealias Dims = SessionListMetrics
-        let columns = columns(in: rowRect(top: top), actionsWidth: overlayWidth)
+        let columns = columns(in: rowRect(of: row.id, top: top), actionsWidth: overlayWidth)
         let buttonTop = top + (Dims.rowHeight - Dims.actionHeight) / 2
         var x = columns.actions.minX
         if let box = renameBox {
@@ -380,6 +399,14 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
                 width: columns.title.width,
                 height: Dims.actionHeight
             )
+            if let renameHints {
+                renameHints.frame = NSRect(
+                    x: box.frame.minX,
+                    y: box.frame.maxY + Dims.renameHintGap,
+                    width: min(renameHints.fittingWidth, box.frame.width),
+                    height: Dims.renameHintHeight
+                )
+            }
             let width = renameNote.fittingWidth
             place(renameNote, x: x, top: top, height: Dims.rowHeight, width: width)
             x += width + Dims.actionGap
@@ -400,7 +427,7 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
                 let rect = NSRect(x: 0, y: top, width: bounds.width, height: SessionListMetrics.headingHeight)
                 if rect.intersects(dirtyRect) { drawHeading(day, count: count, top: top) }
             case .row(let row, let top):
-                let rect = rowRect(top: top)
+                let rect = rowRect(of: row.id, top: top)
                 if rect.intersects(dirtyRect) { drawRow(row, in: rect) }
             }
         }
@@ -527,7 +554,7 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         let isSelected = row.id == selectedID
         let isShown = row.isFavourite || isSelected || row.id == hoveredID
         guard isShown, !(isSelected && renamingID == row.id) else { return nil }
-        let columns = columns(in: rowRect(top: top), actionsWidth: isSelected ? overlayWidth : 0)
+        let columns = columns(in: rowRect(of: row.id, top: top), actionsWidth: isSelected ? overlayWidth : 0)
         let tag = row.summary.isHeadless ? sdkTag(isSelected: isSelected) : nil
         return titleLayout(of: row, in: columns.title, tag: tag).star
     }
@@ -671,14 +698,14 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
     // MARK: - Mouse and keys
 
     private func row(at point: NSPoint) -> (row: SessionRow, top: CGFloat)? {
-        for case .row(let row, let top) in entries where rowRect(top: top).contains(point) {
+        for case .row(let row, let top) in entries where rowRect(of: row.id, top: top).contains(point) {
             return (row, top)
         }
         return nil
     }
 
     override func resetCursorRects() {
-        for case .row(_, let top) in entries { addPointingHand(over: rowRect(top: top)) }
+        for case .row(let row, let top) in entries { addPointingHand(over: rowRect(of: row.id, top: top)) }
     }
 
     override func updateTrackingAreas() {
@@ -714,7 +741,7 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         let newID = hit?.row.id
         guard newID != hoveredID || starHovered != isStarHovered else { return }
         for case .row(let row, let top) in entries where row.id == hoveredID || row.id == newID {
-            setNeedsDisplay(rowRect(top: top))
+            setNeedsDisplay(rowRect(of: row.id, top: top))
         }
         hoveredID = newID
         isStarHovered = starHovered
@@ -774,7 +801,7 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
                 let id = row.id
                 let element = DrawnRowElement(
                     label: row.summary.title,
-                    frame: rowRect(top: top),
+                    frame: rowRect(of: row.id, top: top),
                     parent: self,
                     isSelected: id == selectedID
                 ) { [weak self] in self?.pick(id) ?? false }
@@ -797,7 +824,7 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
             uniquingKeysWith: { first, _ in first }
         )
         for (id, element) in rowElements {
-            if let top = tops[id] { element.setAccessibilityFrameInParentSpace(rowRect(top: top)) }
+            if let top = tops[id] { element.setAccessibilityFrameInParentSpace(rowRect(of: id, top: top)) }
         }
     }
 

@@ -481,7 +481,7 @@ extension DiffView {
         if options.lines == .review, let lines = pick.excerpt.lines {
             let range = lines.count == 1 ? "line \(lines.lowerBound)" : "lines \(lines.lowerBound)–\(lines.upperBound)"
             entries.append(.divider)
-            entries.append(menuItem("Add note to \(range)…", .note, key: "↩") { $0.askNote() })
+            entries.append(menuItem("Add note to \(range)…", .note, key: "↵") { $0.askNote() })
             entries.append(
                 menuItem("Open in editor at line \(lines.lowerBound)", .pencil, key: "i") { $0.openInEditor() }
             )

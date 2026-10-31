@@ -110,7 +110,7 @@ final class DiffRollbackButton: NSView {
     init() {
         let size = DiffMetrics.rollbackButton
         super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
-        toolTip = "Rollback this change ⌥⌘Z"
+        toolTip = "Rollback this change (⌥⌘Z)"
         let inset = (size - DiffMetrics.rollbackIcon) / 2
         icon.frame = NSRect(x: inset, y: inset, width: DiffMetrics.rollbackIcon, height: DiffMetrics.rollbackIcon)
         addSubview(icon)

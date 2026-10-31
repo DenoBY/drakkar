@@ -30,11 +30,10 @@ private enum MenuMetrics {
     static let tagHeight = Scale.length(18)
     static let tagPadding = Scale.length(6)
     /// The key hint line at the bottom: 24 tall, 5 below the rows, reaching the menu's edges;
-    /// `padding: 0 14px; gap: 14px`.
+    /// `padding: 0 14px`.
     static let hintsHeight = Scale.length(24)
     static let hintsGap = Scale.length(5)
     static let hintsPadding = Scale.length(14)
-    static let hintsSpacing = Scale.length(14)
     /// The footnote of the compare base list: `margin: 6px 0 2px; padding: 6px 8px 0` under a divider.
     static let footnoteGap = Scale.length(6)
     static let footnoteInset = Scale.length(8)
@@ -121,9 +120,9 @@ package struct MenuItem {
     package var titleColor: RGBA?
     /// A key that picks the item while the menu is open, such as `1`.
     package var accessKey: Character?
-    /// A ⌘ key that picks the item while the menu is open, such as `2` for ⌘2; without it the
-    /// shortcut closes the menu and runs as usual.
-    package var commandKey: Character?
+    /// A shortcut that picks the item while the menu is open, such as ⌘2; without it the shortcut
+    /// closes the menu and runs as usual.
+    package var commandKey: Shortcut?
     /// Runs after the menu closed.
     package var action: (() -> Void)?
     /// Makes a menu that opens beside this one, level with the item, where
@@ -217,18 +216,6 @@ package enum MenuEntry {
     )
 }
 
-/// The hint line at the bottom of a menu: keys and what they do, then a key on the right, as
-/// `↩ right half   ⇧↩ bottom half   esc`.
-package struct MenuKeyHints {
-    package var hints: [(keys: String, text: String)]
-    package var trailingKey: String?
-
-    package init(_ hints: [(keys: String, text: String)], trailingKey: String? = nil) {
-        self.hints = hints
-        self.trailingKey = trailingKey
-    }
-}
-
 /// A menu drawn in the Drakkar style: 10-point corners, 28-point rows, icons, shortcuts and notes.
 ///
 /// Shown in the window's ``OverlayHost``; a click outside, Esc or a choice closes it, and so does
@@ -296,18 +283,19 @@ package final class PopupMenu: Surface, OverlayMenu {
     ///   - entries: Rows top to bottom.
     ///   - width: Width of the panel.
     ///   - searchPlaceholder: Adds a search field that filters the items.
-    ///   - keyHints: Adds a hint line about the keys at the bottom.
+    ///   - keyHints: Adds a key hint line at the bottom, none when empty; the menu widens to show it whole.
     ///   - footnote: Adds a muted note under a divider at the bottom, wrapped to the width.
     package init(
         _ entries: [MenuEntry],
         width: CGFloat,
         searchPlaceholder: String? = nil,
-        keyHints: MenuKeyHints? = nil,
+        keyHints: [KeyHint] = [],
         footnote: String? = nil
     ) {
         self.entries = entries
-        menuWidth = width
-        hintLine = keyHints.map(MenuHintLine.init)
+        let hintLine = keyHints.isEmpty ? nil : MenuHintLine(keyHints)
+        self.hintLine = hintLine
+        menuWidth = max(width, hintLine?.fittingWidth ?? 0)
         self.footnote = footnote.map {
             TextLabel($0, style: DesignTokens.Text.caption, color: Theme.Color.textMuted).wraps()
         }
@@ -952,9 +940,10 @@ package final class PopupMenu: Surface, OverlayMenu {
 
     // The overlay host offers ⌘ keys here before it closes the menu and lets them run.
     override package func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        guard flags == .command, let character = event.charactersIgnoringModifiers?.first,
-            let row = rows.first(where: { $0.item.commandKey == character && $0.item.isEnabled })
+        guard let pressed = Shortcut(event: event),
+            let row = rows.first(where: { row in
+                row.item.isEnabled && row.item.commandKey.map { pressed.presses($0) } == true
+            })
         else { return super.performKeyEquivalent(with: event) }
         pick(row)
         return true
@@ -1417,23 +1406,15 @@ final class MenuHeaderView: FlippedView {
     }
 }
 
-/// The hint line at the bottom of a menu, under a divider that reaches the menu's edges.
+/// The key hint line at the bottom of a menu, under a divider that reaches the menu's edges.
 private final class MenuHintLine: Surface {
-    private let hints: [TextLabel]
-    private let trailing: TextLabel?
+    private let line: KeyHintLine
 
-    init(_ keyHints: MenuKeyHints) {
-        hints = keyHints.hints.map { hint in
-            let label = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
-            label.attributedStringValue = Self.text(keys: hint.keys, text: hint.text)
-            return label
-        }
-        trailing = keyHints.trailingKey.map {
-            TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
-        }
+    init(_ hints: [KeyHint]) {
+        line = KeyHintLine(hints)
         super.init(background: nil)
         dividers = [.top]
-        (hints + [trailing].compactMap(\.self)).forEach(addSubview)
+        addSubview(line)
     }
 
     @available(*, unavailable)
@@ -1441,38 +1422,12 @@ private final class MenuHintLine: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// The keys in mono, then what they do.
-    private static func text(keys: String, text: String) -> NSAttributedString {
-        let result = NSMutableAttributedString(
-            string: keys,
-            attributes: [
-                .font: DesignTokens.Text.monoSmall.nsFont,
-                .foregroundColor: Theme.Color.textBody.nsColor,
-            ]
-        )
-        result.append(
-            NSAttributedString(
-                string: " " + text,
-                attributes: [
-                    .font: DesignTokens.Text.caption.nsFont,
-                    .foregroundColor: Theme.Color.textMuted.nsColor,
-                ]
-            )
-        )
-        return result
-    }
+    /// The width the line needs between its paddings.
+    var fittingWidth: CGFloat { ceil(line.fittingWidth + MenuMetrics.hintsPadding * 2) }
 
     override func layout() {
         super.layout()
-        var x = MenuMetrics.hintsPadding
-        for label in hints {
-            let width = label.fittingWidth
-            place(label, x: x, height: bounds.height, width: width)
-            x += width + MenuMetrics.hintsSpacing
-        }
-        if let trailing {
-            let width = trailing.fittingWidth
-            place(trailing, x: bounds.width - MenuMetrics.hintsPadding - width, height: bounds.height, width: width)
-        }
+        let padding = MenuMetrics.hintsPadding
+        place(line, x: padding, height: bounds.height, width: max(0, bounds.width - padding * 2))
     }
 }

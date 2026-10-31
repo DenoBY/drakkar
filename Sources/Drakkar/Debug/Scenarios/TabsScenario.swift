@@ -8,7 +8,8 @@ import Foundation
 /// program running, and more tabs than the strip holds (tabs keep their width, the strip scrolls, ▾
 /// after a line lists every tab, "+" after it).
 ///
-/// A reopened tab comes back to its place, between the tabs it was between.
+/// A reopened tab comes back to its place, between the tabs it was between. Move pane to tab… puts the only
+/// pane of a tab right of another tab's shell, and its own tab closes.
 enum TabsScenario {
     static let renamed = "notes"
     /// More tabs than this and the strip of a scenario's window would have to be far wider than a screen.
@@ -22,10 +23,12 @@ enum TabsScenario {
             "Sources/DrakkarUI/Components/Dialog.swift",
             "Sources/DrakkarUI/Dialogs/ProjectDialogs.swift",
             "Sources/DrakkarUI/Dialogs/RunningPrograms.swift",
+            "Sources/DrakkarUI/Tabs/PaneMoving.swift",
         ).adding(Scenarios.tabs),
         summary:
             "Three shell tabs: the middle one closed comes back to its place with ⇧⌘T; "
-            + "Close other tabs asks about sleep 300; a full strip scrolls and ▾ lists every tab"
+            + "Close other tabs asks about sleep 300; a full strip scrolls and ▾ lists every tab; ⇧⌃⌘T lists the "
+            + "tabs to move a pane to under ↵ right half · ⇧↵ bottom half · Esc close, and 1 moves it into the first"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -272,6 +275,47 @@ enum TabsScenario {
             let strip = try s.ui.tabStrip(in: window)
             let shown = try tab(renamed, in: window, s: s)
             try s.check(strip.shows(shown), "\(renamed) scrolled into sight", got: "\(strip.visible) of \(shown.frame)")
+        }
+
+        try await movePane(of: notes, project: project, window: window, s: s)
+    }
+
+    /// ⇧⌃⌘T lists the other tabs under its key hint line; 1 moves the only pane of `source` right of the
+    /// first one's shell, and `source` closes.
+    private static func movePane(
+        of source: TabModel,
+        project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let pane = try s.found(source.orderedPanes.first, "the pane of \(renamed)")
+        let target = try s.found(project.moveTargets(for: pane).first, "a tab to move the pane to")
+        let tabs = project.openTabs.count
+        try await s.step("Press ⇧⌃⌘T (Move Pane to Tab…)") {
+            try s.user.press("T", [.command, .control], in: window)
+        } expect: {
+            _ = try s.ui.menuItem("New tab", in: window)
+            _ = try s.ui.label("↵ right half · ⇧↵ bottom half · Esc close", in: window)
+        }
+        await s.shot("move-to", of: window)
+
+        try await s.step("Press 1 in Move to") {
+            s.user.pressInFocus("1", [], in: window)
+        } expect: {
+            try s.check(s.ui.menuItems(in: window).isEmpty, "Move to closed", got: "still open")
+            try ScenarioCheckFailure.requireEqual(
+                target.orderedPanes.map(\.id).last,
+                pane.id,
+                "the last pane of the first tab"
+            )
+            try ScenarioCheckFailure.requireEqual(target.orderedPanes.count, 2, "the panes of the first tab")
+            try s.check(
+                !project.openTabs.contains { $0 === source },
+                "\(renamed) closed with its only pane gone",
+                got: "still open"
+            )
+            try ScenarioCheckFailure.requireEqual(project.openTabs.count, tabs - 1, "the open tabs")
+            try s.check(project.activeTabID == target.id, "the first tab in front", got: "another tab")
         }
     }
 

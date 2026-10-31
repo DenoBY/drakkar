@@ -26,7 +26,7 @@ extension FilesActions {
 /// The Files mode (⌘4) of every project window: tree, editor tabs, Open file and Find in files.
 ///
 /// The composition root creates one and puts it into ``WindowHooks/files``, ``WindowHooks/openFile``,
-/// ``WindowHooks/findInFiles`` and ``WindowHooks/openFileInEditor``.
+/// ``WindowHooks/findInFiles``, ``WindowHooks/openFileInEditor`` and ``WindowHooks/openFileReference``.
 package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
     private let services: FilesServices
     private weak var hooks: WindowHooks?
@@ -47,6 +47,10 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
         hooks?.openFileInEditor = { [weak self] project, url, line in
             guard let self else { return }
             self.store(for: project).open(url: url, at: line.map { .line($0, column: 0, length: 0) })
+        }
+        hooks?.openFileReference = { [weak self] project, reference, copies in
+            guard let self else { return false }
+            return await self.store(for: project).open(reference, inFirstOf: copies)
         }
         hooks?.beforeClose = { [weak self] projects in
             guard let self else { return true }

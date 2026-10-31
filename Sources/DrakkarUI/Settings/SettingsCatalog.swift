@@ -106,7 +106,7 @@ enum SettingsKey: String, CaseIterable {
         case .font:
             row(.appearance, "FONTS", "Terminal font", words: ["Monospaced fonts", "JetBrains Mono", "typeface"])
         case .termSize:
-            row(.appearance, "FONTS", "Terminal font size", words: ["text size", "zoom", "⌘+", "⌘−", "⌘0"])
+            row(.appearance, "FONTS", "Terminal font size", words: ["text size", "zoom", "⌘+", "⌘-", "⌘0"])
         case .preview:
             row(.appearance, "FONTS", "Preview", words: ["sample"])
         case .shell:

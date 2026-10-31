@@ -3,10 +3,17 @@ import DrakkarCore
 import DrakkarState
 
 /// Editor | Split | Preview: three icon segments floating at the top right of a Markdown file's
-/// editor; ⌥⌘P cycles them.
+/// editor; Markdown preview's shortcut cycles them.
 final class MarkdownModeSwitch: Surface {
     var mode: MarkdownViewMode = .editor {
         didSet { segments.forEach { $0.isSelected = $0.mode == mode } }
+    }
+    /// The shortcut that cycles the modes, which the segments' tooltips name; `nil` for none.
+    var cycleKeys: String? {
+        didSet {
+            guard cycleKeys != oldValue else { return }
+            segments.forEach { $0.cycleKeys = cycleKeys }
+        }
     }
     /// Runs when the user picks another mode.
     var onPick: ((MarkdownViewMode) -> Void)?
@@ -63,6 +70,10 @@ final class MarkdownModeSwitch: Surface {
         var isSelected = false {
             didSet { restyle() }
         }
+        var cycleKeys: String? {
+            didSet { toolTip = cycleKeys.map { "\(hint) · cycle (\($0))" } ?? hint }
+        }
+        private let hint: String
         private let icon: IconView
         private var isHovered = false
 
@@ -75,16 +86,16 @@ final class MarkdownModeSwitch: Surface {
                 case .preview: .preview
                 }
             icon = IconView(symbol, size: FilesMetrics.markdownSegmentIcon)
-            super.init(cornerRadius: DesignTokens.Radius.sm)
-            showsPointingHand = true
-            addSubview(icon)
-            let hint =
+            hint =
                 switch mode {
                 case .editor: "Editor only"
                 case .split: "Editor and preview"
                 case .preview: "Preview only"
                 }
-            toolTip = hint + " · ⌥⌘P cycles"
+            super.init(cornerRadius: DesignTokens.Radius.sm)
+            showsPointingHand = true
+            addSubview(icon)
+            toolTip = hint
             setAccessibilityRole(.radioButton)
             setAccessibilityLabel(mode.rawValue.capitalized)
             restyle()

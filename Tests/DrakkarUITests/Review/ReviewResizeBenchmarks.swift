@@ -41,12 +41,7 @@ struct ReviewResizeBenchmarks {
 
     private static func window(with view: NSView, size: NSSize) -> NSWindow {
         _ = NSApplication.shared
-        let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.titled],
-            backing: .buffered,
-            defer: false
-        )
+        let window = OffscreenWindow(size: size)
         window.contentView = view
         view.wantsLayer = true
         view.frame = NSRect(origin: .zero, size: size)
