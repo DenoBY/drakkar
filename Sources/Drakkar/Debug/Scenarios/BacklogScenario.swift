@@ -9,6 +9,9 @@ import Foundation
 /// `backlog_add`, Start agent takes each to a workspace of its own, a merge into main finishes one, and a
 /// Delete of the other's workspace sends it back to Todo until Undo brings it back in progress.
 ///
+/// A task stays selected, its card beside the list: the first one added without a click, through Esc in the
+/// list, and the one Filter leaves when it hides the selected one.
+///
 /// The first Start agent of a project that was never set up asks "Set up workspaces for shop?" first; the task
 /// goes in progress once Nothing to set up makes the workspace. The agent in main lists the backlog tools
 /// while it runs, as every agent gets them from the server's `tools/list`.
@@ -29,7 +32,10 @@ enum BacklogScenario {
         ).adding(Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "Backlog ⌘5: empty, ⇧⌘B adds #1 bug with ⌘↵ add · Esc cancel, ↵ in the title moves to the description; "
-            + "the agent in main lists the backlog tools and adds #2 with backlog_add at the top of Todo; Start "
+            + "#1 is selected with its card without a click, Esc in the list keeps both; "
+            + "the agent in main lists the backlog tools and adds #2 with backlog_add at the top of Todo, no task "
+            + "count under the list; Filter Export hides #1, selects #2 and shows 1 of 2, Esc clears it and the "
+            + "count; Start "
             + "agent on #1 asks Set up workspaces for shop?, Nothing to set up makes fix/git-log-keeps and puts #1 "
             + "in progress, the window stays in Backlog; the row menu's Start agent in new workspace takes #2 to "
             + "feature/export-orders-csv; Merge into main from Review puts #1 in Done with the merge commit; Delete "
@@ -112,9 +118,30 @@ enum BacklogScenario {
             try ScenarioCheckFailure.requireEqual(task.body, bugBody, "the description of #1")
             try ScenarioCheckFailure.requireEqual(task.label, .bug, "the label of #1")
             try ScenarioCheckFailure.requireEqual(task.status, .todo, "the status of #1")
-            _ = try row(1, in: window, s: s)
+            // The only task is selected without a click, its card beside the list.
+            try requireSelected(1, title: bugTitle, in: window, s: s)
+            // No filter: no `N of M`.
+            try s.check(counts(in: window, s: s).isEmpty, "no N of M", got: counts(in: window, s: s).joined())
         }
         await s.shot("added", of: window)
+
+        // The list was hidden while the backlog was empty, so the dialog leaves the keyboard to the window.
+        try await s.step("Click the #1 row") {
+            try s.user.press(try row(1, in: window, s: s))
+        } expect: {
+            try requireSelected(1, title: bugTitle, in: window, s: s)
+            // Without the keys in the list, Esc below would go elsewhere and prove nothing.
+            try s.check(listHasKeys(in: window, s: s), "the list with the keyboard", got: s.ui.focus(in: window))
+        }
+
+        try await s.step("Press Esc in the list") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            // The card cannot be closed: Esc leaves the task selected and its card shown.
+            try ScenarioCheckFailure.requireEqual(backlog.tasks.count, 1, "the tasks")
+            try requireSelected(1, title: bugTitle, in: window, s: s)
+            try s.check(listHasKeys(in: window, s: s), "the list with the keyboard", got: s.ui.focus(in: window))
+        }
     }
 
     /// The agent of the main checkout lists the backlog tools, then adds #2 with `backlog_add`.
@@ -174,8 +201,54 @@ enum BacklogScenario {
                 "#2 above #1",
                 got: "below"
             )
+            // #1 stays selected: the new task does not take the card.
+            try requireSelected(1, title: bugTitle, in: window, s: s)
+            // The status bar keeps only the key hints, and no filter shows no `N of M`.
+            let texts = s.ui.views(in: window).compactMap { ($0 as? NSTextField)?.stringValue }
+            try s.check(
+                !texts.contains { $0.contains(" tasks · ") || $0.contains(" in Todo") },
+                "no task count under the list",
+                got: texts.filter { $0.contains(" tasks") || $0.contains(" in Todo") }.joined(separator: " | ")
+            )
+            try s.check(counts(in: window, s: s).isEmpty, "no N of M", got: counts(in: window, s: s).joined())
         }
         await s.shot("agent-added", of: window)
+
+        try await filterHidesSelected(backlog: backlog, window: window, s: s)
+    }
+
+    /// Filter Export hides the selected #1: #2 is selected, `1 of 2` shows; Esc in Filter clears it.
+    private static func filterHidesSelected(backlog: BacklogStore, window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Press ⌘F (Filter)") {
+            try s.user.press("f", .command, in: window)
+        } expect: {
+            try s.check(
+                isEditing(try query(in: window, s: s), in: window),
+                "Filter focused",
+                got: s.ui.focus(in: window)
+            )
+        }
+
+        try await s.step("Type Export") {
+            s.user.type("Export", in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(try query(in: window, s: s).stringValue, "Export", "Filter")
+            try s.check((try? row(1, in: window, s: s)) == nil, "#1 hidden", got: "shown")
+            // The selected task hidden, the first one shown takes its place and the card.
+            try requireSelected(2, title: featureTitle, in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(counts(in: window, s: s), ["1 of 2"], "N of M")
+        }
+        await s.shot("filtered", of: window)
+
+        try await s.step("Press Esc in Filter") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(try query(in: window, s: s).stringValue, "", "Filter")
+            _ = try row(1, in: window, s: s)
+            try requireSelected(2, title: featureTitle, in: window, s: s)
+            try s.check(counts(in: window, s: s).isEmpty, "no N of M", got: counts(in: window, s: s).joined())
+            try ScenarioCheckFailure.requireEqual(backlog.tasks.count, 2, "the tasks")
+        }
     }
 
     // MARK: - Start agent
@@ -442,6 +515,59 @@ enum BacklogScenario {
             "the row of #\(number)",
             got: rows.compactMap { $0.accessibilityLabel() }.joined(separator: " | ")
         )
+    }
+
+    /// Fails unless task `number` is selected in the list and the card beside it shows it.
+    @MainActor
+    private static func requireSelected(
+        _ number: Int,
+        title: String,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) throws {
+        let selected = try row(number, in: window, s: s)
+        try s.check(selected.isAccessibilitySelected(), "#\(number) selected", got: "not selected")
+        let card = try s.found(
+            s.ui.views(in: window).first { $0.accessibilityLabel() == "Task" },
+            "the card of the selected task"
+        )
+        _ = try s.ui.label("#\(number)", in: window, inside: card)
+        _ = try s.ui.label(title, in: window, inside: card)
+    }
+
+    /// True while the list of tasks has the keyboard: the view that holds the rows.
+    @MainActor
+    private static func listHasKeys(in window: NSWindow, s: ScenarioContext) -> Bool {
+        let rows = s.ui.views(in: window).filter {
+            $0.accessibilityRole() == .row && $0.accessibilityLabel()?.hasPrefix("#") == true
+        }
+        guard let list = window.firstResponder as? NSView else { return false }
+        return !rows.isEmpty && rows.allSatisfy { $0.superview === list }
+    }
+
+    /// The `N of M` texts over the list: shown only while a filter narrows it.
+    @MainActor
+    private static func counts(in window: NSWindow, s: ScenarioContext) -> [String] {
+        s.ui.views(in: window).compactMap { ($0 as? NSTextField)?.stringValue }.filter { text in
+            let parts = text.components(separatedBy: " of ")
+            return parts.count == 2 && parts.allSatisfy { !$0.isEmpty && $0.allSatisfy(\.isNumber) }
+        }
+    }
+
+    /// Filter by title or #number over the list.
+    @MainActor
+    private static func query(in window: NSWindow, s: ScenarioContext) throws -> NSTextField {
+        try s.found(
+            s.ui.views(in: window).lazy.compactMap { $0 as? NSTextField }.first {
+                $0.accessibilityLabel() == "Filter by title or #number"
+            },
+            "Filter by title or #number"
+        )
+    }
+
+    /// True while the keyboard is in `field`: its field editor has it.
+    private static func isEditing(_ field: NSTextField, in window: NSWindow) -> Bool {
+        (window.firstResponder as? NSTextView)?.delegate === field
     }
 
     /// The heading of a status group of the list, such as Done.
