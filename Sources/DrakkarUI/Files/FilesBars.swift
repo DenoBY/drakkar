@@ -43,8 +43,11 @@ final class FileTabStrip: FlippedView {
                 return tab
             }
         }
+        let keymap = store.project?.app?.settings.keymap ?? [:]
         for tab in tabs {
             tab.isActive = tab.document.id == store.activeID
+            // Close pane's key closes the tab in front.
+            tab.closeTip = tab.isActive ? Keymap.tip("Close", command: "closep", in: keymap) : "Close"
             tab.copyName = store.name(of: tab.document.copy)
             tab.showsCopy = tab.document.copy != store.project?.main.path
         }
@@ -153,6 +156,10 @@ private final class FileTabView: Surface {
             toolTip = "\(copyName) · \(document.path)"
         }
     }
+    var closeTip: String? {
+        get { close.toolTip }
+        set { close.toolTip = newValue }
+    }
     /// False for a file of the main checkout: the title bar names its branch already.
     var showsCopy = true {
         didSet {
@@ -174,7 +181,6 @@ private final class FileTabView: Surface {
         dividers = [.right]
         close.iconSize = FilesMetrics.tabCloseIcon
         showsPointingHand = true
-        close.toolTip = "Close (⌘W)"
         close.onPress = { [weak self] in self?.onClose?() }
         [icon, name, copy, dirty, close, accentLine].forEach(addSubview)
         accentLine.isHidden = true

@@ -53,8 +53,8 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         )
         field.delegate = self
         scope.onChange = { [weak self] _ in self?.requestMatches() }
-        includeExcluded.toolTip =
-            "Also excluded folders: node_modules, vendor, build output, .idea. ⇧⌘O again flips it"
+        let excluded = "Also excluded folders: node_modules, vendor, build output, .idea"
+        includeExcluded.toolTip = openFileKeys.map { "\(excluded). \($0) again flips it" } ?? excluded
         includeExcluded.onChange = { [weak self] on in self?.setIncludesExcluded(on) }
         // The ignored files were read with the box as it was then: read again with excluded folders.
         if store.quickOpenIncludesExcluded { store.loadIgnoredFiles(in: store.active?.copy ?? store.copyPath) }

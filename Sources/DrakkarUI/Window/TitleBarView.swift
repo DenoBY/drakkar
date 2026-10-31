@@ -90,7 +90,6 @@ package final class TitleBarView: Surface {
         dividers = [.bottom]
         sidebarButton.onPress = { [weak self] in self?.model.selectedProject?.toggleSidebar() }
         openButton.iconSize = TitleBarMetrics.openIcon
-        openButton.toolTip = "Open a project"
         openButton.onPress = { [weak self] in self?.showProjectPicker() }
         branchButton.onPress = { [weak self] in self?.showBranchMenu() }
         logButton.onPress = { [weak self] in self?.model.selectedProject?.toggleGitLog() }
@@ -127,8 +126,11 @@ package final class TitleBarView: Surface {
             return tab
         }
         let hidden = selected?.isSidebarHidden ?? false
+        let keymap = store.settings.keymap
         sidebarButton.isOn = hidden
-        sidebarButton.toolTip = hidden ? "Show sidebar (⌘B)" : "Hide sidebar (⌘B)"
+        sidebarButton.toolTip = Keymap.tip(hidden ? "Show sidebar" : "Hide sidebar", command: "sidebar", in: keymap)
+        openButton.toolTip = Keymap.tip("Open a project", command: "openProject", in: keymap)
+        logButton.toolTip = Keymap.tip("Git log", command: "gitlog", in: keymap)
         if let selected, selected.repository.hasRepositories {
             branchButton.isHidden = false
             branchButton.show(
@@ -720,12 +722,11 @@ private final class ProjectTabButton: Surface, NSDraggingSource {
     }
 }
 
-/// The Git log button (⌘9) left of the branch widget: lit while the log is open.
+/// The Git log button left of the branch widget: lit while the log is open.
 private final class LogButton: ChromeButton {
     init() {
         super.init(icon: .commit, style: .secondary)
         iconSize = TitleBarMetrics.branchIcon
-        toolTip = "Git log (⌘9)"
     }
 
     @available(*, unavailable)
@@ -888,23 +889,25 @@ enum BranchMenu {
         hooks: WindowHooks
     ) -> [MenuEntry] {
         var entries: [MenuEntry] = []
+        let keymap = root.app?.settings.keymap ?? [:]
         func action(
             _ title: String,
             _ icon: Icon,
-            _ key: String,
+            _ command: String,
             _ run: @escaping @MainActor @Sendable (WindowHooks, ProjectStore) -> Void
         ) -> MenuItem {
-            MenuItem(title, icon: icon, key: key) { [weak root, weak hooks] in
+            let key = Keymap.keys(ofCommand: command, in: keymap)
+            return MenuItem(title, icon: icon, key: key) { [weak root, weak hooks] in
                 guard let root, let hooks else { return }
                 run(hooks, root)
             }
         }
         let counts = counts(ahead: root.totalAhead, behind: root.totalBehind)
-        var update = action("Update all projects", .update, "⌥⌘T") { $0.updateAllProjects?($1) }
+        var update = action("Update all projects", .update, "update") { $0.updateAllProjects?($1) }
         update.titleCount = counts.behind
         entries.append(.item(update))
         // One message, a commit in each project with checked files.
-        var commit = action("Commit…", .commit, "⌘K") { hooks, root in
+        var commit = action("Commit…", .commit, "commit") { hooks, root in
             hooks.commit?(
                 root,
                 CommitRequest(copy: hooks.currentCopy(of: root), allFiles: false, message: nil) { _ in }
@@ -913,7 +916,7 @@ enum BranchMenu {
         let changed = projects.filter { $0.repository.store.uncommittedCount > 0 }.map(\.repository.project.name)
         commit.detail = changed.isEmpty ? nil : "in " + changed.joined(separator: ", ")
         entries.append(.item(commit))
-        var push = action("Push…", .push, "⇧⌘K") { $0.pushAllProjects?($1) }
+        var push = action("Push…", .push, "push") { $0.pushAllProjects?($1) }
         let pushing = projects.filter { $0.repository.store.ahead > 0 }.map(\.repository.project.name)
         push.titleCount = counts.ahead
         push.detail = pushing.isEmpty ? nil : "in " + pushing.joined(separator: ", ")
@@ -922,7 +925,7 @@ enum BranchMenu {
             push.note = "up to date"
         }
         entries.append(.item(push))
-        entries.append(.item(action("New branch in all projects…", .plus, "⌥⌘N") { $0.newBranchInAllProjects?($1) }))
+        entries.append(.item(action("New branch in all projects…", .plus, "newBranch") { $0.newBranchInAllProjects?($1) }))
         entries.append(.divider)
         var group = MenuItem("Projects")
         group.isGroup = true
@@ -970,17 +973,19 @@ enum BranchMenu {
         asProject: Bool = false
     ) -> [MenuEntry] {
         var entries: [MenuEntry] = []
+        let keymap = project.app?.settings.keymap ?? [:]
         // The handler gets the hooks as an argument instead of capturing a hook closure: a
         // captured non-Sendable closure fails region checking in release builds.
         func action(
             _ title: String,
             _ icon: Icon,
-            _ key: String?,
+            _ command: String?,
             count: TitleCount? = nil,
             off note: String? = nil,
             _ run: @escaping @MainActor @Sendable (WindowHooks, ProjectStore) -> Void
         ) {
-            var item = MenuItem(title, icon: icon, key: asProject ? nil : key) { [weak project, weak hooks] in
+            let key = asProject ? nil : command.flatMap { Keymap.keys(ofCommand: $0, in: keymap) }
+            var item = MenuItem(title, icon: icon, key: key) { [weak project, weak hooks] in
                 guard let project, let hooks else { return }
                 run(hooks, project)
             }
@@ -993,20 +998,20 @@ enum BranchMenu {
         }
         let counts = counts(ahead: project.ahead, behind: project.behind)
         let name = asProject ? project.repositoryName : nil
-        action(name.map { "Update \($0)" } ?? "Update project", .update, "⌥⌘T", count: counts.behind) {
+        action(name.map { "Update \($0)" } ?? "Update project", .update, "update", count: counts.behind) {
             $0.updateProject?($1)
         }
         let nothingToCommit = asProject && project.uncommittedCount == 0
-        action("Commit…", .commit, "⌘K", off: nothingToCommit ? "nothing to commit" : nil) { hooks, project in
+        action("Commit…", .commit, "commit", off: nothingToCommit ? "nothing to commit" : nil) { hooks, project in
             hooks.commit?(
                 project,
                 CommitRequest(copy: hooks.currentCopy(of: project), allFiles: false, message: nil) { _ in }
             )
         }
         let upToDate = asProject && project.isUpToDateWithUpstream
-        action("Push…", .push, "⇧⌘K", count: counts.ahead, off: upToDate ? "up to date" : nil) { $0.push?($1) }
+        action("Push…", .push, "push", count: counts.ahead, off: upToDate ? "up to date" : nil) { $0.push?($1) }
         entries.append(.divider)
-        action("New branch…", .plus, "⌥⌘N") { $0.newBranch?($1) }
+        action("New branch…", .plus, "newBranch") { $0.newBranch?($1) }
         action("Checkout tag or revision…", .tag, nil) { $0.checkoutRevision?($1) }
         entries.append(.divider)
 

@@ -14,11 +14,13 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         didSet {
             guard allowsReplace != oldValue else { return }
             if !allowsReplace { showsReplace = false }
-            let hint = allowsReplace ? "Replace (⌘R)" : "Replace works in Editor and Split"
-            for button in [chevron, chevronRight] {
-                button.isEnabled = allowsReplace
-                button.toolTip = hint
-            }
+            updateReplaceTip()
+        }
+    }
+    /// The shortcut Settings › Keymap gives Replace, which the chevrons' tooltip names.
+    var replaceKeys: String? {
+        didSet {
+            if replaceKeys != oldValue { updateReplaceTip() }
         }
     }
     var showsReplace = false {
@@ -102,8 +104,7 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         )
         chevron.color = Theme.Color.textMuted
         chevronRight.color = Theme.Color.textMuted
-        chevron.toolTip = "Replace (⌘R)"
-        chevronRight.toolTip = "Replace (⌘R)"
+        updateReplaceTip()
         chevron.onPress = { [weak self] in self?.showsReplace.toggle() }
         chevronRight.onPress = { [weak self] in self?.showsReplace.toggle() }
         replaceIcon.color = Theme.Color.textMuted
@@ -186,6 +187,16 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         hint.toolTip = explanation
         count.toolTip = explanation
         needsLayout = true
+    }
+
+    private func updateReplaceTip() {
+        let tip =
+            allowsReplace
+            ? replaceKeys.map { "Replace (\($0))" } ?? "Replace" : "Replace works in Editor and Split"
+        for button in [chevron, chevronRight] {
+            button.isEnabled = allowsReplace
+            button.toolTip = tip
+        }
     }
 
     private func updateChevron() {

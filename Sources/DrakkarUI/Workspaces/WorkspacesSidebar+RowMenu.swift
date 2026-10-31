@@ -66,11 +66,13 @@ extension WorkspacesSidebar {
             }
             let noun = menu.total == 1 ? "session" : "sessions"
             let showAll: () -> Void = { [weak project] in project?.showSessions(of: menu) }
-            var all = MenuItem("All \(menu.total) \(noun)…", key: "⌘2", action: showAll)
+            // The Sessions key picks the row while the menu is open: the sessions of this workspace.
+            let sessionsKey = Keymap.shortcut(ofCommand: "sessions", in: project.app?.settings.keymap ?? [:])
+            var all = MenuItem("All \(menu.total) \(noun)…", key: sessionsKey?.text, action: showAll)
             // An empty glyph keeps the icon column, so the title lines up with the sessions'.
             all.glyph = ""
             all.titleColor = Theme.Color.textBody
-            all.commandKey = "2"
+            all.commandKey = sessionsKey
             entries += [.item(all), .divider]
         }
         let kinds: [MenuEntry] = (AgentKind.agents + [.shell]).enumerated().map { index, kind in

@@ -51,6 +51,8 @@ struct CodeMenuContext {
     var review = Review.unavailable
     /// Absolute path of the file, for Copy path.
     var path: String
+    /// The shortcut Settings › Keymap gives Replace.
+    var replaceKeys: String?
 }
 
 /// The editor's menu commands, for the app menu's Save and Find items.
@@ -1063,7 +1065,9 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         }
         entries += [
             menuItem("Find…", key: "⌘F") { $0.commands?.codeViewFind(replace: false) },
-            menuItem("Replace…", key: "⌘R", isEnabled: isEditable) { $0.commands?.codeViewFind(replace: true) },
+            menuItem("Replace…", key: context?.replaceKeys, isEnabled: isEditable) {
+                $0.commands?.codeViewFind(replace: true)
+            },
         ]
         guard let context else { return entries }
         entries.append(.divider)

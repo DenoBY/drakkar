@@ -329,7 +329,8 @@ struct SettingsPageView: View {
                     .pane,
                     text: "Ask before closing a pane or tab with a running program",
                     hint:
-                        "Names the program. ⌘W, the tab’s ×, Close tab and Close other tabs ask; "
+                        "Names the program. \(Keymap.keys(ofCommand: "closep", in: settings.keymap) ?? "Close pane"), "
+                        + "the tab’s ×, Close tab and Close other tabs ask; "
                         + "a pane at the shell prompt closes without asking.",
                     value: settings.askBeforeClosingRunningPane
                 ) { $0.askBeforeClosingRunningPane = $1 }

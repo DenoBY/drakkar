@@ -70,6 +70,8 @@ final class GitLogPanel: FlippedView {
     private let clearFilters = ChromeButton("Clear filters", style: .link)
     private let details = CommitDetails()
     private let empty: EmptyStateView
+    /// Commit… of the empty state, before the first commit.
+    private let commitLink = ChromeButton("Commit…", style: .link)
     private var openChip: FilterChip?
     private var popover: FilterPopover?
     private var rangeOpen = false
@@ -110,15 +112,14 @@ final class GitLogPanel: FlippedView {
         self.project = project
         self.diff = diff
         self.feature = feature
-        let commit = ChromeButton("Commit…", style: .link)
-        commit.textFont = Typography.row
+        commitLink.textFont = Typography.row
         empty = EmptyStateView(
             title: "No commits yet",
             message: "The log starts with your first commit.",
-            actions: [commit]
+            actions: [commitLink]
         )
         super.init(frame: .zero)
-        commit.onPress = { [weak self] in self?.commitFirst() }
+        commitLink.onPress = { [weak self] in self?.commitFirst() }
         setUp()
         wantedTreeWidth = project.app?.gitTreeWidth
         wantedDetailsWidth = project.app?.gitDetailsWidth
@@ -315,6 +316,7 @@ final class GitLogPanel: FlippedView {
         reloadWhenGitMoved()
         let hasCommits = store.hasCommits
         empty.isHidden = hasCommits
+        commitLink.toolTip = Keymap.tip("Commit…", command: "commit", in: project?.app?.settings.keymap ?? [:])
         treeHandle.isHidden = !hasCommits
         detailsHandle.isHidden = !hasCommits
         [treeScroll, bar, tableScroll].forEach { $0.isHidden = !hasCommits }

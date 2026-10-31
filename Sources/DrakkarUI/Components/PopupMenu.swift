@@ -120,9 +120,9 @@ package struct MenuItem {
     package var titleColor: RGBA?
     /// A key that picks the item while the menu is open, such as `1`.
     package var accessKey: Character?
-    /// A ⌘ key that picks the item while the menu is open, such as `2` for ⌘2; without it the
-    /// shortcut closes the menu and runs as usual.
-    package var commandKey: Character?
+    /// A shortcut that picks the item while the menu is open, such as ⌘2; without it the shortcut
+    /// closes the menu and runs as usual.
+    package var commandKey: Shortcut?
     /// Runs after the menu closed.
     package var action: (() -> Void)?
     /// Makes a menu that opens beside this one, level with the item, where
@@ -940,9 +940,10 @@ package final class PopupMenu: Surface, OverlayMenu {
 
     // The overlay host offers ⌘ keys here before it closes the menu and lets them run.
     override package func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        guard flags == .command, let character = event.charactersIgnoringModifiers?.first,
-            let row = rows.first(where: { $0.item.commandKey == character && $0.item.isEnabled })
+        guard let pressed = Shortcut(event: event),
+            let row = rows.first(where: { row in
+                row.item.isEnabled && row.item.commandKey.map { pressed.presses($0) } == true
+            })
         else { return super.performKeyEquivalent(with: event) }
         pick(row)
         return true

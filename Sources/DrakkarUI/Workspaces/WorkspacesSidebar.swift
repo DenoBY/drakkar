@@ -134,10 +134,13 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
         let rootRow = project.multiRepoRootRow
         ownTitle.text = isGit && rootRow == nil ? "YOUR BRANCH" : "YOUR FOLDER"
-        newWorkspace.main.toolTip =
+        newWorkspace.main.toolTip = Keymap.tip(
             rootRow == nil
-            ? "\(AgentKind.defaultAgent.name.capitalized) in a new workspace from \(project.mainName)"
-            : "Choose the projects of a new workspace"
+                ? "\(AgentKind.defaultAgent.name.capitalized) in a new workspace from \(project.mainName)"
+                : "Choose the projects of a new workspace",
+            command: "newWorkspace",
+            in: project.app?.settings.keymap ?? [:]
+        )
         order.append(Slot(ownTitle, WorkspacesSidebarMetrics.labelHeight, 0))
         let mainTabs = project.mainTabs
         mainRow.show(Self.mainContent(of: project, activeTab: activeTab, rootRow: rootRow))
@@ -177,6 +180,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         worktreeRows.prune(keeping: Set(order.map { ObjectIdentifier($0.view) }))
         openGroups.keepTabs(Set(project.tabs.map(\.id)))
         for view in order.map(\.view) where view.superview !== self { addSubview(view) }
+        let reviewTip = Keymap.tip("Review changes", command: "reviewMode", in: project.app?.settings.keymap ?? [:])
+        for case let row as WorkspaceRowView in subviews { row.reviewTip = reviewTip }
         self.order = order
         needsLayout = true
         // The sidebar sizes this view to its content: opening a group of copies changes no store, so
@@ -671,14 +676,16 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         create: ((AgentKind) -> Void)?
     ) {
         guard let window, let project else { return }
+        let keymap = project.app?.settings.keymap ?? [:]
+        let newKey = Keymap.keys(ofCommand: "newWorkspace", in: keymap)
         let kinds: [MenuEntry] = (AgentKind.agents + [.shell]).map { kind in
-            var item = MenuItem(kind.name.capitalized, glyph: kind.mark, key: kind == .defaultAgent ? "⌘N" : nil) {
+            var item = MenuItem(kind.name.capitalized, glyph: kind.mark, key: kind == .defaultAgent ? newKey : nil) {
                 create?(kind)
             }
             item.iconColor = kind.markColor
             return .item(item)
         }
-        let options = MenuItem("With options…", key: "⇧⌘N") {
+        let options = MenuItem("With options…", key: Keymap.keys(ofCommand: "newWorkspaceOptions", in: keymap)) {
             openOptions?()
         }
         let hooks = self.hooks
@@ -733,7 +740,11 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             items.append(.item(review))
             items.append(
                 .item(
-                    MenuItem("Commit…", icon: .commit, key: "⌘K") { [weak self, weak project] in
+                    MenuItem(
+                        "Commit…",
+                        icon: .commit,
+                        key: Keymap.keys(ofCommand: "commit", in: project.app?.settings.keymap ?? [:])
+                    ) { [weak self, weak project] in
                         guard let self, let project else { return }
                         self.hooks.commit?(
                             project,

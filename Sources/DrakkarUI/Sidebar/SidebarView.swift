@@ -41,10 +41,10 @@ package final class SidebarView: Surface {
         self.project = project
         self.hooks = hooks
         modeItems = [
-            ModeItem(.workspaces, title: "Workspaces", icon: .workspaces),
-            ModeItem(.sessions, title: "Sessions", icon: .sessions),
-            ModeItem(.review, title: "Review", icon: .review),
-            ModeItem(.files, title: "Files", icon: .folder),
+            ModeItem(.workspaces, title: "Workspaces", icon: .workspaces, command: "workspaces"),
+            ModeItem(.sessions, title: "Sessions", icon: .sessions, command: "sessions"),
+            ModeItem(.review, title: "Review", icon: .review, command: "reviewMode"),
+            ModeItem(.files, title: "Files", icon: .folder, command: "files"),
         ]
         workspaces = WorkspacesSidebar(project: project, hooks: hooks)
         super.init(background: Theme.Color.surfaceSidebar)
@@ -74,8 +74,10 @@ package final class SidebarView: Surface {
 
     private func render() {
         guard let project else { return }
+        let keymap = project.app?.settings.keymap ?? [:]
         for item in modeItems {
             item.isSelected = project.mode == item.mode
+            item.toolTip = Keymap.tip(item.name, command: item.command, in: keymap)
             switch item.mode {
             case .workspaces:
                 // The worst status of the whole project and the ring of an event not seen, as on the project
@@ -149,6 +151,9 @@ package final class SidebarView: Surface {
 /// One mode item: icon, title, worst status dot, count.
 private final class ModeItem: Surface {
     let mode: WorkMode
+    let name: String
+    /// The Keymap command that shows the mode, whose shortcut the tooltip names.
+    let command: String
     var onPick: (() -> Void)?
     var isSelected = false {
         didSet {
@@ -162,8 +167,10 @@ private final class ModeItem: Surface {
     private let dot = StatusDotView(diameter: Metrics.dotMedium)
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
 
-    init(_ mode: WorkMode, title: String, icon: Icon) {
+    init(_ mode: WorkMode, title: String, icon: Icon, command: String) {
         self.mode = mode
+        self.name = title
+        self.command = command
         self.icon = IconView(icon, size: SidebarMetrics.itemIcon, color: Theme.Color.textBody)
         self.title = TextLabel(title, style: DesignTokens.Text.body, color: Theme.Color.textBody)
         super.init(cornerRadius: DesignTokens.Radius.sm)

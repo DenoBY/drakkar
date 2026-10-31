@@ -493,8 +493,28 @@ package enum Keymap {
         in keymap: [String: String],
         fixed: [FixedKey] = menuFixedKeys
     ) -> String? {
+        shortcut(ofCommand: id, in: keymap, fixed: fixed)?.text
+    }
+
+    /// The shortcut of the app menu command `id` once clashes are settled; `nil` when it has none.
+    package static func shortcut(
+        ofCommand id: String,
+        in keymap: [String: String],
+        fixed: [FixedKey] = menuFixedKeys
+    ) -> Shortcut? {
         guard let command = commands.first(where: { $0.id == id }) else { return nil }
-        return keys(of: command, in: keymap, fixed: fixed)
+        return shortcut(of: command, in: keymap, fixed: fixed)
+    }
+
+    /// A tooltip of `name` with the shortcut of the app menu command `id`, as `New tab (⌘T)`; `name`
+    /// alone when the command has none.
+    package static func tip(
+        _ name: String,
+        command id: String,
+        in keymap: [String: String],
+        fixed: [FixedKey] = menuFixedKeys
+    ) -> String {
+        keys(ofCommand: id, in: keymap, fixed: fixed).map { "\(name) (\($0))" } ?? name
     }
 
     /// The shortcut of a tree command as its menu item shows it, as `⌘C`; `nil` when it has none.

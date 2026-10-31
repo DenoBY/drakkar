@@ -60,6 +60,8 @@ extension EditorPane {
             needsLayout = true
         }
         modeSwitch?.mode = mode
+        let keymap = store.project?.app?.settings.keymap ?? [:]
+        modeSwitch?.cycleKeys = Keymap.keys(ofCommand: "markdownPreview", in: keymap)
         if mode != markdownMode { switchMode(to: mode) }
     }
 

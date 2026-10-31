@@ -440,7 +440,8 @@ extension EditorPane: CodeTextViewCommands {
         return CodeMenuContext(
             hasDefinition: store.languageFeatures(of: document)?.hasDefinition == true,
             review: review,
-            path: store.absolutePath(document.path, in: document.copy)
+            path: store.absolutePath(document.path, in: document.copy),
+            replaceKeys: Keymap.keys(ofCommand: "replaceInFile", in: store.project?.app?.settings.keymap ?? [:])
         )
     }
 
