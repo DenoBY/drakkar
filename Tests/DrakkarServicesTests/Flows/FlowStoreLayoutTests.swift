@@ -261,7 +261,7 @@ struct FlowStoreLayoutTests {
             FlowPluginExport.allFiles(of: after, imported: []) == FlowPluginExport.allFiles(of: before, imported: [])
         )
         let part = { (flow: Flow) in
-            FlowPluginExport.part(ofSet: "planning", in: flow).map { FlowPluginExport.allFiles(of: $0, imported: []) }
+            flow.part(ofSet: "planning").map { FlowPluginExport.allFiles(of: $0, imported: []) }
         }
         #expect(part(after) != nil && part(after) == part(before))
 

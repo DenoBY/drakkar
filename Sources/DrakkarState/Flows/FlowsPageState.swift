@@ -106,11 +106,11 @@ package final class FlowsPageState {
     /// Plugins that run something, each shown with what it runs until the user allows it or not,
     /// in the order they were asked about.
     package private(set) var pluginQuestions: [FlowPluginQuestion] = []
-    /// The flow Import › Claude plugin from git… asks a repository for, by slug.
+    /// The flow Import › plugin from git… asks a repository for, by slug.
     package var gitImportFlow: String?
     package var gitSource = ""
-    /// The agents and skills of `~/.claude` to pick from while that sheet is open.
-    package var homeItems: [ClaudeHomeItem]?
+    /// The agents and skills of the agent's home folder to pick from while that sheet is open.
+    package var homeItems: [AgentHomeItem]?
     /// The paths of the picked ones.
     package var homePicked: Set<String> = []
     /// What an import, update or export is doing or why it or a change of the flow failed, under the

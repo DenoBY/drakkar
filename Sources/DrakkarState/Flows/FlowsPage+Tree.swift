@@ -127,11 +127,13 @@ extension FlowsPage {
     ///   - flow: The flow, a new line or set not saved yet included.
     ///   - waiting: Ids of the lines waiting for Allow.
     ///   - plugins: The status of each plugin line, by line id.
+    ///   - dialect: The agent's words for events and tools.
     /// - Returns: The top-level rows.
     package static func tree(
         of flow: Flow,
         waiting: Set<String> = [],
-        plugins: [String: FlowPluginStatus] = [:]
+        plugins: [String: FlowPluginStatus] = [:],
+        dialect: any FlowDialect
     ) -> [FlowTreeNode] {
         let known = Set(flow.sets.map(\.id))
         let roles = Set(
@@ -149,7 +151,7 @@ extension FlowsPage {
                 !line.isPlugin && !isUnderRole(line)
                     && flow.setOf(line).flatMap { known.contains($0) ? $0 : nil } == set
             }
-            return byKind(lines).map { lineNode($0, in: flow, waiting: waiting) }
+            return byKind(lines).map { lineNode($0, in: flow, waiting: waiting, dialect: dialect) }
         }
         let sets = flow.sets.map { set in
             FlowTreeNode(
@@ -162,7 +164,9 @@ extension FlowsPage {
                 children: rows(inSet: set.id)
             )
         }
-        let pluginRows = flow.lines.filter(\.isPlugin).map { pluginNode($0, status: plugins[$0.id]) }
+        let pluginRows = flow.lines.filter(\.isPlugin).map {
+            pluginNode($0, status: plugins[$0.id], dialect: dialect)
+        }
         return sets + pluginRows + rows(inSet: nil)
     }
 
@@ -188,7 +192,12 @@ extension FlowsPage {
         }
     }
 
-    private static func lineNode(_ line: FlowLine, in flow: Flow, waiting: Set<String>) -> FlowTreeNode {
+    private static func lineNode(
+        _ line: FlowLine,
+        in flow: Flow,
+        waiting: Set<String>,
+        dialect: any FlowDialect
+    ) -> FlowTreeNode {
         let isWaiting = waiting.contains(line.id)
         let isActive = flow.isActive(line)
         var children: [FlowTreeNode] = []
@@ -218,7 +227,7 @@ extension FlowsPage {
                 if case .roleDone(let done) = child.kind { return done.role == line.id }
                 return false
             }
-            .map { lineNode($0, in: flow, waiting: waiting) }
+            .map { lineNode($0, in: flow, waiting: waiting, dialect: dialect) }
         default:
             break
         }
@@ -226,7 +235,7 @@ extension FlowsPage {
             item: .line(line),
             selection: .line(line.id),
             name: treeName(of: line),
-            when: isWaiting ? "waits for Allow" : when(of: line, in: flow),
+            when: isWaiting ? "waits for Allow" : when(of: line, in: flow, dialect: dialect),
             isWaiting: isWaiting,
             isOff: !isActive,
             check: isWaiting ? .waiting : !line.enabled ? .off : isActive ? .on : .held,
@@ -241,7 +250,11 @@ extension FlowsPage {
         return "Untitled"
     }
 
-    private static func pluginNode(_ line: FlowLine, status: FlowPluginStatus?) -> FlowTreeNode {
+    private static func pluginNode(
+        _ line: FlowLine,
+        status: FlowPluginStatus?,
+        dialect: any FlowDialect
+    ) -> FlowTreeNode {
         var when = ""
         var isWaiting = false
         switch status {
@@ -254,7 +267,7 @@ extension FlowsPage {
         case let other?:
             when = pluginDetail(other)
         }
-        let entries = status?.plugin.map { pluginEntries($0.contents) } ?? []
+        let entries = status?.plugin.map { pluginEntries($0.contents, dialect: dialect) } ?? []
         return FlowTreeNode(
             item: .plugin(line, status),
             selection: .plugin(line.id),
@@ -277,7 +290,7 @@ extension FlowsPage {
     }
 
     /// What an imported plugin holds as rows of the tree: skills, agents as roles, hooks.
-    package static func pluginEntries(_ contents: FlowPluginContents) -> [FlowPluginEntry] {
+    package static func pluginEntries(_ contents: FlowPluginContents, dialect: any FlowDialect) -> [FlowPluginEntry] {
         let skills = contents.skills.map {
             FlowPluginEntry(kind: .skill, name: $0.name, detail: $0.description, id: "skill:" + $0.name)
         }
@@ -288,7 +301,7 @@ extension FlowsPage {
             FlowPluginEntry(
                 kind: .hook,
                 name: hook.matcher.isEmpty ? hook.event : "\(hook.event) · \(hook.matcher)",
-                detail: "\(hookWhen(hook)): \(hook.handler)",
+                detail: "\(hookWhen(hook, dialect: dialect)): \(hook.handler)",
                 hook: hook,
                 id: "hook:\(index)"
             )
@@ -300,7 +313,7 @@ extension FlowsPage {
 
     /// When `line` acts, in plain words, under its name in the tree: `always`, `before plan approval`,
     /// `when Worker finishes`, `at session end`; empty for a plugin.
-    package static func when(of line: FlowLine, in flow: Flow) -> String {
+    package static func when(of line: FlowLine, in flow: Flow, dialect: any FlowDialect) -> String {
         switch line.kind {
         case .rule: "always"
         case .ruleWhenFits: "when it fits"
@@ -308,35 +321,19 @@ extension FlowsPage {
         case .role: "the agent hands work to it"
         case .roleDone(let done): "when \(roleTitle(done.role, in: flow)) finishes"
         case .messageCommand: "on each message"
-        case .toolCheck(let check): "\(timingWord(check.timing)) \(toolPhrase(check.tools))"
+        case .toolCheck(let check): "\(timingWord(check.timing)) \(toolPhrase(check.tools, dialect: dialect))"
         case .finishCheck(let check): finishWhen(check, in: flow)
-        case .rawHook(let hook): eventPhrase(hook.event) ?? hook.event
+        case .rawHook(let hook): dialect.eventPhrase(hook.event) ?? hook.event
         case .plugin: ""
         }
     }
 
     /// When a plugin's entry acts, in plain words: `the agent loads it`, `after Edit, Write`.
-    package static func when(of entry: FlowPluginEntry) -> String {
+    package static func when(of entry: FlowPluginEntry, dialect: any FlowDialect) -> String {
         switch entry.kind {
         case .skill: "the agent loads it"
         case .role: "the agent hands work to it"
-        case .hook: entry.hook.map(hookWhen) ?? entry.name
-        }
-    }
-
-    /// A Claude Code hook event in plain words, such as `at session end`; `nil` for one without.
-    package static func eventPhrase(_ event: String) -> String? {
-        switch event {
-        case "SessionStart": "at session start"
-        case "SessionEnd": "at session end"
-        case "UserPromptSubmit": "on each message"
-        case "PreToolUse": "before a tool"
-        case "PostToolUse": "after a tool"
-        case "Stop": "before finishing a reply"
-        case "SubagentStop": "when a subagent finishes"
-        case "PreCompact": "before compaction"
-        case "Notification": "on a notification"
-        default: nil
+        case .hook: entry.hook.map { hookWhen($0, dialect: dialect) } ?? entry.name
         }
     }
 
@@ -350,10 +347,10 @@ extension FlowsPage {
 
     /// The tools of a tool check for the tree: `plan approval`, `Edit, Write`, the first two then `…`;
     /// `any tool` for none.
-    private static func toolPhrase(_ tools: String) -> String {
+    private static func toolPhrase(_ tools: String, dialect: any FlowDialect) -> String {
         let names = tools.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard !names.isEmpty else { return "any tool" }
-        if names.contains("ExitPlanMode") { return "plan approval" }
+        if names.contains(dialect.planApprovalTool) { return "plan approval" }
         return names.prefix(2).joined(separator: ", ") + (names.count > 2 ? "…" : "")
     }
 
@@ -363,15 +360,13 @@ extension FlowsPage {
     }
 
     /// A plugin hook's moment: a tool hook with a matcher names its tools, `after Edit, Write`.
-    private static func hookWhen(_ hook: FlowPluginHook) -> String {
+    private static func hookWhen(_ hook: FlowPluginHook, dialect: any FlowDialect) -> String {
         let tools = hook.matcher.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }.joined(separator: ", ")
-        switch hook.event {
-        case "PreToolUse" where !tools.isEmpty: return "before \(tools)"
-        case "PostToolUse" where !tools.isEmpty: return "after \(tools)"
-        case "PostToolUseFailure" where !tools.isEmpty: return "after failed \(tools)"
-        default: return eventPhrase(hook.event) ?? hook.event
-        }
+        guard !tools.isEmpty,
+            let timing = FlowToolCheck.Timing.allCases.first(where: { dialect.event(of: $0.moment) == hook.event })
+        else { return dialect.eventPhrase(hook.event) ?? hook.event }
+        return "\(timingWord(timing)) \(tools)"
     }
 }
 

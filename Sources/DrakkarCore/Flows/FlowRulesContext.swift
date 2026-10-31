@@ -2,9 +2,6 @@ import Foundation
 
 /// The Always rules of a flow as the context of a starting session.
 package struct FlowRulesContext: Sendable, Hashable {
-    /// The longest text a session gets; Claude Code keeps hook context small, so longer rules are cut.
-    package static let limit = 10_000
-
     /// The last line of the block: where the flow lives and that only the user changes it.
     package static let toolsLine =
         "Drakkar flows hold how you work in this project; change them only with the drakkar flow tools, "
@@ -21,8 +18,9 @@ package struct FlowRulesContext: Sendable, Hashable {
     ///
     /// - Parameters:
     ///   - flow: The project's flow.
-    ///   - limit: The longest text; rules past it are cut at a line break with a note saying so.
-    package init?(flow: Flow, limit: Int = Self.limit) {
+    ///   - limit: The longest text the agent takes (`FlowDialect.rulesLimit`); rules past it are cut
+    ///     at a line break with a note saying so.
+    package init?(flow: Flow, limit: Int) {
         guard flow.lines.contains(where: \.enabled) else { return nil }
         let rules: [String] = flow.lines.compactMap { line in
             guard line.enabled, case .rule(let text) = line.kind else { return nil }

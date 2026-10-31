@@ -137,7 +137,7 @@ struct FlowCheckRunnerTests {
         {
             let body = try JSONSerialization.data(withJSONObject: input)
             let current = harness.store.flows.flow(forProject: project.project.root)?.line(line)
-            let check = (written ?? current).flatMap(FlowHooks.fingerprint(of:))
+            let check = (written ?? current)?.checkFingerprint
             let request = FlowCheckRequest(agentID: agent ?? self.agent, line: line, check: check, body: body)
             guard let data = await harness.store.flowChecks.reply(to: request) else { return nil }
             return try JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -507,7 +507,7 @@ struct FlowCheckRunnerTests {
                 to: FlowCheckRequest(
                     agentID: pane.agentID,
                     line: "plan",
-                    check: FlowHooks.fingerprint(of: plan),
+                    check: plan.checkFingerprint,
                     body: body
                 )
             )

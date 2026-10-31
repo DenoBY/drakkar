@@ -3,69 +3,6 @@ import DrakkarCore
 import Foundation
 import os
 
-/// The plugins imported into flows, the agents and skills of `~/.claude`, and Export.
-package protocol FlowPluginImports: Sendable {
-    /// Every imported plugin, read from disk; one whose copy can't be read says why.
-    func imported() async -> ImportedFlowPlugins
-
-    /// Copies the plugin in `folder` to a hidden staging folder and reads what it holds.
-    ///
-    /// - Throws: `FlowPluginError`.
-    func stage(folder: URL) async throws(FlowPluginError) -> FlowPluginStage
-
-    /// Clones the plugin at `input` (a URL or `owner/repo`) to a hidden staging folder.
-    ///
-    /// - Throws: `FlowPluginError`.
-    func stage(git input: String) async throws(FlowPluginError) -> FlowPluginStage
-
-    /// Clones the imported plugin `slug` again from its repository.
-    ///
-    /// - Throws: `FlowPluginError.notFromGit` for a plugin from a folder.
-    func stageUpdate(of slug: String) async throws(FlowPluginError) -> FlowPluginStage
-
-    /// Keeps a staged plugin as the plugin's newest copy, next to the copy projects load.
-    ///
-    /// - Parameters:
-    ///   - stage: The staged plugin as it was shown.
-    ///   - allowing: The user's Allow of what it runs, as shown.
-    /// - Returns: The plugin; without Allow, a copy that runs something waits for it (projects keep
-    ///   loading the copy allowed before), unless the user allowed exactly this before.
-    /// - Throws: `FlowPluginError`; `changedSince` when the staged files no longer match.
-    func commit(_ stage: FlowPluginStage, allowing: Bool) async throws(FlowPluginError) -> ImportedFlowPlugin
-
-    /// Deletes a staged plugin.
-    func discard(_ stage: FlowPluginStage) async
-
-    /// Copies the imported plugin `slug` again, with what its links out lead to copied in, for the
-    /// Allow question to show; nothing changes until the stage is committed.
-    ///
-    /// - Throws: `FlowPluginError`.
-    func stageCopy(of slug: String) async throws(FlowPluginError) -> FlowPluginStage
-
-    /// Allows what the imported plugin `slug` runs, if it still runs what `shownKey` stands for.
-    ///
-    /// - Throws: `FlowPluginError.changedSince`, `notImported`, `writeFailed`.
-    func allow(_ slug: String, as shownKey: String) async throws(FlowPluginError)
-
-    /// Deletes the imported plugin `slug`.
-    func remove(_ slug: String) async
-
-    /// The agents, skills and commands of `~/.claude`, read only.
-    func claudeHomeItems() async -> [ClaudeHomeItem]
-
-    /// Writes `flow` as a standalone Claude Code plugin into the new folder `folder`.
-    ///
-    /// - Parameters:
-    ///   - flow: The flow, or the part of it a set exports as (``FlowPluginExport/part(ofSet:in:)``),
-    ///     lines waiting for Allow already off; its slug names the plugin.
-    ///   - imported: The imported plugins, named in its README.
-    ///   - label: The plugin's description and origin.
-    ///   - folder: A folder that does not exist yet.
-    /// - Throws: `FlowPluginError.exportExists`, `writeFailed`.
-    func export(_ flow: Flow, imported: [ImportedFlowPlugin], label: FlowPluginExport.Label, to folder: URL)
-        async throws(FlowPluginError)
-}
-
 /// Imported plugins under `<AppSupport>/flow-plugins/imported/<slug>@<version>/`, their sources and
 /// copies in `flow-plugins/imported.json`, Allows in `<AppSupport>/flow-plugin-approvals.json`.
 ///
@@ -881,6 +818,25 @@ package actor FlowPluginImporter: FlowPluginImports {
         data(folder, path)
     }
 
+    @concurrent
+    nonisolated package func contents(ofCopy folder: URL) async -> FlowPluginContents? {
+        try? Self.contents(of: folder)
+    }
+
+    @concurrent
+    nonisolated package func file(of part: FlowPluginPart, named name: String, in folder: URL) async
+        -> FlowPluginFile?
+    {
+        let path: String? =
+            switch part {
+            case .skill: Self.skillFile(named: name, in: folder)
+            case .agent: Self.agentFile(named: name, in: folder)
+            case .hooks: Self.hooksFile
+            }
+        guard let path, let data = Self.file(path, in: folder) else { return nil }
+        return FlowPluginFile(path: path, data: data)
+    }
+
     /// The home folder without a trailing slash, for `~` in a source's text.
     package static var home: String {
         var path = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
@@ -900,11 +856,11 @@ package actor FlowPluginImporter: FlowPluginImports {
 
     // MARK: - ~/.claude
 
-    package func claudeHomeItems() -> [ClaudeHomeItem] {
-        var items: [ClaudeHomeItem] = []
+    package func homeItems() -> [AgentHomeItem] {
+        var items: [AgentHomeItem] = []
         for file in Self.entries(claudeHome, "agents") where file.hasSuffix(".md") {
             guard let text = readText(claudeHome.appending(path: "agents/\(file)")) else { continue }
-            items.append(.agent(file: file, text: text))
+            items.append(ClaudeHomeItems.agent(file: file, text: text))
         }
         for folder in Self.entries(claudeHome, "skills") {
             let skill = claudeHome.appending(path: "skills/\(folder)", directoryHint: .isDirectory)
@@ -912,14 +868,18 @@ package actor FlowPluginImporter: FlowPluginImports {
             // Read only, like everything in ~/.claude: the files are copied when the user adds the skill.
             do throws(FlowFileError) {
                 let contents = try FlowSkillFolder.read(skill)
-                items.append(.skill(folder: folder, text: text, files: contents.files, left: contents.skipped))
+                items.append(
+                    ClaudeHomeItems.skill(folder: folder, text: text, files: contents.files, left: contents.skipped)
+                )
             } catch {
-                items.append(.skill(folder: folder, text: text, left: ["the other files: \(error.message)"]))
+                items.append(
+                    ClaudeHomeItems.skill(folder: folder, text: text, left: ["the other files: \(error.message)"])
+                )
             }
         }
         for file in Self.entries(claudeHome, "commands") where file.hasSuffix(".md") {
             guard let text = readText(claudeHome.appending(path: "commands/\(file)")) else { continue }
-            items.append(.command(file: file, text: text))
+            items.append(ClaudeHomeItems.command(file: file, text: text))
         }
         return items
     }
@@ -936,7 +896,7 @@ package actor FlowPluginImporter: FlowPluginImports {
     package func export(
         _ flow: Flow,
         imported: [ImportedFlowPlugin],
-        label: FlowPluginExport.Label,
+        label: FlowExportLabel,
         to folder: URL
     ) throws(FlowPluginError) {
         let path = folder.path(percentEncoded: false)

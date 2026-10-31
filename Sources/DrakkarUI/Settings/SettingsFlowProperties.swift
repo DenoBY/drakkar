@@ -16,7 +16,7 @@ struct FlowLineProperties: View {
             ForEach(FlowsPage.paneRows(of: line), id: \.self) { row in
                 FlowPropertyRow(
                     label: label(row),
-                    caption: FlowsPage.caption(for: row, of: line, in: flow),
+                    caption: FlowsPage.caption(for: row, of: line, in: flow, dialect: model.app.flows.dialect),
                     // The set row's only caption says its set is off.
                     captionColor: row == .set ? Theme.Color.statusWaiting : Theme.Color.textMuted
                 ) {
@@ -173,7 +173,7 @@ struct FlowLineProperties: View {
                 }
             }
         default:
-            words(FlowsPage.when(of: line, in: flow))
+            words(FlowsPage.when(of: line, in: flow, dialect: model.app.flows.dialect))
         }
     }
 
@@ -413,15 +413,17 @@ struct FlowLineProperties: View {
         }
     }
 
+    private var dialect: any FlowDialect { model.app.flows.dialect }
+
     @ViewBuilder private var eventRow: some View {
         if case .rawHook(let hook) = line.kind {
             select(
                 "event",
-                options: FlowsPage.hookEvents(with: hook.event).map {
+                options: FlowsPage.hookEvents(with: hook.event, dialect: dialect).map {
                     SettingsOption(
                         id: $0,
                         label: $0,
-                        note: FlowsPage.drakkarEvents.contains($0) ? "Drakkar’s" : FlowsPage.eventPhrase($0)
+                        note: dialect.ownEvents.contains($0) ? "Drakkar’s" : dialect.eventPhrase($0)
                     )
                 },
                 selected: hook.event,

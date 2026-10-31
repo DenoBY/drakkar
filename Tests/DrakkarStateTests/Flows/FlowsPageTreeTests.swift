@@ -180,7 +180,7 @@ extension FlowsPageTests {
 
     @Test("Default: the set on top with its lines by kind, a skill holding its files, the free lines below")
     func defaultTree() throws {
-        let tree = FlowsPage.tree(of: Self.defaultFlow)
+        let tree = FlowsPage.tree(of: Self.defaultFlow, dialect: flowDialect)
         #expect(tree.map(\.id) == ["set/planning", "line/keep-clean", "line/split-work"])
         let planning = tree[0]
         #expect(planning.name == "Planning")
@@ -208,7 +208,8 @@ extension FlowsPageTests {
         let tree = FlowsPage.tree(
             of: Self.strictFlow,
             waiting: ["tests"],
-            plugins: ["team": .waitingForAllow(Self.teamPlugin(waiting: true))]
+            plugins: ["team": .waitingForAllow(Self.teamPlugin(waiting: true))],
+            dialect: flowDialect
         )
         #expect(
             tree.map(\.id) == [
@@ -253,14 +254,22 @@ extension FlowsPageTests {
         #expect(Self.node("line/tests", in: tree)?.check == .waiting)
         #expect(when("precompact") == "before compaction")
 
-        let allowed = FlowsPage.tree(of: Self.strictFlow, plugins: ["team": .loads(Self.teamPlugin())])
+        let allowed = FlowsPage.tree(
+            of: Self.strictFlow,
+            plugins: ["team": .loads(Self.teamPlugin())],
+            dialect: flowDialect
+        )
         #expect(allowed[1].when.isEmpty && allowed[1].check == .on)
         var fresh = Self.teamPlugin(waiting: true)
         fresh.loadedFolder = nil
         #expect(
-            FlowsPage.tree(of: Self.strictFlow, plugins: ["team": .waitingForAllow(fresh)])[1].when == "waits for Allow"
+            FlowsPage.tree(of: Self.strictFlow, plugins: ["team": .waitingForAllow(fresh)], dialect: flowDialect)[1]
+                .when == "waits for Allow"
         )
-        #expect(FlowsPage.tree(of: Self.strictFlow, plugins: ["team": .missing])[1].when == "not imported on this Mac")
+        #expect(
+            FlowsPage.tree(of: Self.strictFlow, plugins: ["team": .missing], dialect: flowDialect)[1].when
+                == "not imported on this Mac"
+        )
     }
 
     @Test("A finish line whose role is gone sits at the top level after the roles; one of a role in a set goes with it")
@@ -279,7 +288,7 @@ extension FlowsPageTests {
             ],
             sets: [FlowSet(id: "review", name: "Review")]
         )
-        let tree = FlowsPage.tree(of: flow)
+        let tree = FlowsPage.tree(of: flow, dialect: flowDialect)
         #expect(
             tree.map(\.id) == [
                 "set/review", "line/rule", "line/reviewer", "line/orphan", "line/not-a-role", "line/status",
@@ -302,7 +311,7 @@ extension FlowsPageTests {
         var lost = FlowLine(id: "lost", title: "Lost", kind: .rule(text: "x"))
         lost.set = "gone"
         flow.lines.append(lost)
-        let tree = FlowsPage.tree(of: flow)
+        let tree = FlowsPage.tree(of: flow, dialect: flowDialect)
         let planning = tree[0]
         #expect(planning.isOff && planning.check == .off)
         #expect(planning.children.allSatisfy { $0.isOff })
@@ -321,7 +330,7 @@ extension FlowsPageTests {
         let flow = Self.defaultFlow
         func line(_ id: String, in flow: Flow) throws -> FlowLine { try #require(flow.line(id)) }
         func caption(_ row: FlowPaneRow, _ id: String, in flow: Flow) throws -> String? {
-            FlowsPage.caption(for: row, of: try line(id, in: flow), in: flow)?.text
+            FlowsPage.caption(for: row, of: try line(id, in: flow), in: flow, dialect: flowDialect)?.text
         }
 
         #expect(FlowsPage.kindLabel(of: try line("plan", in: flow)) == "Skill")
@@ -334,7 +343,7 @@ extension FlowsPageTests {
             "ctx", "swift", "release-notes", "worker", "worker-done", "status", "plan-gate", "format", "tests",
             "precompact",
         ]
-        .map { id in strict.line(id).map(FlowsPage.technical(of:)) }
+        .map { id in strict.line(id).map { FlowsPage.technical(of: $0, dialect: flowDialect) } }
         #expect(
             technical == [
                 "SessionStart · in context", "read on demand", "Skill · drakkar:release-notes", "subagent · worker",
@@ -342,9 +351,11 @@ extension FlowsPageTests {
                 "Stop · when files changed", "PreCompact · auto",
             ]
         )
-        #expect(FlowsPage.technical(of: try line("end-hook", in: flow)) == "SessionEnd")
+        #expect(FlowsPage.technical(of: try line("end-hook", in: flow), dialect: flowDialect) == "SessionEnd")
 
-        let gate = try #require(FlowsPage.caption(for: .when, of: try line("plan-gate", in: flow), in: flow))
+        let gate = try #require(
+            FlowsPage.caption(for: .when, of: try line("plan-gate", in: flow), in: flow, dialect: flowDialect)
+        )
         #expect(gate.text == "before plan approval · PreToolUse")
         #expect(gate.parts.map(\.isTechnical) == [false, true])
         #expect(try caption(.when, "plan", in: flow) == "Skill · drakkar:plan")
@@ -389,17 +400,21 @@ extension FlowsPageTests {
         #expect(FlowsPage.paneRows(of: try line("tests", in: strict)) == [.kind, .when, .does, .runs, .set])
         #expect(FlowsPage.paneRows(of: try line("precompact", in: strict)) == [.kind, .event, .matcher, .set])
 
-        let entries = FlowsPage.pluginEntries(Self.teamPlugin().contents)
-        #expect(entries.map(FlowsPage.when(of:)).first == "the agent loads it")
+        let entries = FlowsPage.pluginEntries(Self.teamPlugin().contents, dialect: flowDialect)
+        #expect(entries.map { FlowsPage.when(of: $0, dialect: flowDialect) }.first == "the agent loads it")
         #expect(
-            entries.map { FlowsPage.technical(of: $0, plugin: "team-conventions") }.first
+            entries.map { FlowsPage.technical(of: $0, plugin: "team-conventions", dialect: flowDialect) }.first
                 == "Skill · team-conventions:commits"
         )
-        #expect(entries.last.map(FlowsPage.when(of:)) == "after Edit, Write")
+        #expect(entries.last.map { FlowsPage.when(of: $0, dialect: flowDialect) } == "after Edit, Write")
         #expect(
-            entries.last.map { FlowsPage.technical(of: $0, plugin: "team-conventions") } == "PostToolUse · Edit|Write"
+            entries.last.map { FlowsPage.technical(of: $0, plugin: "team-conventions", dialect: flowDialect) }
+                == "PostToolUse · Edit|Write"
         )
-        #expect(entries[4].kind == .role && FlowsPage.when(of: entries[4]) == "the agent hands work to it")
+        #expect(
+            entries[4].kind == .role
+                && FlowsPage.when(of: entries[4], dialect: flowDialect) == "the agent hands work to it"
+        )
     }
 
     @Test("The editor's text is the line's own field and goes back into it; a binary file is read only")
@@ -466,7 +481,7 @@ extension FlowsPageTests {
     func showAndCollapse() throws {
         let flow = Self.defaultFlow
         let page = FlowsPageState()
-        var tree = FlowsPage.tree(of: flow)
+        var tree = FlowsPage.tree(of: flow, dialect: flowDialect)
         let planning = tree[0]
         let plan = try #require(Self.node("line/plan", in: tree))
         // Collapsed until the user expands them, or a row under them is selected, as a line the Set
@@ -487,7 +502,7 @@ extension FlowsPageTests {
         page.show(flow: "default", line: "keep-clean")
         #expect(page.isExpanded(planning, in: "default"))
         page.select(.file(line: "plan", path: "critic-code.md"))
-        tree = FlowsPage.tree(of: flow)
+        tree = FlowsPage.tree(of: flow, dialect: flowDialect)
         page.toggle(tree[0], in: "default")
         #expect(!page.isExpanded(tree[0], in: "default"))
         #expect(page.selection == .set("planning"))
@@ -506,7 +521,7 @@ extension FlowsPageTests {
 
     @Test("A new line shows in the tree where it goes and keeps its row selected once its first save names it")
     func newLineInTree() async throws {
-        let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil)
+        let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
         await flows.start()
         let page = FlowsPageState()
         page.add(.rule, to: "default", set: "planning")
@@ -540,11 +555,11 @@ extension FlowsPageTests {
 
     @Test("Delete selects the first skill; Undo brings the line back at its place and selects it in sight")
     func deleteAndUndoLine() async throws {
-        let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil)
+        let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
         await flows.start()
         let page = FlowsPageState()
         page.select(.line("only-plan"))
-        let planning = FlowsPage.tree(of: Self.defaultFlow)[0]
+        let planning = FlowsPage.tree(of: Self.defaultFlow, dialect: flowDialect)[0]
         page.toggle(planning, in: "default")
         #expect(page.selection == .set("planning"))
         page.select(.line("only-plan"))
@@ -573,16 +588,25 @@ extension FlowsPageTests {
 
     @Test("Undo shows the flow it was deleted from; a failed Undo takes the offer down")
     func undoInOtherFlow() async throws {
-        let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow, Self.strictFlow]), plugins: nil)
+        let flows = FlowsStore(
+            store: FakeFlowStore([Self.defaultFlow, Self.strictFlow]),
+            plugins: nil,
+            dialect: flowDialect
+        )
         await flows.start()
         let page = FlowsPageState()
         page.flow = "default"
         try await page.delete(.line("keep-clean"), in: "default", flows: flows)
-        page.showFlow(try #require(flows.flow("strict-review")))
+        page.showFlow(try #require(flows.flow("strict-review")), flows: flows)
         #expect(page.flow == "strict-review")
         // The first row, its set, which stays collapsed.
         #expect(page.selection == .set("swift"))
-        #expect(!page.isExpanded(FlowsPage.tree(of: try #require(flows.flow("strict-review")))[0], in: "strict-review"))
+        #expect(
+            !page.isExpanded(
+                FlowsPage.tree(of: try #require(flows.flow("strict-review")), dialect: flowDialect)[0],
+                in: "strict-review"
+            )
+        )
         try await page.undoDeletion(flows: flows)
         #expect(page.flow == "default")
         #expect(page.selection == .line("keep-clean"))
@@ -599,7 +623,7 @@ extension FlowsPageTests {
         "Delete file selects SKILL.md and drops the file's late saves; Undo brings it back from the Trash and opens it"
     )
     func deleteAndUndoFile() async throws {
-        let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil)
+        let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
         await flows.start()
         let page = FlowsPageState()
         page.select(.line("plan"))
@@ -628,7 +652,7 @@ extension FlowsPageTests {
 
     @Test("Delete set leaves its lines and selects the first skill; Undo puts the set back with them and selects it")
     func deleteAndUndoSet() async throws {
-        let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil)
+        let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
         await flows.start()
         let page = FlowsPageState()
         page.select(.set("planning"))
@@ -652,7 +676,12 @@ extension FlowsPageTests {
     )
     func removeAndUndoPlugin() async throws {
         let imports = FakeFlowImports([Self.teamPlugin()])
-        let flows = FlowsStore(store: FakeFlowStore([Self.strictFlow]), plugins: nil, imports: imports)
+        let flows = FlowsStore(
+            store: FakeFlowStore([Self.strictFlow]),
+            plugins: nil,
+            imports: imports,
+            dialect: flowDialect
+        )
         await flows.start()
         let page = FlowsPageState()
         page.select(.pluginItem(plugin: "team", item: "skill:commits"))
@@ -689,7 +718,12 @@ extension FlowsPageTests {
         other.slug = "other"
         other.name = "Other"
         let imports = FakeFlowImports([Self.teamPlugin()])
-        let flows = FlowsStore(store: FakeFlowStore([Self.strictFlow, other]), plugins: nil, imports: imports)
+        let flows = FlowsStore(
+            store: FakeFlowStore([Self.strictFlow, other]),
+            plugins: nil,
+            imports: imports,
+            dialect: flowDialect
+        )
         await flows.start()
         let page = FlowsPageState()
         try await page.delete(.plugin("team"), in: "strict-review", flows: flows)
@@ -705,7 +739,7 @@ extension FlowsPageTests {
     @Test("An editor writes where it opened; a save to a line or file deleted, renamed or gone since is dropped")
     func editorSaves() async throws {
         let store = FakeFlowStore([Self.defaultFlow])
-        let flows = FlowsStore(store: store, plugins: nil)
+        let flows = FlowsStore(store: store, plugins: nil, dialect: flowDialect)
         await flows.start()
         let page = FlowsPageState()
         page.select(.line("keep-clean"))

@@ -15,11 +15,11 @@ extension FlowsPage {
     // MARK: - Allow
 
     /// The head of the yellow box of a line waiting for Allow, before what it runs.
-    package static func allowHead(_ reason: FlowWaitReason) -> String {
+    package static func allowHead(_ reason: FlowWaitReason, dialect: any FlowDialect) -> String {
         let then = "It runs only after you allow it:"
         return switch reason {
         case .added: "The agent changed this line. \(then)"
-        case .imported: "This line came from ~/.claude and runs something. \(then)"
+        case .imported: "This line came from \(dialect.homeFolder) and runs something. \(then)"
         case .runsCommand, .runsScript: "This line runs something. \(then)"
         case .outside: "This line changed outside Drakkar. \(then)"
         }
@@ -33,13 +33,13 @@ extension FlowsPage {
     }
 
     /// When a waiting line runs and for how long, under ``allowText(of:)``: `Runs before finishing a
-    /// reply · up to 600 s`; `nil` for a skill or rule, which run as claude loads them.
-    package static func allowWhen(of line: FlowLine, in flow: Flow) -> String? {
+    /// reply · up to 600 s`; `nil` for a skill or rule, which run as the agent loads them.
+    package static func allowWhen(of line: FlowLine, in flow: Flow, dialect: any FlowDialect) -> String? {
         switch line.kind {
         case .rule, .ruleWhenFits, .skill, .role, .plugin: return nil
         case .roleDone, .messageCommand, .toolCheck, .finishCheck, .rawHook: break
         }
-        let runs = "Runs " + when(of: line, in: flow)
+        let runs = "Runs " + when(of: line, in: flow, dialect: dialect)
         guard let limit = line.timeLimit else { return runs }
         return runs + " · up to \(limit.components.seconds) s"
     }
@@ -73,12 +73,6 @@ extension FlowsPage {
         }
         let servers = contents.servers.map { "\($0.kind == .mcp ? "MCP" : "LSP") server \($0.name): \($0.launch)" }
         return hooks + contents.binFiles.map { "bin/" + $0 } + servers + contents.runningFiles
-    }
-
-    /// What the plugin copy `folder` holds, `nil` when it can't be read.
-    @concurrent
-    package static func contents(ofCopy folder: URL) async -> FlowPluginContents? {
-        try? FlowPluginImporter.contents(of: folder)
     }
 
     // MARK: - History
@@ -118,25 +112,5 @@ extension FlowsPage {
     nonisolated package static func unreadable(_ data: Data) -> UnreadableText? {
         if data.contains(0) { return .binary }
         return String(data: data, encoding: .utf8) == nil ? .notUTF8 : nil
-    }
-
-    // MARK: - Plugins
-
-    /// The file `entry` comes from in the plugin copy `folder`; `nil` when it is not found.
-    @concurrent
-    package static func file(of entry: FlowPluginEntry, in folder: URL) async -> FlowPluginEntryFile? {
-        let path: String? =
-            switch entry.kind {
-            case .skill: FlowPluginImporter.skillFile(named: entry.name, in: folder)
-            case .role: FlowPluginImporter.agentFile(named: entry.name, in: folder)
-            case .hook: FlowPluginImporter.hooksFile
-            }
-        guard let path, let data = FlowPluginImporter.file(path, in: folder) else { return nil }
-        let problem = unreadable(data)
-        return FlowPluginEntryFile(
-            path: path,
-            text: problem == nil ? String(data: data, encoding: .utf8) : nil,
-            unreadable: problem
-        )
     }
 }

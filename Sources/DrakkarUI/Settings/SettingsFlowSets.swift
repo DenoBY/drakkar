@@ -175,7 +175,7 @@ struct FlowPluginPane: View {
         .task(id: waitingPlugin?.loadedFolder) {
             before = nil
             guard let folder = waitingPlugin?.loadedFolder else { return }
-            before = await FlowsPage.contents(ofCopy: folder)
+            before = await model.app.flows.contents(ofCopy: folder)
         }
     }
 
@@ -265,9 +265,12 @@ struct FlowPluginItemPane: View {
                 }
                 FlowPropertyRow(
                     label: "When",
-                    caption: .technical(FlowsPage.technical(of: entry, plugin: pluginName))
+                    caption: .technical(
+                        FlowsPage.technical(of: entry, plugin: pluginName, dialect: model.app.flows.dialect)
+                    )
                 ) {
-                    Text(FlowsPage.when(of: entry)).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                    Text(FlowsPage.when(of: entry, dialect: model.app.flows.dialect)).font(fonts.field)
+                        .foregroundStyle(Theme.Color.textBody.color)
                 }
             }
             .padding(FlowsSettingsMetrics.propsInsets)
@@ -301,7 +304,7 @@ struct FlowPluginItemPane: View {
         // Read again after Update too, which gives the plugin a new copy.
         .task(id: FileSource(entry: entry, folder: folder)) {
             guard let folder else { return }
-            file = await FlowsPage.file(of: entry, in: folder)
+            file = await model.app.flows.file(of: entry, in: folder)
         }
     }
 

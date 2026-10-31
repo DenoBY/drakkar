@@ -62,8 +62,8 @@ package struct FlowPluginQuestion: Sendable, Hashable, Identifiable {
     }
 
     /// What allowing it means, under ``runs``.
-    package var note: String {
-        "Claude Code runs these in every project with this flow. "
+    package func note(dialect: any FlowDialect) -> String {
+        "\(dialect.product) runs these in every project with this flow. "
             + "Drakkar asks again when an update changes them."
     }
 }
@@ -72,16 +72,17 @@ extension FlowsPage {
     /// The status of every plugin line of `flow`, by line id.
     ///
     /// Enabled lines are taken in order: the first plugin with a name wins, a later one with the same
-    /// name (or `drakkar`, the flow's own) clashes. A disabled line never clashes, nor does one whose
-    /// copy can't be read: claude loads nothing of it.
+    /// name (or `ownPlugin`, the flow's own) clashes. A disabled line never clashes, nor does one whose
+    /// copy can't be read: the agent loads nothing of it.
     package static func pluginStatuses(
         of flow: Flow,
         imported: [ImportedFlowPlugin],
-        unreadable: [UnreadableFlowPlugin] = []
+        unreadable: [UnreadableFlowPlugin] = [],
+        ownPlugin: String
     ) -> [String: FlowPluginStatus] {
         let bySlug = Dictionary(imported.map { ($0.slug, $0) }, uniquingKeysWith: { first, _ in first })
         let unreadableBySlug = Dictionary(unreadable.map { ($0.slug, $0) }, uniquingKeysWith: { first, _ in first })
-        var taken: Set<String> = [FlowPluginWriter.pluginName]
+        var taken: Set<String> = [ownPlugin]
         var statuses: [String: FlowPluginStatus] = [:]
         for line in flow.lines {
             guard case .plugin(let slug) = line.kind else { continue }
@@ -104,8 +105,10 @@ extension FlowsPage {
 
     /// The imported plugins `flow` links into its projects: enabled lines without a clash, each to
     /// the copy the user allowed; an Update waiting for Allow keeps the copy before it.
-    package static func pluginLinks(of flow: Flow, imported: [ImportedFlowPlugin]) -> [FlowPluginLink] {
-        let statuses = pluginStatuses(of: flow, imported: imported)
+    package static func pluginLinks(of flow: Flow, imported: [ImportedFlowPlugin], ownPlugin: String)
+        -> [FlowPluginLink]
+    {
+        let statuses = pluginStatuses(of: flow, imported: imported, ownPlugin: ownPlugin)
         return flow.lines.compactMap { line in
             guard line.enabled, let plugin = statuses[line.id]?.plugin, let folder = plugin.loadedFolder else {
                 return nil
@@ -188,8 +191,8 @@ extension FlowsPage {
         return FlowLine(id: id, title: stage.contents.name, kind: .plugin(name: stage.slug))
     }
 
-    /// The lines `items` of `~/.claude` become in `flow`, with ids not yet taken there.
-    package static func lines(from items: [ClaudeHomeItem], in flow: Flow) -> [FlowLine] {
+    /// The lines `items` of the agent's home folder become in `flow`, with ids not yet taken there.
+    package static func lines(from items: [AgentHomeItem], in flow: Flow) -> [FlowLine] {
         var taken = Set(flow.lines.map(\.id))
         return items.map { item in
             let id = FlowSlug.make(from: item.line.id, taken: taken, fallback: "line")

@@ -1,18 +1,22 @@
 import DrakkarCore
 import SwiftUI
 
-/// Sizes of the Import › Agents and skills from ~/.claude sheet: the width of the flow menus' lists
-/// (Projects… is 320), a list that scrolls past ten rows.
-private enum ClaudeHomeSheetMetrics {
+/// Sizes of the Import › Agents and skills sheet: the width of the flow menus' lists (Projects… is
+/// 320), a list that scrolls past ten rows.
+private enum AgentHomeSheetMetrics {
     static let width = Scale.length(460)
     static let listHeight = Scale.length(320)
 }
 
-/// Import › Agents and skills from ~/.claude…: ticked agents become roles, skills and commands become
-/// skills of the flow; what a line cannot keep is named under it. `~/.claude` is only read.
-struct ClaudeHomeSheet: View {
+/// Import › Agents and skills from the agent's home folder….
+///
+/// Ticked agents become roles, skills and commands become skills of the flow; what a line cannot keep
+/// is named under it. The folder is only read.
+struct AgentHomeSheet: View {
     var flowName: String
-    var items: [ClaudeHomeItem]
+    /// The agent's home folder as shown, such as `~/.claude`.
+    var homeFolder: String
+    var items: [AgentHomeItem]
     @Binding var picked: Set<String>
     var add: () -> Void
     var cancel: () -> Void
@@ -20,7 +24,8 @@ struct ClaudeHomeSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
-            Text("Agents and skills from ~/.claude").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
+            Text("Agents and skills from \(homeFolder)").font(fonts.title)
+                .foregroundStyle(Theme.Color.textPrimary.color)
             Text("Ticked ones are copied into “\(flowName)” as roles and skills; the originals stay as they are.")
                 .font(fonts.small)
                 .foregroundStyle(Theme.Color.textMuted.color)
@@ -34,7 +39,7 @@ struct ClaudeHomeSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .chromeScrollers()
             }
-            .frame(height: ClaudeHomeSheetMetrics.listHeight)
+            .frame(height: AgentHomeSheetMetrics.listHeight)
             HStack(spacing: DesignTokens.Space.s10) {
                 Spacer()
                 Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
@@ -44,11 +49,11 @@ struct ClaudeHomeSheet: View {
             }
         }
         .padding(DesignTokens.Space.s20)
-        .frame(width: ClaudeHomeSheetMetrics.width)
+        .frame(width: AgentHomeSheetMetrics.width)
         .background(Theme.Color.surfaceChrome.color)
     }
 
-    private func row(_ item: ClaudeHomeItem) -> some View {
+    private func row(_ item: AgentHomeItem) -> some View {
         Toggle(
             isOn: Binding(
                 get: { picked.contains(item.id) },
@@ -60,7 +65,7 @@ struct ClaudeHomeSheet: View {
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                 HStack(spacing: DesignTokens.Space.s8) {
                     Text(item.line.title).font(fonts.field).foregroundStyle(Theme.Color.textPrimary.color)
-                    Text("\(kindName(item.kind)) · ~/.claude/\(item.path)")
+                    Text("\(kindName(item.kind)) · \(homeFolder)/\(item.path)")
                         .font(fonts.monoSmall)
                         .foregroundStyle(Theme.Color.textMuted.color)
                         .lineLimit(1)
@@ -77,7 +82,7 @@ struct ClaudeHomeSheet: View {
         .toggleStyle(.checkbox)
     }
 
-    private func kindName(_ kind: ClaudeHomeItem.Kind) -> String {
+    private func kindName(_ kind: AgentHomeItem.Kind) -> String {
         switch kind {
         case .agent: "role"
         case .skill: "skill"

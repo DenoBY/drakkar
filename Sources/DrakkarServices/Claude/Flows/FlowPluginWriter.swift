@@ -3,60 +3,6 @@ import DrakkarCore
 import Foundation
 import os
 
-/// A project for ``FlowPlugins/sync(flows:projects:)``: its folder should point at `flow`.
-package struct FlowPluginProject: Sendable, Hashable {
-    /// The project's root folder.
-    package var root: URL
-    /// Slug of the flow claude follows there; `nil` when there is none, which empties its folder.
-    package var flow: String?
-    /// Imported plugins the flow loads besides its own, allowed and without a clash of names.
-    package var plugins: [FlowPluginLink]
-
-    package init(root: URL, flow: String?, plugins: [FlowPluginLink] = []) {
-        self.root = root
-        self.flow = flow
-        self.plugins = plugins
-    }
-}
-
-/// An imported plugin linked into a project's plugin folder next to `drakkar`.
-package struct FlowPluginLink: Sendable, Hashable {
-    /// The link's name in the project's folder.
-    package var name: String
-    /// The plugin's folder.
-    package var folder: URL
-
-    package init(name: String, folder: URL) {
-        self.name = name
-        self.folder = folder
-    }
-}
-
-/// The flows built into Claude Code plugins, and the folder each project passes to `--plugin-dir`.
-package protocol FlowPlugins: Sendable {
-    /// Returns the folder `claude` gets with `--plugin-dir` in the project at `root`.
-    ///
-    /// - Parameter root: The project's root, symlinks resolved, so one project always has one folder.
-    /// - Returns: The folder, which may not exist yet.
-    nonisolated func projectFolder(forProject root: URL) -> URL
-
-    /// Builds every flow, drops the plugins of flows that are gone and points each project at its flow.
-    ///
-    /// A project whose flow is `nil`, missing or could not be built loses its folder, so nothing
-    /// passes a folder with no plugin in it.
-    ///
-    /// - Parameters:
-    ///   - flows: Every flow.
-    ///   - projects: The projects to link.
-    /// - Returns: The roots of the projects whose folder now points at their flow.
-    func sync(flows: [Flow], projects: [FlowPluginProject]) async -> Set<URL>
-
-    /// Sets the hook server the flows' checks post to, for the builds that follow.
-    ///
-    /// The port changes on every launch, so plugins built before this have no checks; sync again after it.
-    func useHookEndpoint(_ endpoint: HookEndpoint) async
-}
-
 /// Builds each flow into a Claude Code plugin and gives each project a folder that `--plugin-dir` loads.
 ///
 /// Layout under `<AppSupport>/flow-plugins/`:

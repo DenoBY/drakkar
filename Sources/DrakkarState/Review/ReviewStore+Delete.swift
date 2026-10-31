@@ -378,7 +378,7 @@ struct RemovalContext {
         guard !pids.isEmpty, !agentTokens.isEmpty else { return busy }
         let marked = await services.leftBehind.marked(
             among: pids,
-            carrying: ClaudeEnvironment.token,
+            carrying: DrakkarEnvironment.token,
             oneOf: agentTokens
         )
         return busy.mapValues { reasons in
@@ -773,7 +773,7 @@ extension ReviewStore {
         guard !found.isEmpty, let app = project?.app else { return ([], []) }
         let running = await app.services.leftBehind.stop(
             Set(found.map(\.pid)),
-            carrying: ClaudeEnvironment.token,
+            carrying: DrakkarEnvironment.token,
             oneOf: app.agentTokens
         )
         if !running.isEmpty {

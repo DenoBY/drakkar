@@ -135,40 +135,26 @@ package enum FlowsPage {
     /// for none.
     ///
     /// Read as the hooks read them: items are separated by commas, `Tool: pattern` and
-    /// `Tool(pattern)` name a pattern, and plain names are also separated by `|`. A tool Drakkar has no
-    /// words for keeps its name; the same words come once.
-    package static func toolWords(_ tools: String) -> String {
+    /// `Tool(pattern)` name a pattern, and plain names are also separated by `|`. A tool the agent's
+    /// dialect has no words for keeps its name; the same words come once.
+    package static func toolWords(_ tools: String, dialect: any FlowDialect) -> String {
         var words: [String] = []
         for item in tools.split(separator: ",") {
             let text = item.trimmingCharacters(in: .whitespaces)
-            if let (tool, pattern) = FlowHooks.splitPattern(text) {
-                words.append(tool == "Bash" ? "running \(pattern)" : "\(toolWord(tool) ?? tool) \(pattern)")
+            if let (tool, pattern) = dialect.splitToolPattern(text) {
+                words.append(
+                    tool == dialect.shellTool ? "running \(pattern)" : "\(dialect.toolWord(tool) ?? tool) \(pattern)"
+                )
             } else {
                 words += text.split(separator: "|")
                     .map { $0.trimmingCharacters(in: .whitespaces) }
                     .filter { !$0.isEmpty }
-                    .map { toolWord($0) ?? $0 }
+                    .map { dialect.toolWord($0) ?? $0 }
             }
         }
         var seen: Set<String> = []
         let unique = words.filter { seen.insert($0).inserted }
         return unique.isEmpty ? "any tool" : unique.joined(separator: ", ")
-    }
-
-    /// What claude does with `tool`, `nil` for a tool Drakkar has no words for.
-    private static func toolWord(_ tool: String) -> String? {
-        switch tool {
-        case "ExitPlanMode": "approving a plan"
-        case "EnterPlanMode": "entering plan mode"
-        case "Edit", "Write", "MultiEdit", "NotebookEdit": "editing files"
-        case "Bash": "running a command"
-        case "Read": "reading a file"
-        case "Glob", "Grep": "searching files"
-        case "WebFetch", "WebSearch": "going to the web"
-        case "Task", "Agent": "handing work to a subagent"
-        case "TodoWrite": "updating the task list"
-        default: nil
-        }
     }
 
     /// The name of a role line's model in the Model menu.
@@ -341,21 +327,11 @@ package enum FlowsPage {
 
     // MARK: - Fields
 
-    /// Every Claude Code hook event, for Other hooks; `event` comes first when it is not among them.
-    package static func hookEvents(with event: String) -> [String] {
-        hookEvents.contains(event) || event.isEmpty ? hookEvents : [event] + hookEvents
+    /// Every event of the agent, for Other hooks; `event` comes first when it is not among them.
+    package static func hookEvents(with event: String, dialect: any FlowDialect) -> [String] {
+        let events = dialect.hookEvents
+        return events.contains(event) || event.isEmpty ? events : [event] + events
     }
-
-    /// Events Drakkar hooks itself to run workspaces; another hook there would fight it.
-    package static let drakkarEvents: Set<String> = ["WorktreeCreate", "WorktreeRemove"]
-
-    private static let hookEvents = [
-        "SessionStart", "UserPromptSubmit", "UserPromptExpansion", "PreToolUse", "PermissionRequest",
-        "PermissionDenied", "PostToolUse", "PostToolUseFailure", "PostToolBatch", "Notification", "SubagentStart",
-        "SubagentStop", "Stop", "StopFailure", "PreCompact", "PostCompact", "InstructionsLoaded", "ConfigChange",
-        "CwdChanged", "FileChanged", "PreModelSwitch", "PostModelSwitch", "TaskCreated", "TaskCompleted",
-        "TeammateIdle", "Elicitation", "ElicitationResult", "WorktreeCreate", "WorktreeRemove", "SessionEnd",
-    ]
 
     /// The History entry of an earlier text of line `id`.
     static func entry(_ version: FlowLineVersion, id: String) -> FlowHistoryEntry {

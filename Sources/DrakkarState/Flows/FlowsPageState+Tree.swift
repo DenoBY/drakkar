@@ -80,7 +80,12 @@ extension FlowsPageState {
             shown.sets.append(setDraft.set)
         }
         let waiting = Set(flows.awaitingApproval.filter { $0.flow == flow.slug }.map(\.line))
-        return FlowsPage.tree(of: shown, waiting: waiting, plugins: flows.pluginStatuses(of: flow))
+        return FlowsPage.tree(
+            of: shown,
+            waiting: waiting,
+            plugins: flows.pluginStatuses(of: flow),
+            dialect: flows.dialect
+        )
     }
 
     /// Whether `node` of the tree of `flow` shows its rows: collapsed until the user expands it;
@@ -122,8 +127,8 @@ extension FlowsPageState {
     }
 
     /// Shows `flow` with its first row selected, so no collapsed row opens to show it.
-    package func showFlow(_ flow: Flow) {
-        show(FlowsPage.tree(of: flow).first?.selection, in: flow.slug)
+    package func showFlow(_ flow: Flow, flows: FlowsStore) {
+        show(FlowsPage.tree(of: flow, dialect: flows.dialect).first?.selection, in: flow.slug)
     }
 
     // MARK: - Editor
@@ -359,7 +364,9 @@ extension FlowsPageState {
     /// user may have picked something while a deletion was on its way.
     private func selectFirst(in slug: String, flows: FlowsStore) {
         guard selection == nil, let flow = flows.flow(slug) else { return }
-        guard let first = FlowsPage.firstSelection(in: FlowsPage.tree(of: flow)) else { return }
+        guard let first = FlowsPage.firstSelection(in: FlowsPage.tree(of: flow, dialect: flows.dialect)) else {
+            return
+        }
         show(first, in: slug)
     }
 

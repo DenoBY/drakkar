@@ -245,3 +245,21 @@ package struct FlowSnapshot: Sendable, Hashable {
         flows.first { $0.slug == slug }
     }
 }
+
+extension Flow {
+    /// The flow a set exports as: the lines of set `id` (``setOf(_:)``), out of any set, as their
+    /// own switches say whether the set is on or off; named after the set, with its id as the slug.
+    ///
+    /// - Parameter id: The set; lines waiting for Allow should be disabled already.
+    /// - Returns: The flow, `nil` when this flow has no set `id`.
+    package func part(ofSet id: String) -> Flow? {
+        guard let set = self.set(id) else { return nil }
+        let lines = self.lines.filter { setOf($0) == id }.map { line in
+            var free = line
+            free.set = nil
+            return free
+        }
+        // A "when the role finishes" line of a role that is off still does nothing.
+        return Flow(slug: id, name: set.name, lines: lines).runnable
+    }
+}

@@ -48,12 +48,17 @@ package struct FlowTimingChoice: Sendable, Hashable, Identifiable {
 
 extension FlowsPage {
     /// The words around `field` of the open `line`; empty for a field the line does not have.
-    package static func words(for field: FlowLineField, of line: FlowLine, in flow: Flow) -> FlowFieldWords {
+    package static func words(
+        for field: FlowLineField,
+        of line: FlowLine,
+        in flow: Flow,
+        dialect: any FlowDialect
+    ) -> FlowFieldWords {
         switch field {
         case .tools:
             guard case .toolCheck(let check) = line.kind else { return FlowFieldWords() }
             return FlowFieldWords(
-                hint: toolsHint(check.tools),
+                hint: toolsHint(check.tools, dialect: dialect),
                 help: "The agent’s tool names, comma-separated, such as Edit, Write or Bash: git commit*"
             )
         case .command:
@@ -63,12 +68,12 @@ extension FlowsPage {
         case .timeLimit:
             return FlowFieldWords(hint: timeLimitHint(of: line))
         case .role, .event, .matcher, .hook, .files, .set:
-            return fixedWords(for: field)
+            return fixedWords(for: field, dialect: dialect)
         }
     }
 
     /// The words of a field that read the same on every line.
-    private static func fixedWords(for field: FlowLineField) -> FlowFieldWords {
+    private static func fixedWords(for field: FlowLineField, dialect: any FlowDialect) -> FlowFieldWords {
         switch field {
         case .tools, .command, .reminder, .timeLimit:
             return FlowFieldWords()
@@ -83,8 +88,8 @@ extension FlowsPage {
             return FlowFieldWords(hint: "A tool name, auto or manual for compaction…; empty — always.")
         case .hook:
             return FlowFieldWords(
-                hint: "Drakkar passes it to Claude Code as it is.",
-                help: "As in Claude Code settings: command, http, mcp_tool, prompt or agent."
+                hint: "Drakkar passes it to \(dialect.product) as it is.",
+                help: "As in \(dialect.product) settings: command, http, mcp_tool, prompt or agent."
             )
         case .files:
             return FlowFieldWords(hint: "The agent may use the files next to SKILL.md.")
@@ -124,9 +129,9 @@ extension FlowsPage {
     }
 
     /// `Editing files · empty — every tool`; `Every tool` for none.
-    private static func toolsHint(_ tools: String) -> String {
+    private static func toolsHint(_ tools: String, dialect: any FlowDialect) -> String {
         guard !tools.trimmingCharacters(in: .whitespaces).isEmpty else { return "Every tool" }
-        let words = toolWords(tools)
+        let words = toolWords(tools, dialect: dialect)
         return words.prefix(1).uppercased() + words.dropFirst() + " · empty — every tool"
     }
 

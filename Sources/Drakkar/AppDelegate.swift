@@ -513,6 +513,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             flowStore: FileFlowStore(folder: folder, watcher: watcher, trash: environment.flowTrash),
             flowPlugins: FlowPluginWriter(folder: folder),
             flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeHome.root),
+            flowDialect: ClaudeFlowDialect(),
             asksFirstWorkspaceSetup: true,
             workspaceRuns: WorkspaceRunLog(folder: folder),
             supportFolder: folder.url

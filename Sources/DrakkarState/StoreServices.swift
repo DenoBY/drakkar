@@ -45,6 +45,8 @@ package struct StoreServices: Sendable {
     package var flowImports: (any FlowPluginImports)?
     /// Runs the commands of flow checks.
     package var flowCommands: any ProcessRunner
+    /// How the agent runs flows: its check calls and the words Settings › Flows uses.
+    package var flowDialect: any FlowDialect
     /// Reads the command line of the program running in a pane, for "Close the pane?".
     package var commandLines: any ProcessCommandLines
     /// Finds and stops what agents left running in a worktree Delete removes.
@@ -88,6 +90,7 @@ package struct StoreServices: Sendable {
         flowPlugins: (any FlowPlugins)? = nil,
         flowImports: (any FlowPluginImports)? = nil,
         flowCommands: any ProcessRunner = SystemProcessRunner(),
+        flowDialect: any FlowDialect = ClaudeFlowDialect(),
         commandLines: any ProcessCommandLines = SystemProcessCommandLines(),
         leftBehind: (any LeftBehindProcesses)? = nil,
         serverProbe: any ServerProbe = SystemServerProbe(),
@@ -121,6 +124,7 @@ package struct StoreServices: Sendable {
         self.flowPlugins = flowPlugins
         self.flowImports = flowImports
         self.flowCommands = flowCommands
+        self.flowDialect = flowDialect
         self.commandLines = commandLines
         self.leftBehind = leftBehind ?? SystemLeftBehindProcesses(commandLines: commandLines)
         self.serverProbe = serverProbe

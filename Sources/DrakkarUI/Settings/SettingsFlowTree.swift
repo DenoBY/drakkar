@@ -150,7 +150,7 @@ struct FlowTreeView: View {
             SettingsMenuItem(
                 id: Self.hookItem,
                 label: FlowAddition.rawHook.label,
-                note: "any Claude Code event",
+                note: "any \(model.app.flows.dialect.product) event",
                 startsSection: true,
                 icon: FlowIcon.hook
             ),

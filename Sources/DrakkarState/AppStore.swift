@@ -202,7 +202,12 @@ package final class AppStore {
         self.services = services
         sleepKeeper = SleepKeeper(sleepGuard: services.sleepGuard)
         trash = TrashKeeper(services: services)
-        flows = FlowsStore(store: services.flowStore, plugins: services.flowPlugins, imports: services.flowImports)
+        flows = FlowsStore(
+            store: services.flowStore,
+            plugins: services.flowPlugins,
+            imports: services.flowImports,
+            dialect: services.flowDialect
+        )
         flowChecks = FlowCheckRunner(git: services.git, commands: services.flowCommands)
         flows.app = self
         flowChecks.app = self

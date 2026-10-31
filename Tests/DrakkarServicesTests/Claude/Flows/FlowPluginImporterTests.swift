@@ -559,7 +559,7 @@ struct FlowPluginImporterTests {
         let home = temp.url.appending(path: "home")
         let before = try Self.snapshot(home)
 
-        let items = await Self.importer(temp).claudeHomeItems()
+        let items = await Self.importer(temp).homeItems()
         #expect(items.map(\.path) == ["agents/reviewer.md", "skills/notes/SKILL.md", "commands/deploy.md"])
         guard case .role(let role) = items[0].line.kind else {
             Issue.record("Not a role")
@@ -600,7 +600,7 @@ struct FlowPluginImporterTests {
         let store = FileFlowStore(folder: AppSupportFolder(url: support), watcher: FakeFileWatcher())
         _ = await store.load()
 
-        for item in await Self.importer(temp).claudeHomeItems() {
+        for item in await Self.importer(temp).homeItems() {
             try await store.saveLine(item.line, in: "default", approvedByUser: !item.line.needsApproval)
         }
 

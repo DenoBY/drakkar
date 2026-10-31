@@ -3,22 +3,23 @@ import DrakkarServices
 import Foundation
 import os
 
-/// Runs the checks of flow lines that Claude Code's hooks post to `/flow`, and decides what claude hears.
+/// Runs the checks of flow lines that the agent's hooks post to `/flow`, and decides what the agent hears.
 ///
 /// The pane comes from `X-Drakkar-Agent` only, and the flow from the pane's project as it is now. A
 /// caller with the token and a live agent id thus cannot run another flow's allowed line in this
 /// pane's folder. The line, by the request's id, runs only while it is enabled and allowed in that
-/// flow and reads as its hook was written (the request's `check`, `FlowHooks.fingerprint(of:)`): a
+/// flow and reads as its hook was written (the request's `check`, `FlowLine.checkFingerprint`): a
 /// running session keeps the hooks it started with, so a line that changed, or another flow's line
-/// with the same id after the project moved, stays silent until claude restarts, while lines that
+/// with the same id after the project moved, stays silent until the agent restarts, while lines that
 /// read the same go on. This is checked on every request and again after the command: turning a
 /// line off works at once, without waiting for the plugins to be rebuilt. An around-tools check
 /// runs only for a tool its line names.
 ///
 /// A command runs as a script of `/bin/sh` from a private temporary file, byte for byte as the user
 /// wrote it and never spliced into another command line, in the pane's workspace folder, with the
-/// hook's JSON input on stdin and without `DRAKKAR_TOKEN`; an after-tool check gets the edited file
-/// in `$FILE`. It is stopped at the line's time limit.
+/// call's body on stdin and without `DRAKKAR_TOKEN`; an after-tool check gets the edited file in
+/// `$FILE`. It is stopped at the line's time limit. The agent's `FlowDialect` reads the call and
+/// writes the reply.
 final class FlowCheckRunner {
     weak var app: AppStore?
 
@@ -41,16 +42,18 @@ final class FlowCheckRunner {
         self.commands = commands
     }
 
-    /// Answers a flow line's hook.
+    /// Answers a flow line's check call.
     ///
-    /// - Returns: The hook's JSON output, `nil` for an empty reply: the line does not apply, may not
-    ///   run, or has nothing to say.
+    /// - Returns: The reply body, `nil` for an empty reply: the line does not apply, may not run, or
+    ///   has nothing to say.
     func reply(to request: FlowCheckRequest) async -> Data? {
-        guard let input = FlowHookInput(json: request.body), let target = target(of: request) else { return nil }
-        let decision = await decide(target, input: input, body: request.body)
+        guard let dialect = app?.flows.dialect, let input = dialect.checkInput(from: request.body),
+            let target = target(of: request)
+        else { return nil }
+        let verdict = await decide(target, input: input, body: request.body, dialect: dialect)
         // Re-check after await: the line may have been turned off or changed while its command ran.
         guard let current = self.target(of: request), current.line == target.line else { return nil }
-        return decision.output(for: input)
+        return dialect.reply(verdict, to: input)
     }
 
     // MARK: - Deciding
@@ -68,7 +71,7 @@ final class FlowCheckRunner {
         guard let app, let agentID = request.agentID, let place = app.place(ofAgent: agentID),
             let flow = app.flows.flow(forProject: place.project.project.root),
             let line = app.flows.runnableLine(request.line, inFlow: flow.slug),
-            let check = request.check, FlowHooks.fingerprint(of: line) == check
+            let check = request.check, line.checkFingerprint == check
         else { return nil }
         let folder = place.tab.workspacePath
         return Target(
@@ -78,31 +81,33 @@ final class FlowCheckRunner {
         )
     }
 
-    private func decide(_ target: Target, input: FlowHookInput, body: Data) async -> FlowDecision {
+    private func decide(_ target: Target, input: FlowCheckInput, body: Data, dialect: any FlowDialect) async
+        -> FlowVerdict
+    {
         let line = target.line
-        switch (line.kind, input.event) {
-        case (.messageCommand(let command), .userPromptSubmit):
+        switch (line.kind, input.moment) {
+        case (.messageCommand(let command), .prompt):
             let result = await run(command.command, line: line, in: target.folder, input: body)
             return .messageOutput(title: line.title, result: result)
-        case (.finishCheck(let check), .userPromptSubmit):
+        case (.finishCheck(let check), .prompt):
             if check.condition == .filesChanged {
                 await snapshot(session: input.sessionID, folders: target.folders)
             }
             return .proceed
-        case (.finishCheck(let check), .stop):
-            return await finish(check, target, input: input, body: body)
-        case (.toolCheck(let check), let event)
-        where Self.event(of: check.timing) == event && FlowHooks.matches(tool: input.toolName, tools: check.tools):
+        case (.finishCheck(let check), .beforeFinish):
+            return await finish(check, target, input: input, body: body, dialect: dialect)
+        case (.toolCheck(let check), let moment)
+        where check.timing.moment == moment && dialect.toolMatches(input.tool, tools: check.tools):
             switch check.action {
             case .command(let command):
-                let file = check.timing == .before ? nil : input.filePath
+                let file = check.timing == .before ? nil : input.file
                 let result = await run(command, line: line, in: target.folder, input: body, file: file)
                 return .check(title: line.title, result: result)
             case .reminder(let text):
                 return .context(text)
             }
-        case (.roleDone(let done), .subagentStop):
-            guard !input.stopHookActive, input.agentType == "\(FlowPluginWriter.pluginName):\(done.role)" else {
+        case (.roleDone(let done), .roleDone):
+            guard !input.alreadyHeld, input.subagentRole == done.role else {
                 return .proceed
             }
             let result = await run(done.command, line: line, in: target.folder, input: body)
@@ -113,10 +118,14 @@ final class FlowCheckRunner {
     }
 
     /// A check before finishing: at most once per reply, and only on changed files when it says so.
-    private func finish(_ check: FlowFinishCheck, _ target: Target, input: FlowHookInput, body: Data) async
-        -> FlowDecision
-    {
-        guard !input.stopHookActive else { return .proceed }
+    private func finish(
+        _ check: FlowFinishCheck,
+        _ target: Target,
+        input: FlowCheckInput,
+        body: Data,
+        dialect: any FlowDialect
+    ) async -> FlowVerdict {
+        guard !input.alreadyHeld else { return .proceed }
         if check.condition == .filesChanged, await !changed(session: input.sessionID, folders: target.folders) {
             return .proceed
         }
@@ -125,17 +134,9 @@ final class FlowCheckRunner {
             let result = await run(command, line: target.line, in: target.folder, input: body)
             return .check(title: target.line.title, result: result)
         case .handTo(let role, let message):
-            return .handTo(role: role, message: message)
+            return dialect.handTo(role: role, message: message)
         case .reminder(let text):
             return .context(text)
-        }
-    }
-
-    private static func event(of timing: FlowToolCheck.Timing) -> HookEvent.Name {
-        switch timing {
-        case .before: .preToolUse
-        case .after: .postToolUse
-        case .afterFailure: .postToolUseFailure
         }
     }
 
@@ -147,7 +148,7 @@ final class FlowCheckRunner {
     ///   - command: The command as the user wrote it, run by `/bin/sh` as a script.
     ///   - line: The line, for its time limit.
     ///   - folder: The working directory.
-    ///   - input: The hook's JSON input, written to the command's stdin.
+    ///   - input: The check call's body, written to the command's stdin.
     ///   - file: The file the tool call touched, as `$FILE`.
     /// - Returns: How the command ended.
     private func run(
@@ -168,7 +169,7 @@ final class FlowCheckRunner {
         // Not `-c`: Foundation decomposes accented letters in arguments, and `grep 'й'` would not
         // match the composed text on stdin.
         request.script = command
-        request.removedEnvironment = [ClaudeEnvironment.token]
+        request.removedEnvironment = [DrakkarEnvironment.token]
         request.stopsProcessGroup = true
         do {
             let result = try await commands.run(request)
@@ -215,7 +216,7 @@ final class FlowCheckRunner {
     /// The tree of each folder, by normalized path; a folder git cannot read is left out.
     ///
     /// - Returns: `nil` when the folders together take longer than ``snapshotLimit``, which is part
-    ///   of the line's budget the hook server and Claude Code wait for.
+    ///   of the line's budget the hook server and the agent wait for.
     private func trees(of folders: [URL]) async -> [String: String]? {
         let git = self.git
         let reading = Task { () -> [String: String]? in

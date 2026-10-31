@@ -4,6 +4,9 @@ import DrakkarState
 import Foundation
 import Synchronization
 
+/// How Claude Code runs flows, for the flow tests.
+let flowDialect = ClaudeFlowDialect()
+
 /// A repository the fake git describes.
 struct FakeRepository: Sendable {
     var isGit = true

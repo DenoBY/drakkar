@@ -393,8 +393,10 @@ final class FakeFlowImports: FlowPluginImports, Sendable {
     func discard(_ stage: FlowPluginStage) async {}
     func stageCopy(of slug: String) async throws(FlowPluginError) -> FlowPluginStage { throw .writeFailed("fake") }
     func allow(_ slug: String, as shownKey: String) async throws(FlowPluginError) { throw .writeFailed("fake") }
-    func claudeHomeItems() async -> [ClaudeHomeItem] { [] }
-    func export(_ flow: Flow, imported: [ImportedFlowPlugin], label: FlowPluginExport.Label, to folder: URL)
+    func homeItems() async -> [AgentHomeItem] { [] }
+    func contents(ofCopy folder: URL) async -> FlowPluginContents? { nil }
+    func file(of part: FlowPluginPart, named name: String, in folder: URL) async -> FlowPluginFile? { nil }
+    func export(_ flow: Flow, imported: [ImportedFlowPlugin], label: FlowExportLabel, to folder: URL)
         async throws(FlowPluginError)
     { throw .writeFailed("fake") }
 }
@@ -658,7 +660,7 @@ struct FlowsStoreTests {
         let flow = Flow(slug: "default", name: "Default", lines: [Self.rule, line])
 
         let imports = FakeFlowImports([plugin("team"), plugin("left")])
-        let flows = FlowsStore(store: FakeFlowStore([flow]), plugins: nil, imports: imports)
+        let flows = FlowsStore(store: FakeFlowStore([flow]), plugins: nil, imports: imports, dialect: flowDialect)
         await flows.start()
         #expect(imports.removed.withLock { $0 } == ["left"])
         #expect(flows.importedPlugins.map(\.slug) == ["team"])
@@ -667,7 +669,8 @@ struct FlowsStoreTests {
         let broken = FlowsStore(
             store: FakeFlowStore([flow], issues: [FlowIssue(file: "default/other.md", message: "bad")]),
             plugins: nil,
-            imports: unread
+            imports: unread,
+            dialect: flowDialect
         )
         await broken.start()
         #expect(unread.removed.withLock { $0 }.isEmpty)
@@ -692,7 +695,8 @@ struct FlowsStoreTests {
         let flows = FlowsStore(
             store: FakeFlowStore([Flow(slug: "default", name: "Default", lines: [Self.rule, line])]),
             plugins: nil,
-            imports: imports
+            imports: imports,
+            dialect: flowDialect
         )
         await flows.start()
 

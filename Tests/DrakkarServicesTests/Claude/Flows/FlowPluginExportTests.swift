@@ -155,8 +155,8 @@ struct FlowPluginExportTests {
         for index in flow.lines.indices where ["notes", "tests", "review", "off"].contains(flow.lines[index].id) {
             flow.lines[index].set = "checking"
         }
-        #expect(FlowPluginExport.part(ofSet: "missing", in: flow) == nil)
-        let part = try #require(FlowPluginExport.part(ofSet: "checking", in: flow))
+        #expect(flow.part(ofSet: "missing") == nil)
+        let part = try #require(flow.part(ofSet: "checking"))
         #expect(part.lines.map(\.id) == ["notes", "tests", "review", "off"])
         let files = FlowPluginExport.files(of: part, imported: [], label: .set(checking, of: flow))
 
@@ -180,7 +180,7 @@ struct FlowPluginExportTests {
 
         // Without an About the description names the set; the whole flow names no missing role.
         let bare = FlowSet(id: "checking", name: "Checking")
-        #expect(FlowPluginExport.Label.set(bare, of: flow).description.contains("the set \u{201C}Checking\u{201D}"))
+        #expect(FlowExportLabel.set(bare, of: flow).description.contains("the set \u{201C}Checking\u{201D}"))
         #expect(Self.files["README.md"]?.contains("not part of this plugin") == false)
     }
 

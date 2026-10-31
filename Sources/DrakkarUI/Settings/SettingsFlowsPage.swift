@@ -67,8 +67,9 @@ struct SettingsFlowsPage: View {
                 set: { if !$0 { state.homeItems = nil } }
             )
         ) {
-            ClaudeHomeSheet(
+            AgentHomeSheet(
                 flowName: ui.shownFlow?.name ?? "",
+                homeFolder: flows.dialect.homeFolder,
                 items: state.homeItems ?? [],
                 picked: Bindable(state).homePicked,
                 add: { FlowsPageHead.addPickedHomeItems(model: model, flow: ui.shownFlow) },
@@ -88,7 +89,7 @@ struct SettingsFlowsPage: View {
     /// A flow shown with nothing selected selects its first row.
     private func selectFirstIfNone() {
         guard state.selection == nil, let flow = ui.shownFlow else { return }
-        state.showFlow(flow)
+        state.showFlow(flow, flows: flows)
     }
 
     private func duplicateSelection() {
@@ -199,7 +200,11 @@ struct SettingsFlowsPage: View {
                     label: "Add to \(name.isEmpty ? "the set" : name)",
                     icon: Icon.plus.pathData
                 ),
-                SettingsMenuItem(id: "export", label: "Export as Claude plugin…", icon: FlowIcon.exporting),
+                SettingsMenuItem(
+                    id: "export",
+                    label: "Export as \(flows.dialect.pluginKind)…",
+                    icon: FlowIcon.exporting
+                ),
                 SettingsMenuItem(
                     id: "delete",
                     label: "Delete set",
@@ -483,7 +488,12 @@ private struct FlowsPageHead: View {
         }
         items.append(SettingsMenuItem(id: "new", label: "New flow…", startsSection: true, icon: Icon.plus.pathData))
         items.append(
-            SettingsMenuItem(id: "import", label: "Import…", note: "plugin, ~/.claude", icon: FlowIcon.importing)
+            SettingsMenuItem(
+                id: "import",
+                label: "Import…",
+                note: "plugin, \(flows.dialect.homeFolder)",
+                icon: FlowIcon.importing
+            )
         )
         guard let flow else { return items }
         items += [
@@ -497,7 +507,7 @@ private struct FlowsPageHead: View {
                 isEnabled: !isDefault,
                 icon: Icon.star.pathData
             ),
-            SettingsMenuItem(id: "export", label: "Export as Claude plugin…", icon: FlowIcon.exporting),
+            SettingsMenuItem(id: "export", label: "Export as \(flows.dialect.pluginKind)…", icon: FlowIcon.exporting),
             SettingsMenuItem(
                 id: "delete",
                 label: isDefault ? "Delete" : "Delete…",
@@ -515,7 +525,7 @@ private struct FlowsPageHead: View {
         if id.hasPrefix(Self.flowPrefix) {
             let slug = String(id.dropFirst(Self.flowPrefix.count))
             guard let picked = flows.flow(slug), picked.slug != flow?.slug else { return }
-            state.showFlow(picked)
+            state.showFlow(picked, flows: flows)
             return
         }
         switch id {
@@ -537,7 +547,7 @@ private struct FlowsPageHead: View {
             let name = FlowsPage.unusedName(flow.name + " copy", among: flows.flows)
             model.performFlowChange("duplicate", noteIn: flow.slug) { [state, flows] in
                 let slug = try await flows.duplicateFlow(flow.slug, named: name)
-                if let copy = flows.flow(slug) { state.showFlow(copy) }
+                if let copy = flows.flow(slug) { state.showFlow(copy, flows: flows) }
             }
         case "default":
             Task { [flows] in await flows.setDefaultFlow(flow.slug) }
@@ -566,7 +576,11 @@ private struct FlowsPageHead: View {
         let name = FlowsPage.unusedName("New flow", among: flows.flows)
         model.performFlowChange("create", noteIn: flow?.slug) { [state, flows] in
             let slug = try await flows.createFlow(named: name)
-            if let created = flows.flow(slug) { state.showFlow(created) } else { state.show(nil, in: slug) }
+            if let created = flows.flow(slug) {
+                state.showFlow(created, flows: flows)
+            } else {
+                state.show(nil, in: slug)
+            }
         }
     }
 
@@ -609,22 +623,23 @@ private struct FlowsPageHead: View {
     // MARK: - Import and Export
 
     private var importItems: [SettingsMenuItem] {
-        [
+        let dialect = flows.dialect
+        return [
             SettingsMenuItem(
                 id: "folder",
-                label: "Claude plugin from a folder…",
+                label: "\(dialect.pluginKind) from a folder…",
                 note: "Added to this flow as it is; its lines are read only here.",
                 noteBelow: true
             ),
             SettingsMenuItem(
                 id: "git",
-                label: "Claude plugin from git…",
+                label: "\(dialect.pluginKind) from git…",
                 note: "A repository URL or owner/repo; Update pulls it again.",
                 noteBelow: true
             ),
             SettingsMenuItem(
                 id: "home",
-                label: "Agents and skills from ~/.claude…",
+                label: "Agents and skills from \(dialect.homeFolder)…",
                 note: "Pick which become roles and skills here; the originals stay.",
                 noteBelow: true
             ),
@@ -643,7 +658,7 @@ private struct FlowsPageHead: View {
             panel.canChooseFiles = false
             panel.allowsMultipleSelection = false
             panel.prompt = "Import"
-            panel.message = "A Claude plugin: a folder with .claude-plugin/plugin.json"
+            panel.message = "A \(flows.dialect.pluginKind): a folder with \(flows.dialect.pluginManifest)"
             guard panel.runModal() == .OK, let folder = panel.url else { return }
             model.stagePlugin(in: slug) { [flows] in try await flows.stagePlugin(folder: folder) }
         case "git":
@@ -651,11 +666,11 @@ private struct FlowsPageHead: View {
             state.gitImportFlow = slug
         case "home":
             Task { [state, flows] in
-                let items = await flows.claudeHomeItems()
+                let items = await flows.homeItems()
                 guard !items.isEmpty else {
                     state.importNote = .init(
                         flow: slug,
-                        text: "Nothing in ~/.claude/agents, skills or commands.",
+                        text: "Nothing in \(flows.dialect.homeFolder)/agents, skills or commands.",
                         isProblem: false
                     )
                     return
@@ -668,7 +683,7 @@ private struct FlowsPageHead: View {
         }
     }
 
-    /// Copies the picked agents and skills of `~/.claude` into `flow`.
+    /// Copies the picked agents and skills of the agent's home folder into `flow`.
     static func addPickedHomeItems(model: SettingsModel, flow: Flow?) {
         let state = model.flowsPage
         let picked = (state.homeItems ?? []).filter { state.homePicked.contains($0.id) }
@@ -679,7 +694,7 @@ private struct FlowsPageHead: View {
                 try await flows.add(picked, to: slug)
                 state.importNote = .init(
                     flow: slug,
-                    text: "Added \(picked.count) from ~/.claude; the originals stay as they are.",
+                    text: "Added \(picked.count) from \(flows.dialect.homeFolder); the originals stay as they are.",
                     isProblem: false
                 )
             } catch {
@@ -698,7 +713,7 @@ private struct FlowsPageHead: View {
         panel.nameFieldStringValue = flow.slug
         panel.canCreateDirectories = true
         panel.prompt = "Export"
-        panel.message = "A Claude plugin folder that works without Drakkar"
+        panel.message = "A \(flows.dialect.pluginKind) folder that works without Drakkar"
         guard panel.runModal() == .OK, let folder = panel.url else { return }
         let slug = flow.slug
         Task { [state, flows] in
@@ -720,14 +735,14 @@ private struct FlowsPageHead: View {
         }
     }
 
-    /// Export as Claude plugin… of set `id`: its lines that are on and allowed, in a folder the user picks.
+    /// Export as plugin… of set `id`: its lines that are on and allowed, in a folder the user picks.
     static func exportSet(_ id: String, model: SettingsModel, flow: Flow) {
         guard let set = flow.set(id) else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = set.id
         panel.canCreateDirectories = true
         panel.prompt = "Export"
-        panel.message = "“\(set.name)” as a Claude plugin folder that works without Drakkar"
+        panel.message = "“\(set.name)” as a \(model.app.flows.dialect.pluginKind) folder that works without Drakkar"
         guard panel.runModal() == .OK, let folder = panel.url else { return }
         let slug = flow.slug
         let state = model.flowsPage

@@ -90,8 +90,10 @@ struct FlowsDialogTests {
         let question = FlowPluginQuestion(flow: "work", stage: Self.stage)
         #expect(question.title == "Allow team-conventions to run on this Mac?")
         #expect(question.runs == "Hook PostToolUse (Edit|Write): ./bin/format\nbin/format")
-        #expect(question.note.hasPrefix("Claude Code runs these in every project with this flow. "))
-        #expect(question.note.hasSuffix("Drakkar asks again when an update changes them."))
+        #expect(
+            question.note(dialect: flowDialect).hasPrefix("Claude Code runs these in every project with this flow. ")
+        )
+        #expect(question.note(dialect: flowDialect).hasSuffix("Drakkar asks again when an update changes them."))
     }
 
     @Test("Delete set keeps the flow it was asked in when the page shows another flow")

@@ -37,6 +37,8 @@ package final class FlowsStore {
     @ObservationIgnored var agentChanges: [AgentFlowChange] = []
 
     @ObservationIgnored weak var app: AppStore?
+    /// How the agent runs flows: its check calls and the words the page uses.
+    @ObservationIgnored package let dialect: any FlowDialect
     @ObservationIgnored private let store: (any FlowStore)?
     @ObservationIgnored private let plugins: (any FlowPlugins)?
     @ObservationIgnored let imports: (any FlowPluginImports)?
@@ -55,8 +57,15 @@ package final class FlowsStore {
     /// - Parameters:
     ///   - store: The flows on disk; `nil` leaves the store empty and every change refused.
     ///   - plugins: Builds the plugins; `nil` gives projects no plugin folder.
-    ///   - imports: Imported plugins, `~/.claude` and Export; `nil` offers none.
-    init(store: (any FlowStore)?, plugins: (any FlowPlugins)?, imports: (any FlowPluginImports)? = nil) {
+    ///   - imports: Imported plugins, the agent's home folder and Export; `nil` offers none.
+    ///   - dialect: How the agent runs flows.
+    init(
+        store: (any FlowStore)?,
+        plugins: (any FlowPlugins)?,
+        imports: (any FlowPluginImports)? = nil,
+        dialect: any FlowDialect
+    ) {
+        self.dialect = dialect
         self.store = store
         self.plugins = plugins
         self.imports = imports
@@ -83,7 +92,7 @@ package final class FlowsStore {
         return app?.preferences(for: root).flow
     }
 
-    /// The flow claude follows in the project at `root`.
+    /// The flow the agent follows in the project at `root`.
     package func flow(forProject root: URL) -> Flow? {
         assignedFlow(forProject: root).flatMap(flow(_:)) ?? defaultFlow
     }
@@ -360,9 +369,9 @@ package final class FlowsStore {
         apply(await store.load())
     }
 
-    // MARK: - Claude
+    // MARK: - Agent
 
-    /// The folder of flow plugins of the project at `root`, ready for `claude --plugin-dir`.
+    /// The folder of flow plugins of the project at `root`, ready for the agent to load.
     ///
     /// Waits until the folder points at the project's flow.
     ///
@@ -386,7 +395,7 @@ package final class FlowsStore {
 
     /// The folder of flow plugins of the project at `root` for a shell pane, without waiting.
     ///
-    /// The shim passes it to a `claude` typed later, once it exists; it is linked in the background.
+    /// The shim passes it to an agent typed later, once it exists; it is linked in the background.
     func pluginFolder(forProject root: URL) -> URL? {
         guard let plugins, store != nil else { return nil }
         let key = PathKey.normalized(root)
@@ -400,12 +409,12 @@ package final class FlowsStore {
     /// The Always rules of the project's flow for a starting session, with the line about the flow
     /// tools; `nil` when the flow has no enabled line.
     func rulesContext(forProject root: URL) -> String? {
-        guard let flow = flow(forProject: root), let context = FlowRulesContext(flow: runnable(flow)) else {
-            return nil
-        }
+        let limit = dialect.rulesLimit
+        guard let flow = flow(forProject: root), let context = FlowRulesContext(flow: runnable(flow), limit: limit)
+        else { return nil }
         if context.omitted > 0 {
             Self.log.warning(
-                "Always rules cut to \(FlowRulesContext.limit, privacy: .public) characters, \(context.omitted, privacy: .public) left out"
+                "Always rules cut to \(limit, privacy: .public) characters, \(context.omitted, privacy: .public) left out"
             )
         }
         return context.text
@@ -495,7 +504,7 @@ package final class FlowsStore {
             needsSync = false
             var targets: [String: FlowPluginProject] = [:]
             for (key, root) in rootsToLink() {
-                // Without a flow the project's folder goes, so no claude gets an empty --plugin-dir.
+                // Without a flow the project's folder goes, so no agent gets an empty plugin folder.
                 let flow = flow(forProject: root)
                 targets[key] = FlowPluginProject(
                     root: Self.folderURL(key),

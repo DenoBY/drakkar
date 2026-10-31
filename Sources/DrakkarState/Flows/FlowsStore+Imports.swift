@@ -10,16 +10,21 @@ package struct FlowPluginRemoval: Sendable, Hashable {
     package var plugin: String?
 }
 
-/// Import (a plugin from a folder or git, agents and skills of `~/.claude`) and Export.
+/// Import (a plugin from a folder or git, agents and skills of the agent's home folder) and Export.
 extension FlowsStore {
     /// The status of every plugin line of `flow`, by line id.
     package func pluginStatuses(of flow: Flow) -> [String: FlowPluginStatus] {
-        FlowsPage.pluginStatuses(of: flow, imported: importedPlugins, unreadable: unreadablePlugins)
+        FlowsPage.pluginStatuses(
+            of: flow,
+            imported: importedPlugins,
+            unreadable: unreadablePlugins,
+            ownPlugin: dialect.flowPlugin
+        )
     }
 
     /// The imported plugins `flow` links into its projects next to its own.
     func pluginLinks(of flow: Flow) -> [FlowPluginLink] {
-        FlowsPage.pluginLinks(of: flow, imported: importedPlugins)
+        FlowsPage.pluginLinks(of: flow, imported: importedPlugins, ownPlugin: dialect.flowPlugin)
     }
 
     // MARK: - Plugins
@@ -160,21 +165,43 @@ extension FlowsStore {
         }
     }
 
-    // MARK: - ~/.claude
+    /// What the plugin copy `folder` holds, `nil` when it can't be read.
+    package func contents(ofCopy folder: URL) async -> FlowPluginContents? {
+        await imports?.contents(ofCopy: folder)
+    }
 
-    /// The agents, skills and commands of `~/.claude`; nothing there is written.
-    package func claudeHomeItems() async -> [ClaudeHomeItem] {
-        await imports?.claudeHomeItems() ?? []
+    /// The file `entry` comes from in the plugin copy `folder`; `nil` when it is not found.
+    package func file(of entry: FlowPluginEntry, in folder: URL) async -> FlowPluginEntryFile? {
+        let part: FlowPluginPart =
+            switch entry.kind {
+            case .skill: .skill
+            case .role: .agent
+            case .hook: .hooks
+            }
+        guard let file = await imports?.file(of: part, named: entry.name, in: folder) else { return nil }
+        let problem = FlowsPage.unreadable(file.data)
+        return FlowPluginEntryFile(
+            path: file.path,
+            text: problem == nil ? String(data: file.data, encoding: .utf8) : nil,
+            unreadable: problem
+        )
+    }
+
+    // MARK: - Agent's home folder
+
+    /// The agents, skills and commands of the agent's home folder; nothing there is written.
+    package func homeItems() async -> [AgentHomeItem] {
+        await imports?.homeItems() ?? []
     }
 
     /// Copies `items` into `flow` as roles and skills, a skill with its whole folder, with file names
     /// not yet taken there.
     ///
     /// - Throws: `FlowStoreError`; lines before the failing one stay added.
-    package func add(_ items: [ClaudeHomeItem], to flow: String) async throws(FlowStoreError) {
+    package func add(_ items: [AgentHomeItem], to flow: String) async throws(FlowStoreError) {
         guard let target = self.flow(flow) else { throw .noSuchFlow(flow) }
         for line in FlowsPage.lines(from: items, in: target) {
-            // The pick allows what claude only reads. The sheet does not show what a skill runs (an
+            // The pick allows what the agent only reads. The sheet does not show what a skill runs (an
             // executable file, a `!`command``), so such a skill waits for Allow on its line.
             try await saveLine(
                 line,
@@ -187,7 +214,7 @@ extension FlowsStore {
 
     // MARK: - Export
 
-    /// Writes `flow` as a standalone Claude Code plugin into the new folder `folder`.
+    /// Writes `flow` as a standalone plugin of the agent into the new folder `folder`.
     ///
     /// Lines waiting for Allow are left out, as Drakkar does not run them either.
     ///
@@ -197,7 +224,7 @@ extension FlowsStore {
         try await importer().export(runnable(source), imported: importedPlugins, label: .flow(source), to: folder)
     }
 
-    /// Writes set `id` of `flow` as a standalone Claude Code plugin named after the set into the new
+    /// Writes set `id` of `flow` as a standalone plugin of the agent named after the set into the new
     /// folder `folder`.
     ///
     /// The set's switch does not matter: its lines that are on and not waiting for Allow go in. Roles
@@ -206,7 +233,7 @@ extension FlowsStore {
     /// - Throws: `FlowPluginError`.
     package func export(set id: String, in flow: String, to folder: URL) async throws(FlowPluginError) {
         guard let source = self.flow(flow), let set = source.set(id),
-            let part = FlowPluginExport.part(ofSet: id, in: withoutWaiting(source))
+            let part = withoutWaiting(source).part(ofSet: id)
         else { throw .writeFailed(id) }
         try await importer().export(part, imported: importedPlugins, label: .set(set, of: source), to: folder)
     }

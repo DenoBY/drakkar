@@ -86,16 +86,16 @@ struct FlowHooksTests {
 
     /// The fingerprint in the hook URL of line `id` of ``flow``.
     private func check(_ id: String) throws -> String {
-        try #require(Self.flow.line(id).flatMap(FlowHooks.fingerprint(of:)))
+        try #require(Self.flow.line(id)?.checkFingerprint)
     }
 
     @Test("A line's fingerprint changes with what it runs, its tools and its time limit, not with its title")
     func fingerprint() throws {
         let line = try #require(Self.flow.line("no-commit"))
-        let fingerprint = try #require(FlowHooks.fingerprint(of: line))
+        let fingerprint = try #require(line.checkFingerprint)
         var renamed = line
         renamed.title = "Another title"
-        #expect(FlowHooks.fingerprint(of: renamed) == fingerprint)
+        #expect(renamed.checkFingerprint == fingerprint)
         guard case .toolCheck(let check) = line.kind else {
             Issue.record("expected an around-tools line")
             return
@@ -108,9 +108,9 @@ struct FlowHooksTests {
         ] {
             var other = line
             other.kind = .toolCheck(changed)
-            #expect(FlowHooks.fingerprint(of: other) != fingerprint)
+            #expect(other.checkFingerprint != fingerprint)
         }
-        #expect(FlowHooks.fingerprint(of: FlowLine(id: "r", title: "R", kind: .rule(text: "Be brief."))) == nil)
+        #expect(FlowLine(id: "r", title: "R", kind: .rule(text: "Be brief.")).checkFingerprint == nil)
     }
 
     @Test("A tool call matches the line's tool names, a pattern's tool, a regular expression or every tool")

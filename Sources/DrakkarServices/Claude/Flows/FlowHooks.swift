@@ -1,4 +1,3 @@
-import CryptoKit
 import DrakkarCore
 import Foundation
 import os
@@ -22,7 +21,7 @@ import os
 /// The URL's `limit` is the line's whole budget (`FlowLine.checkBudget`: its time limit, plus the
 /// snapshot limit for a check on changed files); the server answers by that plus 5 s, and `timeout`
 /// is the budget plus ``timeoutMargin``, so Claude Code never cancels a check Drakkar is still
-/// answering. The URL's `check` is the line's ``fingerprint(of:)``: a running session keeps these hooks
+/// answering. The URL's `check` is the line's `FlowLine.checkFingerprint`: a running session keeps these hooks
 /// until claude restarts, and Drakkar runs a check only while the line still reads as its hook was
 /// written. The caller leaves out lines that wait for the user's Allow by passing them disabled.
 package enum FlowHooks {
@@ -94,11 +93,7 @@ package enum FlowHooks {
     }
 
     private static func event(of timing: FlowToolCheck.Timing) -> String {
-        switch timing {
-        case .before: "PreToolUse"
-        case .after: "PostToolUse"
-        case .afterFailure: "PostToolUseFailure"
-        }
+        ClaudeFlowDialect.event(of: timing.moment).rawName
     }
 
     /// An other hook's matcher group as written; `nil` when its handler is not a JSON object.
@@ -119,7 +114,7 @@ package enum FlowHooks {
         let limit = line.checkBudget ?? FlowLine.defaultTimeLimit
         return [
             "type": "http",
-            "url": endpoint.flowURL(line: line.id, check: fingerprint(of: line) ?? "", limit: limit).absoluteString,
+            "url": endpoint.flowURL(line: line.id, check: line.checkFingerprint ?? "", limit: limit).absoluteString,
             "headers": [
                 HookSettings.tokenHeader: "${\(ClaudeEnvironment.token)}",
                 HookSettings.agentHeader: "${\(ClaudeEnvironment.agentID)}",
@@ -127,11 +122,6 @@ package enum FlowHooks {
             "allowedEnvVars": [ClaudeEnvironment.token, ClaudeEnvironment.agentID],
             "timeout": limit.components.seconds + timeoutMargin,
         ]
-    }
-
-    /// The SHA-256 of the line's `FlowLine.checkText`, in hex; `nil` for a line without a check.
-    package static func fingerprint(of line: FlowLine) -> String? {
-        line.checkText.map { SHA256.hash(data: Data($0.utf8)).map { String(format: "%02x", $0) }.joined() }
     }
 
     // MARK: - Tools

@@ -23,59 +23,9 @@ import Foundation
 /// lines; imported plugins are listed in the README, not copied in, and so are roles its checks hand
 /// work to that it does not hold.
 ///
-/// A set exports as a plugin of its own: ``part(ofSet:in:)`` is the flow it is built from, named
+/// A set exports as a plugin of its own: `Flow.part(ofSet:)` is the flow it is built from, named
 /// after the set's id.
 package enum FlowPluginExport {
-    /// What an exported plugin says about itself: its `plugin.json` description and, in its README,
-    /// what it was made from.
-    package struct Label: Sendable, Hashable {
-        /// The `description` of `plugin.json`.
-        package var description: String
-        /// What the plugin was made from, such as `the Drakkar flow “Default”`.
-        package var origin: String
-
-        package init(description: String, origin: String) {
-            self.description = description
-            self.origin = origin
-        }
-
-        /// The label of a whole flow.
-        package static func flow(_ flow: Flow) -> Label {
-            Label(
-                description: "Rules, skills, roles and checks of the flow \u{201C}\(flow.name)\u{201D}.",
-                origin: "the Drakkar flow \u{201C}\(flow.name)\u{201D}"
-            )
-        }
-
-        /// The label of `set` of `flow`: the set's About, or its name without one.
-        package static func set(_ set: FlowSet, of flow: Flow) -> Label {
-            let about = set.about.trimmingCharacters(in: .whitespacesAndNewlines)
-            return Label(
-                description: about.isEmpty
-                    ? "Rules, skills, roles and checks of the set \u{201C}\(set.name)\u{201D}." : about,
-                origin: "the set \u{201C}\(set.name)\u{201D} of the Drakkar flow \u{201C}\(flow.name)\u{201D}"
-            )
-        }
-    }
-
-    /// The flow a set exports as: the lines of set `id` (``Flow/setOf(_:)``), out of any set, as their
-    /// own switches say whether the set is on or off; named after the set, with its id as the slug.
-    ///
-    /// - Parameters:
-    ///   - id: The set.
-    ///   - flow: The flow, lines waiting for Allow already disabled.
-    /// - Returns: The flow, `nil` when `flow` has no set `id`.
-    package static func part(ofSet id: String, in flow: Flow) -> Flow? {
-        guard let set = flow.set(id) else { return nil }
-        let lines = flow.lines.filter { flow.setOf($0) == id }.map { line in
-            var free = line
-            free.set = nil
-            return free
-        }
-        // A "when the role finishes" line of a role that is off still does nothing.
-        return Flow(slug: id, name: set.name, lines: lines).runnable
-    }
-
     /// Every file of the exported plugin, by path inside its folder: ``files(of:imported:label:)`` and
     /// the files of its skill folders, whole.
     ///
@@ -87,7 +37,7 @@ package enum FlowPluginExport {
     package static func allFiles(
         of flow: Flow,
         imported: [ImportedFlowPlugin],
-        label: Label? = nil
+        label: FlowExportLabel? = nil
     ) -> [String: FlowPluginWriter.PluginFile] {
         let text = files(of: flow, imported: imported, label: label).mapValues {
             FlowPluginWriter.PluginFile(data: Data($0.utf8))
@@ -102,7 +52,11 @@ package enum FlowPluginExport {
     ///   - imported: Imported plugins, to name the ones the flow loads.
     ///   - label: The plugin's description and origin; `nil` for those of the whole flow.
     /// - Returns: Relative paths and their text.
-    package static func files(of flow: Flow, imported: [ImportedFlowPlugin], label: Label? = nil) -> [String: String] {
+    package static func files(
+        of flow: Flow,
+        imported: [ImportedFlowPlugin],
+        label: FlowExportLabel? = nil
+    ) -> [String: String] {
         let label = label ?? .flow(flow)
         var files = FlowPluginWriter.files(of: flow, hooks: nil)
         files[".claude-plugin/plugin.json"] = manifest(of: flow, description: label.description)
@@ -195,7 +149,7 @@ package enum FlowPluginExport {
         let (mode, extra): (String, Extra) =
             switch tool.action {
             case .command(let text): ("block", .run(text))
-            case .reminder(let text): ("say", .say(say(.context(text), event: event)))
+            case .reminder(let text): ("say", .say(say(.context(text), at: tool.timing.moment)))
             }
         return FlowHooks.toolFilters(tool.tools).map { filter in
             var hook = check(mode, line)
@@ -213,9 +167,17 @@ package enum FlowPluginExport {
             case .command(let text):
                 ("block", .run(text))
             case .handTo(let role, let message):
-                ("say", .say(say(FlowDecision.handTo(role: role, message: message, plugin: flow.slug), event: "Stop")))
+                (
+                    "say",
+                    .say(
+                        say(
+                            ClaudeFlowDialect.handTo(role: role, message: message, plugin: flow.slug),
+                            at: .beforeFinish
+                        )
+                    )
+                )
             case .reminder(let text):
-                ("say", .say(say(.context(text), event: "Stop")))
+                ("say", .say(say(.context(text), at: .beforeFinish)))
             }
         return Entry(event: "Stop", group: ["hooks": [check(mode, line, changed: changed)]], extra: extra)
     }
@@ -232,16 +194,12 @@ package enum FlowPluginExport {
     }
 
     private static func toolEvent(_ timing: FlowToolCheck.Timing) -> String {
-        switch timing {
-        case .before: "PreToolUse"
-        case .after: "PostToolUse"
-        case .afterFailure: "PostToolUseFailure"
-        }
+        ClaudeFlowDialect.event(of: timing.moment).rawName
     }
 
-    /// The hook output of `decision` on `event`, as Drakkar would answer it.
-    private static func say(_ decision: FlowDecision, event: String) -> String {
-        let output = decision.output(for: FlowHookInput(event: HookEvent.Name(event))) ?? Data()
+    /// The hook output of `verdict` at `moment`, as Drakkar would answer it.
+    private static func say(_ verdict: FlowVerdict, at moment: FlowCheckMoment) -> String {
+        let output = ClaudeFlowDialect.output(verdict, at: moment, alreadyHeld: false) ?? Data()
         return String(bytes: output, encoding: .utf8) ?? ""
     }
 

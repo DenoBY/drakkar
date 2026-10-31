@@ -29,7 +29,7 @@ struct FlowsPageTests {
                 Self.role("worker", "Worker"),
             ]
         )
-        let tree = FlowsPage.tree(of: flow)
+        let tree = FlowsPage.tree(of: flow, dialect: flowDialect)
         #expect(tree.map(\.id) == ["line/rule", "line/reviewer", "line/worker", "line/orphan", "line/hook"])
         #expect(tree[2].children.map(\.id) == ["line/worker-done"])
         #expect(tree[2].children[0].name == "When it finishes")
@@ -50,10 +50,16 @@ struct FlowsPageTests {
             )
         )
         #expect(FlowsPage.allowText(of: check) == "swift test\nmore")
-        #expect(FlowsPage.allowWhen(of: check, in: flow) == "Runs before finishing a reply · up to 600 s")
+        #expect(
+            FlowsPage.allowWhen(of: check, in: flow, dialect: flowDialect)
+                == "Runs before finishing a reply · up to 600 s"
+        )
         let hook = FlowLine(id: "h", title: "H", kind: .rawHook(FlowRawHook(event: "SessionEnd", handler: "{}")))
-        #expect(FlowsPage.allowWhen(of: hook, in: flow) == "Runs at session end")
-        #expect(FlowsPage.allowHead(.added(.claude)) == "The agent changed this line. It runs only after you allow it:")
+        #expect(FlowsPage.allowWhen(of: hook, in: flow, dialect: flowDialect) == "Runs at session end")
+        #expect(
+            FlowsPage.allowHead(.added(.claude), dialect: flowDialect)
+                == "The agent changed this line. It runs only after you allow it:"
+        )
         #expect(
             FlowsPage.historyNotes([.user, .agent(.claude), .outside, nil, .user]) == [
                 "by you", "by the agent", "changed outside", nil, "created",
@@ -73,7 +79,7 @@ struct FlowsPageTests {
     @Test("A tool check's tools in words, never their code")
     func toolMoments() {
         #expect(
-            FlowsPage.toolWords("Read, Grep|Glob, Edit(src/*), Custom: x, mcp__x")
+            FlowsPage.toolWords("Read, Grep|Glob, Edit(src/*), Custom: x, mcp__x", dialect: flowDialect)
                 == "reading a file, searching files, editing files src/*, Custom x, mcp__x"
         )
     }
@@ -87,30 +93,36 @@ struct FlowsPageTests {
             FlowLine(id: "a", title: "A", kind: .toolCheck(FlowToolCheck(timing: timing, tools: tools, action: action)))
         }
         #expect(
-            FlowsPage.words(for: .tools, of: check(.before, "ExitPlanMode"), in: flow).hint
+            FlowsPage.words(for: .tools, of: check(.before, "ExitPlanMode"), in: flow, dialect: flowDialect).hint
                 == "Approving a plan · empty — every tool"
         )
-        #expect(FlowsPage.words(for: .tools, of: check(.before, ""), in: flow).hint == "Every tool")
         #expect(
-            FlowsPage.words(for: .command, of: check(.after, "Edit"), in: flow).hint
+            FlowsPage.words(for: .tools, of: check(.before, ""), in: flow, dialect: flowDialect).hint == "Every tool"
+        )
+        #expect(
+            FlowsPage.words(for: .command, of: check(.after, "Edit"), in: flow, dialect: flowDialect).hint
                 == "$FILE is the edited file. If it fails, the agent sees what it printed."
         )
         #expect(
-            FlowsPage.words(for: .reminder, of: check(.before, "Bash", .reminder("r")), in: flow).hint
+            FlowsPage.words(for: .reminder, of: check(.before, "Bash", .reminder("r")), in: flow, dialect: flowDialect)
+                .hint
                 == "The agent gets this before using the tool; nothing is stopped."
         )
         let done = Self.done("worker-done", role: "worker")
         #expect(
-            FlowsPage.words(for: .command, of: done, in: flow).hint
+            FlowsPage.words(for: .command, of: done, in: flow, dialect: flowDialect).hint
                 == "If it fails, the Worker gets the output and keeps working."
         )
-        #expect(FlowsPage.words(for: .timeLimit, of: done, in: flow).hint == "Stopped after this; counts as a failure.")
+        #expect(
+            FlowsPage.words(for: .timeLimit, of: done, in: flow, dialect: flowDialect).hint
+                == "Stopped after this; counts as a failure."
+        )
         let message = FlowLine(id: "m", title: "M", kind: .messageCommand(FlowCommand(command: "date")))
         #expect(
-            FlowsPage.words(for: .timeLimit, of: message, in: flow).hint
+            FlowsPage.words(for: .timeLimit, of: message, in: flow, dialect: flowDialect).hint
                 == "Stopped after this; the agent is told it timed out."
         )
-        #expect(FlowsPage.words(for: .set, of: message, in: flow).hint == nil)
+        #expect(FlowsPage.words(for: .set, of: message, in: flow, dialect: flowDialect).hint == nil)
         #expect(FlowsPage.timingChoices(for: .command("x")).map(\.label) == ["Before", "After", "After a failure"])
         #expect(
             FlowsPage.timingChoices(for: .reminder("x")).map(\.detail) == [
@@ -172,7 +184,7 @@ struct FlowsPageTests {
         let flows = [Flow(slug: "a", name: "New flow"), Flow(slug: "b", name: "new flow 2")]
         #expect(FlowsPage.unusedName("New flow", among: flows) == "New flow 3")
         #expect(FlowsPage.unusedName("Work", among: flows) == "Work")
-        #expect(FlowsPage.hookEvents(with: "Custom").first == "Custom")
+        #expect(FlowsPage.hookEvents(with: "Custom", dialect: flowDialect).first == "Custom")
     }
 
     @Test("Notes name the default and the projects")

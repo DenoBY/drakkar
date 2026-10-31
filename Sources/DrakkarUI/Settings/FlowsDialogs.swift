@@ -65,6 +65,7 @@ final class FlowsDialogs {
     private func show(_ dialog: FlowsDialog) {
         let state = model.flowsPage
         let flows = model.app.flows
+        let dialect = flows.dialect
         switch dialog {
         case .deleteFlow(let slug):
             present(
@@ -111,10 +112,12 @@ final class FlowsDialogs {
             let field = DialogTextField(text: state.gitSource, placeholder: "URL or owner/repo")
             present(
                 dialog,
-                title: "Import a Claude plugin from git",
+                title: "Import a \(dialect.pluginKind) from git",
                 parts: [
                     field,
-                    Self.note("A repository with .claude-plugin/plugin.json at the top. Update pulls it again later."),
+                    Self.note(
+                        "A repository with \(dialect.pluginManifest) at the top. Update pulls it again later."
+                    ),
                 ],
                 field: field,
                 hint: "↵ import · Esc cancel",
@@ -129,7 +132,7 @@ final class FlowsDialogs {
                 dialog,
                 title: question.title,
                 width: FlowsDialogMetrics.allowWidth,
-                parts: [RunsBlock(question.runs), Self.note(question.note)],
+                parts: [RunsBlock(question.runs), Self.note(question.note(dialect: dialect))],
                 hint: "Esc cancel",
                 action: Action(button: ChromeButton("Allow", style: .primary), onReturn: false) { [model] _ in
                     model.answer(question, allowing: true)

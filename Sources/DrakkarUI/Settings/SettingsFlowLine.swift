@@ -36,7 +36,9 @@ struct FlowPane: View {
                 }
             case .pluginItem(let plugin, let item):
                 if let line = flow.line(plugin), let status = model.app.flows.pluginStatuses(of: flow)[plugin],
-                    let entry = status.plugin.flatMap({ FlowsPage.pluginEntries($0.contents).first { $0.id == item } })
+                    let entry = status.plugin.flatMap({
+                        FlowsPage.pluginEntries($0.contents, dialect: model.app.flows.dialect).first { $0.id == item }
+                    })
                 {
                     FlowPluginItemPane(model: model, flow: flow, line: line, plugin: status.plugin, entry: entry)
                         .id("\(plugin)/\(item)")
@@ -270,9 +272,9 @@ private struct FlowLinePane: View {
             .onChange(of: ui.renaming) { _, _ in takeRename() }
             if isWaiting {
                 FlowAllowBox(
-                    head: FlowsPage.allowHead(flows.waitReason(of: line.id, in: flow.slug)),
+                    head: FlowsPage.allowHead(flows.waitReason(of: line.id, in: flow.slug), dialect: flows.dialect),
                     runs: FlowsPage.allowText(of: line),
-                    when: FlowsPage.allowWhen(of: line, in: flow)
+                    when: FlowsPage.allowWhen(of: line, in: flow, dialect: flows.dialect)
                 ) { ui.allow(line, in: flow.slug) }
             }
             FlowLineProperties(model: model, ui: ui, flow: flow, line: line)

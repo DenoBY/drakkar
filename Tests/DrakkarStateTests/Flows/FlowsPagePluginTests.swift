@@ -37,7 +37,7 @@ struct FlowsPagePluginTests {
                 Self.line("e", "gone"), Self.line("off", "one", enabled: false),
             ]
         )
-        let statuses = FlowsPage.pluginStatuses(of: flow, imported: imported)
+        let statuses = FlowsPage.pluginStatuses(of: flow, imported: imported, ownPlugin: "drakkar")
         #expect(statuses["a"] == .loads(imported[0]))
         #expect(statuses["b"] == .clash(name: "One"))
         #expect(statuses["c"] == .clash(name: "drakkar"))
@@ -45,7 +45,7 @@ struct FlowsPagePluginTests {
         #expect(statuses["e"] == .missing)
         #expect(statuses["d"].map(FlowsPage.pluginDetail) == "updated · waiting for Allow")
         #expect(
-            FlowsPage.pluginLinks(of: flow, imported: imported) == [
+            FlowsPage.pluginLinks(of: flow, imported: imported, ownPlugin: "drakkar") == [
                 FlowPluginLink(name: "one", folder: URL(filePath: "/imported/one@new")),
                 FlowPluginLink(name: "wait", folder: URL(filePath: "/imported/wait@old")),
             ]
@@ -72,7 +72,12 @@ struct FlowsPagePluginTests {
             ]
         )
         let imported = [Self.plugin("tokens-2", name: "tokens")]
-        let statuses = FlowsPage.pluginStatuses(of: flow, imported: imported, unreadable: [broken, gone])
+        let statuses = FlowsPage.pluginStatuses(
+            of: flow,
+            imported: imported,
+            unreadable: [broken, gone],
+            ownPlugin: "drakkar"
+        )
         #expect(statuses["a"] == .notLoaded(broken))
         #expect(statuses["b"] == .notLoaded(gone))
         #expect(statuses["c"] == .missing)
@@ -92,7 +97,7 @@ struct FlowsPagePluginTests {
         #expect(FlowsPage.pluginTag(statuses["b"]) == "plugin · folder")
         #expect(FlowsPage.pluginTag(statuses["c"]) == "plugin")
         #expect(
-            FlowsPage.pluginLinks(of: flow, imported: imported) == [
+            FlowsPage.pluginLinks(of: flow, imported: imported, ownPlugin: "drakkar") == [
                 FlowPluginLink(name: "tokens-2", folder: URL(filePath: "/imported/tokens-2@new"))
             ]
         )
@@ -122,8 +127,8 @@ struct FlowsPagePluginTests {
     @Test("Agents and skills from ~/.claude get file names the flow does not have")
     func homeLines() {
         let items = [
-            ClaudeHomeItem.agent(file: "reviewer.md", text: "Review."),
-            ClaudeHomeItem.command(file: "reviewer.md", text: "Run."),
+            ClaudeHomeItems.agent(file: "reviewer.md", text: "Review."),
+            ClaudeHomeItems.command(file: "reviewer.md", text: "Run."),
         ]
         let flow = Flow(slug: "f", name: "F", lines: [FlowLine(id: "reviewer", title: "R", kind: .rule(text: "x"))])
         let lines = FlowsPage.lines(from: items, in: flow)
@@ -156,7 +161,7 @@ struct FlowsPagePluginTests {
         #expect(FlowsPage.pluginSummary(.missing) == "not imported on this Mac")
         #expect(FlowsPage.pluginTag(.loads(git)) == "plugin · git")
         #expect(FlowsPage.pluginTag(.missing) == "plugin")
-        let entries = FlowsPage.pluginEntries(contents)
+        let entries = FlowsPage.pluginEntries(contents, dialect: flowDialect)
         #expect(entries.map(\.kind) == [.skill, .skill, .role, .hook])
         #expect(entries.map(\.name) == ["commits", "docs", "linter", "PostToolUse · Edit|Write"])
         #expect(entries.map(\.detail) == ["Writing commits", "", "Linting", "after Edit, Write: ./lint.sh"])

@@ -84,43 +84,39 @@ extension FlowsPage {
         return path
     }
 
-    /// How Claude Code sees the line, in its own words: `SessionStart · in context`,
+    /// How the agent sees the line, in its own words: `SessionStart · in context`,
     /// `Skill · drakkar:plan`, `PreToolUse · ExitPlanMode`; empty for a plugin.
-    package static func technical(of line: FlowLine) -> String {
+    package static func technical(of line: FlowLine, dialect: any FlowDialect) -> String {
         switch line.kind {
-        case .rule: "SessionStart · in context"
+        case .rule: "\(dialect.sessionStartEvent) · in context"
         case .ruleWhenFits: "read on demand"
-        case .skill(let skill): "Skill · \(FlowPluginWriter.pluginName):\(skill.name)"
+        case .skill(let skill): "Skill · \(dialect.qualified(skill.name, in: dialect.flowPlugin))"
         case .role: "subagent · \(line.id)"
-        case .roleDone(let done): "SubagentStop · \(done.role)"
-        case .messageCommand: "UserPromptSubmit"
+        case .roleDone(let done): "\(dialect.event(of: .roleDone)) · \(done.role)"
+        case .messageCommand: dialect.event(of: .prompt)
         case .toolCheck(let check):
-            check.tools.isEmpty ? toolEvent(check.timing) : "\(toolEvent(check.timing)) · \(check.tools)"
-        case .finishCheck(let check): check.condition == .filesChanged ? "Stop · when files changed" : "Stop"
+            check.tools.isEmpty
+                ? dialect.event(of: check.timing.moment) : "\(dialect.event(of: check.timing.moment)) · \(check.tools)"
+        case .finishCheck(let check):
+            check.condition == .filesChanged
+                ? "\(dialect.event(of: .beforeFinish)) · when files changed" : dialect.event(of: .beforeFinish)
         case .rawHook(let hook): hook.matcher.isEmpty ? hook.event : "\(hook.event) · \(hook.matcher)"
         case .plugin: ""
         }
     }
 
-    /// How Claude Code sees a plugin's entry: `Skill · team-conventions:commits`.
+    /// How the agent sees a plugin's entry: `Skill · team-conventions:commits`.
     ///
     /// - Parameters:
     ///   - entry: The skill, agent or hook.
-    ///   - plugin: The plugin's name, which Claude Code puts before its skills and agents.
+    ///   - plugin: The plugin's name, which the agent puts before its skills and agents.
+    ///   - dialect: The agent's words.
     /// - Returns: Its kind and full name; a hook's event and matcher.
-    package static func technical(of entry: FlowPluginEntry, plugin: String) -> String {
+    package static func technical(of entry: FlowPluginEntry, plugin: String, dialect: any FlowDialect) -> String {
         switch entry.kind {
-        case .skill: "Skill · \(plugin):\(entry.name)"
-        case .role: "subagent · \(plugin):\(entry.name)"
+        case .skill: "Skill · \(dialect.qualified(entry.name, in: plugin))"
+        case .role: "subagent · \(dialect.qualified(entry.name, in: plugin))"
         case .hook: entry.name
-        }
-    }
-
-    private static func toolEvent(_ timing: FlowToolCheck.Timing) -> String {
-        switch timing {
-        case .before: "PreToolUse"
-        case .after: "PostToolUse"
-        case .afterFailure: "PostToolUseFailure"
         }
     }
 
@@ -151,10 +147,15 @@ extension FlowsPage {
     /// The muted line under `row` of `line`; `nil` for a row without one.
     ///
     /// The set row's caption, `the set is off`, shows only for a line in a set that is off.
-    package static func caption(for row: FlowPaneRow, of line: FlowLine, in flow: Flow) -> FlowCaption? {
+    package static func caption(
+        for row: FlowPaneRow,
+        of line: FlowLine,
+        in flow: Flow,
+        dialect: any FlowDialect
+    ) -> FlowCaption? {
         switch row {
         case .when:
-            return whenCaption(of: line, in: flow)
+            return whenCaption(of: line, in: flow, dialect: dialect)
         case .runs:
             return runsCaption(of: line, in: flow).map(FlowCaption.words)
         case .set:
@@ -163,34 +164,36 @@ extension FlowsPage {
         case .kind, .fitsWhen, .loadsWhen, .model:
             return nil
         case .does, .role, .callItFor, .access, .event, .matcher:
-            return fieldCaption(for: row, of: line)
+            return fieldCaption(for: row, of: line, dialect: dialect)
         }
     }
 
-    private static func whenCaption(of line: FlowLine, in flow: Flow) -> FlowCaption? {
+    private static func whenCaption(of line: FlowLine, in flow: Flow, dialect: any FlowDialect) -> FlowCaption? {
         switch line.kind {
         case .toolCheck(let check):
             FlowCaption(parts: [
-                .init(text: when(of: line, in: flow), isTechnical: false),
-                .init(text: toolEvent(check.timing), isTechnical: true),
+                .init(text: when(of: line, in: flow, dialect: dialect), isTechnical: false),
+                .init(text: dialect.event(of: check.timing.moment), isTechnical: true),
             ])
         case .finishCheck:
             FlowCaption(parts: [
-                .init(text: "Stop", isTechnical: true),
+                .init(text: dialect.event(of: .beforeFinish), isTechnical: true),
                 .init(text: "before the agent finishes a reply", isTechnical: false),
             ])
         case .rule, .ruleWhenFits, .skill, .roleDone, .messageCommand:
-            .technical(technical(of: line))
+            .technical(technical(of: line, dialect: dialect))
         case .role, .rawHook, .plugin:
             nil
         }
     }
 
     /// The caption of a row only some kinds have.
-    private static func fieldCaption(for row: FlowPaneRow, of line: FlowLine) -> FlowCaption? {
+    private static func fieldCaption(for row: FlowPaneRow, of line: FlowLine, dialect: any FlowDialect)
+        -> FlowCaption?
+    {
         switch (row, line.kind) {
         case (.callItFor, .role):
-            return .technical(technical(of: line))
+            return .technical(technical(of: line, dialect: dialect))
         case (.access, .role(let role)):
             return .words(
                 role.access == .readOnly
@@ -202,7 +205,8 @@ extension FlowsPage {
         case (.role, .finishCheck):
             return .words("Runs on the changed files once per reply; the agent fixes what it finds")
         case (.event, .rawHook(let hook)):
-            let parts = [eventPhrase(hook.event), "the JSON below goes to Claude Code as is"].compactMap { $0 }
+            let parts = [dialect.eventPhrase(hook.event), "the JSON below goes to \(dialect.product) as is"]
+                .compactMap { $0 }
             return FlowCaption(parts: parts.map { .init(text: $0, isTechnical: false) })
         case (.matcher, .rawHook):
             return .words("A tool name, auto or manual for compaction…; empty — always")

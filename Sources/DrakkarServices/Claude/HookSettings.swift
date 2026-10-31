@@ -21,7 +21,7 @@ package struct HookEndpoint: Sendable, Hashable {
     ///
     /// - Parameters:
     ///   - line: The line's id.
-    ///   - check: The fingerprint of the line as the hook was written (`FlowHooks.fingerprint(of:)`).
+    ///   - check: The fingerprint of the line as the hook was written (`FlowLine.checkFingerprint`).
     ///   - limit: The line's time limit; the server waits that long plus a margin for the check.
     /// - Returns: `http://127.0.0.1:<port>/flow?line=<id>&check=<fingerprint>&limit=<seconds>`.
     package func flowURL(line: String, check: String, limit: Duration) -> URL {
@@ -280,7 +280,7 @@ package enum ClaudeEnvironment {
     /// Id of the pane; comes back in hook requests so events reach the right tab.
     package static let agentID = "DRAKKAR_AGENT_ID"
     /// Secret of the running Drakkar; requests without it are refused.
-    package static let token = "DRAKKAR_TOKEN"
+    package static let token = DrakkarEnvironment.token
     /// URL of the hook server, for the `SessionStart` command hook.
     package static let hookURL = "DRAKKAR_HOOK_URL"
     /// Makes `claude` read the `CLAUDE.md` of the folders added with `--add-dir`, which it skips by default.
