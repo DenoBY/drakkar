@@ -12,7 +12,9 @@ import Foundation
 /// .worktrees/fix-reattach worktree>`, `DRAKKAR_SUPPORT_DIR=<scratch folder>` and
 /// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, scrolled, lsp, link (⌘ held over
 /// `reconnect`: the definition link), quick, quickexcluded (Include
-/// excluded ticked), find, findempty, findbar, replace, conflict, deleted, diff, savefailed, gitlog, gitlog-nosidebar, editormenu, endline, findclose (Esc after
+/// excluded ticked), find, findempty, findbar, replace, conflict, deleted, diff (Show difference: places only the
+/// agent changed, added to or deleted, one only you changed and two both changed), diff-chosen (diff with a side chosen
+/// for each place both changed), savefailed, gitlog, gitlog-nosidebar, editormenu, endline, findclose (Esc after
 /// findbar), selection (a selection made backwards), treemenu (the tree
 /// focused, a folder's menu open), mdeditor, mdsplit, mdpreview (README.md in Editor, Split or Preview), markers,
 /// markers-merge (the worktree stopped in a rebase with conflicts in conn.py: Merge… of the bar over it, open),
@@ -153,9 +155,9 @@ final class FilesHarness {
             await moveCaret(files: files, window: window)
         case "deleted":
             await deleteUnderEdits(files: files)
-        case "conflict", "diff":
+        case "conflict", "diff", "diff-chosen":
             await makeConflict(files: files)
-            if state == "diff", let active = files.active { files.compareWithDisk(active) }
+            if state != "conflict" { compare(files: files) }
         default:
             await showMarkdownOrMarkers(files: files, window: window)
         }
@@ -243,22 +245,45 @@ final class FilesHarness {
         await settle(1.5)
     }
 
-    /// Types into the buffer, then lets "the agent" change the same file on disk.
+    /// Types into the buffer, then lets "the agent" change the same file on disk: alone it changes `self.open()`,
+    /// adds two lines and deletes a docstring; you alone add a timeout; both change `reconnect()`, and you
+    /// delete the comment in `close` that the agent rewrites.
     private func makeConflict(files: FilesStore) async {
         guard let document = files.active else { return }
-        let mine = document.buffer.replacingOccurrences(
-            of: "            self.reconnect()\n",
-            with: "            self.reconnect()  # mine\n"
-        )
+        let base = document.buffer
+        let call = "            self.reconnect()\n"
+        let comment = "        # sessions keep running on the host\n"
+        let replay = "            self.attach(session_id)\n"
+        let mine =
+            base
+            .replacingOccurrences(of: call, with: "            self.reconnect()  # mine\n")
+            .replacingOccurrences(of: "id=session_id)\n", with: "id=session_id, timeout=5)\n")
+            .replacingOccurrences(of: comment, with: "")
         files.edited(document, text: mine)
-        let theirs = document.buffer
-            .replacingOccurrences(of: "'drakkar-daemon']", with: "*settings.daemon_argv]")
+        let theirs =
+            base
+            .replacingOccurrences(of: call, with: "            self.reconnect(replay=True)\n")
+            .replacingOccurrences(of: "        self.open()\n", with: "        self.open(retry=True)\n")
             .replacingOccurrences(
-                of: "            self.reconnect()  # mine\n",
-                with: "            self.reconnect(replay=True)\n"
+                of: replay,
+                with: replay + "        if self.on_reconnect is not None:\n            self.on_reconnect(self)\n"
             )
+            .replacingOccurrences(of: comment, with: "        # sessions keep running on the host until it restarts\n")
+            .replacingOccurrences(of: "        \"\"\"Sessions attached through this connection.\"\"\"\n", with: "")
         try? Data(theirs.utf8).write(to: document.url)
         await settle(1.5)
+    }
+
+    /// Opens Show difference; for `diff-chosen`, chooses the agent's `reconnect` and your deletion of the comment,
+    /// as the ✓ buttons would.
+    private func compare(files: FilesStore) {
+        guard let document = files.active else { return }
+        files.compareWithDisk(document)
+        guard state == "diff-chosen", let merge = document.merge else { return }
+        let both = merge.merge.differences.indices.filter { merge.merge.differences[$0].origin == .both }
+        guard both.count == 2 else { return }
+        files.choose(.mine, at: both[1], in: document)
+        files.choose(.theirs, at: both[0], in: document)
     }
 
     private func settle(_ seconds: Double = 0.6) async {
