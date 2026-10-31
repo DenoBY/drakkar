@@ -10,7 +10,7 @@ import Foundation
 /// Delete of the other's workspace sends it back to Todo until Undo brings it back in progress.
 ///
 /// The first Start agent of a project that was never set up asks "Set up workspaces for shop?" first; the task
-/// goes in progress once Nothing to set up makes the workspace. The claude in main lists the backlog tools
+/// goes in progress once Nothing to set up makes the workspace. The agent in main lists the backlog tools
 /// while it runs, as every agent gets them from the server's `tools/list`.
 enum BacklogScenario {
     static let bugTitle = "Git log keeps the old branch after checkout in a workspace"
@@ -29,7 +29,7 @@ enum BacklogScenario {
         ).adding(Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "Backlog ⌘5: empty, ⇧⌘B adds #1 bug with ⌘↵ add · Esc cancel, ↵ in the title moves to the description; "
-            + "the claude in main lists the backlog tools and adds #2 with backlog_add at the top of Todo; Start "
+            + "the agent in main lists the backlog tools and adds #2 with backlog_add at the top of Todo; Start "
             + "agent on #1 asks Set up workspaces for shop?, Nothing to set up makes fix/git-log-keeps and puts #1 "
             + "in progress, the window stays in Backlog; the row menu's Start agent in new workspace takes #2 to "
             + "feature/export-orders-csv; Merge into main from Review puts #1 in Done with the merge commit; Delete "
@@ -117,24 +117,25 @@ enum BacklogScenario {
         await s.shot("added", of: window)
     }
 
-    /// The claude of the main checkout lists the backlog tools, then adds #2 with `backlog_add`.
+    /// The agent of the main checkout lists the backlog tools, then adds #2 with `backlog_add`.
     private static func addByAgent(
         project: ProjectStore,
         backlog: BacklogStore,
         window: NSWindow,
         s: ScenarioContext
     ) async throws {
-        var claude: PaneModel?
-        try await s.step("Choose File › New Claude Tab", within: .seconds(30)) {
-            try s.user.choose("File", "New Claude Tab", in: window)
+        let newAgentTab = "New \(AgentKind.defaultAgent.name.capitalized) Tab"
+        var agent: PaneModel?
+        try await s.step("Choose File › \(newAgentTab)", within: .seconds(30)) {
+            try s.user.choose("File", newAgentTab, in: window)
         } expect: {
             let pane = try s.runningClaude(in: project)
             try s.requireTyping(into: pane, in: window)
-            claude = pane
+            agent = pane
         }
-        let pane = try s.found(claude, "the claude pane in main")
+        let pane = try s.found(agent, "the agent pane in main")
 
-        try await s.step("claude, already running, asks Drakkar for its tools") {
+        try await s.step("The agent, already running, asks Drakkar for its tools") {
         } expect: {
             let names = try await toolNames(as: pane, s: s)
             for tool in BacklogMCPTools.names.sorted() {
@@ -146,7 +147,7 @@ enum BacklogScenario {
             }
         }
 
-        try await s.step("claude adds a task with backlog_add", within: .seconds(30)) {
+        try await s.step("The agent adds a task with backlog_add", within: .seconds(30)) {
             let arguments = #"{"title":"\#(featureTitle)","label":"feature"}"#
             s.user.type("mcp \(BacklogMCPTools.backlogAdd) \(arguments)\n", in: window)
         } expect: {
@@ -217,7 +218,7 @@ enum BacklogScenario {
             )
             try s.check(!project.isPreparing(workspace), "\(bugBranch) made", got: "still being made")
             let tab = try s.found(project.tab(for: workspace), "a tab of \(bugBranch)")
-            try s.check(tab.primaryKind == .claude, "a claude tab in it", got: "a \(tab.primaryKind) tab")
+            try s.check(tab.primaryKind == .defaultAgent, "an agent tab in it", got: "a \(tab.primaryKind) tab")
             try requireTaken(1, by: workspace, in: project, backlog: backlog, s: s)
             try s.check(backlog.starting.isEmpty, "no start under way", got: "\(backlog.starting)")
             // The window stays in Backlog; the agent's tab opens in the background.
@@ -270,7 +271,7 @@ enum BacklogScenario {
         s: ScenarioContext
     ) async throws {
         let workspace = try s.found(project.workspaces.first { $0.branch == bugBranch }, "the workspace of #1")
-        try await s.prepare("claude in \(workspace.name) commits the fix") {
+        try await s.prepare("The agent in \(workspace.name) commits the fix") {
             try await s.disk.commit("Fix the git log", writing: ["log.txt": "fixed\n"], in: workspace.path)
         }
 
@@ -465,10 +466,10 @@ enum BacklogScenario {
         )
     }
 
-    /// The names of the tools Drakkar's MCP server lists to the agent in `pane`, asked as Claude Code asks.
+    /// The names of the tools Drakkar's MCP server lists to the agent in `pane`, asked as the agent asks.
     @MainActor
     private static func toolNames(as pane: PaneModel, s: ScenarioContext) async throws -> Set<String> {
-        let environment = try s.found(pane.command?.environment, "the claude pane's environment")
+        let environment = try s.found(pane.command?.environment, "the agent pane's environment")
         let url = try s.found(environment[DrakkarEnvironment.hookURL].flatMap { URL(string: $0) }, "the hook URL")
         let token = try s.found(environment[DrakkarEnvironment.token], "the token")
         var request = URLRequest(url: HookEndpoint(url: url, token: token).mcpURL)
