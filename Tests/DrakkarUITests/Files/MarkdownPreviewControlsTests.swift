@@ -48,4 +48,20 @@ struct MarkdownPreviewControlsTests {
         #expect(await cursor(at: NSPoint(x: 540, y: 22), in: preview) != "pointer")
         withExtendedLifetime(window) {}
     }
+
+    @Test("At a fractional width the page covers the whole preview, so no strip of the web view shows at its edge")
+    func pageCoversFractionalWidth() async {
+        let window = OffscreenWindow(size: NSSize(width: 600, height: 400))
+        let host = FlippedView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        window.contentView = host
+        let preview = MarkdownPreviewView(directory: "", flush: Theme.Color.surfaceChrome) { _ in nil }
+        preview.frame = NSRect(x: 20.25, y: 10, width: 466.5, height: 300.5)
+        host.addSubview(preview)
+        preview.show(MarkdownHTML.render("Text", at: MarkdownLocation(path: "task.md")), split: false, line: nil)
+        preview.layoutSubtreeIfNeeded()
+        #expect(await eventually { preview.isLoaded })
+        let size = await preview.evaluate("return [window.innerWidth, window.innerHeight]", [:]) as? [Double]
+        #expect((size?[0] ?? 0) >= 466.5)
+        #expect((size?[1] ?? 0) >= 300.5)
+    }
 }

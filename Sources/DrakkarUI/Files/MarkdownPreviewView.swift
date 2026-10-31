@@ -113,7 +113,10 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
 
     override func layout() {
         super.layout()
-        webView.frame = bounds
+        // The page covers whole points only: at a fractional width, as a scaled interface lays out, the rest of the
+        // web view shows its own light background as a line along the right edge. The page reaches past instead,
+        // under the fraction of a point beyond the preview.
+        webView.frame = NSRect(x: 0, y: 0, width: bounds.width.rounded(.up), height: bounds.height.rounded(.up))
         controlsMoved()
     }
 
