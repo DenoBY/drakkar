@@ -102,13 +102,7 @@ private struct Shown {
     init(window size: NSSize = NSSize(width: 1440, height: 900), kept: DialogSize? = nil, key: DialogSizeKey? = .push)
         throws
     {
-        window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.titled, .resizable],
-            backing: .buffered,
-            defer: true
-        )
-        window.isReleasedWhenClosed = false
+        window = OffscreenWindow(size: size, styleMask: [.titled, .resizable])
         host = try #require(OverlayHost.of(window))
         memory = SizeMemory()
         if let kept { memory.dialogSizes[DialogSizeKey.push.rawValue] = kept }

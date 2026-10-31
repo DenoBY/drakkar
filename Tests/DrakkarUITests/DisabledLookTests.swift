@@ -158,7 +158,7 @@ struct DisabledLookTests {
             let button = Button(action: {}, label: { swatch })
             let view = NSHostingView(rootView: button.settingsButtonStyle(enabled: !disabled).disabled(disabled))
             view.frame = NSRect(x: 0, y: 0, width: 40, height: 20)
-            let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            let window = OffscreenWindow(size: view.frame.size, styleMask: [.borderless])
             window.contentView = view
             view.layoutSubtreeIfNeeded()
             pixels.append(try color(of: view, at: NSPoint(x: 20, y: 10)))

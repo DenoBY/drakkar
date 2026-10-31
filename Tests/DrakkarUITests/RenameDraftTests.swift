@@ -7,13 +7,7 @@ import Testing
 @Suite("Tab rename draft")
 struct RenameDraftTests {
     private func window(with fields: NSTextField...) -> NSWindow {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 200),
-            styleMask: [.titled],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
+        let window = OffscreenWindow(size: NSSize(width: 400, height: 200))
         for field in fields {
             field.frame = NSRect(x: 0, y: 0, width: 200, height: 24)
             window.contentView?.addSubview(field)

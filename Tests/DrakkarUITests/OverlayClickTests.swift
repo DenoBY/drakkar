@@ -7,13 +7,7 @@ import Testing
 @Suite("Clicks on and around a menu shown in the overlay")
 struct OverlayClickTests {
     private let window: NSWindow = {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
-            styleMask: [.titled],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
+        let window = OffscreenWindow(size: NSSize(width: 600, height: 400))
         window.contentView = FlippedView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
         return window
     }()

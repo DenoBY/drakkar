@@ -9,13 +9,7 @@ struct DialogConfirmKeyTests {
     private static let returnKey: UInt16 = 36
 
     private func window() -> NSWindow {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),
-            styleMask: [.titled, .resizable],
-            backing: .buffered,
-            defer: true
-        )
-        window.isReleasedWhenClosed = false
+        let window = OffscreenWindow(size: NSSize(width: 900, height: 700), styleMask: [.titled, .resizable])
         return window
     }
 

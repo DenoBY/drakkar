@@ -134,7 +134,7 @@ struct CodeMarkTests {
         // Spaces have no glyphs: whatever is drawn across them is the line. The caret's line, the
         // first, has a band of its own.
         let view = view("x\na      b\n")
-        let window = NSWindow(contentRect: view.frame, styleMask: [], backing: .buffered, defer: false)
+        let window = OffscreenWindow(size: view.frame.size, styleMask: [])
         window.contentView = view
         let spaces = NSRange(location: 3, length: 6)
         let box = try #require(view.rects(for: spaces).first)

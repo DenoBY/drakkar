@@ -6,6 +6,8 @@ import Testing
 @MainActor
 @Suite("A branch's actions as a submenu of the branch menu")
 struct PopupPlacementTests {
+    /// A plain window on a display, which nothing orders in: a submenu goes on the window's display, and
+    /// beside an ``OffscreenWindow`` it would land on the main display, away from its menu.
     private let window: NSWindow = {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
