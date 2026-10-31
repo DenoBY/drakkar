@@ -139,6 +139,7 @@ struct DisabledLookTests {
     @Test("The Replace chevron over a Markdown preview is a disabled control, not a recoloured one")
     func findBarChevron() {
         let bar = FindBar()
+        bar.replaceKeys = "⌘R"
         let chevrons = bar.subviews.compactMap { $0 as? PathButton }.filter { $0.toolTip == "Replace (⌘R)" }
         #expect(chevrons.count == 2)
         bar.allowsReplace = false
