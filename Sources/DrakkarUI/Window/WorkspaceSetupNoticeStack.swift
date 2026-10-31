@@ -56,7 +56,7 @@ final class WorkspaceSetupNoticeStack {
             view.toolTip = "Setup and teardown wait for Allow in Workspace settings"
         case .notSetUp(let notCopied):
             let links = [
-                NoticeLink("Ask claude") { [weak self] in
+                NoticeLink("Ask \(AgentKind.defaultAgent.name)") { [weak self] in
                     self?.withProject(of: notice) { SetupAssistant.ask(in: $0) }
                 },
                 NoticeLink("Set up…") { [weak self] in
@@ -78,7 +78,7 @@ final class WorkspaceSetupNoticeStack {
     }
 
     private func agentMark(_ notice: WorkspaceNotice) -> NoticeView.Mark {
-        notice.agent.map { .agent($0.mark) } ?? .dot(.waiting)
+        notice.agent.map { .agent($0) } ?? .dot(.waiting)
     }
 
     /// Runs `action` on the notice's project while it is open, a repository of an open folder of several

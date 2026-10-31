@@ -100,7 +100,7 @@ extension ProjectStore {
         tabs(for: workspace).allSatisfy { tab in
             tab.orderedPanes.allSatisfy { pane in
                 // An agent whose terminal was refused is not busy, yet its task still waits for Retry.
-                pane.exit != nil || (pane.kind == .claude && pane.isRunning && !pane.displayStatus.isBusy)
+                pane.exit != nil || (pane.kind.isAgent && pane.isRunning && !pane.displayStatus.isBusy)
             }
         }
     }

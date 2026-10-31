@@ -575,7 +575,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         let outdated = outdatedNote(of: editing.place)
         let editor = NoteEditorView(
             text: text,
-            agent: target.isMain && store.targetAgent == nil ? nil : "claude",
+            agent: target.isMain && store.targetAgent == nil ? nil : store.targetAgent?.kind ?? .defaultAgent,
             lines: outdated?.changeWording ?? Self.caption(of: editing.place),
             inset: noteInset
         )
@@ -811,7 +811,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             store.showGroupConflict(of: target)
             Task { await store.resolveMyself() }
         }
-        footer.askClaude.onPress = { [weak store] in
+        footer.askAgent.onPress = { [weak store] in
             guard let store, let target = store.target else { return }
             store.showGroupConflict(of: target)
             Task { await store.askAgentToResolve() }
@@ -1263,10 +1263,13 @@ private final class ReviewFooter: Surface {
     let split = FooterSplitButton("Merge into main…", onMain: {}, onMore: { _ in })
     let copyMain = ChromeButton("Copy notes as markdown", style: .secondary)
     let deleteMerged = ChromeButton("Delete workspace…", style: .secondary)
-    /// Resolve myself and Ask claude to resolve, after the merge of a workspace of several repositories
+    /// Resolve myself and Ask the agent to resolve, after the merge of a workspace of several repositories
     /// stopped on a conflict in one of its projects.
     let resolveMine = ChromeButton("Resolve myself", style: .secondary)
-    let askClaude = ChromeButton("Ask ✻ claude to resolve", style: .primary)
+    let askAgent = ChromeButton(
+        "Ask \(AgentKind.defaultAgent.mark) \(AgentKind.defaultAgent.name) to resolve",
+        style: .primary
+    )
     /// Copy and Clear when the footer is too narrow for them.
     let more = ChromeButton(icon: .more, style: .secondary)
     private let notesLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
@@ -1309,7 +1312,7 @@ private final class ReviewFooter: Surface {
         split.more.toolTip = "Merge, push or create a PR"
         [
             notesLabel, send, copy, clear, delete, openTerminal, split, copyMain, more, mergedDot, mergedLabel,
-            deleteMerged, stoppedLabel, stoppedDot, resolveMine, askClaude,
+            deleteMerged, stoppedLabel, stoppedDot, resolveMine, askAgent,
         ]
         .forEach(addSubview)
     }
@@ -1324,11 +1327,11 @@ private final class ReviewFooter: Surface {
         delete.isHidden = kind != .workspace && kind != .copy
         split.isHidden = kind != .workspace
         resolveMine.isHidden = kind != .conflict
-        askClaude.isHidden = kind != .conflict
+        askAgent.isHidden = kind != .conflict
         stoppedDot.isHidden = kind != .conflict
         stoppedLabel.color = kind == .conflict ? Theme.Color.textBody : Theme.Color.textMuted
         resolveMine.isEnabled = !store.isRunning
-        askClaude.isEnabled = !store.isRunning
+        askAgent.isEnabled = !store.isRunning
         openTerminal.isHidden = kind != .copy
         let mergedViews: [NSView] = [mergedDot, mergedLabel, deleteMerged]
         mergedViews.forEach { $0.isHidden = kind != .merged }
@@ -1340,13 +1343,14 @@ private final class ReviewFooter: Surface {
         case .main, .workspace, .legacyWorkspace:
             delete.title = "Delete workspace…"
         }
-        // Note actions show only with notes; Send only when a running claude can take them.
+        // Note actions show only with notes; Send only when a running agent can take them.
         // Your branch has a footer only with notes, so its label never says "No notes yet".
         hasNotes = !notes.isEmpty
         showsNotesLabel = kind != .merged && (kind != .main || hasNotes)
         send.isHidden = kind == .merged || !hasNotes || store.targetAgent == nil
         notesLabel.attributedStringValue = ReviewNotesLabel.text(notes: notes, drafts: drafts)
-        sendTitle = "Send to ✻ claude in \(store.name(of: target))"
+        let agent = store.targetAgent?.kind ?? .defaultAgent
+        sendTitle = "Send to \(agent.mark) \(agent.name) in \(store.name(of: target))"
         more.toolTip = "\(noteCopy.title), \(clear.title)"
         send.isEnabled = !store.isRunning
         let into = store.mergeTarget(of: target).name
@@ -1459,7 +1463,7 @@ private final class ReviewFooter: Surface {
         more.isHidden = true
         switch kind {
         case .conflict:
-            trailing(askClaude)
+            trailing(askAgent)
             trailing(resolveMine)
             let full = width(of: stoppedLabel)
             let dotWidth = Metrics.dotMedium + DesignTokens.Space.s6

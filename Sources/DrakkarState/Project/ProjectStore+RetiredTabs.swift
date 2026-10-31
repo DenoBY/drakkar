@@ -28,13 +28,13 @@ extension ProjectStore {
         var retired: [PaneModel] = []
         for tab in tabs where keys.contains(PathKey.normalized(tab.workspacePath)) && tab.retirement == nil {
             let panes = tab.content == .panes ? tab.orderedPanes : []
-            guard panes.contains(where: { $0.kind == .claude }) else {
+            guard panes.contains(where: { $0.kind.isAgent }) else {
                 removeTab(tab)
                 continue
             }
             let key = PathKey.normalized(tab.workspacePath)
             let name = copies.first { PathKey.normalized($0.path) == key }?.name ?? tab.workspacePath.lastPathComponent
-            let agents = panes.filter { $0.kind == .claude && $0.retirement == nil }
+            let agents = panes.filter { $0.kind.isAgent && $0.retirement == nil }
             let retirement = PaneRetirement(workspace: name, mergedInto: mergedInto, date: date, batch: batch)
             retire(agents, in: tab, as: retirement)
             retired += agents
@@ -48,7 +48,7 @@ extension ProjectStore {
     /// Nothing runs in the folder again: no Restart, no shell, and the tab is not saved for the next
     /// launch. Resume carries a conversation on in another folder.
     private func retire(_ agents: [PaneModel], in tab: TabModel, as retirement: PaneRetirement) {
-        for other in tab.orderedPanes where other.kind != .claude {
+        for other in tab.orderedPanes where !other.kind.isAgent {
             dropQuestions(aboutPane: other.id)
             app?.agentsStopped([other])
             review?.dropDeferredDelete(of: other.agentID, tells: false)
@@ -119,11 +119,11 @@ extension ProjectStore {
             return
         }
         if case .notFound = await services.claudeLocator.locate(configuredPath: app?.settings.claudePath) {
-            notice = .failure(title: "Not resumed", detail: "claude was not found.")
+            notice = .failure(title: "Not resumed", detail: "\(pane.kind.name) was not found.")
             return
         }
         guard await oldClaudeEnded(pane) else {
-            notice = .failure(title: "Not resumed", detail: "Its claude has not ended yet. Try again.")
+            notice = .failure(title: "Not resumed", detail: "Its \(pane.kind.name) has not ended yet. Try again.")
             return
         }
         // Re-check after await: the tab may have closed, this pane resumed already, or the folder gone.
@@ -139,7 +139,7 @@ extension ProjectStore {
         tab.workspacePath = folder
         // The tab keeps its name in its new folder.
         if tab.customTitle == nil, self.title(of: tab) != title { tab.rename(title) }
-        pane.kind = .claude
+        if !pane.kind.isAgent { pane.kind = .defaultAgent }
         launch(pane, start: .resume(sessionID: session))
         app?.scheduleSave()
     }

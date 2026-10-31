@@ -200,7 +200,7 @@ extension ReviewStore {
     /// created too; `nil` counts all.
     func busyAgents(in workspace: WorkspaceModel, besides caller: String?) -> [PaneModel] {
         (project?.tabs(for: workspace) ?? []).flatMap(\.orderedPanes).filter { pane in
-            pane.agentID != caller && pane.kind == .claude && pane.displayStatus.isBusy
+            pane.agentID != caller && pane.kind.isAgent && pane.displayStatus.isBusy
         }
     }
 
@@ -552,7 +552,7 @@ extension ReviewStore {
         else { return }
         notice = .failure(
             title: Self.keptTitle(waiting.workspace.name, merged: waiting.merged),
-            detail: "Its claude's turn ended without finishing. Delete it from Review."
+            detail: "Its \(AgentKind.defaultAgent.name)'s turn ended without finishing. Delete it from Review."
         )
     }
 

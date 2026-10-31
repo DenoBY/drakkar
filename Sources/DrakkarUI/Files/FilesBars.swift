@@ -273,10 +273,10 @@ package final class ConflictBanner: Surface {
     var onTakeTheirs: (() -> Void)?
     var onKeepMine: (() -> Void)?
     var onClose: (() -> Void)?
-    private let star = TextLabel("✻", style: DesignTokens.Text.body, color: Theme.Color.accent)
+    private let star = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.accent)
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
     private let show = ChromeButton("Show difference", style: .secondary)
-    private let take = ChromeButton("Take claude's", style: .secondary)
+    private let take = ChromeButton("Take \(AgentKind.defaultAgent.name)'s", style: .secondary)
     private let keep = ChromeButton("Keep mine", style: .secondary)
     private let close = ChromeButton("Close tab", style: .secondary)
     private var conflict: ExternalChange?
@@ -319,8 +319,12 @@ package final class ConflictBanner: Surface {
         take.isHidden = gone
         close.isHidden = !gone
         keep.isHidden = !conflict.canKeepMine
-        take.title = conflict.agent.map { "Take \($0)'s" } ?? "Take the disk version"
+        take.title = conflict.agent.map { "Take \($0.name)'s" } ?? "Take the disk version"
         star.isHidden = conflict.agent == nil
+        if let agent = conflict.agent {
+            star.stringValue = agent.mark
+            star.color = agent.markColor
+        }
         updateMessage()
         clock.start()
         needsLayout = true
@@ -332,11 +336,13 @@ package final class ConflictBanner: Surface {
         let ago = age(of: conflict.date, now: now)
         switch conflict.kind {
         case .changed:
-            if let agent = conflict.agent { return "\(agent) changed this file \(ago), while you were editing it." }
+            if let agent = conflict.agent {
+                return "\(agent.name) changed this file \(ago), while you were editing it."
+            }
             return "This file changed on disk \(ago), while you were editing it."
         case .deleted:
             if let agent = conflict.agent {
-                return "\(agent) deleted or moved this file \(ago). Your text is only in this tab."
+                return "\(agent.name) deleted or moved this file \(ago). Your text is only in this tab."
             }
             return "This file was deleted or moved \(ago). Your text is only in this tab."
         case .unreadable(let reason):
@@ -539,7 +545,7 @@ package final class MergeToolbar: Surface {
     var onMove: ((Int) -> Void)?
     var onCancel: (() -> Void)?
     var onApply: (() -> Void)?
-    private let star = TextLabel("✻", style: DesignTokens.Text.body, color: Theme.Color.accent)
+    private let star = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.accent)
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
     private let dot = StatusDotView(.waiting, diameter: Metrics.dotMedium)
     private let count = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
@@ -596,6 +602,10 @@ package final class MergeToolbar: Surface {
     /// Shows a comparison; `conflict` is the change on disk it compares with, which the message names.
     func show(_ session: MergeSession, conflict: ExternalChange?) {
         star.isHidden = session.agent == nil
+        if let agent = session.agent {
+            star.stringValue = agent.mark
+            star.color = agent.markColor
+        }
         self.conflict = conflict
         updateMessage()
         clock.start()

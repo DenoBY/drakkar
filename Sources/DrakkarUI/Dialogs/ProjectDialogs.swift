@@ -41,6 +41,7 @@ enum ProjectDialogs {
     static func close(_ request: CloseRequest, project: ProjectStore, hooks: WindowHooks) -> DialogView? {
         guard let tab = request.tabIDs.first.flatMap(project.tab(id:)) else { return nil }
         let pane = request.paneID.flatMap { tab.panes[$0] } ?? tab.statusPane
+        let agent = pane?.kind ?? .defaultAgent
         let name = project.title(of: tab)
         let isWorkspace = !project.workspace(of: tab).isMain
         let status = pane?.displayStatus ?? .working
@@ -50,21 +51,21 @@ enum ProjectDialogs {
             if waitsForWorkspaces {
                 StatusLine(
                     dot: status.dotStyle,
-                    text: WorkspaceWaitWording.line(count: pane?.holdingWorkspaces ?? 0),
+                    text: WorkspaceWaitWording.line(agent, count: pane?.holdingWorkspaces ?? 0),
                     detail: WorkspaceWaitWording.detail(names: pane?.holdingNames ?? [])
                 )
             } else if status == .needsYou {
                 // What it asks, as its notification says it.
                 StatusLine(
                     dot: status.dotStyle,
-                    text: "claude is waiting for you",
+                    text: "\(agent.name) is waiting for you",
                     detail: pane?.activity ?? "",
                     detailStyle: DesignTokens.Text.small
                 )
             } else {
                 StatusLine(
                     dot: status.dotStyle,
-                    text: "claude is working",
+                    text: "\(agent.name) is working",
                     detail: pane?.statusDetail.map { "(\($0))" } ?? ""
                 )
             }
@@ -90,9 +91,9 @@ enum ProjectDialogs {
         let body = TextDialogBody(parts, spacing: DesignTokens.Space.s12)
 
         let cancel = ChromeButton("Cancel", style: .plain)
-        let stop = ChromeButton("Stop claude", style: .destructive)
+        let stop = ChromeButton("Stop \(agent.name)", style: .destructive)
         let keep = ChromeButton("Keep running in the background", style: .primary)
-        let accessory = TitleName(glyph: "✻", name: name + "?")
+        let accessory = TitleName(glyph: agent.mark, color: agent.markColor, name: name + "?")
         let dialog = DialogView(
             title: request.forgetting == nil ? "Close" : "Forget",
             accessory: accessory,
@@ -315,9 +316,10 @@ enum ProjectDialogs {
 
         let nothing = ChromeButton("Nothing to set up", style: .plain)
         nothing.toolTip = "Creates the workspace now; Drakkar will not ask again for this project"
-        let ask = ChromeButton("Ask ✻ claude", style: .secondary)
+        let agent = AgentKind.defaultAgent
+        let ask = ChromeButton("Ask \(agent.mark) \(agent.name)", style: .secondary)
         ask.accentsAgentMark = true
-        ask.toolTip = "Starts claude in a setup tab; no workspace is created"
+        ask.toolTip = "Starts \(agent.name) in a setup tab; no workspace is created"
         let setUp = ChromeButton("Set up…", style: .primary)
         setUp.toolTip = "Opens Workspace settings; the workspace is created after Done"
         let dialog = DialogView(
@@ -359,8 +361,8 @@ enum ProjectDialogs {
 /// What the close dialog says of an agent that waits only for the workspaces it created.
 private enum WorkspaceWaitWording {
     /// `claude is waiting for 2 workspaces`.
-    static func line(count: Int) -> String {
-        "claude is waiting for \(count) workspace\(count == 1 ? "" : "s")"
+    static func line(_ agent: AgentKind, count: Int) -> String {
+        "\(agent.name) is waiting for \(count) workspace\(count == 1 ? "" : "s")"
     }
 
     /// `(cart, login-form)`: the workspaces that hold it.
@@ -414,11 +416,7 @@ private final class TabProgramsLine: FlippedView {
     private let programs = TextLabel()
 
     init(glyph kind: AgentKind, name: String, programs tabPrograms: TabPrograms) {
-        glyph = TextLabel(
-            kind == .claude ? "✻" : "❯",
-            font: Typography.row,
-            color: kind == .claude ? Theme.Color.accent : Theme.Color.textMuted
-        )
+        glyph = TextLabel(kind.mark, font: Typography.row, color: kind.markColor)
         glyph.alignment = .center
         self.name = TextLabel(name, font: Typography.row, color: Theme.Color.textPrimary)
         super.init(frame: .zero)
@@ -551,8 +549,8 @@ final class TitleName: FlippedView {
     private let glyph: TextLabel
     private let name: TextLabel
 
-    init(glyph: String, name: String) {
-        self.glyph = TextLabel(glyph, style: DesignTokens.Text.title, color: Theme.Color.accent)
+    init(glyph: String, color: RGBA = Theme.Color.accent, name: String) {
+        self.glyph = TextLabel(glyph, style: DesignTokens.Text.title, color: color)
         let font = NSFont(descriptor: Typography.monoRow.fontDescriptor, size: ProjectDialogMetrics.nameFont)
         self.name = TextLabel(name, font: font ?? Typography.monoRow, color: Theme.Color.textPrimary)
         super.init(frame: .zero)

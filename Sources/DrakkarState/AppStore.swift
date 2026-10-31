@@ -754,7 +754,7 @@ package final class AppStore {
     /// Remembers the processes of agents whose panes closed: until they are gone, their registry
     /// entries do not count as the session running elsewhere.
     func agentsStopped(_ panes: [PaneModel]) {
-        for pane in panes where pane.kind == .claude && pane.exit == nil {
+        for pane in panes where pane.kind.isAgent && pane.exit == nil {
             if let pid = pane.processID { stoppedAgentPIDs.insert(pid) }
         }
         endSubagentSessions(of: panes.filter { $0.exit == nil })
@@ -991,7 +991,7 @@ package final class AppStore {
             return
         }
         let place = project.noticeTitle(of: tab)
-        let body = Self.createdBody(names)
+        let body = Self.createdBody(names, by: tab.agentPane?.kind ?? .defaultAgent)
         if isActive, let windowID = noticeWindow(for: project) {
             let notice = AgentNotice(
                 kind: .workspacesCreated,
@@ -1013,9 +1013,9 @@ package final class AppStore {
     }
 
     /// `claude created 3 workspaces · login-form, token-refresh, api-auth`.
-    static func createdBody(_ names: [String]) -> String {
+    static func createdBody(_ names: [String], by agent: AgentKind) -> String {
         let count = names.count == 1 ? "1 workspace" : "\(names.count) workspaces"
-        return "claude created \(count) · " + names.joined(separator: ", ")
+        return "\(agent.name) created \(count) · " + names.joined(separator: ", ")
     }
 
     /// The window a notice goes to: the key one, where the user looks, else the project's own.

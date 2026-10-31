@@ -229,7 +229,7 @@ extension ProjectStore {
                 branchType: ChildWorkspaceNaming.branchType(request.type, offered: app?.settings.branchTypes ?? []),
                 branchName: ChildWorkspaceNaming.name(request.name, task: request.task),
                 base: base,
-                agent: .claude,
+                agent: .defaultAgent,
                 task: request.task,
                 parent: parent.isMain ? nil : parent.path,
                 parentBranch: parentBranch,
@@ -405,7 +405,7 @@ extension ProjectStore {
 
     /// Keeps the task of a workspace whose claude starts with it, for when the agent starts.
     func holdTask(of request: NewWorkspaceRequest, for model: WorkspaceModel) {
-        guard request.startsWithTask, request.agent == .claude, let task = request.task else { return }
+        guard request.startsWithTask, request.agent.isAgent, let task = request.task else { return }
         // The name the creator chose, which a fresh workspace's row also shows once its branch is read.
         agentTasks[PathKey.normalized(model.path)] = AgentTask(
             prompt: task,

@@ -2,6 +2,25 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
+/// The Agent switch of the New workspace forms: a segment for each agent, then shell.
+enum AgentSwitch {
+    /// What the segments start, in their order.
+    static let kinds = AgentKind.agents + [.shell]
+
+    /// A switch with the default agent chosen.
+    static func make() -> SegmentedControl {
+        SegmentedControl(
+            kinds.map { Segment($0.name, glyph: $0.mark, glyphColor: $0.markColor) },
+            selectedIndex: index(of: .defaultAgent)
+        )
+    }
+
+    /// The segment of `kind`.
+    static func index(of kind: AgentKind) -> Int {
+        kinds.firstIndex(of: kind) ?? 0
+    }
+}
+
 /// The New workspace form (⇧⌘N): agent, base branch, and the branch `type / name`.
 ///
 /// Setup, teardown and the copied files are the project's Workspace settings; one line here leads there.
@@ -11,8 +30,8 @@ final class NewWorkspaceDialog {
     var onOpenWorkspaceSettings: (() -> Void)?
     /// Opens Settings at the branch types, from "Edit types…" in the type menu.
     var onEditBranchTypes: (() -> Void)?
-    /// Types the setup request into a new claude tab; the form stays open.
-    var onAskClaude: (() -> Void)?
+    /// Types the setup request into a new agent tab; the form stays open.
+    var onAskAgent: (() -> Void)?
 
     private weak var project: ProjectStore?
     private let body: NewWorkspaceBody
@@ -60,7 +79,7 @@ final class NewWorkspaceDialog {
             self?.close()
             open?()
         }
-        body.onAskClaude = { [weak self] in self?.onAskClaude?() }
+        body.onAskAgent = { [weak self] in self?.onAskAgent?() }
         body.onEditBranchTypes = { [weak self] in
             let open = self?.onEditBranchTypes
             self?.close()
@@ -101,7 +120,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     var onValidity: ((Bool) -> Void)?
     var onOpenWorkspaceSettings: (() -> Void)?
     var onEditBranchTypes: (() -> Void)?
-    var onAskClaude: (() -> Void)?
+    var onAskAgent: (() -> Void)?
     let nameField = FieldBox(placeholder: "")
 
     private weak var project: ProjectStore?
@@ -110,7 +129,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     private let refs: [BranchRef]
     private let branchTypes: [String]
     private var base: String
-    private var agent: AgentKind = .claude
+    private var agent: AgentKind = .defaultAgent
     private var branchType: String?
     /// The problem of the branch last checked, with what it was checked for.
     private var checked: BranchCheck?
@@ -118,13 +137,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
 
     private let agentLabel = TextLabel("Agent", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let baseLabel = TextLabel("Based on", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    private let agents = SegmentedControl(
-        [
-            Segment("claude", glyph: "✻", glyphColor: Theme.Color.accent),
-            Segment("shell", glyph: "❯", glyphColor: Theme.Color.textMuted),
-        ],
-        selectedIndex: 0
-    )
+    private let agents = AgentSwitch.make()
     private let baseButton = FormSelect(icon: .branch, iconColor: Theme.Color.statusRemote)
     private let baseNote = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private let branchLabel = TextLabel("Branch", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
@@ -152,7 +165,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         color: Theme.Color.statusWaiting
     )
     private let warningText = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusWaiting)
-    private let warningAsk = ChromeButton("Ask claude to set up", style: .link)
+    private let warningAsk = ChromeButton("Ask \(AgentKind.defaultAgent.name) to set up", style: .link)
     private let warningHide = ChromeButton("Don't show again for this project", style: .link)
     private var warningLoop: ObservationLoop?
     private var showsWarning = false
@@ -178,13 +191,13 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         settingsSource.stringValue = Self.sourceText(project.workspaceSettings())
         warningText.attributedStringValue = Self.warningLine
         [warningAsk, warningHide].forEach { $0.textFont = DesignTokens.Text.small.nsFont }
-        warningAsk.onPress = { [weak self] in self?.onAskClaude?() }
+        warningAsk.onPress = { [weak self] in self?.onAskAgent?() }
         warningHide.onPress = { [weak self] in
             self?.project?.dismissSharedDatabaseWarning()
             self?.refreshWarning()
         }
         agents.onChange = { [weak self] index in
-            self?.agent = index == 0 ? .claude : .shell
+            self?.agent = AgentSwitch.kinds[index]
             self?.update()
         }
         baseButton.onPress = { [weak self] in self?.showBaseMenu() }
@@ -203,7 +216,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         ]
         .forEach(addSubview)
         update()
-        // The setup claude writes lands in `.drakkar/workspace.json`: the warning goes when it does.
+        // The setup the agent writes lands in `.drakkar/workspace.json`: the warning goes when it does.
         warningLoop = ObservationLoop { [weak self] in
             guard let project = self?.project else { return }
             _ = project.workspaceConfigRevision
@@ -281,7 +294,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     /// Fills the fields from a request.
     func fill(from request: NewWorkspaceRequest) {
         agent = request.agent
-        agents.selectedIndex = request.agent == .claude ? 0 : 1
+        agents.selectedIndex = AgentSwitch.index(of: request.agent)
         if let requested = request.base { base = requested }
         branchType = request.branchType
         nameField.field.stringValue = request.branchName ?? ""
@@ -448,6 +461,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
             text.append(NSAttributedString(string: "Starts at the last commit of \(base). ", attributes: muted))
             let count = project.uncommittedCount
             if count > 0 {
+                let opener = "\(AgentKind.defaultAgent.mark) \(AgentKind.defaultAgent.name.capitalized)"
                 text.append(
                     NSAttributedString(
                         string: "Your \(count) uncommitted change\(count == 1 ? " is" : "s are") not copied",
@@ -456,7 +470,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
                 )
                 text.append(
                     NSAttributedString(
-                        string: " — to work on them, open ✻ Claude in your branch from +.",
+                        string: " — to work on them, open \(opener) in your branch from +.",
                         attributes: muted
                     )
                 )

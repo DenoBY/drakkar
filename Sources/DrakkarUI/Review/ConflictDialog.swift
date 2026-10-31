@@ -80,10 +80,11 @@ final class ConflictDialog {
             style: DesignTokens.Text.monoSmall,
             color: Theme.Color.textMuted
         )
+        let agent = AgentKind.defaultAgent
         let primary: ChromeButton =
             facts.withUncommittedChanges
             ? ChromeButton("Commit…", style: .primary)
-            : ChromeButton("Ask ✻ claude to resolve", style: .primary)
+            : ChromeButton("Ask \(agent.mark) \(agent.name) to resolve", style: .primary)
         // Resolving yourself starts in the workspace; the target's own changes would still be in the way.
         let resolve = ChromeButton("Resolve myself", style: .secondary) { Task { await store.resolveMyself() } }
         resolve.textColor = Theme.Color.textPrimary
@@ -93,7 +94,7 @@ final class ConflictDialog {
             accessory: accessory,
             width: ReviewMetrics.conflictWidth,
             body: body,
-            hint: facts.withUncommittedChanges ? "⌘↵ commit · Esc close" : "⌘↵ ask claude · Esc close",
+            hint: facts.withUncommittedChanges ? "⌘↵ commit · Esc close" : "⌘↵ ask \(agent.name) · Esc close",
             buttons: buttons + [primary],
             sizeKey: .mergeConflicts
         )
@@ -162,11 +163,12 @@ final class ConflictDialog {
             hint = "⌘↵ commit · Esc cancel"
             action = ChromeButton("Commit…", style: .primary) { [weak self] in self?.commitFirst(facts) }
         case .agentBusy:
-            title = "✻ claude is working in \(name)"
+            let agent = AgentKind.defaultAgent
+            title = "\(agent.mark) \(agent.name) is working in \(name)"
             lead.stringValue =
                 "The \(operation) changes files it may be editing right now. Resolve the conflicts "
                 + "yourself anyway?"
-            note = "claude keeps working; its next edits land on the \(operation)."
+            note = "\(agent.name) keeps working; its next edits land on the \(operation)."
             hint = "⌘↵ resolve · Esc cancel"
             action = ChromeButton("Resolve myself", style: .primary) { [weak self] in self?.resolveAnyway() }
         }
@@ -222,15 +224,16 @@ private func resolveNote(_ facts: ConflictFacts) -> String {
     let code = facts.files.contains { !$0.isAgentFile }
     let synced = facts.files.contains(where: \.isAgentFile)
     let markers = "Drakkar writes \(target)’s lines into the synced files between conflict markers"
+    let agent = "\(AgentKind.defaultAgent.mark) \(AgentKind.defaultAgent.name)"
     let ask =
         switch (code, synced) {
         case (true, false):
-            "Ask ✻ claude: it brings \(target) into \(name) inside its workspace and resolves the conflicts there."
+            "Ask \(agent): it brings \(target) into \(name) inside its workspace and resolves the conflicts there."
         case (true, true):
-            "Ask ✻ claude: it brings \(target) into \(name) inside its workspace and resolves the conflicts there; "
+            "Ask \(agent): it brings \(target) into \(name) inside its workspace and resolves the conflicts there; "
                 + "before that, \(markers)."
         default:
-            "Ask ✻ claude: \(markers) for it to settle."
+            "Ask \(agent): \(markers) for it to settle."
         }
     let resolve =
         if !code {

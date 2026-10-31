@@ -64,7 +64,7 @@ extension AppStore {
             project.tabs.contains { tab in
                 tab.orderedPanes.contains { pane in
                     let status = pane.displayStatus
-                    return pane.kind == .claude && (status == .working || status.isWaiting)
+                    return pane.kind.isAgent && (status == .working || status.isWaiting)
                         && !status.waitsOnlyForWorkspaces
                 }
             }

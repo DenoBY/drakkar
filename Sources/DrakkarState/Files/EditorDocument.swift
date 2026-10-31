@@ -264,8 +264,8 @@ package struct ExternalChange: Sendable, Hashable {
     /// The bytes on disk, for a write that must not overwrite anything newer.
     package var snapshot: DiskSnapshot
     package var date: Date
-    /// The agent working in the copy (`claude`), `nil` when nothing runs there.
-    package var agent: String?
+    /// The agent working in the copy, `nil` when nothing runs there.
+    package var agent: AgentKind?
 
     /// The text on disk, when there is text.
     package var text: String? {
@@ -291,7 +291,7 @@ package struct MergeSession: Sendable, Hashable {
     /// The disk text compared with.
     package var theirs: String
     package var date: Date
-    package var agent: String?
+    package var agent: AgentKind?
 
     /// Differences still waiting for a side.
     package var openCount: Int {

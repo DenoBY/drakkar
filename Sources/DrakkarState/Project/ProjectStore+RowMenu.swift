@@ -108,7 +108,7 @@ extension ProjectStore {
     ///
     /// A tab that appeared meanwhile gets the pane as a split, since a workspace has one tab.
     package func openNewTab(_ kind: AgentKind, in workspace: WorkspaceModel) {
-        let start: ClaudeStart? = kind == .claude ? .new(sessionID: UUID()) : nil
+        let start: ClaudeStart? = kind.isAgent ? .new(sessionID: UUID()) : nil
         if !workspace.isMain, let tab = tab(for: workspace) {
             let pane = PaneModel(kind: kind, directory: workspace.path)
             tab.add(pane, beside: tab.focusedPane?.id, axis: .sideBySide)

@@ -26,8 +26,8 @@ struct SetupStripActions {
     /// Shows what the setup or the full setup printed.
     var showOutput: (SetupFailure, PendingWorkspaceCommands.Command) -> Void
     var dismiss: () -> Void
-    var askClaude: () -> Void
-    /// Ask claude to fix on the Setup failed strip.
+    var askAgent: () -> Void
+    /// Ask the agent to fix on the Setup failed strip.
     var askToFix: () -> Void
     var dontShowAgain: () -> Void
 }
@@ -47,10 +47,13 @@ final class SetupStrip: Surface {
     private let close = ChromeButton(icon: .close, style: .toolbar)
     private let showOutput = ChromeButton("Show output", style: .plain)
     private let edit = ChromeButton("Edit settings…", style: .plain)
-    private let startAnyway = ChromeButton("Start claude anyway", style: .secondary)
+    private let startAnyway = ChromeButton("Start \(AgentKind.defaultAgent.name) anyway", style: .secondary)
     private let runAgain = ChromeButton("Run again", style: .primary)
-    private let askClaude = ChromeButton("Ask claude to set up", style: .link)
-    private let askToFix = ChromeButton("Ask ✻ claude to fix", style: .secondary)
+    private let askAgent = ChromeButton("Ask \(AgentKind.defaultAgent.name) to set up", style: .link)
+    private let askToFix = ChromeButton(
+        "Ask \(AgentKind.defaultAgent.mark) \(AgentKind.defaultAgent.name) to fix",
+        style: .secondary
+    )
     private let dontShow = ChromeButton("Don't show again", style: .link)
     private var status: WorkspaceSetupStatus?
 
@@ -67,13 +70,13 @@ final class SetupStrip: Surface {
         edit.onPress = { [weak self] in self?.actions?.editSettings() }
         startAnyway.onPress = { [weak self] in self?.actions?.startAnyway() }
         runAgain.onPress = { [weak self] in self?.actions?.runAgain() }
-        askClaude.onPress = { [weak self] in self?.actions?.askClaude() }
+        askAgent.onPress = { [weak self] in self?.actions?.askAgent() }
         askToFix.accentsAgentMark = true
         askToFix.onPress = { [weak self] in self?.actions?.askToFix() }
         dontShow.onPress = { [weak self] in self?.actions?.dontShowAgain() }
         [
             sign, dot, title, meta, detail, runSkipped, close, askToFix, showOutput, edit, startAnyway, runAgain,
-            askClaude, dontShow,
+            askAgent, dontShow,
         ]
         .forEach(addSubview)
     }
@@ -132,7 +135,7 @@ final class SetupStrip: Surface {
         runSkipped.isHidden = !skipped || isWarning
         close.isHidden = !skipped
         dot.isHidden = !isFailed
-        [askClaude, dontShow].forEach { $0.isHidden = !isWarning }
+        [askAgent, dontShow].forEach { $0.isHidden = !isWarning }
         [showOutput, edit, runAgain].forEach { $0.isHidden = skipped }
         if skipped { startAnyway.isHidden = true }
         needsLayout = true
@@ -149,7 +152,9 @@ final class SetupStrip: Surface {
         meta.stringValue = (projects + (stopped ? [time] : [code, time].compactMap(\.self))).joined(separator: " · ")
         detail.stringValue =
             failure.isRunning
-            ? "running again…" : failure.agentRuns ? "claude runs without it." : "claude was not started."
+            ? "running again…"
+            : failure.agentRuns
+                ? "\(AgentKind.defaultAgent.name) runs without it." : "\(AgentKind.defaultAgent.name) was not started."
         startAnyway.isHidden = failure.agentRuns
         askToFix.isHidden = stopped
         [runAgain, startAnyway, showOutput, askToFix].forEach { $0.isEnabled = !failure.isRunning }
@@ -186,7 +191,7 @@ final class SetupStrip: Surface {
             close.frame = NSRect(x: right - size, y: (height - size) / 2, width: size, height: size)
             right -= size + SetupStripMetrics.gap
         }
-        for button in [dontShow, askClaude, runAgain, startAnyway, runSkipped, edit, showOutput, askToFix]
+        for button in [dontShow, askAgent, runAgain, startAnyway, runSkipped, edit, showOutput, askToFix]
         where !button.isHidden {
             let width = button.intrinsicContentSize.width
             let buttonHeight = SetupStripMetrics.buttonHeight

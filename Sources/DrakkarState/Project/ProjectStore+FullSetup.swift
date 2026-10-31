@@ -113,7 +113,7 @@ extension ProjectStore {
         let settings = workspaceSettings()
         guard let command = settings.fullSetup else { return }
         if let commands = settings.approvable, !settings.runsWithoutAsking {
-            let agent = workspace(at: path)?.lastAgent ?? .claude
+            let agent = workspace(at: path)?.lastAgent ?? .defaultAgent
             askApproval(
                 command,
                 commands: commands,
@@ -196,7 +196,7 @@ extension ProjectStore {
                 code: failure.code,
                 date: Date(),
                 output: failure.output,
-                agent: workspace.lastAgent ?? .claude,
+                agent: workspace.lastAgent ?? .defaultAgent,
                 agentRuns: true
             )
             let stopped = if case .cancelled = outcome { true } else { false }
@@ -206,7 +206,7 @@ extension ProjectStore {
         if case .needsApproval(let command, let commands, let origin) = outcome, asksApproval {
             let waiter = SetupWaiter(
                 workspace: path,
-                agent: workspace.lastAgent ?? .claude,
+                agent: workspace.lastAgent ?? .defaultAgent,
                 startsAgent: false,
                 runs: .fullSetup
             )

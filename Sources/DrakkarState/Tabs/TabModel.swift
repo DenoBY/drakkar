@@ -74,7 +74,7 @@ package final class TabModel: Identifiable {
     /// Closing the tab asks first then: an agent closed while it waits for the workspaces it created misses
     /// their reports, which Keep running keeps.
     package var isBusy: Bool {
-        orderedPanes.contains { $0.kind == .claude && $0.displayStatus.isBusy }
+        orderedPanes.contains { $0.kind.isAgent && $0.displayStatus.isBusy }
     }
 
     /// True when stopping an agent of the tab would interrupt work that is its own.
@@ -82,7 +82,7 @@ package final class TabModel: Identifiable {
     /// It works or waits for an answer or its subagents. One that waits only for the workspaces it created
     /// loses none, so Quit and closing the project do not count it: the workspaces' agents count themselves.
     package var closingInterrupts: Bool {
-        orderedPanes.contains { $0.kind == .claude && $0.displayStatus.closingInterrupts }
+        orderedPanes.contains { $0.kind.isAgent && $0.displayStatus.closingInterrupts }
     }
 
     /// What the first pane runs: the tab's glyph.
@@ -93,14 +93,14 @@ package final class TabModel: Identifiable {
     /// The agent pane with the most important status, which the tab, its row and its close dialog show;
     /// the first on a tie.
     package var statusPane: PaneModel? {
-        let agents = orderedPanes.filter { $0.kind == .claude }
+        let agents = orderedPanes.filter { $0.kind.isAgent }
         let worst = AgentStatus.rollup(agents.map(\.displayStatus))
         return agents.first { $0.displayStatus.rollupRank == worst.rollupRank }
     }
 
     /// The first agent pane, whose session the tab shows.
     package var agentPane: PaneModel? {
-        orderedPanes.first { $0.kind == .claude }
+        orderedPanes.first { $0.kind.isAgent }
     }
 
     /// Set when the tab's workspace was deleted and none of its agents resumed since: it keeps only

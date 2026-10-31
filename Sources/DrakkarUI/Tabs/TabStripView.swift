@@ -90,8 +90,9 @@ package final class TabStripView: Surface {
         newButton.iconSize = StripMetrics.icon
         newButton.toolTip = "New tab (⌘T)"
         newButton.onPress = { [weak self] in self?.showNewTabMenu() }
-        splitRightButton.toolTip = "Split right: a shell or claude in this tab's folder"
-        splitDownButton.toolTip = "Split down: a shell or claude in this tab's folder"
+        let agent = AgentKind.defaultAgent.name
+        splitRightButton.toolTip = "Split right: a shell or \(agent) in this tab's folder"
+        splitDownButton.toolTip = "Split down: a shell or \(agent) in this tab's folder"
         splitRightButton.onPress = { [weak self] in self?.showSplitMenu(.sideBySide) }
         splitDownButton.onPress = { [weak self] in self?.showSplitMenu(.stacked) }
         overflowButton.onPress = { [weak self] in self?.showAllTabsMenu() }
@@ -591,19 +592,19 @@ package final class TabStripView: Surface {
         project.repository.isGit ? ("IN YOUR BRANCH", .branch) : ("IN THIS FOLDER", .folder)
     }
 
-    /// The Claude and Shell rows of the "+" and split menus; `1` and `2` pick them, as shown on the
+    /// The rows of the agents and Shell in the "+" and split menus; `1`, `2`… pick them, as shown on the
     /// right and as in the menu of a row without tabs.
     ///
     /// The menus open with no row lit; ↵ opens a shell (`isReturnDefault`).
     static func agentRows(pick: @escaping (AgentKind) -> Void) -> [MenuEntry] {
-        var claude = MenuItem("Claude", glyph: "✻", key: "1") { pick(.claude) }
-        claude.iconColor = Theme.Color.accent
-        claude.accessKey = "1"
-        var shell = MenuItem("Shell", glyph: "❯", key: "2") { pick(.shell) }
-        shell.iconColor = Theme.Color.textMuted
-        shell.accessKey = "2"
-        shell.isReturnDefault = true
-        return [.item(claude), .item(shell)]
+        (AgentKind.agents + [.shell]).enumerated().map { index, kind in
+            let key = Character(String(index + 1))
+            var item = MenuItem(kind.name.capitalized, glyph: kind.mark, key: String(key)) { pick(kind) }
+            item.iconColor = kind.markColor
+            item.accessKey = key
+            item.isReturnDefault = !kind.isAgent
+            return .item(item)
+        }
     }
 
     func showNewTabMenu() {
@@ -661,12 +662,9 @@ package final class TabStripView: Surface {
             case .custom(let content):
                 item.glyph = content.glyph
                 item.iconColor = Theme.Color.textMuted
-            case .panes where tab.primaryKind == .claude:
-                item.glyph = "✻"
-                item.iconColor = Theme.Color.accent
             case .panes:
-                item.glyph = "❯"
-                item.iconColor = Theme.Color.textMuted
+                item.glyph = tab.primaryKind.mark
+                item.iconColor = tab.primaryKind.markColor
             }
             // The ring of an unseen event stays on the strip's tab.
             item.titleDot = tab.agentPane == nil ? nil : tab.status.dotStyle
@@ -728,13 +726,12 @@ package final class TabStripView: Surface {
             guard let self, let project = self.project else { return }
             project.closeOtherTabs(than: tab, foregrounds: self.pool.foregrounds(in: project.openTabs))
         }
-        let glyph = tab.primaryKind == .claude ? "✻" : "❯"
         let entries: [MenuEntry] =
             [
                 .header(
                     "TAB",
-                    trailingGlyph: glyph,
-                    glyphColor: tab.primaryKind == .claude ? Theme.Color.accent : Theme.Color.textMuted,
+                    trailingGlyph: tab.primaryKind.mark,
+                    glyphColor: tab.primaryKind.markColor,
                     trailing: project.title(of: tab)
                 ),
                 .item(rename),
@@ -828,8 +825,8 @@ private final class TabButton: Surface {
             } else {
                 icon = TextLabel(content.glyph, font: Typography.glyph, color: Theme.Color.textMuted)
             }
-        case .panes where tab.primaryKind == .claude:
-            icon = TextLabel("✻", font: Typography.glyph, color: Theme.Color.accent)
+        case .panes where tab.primaryKind.isAgent:
+            icon = TextLabel(tab.primaryKind.mark, font: Typography.glyph, color: tab.primaryKind.markColor)
         case .panes:
             icon = IconView(.terminal, size: StripMetrics.icon, color: Theme.Color.textMuted)
         }

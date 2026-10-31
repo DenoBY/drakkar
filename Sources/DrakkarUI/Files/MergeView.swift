@@ -136,12 +136,12 @@ private final class MergeHeader: Surface {
     }
     private let yours = TextLabel("Yours", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
     private let yoursNote = TextLabel("(not saved)", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    private let star = TextLabel("✻", style: DesignTokens.Text.small, color: Theme.Color.accent)
+    private let star = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.accent)
     private let theirs = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
     private let theirsNote = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let yoursReadOnly = TextLabel("read-only", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let theirsReadOnly = TextLabel("read-only", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
-    private var shown: (agent: String?, date: Date)?
+    private var shown: (agent: AgentKind?, date: Date)?
     private lazy var clock = AgeClock { [weak self] in self?.updateAge() }
 
     init() {
@@ -157,9 +157,13 @@ private final class MergeHeader: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(agent: String?, date: Date) {
+    func show(agent: AgentKind?, date: Date) {
         star.isHidden = agent == nil
-        theirs.stringValue = agent.map { "\($0)'s" } ?? "On disk"
+        if let agent {
+            star.stringValue = agent.mark
+            star.color = agent.markColor
+        }
+        theirs.stringValue = agent.map { "\($0.name)'s" } ?? "On disk"
         shown = (agent, date)
         updateAge()
         clock.start()

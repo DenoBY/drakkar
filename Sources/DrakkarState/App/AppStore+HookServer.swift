@@ -93,7 +93,7 @@ extension AppStore {
         isHookServerDown = false
         let startedEarlier = projects.contains { project in
             project.tabs.contains { tab in
-                tab.orderedPanes.contains { $0.kind == .claude && $0.exit == nil && $0.command != nil }
+                tab.orderedPanes.contains { $0.kind.isAgent && $0.exit == nil && $0.command != nil }
             }
         }
         let previous = launcher

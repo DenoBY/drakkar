@@ -149,11 +149,11 @@ package final class FilesStore {
         return project.workspace(at: copy)?.name ?? copy.lastPathComponent
     }
 
-    /// The agent that works in a copy (`claude`), `nil` when none runs there.
-    func agent(in copy: URL) -> String? {
+    /// The agent that works in a copy, `nil` when none runs there.
+    func agent(in copy: URL) -> AgentKind? {
         guard let project, let workspace = project.workspace(at: copy) else { return nil }
         let panes = project.tabs.filter { $0.workspacePath == workspace.path }.flatMap(\.orderedPanes)
-        return panes.contains { $0.kind == .claude } ? AgentKind.claude.rawValue : nil
+        return panes.first { $0.kind.isAgent }?.kind
     }
 
     /// True when the project is a git repository or a folder of several: Changes and Review work.

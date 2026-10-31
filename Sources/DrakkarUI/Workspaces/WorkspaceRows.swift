@@ -506,9 +506,8 @@ package final class TabRowView: Surface, DepthIndented {
     func show(tab: TabModel, title: String, isCurrent: Bool, context: ContextMeter?, unseen: AgentStatus? = nil) {
         contextMeter.isHidden = context == nil
         if let context { contextMeter.show(context) }
-        let agent = tab.primaryKind == .claude
-        glyph.stringValue = agent ? "✻" : "❯"
-        glyph.color = agent ? Theme.Color.accent : Theme.Color.textMuted
+        glyph.stringValue = tab.primaryKind.mark
+        glyph.color = tab.primaryKind.markColor
         name.stringValue = title
         background = isCurrent ? Theme.Color.surfaceSelected : nil
         let panes = tab.orderedPanes.count

@@ -67,7 +67,7 @@ struct OutdatedNoteViewsTests {
 
     @Test("Editing an outdated note keeps its quote above the box")
     func editorKeepsQuote() throws {
-        let editor = NoteEditorView(text: "Reconnect once first.", agent: "claude", lines: "line changed", inset: 60)
+        let editor = NoteEditorView(text: "Reconnect once first.", agent: .claude, lines: "line changed", inset: 60)
         let plain = editor.height(forWidth: 900)
         editor.showChanged(lineNote(outdated: true))
         let changed = try #require(editor.changed)

@@ -41,10 +41,11 @@ final class GroupDeleteDialog {
         run = FilledButton(summary?.isBusy == true ? "Delete anyway" : title, fill: Theme.Color.statusError)
         let cancel = ChromeButton("Cancel", style: .plain)
         let label = TextLabel(facts.workspace.name, font: Typography.monoRow, color: Theme.Color.textPrimary)
+        let agent = AgentKind.defaultAgent
         view = DialogView(
             title: title,
             accessory: InlineRow([
-                (TextLabel("✻", font: Typography.glyph, color: Theme.Color.accent), 0),
+                (TextLabel(agent.mark, font: Typography.glyph, color: agent.markColor), 0),
                 (label, DesignTokens.Space.s6),
             ]),
             width: ReviewMetrics.dialogWidth,
@@ -262,16 +263,11 @@ final class GroupDeleteDialog {
             )
         }
         if let agent = removal.agent {
-            let claude = agent == .claude
             rows.append(
                 row(
-                    TextLabel(
-                        claude ? "✻" : "❯",
-                        font: Typography.glyph,
-                        color: claude ? Theme.Color.accent : Theme.Color.textMuted
-                    ),
+                    TextLabel(agent.mark, font: Typography.glyph, color: agent.markColor),
                     facts.workspace.name,
-                    claude ? "last screen stays" : "tab closes",
+                    agent.isAgent ? "last screen stays" : "tab closes",
                     color: removal.agentBusy ? Theme.Color.statusWaiting : Theme.Color.textMuted
                 )
             )

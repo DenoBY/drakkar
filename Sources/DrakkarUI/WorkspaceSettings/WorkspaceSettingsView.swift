@@ -77,7 +77,7 @@ struct WorkspaceSettingsContent: View {
     var scrolls: Bool
     var done: () -> Void
     var cancel: () -> Void
-    var askClaude: () -> Void
+    var askAgent: () -> Void
     var addFiles: () -> Void
     var moveToProject: () -> Void
     var moveToThisMac: () -> Void
@@ -90,7 +90,7 @@ struct WorkspaceSettingsContent: View {
             scrolls: scrolls,
             done: done,
             cancel: cancel,
-            askClaude: askClaude,
+            askAgent: askAgent,
             addFiles: addFiles,
             moveToProject: moveToProject,
             moveToThisMac: moveToThisMac,
@@ -112,7 +112,7 @@ struct WorkspaceSettingsView: View {
     var scrolls: Bool
     var done: () -> Void
     var cancel: () -> Void
-    var askClaude: () -> Void
+    var askAgent: () -> Void
     var addFiles: () -> Void
     /// This Mac → Project: asks first when `.drakkar/` has scripts git does not track.
     var moveToProject: () -> Void
@@ -865,7 +865,7 @@ struct WorkspaceSettingsView: View {
 
     private var footer: some View {
         HStack(spacing: DesignTokens.Space.s8) {
-            if !form.isOverridden { askClaudeButton }
+            if !form.isOverridden { askAgentButton }
             Spacer(minLength: 0)
             if !form.isFromRepository {
                 Button(action: cancel) {
@@ -921,12 +921,13 @@ struct WorkspaceSettingsView: View {
         .help("The file sets these fields now: Reload to see them")
     }
 
-    private var askClaudeButton: some View {
-        Button(action: askClaude) {
+    private var askAgentButton: some View {
+        let agent = AgentKind.defaultAgent
+        return Button(action: askAgent) {
             HStack(spacing: DesignTokens.Space.s6) {
                 Text("Ask")
-                Text("✻").foregroundStyle(Theme.Color.accent.color)
-                Text(selection.askTarget.map { "claude to set up \($0)" } ?? "claude to set up")
+                Text(agent.mark).foregroundStyle(agent.markColor.color)
+                Text(selection.askTarget.map { "\(agent.name) to set up \($0)" } ?? "\(agent.name) to set up")
                     .lineLimit(1)
                     .truncationMode(.middle)
             }

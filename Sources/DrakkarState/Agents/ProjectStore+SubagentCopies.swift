@@ -332,7 +332,7 @@ extension AppStore {
     /// Esc stops a subagent without `SubagentStop`, and a pane that exited or closed sends no
     /// `SessionEnd`: so a subagent not in the background counts only while its pane works or waits.
     func isAlive(_ runner: SubagentRunner) -> Bool {
-        guard let id = runner.pane, let pane = place(ofAgent: id)?.pane, pane.kind == .claude, pane.exit == nil
+        guard let id = runner.pane, let pane = place(ofAgent: id)?.pane, pane.kind.isAgent, pane.exit == nil
         else { return false }
         return runner.inBackground || pane.displayStatus.isBusy
     }
@@ -346,7 +346,7 @@ extension AppStore {
         let ended = subagentActivity.endedPanes
         for project in projects {
             for pane in project.tabs.flatMap(\.orderedPanes)
-            where pane.kind == .claude && pane.exit == nil && !ended.contains(pane.agentID) {
+            where pane.kind.isAgent && pane.exit == nil && !ended.contains(pane.agentID) {
                 if let session = pane.sessionID { sessions.insert(session) }
             }
         }
@@ -405,7 +405,7 @@ extension AppStore {
     /// The checks run even when a `SessionEnd` ended them already: its checks may have found the exiting
     /// `claude` still in its copy.
     func endSubagentSessions(of panes: [PaneModel]) {
-        let ending = panes.filter { $0.kind == .claude }
+        let ending = panes.filter { $0.kind.isAgent }
         guard !ending.isEmpty else { return }
         let before = subagentActivity
         for pane in ending {

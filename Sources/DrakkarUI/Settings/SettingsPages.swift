@@ -486,12 +486,20 @@ struct SettingsPageView: View {
     private var agents: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
             SettingsGroup(title: "PROGRAMS") {
-                SettingsRow(.claude, mark: ("✻", Theme.Color.accent), highlighted: lit(.claude)) {
+                SettingsRow(
+                    .claude,
+                    mark: (AgentKind.claude.mark, AgentKind.claude.markColor),
+                    highlighted: lit(.claude)
+                ) {
                     ClaudePathField(model: model)
                 }
             }
             SettingsGroup(title: "STATUS LINE") {
-                SettingsRow(.statusLine, mark: ("✻", Theme.Color.accent), highlighted: lit(.statusLine)) {
+                SettingsRow(
+                    .statusLine,
+                    mark: (AgentKind.claude.mark, AgentKind.claude.markColor),
+                    highlighted: lit(.statusLine)
+                ) {
                     StatusLineModeControl(model: model)
                 }
                 // The parts are only Drakkar's line; Mine and Off have nothing to tick.
@@ -581,10 +589,10 @@ struct SettingsPageView: View {
                     .agentWorkspaces,
                     text: "Agents can create workspaces",
                     hint: settings.agentsCanCreateWorkspaces
-                        ? "claude gets Drakkar's tools: create workspaces for parts of a task, see how they are "
-                            + "doing. Branch types above are offered to it. Merging, pushing and deleting stay "
+                        ? "\(AgentKind.defaultAgent.name) gets Drakkar's tools: create workspaces for parts of a task, "
+                            + "see how they are doing. Branch types above are offered to it. Merging, pushing and deleting stay "
                             + "with you."
-                        : "Off: claude has no Drakkar tools. Workspaces it already made stay.",
+                        : "Off: \(AgentKind.defaultAgent.name) has no Drakkar tools. Workspaces it already made stay.",
                     value: settings.agentsCanCreateWorkspaces
                 ) { $0.agentsCanCreateWorkspaces = $1 }
             }
@@ -734,7 +742,7 @@ private struct ClaudePathField: View {
                     color: Theme.Color.statusError
                 )
                 SettingsLink(title: "How to install") {
-                    if let guide = AppLinks.claudeInstall {
+                    if let guide = AgentKind.defaultAgent.installGuide {
                         NSWorkspace.shared.open(guide)
                     }
                 }

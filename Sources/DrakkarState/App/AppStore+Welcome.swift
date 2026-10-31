@@ -221,7 +221,7 @@ extension AppStore {
         var places: [BusyPlace] = []
         var indexes: [URL: Int] = [:]
         for tab in project.tabs {
-            let busy = tab.orderedPanes.filter { $0.kind == .claude && $0.displayStatus.closingInterrupts }
+            let busy = tab.orderedPanes.filter { $0.kind.isAgent && $0.displayStatus.closingInterrupts }
             guard !busy.isEmpty else { continue }
             let workspace = project.workspace(of: tab)
             let status = AgentStatus.rollup(busy.map(\.displayStatus))

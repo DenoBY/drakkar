@@ -280,7 +280,7 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         branchType: String? = nil,
         branchName: String? = nil,
         base: String? = nil,
-        agent: AgentKind = .claude,
+        agent: AgentKind = .defaultAgent,
         projects: [GroupProject] = [],
         task: String? = nil,
         parent: URL? = nil,

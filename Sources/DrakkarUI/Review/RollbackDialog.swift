@@ -42,7 +42,7 @@ final class RollbackDialog {
             let line = RichText()
                 .add("●  ", DesignTokens.Text.small.nsFont, Theme.Color.statusWaiting)
                 .add(
-                    "claude in \(facts.name) \(state); tell it, or it may redo these files.",
+                    "\(AgentKind.defaultAgent.name) in \(facts.name) \(state); tell it, or it may redo these files.",
                     DesignTokens.Text.small.nsFont,
                     Theme.Color.statusWaiting
                 )

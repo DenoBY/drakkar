@@ -302,11 +302,11 @@ extension ProjectStore {
 
     /// Starts the agent in the shell pane that waited for it, or in a new tab.
     func startAgent(at path: URL, agent: AgentKind, replacing shellPaneID: UUID?) {
-        if agent == .claude, let pane = shellPane(shellPaneID), let tab = tab(of: pane) {
+        if agent.isAgent, let pane = shellPane(shellPaneID), let tab = tab(of: pane) {
             let task = agentTasks.removeValue(forKey: PathKey.normalized(path))
             // A task kept for an earlier workspace at this path is not this one's.
             if let task, task.workspace === workspace(of: tab) {
-                pane.kind = .claude
+                pane.kind = agent
                 launch(pane, start: task.start)
             } else {
                 restart(pane)
@@ -524,8 +524,8 @@ extension ProjectStore {
         default: return
         }
         guard !runsCommand(at: path) else { return }
-        // A skip happens only when the agent starts, and v1 starts only claude.
-        let agent = AgentKind.claude
+        // A skip happens only when the agent starts, and it starts only the default agent.
+        let agent = AgentKind.defaultAgent
         let settings = workspaceSettings()
         // Run setup now is not "Run this setup?": commands the user did not type are asked about again.
         if let commands = settings.approvable, !settings.isApproved {
@@ -621,7 +621,7 @@ extension ProjectStore {
     /// ``startSetupAgain(in:)`` does once it marked it; with `asksApproval` false, as a project of a workspace
     /// of several repositories, a setup that needs approval is not asked about here: the folder asks.
     func setupAgain(in path: URL, asksApproval: Bool = true) -> Task<WorkspaceCommandRun?, Never> {
-        var agent = workspace(at: path)?.lastAgent ?? .claude
+        var agent = workspace(at: path)?.lastAgent ?? .defaultAgent
         var agentRuns = true
         switch setupStatus(at: path) {
         case .failed(let failure), .stopped(let failure):

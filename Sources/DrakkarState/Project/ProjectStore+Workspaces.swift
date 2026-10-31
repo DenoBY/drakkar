@@ -270,12 +270,12 @@ extension ProjectStore {
         let key = PathKey.normalized(workspace)
         guard let created = workspaces.first(where: { PathKey.normalized($0.path) == key }) else { return }
         // A task kept for an earlier workspace at this path is not this one's.
-        if agent == .claude, let task = agentTasks.removeValue(forKey: key), task.workspace === created {
-            let tab = addTab(in: created.path, kind: .claude, start: task.start, activating: false)
+        if agent.isAgent, let task = agentTasks.removeValue(forKey: key), task.workspace === created {
+            let tab = addTab(in: created.path, kind: agent, start: task.start, activating: false)
             tab.rename(task.title)
             return
         }
-        addTab(in: created.path, kind: agent, start: agent == .claude ? .new(sessionID: UUID()) : nil)
+        addTab(in: created.path, kind: agent, start: agent.isAgent ? .new(sessionID: UUID()) : nil)
     }
 
     /// Shows the "creating…" row of `id` running its setup: from now on Stop setup stops only that.
@@ -551,8 +551,8 @@ extension ProjectStore {
             if tabLayout.inBackground == true { tab.setOpen(false) }
             tabs.append(tab)
             for (pane, state) in panes {
-                pane.isQuietAfterRestore = pane.kind == .claude
-                launch(pane, start: pane.kind == .claude ? state.sessionID.map { .resume(sessionID: $0) } : nil)
+                pane.isQuietAfterRestore = pane.kind.isAgent
+                launch(pane, start: pane.kind.isAgent ? state.sessionID.map { .resume(sessionID: $0) } : nil)
             }
             restored.append(tab)
         }

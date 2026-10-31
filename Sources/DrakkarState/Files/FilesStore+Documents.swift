@@ -477,7 +477,7 @@ extension FilesStore {
         Task { await refreshChanges(document) }
     }
 
-    static func mergeSession(base: String, mine: String, disk: String, agent: String?) -> MergeSession {
+    static func mergeSession(base: String, mine: String, disk: String, agent: AgentKind?) -> MergeSession {
         let merge = ThreeWayMerge(base: lines(base), mine: lines(mine), theirs: lines(disk))
         let choices = merge.automaticChoices
         return MergeSession(

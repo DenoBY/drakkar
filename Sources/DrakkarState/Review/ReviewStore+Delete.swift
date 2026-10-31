@@ -795,7 +795,7 @@ extension ReviewStore {
     /// True when a claude pane of the tabs in the folders `keys` works or waits.
     private static func hasWorkingAgent(in tabs: [TabModel], at keys: Set<String>) -> Bool {
         tabs.filter { keys.contains(PathKey.normalized($0.workspacePath)) }.flatMap(\.orderedPanes).contains {
-            $0.kind == .claude && $0.displayStatus.isBusy
+            $0.kind.isAgent && $0.displayStatus.isBusy
         }
     }
 

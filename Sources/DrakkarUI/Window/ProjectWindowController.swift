@@ -214,7 +214,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         guard let window else { return }
         let sheet = WorkspaceSettingsSheet(
             project: project,
-            askClaude: { project in SetupAssistant.ask(in: project) },
+            askAgent: { project in SetupAssistant.ask(in: project) },
             onDone: onDone
         )
         sheet.show(in: window)
@@ -327,7 +327,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         }
         guard case .git = project.repository else { return }
         if case .git(hasCommits: false) = project.repository {
-            Task { await project.newWorkspace(agent: .claude) }
+            Task { await project.newWorkspace(agent: .defaultAgent) }
             return
         }
         Task { [weak self] in
@@ -341,7 +341,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
                 self.showWorkspaceSettings(for: project)
             }
             dialog.onEditBranchTypes = { [weak self] in self?.hooks.openSettings?("git") }
-            dialog.onAskClaude = { [weak project] in
+            dialog.onAskAgent = { [weak project] in
                 guard let project else { return }
                 SetupAssistant.ask(in: project)
             }
@@ -450,12 +450,12 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         project?.newTab(.shell)
     }
 
-    /// Opens a claude tab in the main checkout.
-    @objc package func newClaudeTab(_ sender: Any?) {
-        project?.newTab(.claude)
+    /// Opens a tab of the default agent in the main checkout.
+    @objc package func newAgentTab(_ sender: Any?) {
+        project?.newTab(.defaultAgent)
     }
 
-    /// Creates a workspace with claude (⌘N); in a folder of several repositories, opens the form to check
+    /// Creates a workspace with the default agent (⌘N); in a folder of several repositories, opens the form to check
     /// its projects.
     @objc package func newWorkspace(_ sender: Any?) {
         guard let project else { return }
@@ -463,7 +463,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             showNewWorkspaceDialog(for: project)
             return
         }
-        Task { await project.newWorkspace(agent: .claude) }
+        Task { await project.newWorkspace(agent: .defaultAgent) }
     }
 
     /// Opens the New workspace form (⇧⌘N).

@@ -309,25 +309,25 @@ final class AppScreensHarness {
         }
         let notices = [
             NoticeView(
-                mark: .agent(AgentKind.claude.mark),
+                mark: .agent(.claude),
                 title: "claude added a check · swift test",
                 detail: "claude in drakkar · fix-reattach",
                 links: links(true)
             ),
             NoticeView(
-                mark: .agent(AgentKind.claude.mark),
+                mark: .agent(.claude),
                 title: "claude changed a role · Reviewer",
                 detail: "claude in drakkar · main",
                 links: links(false)
             ),
             NoticeView(
-                mark: .agent(AgentKind.claude.mark),
+                mark: .agent(.claude),
                 title: "claude created a flow · Docs only",
                 detail: "claude in drakkar · main",
                 links: links(false)
             ),
             NoticeView(
-                mark: .agent(AgentKind.claude.mark),
+                mark: .agent(.claude),
                 title: "Couldn’t allow: it changed since it was shown",
                 detail: "look at it again",
                 links: [NoticeLink("Show") {}]

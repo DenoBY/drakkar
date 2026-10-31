@@ -287,7 +287,7 @@ package final class WelcomeStore {
             let panes = tab.orderedPanes
             let lead = tab.statusPane ?? panes.first
             let detail = lead?.activity ?? lead?.sessionTitle ?? lead.map(\.terminalTitle) ?? ""
-            let word = lead?.kind == .claude ? lead?.statusWord ?? "" : ""
+            let word = lead?.kind.isAgent == true ? lead?.statusWord ?? "" : ""
             return WelcomeTab(
                 name: project.title(of: tab),
                 kind: tab.primaryKind,
@@ -306,13 +306,14 @@ package final class WelcomeStore {
                 let kind = panes.first?.kind ?? .shell
                 let isMain = PathKey.normalized(workspace.path) == root
                 let fallback = isMain ? kind.rawValue : workspace.path.lastPathComponent
-                let resumes = panes.contains { $0.kind == .claude && $0.sessionID != nil }
+                let resumes = panes.contains { $0.kind.isAgent && $0.sessionID != nil }
                 return WelcomeTab(
                     name: tab.title ?? fallback,
                     kind: kind,
                     status: .idle,
                     panes: panes.count,
-                    activity: resumes ? "claude resumes its session" : (kind == .claude ? "starts claude" : "shell"),
+                    activity: resumes
+                        ? "\(kind.name) resumes its session" : (kind.isAgent ? "starts \(kind.name)" : "shell"),
                     lastActivity: panes.compactMap(\.lastActivity).max()
                 )
             }

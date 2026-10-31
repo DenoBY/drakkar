@@ -36,12 +36,26 @@ package struct Workspace: Sendable, Hashable, Codable, Identifiable {
     }
 }
 
-/// Program running in a pane.
-package enum AgentKind: String, Sendable, Hashable, Codable {
+/// Program running in a pane: a coding agent or a plain shell.
+package enum AgentKind: String, Sendable, Hashable, Codable, CaseIterable {
     case claude
     case shell
 
-    /// The name Drakkar's interface gives it: `claude`.
+    /// The coding agents Drakkar can run, in the order its interface offers them.
+    package static let agents = allCases.filter(\.isAgent)
+
+    /// The agent a new tab or workspace starts when nothing chose another.
+    package static let defaultAgent = AgentKind.claude
+
+    /// Whether it is a coding agent, with a session, a status and hooks, rather than a shell.
+    package var isAgent: Bool {
+        switch self {
+        case .claude: true
+        case .shell: false
+        }
+    }
+
+    /// The name Drakkar's interface gives it: `claude`, `shell`.
     package var name: String { rawValue }
 
     /// The mark before its name in Drakkar's interface: `✻` for claude, `❯` for a shell.
@@ -49,6 +63,14 @@ package enum AgentKind: String, Sendable, Hashable, Codable {
         switch self {
         case .claude: "✻"
         case .shell: "❯"
+        }
+    }
+
+    /// The page that tells how to install the agent; `nil` for a shell.
+    package var installGuide: URL? {
+        switch self {
+        case .claude: URL(string: "https://docs.claude.com/en/docs/claude-code/setup")
+        case .shell: nil
         }
     }
 }

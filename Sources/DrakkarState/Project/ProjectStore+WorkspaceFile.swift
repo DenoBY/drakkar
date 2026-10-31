@@ -359,13 +359,13 @@ extension ProjectStore {
         await WorkspaceFiles.preview(patterns, in: project.root)
     }
 
-    /// Opens a new claude tab in the main checkout that starts with `prompt` already sent.
+    /// Opens a new tab of the default agent in the main checkout that starts with `prompt` already sent.
     ///
     /// - Returns: The pane of the new tab.
     @discardableResult
     package func startSetupAssistant(prompt: String) -> PaneModel {
         mode = .workspaces
-        let tab = addTab(in: main.path, kind: .claude, start: .request(sessionID: UUID(), prompt: prompt))
+        let tab = addTab(in: main.path, kind: .defaultAgent, start: .request(sessionID: UUID(), prompt: prompt))
         tab.rename("workspace setup")
         // `addTab` always puts one pane in the new tab.
         return tab.orderedPanes[0]

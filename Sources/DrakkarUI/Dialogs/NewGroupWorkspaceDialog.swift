@@ -128,20 +128,14 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
     private var suggestedName: String
     private var nameTask: Task<Void, Never>?
     private let branchTypes: [String]
-    private var agent: AgentKind = .claude
+    private var agent: AgentKind = .defaultAgent
     private var branchType: String?
     /// The problem of the branch last checked, with what it was checked for.
     private var checked: BranchCheck?
     private var checkTask: Task<Void, Never>?
 
     private let agentLabel = TextLabel("Agent", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    private let agents = SegmentedControl(
-        [
-            Segment("claude", glyph: "✻", glyphColor: Theme.Color.accent),
-            Segment("shell", glyph: "❯", glyphColor: Theme.Color.textMuted),
-        ],
-        selectedIndex: 0
-    )
+    private let agents = AgentSwitch.make()
     private let branchLabel = TextLabel("Branch", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let branchNote = TextLabel(
         "one name in every project · optional",
@@ -183,7 +177,7 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         folderPath.alignment = .right
         folderPath.lineBreakMode = .byTruncatingHead
         agents.onChange = { [weak self] index in
-            self?.agent = index == 0 ? .claude : .shell
+            self?.agent = AgentSwitch.kinds[index]
             self?.update()
         }
         typeButton.onPress = { [weak self] in self?.showTypeMenu() }
@@ -255,7 +249,7 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
     /// Fills the agent and the branch from a request; its projects were checked in the form already.
     func fill(from request: NewWorkspaceRequest) {
         agent = request.agent
-        agents.selectedIndex = request.agent == .claude ? 0 : 1
+        agents.selectedIndex = AgentSwitch.index(of: request.agent)
         if request.branchName != nil { branchType = request.branchType }
         nameField.field.stringValue = request.branchName ?? ""
         update()

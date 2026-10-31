@@ -62,7 +62,7 @@ extension AppStore {
     /// The background shells to check for servers, by id, of the agent in `pane`: none unless its turn is
     /// over and it waits.
     private func shellsToProbe(of pane: PaneModel) -> [String: String] {
-        guard pane.kind == .claude, pane.exit == nil, pane.status.isWaiting else { return [:] }
+        guard pane.kind.isAgent, pane.exit == nil, pane.status.isWaiting else { return [:] }
         return pane.subagents.shellsToProbe(at: .now, within: serverBindWindow)
     }
 }

@@ -12,12 +12,6 @@ package enum AppChromeMetrics {
     static let statusGap = Scale.length(20)
 }
 
-/// Pages outside the app that its screens link to.
-package enum AppLinks {
-    /// How to install Claude Code.
-    package static let claudeInstall = URL(string: "https://docs.claude.com/en/docs/claude-code/setup")
-}
-
 /// The title bar of an app window: traffic lights on the left, the title in the middle.
 package final class AppTitleBar: Surface {
     private let title: TextLabel

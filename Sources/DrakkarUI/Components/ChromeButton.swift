@@ -80,8 +80,8 @@ package class ChromeButton: NSControl {
     package var fillColor: RGBA? {
         didSet { needsDisplay = true }
     }
-    /// Draws the agent mark `✻` in the title in the accent colour while enabled, as in
-    /// `Ask ✻ claude`; for a button without a fill, where the accent shows.
+    /// Draws an agent's mark in the title in the agent's colour while enabled, as in
+    /// `Ask ✻ claude`; for a button without a fill, where the colour shows.
     package var accentsAgentMark = false {
         didSet { needsDisplay = true }
     }
@@ -260,12 +260,14 @@ package class ChromeButton: NSControl {
             ]
             let text = NSMutableAttributedString(string: title, attributes: attributes)
             if accentsAgentMark, isEnabled, !isFilled {
-                for range in title.ranges(of: "✻") {
-                    text.addAttribute(
-                        .foregroundColor,
-                        value: Theme.Color.accent.nsColor,
-                        range: NSRange(range, in: title)
-                    )
+                for agent in AgentKind.agents {
+                    for range in title.ranges(of: agent.mark) {
+                        text.addAttribute(
+                            .foregroundColor,
+                            value: agent.markColor.nsColor,
+                            range: NSRange(range, in: title)
+                        )
+                    }
                 }
             }
             let size = text.size()

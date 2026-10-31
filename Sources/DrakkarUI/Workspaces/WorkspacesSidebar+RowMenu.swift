@@ -73,18 +73,17 @@ extension WorkspacesSidebar {
             all.commandKey = "2"
             entries += [.item(all), .divider]
         }
-        var claude = MenuItem("New claude tab", glyph: "✻", key: "1") { [weak project, weak workspace] in
-            guard let workspace else { return }
-            project?.openNewTab(.claude, in: workspace)
+        let kinds: [MenuEntry] = (AgentKind.agents + [.shell]).enumerated().map { index, kind in
+            let key = Character(String(index + 1))
+            let open = { [weak project, weak workspace] in
+                guard let workspace else { return }
+                project?.openNewTab(kind, in: workspace)
+            }
+            var item = MenuItem("New \(kind.name) tab", glyph: kind.mark, key: String(key), action: open)
+            item.iconColor = kind.markColor
+            item.accessKey = key
+            return .item(item)
         }
-        claude.iconColor = Theme.Color.accent
-        claude.accessKey = "1"
-        var shell = MenuItem("New shell tab", glyph: "❯", key: "2") { [weak project, weak workspace] in
-            guard let workspace else { return }
-            project?.openNewTab(.shell, in: workspace)
-        }
-        shell.iconColor = Theme.Color.textMuted
-        shell.accessKey = "2"
-        return entries + [.item(claude), .item(shell)]
+        return entries + kinds
     }
 }

@@ -170,18 +170,19 @@ enum RunSetupDialog {
     static func runsText(for approval: SetupApproval, in workspace: String?) -> String {
         let hasFull = nonEmpty(approval.commands.fullSetup) != nil
         let teardown = "the teardown before Delete."
+        let agent = AgentKind.defaultAgent.name
         guard let workspace else {
-            let full = hasFull ? " the full setup only when you or claude ask," : ""
-            return " Drakkar runs them in each new workspace before its claude starts,\(full) and \(teardown)"
+            let full = hasFull ? " the full setup only when you or \(agent) ask," : ""
+            return " Drakkar runs them in each new workspace before its \(agent) starts,\(full) and \(teardown)"
         }
         if approval.runs == .fullSetup {
             let setup =
                 nonEmpty(approval.commands.setup) == nil
-                ? "" : " the setup in each new workspace before its claude starts,"
-            return " Drakkar runs the full setup in \(workspace) now, while claude runs,\(setup) and \(teardown)"
+                ? "" : " the setup in each new workspace before its \(agent) starts,"
+            return " Drakkar runs the full setup in \(workspace) now, while \(agent) runs,\(setup) and \(teardown)"
         }
-        let when = approval.startsAgent ? "before claude starts" : "now, while claude runs"
-        let full = hasFull ? " the full setup only when you or claude ask," : ""
+        let when = approval.startsAgent ? "before \(agent) starts" : "now, while \(agent) runs"
+        let full = hasFull ? " the full setup only when you or \(agent) ask," : ""
         return " Drakkar runs them in \(workspace) \(when),\(full) and \(teardown)"
     }
 

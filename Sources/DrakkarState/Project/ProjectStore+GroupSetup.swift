@@ -99,7 +99,7 @@ extension ProjectStore {
         if let failure { markRunningAgain(failure, at: folder) }
         let waiter =
             waiter ?? failure.map { .agent($0.agent, runs: $0.agentRuns) }
-            ?? .agent(workspace(at: folder)?.lastAgent ?? .claude, runs: true)
+            ?? .agent(workspace(at: folder)?.lastAgent ?? .defaultAgent, runs: true)
         // Unstructured: the setups must outlive the MCP request when they take longer than the answer may wait.
         let task = Task {
             var runs: [GroupSetupRun] = []

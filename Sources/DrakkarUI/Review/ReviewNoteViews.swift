@@ -124,7 +124,7 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
             needsLayout = true
         }
     }
-    private let agent: String?
+    private let agent: AgentKind?
     private let box = Surface(
         background: Theme.Color.surfaceChrome,
         border: Theme.Color.borderControl,
@@ -143,10 +143,10 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     ///
     /// - Parameters:
     ///   - text: Text of the note being edited, empty for a new one.
-    ///   - agent: Who reads it, such as `claude`; `nil` for your own branch without a claude.
+    ///   - agent: Who reads it, such as claude; `nil` for your own branch without an agent.
     ///   - lines: What the note is on, as the caption says it: `line 53`, `lines 47–49`.
     ///   - inset: Where the box starts.
-    init(text: String, agent: String?, lines: String, inset: CGFloat) {
+    init(text: String, agent: AgentKind?, lines: String, inset: CGFloat) {
         self.inset = inset
         self.agent = agent
         self.lines = lines
@@ -196,11 +196,11 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
         fatalError("init(coder:) is not supported")
     }
 
-    private static func caption(agent: String?, lines: String) -> NSAttributedString {
+    private static func caption(agent: AgentKind?, lines: String) -> NSAttributedString {
         let font = DesignTokens.Text.caption.resized(to: ReviewMetrics.editorCaption)
         let rich = RichText()
         if let agent {
-            rich.add("✻ ", font, Theme.Color.accent).add("\(agent) · ", font, Theme.Color.textMuted)
+            rich.add("\(agent.mark) ", font, agent.markColor).add("\(agent.name) · ", font, Theme.Color.textMuted)
         }
         return rich.add(lines, font, Theme.Color.textMuted).value
     }

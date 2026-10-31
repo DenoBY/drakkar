@@ -359,7 +359,7 @@ package final class ProjectStore: Identifiable {
     /// Agents by status, for the status bar.
     package var counts: AgentCounts {
         var counts = AgentCounts()
-        for pane in tabs.flatMap(\.orderedPanes) where pane.kind == .claude {
+        for pane in tabs.flatMap(\.orderedPanes) where pane.kind.isAgent {
             let status = pane.displayStatus
             if status == .working { counts.working += 1 }
             if status.isWaiting { counts.waiting += 1 }
@@ -429,10 +429,10 @@ package final class ProjectStore: Identifiable {
         guard tab.isOpen else { return noTab }
         guard let pane = tab.statusPane ?? tab.orderedPanes.first else { return plain("") }
         if pane.kind == .shell { return plain(workspace.isMerged ? "shell · merged" : "shell") }
-        guard workspace.isMerged else { return WorkspaceNote(agent: .claude, text: pane.statusWord) }
+        guard workspace.isMerged else { return WorkspaceNote(agent: pane.kind, text: pane.statusWord) }
         // A finished agent's word gives way to "merged"; a busy one keeps it.
         let text = pane.displayStatus.isBusy ? "\(pane.statusWord) · merged" : "merged"
-        return WorkspaceNote(agent: .claude, text: text)
+        return WorkspaceNote(agent: pane.kind, text: text)
     }
 
     /// The second line of a workspace row while a merge or rebase stopped halfway in it waits for the user:
@@ -614,7 +614,7 @@ package final class ProjectStore: Identifiable {
 
 /// The second line of a workspace row and the agent its words are about.
 package struct WorkspaceNote: Equatable, Sendable {
-    /// The claude whose status the words are, which the row itself leaves unnamed; `nil` for a shell's
+    /// The agent whose status the words are, which the row itself leaves unnamed; `nil` for a shell's
     /// line, which names it, and for several tabs, none or a workspace being made.
     package var agent: AgentKind?
     /// `working`, `merged`, `shell`, `needs you · 2 tabs`.

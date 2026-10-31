@@ -118,7 +118,7 @@ extension AgentWorkspaceBroker {
     /// `working`, `waiting` (for the user), `done`, `idle`, `error` or `not running`, from the agent
     /// panes of the workspace's tabs.
     private static func agentState(of workspace: WorkspaceModel, in project: ProjectStore) -> String {
-        let panes = project.tabs(for: workspace).flatMap(\.orderedPanes).filter { $0.kind == .claude }
+        let panes = project.tabs(for: workspace).flatMap(\.orderedPanes).filter { $0.kind.isAgent }
         guard !panes.isEmpty else { return "not running" }
         switch AgentStatus.rollup(panes.map(\.displayStatus)) {
         // Its turn is over, but its background subagents or the workspaces it created still work.

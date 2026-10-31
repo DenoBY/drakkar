@@ -392,16 +392,11 @@ final class DeleteDialog {
             )
         }
         if let agent = facts.agent {
-            let claude = agent == .claude
             rows.append(
                 row(
-                    TextLabel(
-                        claude ? "✻" : "❯",
-                        font: Typography.glyph,
-                        color: claude ? Theme.Color.accent : Theme.Color.textMuted
-                    ),
+                    TextLabel(agent.mark, font: Typography.glyph, color: agent.markColor),
                     facts.workspace.name,
-                    Self.note(claude: claude, busy: facts.agentBusy),
+                    Self.note(agent, busy: facts.agentBusy),
                     color: facts.agentBusy ? Theme.Color.statusWaiting : Theme.Color.textMuted
                 )
             )
@@ -409,10 +404,10 @@ final class DeleteDialog {
         return rows
     }
 
-    /// What happens to the agent's tab: claude keeps its last screen, a shell's tab closes.
-    private static func note(claude: Bool, busy: Bool) -> String {
-        switch (claude, busy) {
-        case (true, true): "claude stops · last screen stays"
+    /// What happens to the agent's tab: an agent keeps its last screen, a shell's tab closes.
+    private static func note(_ agent: AgentKind, busy: Bool) -> String {
+        switch (agent.isAgent, busy) {
+        case (true, true): "\(agent.name) stops · last screen stays"
         case (true, false): "last screen stays"
         case (false, true): "tab closes, shell stops"
         case (false, false): "tab closes"
@@ -480,8 +475,8 @@ final class DeleteDialog {
                             font,
                             Theme.Color.textBody
                         )
-                        .add("✻ ", font, Theme.Color.accent)
-                        .add("claude", font, Theme.Color.textBody)
+                        .add("\(AgentKind.defaultAgent.mark) ", font, AgentKind.defaultAgent.markColor)
+                        .add(AgentKind.defaultAgent.name, font, Theme.Color.textBody)
                 )
             )
         }
@@ -576,7 +571,7 @@ final class DeleteDialog {
 
     /// True when a busy process is an agent outside Drakkar's tabs, by the command it was started as.
     private static func runsAgent(_ program: String) -> Bool {
-        program == AgentKind.claude.name
+        AgentKind.agents.contains { $0.name == program }
     }
 
     private static func describe(_ reason: BusyReason) -> String {
@@ -620,8 +615,9 @@ final class DeleteDialog {
         let label = TextLabel(name, font: Typography.monoRow, color: Theme.Color.textPrimary)
         switch kind {
         case .workspace:
+            let agent = AgentKind.defaultAgent
             return InlineRow([
-                (TextLabel("✻", font: Typography.glyph, color: Theme.Color.accent), 0),
+                (TextLabel(agent.mark, font: Typography.glyph, color: agent.markColor), 0),
                 (label, DesignTokens.Space.s6),
             ])
         case .agent:

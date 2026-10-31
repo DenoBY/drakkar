@@ -108,9 +108,9 @@ package final class NoticeView: Surface {
         case dot(DotStyle)
         /// A status dot that fades out and in: something runs now.
         case pulsingDot(DotStyle)
-        /// An agent's mark, such as claude's `✻`, in the accent colour: a change the agent made, as
-        /// flow notices show.
-        case agent(String)
+        /// An agent's mark, such as claude's `✻`, in its colour: a change the agent made, as flow
+        /// notices show.
+        case agent(AgentKind)
     }
 
     /// Creates a notice with `mark` before the title and links after the detail.
@@ -144,8 +144,8 @@ package final class NoticeView: Surface {
             let dot = StatusDotView(style, diameter: Metrics.dotLarge)
             dot.pulses = true
             self.dot = dot
-        case .agent(let mark):
-            let glyph = TextLabel(mark, style: DesignTokens.Text.small, color: Theme.Color.accent)
+        case .agent(let agent):
+            let glyph = TextLabel(agent.mark, style: DesignTokens.Text.small, color: agent.markColor)
             glyph.alignment = .center
             self.dot = glyph
         }

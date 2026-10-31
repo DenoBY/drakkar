@@ -120,13 +120,15 @@ package final class WorkspacesArea: FlippedView {
         }
         guard empty == nil else { return }
         let shell = ChromeButton("New shell tab", style: .secondary) { [weak project] in project?.newTab(.shell) }
-        let claude = ChromeButton("New claude tab", style: .primary) { [weak project] in project?.newTab(.claude) }
+        let agent = ChromeButton("New \(AgentKind.defaultAgent.name) tab", style: .primary) { [weak project] in
+            project?.newTab(.defaultAgent)
+        }
         // The empty state shows right after a project opens, under the pointer that opened it.
-        [shell, claude].forEach { $0.ignoresRepeatClicks = true }
+        [shell, agent].forEach { $0.ignoresRepeatClicks = true }
         let view = EmptyStateView(
             title: "No tab open",
             message: "Open a tab with + or ⌘T, or click a workspace in the sidebar.",
-            actions: [shell, claude]
+            actions: [shell, agent]
         )
         content.addSubview(view)
         empty = view

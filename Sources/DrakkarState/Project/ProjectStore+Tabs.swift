@@ -5,10 +5,10 @@ import Foundation
 extension ProjectStore {
     // MARK: - Opening tabs
 
-    /// Opens a shell or claude tab in the main checkout (the "+" menu, ⌘T).
+    /// Opens a shell or agent tab in the main checkout (the "+" menu, ⌘T).
     @discardableResult
     package func newTab(_ kind: AgentKind) -> TabModel {
-        addTab(in: main.path, kind: kind, start: kind == .claude ? .new(sessionID: UUID()) : nil)
+        addTab(in: main.path, kind: kind, start: kind.isAgent ? .new(sessionID: UUID()) : nil)
     }
 
     /// Switches to a tab; a tab running in the background comes back to the strip.
@@ -45,17 +45,17 @@ extension ProjectStore {
             activate(tab)
             return
         }
-        let agent = workspace.lastAgent ?? workspace.stoppedAgent ?? .claude
+        let agent = workspace.lastAgent ?? workspace.stoppedAgent ?? .defaultAgent
         workspace.markStopped(nil)
-        guard agent == .claude else {
+        guard agent.isAgent else {
             addTab(in: workspace.path, kind: .shell, start: nil)
             return
         }
         if let session = workspace.lastSessionID {
-            addTab(in: workspace.path, kind: .claude, start: .resume(sessionID: session))
+            addTab(in: workspace.path, kind: agent, start: .resume(sessionID: session))
             return
         }
-        let tab = addTab(in: workspace.path, kind: .claude, start: nil)
+        let tab = addTab(in: workspace.path, kind: agent, start: nil)
         Task { [weak self] in
             guard let self, let pane = tab.orderedPanes.first else { return }
             let start = await self.latestSession(in: workspace.path) ?? .new(sessionID: UUID())
@@ -87,7 +87,7 @@ extension ProjectStore {
         let pane = PaneModel(kind: kind, directory: path)
         tab.add(pane, beside: nil, axis: .sideBySide)
         tabs.append(tab)
-        if kind == .claude { pane.isStarting = true }
+        if kind.isAgent { pane.isStarting = true }
         if kind == .shell || start != nil { launch(pane, start: start) }
         if let workspace = workspace(at: path), !workspace.isMain {
             workspace.lastAgent = kind
@@ -157,7 +157,7 @@ extension ProjectStore {
         // Read the panes after the await: one may have started or exited meanwhile.
         let panes = app?.projects.flatMap(\.tabs).flatMap(\.orderedPanes) ?? tabs.flatMap(\.orderedPanes)
         let inPane = panes.contains { other in
-            other !== pane && other.kind == .claude && other.sessionID == session && other.exit == nil
+            other !== pane && other.kind.isAgent && other.sessionID == session && other.exit == nil
                 && (other.command != nil || other.isStarting)
         }
         // A claude of a pane Drakkar just closed may still be on its way out.
@@ -191,7 +191,7 @@ extension ProjectStore {
         guard let tab = tab ?? activeTab, tab.content == .panes, tab.retirement == nil else { return nil }
         let pane = PaneModel(kind: kind, directory: tab.workspacePath)
         tab.add(pane, beside: tab.focusedPane?.id, axis: axis)
-        launch(pane, start: kind == .claude ? .new(sessionID: UUID()) : nil)
+        launch(pane, start: kind.isAgent ? .new(sessionID: UUID()) : nil)
         return pane
     }
 
@@ -228,7 +228,7 @@ extension ProjectStore {
             return
         }
         let isAlone = tab.orderedPanes.count == 1
-        if pane.kind == .claude, pane.displayStatus.isBusy {
+        if pane.kind.isAgent, pane.displayStatus.isBusy {
             if isAlone {
                 requestClose(tab)
             } else if askBeforeClosingWorkingAgent {
@@ -417,9 +417,9 @@ extension ProjectStore {
             return
         }
         if !workspace.isMain, let agent = tab.agentPane {
-            workspace.lastAgent = .claude
+            workspace.lastAgent = agent.kind
             workspace.lastSessionID = agent.hasTranscript ? agent.sessionID : nil
-            if busy && answer == .stop { workspace.markStopped(.claude) }
+            if busy && answer == .stop { workspace.markStopped(agent.kind) }
         } else if workspace.isMain, let layout = tab.savedLayout {
             closedMainTabs.append(closedTab(tab, layout: layout))
         }
@@ -487,7 +487,7 @@ extension ProjectStore {
         app?.agentsStopped([pane])
         review?.dropDeferredDelete(of: pane.agentID, tells: false)
         if !tab.remove(pane.id) {
-            if !workspace(of: tab).isMain, pane.kind == .claude {
+            if !workspace(of: tab).isMain, pane.kind.isAgent {
                 workspace(of: tab).lastSessionID = pane.hasTranscript ? pane.sessionID : nil
             }
             removeTab(tab)
@@ -596,7 +596,7 @@ extension ProjectStore {
         }
         // The meter of an agent that is gone would only mislead.
         pane.claudeStatus = nil
-        guard pane.kind == .claude, pane.command != nil, pane.exit == nil else { return }
+        guard pane.kind.isAgent, pane.command != nil, pane.exit == nil else { return }
         // Its turn ended with the process: a deletion waiting for its Stop waits no more.
         review?.dropDeferredDelete(of: pane.agentID)
         app?.endSubagentSessions(of: [pane])
@@ -629,10 +629,10 @@ extension ProjectStore {
         if pane.retirement != nil {
             // ↵ under a retired agent's strip means Resume, as the strip says. The shell a retired claude
             // was typed in exits too: its strip stays until Resume or Close tab.
-            if pane.kind == .claude, !pane.isInShell, pane.exit != nil { Task { await resumeRetired(pane) } }
+            if pane.kind.isAgent, !pane.isInShell, pane.exit != nil { Task { await resumeRetired(pane) } }
             return
         }
-        if pane.kind == .claude, !pane.isInShell {
+        if pane.kind.isAgent, !pane.isInShell {
             // ↵ under the exit strip means Restart, as the strip says.
             if pane.exit != nil { restart(pane) }
             return
@@ -649,13 +649,13 @@ extension ProjectStore {
         app?.scheduleSave()
     }
 
-    /// Starts claude again in the pane: the start that could not run, the same session when it has
+    /// Starts the agent again in the pane, the default one in a shell: the start that could not run, the same session when it has
     /// one, a new one otherwise.
     package func restart(_ pane: PaneModel) {
         // Its folder is gone: nothing can run there.
         guard pane.retirement == nil else { return }
         review?.dropDeferredDelete(of: pane.agentID)
-        pane.kind = .claude
+        if !pane.kind.isAgent { pane.kind = .defaultAgent }
         let start: ClaudeStart =
             if let unlaunched = pane.unlaunchedStart {
                 unlaunched

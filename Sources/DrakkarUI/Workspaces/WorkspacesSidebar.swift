@@ -78,7 +78,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         var create: ((AgentKind) -> Void)?
         newWorkspace = SplitChromeButton(
             "New workspace",
-            onMain: { create?(.claude) },
+            onMain: { create?(.defaultAgent) },
             onMore: { showMenu?($0) }
         )
         super.init(frame: .zero)
@@ -136,7 +136,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         ownTitle.text = isGit && rootRow == nil ? "YOUR BRANCH" : "YOUR FOLDER"
         newWorkspace.main.toolTip =
             rootRow == nil
-            ? "Claude in a new workspace from \(project.mainName)" : "Choose the projects of a new workspace"
+            ? "\(AgentKind.defaultAgent.name.capitalized) in a new workspace from \(project.mainName)"
+            : "Choose the projects of a new workspace"
         order.append(Slot(ownTitle, WorkspacesSidebarMetrics.labelHeight, 0))
         let mainTabs = project.mainTabs
         mainRow.show(Self.mainContent(of: project, activeTab: activeTab, rootRow: rootRow))
@@ -465,7 +466,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// The row of a tab under its copy's row, named after what it runs unless renamed.
     private func tabRow(_ tab: TabModel, isCurrent: Bool) -> Slot {
         let row = tabRows[tab.id] ?? makeTabRow(tab)
-        let kindName = tab.primaryKind == .claude ? "claude" : "shell"
+        let kindName = tab.primaryKind.name
         row.show(
             tab: tab,
             title: tab.customTitle ?? kindName,
@@ -670,10 +671,13 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         create: ((AgentKind) -> Void)?
     ) {
         guard let window, let project else { return }
-        var claude = MenuItem("Claude", glyph: "✻", key: "⌘N") { create?(.claude) }
-        claude.iconColor = Theme.Color.accent
-        var shell = MenuItem("Shell", glyph: "❯") { create?(.shell) }
-        shell.iconColor = Theme.Color.textMuted
+        let kinds: [MenuEntry] = (AgentKind.agents + [.shell]).map { kind in
+            var item = MenuItem(kind.name.capitalized, glyph: kind.mark, key: kind == .defaultAgent ? "⌘N" : nil) {
+                create?(kind)
+            }
+            item.iconColor = kind.markColor
+            return .item(item)
+        }
         let options = MenuItem("With options…", key: "⇧⌘N") {
             openOptions?()
         }
@@ -683,7 +687,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             hooks.openWorkspaceSettings?(project)
         }
         let menu = PopupMenu(
-            [.item(claude), .item(shell), .item(options), .divider, .item(settings)],
+            kinds + [.item(options), .divider, .item(settings)],
             width: newWorkspace.frame.width
         )
         button.isOn = true

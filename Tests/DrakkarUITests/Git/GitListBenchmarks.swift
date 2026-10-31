@@ -193,7 +193,7 @@ struct GitListBenchmarks {
             base: base.joined(separator: "\n"),
             mine: mine.joined(separator: "\n"),
             disk: disk.joined(separator: "\n"),
-            agent: "claude"
+            agent: .claude
         )
         let count = document.merge?.choices.count ?? 0
         #expect(count >= 100)

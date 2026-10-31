@@ -68,7 +68,7 @@ final class CompareCanvas: ClipWidthView {
         var choices: [ThreeWayMerge.Side?]
         /// The difference in focus.
         var current: Int
-        var agent: String?
+        var agent: AgentKind?
 
         init(_ session: MergeSession) {
             merge = session.merge
@@ -160,7 +160,7 @@ final class CompareCanvas: ClipWidthView {
         looks = differences.indices.map {
             CompareLook(differences[$0], choice: content.choice(of: $0), isCurrent: $0 == content.current)
         }
-        updateButtons(agent: content.agent ?? "disk")
+        updateButtons(agent: content.agent?.name ?? "disk")
         if isNew || shown.count != looks.count {
             needsDisplay = true
         } else {

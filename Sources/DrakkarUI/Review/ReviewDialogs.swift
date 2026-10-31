@@ -200,7 +200,8 @@ private final class MergeDialog {
             refusal.reason + "."
         } else if facts.into.isParent {
             "Checked for conflicts first, \(facts.target) is not touched until it is clean. The merge "
-                + "happens in \(folderName(of: facts, store: store)), where its claude works."
+                + "happens in \(folderName(of: facts, store: store)), where its "
+                + "\(AgentKind.defaultAgent.name) works."
         } else if facts.into.checkout == .nowhere {
             "Checked for conflicts first, \(facts.target) is not touched until it is clean. \(facts.target) is "
                 + "not checked out anywhere, so the merge is written without a folder."
@@ -240,18 +241,22 @@ private final class MergeDialog {
             losses.append(facts.uncommittedInWorkspace.joined(separator: ", ") + " (uncommitted)")
         }
         let name = facts.workspace.name
+        let agent = AgentKind.defaultAgent
         if deleteAfter {
             return losses.isEmpty
-                ? ("Removes the folder and the branch; ✻ \(name) keeps its last screen.", Theme.Color.textMuted)
+                ? (
+                    "Removes the folder and the branch; \(agent.mark) \(name) keeps its last screen.",
+                    Theme.Color.textMuted
+                )
                 : ("Lost after the merge: " + losses.joined(separator: " and ") + ".", Theme.Color.statusWaiting)
         }
         // Drakkar removes an agent's workspace whose branch is wholly merged once nothing there can be
         // lost (SEC-5); a squash leaves the branch's own commits outside the target.
         if facts.workspace.createdBy == .agent, way != .squash {
-            let removal = "Off: Drakkar removes it once it is clean and its claude is idle, with Undo."
+            let removal = "Off: Drakkar removes it once it is clean and its \(agent.name) is idle, with Undo."
             return (removal, Theme.Color.textMuted)
         }
-        return ("Off: the workspace and ✻ \(name) stay; the branch is merged.", Theme.Color.textMuted)
+        return ("Off: the workspace and \(agent.mark) \(name) stay; the branch is merged.", Theme.Color.textMuted)
     }
 
     private func update() {

@@ -44,7 +44,7 @@ struct MergeViewLookTests {
         return (mine, theirs)
     }()
 
-    private static func session(agent: String? = "claude") -> MergeSession {
+    private static func session(agent: AgentKind? = .claude) -> MergeSession {
         FilesStore.mergeSession(
             base: base.joined(separator: "\n"),
             mine: versions.mine.joined(separator: "\n"),
@@ -343,7 +343,7 @@ struct MergeViewLookTests {
             base: Self.base.joined(separator: "\n"),
             mine: mine.joined(separator: "\n"),
             disk: disk.joined(separator: "\n"),
-            agent: "claude"
+            agent: .claude
         )
         await Bench.drain()
         Bench.settle(shown.window)

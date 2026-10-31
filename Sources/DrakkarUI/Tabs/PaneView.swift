@@ -17,16 +17,16 @@ enum PaneMetrics {
     static let liftedAlpha: CGFloat = 0.45
 }
 
-/// What a pane's header shows: ✻ or the terminal icon, program name and folder.
+/// What a pane's header shows: the agent's mark or the terminal icon, program name and folder.
 struct PaneHeaderParts {
     var kind: AgentKind
     var name: String
     var path: String
 
-    /// The mark before the name: ✻ in the accent for claude, the muted terminal icon for a shell.
+    /// The mark before the name: the agent's mark in its colour, the muted terminal icon for a shell.
     func mark() -> NSView {
-        kind == .claude
-            ? TextLabel("✻", font: DesignTokens.Text.small.nsFont, color: Theme.Color.accent)
+        kind.isAgent
+            ? TextLabel(kind.mark, font: DesignTokens.Text.small.nsFont, color: kind.markColor)
             : IconView(.terminal, size: PaneMetrics.shellIconSize, color: Theme.Color.textMuted)
     }
 }
@@ -43,7 +43,7 @@ protocol PaneHeaderDelegate: AnyObject {
 /// One pane of a tab: header, terminal, and Drakkar's strip after an agent exited or when the terminal
 /// did not start.
 ///
-/// A pane whose `claude` is missing shows the "claude not found" message instead of a terminal.
+/// A pane whose agent program is missing shows the "claude not found" message instead of a terminal.
 package final class PaneView: Surface {
     let pane: PaneModel
     weak var delegate: PaneHeaderDelegate?
@@ -52,7 +52,7 @@ package final class PaneView: Surface {
     private let pool: TerminalPool
     private let hooks: WindowHooks
     private let header = PaneHeader()
-    private let glyph = TextLabel("✻", font: DesignTokens.Text.small.nsFont, color: Theme.Color.accent)
+    private let glyph = TextLabel("", font: DesignTokens.Text.small.nsFont, color: Theme.Color.accent)
     private let shellIcon = IconView(.terminal, size: PaneMetrics.shellIconSize, color: Theme.Color.textMuted)
     private let name = TextLabel("", font: DesignTokens.Text.small.nsFont, color: Theme.Color.textPrimary)
     private let path = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -163,10 +163,12 @@ package final class PaneView: Surface {
     private func render() {
         // A pane that moved to another tab has a new view there, which owns the terminal now.
         guard let project, tab?.panes[pane.id] === pane else { return }
-        let isAgent = pane.kind == .claude
+        let isAgent = pane.kind.isAgent
         glyph.isHidden = !isAgent
+        glyph.stringValue = pane.kind.mark
+        glyph.color = pane.kind.markColor
         shellIcon.isHidden = isAgent
-        name.stringValue = isAgent ? "claude" : Self.shellName(project.app?.settings.shell)
+        name.stringValue = isAgent ? pane.kind.name : Self.shellName(project.app?.settings.shell)
         name.color = isAgent ? Theme.Color.textPrimary : Theme.Color.textMuted
         path.stringValue = displayPath(in: project)
         let status = pane.displayStatus
@@ -185,7 +187,7 @@ package final class PaneView: Surface {
         updateFrameMark()
         // A retired agent's strip stands in for the exit strip: its folder is gone, so it resumes elsewhere.
         exitStrip.isHidden = pane.exit == nil || pane.retirement != nil
-        if let exit = pane.exit { exitStrip.show(exit) }
+        if let exit = pane.exit { exitStrip.show(exit, of: pane.kind) }
         retiredStrip.isHidden = pane.retirement == nil
         if let retirement = pane.retirement { retiredStrip.show(retirement) }
         startStrip.isHidden = pane.startFailure == nil
@@ -268,7 +270,7 @@ package final class PaneView: Surface {
                 guard let path = path() else { return }
                 self?.project?.dismissSetupStatus(at: path)
             },
-            askClaude: { [weak self] in
+            askAgent: { [weak self] in
                 guard let project = self?.project else { return }
                 SetupAssistant.ask(in: project)
             },
@@ -281,11 +283,10 @@ package final class PaneView: Surface {
     }
 
     private func makeNotFound(_ missing: ClaudeMissing) -> EmptyStateView {
-        let choose = ChromeButton("Choose claude…", style: .primary) { [weak self] in self?.chooseClaude() }
+        let kind = pane.kind
+        let choose = ChromeButton("Choose \(kind.name)…", style: .primary) { [weak self] in self?.chooseClaude() }
         let install = ChromeButton("How to install", style: .link) {
-            if let url = URL(string: "https://docs.anthropic.com/en/docs/claude-code/setup") {
-                NSWorkspace.shared.open(url)
-            }
+            if let url = kind.installGuide { NSWorkspace.shared.open(url) }
         }
         let settings = ChromeButton("Open Settings › Agents", style: .link) { [weak self] in
             self?.hooks.openSettings?("agents")
@@ -293,9 +294,9 @@ package final class PaneView: Surface {
         let detail =
             missing.configuredPath.map { "\($0) → not an executable" } ?? "zsh -l -c 'command -v claude' → nothing"
         return EmptyStateView(
-            glyph: ("✻", Theme.Color.accent),
+            glyph: (kind.mark, kind.markColor),
             dot: .error,
-            title: "claude not found",
+            title: "\(kind.name) not found",
             message: "Drakkar looks in your login shell PATH. Install it, or choose where it is.",
             detail: detail,
             actions: [choose, install, settings]
@@ -515,8 +516,8 @@ private final class PaneHeader: Surface {
 private final class ExitStrip: Surface {
     var onRestart: (() -> Void)?
     var onShell: (() -> Void)?
-    private let glyph = TextLabel("✻", font: Typography.glyph, color: Theme.Color.accent)
-    private let title = TextLabel("claude exited", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
+    private let glyph = TextLabel("", font: Typography.glyph, color: Theme.Color.accent)
+    private let title = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
     private let detail = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let note = TextLabel(
         "Its last output is above.",
@@ -540,7 +541,10 @@ private final class ExitStrip: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(_ exit: PaneExit) {
+    func show(_ exit: PaneExit, of agent: AgentKind) {
+        glyph.stringValue = agent.mark
+        glyph.color = agent.markColor
+        title.stringValue = "\(agent.name) exited"
         let time = exit.date.formatted(date: .omitted, time: .shortened)
         detail.stringValue = "(code \(exit.code)) · \(time)"
         needsLayout = true

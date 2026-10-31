@@ -45,7 +45,7 @@ struct MergeToolbarTests {
             base: base.joined(separator: "\n"),
             mine: mine.joined(separator: "\n"),
             disk: disk.joined(separator: "\n"),
-            agent: "claude"
+            agent: .claude
         )
         #expect(session.choices == [nil, nil])
         let bar = MergeToolbar()

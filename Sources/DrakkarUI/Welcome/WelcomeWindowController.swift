@@ -45,7 +45,7 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         window.delegate = self
         sidebar.onSettings = openSettings
         firstRun.onOpenFolder = openFolder
-        firstRun.onChooseClaude = { [weak self] in self?.chooseClaude() }
+        firstRun.onChooseAgent = { [weak self] in self?.chooseClaude() }
         list.onOpenFolder = openFolder
         root.titleBar = titleBar
         root.sidebar = sidebar

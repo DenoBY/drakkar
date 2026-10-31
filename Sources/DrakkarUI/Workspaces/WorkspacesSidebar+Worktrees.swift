@@ -285,7 +285,8 @@ extension WorkspacesSidebar {
     private func abandonedActions(for copy: WorkspaceModel, parent: WorkspaceModel, project: ProjectStore) -> Slot {
         let row = worktreeRows.actions[copy.path] ?? makeActions(for: copy.path)
         let hooks = self.hooks
-        let target = claudePane(in: parent, project: project)
+        let target = agentPane(in: parent, project: project)
+        let agent = target?.1.kind.name ?? AgentKind.defaultAgent.name
         let parentName = parent.isMain ? project.mainName : parent.name
         let delete: () -> Void = { [weak project, weak copy] in
             guard let project, let copy else { return }
@@ -297,22 +298,22 @@ extension WorkspacesSidebar {
                 hooks.review?(project, copy)
             },
             RowAction(
-                title: "Send to claude",
+                title: "Send to \(agent)",
                 hint: target == nil
-                    ? "No claude tab in \(parentName): open one there first"
-                    : "Types a request to pick up this work in the claude of \(parentName); you press ↵",
+                    ? "No \(agent) tab in \(parentName): open one there first"
+                    : "Types a request to pick up this work in the \(agent) of \(parentName); you press ↵",
                 isEnabled: target != nil
             ) { [weak self, weak copy, weak parent] in
                 guard let self, let copy, let parent else { return }
-                self.sendToClaude(copy, parent: parent)
+                self.sendToAgent(copy, parent: parent)
             },
             RowAction(title: "Delete…", run: delete),
         ])
         return Slot(row, row.height(forWidth: bounds.width), 0)
     }
 
-    /// The claude pane of a copy's tabs: the last used tab's first, then any other.
-    private func claudePane(in copy: WorkspaceModel, project: ProjectStore) -> (TabModel, PaneModel)? {
+    /// The agent pane of a copy's tabs: the last used tab's first, then any other.
+    private func agentPane(in copy: WorkspaceModel, project: ProjectStore) -> (TabModel, PaneModel)? {
         let tabs = project.tabs(for: copy)
         let preferred = project.tab(for: copy).map { [$0] } ?? []
         for tab in preferred + tabs {
@@ -321,10 +322,10 @@ extension WorkspacesSidebar {
         return nil
     }
 
-    /// Brings the parent's claude tab forward and types a request to pick up the copy's work at its
+    /// Brings the parent's agent tab forward and types a request to pick up the copy's work at its
     /// prompt, without sending it.
-    private func sendToClaude(_ copy: WorkspaceModel, parent: WorkspaceModel) {
-        guard let project, let (tab, pane) = claudePane(in: parent, project: project) else { return }
+    private func sendToAgent(_ copy: WorkspaceModel, parent: WorkspaceModel) {
+        guard let project, let (tab, pane) = agentPane(in: parent, project: project) else { return }
         project.activate(tab)
         tab.focusedPaneID = pane.id
         hooks.typeInAgent?(project, pane, Self.pickUpRequest(for: copy, parent: parent))

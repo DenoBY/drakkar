@@ -1092,7 +1092,11 @@ extension ReviewStore {
     }
 
     private func tellAgentNotRunning(in workspace: WorkspaceModel) {
-        notice = .failure(title: "claude is not running", detail: "Start claude in \(workspace.name), then ask again.")
+        let agent = AgentKind.defaultAgent.name
+        notice = .failure(
+            title: "\(agent) is not running",
+            detail: "Start \(agent) in \(workspace.name), then ask again."
+        )
     }
 
     // MARK: - Push and pull request
@@ -1198,7 +1202,7 @@ extension ReviewStore {
     package func renameRefusal(of workspace: WorkspaceModel) -> String? {
         guard let project, let branch = workspace.branch else { return nil }
         let tabs = project.tabs(for: workspace)
-        let busy = tabs.flatMap(\.orderedPanes).filter { $0.kind == .claude && $0.displayStatus.isBusy }
+        let busy = tabs.flatMap(\.orderedPanes).filter { $0.kind.isAgent && $0.displayStatus.isBusy }
         if !busy.isEmpty {
             let state = busy.contains { $0.displayStatus == .needsYou } ? "needs you" : "is working"
             return "An agent in \(workspace.name) \(state). Rename the branch when it stops."

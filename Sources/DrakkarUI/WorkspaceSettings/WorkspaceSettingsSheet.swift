@@ -27,7 +27,7 @@ final class WorkspaceSettingsSheet {
     private var waitLoops: [ObservationLoop] = []
     /// The caller does not hold the sheet, yet its buttons run through it until it closes.
     private var openSelf: WorkspaceSettingsSheet?
-    private let askClaude: (ProjectStore) -> Void
+    private let askAgent: (ProjectStore) -> Void
     private let onDone: (() -> Void)?
 
     /// Creates the card for `project`.
@@ -35,14 +35,14 @@ final class WorkspaceSettingsSheet {
     /// - Parameters:
     ///   - project: The project whose settings it edits; a repository of a folder of several is shown in
     ///     the folder's list.
-    ///   - askClaude: Types the setup request about the project shown into a claude; the card has closed
+    ///   - askAgent: Types the setup request about the project shown into a claude; the card has closed
     ///     by then.
     ///   - onDone: Runs after Done (Close in Project) saved and closed the card, such as making the
     ///     workspace the user asked for before setting up; Cancel, Esc and Ask claude do not run it.
-    init(project: ProjectStore, askClaude: @escaping (ProjectStore) -> Void, onDone: (() -> Void)? = nil) {
+    init(project: ProjectStore, askAgent: @escaping (ProjectStore) -> Void, onDone: (() -> Void)? = nil) {
         selection = WorkspaceSettingsSelection(project: project)
         card = WorkspaceSettingsCard()
-        self.askClaude = askClaude
+        self.askAgent = askAgent
         self.onDone = onDone
         card.onCancel = { [weak self] in self?.close(saving: false) }
     }
@@ -121,7 +121,7 @@ final class WorkspaceSettingsSheet {
                 scrolls: scrolls,
                 done: { [weak self] in self?.done() },
                 cancel: { [weak self] in self?.close(saving: false) },
-                askClaude: { [weak self] in self?.ask() },
+                askAgent: { [weak self] in self?.ask() },
                 addFiles: { [weak self] in self?.addFiles() },
                 moveToProject: { [weak self] in self?.moveToProject() },
                 moveToThisMac: { [weak self] in self?.confirmMove() },
@@ -252,7 +252,7 @@ final class WorkspaceSettingsSheet {
         let project = form.project
         guard selection.save() else { return }
         close(saving: false)
-        if let project { askClaude(project) }
+        if let project { askAgent(project) }
     }
 
     private func addFiles() {

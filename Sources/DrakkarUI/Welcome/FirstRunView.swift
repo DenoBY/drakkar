@@ -24,7 +24,7 @@ enum ShortAge {
 /// The first run: the mark, Open folder, folders found in Claude Code and a warning without `claude`.
 package final class FirstRunView: FlippedView {
     var onOpenFolder: (() -> Void)?
-    var onChooseClaude: (() -> Void)?
+    var onChooseAgent: (() -> Void)?
     private let welcome: WelcomeStore
     private let scroll = ChromeScrollView()
     private let content = FlippedView()
@@ -73,7 +73,7 @@ package final class FirstRunView: FlippedView {
         )
         headingNote.attributedStringValue = note
         openButton.onPress = { [weak self] in self?.onOpenFolder?() }
-        warning.onChoose = { [weak self] in self?.onChooseClaude?() }
+        warning.onChoose = { [weak self] in self?.onChooseAgent?() }
         [mark, warning, openButton, heading, headingNote, nothingFound].forEach(content.addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
@@ -198,7 +198,7 @@ private final class ClaudeWarning: Surface {
         install.textFont = DesignTokens.Text.small.nsFont
         choose.textFont = DesignTokens.Text.small.nsFont
         install.onPress = {
-            if let guide = AppLinks.claudeInstall { NSWorkspace.shared.open(guide) }
+            if let guide = AgentKind.defaultAgent.installGuide { NSWorkspace.shared.open(guide) }
         }
         choose.onPress = { [weak self] in self?.onChoose?() }
         [dot, message, install, choose].forEach(addSubview)
@@ -212,7 +212,7 @@ private final class ClaudeWarning: Surface {
     /// Says where `claude` was not found: on `PATH`, or at the path the user chose.
     func show(chosenIsWrong: Bool) {
         let text = NSMutableAttributedString(
-            string: "claude",
+            string: AgentKind.defaultAgent.name,
             attributes: [
                 .font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size),
                 .foregroundColor: Theme.Color.textPrimary.nsColor,

@@ -169,7 +169,7 @@ extension AppStore {
     ///
     /// - Returns: The answer that wakes the agent; `nil` for none.
     func waitForReports(ofAgent agentID: String) async -> WorkspaceReportAnswer? {
-        guard let pane = place(ofAgent: agentID)?.pane, pane.kind == .claude else { return nil }
+        guard let pane = place(ofAgent: agentID)?.pane, pane.kind.isAgent else { return nil }
         endReportWait(of: pane.id)
         if let answer = answerReports(for: pane) { return answer }
         // A workspace the user continues later holds the agent again: its report still wakes it.
@@ -320,6 +320,6 @@ extension AppStore {
 
     /// The claude panes of all open projects that are not retired.
     private var openAgents: [PaneModel] {
-        projects.flatMap(\.tabs).flatMap(\.orderedPanes).filter { $0.kind == .claude && $0.retirement == nil }
+        projects.flatMap(\.tabs).flatMap(\.orderedPanes).filter { $0.kind.isAgent && $0.retirement == nil }
     }
 }

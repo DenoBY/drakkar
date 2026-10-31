@@ -67,9 +67,10 @@ extension RunSetupDialog {
     /// it, then when each runs in `workspace`.
     static func groupIntroText(for approval: GroupSetupApproval, workspace: String) -> NSAttributedString {
         let hasFull = approval.projects.contains { nonEmpty($0.commands.fullSetup) != nil }
-        let full = hasFull ? " the full setup only when you or claude ask," : ""
+        let agent = AgentKind.defaultAgent.name
+        let full = hasFull ? " the full setup only when you or \(agent) ask," : ""
         let runs =
-            " Drakkar runs each in its project's folder of \(workspace) before claude starts,\(full) and the "
+            " Drakkar runs each in its project's folder of \(workspace) before \(agent) starts,\(full) and the "
             + "teardown before Delete."
         let fromFiles = approval.projects.allSatisfy { $0.origin == .repository }
         guard fromFiles else { return introText("Check these commands before they run." + runs) }

@@ -762,9 +762,10 @@ package final class ReviewStore {
         guard let project, let target, let markdown = notesMarkdown else { return }
         let name = name(of: target)
         guard let pane = runningAgent(of: target), let tab = project.tab(of: pane) else {
+            let agent = AgentKind.defaultAgent.name
             notice = .failure(
-                title: "claude is not running",
-                detail: "Nothing was sent; the notes stay. Start claude in \(name), then send again."
+                title: "\(agent) is not running",
+                detail: "Nothing was sent; the notes stay. Start \(agent) in \(name), then send again."
             )
             return
         }
@@ -793,7 +794,7 @@ package final class ReviewStore {
         guard let project else { return nil }
         let agents =
             workspace.isMain
-            ? project.mainTabs.flatMap(\.orderedPanes).filter { $0.kind == .claude }
+            ? project.mainTabs.flatMap(\.orderedPanes).filter { $0.kind.isAgent }
             : project.tabs(for: workspace).compactMap(\.agentPane)
         // `max` keeps the first of equals: before any focus, the first claude in tab order.
         return agents.filter { $0.command != nil && $0.exit == nil && $0.claudeMissing == nil }

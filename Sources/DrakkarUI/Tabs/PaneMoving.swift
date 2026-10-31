@@ -320,9 +320,9 @@ extension WorkspacesArea: PaneHeaderDelegate {
                 project.move(pane, to: .tabBottom(target.id))
             }
             // A shell's tab gets the terminal icon in the Move to list.
-            if target.primaryKind == .claude {
-                item.glyph = "✻"
-                item.iconColor = Theme.Color.accent
+            if target.primaryKind.isAgent {
+                item.glyph = target.primaryKind.mark
+                item.iconColor = target.primaryKind.markColor
             } else {
                 item.icon = .terminal
                 item.iconColor = Theme.Color.textMuted
@@ -356,14 +356,14 @@ extension WorkspacesArea: PaneHeaderDelegate {
 
     private func header(_ title: String, for pane: PaneModel, in project: ProjectStore) -> MenuEntry {
         let name = name(of: pane, in: project)
-        return pane.kind == .claude
-            ? .header(title, trailingGlyph: "✻", glyphColor: Theme.Color.accent, trailing: name)
+        return pane.kind.isAgent
+            ? .header(title, trailingGlyph: pane.kind.mark, glyphColor: pane.kind.markColor, trailing: name)
             : .header(title, trailingIcon: .terminal, trailing: name)
     }
 
     /// `claude`, or a shell's folder, the last part of its header's path: `PANE >_ tests`.
     private func name(of pane: PaneModel, in project: ProjectStore) -> String {
-        guard pane.kind == .shell else { return "claude" }
+        guard pane.kind == .shell else { return pane.kind.name }
         return PaneNames.folder(of: pane.directory, root: project.project.root, name: project.project.name)
     }
 
@@ -623,8 +623,7 @@ extension WorkspacesArea: PaneHeaderDelegate {
             }
         // A lone pane leaving for a pane of another tab closes its own tab; a swap fills it again.
         guard zone != .middle, let source = project.tab(of: pane), source.orderedPanes.count == 1 else { return text }
-        let glyph = source.primaryKind == .claude ? "✻" : "❯"
-        return "\(text) · \(glyph) \(project.title(of: source)) closes"
+        return "\(text) · \(source.primaryKind.mark) \(project.title(of: source)) closes"
     }
 }
 

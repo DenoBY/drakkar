@@ -634,7 +634,7 @@ private final class Presenter {
         var detail =
             ReviewNaming.plural(commits, "commit", "commits") + ", " + ReviewNaming.plural(files, "file", "files")
         if deleted { detail += " · workspace deleted" }
-        if later { detail += " · deleted when claude’s turn ends" }
+        if later { detail += " · deleted when \(AgentKind.defaultAgent.name)’s turn ends" }
         if let stash { detail += " · your changes stay in stash \(stash.prefix(7))" }
         return detail
     }

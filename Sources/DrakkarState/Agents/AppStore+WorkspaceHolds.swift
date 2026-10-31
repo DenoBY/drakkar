@@ -138,7 +138,7 @@ struct WorkspaceHolds {
     /// Reads the children of the agents in `projects`.
     private init(projects: [ProjectStore]) {
         let agents = projects.flatMap(\.tabs).flatMap(\.orderedPanes).filter {
-            $0.kind == .claude && $0.retirement == nil
+            $0.kind.isAgent && $0.retirement == nil
         }
         // Read under the count's tracking: the end of an awaited wake releases the agent (`take`).
         for agent in agents { _ = agent.awaitedReportWake }
@@ -177,7 +177,7 @@ struct WorkspaceHolds {
                     || project.waitsForApproval(workspace.path)
                     || project.groupSetup(at: workspace.path)?.phase == .running
                 let setupFailed = project.agentStage(of: workspace) == .setupFailed
-                let agents = project.tabs(for: workspace).flatMap(\.orderedPanes).filter { $0.kind == .claude }
+                let agents = project.tabs(for: workspace).flatMap(\.orderedPanes).filter { $0.kind.isAgent }
                 let child = Child(
                     keys: [Self.key(root: root, folder: workspace.folderName)],
                     key: Self.key(root: root, folder: workspace.folderName),
@@ -364,7 +364,7 @@ extension AppStore {
     func followSession(of pane: PaneModel, from old: String) {
         guard let session = pane.sessionID, session != old else { return }
         let agents = projects.flatMap(\.tabs).flatMap(\.orderedPanes).filter {
-            $0.kind == .claude && $0.retirement == nil
+            $0.kind.isAgent && $0.retirement == nil
         }
         let sharesOld = agents.contains { $0 !== pane && $0.sessionID == old }
         for project in projects {
@@ -387,7 +387,7 @@ extension ProjectStore {
         let named = workspace.requester
         let agents = app?.projects.flatMap(\.tabs).flatMap(\.orderedPanes) ?? tabs.flatMap(\.orderedPanes)
         guard workspace.createdBy == .agent, let paneID = named.pane,
-            let agent = agents.first(where: { $0.agentID == paneID && $0.kind == .claude && $0.retirement == nil }),
+            let agent = agents.first(where: { $0.agentID == paneID && $0.kind.isAgent && $0.retirement == nil }),
             let session = agent.sessionID, session != named.session
         else { return }
         setRequester(of: workspace, pane: paneID, session: session)

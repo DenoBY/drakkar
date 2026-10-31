@@ -234,7 +234,7 @@ package final class PaneModel: Identifiable {
     package var isRunning: Bool { startFailure == nil }
 
     /// True for an agent pane whose terminal was refused: nothing runs there, though its task waits for Retry.
-    private var isRefusedAgent: Bool { kind == .claude && startFailure != nil }
+    private var isRefusedAgent: Bool { kind.isAgent && startFailure != nil }
 
     /// What the agent waits on or runs, after its status: what it asks while it needs the user, else
     /// the tool it runs or why its turn failed.
@@ -255,7 +255,7 @@ package final class PaneModel: Identifiable {
     /// A `claude` typed in the shell comes back as Drakkar's own once it has a transcript to resume.
     var persistedState: PaneState {
         let saved = isInShell && !hasTranscript ? AgentKind.shell : kind
-        let session = saved == .claude && hasTranscript ? sessionID : nil
+        let session = saved.isAgent && hasTranscript ? sessionID : nil
         return PaneState(kind: saved, directory: directory, sessionID: session, lastActivity: lastActivity)
     }
 
@@ -301,7 +301,7 @@ package final class PaneModel: Identifiable {
 
     /// The share of the context window in use, from the status line; `nil` until claude reports one.
     package var contextPercent: Int? {
-        kind == .claude ? claudeStatus?.context?.percent : nil
+        kind.isAgent ? claudeStatus?.context?.percent : nil
     }
 
     /// Takes the status Claude Code keeps in its registry where the hooks say nothing: Esc sends no
@@ -314,7 +314,7 @@ package final class PaneModel: Identifiable {
     ///
     /// - Parameter live: The registry entry of the pane's session.
     func adopt(_ live: LiveSession) {
-        guard kind == .claude, exit == nil, !isStarting, status == .working || status == .needsYou,
+        guard kind.isAgent, exit == nil, !isStarting, status == .working || status == .needsYou,
             subagents.asking == nil || subagents.statusUnderAsk == .working, live.sessionID == sessionID,
             let changed = live.statusUpdatedAt, let hook = hookStatusDate, changed > hook
         else { return }
