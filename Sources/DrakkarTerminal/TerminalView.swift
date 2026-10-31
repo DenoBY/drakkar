@@ -410,7 +410,10 @@ package final class TerminalView: NSView {
     private func focusDidChange(_ focused: Bool) {
         guard self.focused != focused else { return }
         self.focused = focused
-        if !focused { suppressNextLeftMouseUp = false }
+        if !focused {
+            suppressNextLeftMouseUp = false
+            releaseLostLeftPress()
+        }
         if let surface { ghostty_surface_set_focus(surface, focused) }
         updateSecureInput()
         onEvent?(.focusChanged(focused))
@@ -568,7 +571,9 @@ package final class TerminalView: NSView {
     override package func mouseDown(with event: NSEvent) {
         // The app's monitor focuses a clicked terminal first; a press handed straight to the view still does.
         if let window, window.firstResponder !== self { window.makeFirstResponder(self) }
-        guard let surface else { return }
+        // AppKit can still deliver a press the monitor swallowed to focus the pane; its release
+        // is dropped, so the press must not reach libghostty either or it stays held.
+        guard let surface, !suppressNextLeftMouseUp else { return }
         // libghostty starts the selection at the last reported position; no mouseMoved
         // arrives when the pointer is still since a menu or another window covered it.
         sendMousePosition(event)
@@ -589,13 +594,14 @@ package final class TerminalView: NSView {
 
     /// Releases a left press whose mouse-up never arrived, so a selection does not follow the pointer.
     ///
-    /// AppKit sends `mouseMoved` only while no button is down, so a press still marked as sent then
-    /// lost its release somewhere on the way.
-    private func releaseLostLeftPress(_ event: NSEvent) {
+    /// A press still marked as sent while the left button is up lost its release somewhere on the
+    /// way. Held on, it would turn the next position outside the view into a selection scrolling up.
+    private func releaseLostLeftPress() {
         guard leftPressSent, NSEvent.pressedMouseButtons & 1 == 0, let surface else { return }
         leftPressSent = false
         Self.log.notice("Released a left press whose mouse-up was lost")
-        _ = ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, mods(event))
+        let mods = TerminalInput.mods(NSEvent.modifierFlags)
+        _ = ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, mods)
         ghostty_surface_mouse_pressure(surface, 0, 0)
     }
 
@@ -625,7 +631,7 @@ package final class TerminalView: NSView {
 
     override package func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
-        releaseLostLeftPress(event)
+        releaseLostLeftPress()
         // The position was reset to -1 on exit; mouse reporting depends on it being inside.
         sendMousePosition(event)
     }
@@ -633,11 +639,12 @@ package final class TerminalView: NSView {
     override package func mouseExited(with event: NSEvent) {
         // A drag keeps reporting positions outside the view.
         guard let surface, NSEvent.pressedMouseButtons == 0 else { return }
+        releaseLostLeftPress()
         ghostty_surface_mouse_pos(surface, -1, -1, mods(event))
     }
 
     override package func mouseMoved(with event: NSEvent) {
-        releaseLostLeftPress(event)
+        releaseLostLeftPress()
         // Under a dialog or menu over the terminal the mouse is outside: no link lights up and
         // libghostty asks for no cursor shape there.
         guard let window, Self.view(at: event.locationInWindow, in: window)?.isDescendant(of: self) == true else {
