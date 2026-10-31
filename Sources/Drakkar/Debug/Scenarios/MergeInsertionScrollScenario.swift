@@ -40,6 +40,7 @@ enum MergeInsertionScrollScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Files/MergeEditor.swift",
             "Sources/DrakkarUI/Files/MergeEditorLayout.swift",
+            "Sources/DrakkarUI/Files/MergeControls.swift",
             "Sources/DrakkarUI/Files/CodeTextView.swift",
             "Sources/DrakkarState/Files/MergeEditorModel.swift"
         ),

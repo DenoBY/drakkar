@@ -34,6 +34,7 @@ enum MergeResolveSimpleScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Files/MergeEditor.swift",
             "Sources/DrakkarUI/Files/MergeEditorLayout.swift",
+            "Sources/DrakkarUI/Files/MergeControls.swift",
             "Sources/DrakkarState/Files/MergeEditorModel.swift",
             "Sources/DrakkarState/Files/WordMerge.swift"
         ),

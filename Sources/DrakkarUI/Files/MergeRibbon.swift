@@ -1,4 +1,5 @@
-import CoreGraphics
+import AppKit
+import DrakkarCore
 
 /// The shapes that join a change's rows through a gutter of the Merge… editor, and the dotted outline of a resolved
 /// change, in the canvas's points.
@@ -97,6 +98,42 @@ enum MergeRibbon {
             x += Dims.dotStep
         }
         return result
+    }
+
+    /// Draws one dotted edge of an outline through a gutter: dots on the grid over the flats, the S dashed in step.
+    static func draw(_ edge: Edge, color: RGBA, in context: CGContext) {
+        context.setFillColor(color.nsColor.cgColor)
+        context.fill(edge.flats.flatMap { dots(across: $0.x, border: $0.border) })
+        context.saveGState()
+        context.addPath(edge.curve)
+        context.setStrokeColor(color.nsColor.cgColor)
+        context.setLineWidth(Dims.dot)
+        context.setLineDash(phase: edge.phase, lengths: edge.dashes)
+        context.strokePath()
+        context.restoreGState()
+    }
+
+    /// Draws dotted lines on the borders of rows across a column: `x` where it runs in the view drawn in, `canvasX`
+    /// where that starts on the canvas, which sets the grid of dots.
+    static func drawDots(
+        on borders: [CGFloat],
+        across x: Range<CGFloat>,
+        canvasX: CGFloat,
+        color: RGBA,
+        in context: CGContext
+    ) {
+        let offset = x.lowerBound - canvasX
+        let span = canvasX..<(canvasX + x.upperBound - x.lowerBound)
+        context.setFillColor(color.nsColor.cgColor)
+        context.fill(borders.flatMap { dots(across: span, border: $0, offset: offset) })
+    }
+
+    /// The dots of a dotted line in the point above the border `y`, on the canvas's grid across `x`, moved `offset`
+    /// for a view whose x is not the canvas's.
+    static func dots(across x: Range<CGFloat>, border y: CGFloat, offset: CGFloat = 0) -> [CGRect] {
+        dots(across: x).map { dot in
+            CGRect(x: dot + offset, y: y - Dims.dot, width: Dims.dot, height: Dims.dot)
+        }
     }
 
     /// The parts of `span` that none of `covered` takes: where a gutter's edge shows past the fills over it.

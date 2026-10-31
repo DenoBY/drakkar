@@ -18,6 +18,7 @@ enum MergeWideLineScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Files/MergeEditor.swift",
             "Sources/DrakkarUI/Files/MergeEditorLayout.swift",
+            "Sources/DrakkarUI/Files/MergeControls.swift",
             "Sources/DrakkarState/Files/MergeEditorModel.swift"
         ),
         summary:

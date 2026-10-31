@@ -754,23 +754,10 @@ private final class MergeEditorCanvas: ClipWidthView {
             left = ribbon(.left)
             right = ribbon(.right)
             isHalf = change.waitingSide != nil
-            let tone: RGBA
-            switch change.type {
-            case .added:
-                fill = Theme.Color.mergeAddFill
-                tone = Theme.Color.mergeMarkerAdd
-            case .deleted:
-                fill = Theme.Color.mergeDeleteFill
-                tone = Theme.Color.mergeMarkerDelete
-            case .modified:
-                fill = Theme.Color.mergeChangeFill
-                tone = Theme.Color.mergeMarkerChange
-            case .conflict:
-                fill = isCurrent ? Theme.Color.mergeConflictCurrentFill : Theme.Color.mergeConflictFill
-                tone = Theme.Color.mergeMarkerConflict
-            }
+            let palette = MergePalette(change.type, isCurrent: isCurrent)
+            fill = palette.fill
             resultFill = isHalf ? Theme.Color.mergeConflictPendingFill : change.isResolved ? nil : fill
-            outline = (change.isMerged ? Theme.Color.mergeMarkerMerged : tone).over(Theme.Color.surfaceTerminal)
+            outline = (change.isMerged ? Theme.Color.mergeMarkerMerged : palette.tone).over(Theme.Color.surfaceTerminal)
             word = change.kind.isConflict ? .conflictWord : .changeWord
         }
 
@@ -1410,32 +1397,10 @@ private final class MergeEditorCanvas: ClipWidthView {
                     if !start.isEmpty || !end.isEmpty { borders.append((start.upperBound, end.upperBound)) }
                     for (from, to) in borders {
                         let edge = MergeRibbon.edge(through: gutter.span, bend: gutter.bend, from: from, to: to)
-                        drawEdge(edge, color: look.outline, context: context)
+                        MergeRibbon.draw(edge, color: look.outline, in: context)
                     }
                 }
             }
-        }
-    }
-
-    /// One dotted edge of an outline through a gutter: dots on the grid over the flats, the S dashed in step.
-    private func drawEdge(_ edge: MergeRibbon.Edge, color: RGBA, context: CGContext) {
-        context.setFillColor(color.nsColor.cgColor)
-        context.fill(edge.flats.flatMap { dots(across: $0.x, border: $0.border) })
-        context.saveGState()
-        context.addPath(edge.curve)
-        context.setStrokeColor(color.nsColor.cgColor)
-        context.setLineWidth(MergeEditorMetrics.dot)
-        context.setLineDash(phase: edge.phase, lengths: edge.dashes)
-        context.strokePath()
-        context.restoreGState()
-    }
-
-    /// The dots of a dotted line in the point above the border `y`, on the canvas's grid across `x`, moved `offset`
-    /// for a view whose x is not the canvas's.
-    private func dots(across x: Range<CGFloat>, border y: CGFloat, offset: CGFloat = 0) -> [CGRect] {
-        let size = MergeEditorMetrics.dot
-        return MergeRibbon.dots(across: x).map { dot in
-            CGRect(x: dot + offset, y: y - size, width: size, height: size)
         }
     }
 
@@ -1464,11 +1429,8 @@ private final class MergeEditorCanvas: ClipWidthView {
             }
         }
         guard let outline = paint.outline else { return }
-        let offset = x.lowerBound - canvasX
-        let span = canvasX..<(canvasX + x.length)
         let borders = rows.isEmpty ? [rows.lowerBound] : [rows.lowerBound, rows.upperBound]
-        context.setFillColor(outline.nsColor.cgColor)
-        context.fill(borders.flatMap { dots(across: span, border: $0, offset: offset) })
+        MergeRibbon.drawDots(on: borders, across: x, canvasX: canvasX, color: outline, in: context)
     }
 
     private func drawSide(
@@ -2045,113 +2007,6 @@ private final class ToolButton: NSControl {
         guard isEnabled else { return false }
         onPress?()
         return true
-    }
-}
-
-/// The icons of the Merge… editor's buttons, as SVG paths on 14 points: `»` and `«`, `×`, and two nested right angles
-/// of Append to Result, `┘┘` on the left side and `└└` on the right.
-private enum MergeIcon {
-    static let takeLeft = "M3.5 3.5L7 7L3.5 10.5M7.25 3.5L10.75 7L7.25 10.5"
-    static let takeRight = "M10.5 3.5L7 7L10.5 10.5M6.75 3.5L3.25 7L6.75 10.5"
-    static let appendLeft = "M10 3.5V10.5H3.5M7.75 3.5V8.25H3.5"
-    static let appendRight = "M4 3.5V10.5H10.5M6.25 3.5V8.25H10.5"
-    static let ignore = "M4.25 4.25L9.75 9.75M9.75 4.25L4.25 9.75"
-    static let viewBox: CGFloat = 14
-}
-
-/// A stroked icon on an 18-point square: brighter and on a selected-surface square while hovered; `×` of a joined
-/// conflict on the result's band only brightens.
-private final class IconButton: NSControl {
-    var onPress: (() -> Void)?
-    private let icon: CGPath
-    private let idle: RGBA
-    private let fillsOnHover: Bool
-    private var hovering = false
-
-    init(_ icon: String, idle: RGBA = Theme.Color.textBody, fillsOnHover: Bool = true) {
-        self.icon = SVGPath.path(icon)
-        self.idle = idle
-        self.fillsOnHover = fillsOnHover
-        super.init(frame: .zero)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override var isFlipped: Bool { true }
-
-    override func draw(_ dirtyRect: NSRect) {
-        if hovering, fillsOnHover {
-            Theme.Color.surfaceSelected.nsColor.setFill()
-            let radius = CGFloat(DesignTokens.Radius.xs)
-            NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
-        }
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let size = MergeEditorMetrics.rowIcon
-        let scale = size / MergeIcon.viewBox
-        context.saveGState()
-        context.translateBy(x: (bounds.width - size) / 2, y: (bounds.height - size) / 2)
-        context.scaleBy(x: scale, y: scale)
-        context.addPath(icon)
-        context.setStrokeColor((hovering ? Theme.Color.textPrimary : idle).nsColor.cgColor)
-        context.setLineWidth(MergeEditorMetrics.rowIconStroke / scale)
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        context.strokePath()
-        context.restoreGState()
-    }
-
-    override func updateTrackingAreas() {
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-        )
-        super.updateTrackingAreas()
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        hovering = true
-        needsDisplay = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hovering = false
-        needsDisplay = true
-    }
-
-    override func resetCursorRects() {
-        addPointingHand()
-    }
-
-    // The code view under the gutter's edge must not take the click.
-    override func mouseDown(with event: NSEvent) {}
-
-    override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { onPress?() }
-    }
-
-    override func accessibilityRole() -> NSAccessibility.Role? { .button }
-
-    override func accessibilityLabel() -> String? { toolTip }
-
-    override func accessibilityPerformPress() -> Bool {
-        onPress?()
-        return true
-    }
-}
-
-/// The controls riding on one column's rows, as tall and wide as the canvas; a click between them goes on to the rows
-/// under it.
-private final class RowControls: FlippedView {
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        let hit = super.hitTest(point)
-        return hit === self ? nil : hit
     }
 }
 
