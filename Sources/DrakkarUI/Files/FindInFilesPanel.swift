@@ -188,7 +188,11 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
         folderField.stringValue = folder.isEmpty ? "" : folder + "/"
         if folder.isEmpty { scope.selectedIndex = 0 }
         queryChanged()
-        window?.makeFirstResponder(folder.isEmpty ? field : folderField)
+        let target = folder.isEmpty ? field : folderField
+        window?.makeFirstResponder(target)
+        // Focus selects the whole field; the caret goes after the path instead.
+        let end = (target.stringValue as NSString).length
+        target.currentEditor()?.selectedRange = NSRange(location: end, length: 0)
     }
 
     /// The folder `url` names relative to `root`, without a trailing `/`: empty for the root itself, `nil` outside it.
