@@ -498,7 +498,8 @@ extension ProjectStore {
             workspaces: workspaceLayouts,
             selectedWorkspace: activeTab.map(\.workspacePath),
             mode: mode.rawValue,
-            review: reviewPosition
+            review: reviewPosition,
+            backlogCardWidth: backlogCardWidth
         )
     }
 
@@ -511,6 +512,7 @@ extension ProjectStore {
         layoutToRestore = nil
         restoreTabs(layout)
         reviewPosition = layout.review
+        backlogCardWidth = layout.backlogCardWidth
         // After the tabs: activating one switches to Workspaces.
         show(layout.mode.flatMap(WorkMode.init(rawValue:)) ?? .workspaces)
     }

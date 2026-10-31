@@ -339,7 +339,7 @@ class SessionsBarView: Panel {
     private var left: [TextLabel] = []
     private var right: [TextLabel] = []
 
-    init(project: ProjectStore) {
+    init() {
         super.init(fill: Theme.Color.surfaceTitlebar, edges: [.top])
     }
 

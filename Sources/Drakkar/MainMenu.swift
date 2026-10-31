@@ -44,6 +44,7 @@ enum MainMenu {
                         #selector(ProjectWindowController.newWorkspaceWithOptions(_:)),
                         "N"
                     ),
+                    item("Add to Backlog…", #selector(ProjectWindowController.addToBacklog(_:)), "B"),
                     .separator(),
                     item("Open Folder…", #selector(AppDelegate.openFolder(_:))),
                     item("Open Project…", #selector(ProjectWindowController.openProjectPicker(_:))),
@@ -81,6 +82,7 @@ enum MainMenu {
                     item("Sessions", #selector(ProjectWindowController.showSessions(_:)), "2"),
                     item("Review", #selector(ProjectWindowController.showReview(_:)), "3"),
                     item("Files", #selector(ProjectWindowController.showFiles(_:)), "4"),
+                    item("Backlog", #selector(ProjectWindowController.showBacklog(_:)), "5"),
                     .separator(),
                     item(
                         "Add to Favourites",

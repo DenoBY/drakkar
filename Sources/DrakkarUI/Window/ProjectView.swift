@@ -142,6 +142,7 @@ package final class ProjectView: FlippedView {
         case .sessions: "Sessions"
         case .files: "Files"
         case .review: "Review"
+        case .backlog: "Backlog"
         }
     }
 

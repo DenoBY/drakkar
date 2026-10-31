@@ -1,0 +1,182 @@
+import DrakkarCore
+import Foundation
+import Observation
+
+/// A filter of the Backlog's sidebar that the counts of the others leave out.
+package enum BacklogFacet: Sendable, Hashable {
+    case status, label, project
+}
+
+/// How many tasks each choice of the Backlog's filters would show, with the other filters on.
+package struct BacklogCounts: Sendable, Hashable {
+    /// Every task the label and project filters let through: the count of All.
+    package var all = 0
+    package var byStatus: [BacklogStatus: Int] = [:]
+    package var byLabel: [BacklogLabel: Int] = [:]
+    package var byProject: [String: Int] = [:]
+}
+
+/// One status group of the Backlog's list.
+package struct BacklogGroup: Sendable, Hashable {
+    package var status: BacklogStatus
+    package var tasks: [BacklogTask]
+    /// True when the group shows only its heading.
+    package var isFolded: Bool
+}
+
+/// What the Backlog mode of a project shows: its filters, the selected task, the task over the whole area and
+/// the task being edited.
+///
+/// The tasks themselves are the root's ``BacklogStore``; this is only how the window looks at them.
+@Observable
+package final class BacklogScreen {
+    /// The status filter; `nil` for All.
+    package var status: BacklogStatus?
+    /// The label filter; `nil` for every label.
+    package var label: BacklogLabel?
+    /// The project filter of a folder of several repositories; `nil` for every project.
+    package var project: String?
+    /// The text of Filter by title or #number.
+    package var query = ""
+    /// The task whose card shows beside the list.
+    package var selected: Int?
+    /// The task shown over the whole work area, the list hidden.
+    package var opened: Int?
+    /// The task whose title and description are being edited.
+    package var editing: Int?
+    /// The groups that show only their heading while the status filter is All; Done starts folded.
+    package var folded: Set<BacklogStatus> = [.done]
+
+    /// Creates the look of a project's backlog: every task, Done folded, nothing selected.
+    package init() {}
+
+    /// True while any filter or the text narrows the list.
+    package var isFiltered: Bool {
+        status != nil || label != nil || project != nil || !query.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// Clears the filters and the text (Clear filters).
+    package func clearFilters() {
+        status = nil
+        label = nil
+        project = nil
+        query = ""
+    }
+
+    // MARK: - Filters
+
+    /// Tells whether the sidebar's filters let `task` through; `skipping` leaves one of them out, for its counts.
+    package func matches(_ task: BacklogTask, skipping facet: BacklogFacet? = nil) -> Bool {
+        (facet == .status || status == nil || task.status == status)
+            && (facet == .label || label == nil || task.label == label)
+            && (facet == .project || project.map(task.projects.contains) ?? true)
+    }
+
+    /// Tells whether Filter by title or #number finds `task`: `#26` or `26` by its number, else by its title.
+    package func found(_ task: BacklogTask) -> Bool {
+        let text = query.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return true }
+        let digits = text.hasPrefix("#") ? String(text.dropFirst()) : text
+        if !digits.isEmpty, digits.allSatisfy(\.isASCII), let number = Int(digits) { return task.number == number }
+        return task.title.localizedCaseInsensitiveContains(text)
+    }
+
+    /// The tasks the filters and the text show, in the backlog's order.
+    package func visible(_ tasks: [BacklogTask]) -> [BacklogTask] {
+        tasks.filter { matches($0) && found($0) }
+    }
+
+    /// The counts of each choice of the sidebar's filters, each with the other filters on.
+    package func counts(_ tasks: [BacklogTask], projects: [String]) -> BacklogCounts {
+        var counts = BacklogCounts()
+        for status in BacklogStatus.allCases { counts.byStatus[status] = 0 }
+        for label in BacklogLabel.allCases { counts.byLabel[label] = 0 }
+        for project in projects { counts.byProject[project] = 0 }
+        for task in tasks {
+            if matches(task, skipping: .status) {
+                counts.all += 1
+                counts.byStatus[task.status, default: 0] += 1
+            }
+            if matches(task, skipping: .label), let label = task.label { counts.byLabel[label, default: 0] += 1 }
+            if matches(task, skipping: .project) {
+                for project in task.projects where counts.byProject[project] != nil {
+                    counts.byProject[project, default: 0] += 1
+                }
+            }
+        }
+        return counts
+    }
+
+    /// The groups of the shown tasks: Todo, In progress, Done, those with tasks only.
+    ///
+    /// A group folds only while the status filter is All: picking Done shows it open.
+    package func groups(_ tasks: [BacklogTask]) -> [BacklogGroup] {
+        let shown = visible(tasks)
+        return BacklogStatus.allCases.compactMap { status in
+            let members = shown.filter { $0.status == status }
+            guard !members.isEmpty else { return nil }
+            return BacklogGroup(
+                status: status,
+                tasks: members,
+                isFolded: self.status == nil && folded.contains(status)
+            )
+        }
+    }
+
+    /// Folds or unfolds a group; only while the status filter is All.
+    package func toggleFold(_ status: BacklogStatus) {
+        guard self.status == nil else { return }
+        if folded.contains(status) { folded.remove(status) } else { folded.insert(status) }
+    }
+
+    // MARK: - Selection
+
+    /// The task the arrow keys reach after the selected one, `offset` rows on, among the rows shown.
+    ///
+    /// - Returns: The next task's number; the first row when none is selected; `nil` past either end.
+    package func task(after offset: Int, in tasks: [BacklogTask]) -> Int? {
+        let rows = groups(tasks).filter { !$0.isFolded }.flatMap(\.tasks).map(\.number)
+        guard let selected, let index = rows.firstIndex(of: selected) else { return rows.first }
+        let next = index + offset
+        return rows.indices.contains(next) ? rows[next] : nil
+    }
+
+    /// Forgets the selection, the opened task and the edit of tasks that are gone, as after Delete.
+    package func forget(missingFrom tasks: [BacklogTask]) {
+        let numbers = Set(tasks.map(\.number))
+        if let selected, !numbers.contains(selected) { self.selected = nil }
+        if let opened, !numbers.contains(opened) { self.opened = nil }
+        if let editing, !numbers.contains(editing) { self.editing = nil }
+    }
+}
+
+/// When a backlog task was added or done, as the Backlog shows it.
+package enum BacklogDates {
+    /// The last column of a row: `now`, `12 min`, `3 h` today, `Yesterday`, the weekday this week, the date
+    /// before that.
+    package static func when(_ date: Date, now: Date, calendar: Calendar) -> String {
+        let seconds = Int(now.timeIntervalSince(date))
+        switch SessionDates.day(of: date, now: now, calendar: calendar) {
+        case .today:
+            if seconds < 60 { return "now" }
+            return seconds < 3600 ? "\(seconds / 60) min" : "\(seconds / 3600) h"
+        case .yesterday:
+            return "Yesterday"
+        case .thisWeek:
+            return weekdays[(calendar.component(.weekday, from: date) - 1) % 7]
+        case .earlier:
+            return SessionDates.date(date, now: now, calendar: calendar)
+        }
+    }
+
+    /// The same time in a sentence, after Added or Merged: `just now`, `12 min ago`, `yesterday`, `on Mon`.
+    package static func ago(_ date: Date, now: Date, calendar: Calendar) -> String {
+        let short = when(date, now: now, calendar: calendar)
+        if short == "now" { return "just now" }
+        if short.hasSuffix(" min") || short.hasSuffix(" h") { return "\(short) ago" }
+        if short == "Yesterday" { return "yesterday" }
+        return "on \(short)"
+    }
+
+    private static let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+}

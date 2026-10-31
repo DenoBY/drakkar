@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// A work area another part of the app draws: the Sessions, Files and Review modes.
+/// A work area another part of the app draws: the Sessions, Files, Review and Backlog modes.
 @MainActor
 package protocol WorkAreaProvider: AnyObject {
     /// Content of the sidebar under the mode items; `nil` leaves it empty (as Sessions does).
@@ -101,6 +101,8 @@ package final class WindowHooks {
     package var files: (any WorkAreaProvider)?
     /// The Review mode (⌘3).
     package var reviewMode: (any WorkAreaProvider)?
+    /// The Backlog mode (⌘5).
+    package var backlog: (any WorkAreaProvider)?
     /// Views of custom tabs by ``CustomTabContent/kind``, such as a commit diff or all sessions.
     package var tabContent: [String: (ProjectStore, TabModel) -> NSView] = [:]
     /// Icons of custom tabs by ``CustomTabContent/kind``; a kind without one shows its text glyph.
@@ -144,6 +146,7 @@ package final class WindowHooks {
         case .sessions: sessions
         case .files: files
         case .review: reviewMode
+        case .backlog: backlog
         }
     }
 
@@ -152,7 +155,7 @@ package final class WindowHooks {
     package func currentCopy(of project: ProjectStore) -> WorkspaceModel {
         switch project.mode {
         case .workspaces: project.activeTab.map(project.workspace(of:)) ?? project.main
-        case .sessions: project.main
+        case .sessions, .backlog: project.main
         case .files, .review: provider(for: project.mode)?.shownCopy(of: project) ?? project.main
         }
     }

@@ -142,6 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         git.install(in: hooks)
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks.sessions = SessionsMode()
+        hooks.backlog = BacklogMode(hooks: hooks)
         let welcome = WelcomeStore(
             app: store,
             finder: ClaudeProjectScanner(

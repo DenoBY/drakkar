@@ -19,7 +19,7 @@ private enum SidebarMetrics {
     static let labelSlack: CGFloat = 4
 }
 
-/// The sidebar: mode items (Workspaces ⌘1, Sessions ⌘2, Review ⌘3, Files ⌘4) and the mode's content.
+/// The sidebar: mode items (Workspaces ⌘1, Sessions ⌘2, Review ⌘3, Files ⌘4, Backlog ⌘5) and the mode's content.
 ///
 /// A folder without git has no Review item.
 package final class SidebarView: Surface {
@@ -45,6 +45,7 @@ package final class SidebarView: Surface {
             ModeItem(.sessions, title: "Sessions", icon: .sessions, command: "sessions"),
             ModeItem(.review, title: "Review", icon: .review, command: "reviewMode"),
             ModeItem(.files, title: "Files", icon: .folder, command: "files"),
+            ModeItem(.backlog, title: "Backlog", icon: .backlog, command: "backlog"),
         ]
         workspaces = WorkspacesSidebar(project: project, hooks: hooks)
         super.init(background: Theme.Color.surfaceSidebar)
@@ -93,6 +94,9 @@ package final class SidebarView: Surface {
                 item.show(dot: .hidden, unseen: nil, count: countText(project.sessionCount))
             case .files, .review:
                 item.show(dot: .hidden, unseen: nil, count: "")
+            case .backlog:
+                // The tasks in Todo; the backlog has no agent of its own, so no dot.
+                item.show(dot: .hidden, unseen: nil, count: countText(project.rootBacklog?.todoCount ?? 0))
             }
         }
         modeItems.first { $0.mode == .review }?.isHidden = !project.repository.hasRepositories
@@ -111,7 +115,7 @@ package final class SidebarView: Surface {
         switch mode {
         case .workspaces:
             return workspaces
-        case .sessions, .files, .review:
+        case .sessions, .files, .review, .backlog:
             if let view = providedSidebars[mode] { return view }
             let view = hooks.provider(for: mode)?.makeSidebar(for: project)
             providedSidebars[mode] = view

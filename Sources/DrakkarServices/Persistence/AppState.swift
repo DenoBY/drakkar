@@ -378,9 +378,11 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
     package var mode: String?
     /// The copy and file the Review mode showed.
     package var review: ReviewPosition?
+    /// Width the Backlog's task card was dragged to, in points; `nil` for the default.
+    package var backlogCardWidth: Double?
 
     private enum CodingKeys: String, CodingKey {
-        case root, workspaces, selectedWorkspace, mode, review
+        case root, workspaces, selectedWorkspace, mode, review, backlogCardWidth
     }
 
     package init(
@@ -388,13 +390,15 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
         workspaces: [WorkspaceLayout] = [],
         selectedWorkspace: URL? = nil,
         mode: String? = nil,
-        review: ReviewPosition? = nil
+        review: ReviewPosition? = nil,
+        backlogCardWidth: Double? = nil
     ) {
         self.root = root
         self.workspaces = workspaces
         self.selectedWorkspace = selectedWorkspace
         self.mode = mode
         self.review = review
+        self.backlogCardWidth = backlogCardWidth
     }
 
     package init(from decoder: any Decoder) throws {
@@ -406,6 +410,7 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
         // Workspaces rather than losing the project's tabs.
         mode = try? container.decodeIfPresent(String.self, forKey: .mode)
         review = try? container.decodeIfPresent(ReviewPosition.self, forKey: .review)
+        backlogCardWidth = try? container.decodeIfPresent(Double.self, forKey: .backlogCardWidth)
     }
 }
 

@@ -20,6 +20,21 @@ extension ProjectStore {
         return root.app?.backlog(for: root)
     }
 
+    /// The projects of this folder of several repositories a task can name, in the folder's order; empty for
+    /// any other folder.
+    package var backlogProjectNames: [String] {
+        repository.isMultiRepo ? repository.projects.filter { !$0.isRoot }.map(\.name) : []
+    }
+
+    /// Keeps the width the user dragged the Backlog's task card to, with the project for the next launch.
+    ///
+    /// - Parameter width: Width in points, already within limits; `nil` goes back to the default.
+    package func resizeBacklogCard(to width: Double?) {
+        guard backlogCardWidth != width else { return }
+        backlogCardWidth = width
+        app?.scheduleSave()
+    }
+
     /// Hands an event of a workspace or a Delete to the backlog of this project's root.
     func recordInBacklog(_ event: BacklogEvent) {
         rootBacklog?.record(event)
@@ -129,6 +144,17 @@ extension ProjectStore {
     package func backlogPane(of task: BacklogTask) -> PaneModel? {
         guard case .mainSession(let paneID, _)? = task.link else { return nil }
         return tabs.lazy.compactMap { $0.panes[paneID] }.first
+    }
+
+    /// Shows the workspace a task is worked on in, in the Workspaces mode (Go to workspace): its last tab, or
+    /// the mode with its row when it has none open.
+    package func goToBacklogWorkspace(of task: BacklogTask) {
+        guard let workspace = backlogWorkspace(of: task) else { return }
+        if let tab = tab(for: workspace) {
+            activate(tab)
+        } else {
+            show(.workspaces)
+        }
     }
 
     /// Shows the tab and pane an agent works on a task in, in the main checkout (Go to session).
