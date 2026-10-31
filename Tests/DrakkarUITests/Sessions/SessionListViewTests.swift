@@ -28,6 +28,7 @@ struct SessionListViewTests {
             SessionRow(
                 summary: SessionSummary(
                     id: "s\(index)",
+                    agent: .claude,
                     cwd: URL(filePath: "/p/shop", directoryHint: .isDirectory),
                     title: "Session \(index)",
                     titleSource: .generated,

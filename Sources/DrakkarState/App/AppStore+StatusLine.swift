@@ -1,7 +1,7 @@
 import DrakkarCore
 import Foundation
 
-/// The context meter of a sidebar row: how full the fullest claude of the row is, from 50%.
+/// The context meter of a sidebar row: how full the fullest agent of the row is, from 50%.
 package struct ContextMeter: Sendable, Hashable {
     /// Share of the context window in use, 50–100.
     package var percent: Int
@@ -48,7 +48,7 @@ extension AppStore {
 }
 
 extension ProjectStore {
-    /// The context meter of a workspace row: its fullest claude, from 50%.
+    /// The context meter of a workspace row: its fullest agent, from 50%.
     ///
     /// A workspace listed with a row per tab shows none: each tab's row has its own
     /// (``contextMeter(of:)``), so the meter says whose context it is.

@@ -3,11 +3,11 @@ import DrakkarCore
 import DrakkarState
 import Foundation
 
-/// Ask claude to set up and Ask claude to fix: a new claude tab in the main checkout that starts with the
+/// Ask the agent to set up and Ask the agent to fix: a new agent tab in the main checkout that starts with the
 /// request sent.
 @MainActor
 enum SetupAssistant {
-    /// The request claude starts with, ending with the settings the project has now.
+    /// The request the agent starts with, ending with the settings the project has now.
     ///
     /// - Parameters:
     ///   - current: The project's workspace settings as Workspace settings show them.
@@ -77,7 +77,7 @@ enum SetupAssistant {
             + "\n\nProjects of \(folder) by place, with their current settings:\n" + lines.joined(separator: "\n")
     }
 
-    /// The request of Ask claude to fix: what failed and where, then each failed project's output and the
+    /// The request of Ask the agent to fix: what failed and where, then each failed project's output and the
     /// settings it has now.
     static func prompt(fixing fix: SetupFix) -> String {
         let request = WorkspaceSetupGuide.fixRequest(
@@ -118,7 +118,7 @@ enum SetupAssistant {
 
     /// Opens the tab about `project`; it takes focus like any new tab.
     ///
-    /// Every Ask claude to set up comes here: from Workspace settings, New workspace and the notices. A
+    /// Every Ask the agent to set up comes here: from Workspace settings, New workspace and the notices. A
     /// repository of a folder of several has no window, so its tab opens in the folder's main checkout and
     /// the request names it.
     static func ask(in project: ProjectStore) {
@@ -126,7 +126,7 @@ enum SetupAssistant {
         window.startSetupAssistant(prompt: prompt(for: project))
     }
 
-    /// Ask claude to fix on the Setup failed strip of the workspace at `path`: a new tab in the main checkout
+    /// Ask the agent to fix on the Setup failed strip of the workspace at `path`: a new tab in the main checkout
     /// of `project`, the folder's for a workspace of several repositories, so the workspace's own pane stays
     /// its agent's.
     static func askToFix(in project: ProjectStore, workspace path: URL) {

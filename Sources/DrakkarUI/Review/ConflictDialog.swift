@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// "Can't merge cleanly": the files that conflict, Ask claude to resolve and Resolve myself; with the target's own
+/// "Can't merge cleanly": the files that conflict, Ask the agent to resolve and Resolve myself; with the target's own
 /// uncommitted changes in the way, Commit… for them instead.
 ///
 /// The question Resolve myself asks before it starts (uncommitted changes in the workspace, a working agent)
@@ -216,7 +216,7 @@ final class ConflictDialog {
 
 /// The note under the files: what each way does.
 ///
-/// Ask claude has it merge the target in for code, with the
+/// Ask the agent has it merge the target in for code, with the
 /// target's lines written between conflict markers into synced files first, which no merge reaches; Resolve
 /// myself starts that merge or rebase in the workspace and opens Conflicts.
 private func resolveNote(_ facts: ConflictFacts) -> String {

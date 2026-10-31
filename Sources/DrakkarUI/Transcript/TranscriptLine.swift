@@ -12,7 +12,7 @@ nonisolated enum TranscriptInk: Hashable {
     case faint
     case done
     case error
-    /// A task under way, as Claude Code marks it.
+    /// A task under way, as the agent's terminal marks it.
     case accent
     /// Code coloured by the syntax highlighter.
     case syntax(SyntaxRole)
@@ -31,7 +31,7 @@ nonisolated struct TranscriptRun: Hashable {
     var ink: TranscriptInk
     var isBold = false
     var isItalic = false
-    /// Crossed out, as Claude Code shows a completed task.
+    /// Crossed out, as the agent's terminal shows a completed task.
     var isStruck = false
     /// Underlined, as a tag in a doc comment.
     var isUnderlined = false

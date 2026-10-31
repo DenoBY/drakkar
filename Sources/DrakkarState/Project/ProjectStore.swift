@@ -57,7 +57,7 @@ package final class ProjectStore: Identifiable {
     package internal(set) var inProgress: GitOperation?
     /// Setup script of the last workspace made with options, offered again next time.
     package internal(set) var setupCommand: String?
-    /// Interactive sessions of Claude Code that ran in the project, for the Sessions mode item.
+    /// Interactive sessions of the agent that ran in the project, for the Sessions mode item.
     package internal(set) var sessionCount = 0
 
     package var mode: WorkMode = .workspaces
@@ -416,7 +416,7 @@ package final class ProjectStore: Identifiable {
         return Self.operationNote(stopped)
     }
 
-    /// The second line of a workspace row with the claude its words are about, for a line that names it:
+    /// The second line of a workspace row with the agent its words are about, for a line that names it:
     /// `claude in backend · working`.
     package func noteNamingAgent(for workspace: WorkspaceModel) -> WorkspaceNote {
         let plain = { (text: String) in WorkspaceNote(agent: nil, text: text) }

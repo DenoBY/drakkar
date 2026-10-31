@@ -24,7 +24,7 @@ package struct HookFiles: Sendable, Hashable {
     /// - Parameters:
     ///   - endpoint: The hook server's address and token.
     ///   - folder: Drakkar's Application Support folder.
-    ///   - shim: Writes `bin/claude` for shell panes; `nil` writes none.
+    ///   - shim: The shell integration to write the `claude` shim into; `nil` writes none.
     ///   - home: The home folder whose install folders the shim tries when `claude` is not on `PATH`.
     ///   - claude: The program the shim runs in place of the user's `claude`; `nil` looks for theirs.
     /// - Returns: The files written.
@@ -44,7 +44,7 @@ package struct HookFiles: Sendable, Hashable {
             log.error("MCP config not written: \(String(describing: error), privacy: .private)")
         }
         do {
-            try shim?.writeShim(
+            try shim.map(ClaudeShim.init(integration:))?.write(
                 endpoint: endpoint,
                 settingsFile: settings,
                 mcpConfigFile: mcpConfig,

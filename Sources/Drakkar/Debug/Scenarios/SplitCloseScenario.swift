@@ -16,7 +16,8 @@ enum SplitCloseScenario {
             "Sources/DrakkarUI/Dialogs/RunningPrograms.swift",
             "Sources/DrakkarUI/Components/Dialog.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
-            "Sources/DrakkarServices/Claude/ShellIntegration.swift",
+            "Sources/DrakkarServices/Process/ShellIntegration.swift",
+            "Sources/DrakkarServices/Claude/ClaudeShim.swift",
             "Sources/DrakkarServices/Claude/HookFiles.swift",
         ).adding(Scenarios.tabs),
         summary:

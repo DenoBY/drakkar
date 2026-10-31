@@ -132,7 +132,7 @@ package final class AppStore {
     @ObservationIgnored var agentTokens: Set<String> = []
     /// True from an outage of the hook server until Restart listening brings it back.
     @ObservationIgnored var isHookServerDown = false
-    /// True once "claude can’t use Drakkar’s tools" was raised in this launch, shown or not.
+    /// True once "… can’t use Drakkar’s tools" was raised in this launch, shown or not.
     @ObservationIgnored var toolsNoticeShown = false
     @ObservationIgnored var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var fetchTask: Task<Void, Never>?
@@ -596,7 +596,7 @@ package final class AppStore {
 
     /// Starts the pane's agent, or marks the pane when the agent's program cannot be found.
     func startAgent(in pane: PaneModel, start: AgentStart) async {
-        remindOfLostHookServer()
+        remindOfLostHookServer(agent: pane.kind)
         var source = self.launcher
         guard let adapter = services.adapters[pane.kind], var launchers = await source?.value else {
             pane.unlaunchedStart = start

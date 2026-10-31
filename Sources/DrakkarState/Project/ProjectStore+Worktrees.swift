@@ -614,7 +614,7 @@ extension ProjectStore {
     }
 
     /// Checks which agents' copies hold work that quitting Drakkar would stop: a process its tabs run
-    /// or a live Claude lock of a `claude` they run.
+    /// or a live lock of an agent they run.
     ///
     /// A copy with a Drakkar tab is left out: the quit confirmation names its agents. So is everyone
     /// else's work, which goes on after Drakkar quits.
@@ -899,7 +899,7 @@ extension ProjectStore {
     }
 
     /// The folder the subagents' copies of the workspace `name` go to; `nil` while workspaces live
-    /// inside the repository, where the hook leaves them in Claude Code's own place.
+    /// inside the repository, where the hook leaves them in the agent's own place.
     func agentWorktreesFolder(workspace name: String) -> URL? {
         guard let layout = worktreeLayout, let root = layout.root else { return nil }
         return WorktreeLocation.agentsPath(root: root, key: layout.repoKey, workspace: name)
@@ -926,7 +926,7 @@ extension ProjectStore {
         }
     }
 
-    /// The folders the agent in `tab` reads beside its own, which `claude` gets with `--add-dir`: the
+    /// The folders the agent in `tab` reads beside its own, which it gets at every start: the
     /// projects a workspace of a folder of several left out, read in place.
     func additionalDirectories(of tab: TabModel) -> [URL] {
         guard let workspace = workspaces.first(where: { $0.path == tab.workspacePath }),

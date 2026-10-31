@@ -56,7 +56,7 @@ enum TerminalFindKey: Equatable {
     case close
 
     /// ⌘G and ⇧⌘G move from the field and from the terminal alike; Esc closes only from the field, since
-    /// in the terminal it belongs to the program (claude stops on it).
+    /// in the terminal it belongs to the program (an agent stops on it).
     init?(characters: String?, keyCode: UInt16, flags: NSEvent.ModifierFlags, inField: Bool) {
         let flags = flags.intersection([.command, .shift, .option, .control])
         let escapeKeyCode: UInt16 = 0x35

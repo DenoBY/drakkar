@@ -8,8 +8,8 @@ package struct StayingCopy: Hashable {
     package enum Reason: Hashable {
         /// An agent, a process or a Drakkar tab works there.
         case inUse
-        /// A live Claude process or another tool keeps it locked: `locked by claude (pid 412)`,
-        /// `locked: <its reason>`. A lock whose Claude process is gone does not keep it.
+        /// A live agent's process or another tool keeps it locked: `locked by claude (pid 412)`,
+        /// `locked: <its reason>`. A lock whose agent's process is gone does not keep it.
         case locked(String)
         /// It holds what its parent lacks: lines, uncommitted files, commits or agent-file edits not
         /// carried there.
@@ -131,7 +131,7 @@ extension ProjectStore {
     /// A copy goes only when it has no uncommitted files or agent-file edits not carried, every commit it
     /// is on is in the parent's branch or merging it there would change no file (``hold(of:in:)``),
     /// nothing works there (a process, an agent's lock, a Drakkar tab, a subagent or workflow agent its
-    /// `claude` still runs) and no worktree is nested in it. It works the same for copies without
+    /// agent still runs) and no worktree is nested in it. It works the same for copies without
     /// Drakkar's marker, such as `wf_…` ones of older Claude Code workflows: git decides.
     /// Without a clean copy it says so in a notice: the confirmation would have nothing to ask.
     ///

@@ -99,12 +99,12 @@ extension ProjectStore {
         )
     }
 
-    /// Continues a session of the row menu in a new claude tab of its folder.
+    /// Continues a session of the row menu in a new tab of its agent in its folder.
     package func continueSession(_ session: RowMenuSession) {
         reopen(session.summary, as: .continuing)
     }
 
-    /// Opens a new shell or claude in the folder of `workspace` (New claude tab, New shell tab).
+    /// Opens a new shell or agent in the folder of `workspace` (the row menu's New … tab).
     ///
     /// A tab that appeared meanwhile gets the pane as a split, since a workspace has one tab.
     package func openNewTab(_ kind: AgentKind, in workspace: WorkspaceModel) {

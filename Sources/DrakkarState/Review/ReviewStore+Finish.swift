@@ -1050,10 +1050,10 @@ extension ReviewStore {
         }
     }
 
-    /// Asks the workspace's claude to bring the target in and resolve the conflicts, then shows its tab.
+    /// Asks the workspace's agent to bring the target in and resolve the conflicts, then shows its tab.
     ///
     /// Synced files get the target's lines between conflict markers first, as `merge_workspace` gives
-    /// them, so claude settles them in the files; when that fails nothing is sent and the project's notice
+    /// them, so the agent settles them in the files; when that fails nothing is sent and the project's notice
     /// says why.
     package func askAgentToResolve() async {
         guard case .conflict(let facts) = dialog, let project, !isRunning else { return }
@@ -1073,7 +1073,7 @@ extension ReviewStore {
             guard let written else { return }
             marked = written
         }
-        // Re-check after await: claude may have exited or its tab closed meanwhile.
+        // Re-check after await: the agent may have exited or its tab closed meanwhile.
         guard pane.exit == nil, let tab = project.tab(of: pane) else {
             tellAgentNotRunning(in: holder)
             return

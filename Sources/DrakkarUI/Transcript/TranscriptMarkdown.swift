@@ -1,7 +1,7 @@
 import DrakkarCore
 import Foundation
 
-/// Markdown of Claude's answers as transcript lines: headings, lists, inline code, code blocks, tables.
+/// Markdown of the agent's answers as transcript lines: headings, lists, inline code, code blocks, tables.
 ///
 /// Parsed line by line and on purpose roughly, the way the answers are written: no nesting of inline
 /// styles and no links. Lines do not depend on the width of the view: a table is one line of cells that
@@ -320,7 +320,7 @@ nonisolated enum TranscriptMarkdown {
                 .map { $0.trimmingCharacters(in: .whitespaces) }
         }
 
-        /// A table as one line of cells; the layout draws it with box lines, as Claude Code does, and
+        /// A table as one line of cells; the layout draws it with box lines, as the agent's terminal does, and
         /// fits its columns to the width of the view.
         private mutating func table(_ raws: [String]) {
             let head = Self.cells(raws[0]).map { cell in

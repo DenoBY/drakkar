@@ -71,7 +71,7 @@ package struct MenuItem {
     /// Note on the right in mono, coloured: `origin/main`, `in workspace ring-buffer`.
     package var note: String?
     package var noteColor: RGBA = Theme.Color.textMuted
-    /// A grey tag on the right, before the note: `claude` of a synced file Claude Code reads.
+    /// A grey tag on the right, before the note: the agent, such as `claude`, of a synced file it reads.
     package var tag: String?
     /// A ✓ column after the note: `true` shows the check, `false` keeps its room so notes line up.
     package var tick: Bool?

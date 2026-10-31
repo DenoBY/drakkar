@@ -97,7 +97,8 @@ struct HookServerTests {
         let ping = Data(#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#.utf8)
         #expect(try await post(ping, to: endpoint, token: "${DRAKKAR_TOKEN}", route: .mcp).0 == 401)
         var signals = server.unexpandedMCPHeaders.makeAsyncIterator()
-        #expect(await signals.next() != nil)
+        // Without X-Drakkar-Agent-Kind the request is the default agent's.
+        #expect(await signals.next() == .claude)
         await server.stop()
         #expect(await signals.next() == nil)
     }

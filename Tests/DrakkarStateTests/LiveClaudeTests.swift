@@ -545,7 +545,7 @@ struct LiveClaudeTests {
         let fixture = try await fixture()
         let integration = ShellIntegration(folder: AppSupportFolder(url: fixture.support))
         try integration.installShellFiles()
-        try integration.writeShim(
+        try ClaudeShim(integration: integration).write(
             endpoint: fixture.endpoint,
             settingsFile: fixture.settingsFile,
             mcpConfigFile: fixture.mcpFile

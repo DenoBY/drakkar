@@ -158,6 +158,7 @@ extension SessionIndexFile {
                 guard let source = Self.titleSource(saved.titleSource) else { return SessionIndexContents() }
                 summary = SessionSummary(
                     id: saved.id,
+                    agent: .claude,
                     cwd: URL(filePath: saved.cwd, directoryHint: .isDirectory),
                     title: saved.title,
                     titleSource: source,

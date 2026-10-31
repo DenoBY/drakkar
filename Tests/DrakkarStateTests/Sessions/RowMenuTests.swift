@@ -16,6 +16,7 @@ private func session(
 ) -> SessionSummary {
     SessionSummary(
         id: id,
+        agent: .claude,
         cwd: cwd,
         title: "Session \(id)",
         titleSource: .generated,

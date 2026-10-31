@@ -1962,6 +1962,7 @@ private struct DemoSessions: SessionStore {
         return titles.indices.map { index in
             SessionSummary(
                 id: "row-menu-\(index)",
+                agent: .claude,
                 cwd: folder,
                 title: titles[index],
                 titleSource: .generated,
@@ -1980,6 +1981,7 @@ private struct DemoSessions: SessionStore {
             let summaries = (0..<16).map { index in
                 SessionSummary(
                     id: "\(index)",
+                    agent: .claude,
                     cwd: URL(filePath: "/"),
                     title: "",
                     titleSource: .none,

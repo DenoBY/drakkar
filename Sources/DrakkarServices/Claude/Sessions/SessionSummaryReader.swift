@@ -54,6 +54,7 @@ package enum SessionSummaryReader {
         let (title, source) = title(of: records, firstPromptFrom: headRecords)
         return SessionSummary(
             id: transcript.deletingPathExtension().lastPathComponent,
+            agent: .claude,
             cwd: URL(filePath: cwd, directoryHint: .isDirectory),
             title: title,
             titleSource: source,

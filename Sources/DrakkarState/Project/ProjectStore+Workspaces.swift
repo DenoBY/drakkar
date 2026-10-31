@@ -264,7 +264,7 @@ extension ProjectStore {
 
     /// Opens the agent's tab in a workspace that was just made.
     ///
-    /// A child workspace's claude starts with its task sent, in a tab named after the workspace that
+    /// A child workspace's agent starts with its task sent, in a tab named after the workspace that
     /// opens in the background.
     func startAgent(in workspace: URL, agent: AgentKind) {
         let key = PathKey.normalized(workspace)
@@ -486,7 +486,7 @@ extension ProjectStore {
     }
 
     /// Opens the saved tabs again, agents resuming their sessions, and the saved mode; a project
-    /// left without tabs shows the empty state, where the user picks a shell or claude himself.
+    /// left without tabs shows the empty state, where the user picks a shell or an agent himself.
     ///
     /// Only terminal tabs were ever saved, so a Review tab of an older Drakkar never comes back:
     /// Review is a mode now, restored from `mode` and `review`.

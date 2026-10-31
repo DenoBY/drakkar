@@ -22,6 +22,7 @@ struct MCPConfigTests {
             server["headers"] as? [String: String] == [
                 "X-Drakkar-Token": "${DRAKKAR_TOKEN}",
                 "X-Drakkar-Agent": "${DRAKKAR_AGENT_ID}",
+                "X-Drakkar-Agent-Kind": "claude",
             ]
         )
         #expect(String(bytes: data, encoding: .utf8)?.contains("secret") == false)

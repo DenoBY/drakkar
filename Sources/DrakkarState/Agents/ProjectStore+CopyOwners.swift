@@ -1,12 +1,12 @@
 import Foundation
 
 extension ProjectStore {
-    /// The tab whose `claude` asked for the agent's copy `copy`, among the tabs of the copy it was made
+    /// The tab whose agent asked for the agent's copy `copy`, among the tabs of the copy it was made
     /// from: the one with the pane its marker names, else one with a pane on the session it names.
     ///
     /// The pane outlives `/clear`; the session is all older markers have. `nil` when no tab of the
-    /// parent has either, such as after that tab closed. A copy another tab's claude reuses (`claude -w`
-    /// with the same name) keeps its first owner: the hook does not rewrite the marker.
+    /// parent has either, such as after that tab closed. A copy another tab's agent reuses (such as
+    /// `claude -w` with the same name) keeps its first owner: the hook does not rewrite the marker.
     package func ownerTab(of copy: WorkspaceModel) -> TabModel? {
         guard let parentPath = copy.parentPath else { return nil }
         let candidates = tabs.filter { $0.workspacePath == parentPath && $0.content == .panes }
@@ -21,7 +21,7 @@ extension ProjectStore {
     }
 
     /// The agents' copies one `⑂ N agent worktrees` row under `parentPath` lists: with `tab`, those its
-    /// `claude` asked for; without, the others.
+    /// agent asked for; without, the others.
     ///
     /// Only a parent listed with a row per tab, several tabs and its folder there, splits its copies:
     /// under one with a single tab every copy is in its own row.

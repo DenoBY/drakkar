@@ -363,7 +363,7 @@ extension FilesStore {
         }
     }
 
-    /// Drops unsaved edits and loads the version on disk (Take claude's).
+    /// Drops unsaved edits and loads the version on disk (Take the agent's).
     package func takeDiskVersion(_ document: EditorDocument) {
         guard let conflict = document.conflict, case .changed(let text) = conflict.kind else { return }
         document.savedText = text

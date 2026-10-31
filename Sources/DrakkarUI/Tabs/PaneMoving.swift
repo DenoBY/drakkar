@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// How the pane menus name a pane: `claude`, or a shell by its folder.
+/// How the pane menus name a pane: its agent, such as `claude`, or a shell by its folder.
 enum PaneNames {
     /// The last part of the path a pane's header shows: `tests` for `drakkar/.worktrees/fix-reattach/tests`.
     static func folder(of directory: URL, root: URL, name: String) -> String {
@@ -361,7 +361,7 @@ extension WorkspacesArea: PaneHeaderDelegate {
             : .header(title, trailingIcon: .terminal, trailing: name)
     }
 
-    /// `claude`, or a shell's folder, the last part of its header's path: `PANE >_ tests`.
+    /// Its agent, such as `claude`, or a shell's folder, the last part of its header's path: `PANE >_ tests`.
     private func name(of pane: PaneModel, in project: ProjectStore) -> String {
         guard pane.kind == .shell else { return pane.kind.name }
         return PaneNames.folder(of: pane.directory, root: project.project.root, name: project.project.name)

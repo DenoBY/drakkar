@@ -15,6 +15,8 @@ package struct SessionSummary: Sendable, Hashable, Identifiable {
     }
 
     package var id: String
+    /// The agent whose session it is; a reopened session starts in a pane of this agent.
+    package var agent: AgentKind
     /// Working directory the session runs in; a resumed session must start here.
     package var cwd: URL
     /// Title by priority: the user's rename, the generated title, the first prompt.
@@ -32,6 +34,7 @@ package struct SessionSummary: Sendable, Hashable, Identifiable {
 
     package init(
         id: String,
+        agent: AgentKind,
         cwd: URL,
         title: String,
         titleSource: TitleSource,
@@ -43,6 +46,7 @@ package struct SessionSummary: Sendable, Hashable, Identifiable {
         transcript: URL
     ) {
         self.id = id
+        self.agent = agent
         self.cwd = cwd
         self.title = title
         self.titleSource = titleSource

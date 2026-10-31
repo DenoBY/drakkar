@@ -1,7 +1,7 @@
 import DrakkarCore
 import Foundation
 
-/// Names Review shows or sends: the branch name on origin, the repository, messages for claude.
+/// Names Review shows or sends: the branch name on origin, the repository, messages for the agent.
 package nonisolated enum ReviewNaming {
     /// The branch name on the remote from an upstream such as `origin/fix-reattach`.
     package static func remoteBranch(fromUpstream upstream: String, remote: String = "origin") -> String {
@@ -25,7 +25,7 @@ package nonisolated enum ReviewNaming {
         return text
     }
 
-    /// The prompt that asks claude to resolve merge conflicts inside its workspace.
+    /// The prompt that asks the agent to resolve merge conflicts inside its workspace.
     ///
     /// Git's files it resolves through a merge of the target; the synced files among `files`, which no
     /// merge or commit reaches, in the conflict markers Drakkar wrote into those in `marked` in `folder`.

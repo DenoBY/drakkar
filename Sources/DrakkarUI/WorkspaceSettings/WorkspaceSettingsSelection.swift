@@ -143,7 +143,7 @@ final class WorkspaceSettingsSelection {
         }
     }
 
-    /// What Ask claude sets up: `all projects` for the folder, else the project's name; `nil` without a list.
+    /// What Ask the agent sets up: `all projects` for the folder, else the project's name; `nil` without a list.
     var askTarget: String? {
         guard let selected else { return nil }
         return choices[selected].kind == .folder ? "all projects" : choices[selected].name

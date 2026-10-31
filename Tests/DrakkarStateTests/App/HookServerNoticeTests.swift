@@ -11,8 +11,8 @@ final class LosingHookServer: HookServer, Sendable {
     let events = AsyncStream<AgentEvent> { _ in }
     let outages: AsyncStream<Void>
     private let outageSink: AsyncStream<Void>.Continuation
-    let unexpandedMCPHeaders: AsyncStream<Void>
-    private let unexpandedSink: AsyncStream<Void>.Continuation
+    let unexpandedMCPHeaders: AsyncStream<AgentKind>
+    private let unexpandedSink: AsyncStream<AgentKind>.Continuation
     /// Endpoints handed out, in order.
     let endpoints = Mutex<[HookEndpoint]>([])
     /// False makes the next starts fail.
@@ -21,7 +21,7 @@ final class LosingHookServer: HookServer, Sendable {
 
     init() {
         (outages, outageSink) = AsyncStream.makeStream(of: Void.self)
-        (unexpandedMCPHeaders, unexpandedSink) = AsyncStream.makeStream(of: Void.self)
+        (unexpandedMCPHeaders, unexpandedSink) = AsyncStream.makeStream(of: AgentKind.self)
     }
 
     func start() async throws(HookServerError) -> HookEndpoint {
@@ -52,7 +52,7 @@ final class LosingHookServer: HookServer, Sendable {
 
     /// Takes an MCP request whose token Claude Code did not fill in, as the real server does.
     func receiveUnexpandedMCPHeaders() {
-        unexpandedSink.yield()
+        unexpandedSink.yield(.claude)
     }
 
     func stop() async {}
@@ -94,7 +94,7 @@ struct HookServerNoticeTests {
         let project = await harness.open()
         #expect(await eventually { written.urls.withLock { $0.count } == 1 })
         server.losePort()
-        #expect(await eventually { harness.store.hookNotice?.kind == .lost })
+        #expect(await eventually { harness.store.hookNotice?.kind == .lost(agent: .claude) })
         return project
     }
 
@@ -103,7 +103,7 @@ struct HookServerNoticeTests {
         let harness = harness()
         let project = await lost(harness)
         let window = try #require(harness.store.window(of: project))
-        #expect(harness.store.hookNotice(in: window)?.kind == .lost)
+        #expect(harness.store.hookNotice(in: window)?.kind == .lost(agent: .claude))
 
         await harness.store.restartListening()
         let endpoints = server.endpoints.withLock { $0 }
@@ -121,7 +121,7 @@ struct HookServerNoticeTests {
         let pane = try #require(project.newTab(.claude).agentPane)
         #expect(await eventually { pane.command != nil })
         server.losePort()
-        #expect(await eventually { harness.store.hookNotice?.kind == .lost })
+        #expect(await eventually { harness.store.hookNotice?.kind == .lost(agent: .claude) })
 
         await harness.store.restartListening()
         let notice = try #require(harness.store.hookNotice)
@@ -162,7 +162,7 @@ struct HookServerNoticeTests {
         let project = await lost(harness)
         server.canListen.withLock { $0 = false }
         await harness.store.restartListening()
-        #expect(harness.store.hookNotice?.kind == .lost)
+        #expect(harness.store.hookNotice?.kind == .lost(agent: .claude))
         let pane = try #require(project.newTab(.claude).agentPane)
         #expect(await eventually { pane.command != nil })
         #expect(hookURL(of: pane) == "http://127.0.0.1:5000/hook")
@@ -176,7 +176,7 @@ struct HookServerNoticeTests {
         harness.store.dismissHookNotice(id: notice.id)
         #expect(harness.store.hookNotice == nil)
         _ = project.newTab(.claude)
-        #expect(await eventually { harness.store.hookNotice?.kind == .lost })
+        #expect(await eventually { harness.store.hookNotice?.kind == .lost(agent: .claude) })
 
         await harness.store.restartListening()
         if let again = harness.store.hookNotice { harness.store.dismissHookNotice(id: again.id) }
@@ -197,7 +197,7 @@ struct HookServerNoticeTests {
         #expect(harness.store.hookNotice(in: window)?.id == notice.id)
 
         harness.store.dismissHookNotice(id: notice.id)
-        await harness.store.toolsUnreachable()
+        await harness.store.toolsUnreachable(agent: .claude)
         #expect(harness.store.hookNotice == nil)
     }
 
@@ -205,8 +205,8 @@ struct HookServerNoticeTests {
     func toolsUnreachableAndLost() async throws {
         let harness = harness()
         _ = await lost(harness)
-        await harness.store.toolsUnreachable()
-        #expect(harness.store.hookNotice?.kind == .lost)
+        await harness.store.toolsUnreachable(agent: .claude)
+        #expect(harness.store.hookNotice?.kind == .lost(agent: .claude))
 
         let other = LosingHookServer()
         let second = Harness(hookServer: other)
@@ -214,7 +214,7 @@ struct HookServerNoticeTests {
         other.receiveUnexpandedMCPHeaders()
         #expect(await eventually { second.store.hookNotice?.kind == .toolsUnreachable(agent: .claude, version: nil) })
         other.losePort()
-        #expect(await eventually { second.store.hookNotice?.kind == .lost })
+        #expect(await eventually { second.store.hookNotice?.kind == .lost(agent: .claude) })
     }
 
     @Test("A notice raised with no window open goes to the first window")
@@ -222,10 +222,10 @@ struct HookServerNoticeTests {
         let harness = harness()
         await harness.store.start(launchDirectory: nil)
         server.losePort()
-        #expect(await eventually { harness.store.hookNotice?.kind == .lost })
+        #expect(await eventually { harness.store.hookNotice?.kind == .lost(agent: .claude) })
         #expect(harness.store.hookNotice?.windowID == nil)
         let project = await harness.store.open(harness.root)
         let window = try #require(harness.store.window(of: project))
-        #expect(harness.store.hookNotice(in: window)?.kind == .lost)
+        #expect(harness.store.hookNotice(in: window)?.kind == .lost(agent: .claude))
     }
 }

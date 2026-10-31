@@ -5,7 +5,7 @@ import SwiftUI
 
 /// The Workspace settings of a project, as a card over its window.
 ///
-/// Drakkar's own settings are saved when the card closes, by Done or Ask claude to set up; Cancel and
+/// Drakkar's own settings are saved when the card closes, by Done or Ask the agent to set up; Cancel and
 /// Esc discard the edits. Done (Close in Project) also marks the project set up and runs `onDone`, such
 /// as the New workspace that "Set up workspaces for …?" held back. This Mac → Project asks "Move settings
 /// to the project?" first when `.drakkar/` has scripts git does not track. Project → This Mac asks "Move
@@ -35,10 +35,10 @@ final class WorkspaceSettingsSheet {
     /// - Parameters:
     ///   - project: The project whose settings it edits; a repository of a folder of several is shown in
     ///     the folder's list.
-    ///   - askAgent: Types the setup request about the project shown into a claude; the card has closed
+    ///   - askAgent: Types the setup request about the project shown into an agent; the card has closed
     ///     by then.
     ///   - onDone: Runs after Done (Close in Project) saved and closed the card, such as making the
-    ///     workspace the user asked for before setting up; Cancel, Esc and Ask claude do not run it.
+    ///     workspace the user asked for before setting up; Cancel, Esc and Ask the agent do not run it.
     init(project: ProjectStore, askAgent: @escaping (ProjectStore) -> Void, onDone: (() -> Void)? = nil) {
         selection = WorkspaceSettingsSelection(project: project)
         card = WorkspaceSettingsCard()

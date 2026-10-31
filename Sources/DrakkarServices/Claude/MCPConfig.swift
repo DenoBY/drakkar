@@ -7,8 +7,9 @@ import Foundation
 /// sets on every `claude` pane, and Claude Code expands `${VAR}` in them (checked with 2.1.300), so
 /// the file holds no secret and each agent sends its own pane id. A Claude Code that stops expanding
 /// them sends `${DRAKKAR_TOKEN}` itself: the hook server refuses it, says so through
-/// `HookServer.unexpandedMCPHeaders`, and the window shows "claude can’t use Drakkar’s tools". Without
-/// `--strict-mcp-config` the user's own MCP servers stay.
+/// `HookServer.unexpandedMCPHeaders` with the agent from the literal `X-Drakkar-Agent-Kind`, and the
+/// window shows "claude can’t use Drakkar’s tools". Without `--strict-mcp-config` the user's own MCP
+/// servers stay.
 package enum MCPConfig {
     /// Name of the file in the Application Support folder.
     package static let fileName = "claude-mcp.json"
@@ -23,6 +24,7 @@ package enum MCPConfig {
             headers: [
                 HookSettings.tokenHeader: "${\(ClaudeEnvironment.token)}",
                 HookSettings.agentHeader: "${\(ClaudeEnvironment.agentID)}",
+                HookSettings.agentKindHeader: AgentKind.claude.rawValue,
             ]
         )
         let encoder = JSONEncoder()

@@ -180,6 +180,7 @@ struct ClaudeLauncherTests {
     private func summary(_ id: String, cwd: String, updated: TimeInterval, isHeadless: Bool = false) -> SessionSummary {
         SessionSummary(
             id: id,
+            agent: .claude,
             cwd: URL(filePath: cwd, directoryHint: .isDirectory),
             title: id,
             titleSource: .custom,

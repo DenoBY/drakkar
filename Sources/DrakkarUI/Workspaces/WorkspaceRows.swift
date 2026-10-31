@@ -94,7 +94,7 @@ struct WorkspaceRowContent: Equatable {
     var isLocked = false
     /// How many steps the row sits in: 1 for a child workspace, 2 for its child.
     var depth = 0
-    /// `▬ 81%` on a line under the note: a claude of the row has half its context window or more in use.
+    /// `▬ 81%` on a line under the note: an agent of the row has half its context window or more in use.
     var context: ContextMeter?
     /// The first line of the setup a × on the right stops while it runs; `nil` hides the ×.
     var runningSetup: String?

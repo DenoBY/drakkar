@@ -79,9 +79,9 @@ nonisolated package struct CopyWork: Sendable, Hashable {
 
 /// The state of an agent's copy in the sidebar row `⑂ N agent worktrees`.
 nonisolated package enum AgentCopyState: Sendable, Hashable {
-    /// A process works inside, a Drakkar tab is open there, or Claude holds a live lock on it.
+    /// A process works inside, a Drakkar tab is open there, or the agent holds a live lock on it.
     case working
-    /// Claude's lock names a process that is gone and work is left: the agent stopped half-way.
+    /// The agent's lock names a process that is gone and work is left: the agent stopped half-way.
     case abandoned
     /// Work the parent does not have, left by an agent that finished, or not checked for activity yet.
     case unmerged(additions: Int, deletions: Int)

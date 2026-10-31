@@ -439,8 +439,8 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         let meta = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
         drawCentered(
             NSAttributedString(
-                string: "✻",
-                attributes: [.font: Typography.glyph, .foregroundColor: Theme.Color.accent.nsColor]
+                string: row.summary.agent.mark,
+                attributes: [.font: Typography.glyph, .foregroundColor: row.summary.agent.markColor.nsColor]
             ),
             in: columns.glyph,
             alignment: .center

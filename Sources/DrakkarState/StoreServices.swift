@@ -531,7 +531,7 @@ package enum WorkspaceSetupAnswer: Sendable, Hashable {
     case nothing
     /// Set up…: Workspace settings open; the workspace is made after their Done.
     case setUp
-    /// Ask claude: an agent sets the project up; no workspace is made.
+    /// Ask the agent: an agent sets the project up; no workspace is made.
     case askAgent
 }
 

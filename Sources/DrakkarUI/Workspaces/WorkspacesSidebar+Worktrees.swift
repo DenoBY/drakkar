@@ -7,7 +7,7 @@ private enum UnlockDialogMetrics {
     static let width = Scale.length(480)
 }
 
-/// One `⑂ N agent worktrees` row: the copies of a parent that one tab's claude asked for, or the
+/// One `⑂ N agent worktrees` row: the copies of a parent that one tab's agent asked for, or the
 /// parent's own row with the others.
 package struct CopyGroupKey: Hashable {
     /// The copy the agents' copies were made from: the main checkout or a workspace.
@@ -27,7 +27,7 @@ package struct CopyGroupKey: Hashable {
 /// Which `⑂ N agent worktrees` rows are open; all start closed.
 ///
 /// A tab's row takes the state of its parent's own row the first time it shows: when a second tab
-/// appears, the copies its claude asked for move out of the parent's row into it, and an open row
+/// appears, the copies its agent asked for move out of the parent's row into it, and an open row
 /// starting closed would look as if they vanished.
 package struct CopyGroupOpenness {
     private var open: Set<CopyGroupKey> = []
@@ -97,7 +97,7 @@ extension WorkspacesSidebar {
     // MARK: - Agents' copies
 
     /// Appends `⑂ N agent worktrees` under `parent`, or under its tab `tab` with the copies that tab's
-    /// claude asked for, and, while it is open, a row per copy, with Review · Send to claude · Delete…
+    /// agent asked for, and, while it is open, a row per copy, with Review · Send to the agent · Delete…
     /// under the selected one when it is abandoned.
     ///
     /// Under a tab the rows sit one step in. With tabs listed, the row without one holds the copies

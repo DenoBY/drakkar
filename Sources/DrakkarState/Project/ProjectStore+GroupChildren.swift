@@ -32,7 +32,7 @@ struct ChildBatchCaller {
 /// folder with a worktree of every project its task names.
 extension ProjectStore {
     /// Creates a workspace of several repositories under `parent` for each request, all at once, each with a
-    /// claude that starts on its task in the workspace's folder.
+    /// agent that starts on its task in the workspace's folder.
     ///
     /// A request's projects come from its `projects`; a root that is a repository is always in it. In a
     /// workspace parent, a project that starts from the parent's branch and that the parent lacks is added to

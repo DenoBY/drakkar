@@ -384,7 +384,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         }
     }
 
-    /// Lists the tabs of a workspace with several under its row, each with the copies its claude asked for.
+    /// Lists the tabs of a workspace with several under its row, each with the copies its agent asked for.
     ///
     /// A pane moved out to a tab of its own: the tabs are listed under the row, as under main, and
     /// the row stays the one that is lit.
@@ -654,7 +654,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     // MARK: - Menus
 
-    /// "+ New workspace" and its Claude and Shell: a workspace from the main branch, or in a folder of several
+    /// "+ New workspace" and its agents and Shell: a workspace from the main branch, or in a folder of several
     /// repositories the form, where its projects are checked.
     private func createWorkspace(agent: AgentKind) {
         guard let project else { return }

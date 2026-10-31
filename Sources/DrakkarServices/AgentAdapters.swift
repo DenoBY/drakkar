@@ -11,6 +11,9 @@ package enum AgentAdapters {
     /// The variables each agent's sessions set, which Drakkar drops from what it inherits.
     package static let sessionVariables = [ClaudeAgent.sessionVariables]
 
+    /// The commands each agent puts in Drakkar's shells, whose runs report to their pane.
+    package static let shellCommands = [ClaudeShim.command]
+
     /// The words every agent reserves for the skills and agents of its plugins, which no flow name may start
     /// with.
     package static let reservedFlowNames = ClaudeFlowDialect.reservedNames

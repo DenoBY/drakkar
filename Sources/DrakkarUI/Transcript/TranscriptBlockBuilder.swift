@@ -1,9 +1,9 @@
 import DrakkarCore
 import Foundation
 
-/// Turns transcript items into lines, in Claude Code style.
+/// Turns transcript items into lines, in the style of the agent's terminal.
 nonisolated struct TranscriptBlockBuilder {
-    /// Folded output shows this many rows at the width of the view, then `… +N lines`, as Claude Code does.
+    /// Folded output shows this many rows at the width of the view, then `… +N lines`, as the agent's terminal does.
     static let outputLines = 3
     /// A diff folds later: its first rows already tell what the edit did.
     static let diffLines = 5
@@ -47,7 +47,7 @@ nonisolated struct TranscriptBlockBuilder {
         }
     }
 
-    /// Lines Claude Code prints around the conversation rather than in it.
+    /// Lines the agent prints around the conversation rather than in it.
     private func notice(_ item: TranscriptItem) -> [TranscriptLine] {
         switch item {
         case .interruption:
@@ -63,7 +63,7 @@ nonisolated struct TranscriptBlockBuilder {
         case .peerMessage(let sender, let text):
             return peerMessage(text, from: sender)
         case .recap(let text):
-            // Claude Code prints it in grey italics: a reminder, not part of the conversation.
+            // The agent prints it in grey italics: a reminder, not part of the conversation.
             let run = TranscriptRun(text: "recap: " + text, ink: .muted, isItalic: true)
             return [TranscriptLine([run], level: 1, gutter: .recap, gap: .item)]
         default:
@@ -201,7 +201,7 @@ nonisolated struct TranscriptBlockBuilder {
         case .question, .shell, .fileWrite, .other: break
         }
         if let summary = call.summary {
-            // Claude Code hides the output behind its summary (`Read 402 lines`); the summary unfolds it.
+            // The agent hides the output behind its summary (`Read 402 lines`); the summary unfolds it.
             let hasBody = call.output.utf8.contains { $0 > 0x20 }
             var lines = [output([run(summary, .muted)], isToggle: hasBody)]
             if hasBody {
@@ -382,7 +382,7 @@ nonisolated struct TranscriptBlockBuilder {
         return lines
     }
 
-    /// The header Claude Code puts over its task list, then the tasks the calls touched: `✔` done
+    /// The header the agent puts over its task list, then the tasks the calls touched: `✔` done
     /// and struck out, `◼` under way, `◻` not started.
     private func tasks(_ change: TaskListChange) -> [TranscriptLine] {
         let head = TranscriptLine([run(change.summary, .muted)], level: 1, gutter: .dot(.muted), gap: .item)
@@ -437,11 +437,11 @@ nonisolated struct TranscriptBlockBuilder {
         TranscriptRun(text: text, ink: ink, isBold: bold)
     }
 
-    /// A path inside the project relative to it, one in the home folder with `~`, as Claude Code shows them.
+    /// A path inside the project relative to it, one in the home folder with `~`, as the agent shows them.
     func displayPath(_ text: String) -> String {
         if let root, !root.isEmpty {
             let prefix = root.hasSuffix("/") ? root : root + "/"
-            // A standardized root drops `/private` from `/private/tmp`; Claude Code logs the real path.
+            // A standardized root drops `/private` from `/private/tmp`; the agent logs the real path.
             for prefix in [prefix, "/private" + prefix] where text.hasPrefix(prefix) {
                 return String(text.dropFirst(prefix.count))
             }

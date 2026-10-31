@@ -136,6 +136,7 @@ private func summary(
 ) -> SessionSummary {
     SessionSummary(
         id: id,
+        agent: .claude,
         cwd: cwd,
         title: title,
         titleSource: .generated,

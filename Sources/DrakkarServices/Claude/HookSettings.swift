@@ -50,6 +50,11 @@ package enum HookSettings {
     package static let tokenHeader = "X-Drakkar-Token"
     /// Header carrying `DRAKKAR_AGENT_ID`.
     package static let agentHeader = "X-Drakkar-Agent"
+    /// Header naming the agent that sends the request, by the raw value of its `AgentKind`.
+    ///
+    /// Written as is, so it arrives even when the variables in the other headers were left unfilled.
+    /// Missing means the default agent.
+    package static let agentKindHeader = "X-Drakkar-Agent-Kind"
 
     /// Events sent over HTTP: everything `ClaudeHookEvent.agentStatus` reads, plus `SessionEnd` and
     /// `SubagentStop`, after which Drakkar removes a subagent's clean copy.

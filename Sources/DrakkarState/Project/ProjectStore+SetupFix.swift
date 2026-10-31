@@ -1,7 +1,7 @@
 import DrakkarCore
 import Foundation
 
-/// A failed setup as Ask claude to fix hands it over: the workspace and each project whose setup failed.
+/// A failed setup as Ask the agent to fix hands it over: the workspace and each project whose setup failed.
 package struct SetupFix: Sendable, Hashable {
     /// One project whose setup failed.
     package struct Project: Sendable, Hashable {
@@ -24,7 +24,7 @@ package struct SetupFix: Sendable, Hashable {
 }
 
 extension ProjectStore {
-    /// What Ask claude to fix on the Setup failed strip of the workspace at `path` sends; `nil` without that
+    /// What Ask the agent to fix on the Setup failed strip of the workspace at `path` sends; `nil` without that
     /// strip.
     ///
     /// In a workspace of several repositories each failed project comes with its own output, from the

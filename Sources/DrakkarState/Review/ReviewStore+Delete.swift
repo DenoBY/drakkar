@@ -683,9 +683,9 @@ extension ReviewStore {
     /// deletes with `-D` only because its tip was verified merged goes at the purge only while its merge
     /// target still holds it.
     ///
-    /// Every agent of those tabs stays with its last screen, its claude ended
+    /// Every agent of those tabs stays with its last screen, its process ended
     /// (``ProjectStore/retireTabs(at:mergedInto:batch:)``); the strip names `mergedInto` after a merge. When a folder
-    /// stays, its agents are stopped claudes there again.
+    /// stays, its agents are stopped agents there again.
     ///
     /// - Parameters:
     ///   - steps: The removal plan.
@@ -792,7 +792,7 @@ extension ReviewStore {
         merged ? "Merged; \(name) kept" : "\(name) not deleted"
     }
 
-    /// True when a claude pane of the tabs in the folders `keys` works or waits.
+    /// True when an agent pane of the tabs in the folders `keys` works or waits.
     private static func hasWorkingAgent(in tabs: [TabModel], at keys: Set<String>) -> Bool {
         tabs.filter { keys.contains(PathKey.normalized($0.workspacePath)) }.flatMap(\.orderedPanes).contains {
             $0.kind.isAgent && $0.displayStatus.isBusy

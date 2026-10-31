@@ -175,7 +175,7 @@ private final class SessionsStatusBar: SessionsBarView {
         }
         let summary = viewer.summary
         let row = store.row(of: summary)
-        let agent = AgentKind.defaultAgent
+        let agent = summary.agent
         let prompt =
             viewer.currentPrompt.map { "prompt \($0 + 1) of \(viewer.outline.count)" }
             ?? "\(viewer.outline.count) prompts"

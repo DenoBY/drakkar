@@ -79,6 +79,7 @@ struct SearchBenchmarks {
             SessionRow(
                 summary: SessionSummary(
                     id: "\(index)",
+                    agent: .claude,
                     cwd: URL(filePath: "/project"),
                     title: "Refactor the billing service and its tests, step \(index)",
                     titleSource: .generated,

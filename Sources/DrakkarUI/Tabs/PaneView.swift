@@ -43,7 +43,7 @@ protocol PaneHeaderDelegate: AnyObject {
 /// One pane of a tab: header, terminal, and Drakkar's strip after an agent exited or when the terminal
 /// did not start.
 ///
-/// A pane whose agent program is missing shows the "claude not found" message instead of a terminal.
+/// A pane whose agent program is missing shows the "… not found" message instead of a terminal.
 package final class PaneView: Surface {
     let pane: PaneModel
     weak var delegate: PaneHeaderDelegate?

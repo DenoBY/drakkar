@@ -5,14 +5,14 @@ import Observation
 /// Which agents wait for the child workspaces they created with `create_workspaces`.
 ///
 /// A child holds the agent its marker names while it is being created, its setup runs or waits for "Run
-/// this setup?", or a claude in its tabs is busy, waiting for its own children included. The agent is
+/// this setup?", or an agent in its tabs is busy, waiting for its own children included. The agent is
 /// the pane with the marker's pane id, else the one on its session: after a relaunch the pane has a new
 /// id and the resumed session the old one, or the one `/clear` or a fork moved the markers to
 /// (``AppStore/followSession(of:from:)``). Children the user made, and those made before markers named
 /// the agent, hold nobody; so do the agents' copies of subagents.
 ///
-/// A child that holds no more ended in failure when its setup failed or its claude ended in error, a
-/// claude that a failed child of its own released included.
+/// A child that holds no more ended in failure when its setup failed or its agent ended in error, an
+/// agent that a failed child of its own released included.
 @MainActor
 struct WorkspaceHolds {
     /// The children of one agent: how many hold it, and those that hold it and those that ended in failure
@@ -34,14 +34,14 @@ struct WorkspaceHolds {
         let project: ProjectStore
         /// `nil` while it is being created.
         let workspace: WorkspaceModel?
-        /// True while it is made ready or a claude in its tabs is busy: while it would hold its agent.
+        /// True while it is made ready or an agent in its tabs is busy: while it would hold its agent.
         let isBusy: Bool
         /// True while it is created, its setup runs or waits for "Run this setup?".
         let isPreparing: Bool
-        /// True when its setup failed or its claude ended in failure.
+        /// True when its setup failed or its agent ended in failure.
         let failed: Bool
         let setupFailed: Bool
-        /// The claude panes of its tabs.
+        /// The agent panes of its tabs.
         let agents: [PaneModel]
     }
 
@@ -65,7 +65,7 @@ struct WorkspaceHolds {
         /// True while it is created, its setup runs or waits for "Run this setup?".
         let isPreparing: Bool
         let setupFailed: Bool
-        /// The claude panes of its tabs.
+        /// The agent panes of its tabs.
         let agents: [PaneModel]
     }
 
@@ -121,7 +121,7 @@ struct WorkspaceHolds {
     ///
     /// - Parameters:
     ///   - requester: What a child's marker says of the agent that asked for it.
-    ///   - agents: The open claude panes.
+    ///   - agents: The open agent panes.
     ///   - starting: A pane starting on a session the panes may not show yet, with that session.
     /// - Returns: `nil` when no open pane is that agent.
     static func pane(
@@ -229,7 +229,7 @@ struct WorkspaceHolds {
         return !holding(pane.id).isEmpty || pane.holdingWorkspaces > 0 || pane.awaitedReportWake != nil
     }
 
-    /// True when the claude of `pane` ended in error, or is done and about to be: the release by a failed
+    /// True when the agent of `pane` ended in error, or is done and about to be: the release by a failed
     /// child that this count brings is taken after it.
     private mutating func endedInFailure(_ pane: PaneModel) -> Bool {
         let own = pane.ownDisplayStatus
@@ -264,7 +264,7 @@ extension AppStore {
     ///
     /// - Parameters:
     ///   - agents: Each agent's children by its pane's id, as just counted.
-    ///   - failed: The keys of the children whose claude just ended its work in failure: an exit, unlike an
+    ///   - failed: The keys of the children whose agent just ended its work in failure: an exit, unlike an
     ///     error, does not tell a failure from a quit after the work was done.
     private func take(_ agents: [UUID: WorkspaceHolds.Agent], failed: Set<String>) {
         for project in projects {

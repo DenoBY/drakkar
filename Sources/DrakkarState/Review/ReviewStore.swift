@@ -256,9 +256,9 @@ package final class ReviewStore {
         target.map { !$0.isMain && $0.isMerged } ?? false
     }
 
-    /// The running claude the target's notes are sent to, `nil` when there is none.
+    /// The running agent the target's notes are sent to, `nil` when there is none.
     ///
-    /// A workspace's is the agent of its tab; your branch's is the claude of its tabs that had focus last.
+    /// A workspace's is the agent of its tab; your branch's is the agent of its tabs that had focus last.
     package var targetAgent: PaneModel? {
         target.flatMap(runningAgent(of:))
     }
@@ -416,7 +416,7 @@ package final class ReviewStore {
 
     /// Switches to the tab of the target's agent (the status link in the header).
     ///
-    /// For your branch it is the tab of the claude notes go to, or the last main tab without one.
+    /// For your branch it is the tab of the agent notes go to, or the last main tab without one.
     package func openAgentTab() {
         guard let project, let target else { return }
         guard target.isMain, let pane = targetAgent, let tab = project.tab(of: pane) else {
@@ -785,10 +785,10 @@ package final class ReviewStore {
         notice = nil
     }
 
-    /// The claude of a copy when it runs: started, not exited, `claude` found.
+    /// The agent of a copy when it runs: started, not exited, its program found.
     ///
-    /// A workspace has the agents of its tabs, your branch every claude of its panes; of those, the
-    /// running one that had focus last. Return typed into an exited pane restarts claude,
+    /// A workspace has the agents of its tabs, your branch every agent of its panes; of those, the
+    /// running one that had focus last. Return typed into an exited pane restarts the agent,
     /// so text is only sent to a running one.
     func runningAgent(of workspace: WorkspaceModel) -> PaneModel? {
         guard let project else { return nil }
@@ -796,7 +796,7 @@ package final class ReviewStore {
             workspace.isMain
             ? project.mainTabs.flatMap(\.orderedPanes).filter { $0.kind.isAgent }
             : project.tabs(for: workspace).compactMap(\.agentPane)
-        // `max` keeps the first of equals: before any focus, the first claude in tab order.
+        // `max` keeps the first of equals: before any focus, the first agent in tab order.
         return agents.filter { $0.command != nil && $0.exit == nil && $0.agentMissing == nil }
             .max { $0.focusOrder < $1.focusOrder }
     }

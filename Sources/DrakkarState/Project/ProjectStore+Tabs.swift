@@ -149,7 +149,7 @@ extension ProjectStore {
     }
 
     /// `start`, or a fork of its session when that session already runs in another pane or another
-    /// `claude`: two processes resuming one session would both write its transcript.
+    /// process of the agent: two processes resuming one session would both write its transcript.
     private func forkingRunningSession(_ start: AgentStart, of pane: PaneModel) async -> AgentStart {
         guard case .resume(let session) = start else { return start }
         let live = await services.sessions.liveSessions()
@@ -159,16 +159,16 @@ extension ProjectStore {
             other !== pane && other.kind.isAgent && other.sessionID == session && other.exit == nil
                 && (other.command != nil || other.isStarting)
         }
-        // A claude of a pane Drakkar just closed may still be on its way out.
+        // The agent of a pane Drakkar just closed may still be on its way out.
         let stopped = app?.stoppedAgentPIDs ?? []
         let elsewhere = live.contains { $0.sessionID == session && !stopped.contains($0.pid) }
         guard inPane || elsewhere else { return start }
         let fork = UUID()
-        // As for any fork: the new session has a transcript once claude reports it. The new id is
+        // As for any fork: the new session has a transcript once the agent reports it. The new id is
         // the pane's at once, so a resume of the same session started meanwhile does not fork too.
         pane.hasTranscript = false
         pane.sessionID = fork.uuidString.lowercased()
-        // Claude starts on the new session, so no hook tells of the change.
+        // The agent starts on the new session, so no event tells of the change.
         app?.followSession(of: pane, from: session)
         return .fork(sessionID: session, newSessionID: fork)
     }
@@ -183,7 +183,7 @@ extension ProjectStore {
 
     // MARK: - Splits
 
-    /// Adds a shell or claude pane next to the focused pane of the active tab, in the same copy.
+    /// Adds a shell or agent pane next to the focused pane of the active tab, in the same copy.
     @discardableResult
     package func split(_ axis: SplitAxis, kind: AgentKind, in tab: TabModel? = nil) -> PaneModel? {
         // A retired tab's folder is gone: nothing new runs there.
@@ -576,7 +576,7 @@ extension ProjectStore {
     }
 
     /// Records that a pane got keyboard focus: its tab's focused pane, and the order of focus that
-    /// Review follows to send notes to the claude of your branch used last.
+    /// Review follows to send notes to the agent of your branch used last.
     package func paneFocused(_ pane: PaneModel) {
         guard let tab = tab(of: pane) else { return }
         tab.focusedPaneID = pane.id
@@ -604,7 +604,7 @@ extension ProjectStore {
         pane.lastActivity = pane.exit?.date
         pane.isStarting = false
         pane.reportWakeOpen = false
-        // The code is often the one of the `login` wrapper, not of claude, so 0 does not mean a clean exit.
+        // The code is often the one of the `login` wrapper, not of the agent, so 0 does not mean a clean exit.
         pane.status = .exited(code: code)
         if let tab = tab(of: pane) { app?.statusChanged(of: pane, in: tab, of: self, from: before) }
         app?.scheduleSave()
@@ -622,11 +622,11 @@ extension ProjectStore {
         if pane.startFailure != nil { pane.startFailure = nil }
     }
 
-    /// The terminal asks to close the pane: a shell exited, or a key was pressed after claude exited.
+    /// The terminal asks to close the pane: a shell exited, or a key was pressed after the agent exited.
     package func paneRequestedClose(_ pane: PaneModel) {
         guard let tab = tabs.first(where: { $0.panes[pane.id] === pane }) else { return }
         if pane.retirement != nil {
-            // ↵ under a retired agent's strip means Resume, as the strip says. The shell a retired claude
+            // ↵ under a retired agent's strip means Resume, as the strip says. The shell a retired agent
             // was typed in exits too: its strip stays until Resume or Close tab.
             if pane.kind.isAgent, !pane.isInShell, pane.exit != nil { Task { await resumeRetired(pane) } }
             return
@@ -639,7 +639,7 @@ extension ProjectStore {
         removePane(pane, from: tab)
     }
 
-    /// A command in the pane's shell finished: a `claude` typed there is gone even if it never said
+    /// A command in the pane's shell finished: an agent typed there is gone even if it never said
     /// goodbye (killed, crashed), so the pane is a shell again.
     package func commandFinished(in pane: PaneModel) {
         guard pane.isInShell, pane.retirement == nil else { return }

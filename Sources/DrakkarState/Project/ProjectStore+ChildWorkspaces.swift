@@ -93,7 +93,7 @@ package enum ChildNameConflict: Sendable, Equatable {
 
 /// How far a new child workspace's agent has got.
 package enum ChildWorkspaceStage: Sendable, Hashable {
-    /// Its claude runs with the task sent.
+    /// Its agent runs with the task sent.
     case agentStarted
     /// The setup waits for "Run this setup?"; the agent starts after the answer.
     case waitingForSetupApproval
@@ -147,7 +147,7 @@ package struct ChildCreationObserver: Sendable {
     }
 }
 
-/// The first prompt a new workspace's claude gets, and the title of its tab.
+/// The first prompt a new workspace's agent gets, and the title of its tab.
 struct AgentTask {
     var prompt: String
     var title: String
@@ -158,7 +158,7 @@ struct AgentTask {
 }
 
 extension ProjectStore {
-    /// Creates a child workspace of `parent` for each request, all at once, each with a claude that
+    /// Creates a child workspace of `parent` for each request, all at once, each with an agent that
     /// starts on its task in a background tab.
     ///
     /// Each branch is `type/name`; a request whose name is taken, as a workspace's name or a branch here or
@@ -403,7 +403,7 @@ extension ProjectStore {
         )
     }
 
-    /// Keeps the task of a workspace whose claude starts with it, for when the agent starts.
+    /// Keeps the task of a workspace whose agent starts with it, for when the agent starts.
     func holdTask(of request: NewWorkspaceRequest, for model: WorkspaceModel) {
         guard request.startsWithTask, request.agent.isAgent, let task = request.task else { return }
         // The name the creator chose, which a fresh workspace's row also shows once its branch is read.

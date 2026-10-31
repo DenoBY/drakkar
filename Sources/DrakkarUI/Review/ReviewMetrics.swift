@@ -164,7 +164,7 @@ enum ReviewMetrics {
     // MARK: - Dialogs
 
     static let dialogWidth = Scale.length(540)
-    /// Can't merge cleanly: 620 wide, so Cancel, Resolve myself, Ask claude and the key hint fit its footer.
+    /// Can't merge cleanly: 620 wide, so Cancel, Resolve myself, Ask the agent and the key hint fit its footer.
     static let conflictWidth = Scale.length(620)
     /// Conflicts: 720 wide; its questions before starting 440.
     static let conflictsWidth = Scale.length(720)

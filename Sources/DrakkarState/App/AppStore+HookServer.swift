@@ -12,7 +12,10 @@ package struct HookServerNotice: Identifiable, Sendable, Hashable {
         /// The server stopped listening and could not get its port back: no statuses, no flow
         /// checks. It stays until Restart listening or ×, and comes back when an agent starts
         /// while the server is still down.
-        case lost
+        ///
+        /// `agent` is the agent it speaks of: the one starting, or the one that runs in the panes, the
+        /// default agent when none does; `nil` when agents of several kinds run.
+        case lost(agent: AgentKind?)
         /// Restart listening went through while agents started before it still run with the old
         /// address.
         case listeningAgain
@@ -20,6 +23,11 @@ package struct HookServerNotice: Identifiable, Sendable, Hashable {
         /// program when known, no longer fills in the headers of its MCP config, and agents cannot use
         /// Drakkar's tools until Drakkar is updated. Shown once a launch; × hides it until the next one.
         case toolsUnreachable(agent: AgentKind, version: String?)
+
+        /// Whether it is ``lost(agent:)``, of any agent.
+        package var isLost: Bool {
+            if case .lost = self { true } else { false }
+        }
     }
 
     package let id = UUID()
@@ -48,20 +56,18 @@ extension AppStore {
         let requests = services.hookServer.unexpandedMCPHeaders
         tasks.append(
             Task { [weak self] in
-                for await _ in requests {
-                    await self?.toolsUnreachable()
+                for await agent in requests {
+                    await self?.toolsUnreachable(agent: agent)
                 }
             }
         )
     }
 
-    /// Shows that agents cannot use Drakkar's tools, once a launch, with the version of the agent's program
+    /// Shows that `agent` cannot use Drakkar's tools, once a launch, with the version of its program
     /// when it tells one.
-    func toolsUnreachable() async {
+    func toolsUnreachable(agent: AgentKind) async {
         guard !toolsNoticeShown else { return }
         toolsNoticeShown = true
-        // The request does not tell which agent sent it; Drakkar's MCP config is the default agent's.
-        let agent = AgentKind.defaultAgent
         var version: String?
         if let locator = services.adapters[agent]?.locator,
             case .found(let program) = await locator.locate(configuredPath: settings.agentPaths[agent])
@@ -69,7 +75,7 @@ extension AppStore {
             version = await locator.version(of: program)
         }
         // Re-check after await: the server may have been lost meanwhile, and that notice stays.
-        guard hookNotice?.kind != .lost else { return }
+        guard hookNotice?.kind.isLost != true else { return }
         hookNotice = HookServerNotice(
             kind: .toolsUnreachable(agent: agent, version: version),
             windowID: hookNoticeWindow()
@@ -78,14 +84,22 @@ extension AppStore {
 
     private func hookServerLost() {
         isHookServerDown = true
-        hookNotice = HookServerNotice(kind: .lost, windowID: hookNoticeWindow())
+        let running = Set(
+            projects.flatMap { project in
+                project.tabs.flatMap { tab in
+                    tab.orderedPanes.filter { $0.kind.isAgent && $0.exit == nil }.map(\.kind)
+                }
+            }
+        )
+        let agent = running.count > 1 ? nil : running.first ?? .defaultAgent
+        hookNotice = HookServerNotice(kind: .lost(agent: agent), windowID: hookNoticeWindow())
     }
 
-    /// Shows "Drakkar lost touch with …" again, closed with × earlier, as an agent starts while
-    /// the hook server is still down: that agent reports nothing until Restart listening.
-    func remindOfLostHookServer() {
-        guard isHookServerDown, hookNotice?.kind != .lost else { return }
-        hookNotice = HookServerNotice(kind: .lost, windowID: hookNoticeWindow())
+    /// Shows "Drakkar lost touch with …" again, closed with × earlier, as `agent` starts while the
+    /// hook server is still down: that agent reports nothing until Restart listening.
+    func remindOfLostHookServer(agent: AgentKind) {
+        guard isHookServerDown, hookNotice?.kind.isLost != true else { return }
+        hookNotice = HookServerNotice(kind: .lost(agent: agent), windowID: hookNoticeWindow())
     }
 
     /// Restart listening: the hook server takes a new port and a new token, the hook files and the

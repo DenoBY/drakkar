@@ -474,7 +474,7 @@ package final class TitleBarView: Surface {
         pickerShown = true
         openButton.isOn = true
         Task { [weak self] in
-            // The ages of recent projects come from the folders Claude Code knows, read once.
+            // The ages of recent projects come from the folders the agent knows, read once.
             if !projectList.hasScanned { await projectList.refresh() }
             // Re-check after await: the window may have closed meanwhile.
             guard let self, self.window === nsWindow else { return }

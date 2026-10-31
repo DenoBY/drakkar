@@ -454,7 +454,8 @@ struct SettingsPageView: View {
             }
             SettingsRow(
                 .cursor,
-                hint: "Programs such as claude or vim get a block. Block and Underline apply everywhere.",
+                hint: "Programs such as \(AgentKind.defaultAgent.name) or vim get a block. "
+                    + "Block and Underline apply everywhere.",
                 highlighted: lit(.cursor)
             ) {
                 SettingsSegmented(
@@ -804,9 +805,12 @@ private struct TerminalPreview: View {
         [
             [
                 ("~/Projects/drakkar ", Palette.textMuted), ("❯ ", Palette.statusWaiting),
-                ("claude", Palette.termForeground),
+                (AgentKind.defaultAgent.name, Palette.termForeground),
             ],
-            [("✻ ", Palette.accent), ("Editing daemon/ring_buffer.py", Palette.termForeground)],
+            [
+                ("\(AgentKind.defaultAgent.mark) ", Palette.accent),
+                ("Editing daemon/ring_buffer.py", Palette.termForeground),
+            ],
             [("  − self._buf = []", Palette.ansi1)],
             [("  + self._buf = deque(maxlen=2000)", Palette.ansi2)],
             [("14 passed", Palette.ansi2), (" in 0.82s · 0O il1 {} => !=", Palette.termForeground)],

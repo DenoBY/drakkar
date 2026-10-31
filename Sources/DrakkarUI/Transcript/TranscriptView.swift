@@ -11,7 +11,7 @@ package protocol TranscriptViewDelegate: AnyObject {
     func transcriptViewDidUpdateMatches(_ view: TranscriptView)
 }
 
-/// A read-only session transcript drawn as Claude Code prints it.
+/// A read-only session transcript drawn as the agent's terminal prints it.
 ///
 /// Prompts are cards with `>`; tool calls are `⏺ Tool(arg)` with output under `⎿` folded to
 /// `… +N lines`; edits show their diff; exploration folds into one line; answers are markdown.
@@ -39,7 +39,7 @@ package final class TranscriptView: NSView {
 
     /// Creates an empty transcript.
     ///
-    /// - Parameter projectRoot: Paths inside it are shown relative to it, as Claude Code shows them.
+    /// - Parameter projectRoot: Paths inside it are shown relative to it, as the agent shows them.
     package init(projectRoot: URL? = nil) {
         self.projectRoot = projectRoot
         let builder = TranscriptBlockBuilder(
@@ -75,7 +75,7 @@ package final class TranscriptView: NSView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Paths inside it are shown relative to it, as Claude Code shows them.
+    /// Paths inside it are shown relative to it, as the agent shows them.
     package var projectRoot: URL? {
         didSet {
             guard projectRoot != oldValue else { return }

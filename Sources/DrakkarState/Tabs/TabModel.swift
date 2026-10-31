@@ -224,7 +224,7 @@ struct WorkspaceOrigin: Equatable {
     }
 }
 
-/// The `claude` that asked for an agent's child workspace or a subagent's copy, as the marker names it.
+/// The agent that asked for a child workspace or a subagent's copy, as the marker names it.
 package struct AgentRequester: Sendable, Hashable {
     /// Its pane's ``PaneModel/agentID``; markers written before Drakkar recorded it have none.
     package var pane: String?
@@ -269,7 +269,7 @@ package final class WorkspaceModel: Identifiable {
     package internal(set) var task: String?
     /// Who asked for the workspace; the user for any other copy.
     package internal(set) var createdBy: WorkspaceCreator = .user
-    /// The `claude` that asked for an agent's child workspace or copy, from its marker or its creation.
+    /// The agent that asked for the child workspace or copy, from its marker or its creation.
     var requester = AgentRequester()
     /// The lock git keeps on the worktree, `nil` when it is not locked.
     package internal(set) var lock: WorktreeLock?
@@ -383,7 +383,7 @@ package final class WorkspaceModel: Identifiable {
         return title.isEmpty ? nil : String(title)
     }
 
-    /// True when something other than a dead Claude lock keeps the worktree busy; false until checked.
+    /// True when something other than an agent's dead lock keeps the worktree busy; false until checked.
     package var isBusy: Bool {
         busyReasons?.contains(where: \.needsConfirmation) ?? false
     }

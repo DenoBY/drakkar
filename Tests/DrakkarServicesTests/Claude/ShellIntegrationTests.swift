@@ -166,7 +166,7 @@ struct ShellIntegrationTests {
         let inside = try await setup.run(["hi"], environment: ["DRAKKAR_FLOW_PLUGINS": plugins, "CLAUDECODE": "1"])
         #expect(inside.arguments == ["hi"])
         #expect(
-            setup.integration.shimScript(
+            ClaudeShim(integration: setup.integration).script(
                 endpoint: setup.endpoint,
                 settingsFile: URL(filePath: "/s.json"),
                 fallbacks: []
@@ -213,7 +213,11 @@ struct ShellIntegrationTests {
     func lookup() async throws {
         let setup = try ShimSetup()
         let other = ShellIntegration(folder: AppSupportFolder(url: setup.temp.url.appending(path: "other")))
-        try other.writeShim(endpoint: setup.endpoint, settingsFile: URL(filePath: "/other.json"), home: setup.home)
+        try ClaudeShim(integration: other).write(
+            endpoint: setup.endpoint,
+            settingsFile: URL(filePath: "/other.json"),
+            home: setup.home
+        )
         let path = [
             setup.integration.binDirectory.path(percentEncoded: false),
             other.binDirectory.path(percentEncoded: false),
@@ -317,7 +321,7 @@ private struct ShimSetup {
         settingsFile = temp.url.appending(path: "support/claude hooks.json").path(percentEncoded: false)
         home = try temp.folder("home")
         realBin = try temp.folder("real bin")
-        try integration.writeShim(
+        try ClaudeShim(integration: integration).write(
             endpoint: endpoint,
             settingsFile: URL(filePath: settingsFile),
             mcpConfigFile: mcpConfig.map { URL(filePath: $0) },
@@ -383,7 +387,7 @@ private struct ShimSetup {
         // to run to its end.
         let result = try await SystemProcessRunner(environment: TestEnvironment.inherited).run(
             ProcessRequest(
-                executable: command?.first ?? integration.shim.path(percentEncoded: false),
+                executable: command?.first ?? ClaudeShim(integration: integration).file.path(percentEncoded: false),
                 arguments: command.map { Array($0.dropFirst()) } ?? arguments,
                 environment: variables,
                 timeout: .seconds(60)

@@ -124,7 +124,7 @@ extension InlineRenameField: NSTextFieldDelegate {
 
 /// A message in the middle of an empty area: glyph, title with a status dot, text and actions.
 ///
-/// Used for "claude not found" and for areas with nothing to show yet.
+/// Used for an agent's program not found and for areas with nothing to show yet.
 package final class EmptyStateView: FlippedView {
     private let glyph: TextLabel?
     private let dot: StatusDotView?

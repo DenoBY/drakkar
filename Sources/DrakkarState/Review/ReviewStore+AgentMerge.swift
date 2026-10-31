@@ -191,12 +191,12 @@ extension ReviewStore {
             + "\(into.name) instead. Try again once the parent is back on its branch."
     }
 
-    /// True when a claude pane of `workspace` other than the caller's works or waits; `nil` counts all.
+    /// True when an agent pane of `workspace` other than the caller's works or waits; `nil` counts all.
     func hasWorkingAgent(in workspace: WorkspaceModel, besides caller: String?) -> Bool {
         !busyAgents(in: workspace, besides: caller).isEmpty
     }
 
-    /// The claude panes of `workspace` other than the caller's that work or wait, for the workspaces they
+    /// The agent panes of `workspace` other than the caller's that work or wait, for the workspaces they
     /// created too; `nil` counts all.
     func busyAgents(in workspace: WorkspaceModel, besides caller: String?) -> [PaneModel] {
         (project?.tabs(for: workspace) ?? []).flatMap(\.orderedPanes).filter { pane in

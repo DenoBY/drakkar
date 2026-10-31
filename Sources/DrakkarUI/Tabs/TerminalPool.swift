@@ -45,7 +45,7 @@ package final class TerminalPool {
             command: command.command,
             workingDirectory: command.directory,
             environment: command.environment,
-            // The exit strip under a claude pane replaces libghostty's "Process exited" line.
+            // The exit strip under an agent pane replaces libghostty's "Process exited" line.
             exitNotice: pane.kind.isAgent ? .app : .terminal
         )
         let view = TerminalView(app: app, launch: launch)

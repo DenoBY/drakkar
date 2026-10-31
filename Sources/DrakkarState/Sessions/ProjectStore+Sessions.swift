@@ -90,28 +90,28 @@ extension ProjectStore {
             guard let workspace = workspace(at: path) else { return }
             let directory = folder(or: workspace.path)
             if let tab = tab(for: workspace) {
-                let pane = PaneModel(kind: .defaultAgent, directory: directory)
+                let pane = PaneModel(kind: session.agent, directory: directory)
                 tab.add(pane, beside: tab.focusedPane?.id, axis: .sideBySide)
                 launch(pane, start: start)
                 activate(tab)
             } else {
-                workspace.lastAgent = .defaultAgent
+                workspace.lastAgent = session.agent
                 workspace.markStopped(nil)
-                openAgentTab(in: workspace.path, directory: directory, start: start)
+                openAgentTab(session.agent, in: workspace.path, directory: directory, start: start)
             }
         case .main, .elsewhere:
-            openAgentTab(in: main.path, directory: folder(or: main.path), start: start)
+            openAgentTab(session.agent, in: main.path, directory: folder(or: main.path), start: start)
         case .removedWorkspace:
             // Its folder is gone: the main checkout takes the conversation on, `--resume` finds it from there.
             guard reopen == .continuing else { return }
-            openAgentTab(in: main.path, directory: main.path, start: start)
+            openAgentTab(session.agent, in: main.path, directory: main.path, start: start)
         }
     }
 
-    /// A new tab of the copy at `copy` with one agent pane started in `directory`.
-    private func openAgentTab(in copy: URL, directory: URL, start: AgentStart) {
+    /// A new tab of the copy at `copy` with one pane of `agent` started in `directory`.
+    private func openAgentTab(_ agent: AgentKind, in copy: URL, directory: URL, start: AgentStart) {
         let tab = TabModel(workspacePath: copy)
-        let pane = PaneModel(kind: .defaultAgent, directory: directory)
+        let pane = PaneModel(kind: agent, directory: directory)
         tab.add(pane, beside: nil, axis: .sideBySide)
         tabs.append(tab)
         launch(pane, start: start)

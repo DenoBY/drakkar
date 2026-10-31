@@ -1,6 +1,6 @@
 import Foundation
 
-/// A folder Claude Code has worked in, offered on the first run.
+/// A folder the agent has worked in, offered on the first run.
 package struct FoundProject: Sendable, Hashable {
     /// The working directory of the sessions.
     package var folder: URL

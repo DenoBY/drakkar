@@ -641,7 +641,7 @@ extension ProjectStore {
         return Task { await runSetup(in: path, agent: agent, agentRuns: agentRuns, asksApproval: asksApproval) }
     }
 
-    /// Start claude anyway on the Setup failed and Setup stopped strips: the agent starts in the folder
+    /// Start … anyway on the Setup failed and Setup stopped strips: the agent starts in the folder
     /// as it is.
     ///
     /// In a workspace of several repositories its failed projects are dropped too; the agent's instructions

@@ -3,7 +3,7 @@ import DrakkarCore
 import DrakkarState
 
 /// The hook server notice of a window: the red "lost touch" one stays until Restart listening or ×,
-/// the yellow "Listening again" and the red "claude can’t use Drakkar’s tools" until ×.
+/// the yellow "Listening again" and the red "… can’t use Drakkar’s tools" until ×.
 @MainActor
 final class HookNoticeStack {
     private weak var window: NSWindow?
@@ -29,13 +29,13 @@ final class HookNoticeStack {
     private func makeView(_ notice: HookServerNotice) -> NoticeView {
         let view: NoticeView
         switch notice.kind {
-        case .lost:
+        case .lost(let agent):
             let restart = NoticeLink("Restart listening") { [weak store] in
                 Task { await store?.restartListening() }
             }
             view = NoticeView(
                 dot: .error,
-                title: "Drakkar lost touch with \(AgentKind.defaultAgent.name)",
+                title: "Drakkar lost touch with \(agent?.name ?? "agents")",
                 detail: "The hook server stopped; statuses and flow checks pause.",
                 links: [restart]
             )
@@ -57,7 +57,7 @@ final class HookNoticeStack {
         return view
     }
 
-    /// The detail of "claude can’t use Drakkar’s tools", with the version of the agent's program when known.
+    /// The detail of "… can’t use Drakkar’s tools", with the version of the agent's program when known.
     static func toolsUnreachableDetail(agent: AgentKind, version: String?) -> String {
         let program = version.map { "\(agent.productName) \($0)" } ?? "This \(agent.productName)"
         return "\(program) stopped filling in Drakkar’s settings for its tools. "

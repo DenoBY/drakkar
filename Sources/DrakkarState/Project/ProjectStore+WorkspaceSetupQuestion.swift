@@ -33,7 +33,7 @@ extension ProjectStore {
     ///
     /// Nothing to set up marks the project set up and makes the workspace. Set up… only closes the
     /// question: the UI opens Workspace settings, whose Done marks the project and makes the workspace
-    /// of ``WorkspaceSetupQuestion/request``. Ask claude makes nothing and leaves the project unmarked:
+    /// of ``WorkspaceSetupQuestion/request``. Ask the agent makes nothing and leaves the project unmarked:
     /// the agent's save marks it, and the user makes the workspace once the agent is done.
     package func answerWorkspaceSetup(_ answer: WorkspaceSetupAnswer) async {
         guard case .setUpWorkspaces(let question) = dialog else { return }

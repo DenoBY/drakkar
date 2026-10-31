@@ -254,9 +254,9 @@ extension AppStore {
     }
 
     /// Agents' copies of the open projects where quitting stops Drakkar's own work: a subagent of its
-    /// panes, a process its tabs run or a live Claude lock of a `claude` they run.
+    /// panes, a process its tabs run or a live lock of an agent they run.
     ///
-    /// By the last check, ``refreshWorkingCopies(timeout:)``. Someone else's `claude` or process in a
+    /// By the last check, ``refreshWorkingCopies(timeout:)``. Someone else's agent or process in a
     /// copy is not here: it goes on after Drakkar quits. Nor are copies with a Drakkar tab: their agents
     /// are in ``busyPlaces``.
     package var workingCopies: [WorkingCopy] {

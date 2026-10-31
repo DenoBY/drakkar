@@ -786,7 +786,7 @@ package nonisolated struct RemovedWorktree: Sendable, Hashable {
 
     /// Folder name, such as `agent-7c02`.
     package var name: String { path.lastPathComponent }
-    /// True when something other than a dead Claude lock holds it.
+    /// True when something other than an agent's dead lock holds it.
     package var isBusy: Bool { busy.contains(where: \.needsConfirmation) }
 }
 

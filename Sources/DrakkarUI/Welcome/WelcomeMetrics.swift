@@ -36,7 +36,7 @@ enum WelcomeMetrics {
     static let warningGap = Scale.length(20)
     static let buttonGap = Scale.length(24)
     static let foundGap = Scale.length(40)
-    /// The claude warning: 36 tall, `padding: 4px 12px`, `gap: 10px`, an 8-point spacer before the links.
+    /// The warning that the agent's program is missing: 36 tall, `padding: 4px 12px`, `gap: 10px`, an 8-point spacer before the links.
     static let warningHeight = Scale.length(36)
     static let warningPadding = Scale.length(12)
     static let warningGap2 = Scale.length(10)

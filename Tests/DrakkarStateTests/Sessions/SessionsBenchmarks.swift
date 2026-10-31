@@ -49,6 +49,7 @@ struct SessionsBenchmarks {
             $0 = (0..<3000).map { index in
                 SessionSummary(
                     id: "\(index)",
+                    agent: .claude,
                     cwd: folders[index % folders.count],
                     title: "Refactor the billing service and its tests, step \(index)",
                     titleSource: .generated,

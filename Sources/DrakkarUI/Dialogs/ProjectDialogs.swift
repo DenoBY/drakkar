@@ -284,7 +284,7 @@ enum ProjectDialogs {
     }
 
     /// "Set up workspaces for drakkar?" before the first workspace of a project never set up: Nothing
-    /// to set up makes it now, Ask claude starts the setup assistant and makes none, Set up… opens
+    /// to set up makes it now, Ask the agent starts the setup assistant and makes none, Set up… opens
     /// Workspace settings and makes it after their Done; Esc makes none.
     ///
     /// - Parameters:

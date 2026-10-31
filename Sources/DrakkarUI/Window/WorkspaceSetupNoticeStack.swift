@@ -4,7 +4,7 @@ import DrakkarState
 
 /// The notices of a window's workspace settings:
 /// `✻ Workspaces set up · backend` with Show and Undo after an agent saved them, and
-/// `Workspaces of drakkar aren’t set up` with Ask claude, Set up… and Nothing to set up after
+/// `Workspaces of drakkar aren’t set up` with Ask the agent, Set up… and Nothing to set up after
 /// `create_workspaces` made workspaces in a project never set up.
 ///
 /// The store decides which notices exist; this draws them and reports the ones that closed. They

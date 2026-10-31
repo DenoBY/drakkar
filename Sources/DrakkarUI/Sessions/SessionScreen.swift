@@ -13,7 +13,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
     private let pathBar = Panel(fill: Theme.Color.surfaceSidebar, edges: [.bottom])
     private let back = BackLink()
     private let slash = TextLabel("/", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
-    private let glyph = TextLabel("✻", style: DesignTokens.Text.body, color: Theme.Color.accent)
+    private let glyph: TextLabel
     private let titleLabel = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
     private let favourite = FavouriteButton()
     private let sessionBar = Panel(fill: Theme.Color.surfaceChrome, edges: [.bottom])
@@ -70,6 +70,8 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
     init(store: SessionsStore, viewer: SessionViewer) {
         self.store = store
         self.viewer = viewer
+        let agent = viewer.summary.agent
+        glyph = TextLabel(agent.mark, style: DesignTokens.Text.body, color: agent.markColor)
         transcript = TranscriptView(projectRoot: store.project.project.root)
         super.init(fill: Theme.Color.surfaceTerminal)
         matchLabel.font = SessionFonts.matchCount
@@ -198,7 +200,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         shownItems = items
         transcript.setItems(items)
         if first, !items.isEmpty {
-            // A session opens at its last prompt, as Claude Code shows it on resume; the view
+            // A session opens at its last prompt, as the agent shows it on resume; the view
             // can scroll only once it has a width.
             opensAtLastPrompt = true
             needsLayout = true

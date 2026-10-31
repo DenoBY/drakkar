@@ -450,6 +450,7 @@ private struct BoardSessions: SessionStore {
             let updated = date(daysAgo: session.daysAgo, time: session.time)
             return SessionSummary(
                 id: session.id == "s5" ? "7f3a2c1e-4b6d-4e0a-9c3f-2a1b0c9d8e7f" : session.id,
+                agent: .claude,
                 cwd: cwd,
                 title: session.title,
                 titleSource: .generated,

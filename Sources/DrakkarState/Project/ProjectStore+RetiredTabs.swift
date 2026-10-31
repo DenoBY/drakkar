@@ -5,7 +5,7 @@ import Foundation
 extension ProjectStore {
     // MARK: - Retired tabs
 
-    /// How long Resume waits for a retired agent's old claude to end: it was hung up, and its terminal
+    /// How long Resume waits for a retired agent's old process to end: it was hung up, and its terminal
     /// kills it 5 s later.
     static let retiredExitWait: Duration = .seconds(8)
 
@@ -71,7 +71,7 @@ extension ProjectStore {
     }
 
     /// Gives back the agents the removal `batch` retired in the folders `keys`, whose folders stayed or
-    /// came back with Undo: each is a stopped claude there, which Restart brings back.
+    /// came back with Undo: each is a stopped agent there, which Restart brings back.
     func restoreRetiredTabs(batch: UUID, at keys: Set<String>) {
         for tab in tabs {
             let restored = tab.orderedPanes.filter { pane in
@@ -105,11 +105,11 @@ extension ProjectStore {
 
     /// Resumes a retired agent's conversation in its own pane and tab.
     ///
-    /// The same session goes on (`claude --resume`) in the folder its copy merged into, or the main
+    /// The same session goes on (resumed) in the folder its copy merged into, or the main
     /// checkout when that one is gone or there was no merge. The agent's sessions are found from any
     /// folder, so the transcript stays where it is.
     ///
-    /// The old claude ends first: two processes must not write one transcript. When the transcript is not
+    /// The old process ends first: two processes must not write one transcript. When the transcript is not
     /// found, the agent's program is not, the old one does not end or the folder went meanwhile, the pane stays
     /// retired and a notice says why. Afterwards the tab belongs to that folder.
     package func resumeRetired(_ pane: PaneModel) async {
