@@ -758,6 +758,10 @@ extension ReviewStore {
             target: base,
             undo: result.trashed.isEmpty ? nil : DeleteUndo(batch: batch, name: workspace.name)
         )
+        if gone {
+            let undo = project.app?.trash.holds(batch) == true ? batch : nil
+            project.recordInBacklog(.deleted(workspace: PathKey.normalized(workspace.path), batch: undo))
+        }
         // A folder that stayed keeps its agents, stopped.
         project.app?.restoreRetiredTabs(batch: batch, in: snapshot.members.map(\.path))
         return gone

@@ -141,9 +141,13 @@ extension ProjectStore {
         guard !rows.isEmpty, rows.count == group.members.count else { return }
         let merged = rows.filter(\.isMerged)
         if let first = merged.first, rows.allSatisfy({ $0.isMerged || $0.commitsAhead == 0 }) {
-            if !model.isMerged { model.markMerged(tip: first.mergedTip, commit: first.mergeCommit) }
+            if !model.isMerged {
+                model.markMerged(tip: first.mergedTip, commit: first.mergeCommit)
+                noteMergedInBacklog(model, commit: first.mergeCommit, wholeGroup: true)
+            }
         } else if model.isMerged, rows.contains(where: { !$0.isMerged && ($0.commitsAhead ?? 0) > 0 }) {
             model.markMerged(tip: nil)
+            noteMergeUndoneInBacklog(model)
         }
     }
 
@@ -214,14 +218,25 @@ extension ProjectStore {
 
     /// Creates a workspace of this folder of several repositories with the projects `request.projects`
     /// names and shows what went wrong, as ``newWorkspace(_:)`` does for one repository.
-    func newGroupWorkspace(_ request: NewWorkspaceRequest) async {
-        guard case .failure(let failure) = await createGroupWorkspace(request) else { return }
+    ///
+    /// - Parameters:
+    ///   - request: Branch, task, the agent and the projects with their bases.
+    ///   - quietWhenTaken: Shows nothing when the branch turns out taken: the caller tries another name.
+    /// - Returns: How the creation ended.
+    @discardableResult
+    func newGroupWorkspace(_ request: NewWorkspaceRequest, quietWhenTaken: Bool = false) async
+        -> WorkspaceCreationResult
+    {
+        let result = await createGroupWorkspace(request)
+        guard case .failure(let failure) = result else { return result }
+        if quietWhenTaken, failure.isTakenBranch { return result }
         switch failure {
         case .refused(let card):
             workspaceError = card
         case .notARepository, .needsFirstCommit, .branchName, .unavailable:
             notice = .failure(title: "Workspace not created", detail: failure.message)
         }
+        return result
     }
 
     /// Creates a workspace of this folder of several repositories: its folder, a worktree of each project
@@ -424,6 +439,7 @@ extension ProjectStore {
         )
         model.groupID = group.id
         followRequesterSession(of: model)
+        linkBacklogTask(of: request, to: model)
         creatingWorkspaces.removeAll { $0.id == pending }
         reportProblems(of: created)
         // A trial starts no agent: its runs answer `try_workspace_setup`.
@@ -577,6 +593,7 @@ extension ProjectStore {
             )
         }
         app?.keepGroup(group)
+        recordInBacklog(.projectAdded(name: project.name, workspace: PathKey.normalized(workspace.path)))
         if let problem = Self.setupProblem(of: created) {
             notice = .failure(title: "Added \(project.name) to \(workspace.name) with problems", detail: problem)
         } else {

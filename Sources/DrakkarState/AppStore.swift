@@ -215,6 +215,7 @@ package final class AppStore {
         flows.app = self
         flowChecks.app = self
         trash.onPurge = { [weak self] result in self?.notePurge(result) }
+        trash.onBatchGone = { [weak self] batch in self?.noteBatchPurgedInBacklogs(batch) }
     }
 
     /// How long the agent of `kind` whose last background subagent stopped, or whose end of turn was sent the

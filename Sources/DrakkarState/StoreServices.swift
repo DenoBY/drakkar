@@ -275,6 +275,9 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
     /// True for a trial workspace of `try_workspace_setup`: no agent starts and nothing asks "Run this
     /// setup?"; its marker says so.
     package var setupTrial = false
+    /// The number of the backlog task the workspace is made for; the task goes in progress there once it
+    /// is made, also after "Set up workspaces?" answered.
+    package var backlogTask: Int?
 
     package init(
         branchType: String? = nil,
@@ -287,7 +290,8 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         parentBranch: String? = nil,
         createdBy: WorkspaceCreator = .user,
         requester: AgentRequester = AgentRequester(),
-        startsWithTask: Bool = false
+        startsWithTask: Bool = false,
+        backlogTask: Int? = nil
     ) {
         self.branchType = branchType
         self.branchName = branchName
@@ -300,6 +304,7 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         self.createdBy = createdBy
         self.requester = requester
         self.startsWithTask = startsWithTask
+        self.backlogTask = backlogTask
     }
 }
 
@@ -396,6 +401,14 @@ package enum WorkspaceCreationFailure: Error {
         case .branchName(let problem): problem.message
         case .unavailable(let message): message
         case .refused(let error): [error.explanation, error.gitMessage].compactMap(\.self).joined(separator: " ")
+        }
+    }
+
+    /// True when the branch the request names exists already, here or in a project of the workspace.
+    var isTakenBranch: Bool {
+        switch self {
+        case .branchName(.taken), .branchName(.takenIn): true
+        default: false
         }
     }
 }

@@ -23,6 +23,7 @@ extension ProjectStore {
             // Read after await: a merge that finished meanwhile set a new tip.
             guard workspace.mergedTip == tip, workspace.mergeCommit == commit, head != tip || lost else { return }
             workspace.markMerged(tip: nil)
+            noteMergeUndoneInBacklog(workspace)
         } catch {
             Self.log.error("Checking a merged workspace failed: \(String(describing: error), privacy: .private)")
         }

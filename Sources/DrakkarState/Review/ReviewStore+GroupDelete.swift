@@ -208,6 +208,8 @@ extension ReviewStore {
         if folderStays {
             keepWhatStayed(of: facts, kept: kept, app: app)
         } else {
+            let undo = app.trash.holds(batch) ? batch : nil
+            project.recordInBacklog(.deleted(workspace: PathKey.normalized(workspace.path), batch: undo))
             app.forgetGroup(group.id)
             for copy in project.copies where keys.contains(PathKey.normalized(copy.path)) {
                 if target === copy { pick(project.main) }

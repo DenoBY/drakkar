@@ -31,6 +31,9 @@ package enum BacklogEvent: Sendable, Hashable {
     case batchPurged(UUID)
     /// The project `name` was added to the workspace of a folder of several repositories.
     case projectAdded(name: String, workspace: String)
+    /// The task numbered `task` is worked on in `link` now: the workspace Start agent or an agent made for
+    /// it is there. Unlike ``Backlog/take(_:link:listed:)`` it waits for the saved backlog.
+    case taken(task: Int, link: BacklogLink)
 }
 
 /// A project's backlog: its tasks, in the order the list shows them, and the next task's number.
@@ -242,6 +245,12 @@ package struct Backlog: Sendable, Hashable {
             task.deletion = nil
         case .projectAdded(let name, let path) where task.isWorked(in: path) && !task.projects.contains(name):
             task.projects.append(name)
+        case .taken(let number, let link) where task.number == number:
+            task.status = .inProgress
+            task.link = link
+            task.doneAt = nil
+            task.commit = nil
+            task.deletion = nil
         default:
             break
         }

@@ -205,6 +205,18 @@ struct BacklogTests {
         #expect(!addedChanged)
     }
 
+    @Test("A workspace made for a task puts it in progress there and forgets an earlier Delete")
+    func taken() throws {
+        var backlog = try Self.started()
+        backlog.apply(.deleted(workspace: Self.workspace.path, batch: UUID()))
+        backlog.apply(.taken(task: 1, link: .workspace(Self.parent)))
+        #expect(backlog.task(1)?.status == .inProgress)
+        #expect(backlog.task(1)?.link == .workspace(Self.parent))
+        #expect(backlog.task(1)?.deletion == nil)
+        let otherChanged = backlog.apply(.taken(task: 9, link: .workspace(Self.workspace)))
+        #expect(!otherChanged)
+    }
+
     @Test("A project added to the task's workspace joins its projects once")
     func projectAdded() throws {
         var backlog = try Self.started()

@@ -34,6 +34,8 @@ final class TrashKeeper {
     var undo = TrashKeeper.undoWindow
     /// Gets what each purge Drakkar starts by itself did, after the Undo window or at a sweep.
     var onPurge: ((PurgeResult) -> Void)?
+    /// Gets each Delete whose Undo is over: its batch was purged.
+    var onBatchGone: ((UUID) -> Void)?
     private let services: StoreServices
     /// When this run started: the sweep purges entries left from before at once.
     private let launched: Date
@@ -116,6 +118,7 @@ final class TrashKeeper {
         batches[batch] = nil
         note(result)
         onPurge?(result)
+        onBatchGone?(batch)
     }
 
     /// Purges the trash left from earlier runs now and every ``sweepInterval``.
@@ -153,6 +156,7 @@ final class TrashKeeper {
         let result = await services.worktrees.purge(due, teardown: .run(limit: Self.teardownLimit))
         note(result)
         onPurge?(result)
+        for batch in Set(due.map(\.batch)) { onBatchGone?(batch) }
     }
 
     /// Returns the entries whose teardown failed at the purge, still in the trash.
@@ -212,6 +216,8 @@ extension AppStore {
         defer { trash.finishUndo(batch) }
         let failures = await services.worktrees.restore(kept.records)
         if let group = kept.group { await restoreGroup(group) }
+        // A workspace that stayed in the trash, such as when another took its folder, takes no task back.
+        if failures.isEmpty { noteDeletionUndoneInBacklogs(batch) }
         // A project of a folder of several repositories is read by a member store, which no window shows;
         // the members go first, as the folder's own store reads its workspaces from them.
         let readers = Set(kept.records.map(\.projectRoot)).flatMap { root in

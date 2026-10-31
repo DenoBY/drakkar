@@ -527,6 +527,8 @@ extension ReviewStore {
         guard let project else { return MergedWorkspace() }
         // A rebase gives the branch new commits; the other ways merged the tip the dialog showed.
         await markMerged(facts.workspace, tip: way == .rebase ? nil : facts.tip, into: facts.into)
+        // Told even when reading the merge commit failed: the merge went through.
+        project.noteMergedInBacklog(facts.workspace, commit: facts.workspace.mergeCommit)
         var merged = MergedWorkspace()
         if facts.workspace.syncsAgentFiles { merged.agentFiles = await carryAgentFiles(of: facts.workspace) }
         if case .keptInStash(let commit) = uncommitted { merged.stash = commit }
