@@ -41,11 +41,12 @@ enum WorkspaceScenario {
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "Open a repository: New claude tab runs the stand-in claude, branch main; New workspace fix-login from the "
-            + "form: Set up workspaces for shop? answered Nothing to set up; worktree, branch, row, tab; the lit row, "
-            + "no tooltip; an agent's workspace listed in WORKSPACES; claude deletes another with delete_workspace, "
-            + "refused while its agent starts; claude in fix-login leaves tail | ugrep running; Delete asks nothing for "
-            + "it, stops it, moves fix-login to the trash and keeps claude's tab with its last screen and the deleted "
-            + "strip; Resume goes on with the same session in main; the next ⌘N does not ask"
+            + "form, ↵ in its name field: Set up workspaces for shop? answered Nothing to set up; worktree, branch, "
+            + "row, tab; the lit row, no tooltip; an agent's workspace listed in WORKSPACES; claude deletes another "
+            + "with delete_workspace, refused while its agent starts; claude in fix-login leaves tail | ugrep running; "
+            + "Delete asks nothing for it, ↵ does not confirm, ⌘↵ stops it, moves fix-login to the trash and keeps "
+            + "claude's tab with its last screen and the deleted strip; Resume goes on with the same session in main; "
+            + "the next ⌘N does not ask"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -103,12 +104,13 @@ enum WorkspaceScenario {
             try ScenarioCheckFailure.requireEqual(field.string, name, "the name field")
             let create = try s.ui.button("Create workspace", in: window, inside: dialog)
             try s.check(create.isEnabled, "Create workspace enabled", got: "disabled")
+            // New workspace confirms on ↵, from its name field too.
+            _ = try s.ui.label("↵ create · Esc cancel", in: window, inside: dialog)
         }
         await s.shot("new-workspace", of: window)
 
-        try await s.step("Click Create workspace") {
-            let dialog = try s.ui.requireDialog("New workspace", in: window)
-            try s.user.press(try s.ui.button("Create workspace", in: window, inside: dialog))
+        try await s.step("Press ↵ in the name field") {
+            s.user.type("\n", in: window)
         } expect: {
             // shop was never set up: the first New workspace asks first.
             let dialog = try s.ui.requireDialog(question, in: window)
@@ -301,14 +303,22 @@ enum WorkspaceScenario {
             _ = try s.ui.label("ugrep", in: window, inside: dialog)
             let ugrep = try s.found(leftBehind.last, "the pid of ugrep")
             _ = try s.ui.label("left by an agent · stopped first (pid \(ugrep))", in: window, inside: dialog)
+            // A deletion confirms on ⌘↵ only.
+            _ = try s.ui.label("⌘↵ delete · Esc cancel", in: window, inside: dialog)
         }
         await s.shot("delete", of: window)
 
+        try await s.step("Press ↵") {
+            s.user.pressInFocus("\r", [], in: window)
+        } expect: {
+            _ = try s.ui.requireDialog("Delete workspace", in: window)
+            try s.check(s.disk.exists(made.path), "the worktree folder kept", got: "it is gone")
+        }
+
         let commonDir = try await s.disk.commonDir(of: repo)
         var kept: TabModel?
-        try await s.step("Confirm the deletion", within: .seconds(30)) {
-            let dialog = try s.ui.requireDialog("Delete workspace", in: window)
-            try s.user.press(try confirmButton(in: dialog, window: window, ui: s.ui))
+        try await s.step("Press ⌘↵ to delete", within: .seconds(30)) {
+            try s.user.press("\r", .command, in: window)
         } expect: {
             try s.check(s.ui.dialog("Delete workspace", in: window) == nil, "the dialog closed", got: "still open")
             try s.check(!s.disk.exists(made.path), "the worktree folder gone", got: "it is still there")
@@ -579,12 +589,6 @@ enum WorkspaceScenario {
     private static func same(_ first: URL, _ second: URL) -> Bool {
         first.standardizedFileURL.resolvingSymlinksInPath().path
             == second.standardizedFileURL.resolvingSymlinksInPath().path
-    }
-
-    /// The button that runs the deletion: `Delete workspace`, or `Delete anyway` while a program runs in it.
-    private static func confirmButton(in dialog: DialogView, window: NSWindow, ui: UIProbe) throws -> ChromeButton {
-        if let plain = try? ui.button("Delete workspace", in: window, inside: dialog) { return plain }
-        return try ui.button("Delete anyway", in: window, inside: dialog)
     }
 
     /// Writes the transcript of `session` as Claude Code does, a prompt and its answer, where sessions

@@ -56,7 +56,7 @@ enum AgentCopiesScenario {
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "A subagent's copy shows as ⑂ 1 agent worktree under YOUR BRANCH, working while its subagent runs; "
-            + "its finish rings nothing; Delete… asks and moves it to the trash; "
+            + "its finish rings nothing; Delete… asks, ⌘↵ moves it to the trash; "
             + "a copy's edits of agent files land in main through its links and the copy goes at its stop; "
             + "a declined call's empty copy stops working and goes at the main agent's Stop; a process a stopped "
             + "subagent left in its copy keeps it working until killed, then the clean copy goes by itself; "
@@ -201,13 +201,14 @@ enum AgentCopiesScenario {
             )
             let run = try s.ui.button("Delete agent worktree", in: window, inside: dialog)
             try s.check(run.isEnabled, "Delete agent worktree enabled", got: "disabled")
+            // A deletion confirms on ⌘↵ only.
+            _ = try s.ui.label("⌘↵ delete · Esc cancel", in: window, inside: dialog)
         }
         await s.shot("delete", of: window)
 
         let commonDir = try await s.disk.commonDir(of: repo)
-        try await s.step("Confirm the deletion", within: .seconds(30)) {
-            let dialog = try s.ui.requireDialog("Delete agent worktree", in: window)
-            try s.user.press(try s.ui.button("Delete agent worktree", in: window, inside: dialog))
+        try await s.step("Press ⌘↵ to delete", within: .seconds(30)) {
+            try s.user.press("\r", .command, in: window)
         } expect: {
             try s.check(s.ui.dialog("Delete agent worktree", in: window) == nil, "the dialog closed", got: "still open")
             try s.check(!s.disk.exists(copy), "the copy's folder gone", got: "it is still there")
