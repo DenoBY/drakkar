@@ -226,7 +226,13 @@ final class DiffContentView: NSView {
         }
         let prepared = lineCache[index] ?? prepare(line, index: index, picked: isPicked)
         lineCache[index] = prepared
-        renderer.draw(prepared, x: columns.codeX, rowTop: top, baseline: metrics.baseline, in: context)
+        renderer.draw(
+            prepared,
+            x: columns.codeX,
+            row: top..<(top + metrics.rowHeight),
+            baseline: metrics.baseline,
+            in: context
+        )
         if line.endsWithoutLineBreak { drawLineBreakNote(after: prepared, top: top) }
     }
 

@@ -1462,7 +1462,7 @@ private final class MergeEditorCanvas: ClipWidthView {
                 renderer.draw(
                     prepared,
                     x: textX - shift,
-                    rowTop: top,
+                    row: top..<(top + Dims.row),
                     baseline: CodeTextView.centredBaseline,
                     in: context
                 )

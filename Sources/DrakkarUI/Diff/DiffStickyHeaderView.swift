@@ -63,7 +63,7 @@ final class DiffStickyHeaderView: NSView {
         // The code passes under the number, as the rows' code passes under their gutter.
         context.clip(to: bounds.divided(atDistance: columns.codeX, from: .minXEdge).remainder)
         context.translateBy(x: -scrollX, y: 0)
-        renderer.draw(code, x: columns.codeX, rowTop: 0, baseline: metrics.baseline, in: context)
+        renderer.draw(code, x: columns.codeX, row: 0..<metrics.rowHeight, baseline: metrics.baseline, in: context)
         context.restoreGState()
         let number = String(definition.line) as NSString
         let attributes: [NSAttributedString.Key: Any] = [

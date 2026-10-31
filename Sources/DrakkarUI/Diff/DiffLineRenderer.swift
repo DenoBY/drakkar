@@ -28,6 +28,15 @@ package struct LineHighlight: Sendable, Hashable {
             case .selection: Theme.Color.diffSelection.nsColor
             }
         }
+
+        /// Whether it fills the whole row, so a changed word reads as one block with its line's fill; search hits
+        /// and picked text keep to the font's height.
+        var fillsRow: Bool {
+            switch self {
+            case .addedWord, .removedWord, .changeWord, .conflictWord: true
+            case .searchMatch, .currentSearchMatch, .selection: false
+            }
+        }
     }
 
     /// UTF-16 offsets in the line.
@@ -59,10 +68,17 @@ package struct DiffLineRenderer {
         self.paragraph = paragraph
     }
 
+    /// A highlight laid out on a prepared line: its left and right edges and how it fills.
+    struct Fill {
+        let span: Range<CGFloat>
+        let color: NSColor
+        let fillsRow: Bool
+    }
+
     /// A prepared line, ready to draw many times.
     package struct Line {
         let ctLine: CTLine
-        let highlights: [(rect: CGRect, color: NSColor)]
+        let highlights: [Fill]
         let length: Int
 
         /// Width of the text in points.
@@ -110,13 +126,13 @@ package struct DiffLineRenderer {
             SyntaxAttributes.add(token, to: string, range: range)
         }
         let ctLine = CTLineCreateWithAttributedString(string)
-        let rects = highlights.compactMap { highlight -> (CGRect, NSColor)? in
+        let fills = highlights.compactMap { highlight -> Fill? in
             guard let range = Self.clamp(highlight.range, to: length) else { return nil }
             let start = CTLineGetOffsetForStringIndex(ctLine, range.location, nil)
             let end = CTLineGetOffsetForStringIndex(ctLine, range.location + range.length, nil)
-            return (CGRect(x: start, y: 0, width: end - start, height: 0), highlight.fill)
+            return Fill(span: start..<max(start, end), color: highlight.fill, fillsRow: highlight.style.fillsRow)
         }
-        return Line(ctLine: ctLine, highlights: rects, length: length)
+        return Line(ctLine: ctLine, highlights: fills, length: length)
     }
 
     /// Draws a prepared line into a flipped context.
@@ -124,23 +140,30 @@ package struct DiffLineRenderer {
     /// - Parameters:
     ///   - line: The prepared line.
     ///   - x: Left edge of the text.
-    ///   - rowTop: Top of the row.
-    ///   - baseline: Distance from the row top to the baseline; highlights cover the font's
+    ///   - row: Top and bottom of the row, which changed words fill.
+    ///   - baseline: Distance from the row top to the baseline; search hits and picked text cover the font's
     ///     ascender and descender around it.
     ///   - context: A context whose y axis points down.
     package func draw(
         _ line: Line,
         x: CGFloat,
-        rowTop: CGFloat,
+        row: Range<CGFloat>,
         baseline: CGFloat,
         in context: CGContext
     ) {
-        let bandTop = rowTop + baseline - font.ascender
-        let bandHeight = font.ascender - font.descender
+        let rowTop = row.lowerBound
+        let band = (rowTop + baseline - font.ascender)..<(rowTop + baseline - font.descender)
         for highlight in line.highlights {
             context.setFillColor(highlight.color.cgColor)
+            let span = highlight.fillsRow ? row : band
+            let width = highlight.span.upperBound - highlight.span.lowerBound
             context.fill(
-                CGRect(x: x + highlight.rect.minX, y: bandTop, width: highlight.rect.width, height: bandHeight)
+                CGRect(
+                    x: x + highlight.span.lowerBound,
+                    y: span.lowerBound,
+                    width: width,
+                    height: span.upperBound - span.lowerBound
+                )
             )
         }
         context.saveGState()

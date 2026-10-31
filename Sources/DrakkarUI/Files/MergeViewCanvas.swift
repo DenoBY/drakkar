@@ -514,7 +514,13 @@ final class CompareCanvas: ClipWidthView {
                 let top = span.lowerBound + CGFloat(offset) * Dims.row
                 context.saveGState()
                 context.clip(to: CGRect(x: codeX, y: top, width: codeWidth, height: Dims.row))
-                renderer.draw(line, x: textX, rowTop: top, baseline: CodeTextView.centredBaseline, in: context)
+                renderer.draw(
+                    line,
+                    x: textX,
+                    row: top..<(top + Dims.row),
+                    baseline: CodeTextView.centredBaseline,
+                    in: context
+                )
                 if paint == .struck { strike(line, key: key, x: textX, top: top, context: context) }
                 context.restoreGState()
             }
