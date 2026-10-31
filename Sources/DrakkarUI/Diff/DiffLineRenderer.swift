@@ -54,7 +54,7 @@ package struct LineHighlight: Sendable, Hashable {
 /// Draws one line of code: syntax colours, word and search highlights, tabs as four columns.
 ///
 /// Shared by the diff rows and any other code view that wants the same look (the commit
-/// diff, the editor's comparison with the agent's version).
+/// diff, Merge…).
 package struct DiffLineRenderer {
     private let font: NSFont
     private let paragraph: NSParagraphStyle

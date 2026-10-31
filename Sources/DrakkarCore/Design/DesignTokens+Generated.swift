@@ -97,8 +97,6 @@ extension DesignTokens {
         package static let mergeConflictCurrentFill = RGBA(hex: 0xE5776F, alpha: 0.28)
         /// Result and the waiting side of a conflict in Merge… with one side taken; no dotted outline.
         package static let mergeConflictPendingFill = RGBA(hex: 0xE5776F, alpha: 0.08)
-        /// Lines of the side going into the file in Files' comparison with the agent's version once its difference is chosen; the other side's lines are text-muted and struck through.
-        package static let mergeKeptFill = RGBA(hex: 0x629755, alpha: 0.10)
         /// Merge…'s Result marker on lines modified from base, and the dotted outline of a resolved modifying change. status-working toned down.
         package static let mergeMarkerChange = RGBA(hex: 0x77A6CB, alpha: 0.55)
         /// Merge…'s Result marker on lines added to base, and the dotted outline of a resolved adding change. status-done toned down.

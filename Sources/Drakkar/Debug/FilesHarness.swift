@@ -12,9 +12,9 @@ import Foundation
 /// .worktrees/fix-reattach worktree>`, `DRAKKAR_SUPPORT_DIR=<scratch folder>` and
 /// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, scrolled, lsp, link (⌘ held over
 /// `reconnect`: the definition link), quick, quickexcluded (Include
-/// excluded ticked), find, findempty, findbar, replace, conflict, deleted, diff (Show difference: places only the
-/// agent changed, added to or deleted, one only you changed and two both changed), diff-chosen (diff with a side chosen
-/// for each place both changed), savefailed, gitlog, gitlog-nosidebar, editormenu, endline, findclose (Esc after
+/// excluded ticked), find, findempty, findbar, replace, conflict, deleted, diff (Show difference: Merge… with the
+/// places only the agent changed, added to or deleted and the one only you changed taken, two both changed waiting),
+/// diff-chosen (diff with your side taken in one place both changed and the agent's in the other), savefailed, gitlog, gitlog-nosidebar, editormenu, endline, findclose (Esc after
 /// findbar), selection (a selection made backwards), treemenu (the tree
 /// focused, a folder's menu open), mdeditor, mdsplit, mdpreview (README.md in Editor, Split or Preview), markers,
 /// markers-merge (the worktree stopped in a rebase with conflicts in conn.py: Merge… of the bar over it, open),
@@ -163,7 +163,7 @@ final class FilesHarness {
             await deleteUnderEdits(files: files)
         case "conflict", "diff", "diff-chosen":
             await makeConflict(files: files)
-            if state != "conflict" { compare(files: files) }
+            if state != "conflict" { await showDifference(in: window) }
         default:
             await showMarkdownOrMarkers(files: files, window: window)
         }
@@ -280,16 +280,33 @@ final class FilesHarness {
         await settle(1.5)
     }
 
-    /// Opens Show difference; for `diff-chosen`, chooses the agent's `reconnect` and your deletion of the comment,
-    /// as the ✓ buttons would.
-    private func compare(files: FilesStore) {
-        guard let document = files.active else { return }
-        files.compareWithDisk(document)
-        guard state == "diff-chosen", let merge = document.merge else { return }
-        let both = merge.merge.differences.indices.filter { merge.merge.differences[$0].origin == .both }
-        guard both.count == 2 else { return }
-        files.choose(.mine, at: both[1], in: document)
-        files.choose(.theirs, at: both[0], in: document)
+    /// Presses Show difference of the banner; for `diff-chosen`, then takes the agent's `reconnect` and your deletion
+    /// of the comment in Merge…, as » « and × would.
+    private func showDifference(in window: NSWindow) async {
+        views(of: ChromeButton.self, in: window.contentView)
+            .first { !$0.isHiddenOrHasHiddenAncestor && $0.title == "Show difference" }?
+            .onPress?()
+        guard state == "diff-chosen" else { return }
+        // The first conflict is `reconnect`, the second the comment; the gutters are made anew after each press.
+        for (label, right) in [("Accept into Result", true), ("Ignore", false), ("Accept into Result", false)] {
+            await settle(0.4)
+            pressGutterButton(label, right: right, in: window)
+        }
+        await settle(0.4)
+        pressGutterButton("Ignore", right: true, in: window)
+    }
+
+    /// Presses the topmost button VoiceOver calls `label` in Merge…'s left or right gutter.
+    private func pressGutterButton(_ label: String, right: Bool, in window: NSWindow) {
+        guard let root = window.contentView else { return }
+        let middle = root.convert(root.bounds, to: nil).midX
+        let buttons = views(of: NSControl.self, in: root).filter { control in
+            guard !control.isHiddenOrHasHiddenAncestor, control.accessibilityLabel() == label else { return false }
+            return (control.convert(control.bounds, to: nil).midX > middle) == right
+        }
+        // Window coordinates grow upwards.
+        let top = buttons.max { $0.convert($0.bounds, to: nil).midY < $1.convert($1.bounds, to: nil).midY }
+        _ = top?.accessibilityPerformPress()
     }
 
     private func settle(_ seconds: Double = 0.6) async {

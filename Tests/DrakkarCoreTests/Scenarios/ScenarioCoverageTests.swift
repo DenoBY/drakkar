@@ -4,7 +4,7 @@ import Testing
 private let scenarios: [(name: String, paths: ScenarioPaths)] = [
     ("branch-switch", ScenarioPaths("Sources/DrakkarUI/Git/", "Sources/DrakkarState/Git/CheckoutStore.swift")),
     ("review-rollback", ScenarioPaths("Sources/DrakkarUI/Review/", "Sources/DrakkarUI/Diff/")),
-    ("merge-tool", ScenarioPaths("Sources/DrakkarUI/Diff/", "Sources/DrakkarUI/Files/MergeView.swift")),
+    ("merge-tool", ScenarioPaths("Sources/DrakkarUI/Diff/", "Sources/DrakkarUI/Files/MergeEditor.swift")),
 ]
 private let shared = ScenarioPaths("Sources/DrakkarUI/Components/PopupMenu.swift", "Sources/Drakkar/Debug/Scenarios/")
 

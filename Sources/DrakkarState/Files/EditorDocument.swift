@@ -42,8 +42,8 @@ package final class EditorDocument: Identifiable {
     package internal(set) var saveState: SaveState = .saved
     /// The file changed on disk while it had unsaved edits.
     package internal(set) var conflict: ExternalChange?
-    /// The comparison with the version on disk, while it is open.
-    package internal(set) var merge: MergeSession?
+    /// Merge… on the version on disk, while it is open.
+    package internal(set) var diskMerge: DiskMerge?
     /// Zero-based lines that open a conflict region (`<<<<<<<`) while the file is one a stopped merge or
     /// rebase could not merge; empty otherwise.
     package internal(set) var conflictStarts: [Int] = []
@@ -281,22 +281,20 @@ package struct ExternalChange: Sendable, Hashable {
     }
 }
 
-/// The open comparison of your buffer with the version on disk (EditorDiff).
-package struct MergeSession: Sendable, Hashable {
-    package var merge: ThreeWayMerge
-    /// Side chosen for each difference; places only one side changed start chosen.
-    package var choices: [ThreeWayMerge.Side?]
-    /// Index of the difference in focus.
-    package var current: Int
-    /// The disk text compared with.
+/// Merge… open on a file changed on disk under unsaved edits: the versions it compares, as they were when it opened.
+package struct DiskMerge: Sendable, Hashable {
+    /// The text last read or written: what your edits and the change on disk both grew from.
+    package var base: String
+    /// Your text in the tab.
+    package var mine: String
+    /// The text on disk.
     package var theirs: String
-    package var date: Date
+    /// The bytes on disk when Merge… opened; Apply writes only over them, so a newer write is never lost.
+    package var snapshot: DiskSnapshot
+    /// The agent working in the copy, `nil` when nothing runs there.
     package var agent: AgentKind?
-
-    /// Differences still waiting for a side.
-    package var openCount: Int {
-        choices.count { $0 == nil }
-    }
+    /// When the file changed on disk.
+    package var date: Date
 }
 
 /// How much of a file the copy changed, for the status bar and the gutter.

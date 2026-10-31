@@ -1,7 +1,7 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes of the Files mode: tree, tabs, code, Open file, Find in files and the comparison.
+/// Sizes of the Files mode: tree, tabs, code, Open file and Find in files.
 enum FilesMetrics {
     // MARK: - Tree (sidebar)
 
@@ -57,8 +57,6 @@ enum FilesMetrics {
     static let bannerButtonHeight = Scale.length(26)
     /// The failed-save banner's icon: 14 points.
     static let bannerIcon: CGFloat = 14
-    /// The comparison toolbar's separator: 18 high.
-    static let separatorHeight = Scale.length(18)
     /// Delete… confirmation: `width: 440px`.
     static let deleteDialogWidth = Scale.length(440)
     /// "No file open": the mark 56 x 40, 24 above two 30 high rows in a 220 column (10 padding),
@@ -89,7 +87,7 @@ enum FilesMetrics {
     static let codePadding: CGFloat = DesignTokens.Space.Base.s10
     /// Columns between tab stops.
     static let tabColumns = 4
-    /// The gutter's whole width, and where the code starts; the comparison's columns use the same.
+    /// The gutter's whole width, and where the code starts.
     static let gutterWidth: CGFloat = numberColumn + changeBarWidth + gutterDivider
     static let codeOrigin: CGFloat = gutterWidth + codePadding
 

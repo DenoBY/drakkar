@@ -115,6 +115,33 @@ extension MergeEditorInput {
             resultRole: merge.result
         )
     }
+
+    /// Creates the input for a file changed on disk under unsaved edits: your text on the left, the disk's on the
+    /// right, the changes only one side made taken.
+    ///
+    /// - Parameters:
+    ///   - merge: The versions Merge… opens with.
+    ///   - path: The file's path in its copy.
+    ///   - now: The time the age of the change on disk is counted to.
+    init(_ merge: DiskMerge, path: String, now: Date = .now) {
+        let ago = ConflictBanner.age(of: merge.date, now: now)
+        let right =
+            merge.agent.map { Side(name: $0.name, role: "on disk, \(ago)", agent: $0) }
+            ?? Side(name: "Disk", role: "changed \(ago)")
+        let change = merge.agent.map { "\($0.name) changed them" } ?? "the file changed on disk"
+        self.init(
+            path: path,
+            tag: "changed on disk",
+            base: merge.base,
+            left: merge.mine,
+            right: merge.theirs,
+            leftSide: Side(name: "You", role: "not saved"),
+            rightSide: right,
+            resultRole: "your tab after Apply",
+            applyNote: "Where nothing was picked, the Result keeps the lines from before \(change).",
+            takesNonConflicting: true
+        )
+    }
 }
 
 /// The Merge… editor: the left and right versions of a conflicted file read-only, the result between them to
