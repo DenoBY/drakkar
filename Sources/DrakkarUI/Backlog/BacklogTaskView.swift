@@ -5,9 +5,8 @@ import DrakkarState
 /// What the card and the task over the whole area share: the title and the description, read as text and
 /// Markdown or edited together, the selects of the status and the label, the projects and Start agent.
 ///
-/// Edit (or a double click on the title or the description) turns the title into a one-line field and the
-/// description into its Markdown source, both checked for spelling; ⌘↵ or Save saves, Esc or Cancel
-/// cancels and ⌘Z brings the text back; an empty title is not saved.
+/// Edit turns the title into a one-line field and the description into its Markdown source, both checked for
+/// spelling; ⌘↵ or Save saves, Esc or Cancel cancels and ⌘Z brings the text back; an empty title is not saved.
 class BacklogTaskView: Panel, MarkdownPreviewOwner {
     let controller: BacklogController
     /// The task shown, `nil` for none.
@@ -132,31 +131,19 @@ class BacklogTaskView: Panel, MarkdownPreviewOwner {
 
     // MARK: - Edit
 
-    /// Starts editing the shown task, the cursor in the title or the description.
-    func beginEdit(focus: EditFocus = .title) {
+    /// Starts editing the shown task, the cursor in the title.
+    func beginEdit() {
         guard let task else { return }
-        pendingFocus = focus
         controller.beginEdit(task.number)
     }
-
-    enum EditFocus {
-        case title, description
-    }
-
-    private var pendingFocus: EditFocus = .title
 
     private func fillFields(with task: BacklogTask) {
         titleField.text = task.title
         descriptionField.text = task.body
         titleField.isInvalid = false
-        let focus = pendingFocus
-        pendingFocus = .title
         DispatchQueue.main.async { [weak self] in
             guard let self, self.isEditing else { return }
-            switch focus {
-            case .title: self.titleField.focus()
-            case .description: self.descriptionField.focus()
-            }
+            self.titleField.focus()
         }
     }
 
@@ -245,18 +232,6 @@ class BacklogTaskView: Panel, MarkdownPreviewOwner {
     /// Where the Label select opens its list.
     var labelPlacement: PopupMenu.Placement { .belowLeading }
 
-    // MARK: - Mouse
-
-    override func mouseDown(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        guard event.clickCount == 2, !isEditing else { return super.mouseDown(with: event) }
-        if !titleLabel.isHidden, titleLabel.frame.contains(point) {
-            beginEdit(focus: .title)
-        } else if !emptyDescription.isHidden, emptyDescription.frame.contains(point) {
-            beginEdit(focus: .description)
-        }
-    }
-
     // MARK: - MarkdownPreviewOwner
 
     func previewScrolled(toLine line: Double) {}
@@ -274,9 +249,7 @@ class BacklogTaskView: Panel, MarkdownPreviewOwner {
         escape()
     }
 
-    func previewDoubleClicked() {
-        beginEdit(focus: .description)
-    }
+    func previewDoubleClicked() {}
 
     /// Esc outside the edit: the card gives the keys to the list, the task over the whole area goes back to it.
     func escape() {}

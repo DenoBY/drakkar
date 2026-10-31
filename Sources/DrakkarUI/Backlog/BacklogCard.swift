@@ -5,8 +5,8 @@ import DrakkarState
 /// The card of the selected task beside the list: `#31`, Status, Label and ✎; the projects; the title
 /// and the description; Start agent, or where the task is worked on.
 ///
-/// While the task is edited, Cancel and Save take the header's right part and nothing shows under the
-/// description's field.
+/// While the task is edited, Status and Label stay in the header without ✎, and Cancel and Save stand under the
+/// description's field in Start agent's place.
 final class BacklogCard: BacklogTaskView {
     private let editButton = ChromeButton(icon: .pencil, style: .toolbar)
     private let projectsCaption = TextLabel("Projects", style: DesignTokens.Text.small, color: Theme.Color.textBody)
@@ -36,8 +36,7 @@ final class BacklogCard: BacklogTaskView {
         super.render()
         guard let task else { return }
         let editing = isEditing
-        let header: [NSView] = [statusSelect, labelSelect, editButton]
-        header.forEach { $0.isHidden = editing }
+        editButton.isHidden = editing
         projectsCaption.isHidden = !projects.isShown
         placeBlock.show(task, compact: false)
         placeBlock.isHidden = editing || task.status == .todo
@@ -68,28 +67,19 @@ final class BacklogCard: BacklogTaskView {
         var y = Dims.cardTop
         let header = Dims.headerControl
         place(numberLabel, x: left, top: y, height: header, width: numberLabel.fittingWidth)
-        if isEditing {
-            var right = left + width
-            for button in [saveButton, cancelButton] {
-                let buttonWidth = button.intrinsicContentSize.width
-                button.frame = NSRect(x: right - buttonWidth, y: y, width: buttonWidth, height: header)
-                right -= buttonWidth + Dims.headerGap
-            }
-        } else {
-            let icon = Dims.headerIcon
-            editButton.frame = NSRect(x: left + width - icon, y: y + (header - icon) / 2, width: icon, height: icon)
-            // The selects take what ✎ leaves; a narrow card shortens the label's value.
-            var x = numberLabel.frame.maxX + Dims.headerGap
-            let end = editButton.frame.minX - Dims.headerGap
-            let selects = [statusSelect, labelSelect]
-            selects.forEach { $0.showsCaption = true }
-            let wanted = selects.map(\.fittingSize.width).reduce(0, +) + Dims.headerGap
-            if x + wanted > end { selects.forEach { $0.showsCaption = false } }
-            for select in [statusSelect, labelSelect] {
-                let selectWidth = max(0, min(select.fittingSize.width, end - x))
-                select.frame = NSRect(x: x, y: y, width: selectWidth, height: header)
-                x += selectWidth + Dims.headerGap
-            }
+        let icon = Dims.headerIcon
+        editButton.frame = NSRect(x: left + width - icon, y: y + (header - icon) / 2, width: icon, height: icon)
+        // The selects take what ✎ leaves, the whole row while editing; a narrow card shortens the label's value.
+        var x = numberLabel.frame.maxX + Dims.headerGap
+        let end = isEditing ? left + width : editButton.frame.minX - Dims.headerGap
+        let selects = [statusSelect, labelSelect]
+        selects.forEach { $0.showsCaption = true }
+        let wanted = selects.map(\.fittingSize.width).reduce(0, +) + Dims.headerGap
+        if x + wanted > end { selects.forEach { $0.showsCaption = false } }
+        for select in selects {
+            let selectWidth = max(0, min(select.fittingSize.width, end - x))
+            select.frame = NSRect(x: x, y: y, width: selectWidth, height: header)
+            x += selectWidth + Dims.headerGap
         }
         y += header + Dims.cardGap
         if projects.isShown {
@@ -107,6 +97,20 @@ final class BacklogCard: BacklogTaskView {
             placeBlock.frame = NSRect(x: left, y: bottom - height, width: width, height: height)
             bottom -= height + Dims.cardGap
         }
+        if isEditing {
+            var buttonX = left
+            for button in [cancelButton, saveButton] {
+                let buttonWidth = button.intrinsicContentSize.width
+                button.frame = NSRect(
+                    x: buttonX,
+                    y: bottom - Dims.startHeight,
+                    width: buttonWidth,
+                    height: Dims.startHeight
+                )
+                buttonX += buttonWidth + Dims.headerGap
+            }
+            bottom -= Dims.startHeight + Dims.cardGap
+        }
         if !startButton.isHidden {
             let buttonWidth = startButton.intrinsicContentSize.width
             startButton.frame = NSRect(
@@ -117,7 +121,7 @@ final class BacklogCard: BacklogTaskView {
             )
             bottom -= Dims.startHeight + Dims.cardGap
         }
-        layoutText(x: left, top: y, width: width, bottom: isEditing ? bounds.height - Dims.cardBottom : bottom)
+        layoutText(x: left, top: y, width: width, bottom: bottom)
     }
 }
 
