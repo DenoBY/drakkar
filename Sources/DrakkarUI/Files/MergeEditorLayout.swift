@@ -91,6 +91,56 @@ enum MergeEditorFonts {
     static var smallGlyph: NSFont { FilesFonts.codeCaption }
 }
 
+/// One column's rows: its lines one under another from the top, a strip where its unchanged lines fold.
+struct ColumnLayout: Equatable {
+    /// A strip of the column's folded lines.
+    struct Strip: Equatable {
+        var gap: Int
+        var top: CGFloat
+        /// The lines it hides.
+        var lines: Range<Int>
+    }
+
+    /// Top and bottom of the column's rows in each band of the axis, by the band's index; a band with no line
+    /// in the column is a point there, its top and bottom the same.
+    private(set) var segments: [Range<CGFloat>] = []
+    private(set) var strips: [Strip] = []
+    /// Top of each line; `nil` while it is folded.
+    private(set) var tops: [CGFloat?]
+    /// Bottom of the rows laid out so far.
+    private var bottom = MergeEditorMetrics.bodyPadding
+
+    /// Height of the column's rows with the padding above and below.
+    var height: CGFloat { bottom + MergeEditorMetrics.bodyPadding }
+
+    init(lineCount: Int) {
+        tops = Array(repeating: nil, count: lineCount)
+    }
+
+    /// Top of a line, `nil` while it is folded or past the end.
+    func top(of line: Int) -> CGFloat? {
+        tops.indices.contains(line) ? tops[line] : nil
+    }
+
+    /// Puts `lines` one under another under the rows so far, as the column's part of a band.
+    mutating func lay(_ lines: Range<Int>) {
+        let top = bottom
+        for (offset, line) in lines.enumerated() where tops.indices.contains(line) {
+            tops[line] = top + CGFloat(offset) * MergeEditorMetrics.row
+        }
+        bottom += CGFloat(lines.count) * MergeEditorMetrics.row
+        segments.append(top..<bottom)
+    }
+
+    /// Puts a strip hiding `lines` under the rows so far.
+    mutating func fold(_ lines: Range<Int>, gap: Int) {
+        let top = bottom
+        strips.append(Strip(gap: gap, top: top, lines: lines))
+        bottom += MergeEditorMetrics.foldStrip
+        segments.append(top..<bottom)
+    }
+}
+
 /// Where the rows of the Merge… editor go, two ways.
 ///
 /// Each column lays out its own lines one under another, a strip where a run of its unchanged lines is folded
@@ -121,7 +171,7 @@ struct MergeEditorLayout {
     }
 
     /// A run of the axis: unchanged lines, one change, or a strip of folded lines.
-    struct Band: Equatable {
+    struct Band: Equatable, AxisBand {
         enum Kind: Equatable {
             case unchanged
             case change(Int)
@@ -138,59 +188,9 @@ struct MergeEditorLayout {
         var height: CGFloat
         /// The lines each column shows in the band; for a strip, the lines it hides.
         var lines: Lines
-
-        var bottom: CGFloat { top + height }
     }
 
-    /// One column's rows: its lines one under another from the top, a strip where its unchanged lines fold.
-    struct ColumnLayout: Equatable {
-        /// A strip of the column's folded lines.
-        struct Strip: Equatable {
-            var gap: Int
-            var top: CGFloat
-            /// The lines it hides.
-            var lines: Range<Int>
-        }
-
-        /// Top and bottom of the column's rows in each band of the axis, by the band's index; a band with no line
-        /// in the column is a point there, its top and bottom the same.
-        private(set) var segments: [Range<CGFloat>] = []
-        private(set) var strips: [Strip] = []
-        /// Top of each line; `nil` while it is folded.
-        private(set) var tops: [CGFloat?]
-        /// Bottom of the rows laid out so far.
-        private var bottom = MergeEditorMetrics.bodyPadding
-
-        /// Height of the column's rows with the padding above and below.
-        var height: CGFloat { bottom + MergeEditorMetrics.bodyPadding }
-
-        fileprivate init(lineCount: Int) {
-            tops = Array(repeating: nil, count: lineCount)
-        }
-
-        /// Top of a line, `nil` while it is folded or past the end.
-        func top(of line: Int) -> CGFloat? {
-            tops.indices.contains(line) ? tops[line] : nil
-        }
-
-        /// Puts `lines` one under another under the rows so far, as the column's part of a band.
-        fileprivate mutating func lay(_ lines: Range<Int>) {
-            let top = bottom
-            for (offset, line) in lines.enumerated() where tops.indices.contains(line) {
-                tops[line] = top + CGFloat(offset) * MergeEditorMetrics.row
-            }
-            bottom += CGFloat(lines.count) * MergeEditorMetrics.row
-            segments.append(top..<bottom)
-        }
-
-        /// Puts a strip hiding `lines` under the rows so far.
-        fileprivate mutating func fold(_ lines: Range<Int>, gap: Int) {
-            let top = bottom
-            strips.append(Strip(gap: gap, top: top, lines: lines))
-            bottom += MergeEditorMetrics.foldStrip
-            segments.append(top..<bottom)
-        }
-    }
+    typealias ColumnLayout = DrakkarUI.ColumnLayout
 
     private(set) var bands: [Band] = []
     /// Height of the axis: all the bands with the padding above and below.
@@ -338,10 +338,33 @@ struct MergeEditorLayout {
 
 // MARK: - Scrolling together
 
+/// A run of an axis that lines columns up: where it runs along the axis.
+protocol AxisBand {
+    var top: CGFloat { get }
+    var height: CGFloat { get }
+}
+
+extension AxisBand {
+    var bottom: CGFloat { top + height }
+}
+
+/// Columns whose rows line up along one axis they scroll along together: the axis runs in bands, and each column
+/// lays out its part of every band, a point where it has no line there.
+protocol AlignedRows {
+    associatedtype Column
+    associatedtype Band: AxisBand
+    /// The axis's bands, top to bottom.
+    var bands: [Band] { get }
+    /// Height of the axis: all the bands with the padding above and below.
+    var height: CGFloat { get }
+    /// The rows of one column, a segment for each band.
+    func column(_ column: Column) -> ColumnLayout
+}
+
 /// How the columns scroll along the axis: the rows a band of the axis holds at the anchor, a quarter down the rows
 /// on screen, are the column's rows of that band, as far into them as the anchor is into the band. Unchanged lines
 /// stay side by side; while a band runs taller than a column's part of it, the column waits.
-extension MergeEditorLayout {
+extension AlignedRows {
     /// Where `y` of the axis falls in a column's rows: as far into the column's part of its band as `y` is into the
     /// band, scaled to the part's height; above and under the bands, as far from their ends.
     func columnY(_ y: CGFloat, in column: Column) -> CGFloat {
@@ -428,11 +451,18 @@ extension MergeEditorLayout {
         return min(max(0, axis), max(0, height - viewport))
     }
 
-    /// The axis offset that brings a change's first rows in every column to the anchor: the start of its band, where
-    /// each column's part of it starts.
+    /// The axis offset that brings a band's first rows in every column to the anchor: the band's top, where each
+    /// column's part of it starts.
+    func offset(revealing band: Band, viewport: CGFloat) -> CGFloat {
+        min(max(0, band.top - viewport * MergeEditorMetrics.anchor), max(0, height - viewport))
+    }
+}
+
+extension MergeEditorLayout: AlignedRows {
+    /// The axis offset that brings a change's first rows in every column to the anchor: the start of its band.
     func offset(revealing change: Int, viewport: CGFloat) -> CGFloat? {
         guard let band = bands.first(where: { $0.kind == .change(change) }) else { return nil }
-        return min(max(0, band.top - viewport * MergeEditorMetrics.anchor), max(0, height - viewport))
+        return offset(revealing: band, viewport: viewport)
     }
 }
 
