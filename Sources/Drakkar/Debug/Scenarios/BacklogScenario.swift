@@ -1,0 +1,493 @@
+import AppKit
+import DrakkarCore
+import DrakkarServices
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// The Backlog (⌘5) from the first task to Undo: ⇧⌘B adds a bug, the agent in main adds a feature through
+/// `backlog_add`, Start agent takes each to a workspace of its own, a merge into main finishes one, and a
+/// Delete of the other's workspace sends it back to Todo until Undo brings it back in progress.
+///
+/// The first Start agent of a project that was never set up asks "Set up workspaces for shop?" first; the task
+/// goes in progress once Nothing to set up makes the workspace. The claude in main lists the backlog tools
+/// while it runs, as every agent gets them from the server's `tools/list`.
+enum BacklogScenario {
+    static let bugTitle = "Git log keeps the old branch after checkout in a workspace"
+    static let bugBody = "Steps: check out another branch in a workspace, open the Git log."
+    /// The branch Start agent makes for ``bugTitle`` with the bug label: three words, the type from the label.
+    static let bugBranch = "fix/git-log-keeps"
+    static let featureTitle = "Export the orders as CSV"
+    static let featureBranch = "feature/export-orders-csv"
+    static let question = "Set up workspaces for shop?"
+
+    static let scenario = Scenario(
+        block: .backlog,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Backlog/",
+            "Sources/DrakkarState/Backlog/",
+        ).adding(Scenarios.newWorkspace, Scenarios.deleteWorkspace),
+        summary:
+            "Backlog ⌘5: empty, ⇧⌘B adds #1 bug with ⌘↵ add · Esc cancel, ↵ in the title moves to the description; "
+            + "the claude in main lists the backlog tools and adds #2 with backlog_add at the top of Todo; Start "
+            + "agent on #1 asks Set up workspaces for shop?, Nothing to set up makes fix/git-log-keeps and puts #1 "
+            + "in progress, the window stays in Backlog; the row menu's Start agent in new workspace takes #2 to "
+            + "feature/export-orders-csv; Merge into main from Review puts #1 in Done with the merge commit; Delete "
+            + "of #2's workspace puts #2 back in Todo, #1 stays done, Undo brings #2 back in progress"
+    ) { s in
+        let repo = try await s.prepare("Make the repository shop on main") {
+            try await s.disk.makeGitRepository("shop")
+        }
+        let window = try await s.openProject(repo)
+        let project = try s.ui.project(at: repo)
+        let backlog = try s.found(project.rootBacklog, "the backlog of shop")
+
+        try await s.step("Press ⌘5 (Backlog)") {
+            try s.user.press("5", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            try s.check(backlog.isLoaded, "the saved backlog read", got: "not yet")
+            _ = try s.ui.label("Backlog is empty", in: window)
+            _ = try s.ui.button("New task", in: window)
+        }
+        await s.shot("empty", of: window)
+
+        try await addBug(backlog: backlog, window: window, s: s)
+        try await addByAgent(project: project, backlog: backlog, window: window, s: s)
+        try await startBug(project: project, backlog: backlog, window: window, s: s)
+        try await startFeature(project: project, backlog: backlog, window: window, s: s)
+        try await mergeBug(project: project, backlog: backlog, repo: repo, window: window, s: s)
+        try await deleteAndUndo(project: project, backlog: backlog, window: window, s: s)
+    }
+
+    // MARK: - Adding
+
+    /// ⇧⌘B from the empty Backlog: a title, ↵ to the description, the bug label, ⌘↵ adds #1 to Todo.
+    private static func addBug(backlog: BacklogStore, window: NSWindow, s: ScenarioContext) async throws {
+        let title = "Add to Backlog"
+        try await s.step("Press ⇧⌘B (Add to Backlog…)") {
+            try s.user.press("B", .command, in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            // A description is several lines: ⌘↵ adds.
+            _ = try s.ui.label("⌘↵ add · Esc cancel", in: window, inside: dialog)
+            _ = try s.ui.label("shop · Todo · #1", in: window, inside: dialog)
+            let add = try s.ui.button("Add", in: window, inside: dialog)
+            try s.check(!add.isEnabled, "Add off without a title", got: "on")
+            try s.check(window.firstResponder is NSTextView, "the title focused", got: s.ui.focus(in: window))
+        }
+
+        try await s.step("Type the title and press ↵") {
+            s.user.type(bugTitle + "\n", in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            try s.check(s.ui.button("Add", in: window, inside: dialog).isEnabled, "Add on", got: "off")
+            // ↵ in the title moves to the description rather than adding.
+            try s.check(backlog.tasks.isEmpty, "nothing added on ↵", got: "\(backlog.tasks.map(\.title))")
+            let editor = try s.found(window.firstResponder as? NSTextView, "a text view focused")
+            try s.check(
+                editor.accessibilityLabel() == "Description",
+                "the description focused",
+                got: s.ui.focus(in: window)
+            )
+        }
+
+        try await s.step("Type the description and pick the bug label") {
+            s.user.type(bugBody, in: window)
+            let dialog = try s.ui.requireDialog(title, in: window)
+            try s.user.press(try labelSegment("bug", in: dialog, s: s))
+        } expect: {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            let bug = try labelSegment("bug", in: dialog, s: s)
+            try s.check(bug.accessibilityValue() as? Bool == true, "bug picked", got: "not picked")
+        }
+        await s.shot("add-dialog", of: window)
+
+        try await s.step("Press ⌘↵ to add") {
+            try s.user.press("\r", .command, in: window)
+        } expect: {
+            try s.check(s.ui.dialog(title, in: window) == nil, "the dialog closed", got: "still open")
+            let task = try s.found(backlog.task(1), "task #1")
+            try ScenarioCheckFailure.requireEqual(task.title, bugTitle, "the title of #1")
+            try ScenarioCheckFailure.requireEqual(task.body, bugBody, "the description of #1")
+            try ScenarioCheckFailure.requireEqual(task.label, .bug, "the label of #1")
+            try ScenarioCheckFailure.requireEqual(task.status, .todo, "the status of #1")
+            _ = try row(1, in: window, s: s)
+        }
+        await s.shot("added", of: window)
+    }
+
+    /// The claude of the main checkout lists the backlog tools, then adds #2 with `backlog_add`.
+    private static func addByAgent(
+        project: ProjectStore,
+        backlog: BacklogStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        var claude: PaneModel?
+        try await s.step("Choose File › New Claude Tab", within: .seconds(30)) {
+            try s.user.choose("File", "New Claude Tab", in: window)
+        } expect: {
+            let pane = try s.runningClaude(in: project)
+            try s.requireTyping(into: pane, in: window)
+            claude = pane
+        }
+        let pane = try s.found(claude, "the claude pane in main")
+
+        try await s.step("claude, already running, asks Drakkar for its tools") {
+        } expect: {
+            let names = try await toolNames(as: pane, s: s)
+            for tool in BacklogMCPTools.names.sorted() {
+                try s.check(
+                    names.contains(tool),
+                    "\(tool) among the tools",
+                    got: names.sorted().joined(separator: ", ")
+                )
+            }
+        }
+
+        try await s.step("claude adds a task with backlog_add", within: .seconds(30)) {
+            let arguments = #"{"title":"\#(featureTitle)","label":"feature"}"#
+            s.user.type("mcp \(BacklogMCPTools.backlogAdd) \(arguments)\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
+            try s.check(
+                screen.contains("Added task #2 to the top of Todo."),
+                "the answer naming #2",
+                got: s.tail(screen)
+            )
+            let task = try s.found(backlog.task(2), "task #2")
+            try ScenarioCheckFailure.requireEqual(task.label, .feature, "the label of #2")
+            // A new task goes to the top of Todo.
+            try ScenarioCheckFailure.requireEqual(backlog.tasks.map(\.number), [2, 1], "the order of the tasks")
+        }
+
+        try await s.step("Press ⌘5 (Backlog)") {
+            try s.user.press("5", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            let feature = try row(2, in: window, s: s)
+            let bug = try row(1, in: window, s: s)
+            try s.check(
+                feature.convert(feature.bounds, to: nil).maxY > bug.convert(bug.bounds, to: nil).maxY,
+                "#2 above #1",
+                got: "below"
+            )
+        }
+        await s.shot("agent-added", of: window)
+    }
+
+    // MARK: - Start agent
+
+    /// Start agent in #1's card asks the setup question first; Nothing to set up makes `fix/git-log-keeps`.
+    private static func startBug(
+        project: ProjectStore,
+        backlog: BacklogStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        try await s.step("Click the #1 row") {
+            try s.user.press(try row(1, in: window, s: s))
+        } expect: {
+            try s.check(try row(1, in: window, s: s).isAccessibilitySelected(), "#1 selected", got: "not selected")
+            let start = try s.ui.button("Start agent", in: window)
+            try s.check(start.isEnabled, "Start agent on", got: "off")
+            _ = try s.ui.label(bugTitle, in: window)
+        }
+        await s.shot("card", of: window)
+
+        try await s.step("Click Start agent", within: .seconds(30)) {
+            try s.user.press(try s.ui.button("Start agent", in: window))
+        } expect: {
+            // shop was never set up: the first workspace asks first.
+            let dialog = try s.ui.requireDialog(question, in: window)
+            _ = try s.ui.button("Nothing to set up", in: window, inside: dialog)
+            try s.check(project.workspaces.isEmpty, "no workspace before the answer", got: "one made")
+        }
+
+        try await s.step("Click Nothing to set up", within: .seconds(40)) {
+            let dialog = try s.ui.requireDialog(question, in: window)
+            try s.user.press(try s.ui.button("Nothing to set up", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog(question, in: window) == nil, "the question closed", got: "still open")
+            let workspace = try s.found(
+                project.workspaces.first { $0.branch == bugBranch },
+                "a workspace on \(bugBranch)",
+                got: "workspaces: \(project.workspaces.map { $0.branch ?? $0.folderName })"
+            )
+            try s.check(!project.isPreparing(workspace), "\(bugBranch) made", got: "still being made")
+            let tab = try s.found(project.tab(for: workspace), "a tab of \(bugBranch)")
+            try s.check(tab.primaryKind == .claude, "a claude tab in it", got: "a \(tab.primaryKind) tab")
+            try requireTaken(1, by: workspace, in: project, backlog: backlog, s: s)
+            try s.check(backlog.starting.isEmpty, "no start under way", got: "\(backlog.starting)")
+            // The window stays in Backlog; the agent's tab opens in the background.
+            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            let label = try s.found(try row(1, in: window, s: s).accessibilityLabel(), "the label of #1's row")
+            try s.check(label.contains(workspace.name), "the row naming \(workspace.name)", got: label)
+            _ = try s.ui.button("Go to workspace", in: window)
+        }
+        await s.shot("started", of: window)
+    }
+
+    /// The row menu of #2: Start agent in new workspace makes `feature/export-orders-csv`.
+    private static func startFeature(
+        project: ProjectStore,
+        backlog: BacklogStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let item = "Start agent in new workspace"
+        try await s.step("Right-click the #2 row") {
+            try s.user.rightClick(try row(2, in: window, s: s))
+        } expect: {
+            _ = try s.ui.menuItem(item, in: window)
+            _ = try s.ui.menuItem("Delete", in: window)
+        }
+        await s.shot("row-menu", of: window)
+
+        try await s.step("Click \(item)", within: .seconds(40)) {
+            try s.user.press(try s.ui.menuItem(item, in: window))
+        } expect: {
+            let workspace = try s.found(
+                project.workspaces.first { $0.branch == featureBranch },
+                "a workspace on \(featureBranch)",
+                got: "workspaces: \(project.workspaces.map { $0.branch ?? $0.folderName })"
+            )
+            try s.check(!project.isPreparing(workspace), "\(featureBranch) made", got: "still being made")
+            try requireTaken(2, by: workspace, in: project, backlog: backlog, s: s)
+            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+        }
+    }
+
+    // MARK: - Merge
+
+    /// #1's workspace commits; Go to workspace and Review's Merge into main put #1 in Done with the merge.
+    private static func mergeBug(
+        project: ProjectStore,
+        backlog: BacklogStore,
+        repo: URL,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let workspace = try s.found(project.workspaces.first { $0.branch == bugBranch }, "the workspace of #1")
+        try await s.prepare("claude in \(workspace.name) commits the fix") {
+            try await s.disk.commit("Fix the git log", writing: ["log.txt": "fixed\n"], in: workspace.path)
+        }
+
+        try await s.step("Click the #1 row") {
+            try s.user.press(try row(1, in: window, s: s))
+        } expect: {
+            try s.check(try row(1, in: window, s: s).isAccessibilitySelected(), "#1 selected", got: "not selected")
+            // The card follows on the next pass: its Go to workspace is #1's once its title shows.
+            let card = try s.ui.label(bugTitle, in: window)
+            try s.check(UIProbe.isOnScreen(card), "#1's card", got: "another card")
+            _ = try s.ui.button("Go to workspace", in: window)
+        }
+
+        try await s.step("Click Go to workspace") {
+            try s.user.press(try s.ui.button("Go to workspace", in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            let tab = try s.found(project.activeTab, "an active tab")
+            try s.check(
+                same(tab.workspacePath, workspace.path),
+                "the tab of \(workspace.name) in front",
+                got: "another"
+            )
+        }
+
+        try await s.step("Press ⌘3 (Review of \(workspace.name))", within: .seconds(30)) {
+            try s.user.press("3", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            let merge = try s.ui.button("Merge into main…", in: window)
+            try s.check(merge.isEnabled, "Merge into main… on", got: "off")
+        }
+
+        try await s.step("Click Merge into main…") {
+            try s.user.press(try s.ui.button("Merge into main…", in: window))
+        } expect: {
+            _ = try s.ui.requireDialog("Merge into", in: window)
+        }
+
+        try await s.step("Click Merge", within: .seconds(40)) {
+            let dialog = try s.ui.requireDialog("Merge into", in: window)
+            try s.user.press(try s.ui.button("Merge", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog("Merge into", in: window) == nil, "the dialog closed", got: "still open")
+            try s.check(s.disk.exists(repo.appending(path: "log.txt")), "the fix in main", got: "not merged")
+            let task = try s.found(backlog.task(1), "task #1")
+            try ScenarioCheckFailure.requireEqual(task.status, .done, "the status of #1")
+            let commit = try s.found(task.commit, "the commit of #1")
+            let head = try await s.disk.git(["rev-parse", "HEAD"], in: repo)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            try s.check(head.hasPrefix(commit) || commit.hasPrefix(head), "main's HEAD \(head)", got: commit)
+        }
+
+        try await s.step("Press ⌘5 and unfold Done") {
+            try s.user.press("5", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            // Done starts folded: its heading only.
+            try s.check((try? row(1, in: window, s: s)) == nil, "#1 under the folded Done", got: "shown")
+            _ = try heading("Done", in: window, s: s)
+        }
+
+        try await s.step("Click the Done heading") {
+            try s.user.press(try heading("Done", in: window, s: s))
+        } expect: {
+            let label = try s.found(try row(1, in: window, s: s).accessibilityLabel(), "the label of #1's row")
+            try s.check(label.hasSuffix("merged"), "#1 merged", got: label)
+        }
+        await s.shot("done", of: window)
+    }
+
+    // MARK: - Delete
+
+    /// Delete of #2's workspace from its row's menu puts #2 back in Todo; Undo brings it back in progress.
+    private static func deleteAndUndo(
+        project: ProjectStore,
+        backlog: BacklogStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let workspace = try s.found(project.workspaces.first { $0.branch == featureBranch }, "the workspace of #2")
+        let name = workspace.name
+        try await s.step("Press ⌘1 (Workspaces)") {
+            try s.user.press("1", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try s.check(UIProbe.isOnScreen(try s.ui.workspaceRow(name, in: window)), "the \(name) row", got: "not yet")
+        }
+
+        try await s.step("Right-click the \(name) row") {
+            try s.user.rightClick(try s.ui.workspaceRow(name, in: window))
+        } expect: {
+            _ = try s.ui.menuItem("Delete workspace…", in: window)
+        }
+
+        try await s.step("Click Delete workspace…", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Delete workspace…", in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Delete workspace", in: window)
+            _ = try s.ui.label("⌘↵ delete · Esc cancel", in: window, inside: dialog)
+        }
+
+        var undoSeen = false
+        try await s.step("Press ⌘↵ to delete", within: .seconds(40)) {
+            try s.user.press("\r", .command, in: window)
+        } expect: {
+            try s.check(s.ui.dialog("Delete workspace", in: window) == nil, "the dialog closed", got: "still open")
+            try s.check(!s.disk.exists(workspace.path), "the folder in the trash", got: "still there")
+            let task = try s.found(backlog.task(2), "task #2")
+            try ScenarioCheckFailure.requireEqual(task.status, .todo, "the status of #2")
+            try s.check(task.link == nil, "#2 linked to nothing", got: "\(String(describing: task.link))")
+            try s.check(task.deletion != nil, "#2 remembering the Delete", got: "no batch")
+            // A Delete of another task's workspace leaves a done task as it is.
+            try ScenarioCheckFailure.requireEqual(backlog.task(1)?.status, .done, "the status of #1")
+            _ = try s.ui.label("\(name) deleted", in: window)
+            _ = try s.ui.button("Undo", in: window)
+            undoSeen = true
+        }
+        await s.shot("deleted", of: window)
+        try s.check(undoSeen, "Undo on the notice", got: "none")
+
+        try await s.step("Click Undo", within: .seconds(40)) {
+            try s.user.press(try s.ui.button("Undo", in: window))
+        } expect: {
+            let back = try s.found(
+                project.workspaces.first { $0.branch == featureBranch && s.disk.exists($0.path) },
+                "\(name) listed again"
+            )
+            try requireTaken(2, by: back, in: project, backlog: backlog, s: s)
+            try s.check(backlog.task(2)?.deletion == nil, "the Delete forgotten", got: "still remembered")
+        }
+
+        try await s.step("Press ⌘5 (Backlog)") {
+            try s.user.press("5", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            let label = try s.found(try row(2, in: window, s: s).accessibilityLabel(), "the label of #2's row")
+            try s.check(label.contains(name), "#2 in \(name) again", got: label)
+        }
+        await s.shot("restored", of: window)
+    }
+
+    // MARK: - Looking
+
+    /// Fails unless task `number` is in progress in `workspace`.
+    @MainActor
+    private static func requireTaken(
+        _ number: Int,
+        by workspace: WorkspaceModel,
+        in project: ProjectStore,
+        backlog: BacklogStore,
+        s: ScenarioContext
+    ) throws {
+        let task = try s.found(backlog.task(number), "task #\(number)")
+        try ScenarioCheckFailure.requireEqual(task.status, .inProgress, "the status of #\(number)")
+        let linked = try s.found(task.link?.workspace, "#\(number) linked to a workspace")
+        let expected = project.backlogLink(of: workspace).workspace
+        try ScenarioCheckFailure.requireEqual(linked.path, expected?.path, "the workspace of #\(number)")
+        try ScenarioCheckFailure.requireEqual(linked.branch, workspace.branch, "the branch of #\(number)")
+    }
+
+    /// The row of task `number` in the Backlog's list, by its accessibility label `#N, …`.
+    @MainActor
+    private static func row(_ number: Int, in window: NSWindow, s: ScenarioContext) throws -> NSView {
+        let rows = s.ui.views(in: window).filter { $0.accessibilityRole() == .row && UIProbe.isOnScreen($0) }
+        return try s.found(
+            rows.first { $0.accessibilityLabel()?.hasPrefix("#\(number), ") == true },
+            "the row of #\(number)",
+            got: rows.compactMap { $0.accessibilityLabel() }.joined(separator: " | ")
+        )
+    }
+
+    /// The heading of a status group of the list, such as Done.
+    @MainActor
+    private static func heading(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> NSView {
+        let headings = s.ui.views(in: window).filter { $0.accessibilityRole() == .disclosureTriangle }
+        return try s.found(
+            headings.first { $0.accessibilityLabel()?.caseInsensitiveCompare(name) == .orderedSame },
+            "the \(name) heading",
+            got: headings.compactMap { $0.accessibilityLabel() }.joined(separator: " | ")
+        )
+    }
+
+    /// The segment of Add to Backlog's Label named `label`.
+    @MainActor
+    private static func labelSegment(_ label: String, in dialog: DialogView, s: ScenarioContext) throws -> NSView {
+        try s.found(
+            UIProbe.subtree(dialog).first {
+                $0.accessibilityRole() == .radioButton && $0.accessibilityLabel() == label
+            },
+            "the label \(label) in the dialog"
+        )
+    }
+
+    /// The names of the tools Drakkar's MCP server lists to the agent in `pane`, asked as Claude Code asks.
+    @MainActor
+    private static func toolNames(as pane: PaneModel, s: ScenarioContext) async throws -> Set<String> {
+        let environment = try s.found(pane.command?.environment, "the claude pane's environment")
+        let url = try s.found(environment[DrakkarEnvironment.hookURL].flatMap { URL(string: $0) }, "the hook URL")
+        let token = try s.found(environment[DrakkarEnvironment.token], "the token")
+        var request = URLRequest(url: HookEndpoint(url: url, token: token).mcpURL)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        request.setValue(token, forHTTPHeaderField: HookHeader.token)
+        request.setValue(pane.agentID, forHTTPHeaderField: HookHeader.agent)
+        request.httpBody = Data(#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#.utf8)
+        let configuration = URLSessionConfiguration.ephemeral
+        // Straight to 127.0.0.1, whatever proxy the Mac has.
+        configuration.connectionProxyDictionary = [:]
+        let (data, _) = try await URLSession(configuration: configuration).data(for: request)
+        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let tools = (json?["result"] as? [String: Any])?["tools"] as? [[String: Any]] ?? []
+        return Set(tools.compactMap { $0["name"] as? String })
+    }
+
+    private static func same(_ one: URL, _ other: URL) -> Bool {
+        one.resolvingSymlinksInPath().standardizedFileURL == other.resolvingSymlinksInPath().standardizedFileURL
+    }
+}

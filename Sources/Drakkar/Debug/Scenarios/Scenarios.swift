@@ -64,6 +64,7 @@ enum Scenarios {
         ("multi-repo-mcp", MultiRepoMCPScenario.scenario),
         ("multi-repo-git", MultiRepoGitScenario.scenario),
         ("multi-repo-workspace", MultiRepoWorkspaceScenario.scenario),
+        ("backlog", BacklogScenario.scenario),
     ])
 
     /// Code every scenario goes through: a change here runs them all on `--changed`.

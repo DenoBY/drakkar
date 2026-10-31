@@ -3,7 +3,7 @@ import Foundation
 /// The part of the app a scenario checks: `Scripts/scenarios.sh --block <name>` runs a block, and every
 /// run ends with a line per block.
 package enum ScenarioBlock: String, CaseIterable, Sendable {
-    case workspaces, review, files, git, sessions, settings, mcp
+    case workspaces, review, files, git, sessions, settings, mcp, backlog
 }
 
 /// Paths from the repository root that a scenario checks: a file, or a folder that ends with `/`.
