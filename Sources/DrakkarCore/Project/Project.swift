@@ -58,6 +58,14 @@ package enum AgentKind: String, Sendable, Hashable, Codable, CaseIterable {
     /// The name Drakkar's interface gives it: `claude`, `shell`.
     package var name: String { rawValue }
 
+    /// The product's name in sentences, such as `Claude Code`; `shell` for a shell.
+    package var productName: String {
+        switch self {
+        case .claude: "Claude Code"
+        case .shell: "shell"
+        }
+    }
+
     /// The mark before its name in Drakkar's interface: `✻` for claude, `❯` for a shell.
     package var mark: String {
         switch self {

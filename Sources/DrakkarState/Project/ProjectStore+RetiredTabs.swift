@@ -58,7 +58,7 @@ extension ProjectStore {
         for pane in agents {
             review?.dropDeferredDelete(of: pane.agentID, tells: false)
             pane.retirement = retirement
-            pane.claudeStatus = nil
+            pane.usage = nil
             app?.reviews?.endAgent?(self, pane)
         }
         if tab.focusedPaneID.flatMap({ tab.panes[$0] }) == nil { tab.focusedPaneID = tab.orderedPanes.first?.id }
@@ -110,7 +110,7 @@ extension ProjectStore {
     /// folder, so the transcript stays where it is.
     ///
     /// The old claude ends first: two processes must not write one transcript. When the transcript is not
-    /// found, `claude` is not, the old one does not end or the folder went meanwhile, the pane stays
+    /// found, the agent's program is not, the old one does not end or the folder went meanwhile, the pane stays
     /// retired and a notice says why. Afterwards the tab belongs to that folder.
     package func resumeRetired(_ pane: PaneModel) async {
         guard let retirement = pane.retirement, tab(of: pane) != nil else { return }
@@ -118,7 +118,8 @@ extension ProjectStore {
             notice = .failure(title: "Not resumed", detail: "The transcript of this conversation was not found.")
             return
         }
-        if case .notFound = await services.claudeLocator.locate(configuredPath: app?.settings.claudePath) {
+        let locator = services.adapters[pane.kind]?.locator
+        guard case .found = await locator?.locate(configuredPath: app?.settings.agentPaths[pane.kind]) else {
             notice = .failure(title: "Not resumed", detail: "\(pane.kind.name) was not found.")
             return
         }

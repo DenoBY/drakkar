@@ -8,8 +8,8 @@ import Testing
 @MainActor
 @Suite("Status line in the app")
 struct StatusLineStateTests {
-    private func status(percent: Int) -> ClaudeStatusLine {
-        ClaudeStatusLine(
+    private func status(percent: Int) -> AgentUsage {
+        AgentUsage(
             model: "Opus 5.5",
             context: .init(usedTokens: percent * 10_000, windowSize: 1_000_000, percent: percent)
         )
@@ -102,7 +102,7 @@ struct StatusLineStateTests {
         let line = store.statusLine(status(percent: 60), fromAgent: pane.agentID)
         #expect(line == StatusLineRenderer.render(status(percent: 60), segments: settings.statusLineSegments))
         #expect(!line.contains("60%"))
-        #expect(pane.claudeStatus == status(percent: 60))
+        #expect(pane.usage == status(percent: 60))
         let unknown = store.statusLine(status(percent: 60), fromAgent: "nobody")
         #expect(unknown == line)
     }

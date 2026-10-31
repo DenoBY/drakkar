@@ -70,12 +70,12 @@ extension ProjectStore {
         activate(tab)
     }
 
-    /// Continues or forks a session in a new claude tab, in the folder it ran in.
+    /// Continues or forks a session in a new agent tab, in the folder it ran in.
     ///
     /// A session of a workspace whose tab is open joins that tab as a split, since a workspace has
     /// one tab; any other gets a tab of its own.
     package func reopen(_ session: SessionSummary, as reopen: SessionReopen) {
-        let start: ClaudeStart =
+        let start: AgentStart =
             switch reopen {
             case .continuing: .resume(sessionID: session.id)
             case .fork: .fork(sessionID: session.id, newSessionID: UUID())
@@ -90,28 +90,28 @@ extension ProjectStore {
             guard let workspace = workspace(at: path) else { return }
             let directory = folder(or: workspace.path)
             if let tab = tab(for: workspace) {
-                let pane = PaneModel(kind: .claude, directory: directory)
+                let pane = PaneModel(kind: .defaultAgent, directory: directory)
                 tab.add(pane, beside: tab.focusedPane?.id, axis: .sideBySide)
                 launch(pane, start: start)
                 activate(tab)
             } else {
-                workspace.lastAgent = .claude
+                workspace.lastAgent = .defaultAgent
                 workspace.markStopped(nil)
-                openClaudeTab(in: workspace.path, directory: directory, start: start)
+                openAgentTab(in: workspace.path, directory: directory, start: start)
             }
         case .main, .elsewhere:
-            openClaudeTab(in: main.path, directory: folder(or: main.path), start: start)
+            openAgentTab(in: main.path, directory: folder(or: main.path), start: start)
         case .removedWorkspace:
             // Its folder is gone: the main checkout takes the conversation on, `--resume` finds it from there.
             guard reopen == .continuing else { return }
-            openClaudeTab(in: main.path, directory: main.path, start: start)
+            openAgentTab(in: main.path, directory: main.path, start: start)
         }
     }
 
-    /// A new tab of the copy at `copy` with one claude pane started in `directory`.
-    private func openClaudeTab(in copy: URL, directory: URL, start: ClaudeStart) {
+    /// A new tab of the copy at `copy` with one agent pane started in `directory`.
+    private func openAgentTab(in copy: URL, directory: URL, start: AgentStart) {
         let tab = TabModel(workspacePath: copy)
-        let pane = PaneModel(kind: .claude, directory: directory)
+        let pane = PaneModel(kind: .defaultAgent, directory: directory)
         tab.add(pane, beside: nil, axis: .sideBySide)
         tabs.append(tab)
         launch(pane, start: start)

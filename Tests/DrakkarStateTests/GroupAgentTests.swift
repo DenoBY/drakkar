@@ -49,7 +49,7 @@ struct GroupAgentTests {
         )
     }
 
-    func send(_ fixture: Fixture, _ name: HookEvent.Name, subagent: String? = nil, cwd: URL? = nil) {
+    func send(_ fixture: Fixture, _ name: ClaudeHookEvent.Name, subagent: String? = nil, cwd: URL? = nil) {
         fixture.disk.app.handle(
             ClaudeHookEvent(name: name, sessionID: Self.session, agentID: fixture.agent, subagentID: subagent, cwd: cwd)
         )

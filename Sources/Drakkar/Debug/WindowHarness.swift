@@ -233,7 +233,7 @@ final class WindowHarness {
             guard let pane = tab.agentPane else { continue }
             let name = project.workspace(of: tab).folderName
             let session = pane.sessionID ?? UUID().uuidString
-            func send(_ event: HookEvent.Name, tool: String? = nil) {
+            func send(_ event: ClaudeHookEvent.Name, tool: String? = nil) {
                 store.handle(ClaudeHookEvent(name: event, sessionID: session, agentID: pane.agentID, toolName: tool))
             }
             send(.sessionStart)
@@ -244,12 +244,12 @@ final class WindowHarness {
             default: if manyCopies, project.workspace(of: tab).isMain { send(.stop) }
             }
             if state == "context", let percent = ["ring-buffer": 81, "fix-reattach": 58, "docs-update": 7][name] {
-                let context = ClaudeStatusLine.Context(
+                let context = AgentUsage.Context(
                     usedTokens: percent * 10_000,
                     windowSize: 1_000_000,
                     percent: percent
                 )
-                _ = store.statusLine(ClaudeStatusLine(model: "Opus 5.5", context: context), fromAgent: pane.agentID)
+                _ = store.statusLine(AgentUsage(model: "Opus 5.5", context: context), fromAgent: pane.agentID)
             }
         }
         // No events left unseen, except in the notices state.
@@ -1282,7 +1282,7 @@ final class WindowHarness {
         for tab in ivroshe.tabs {
             guard let pane = tab.agentPane else { continue }
             let session = pane.sessionID ?? UUID().uuidString
-            func send(_ event: HookEvent.Name, tool: String? = nil) {
+            func send(_ event: ClaudeHookEvent.Name, tool: String? = nil) {
                 store.handle(ClaudeHookEvent(name: event, sessionID: session, agentID: pane.agentID, toolName: tool))
             }
             send(.sessionStart)
@@ -1323,7 +1323,13 @@ private final class DemoServices: Sendable {
         services = StoreServices(
             git: git,
             worktrees: worktrees,
-            claudeLocator: locator,
+            adapters: AgentAdapterSet([
+                ClaudeAdapter(
+                    locator: locator,
+                    writeHookFiles: { _ in HookFiles(settings: URL(filePath: "/dev/null")) },
+                    statusLineCommand: SandboxHomes(root: root).ownStatusLine
+                )
+            ]),
             hookServer: hookServer,
             sessions: DemoSessions(
                 rowMenuFolder: withSessions ? root.appending(path: "drakkar/.worktrees/docs-update") : nil
@@ -1333,10 +1339,8 @@ private final class DemoServices: Sendable {
             notifier: DemoNotifier(),
             fileWatcher: DemoWatcher(),
             files: SystemFileProbe(),
-            writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/dev/null")) },
             inventory: worktrees,
             occupancy: DemoOccupancy(),
-            ownStatusLine: SandboxHomes(root: root).ownStatusLine,
             commandLines: realCommandLines ? SystemProcessCommandLines() : DemoCommandLines(),
             workspaceFiles: DemoWorkspaceFiles(visibleToGit: visibleToGit),
             asksFirstWorkspaceSetup: asksFirstWorkspaceSetup
@@ -1834,16 +1838,16 @@ extension DemoWorktrees: WorktreeInventory {
 }
 
 /// When the agents last worked in the recent projects, for their ages in the picker.
-private struct DemoFinder: ClaudeProjectFinder {
+private struct DemoFinder: AgentProjectFinder {
     let root: URL
 
-    func projects() async -> [ClaudeProject] {
+    func projects() async -> [AgentProject] {
         let ages: [(String, Double)] = [
             ("clients/shop-web", 5 * 86_400), ("clients/landing", 14 * 86_400), (".config/kitty-config", 7 * 86_400),
             ("ml", 3 * 3600),
         ]
         return ages.map { folder, age in
-            ClaudeProject(
+            AgentProject(
                 folder: root.appending(path: folder, directoryHint: .isDirectory),
                 sessions: 1,
                 lastActivity: Date(timeIntervalSinceNow: -age)
@@ -1852,7 +1856,8 @@ private struct DemoFinder: ClaudeProjectFinder {
     }
 }
 
-private actor DemoLocator: ClaudeLocator {
+private actor DemoLocator: AgentLocator {
+    nonisolated let lookupDescription = LoginShellClaudeLocator.lookupDescription()
     private let claude: URL
     private var missing = false
 
@@ -1862,7 +1867,7 @@ private actor DemoLocator: ClaudeLocator {
 
     func setMissing(_ missing: Bool) { self.missing = missing }
 
-    func locate(configuredPath: String?) async -> ClaudeLocation {
+    func locate(configuredPath: String?) async -> AgentLocation {
         missing ? .notFound(configuredPath: nil) : .found(claude)
     }
 

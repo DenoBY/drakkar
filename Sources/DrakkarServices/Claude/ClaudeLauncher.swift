@@ -1,62 +1,6 @@
 import DrakkarCore
 import Foundation
 
-/// How `claude` starts in a pane; every start names its session, so the pane knows it from the start.
-///
-/// There is no `claude --continue`: it picks a session by itself, possibly one that is live in
-/// another pane. `latestResumable(in:sessions:live:open:)` picks one for "continue" instead.
-package enum ClaudeStart: Sendable, Hashable {
-    /// A new session with an id Drakkar chose.
-    case new(sessionID: UUID)
-    /// A new session that starts with `prompt` already sent.
-    case request(sessionID: UUID, prompt: String)
-    /// The session `sessionID`, continued under the same id.
-    case resume(sessionID: String)
-    /// A copy of `sessionID` under the new id `newSessionID`; the original stays as it was.
-    case fork(sessionID: String, newSessionID: UUID)
-
-    /// Resumes the most recent session that ran in `directory` and runs nowhere now.
-    ///
-    /// - Parameters:
-    ///   - directory: Working directory of the pane.
-    ///   - sessions: Summaries from `SessionStore.sessions(in:)`.
-    ///   - live: Running processes from `SessionStore.liveSessions()`.
-    ///   - open: Session ids of Drakkar's own panes, running or not.
-    /// - Returns: `.resume` of that session, `nil` when there is none. Headless sessions are skipped.
-    package static func latestResumable(
-        in directory: URL,
-        sessions: [SessionSummary],
-        live: [AgentPresence],
-        open: Set<String>
-    ) -> ClaudeStart? {
-        let paths = Set([ClaudeHome.plainPath(of: directory), ClaudeHome.realPath(of: directory)])
-        let busy = open.union(live.map(\.sessionID))
-        let candidates = sessions.filter { session in
-            !session.isHeadless && !busy.contains(session.id)
-                && !paths.isDisjoint(with: [
-                    ClaudeHome.plainPath(of: session.cwd), ClaudeHome.realPath(of: session.cwd),
-                ])
-        }
-        return candidates.max { $0.updatedAt < $1.updatedAt }.map { .resume(sessionID: $0.id) }
-    }
-}
-
-/// The command, environment and folder for a pane running `claude`.
-package struct ClaudeLaunch: Sendable, Hashable {
-    package var executable: URL
-    package var arguments: [String]
-    /// Variables to set on top of the app's environment.
-    package var environment: [String: String]
-    package var workingDirectory: URL
-    /// Session id the pane runs.
-    package var sessionID: String
-
-    /// The command line for a terminal surface, every word quoted for the shell.
-    package var commandLine: String {
-        ([executable.path(percentEncoded: false)] + arguments).map(ShellQuote.word).joined(separator: " ")
-    }
-}
-
 /// Builds `claude` command lines that report status to Drakkar through hooks.
 ///
 /// Every start passes `--settings` with the hook file, resumes and forks included: the hooks live
@@ -64,7 +8,7 @@ package struct ClaudeLaunch: Sendable, Hashable {
 /// `--mcp-config` with Drakkar's MCP server, so a resumed agent keeps its tools, and `--plugin-dir`
 /// with the project's flow plugins (`FlowPluginWriter`), so a resumed or forked agent keeps its
 /// skills and roles.
-package struct ClaudeLauncher: Sendable {
+package struct ClaudeLauncher: AgentLauncher {
     /// Hosts that must not go through a proxy: the hook server listens on loopback.
     static let loopbackHosts = ["127.0.0.1", "localhost"]
     /// The option that gives `claude` access to one more folder.
@@ -80,9 +24,6 @@ package struct ClaudeLauncher: Sendable {
     private let settingsFile: URL
     private let mcpConfigFile: URL?
     private let noProxy: String
-
-    /// The secret its agents carry as `DRAKKAR_TOKEN`, and every process they start with them.
-    package var token: String { endpoint.token }
 
     /// Creates a launcher.
     ///
@@ -119,21 +60,32 @@ package struct ClaudeLauncher: Sendable {
     ///
     /// - Parameters:
     ///   - start: New session, resume or fork.
-    ///   - claude: Path of the `claude` executable.
+    ///   - program: Path of the `claude` executable.
     ///   - agentID: Id of the pane, sent back with every hook event.
     ///   - directory: Working directory; a resumed session must start in the folder it ran in.
-    ///   - additionalDirectories: The projects a workspace of a folder of several left out, passed with
-    ///     `--add-dir` to every start, resumes and forks included, together with their `CLAUDE.md`.
+    ///   - additionalDirectories: Folders passed with `--add-dir`, together with their `CLAUDE.md`.
     ///   - pluginFolder: The project's folder of flow plugins, passed with `--plugin-dir`; `nil` for none.
     /// - Returns: The command, environment and folder for the terminal surface.
     package func launch(
-        _ start: ClaudeStart,
-        claude: URL,
+        _ start: AgentStart,
+        program: URL,
         agentID: String,
         in directory: URL,
         additionalDirectories: [URL] = [],
         pluginFolder: URL? = nil
-    ) -> ClaudeLaunch {
+    ) -> AgentLaunch {
+        let place = AgentLaunchPlace(
+            directory: directory,
+            additionalDirectories: additionalDirectories,
+            pluginFolder: pluginFolder
+        )
+        return launch(start, program: program, agentID: agentID, in: place)
+    }
+
+    package func launch(_ start: AgentStart, program: URL, agentID: String, in place: AgentLaunchPlace) -> AgentLaunch {
+        let directory = place.directory
+        let additionalDirectories = place.additionalDirectories
+        let pluginFolder = place.pluginFolder
         let sessionArguments: [String]
         let sessionID: String
         var prompt: String?
@@ -173,8 +125,8 @@ package struct ClaudeLauncher: Sendable {
         if !additionalDirectories.isEmpty {
             environment[ClaudeEnvironment.additionalDirectoriesClaudeMD] = "1"
         }
-        return ClaudeLaunch(
-            executable: claude,
+        return AgentLaunch(
+            executable: program,
             // The prompt goes last, after `--`: Claude Code starts interactive and sends it.
             arguments: sessionArguments + directoryArguments + pluginArguments + mcpArguments + [
                 "--settings", settingsFile.path(percentEncoded: false),
@@ -183,19 +135,5 @@ package struct ClaudeLauncher: Sendable {
             workingDirectory: directory,
             sessionID: sessionID
         )
-    }
-}
-
-/// Quoting for POSIX shells.
-enum ShellQuote {
-    /// `word` as one shell word: unchanged when it is safe, single-quoted otherwise.
-    static func word(_ word: String) -> String {
-        let safe = CharacterSet(
-            charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./=:@%+,"
-        )
-        if !word.isEmpty, word.unicodeScalars.allSatisfy(safe.contains) {
-            return word
-        }
-        return "'" + word.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
     }
 }

@@ -531,7 +531,7 @@ enum WorkspaceWaitScenario {
     /// message, prompt, running background agents and shells (commands by id) Claude Code gives.
     @MainActor
     private static func send(
-        _ name: HookEvent.Name,
+        _ name: ClaudeHookEvent.Name,
         from pane: PaneModel,
         subagent: String? = nil,
         running: Set<String>? = nil,

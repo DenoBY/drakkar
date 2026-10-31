@@ -17,12 +17,23 @@ struct SettingsDecodingTests {
     func roundTrip() throws {
         var settings = Settings()
         settings.onStart = .welcome
-        settings.claudePath = "/opt/claude"
+        settings.agentPaths[.claude] = "/opt/claude"
         settings.cursor = .bar
         settings.scrollbackLines = 500
         settings.keymap = ["newTab": "cmd+t"]
         let data = try JSONEncoder().encode(settings)
         #expect(try JSONDecoder().decode(Settings.self, from: data) == settings)
+    }
+
+    @Test("An agent's path and status line go under keys named after it, as the file always had them")
+    func agentKeys() throws {
+        let saved = try decode(#"{"claudePath": "/opt/claude", "claudeStatusLine": "off"}"#)
+        #expect(saved.agentPaths == [.claude: "/opt/claude"])
+        #expect(saved.statusLines == [.claude: .off])
+        let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as? [String: Any]
+        #expect(object?["claudePath"] as? String == "/opt/claude")
+        #expect(object?["claudeStatusLine"] as? String == "off")
+        #expect(object?["agentPaths"] == nil && object?["statusLines"] == nil)
     }
 
     @Test("Missing keys, wrong types and unknown cases keep their defaults; the rest is read")
@@ -55,7 +66,7 @@ struct SettingsDecodingTests {
 
     @Test("An explicit null clears an optional setting")
     func nullClearsOptional() throws {
-        #expect(try decode(#"{"claudePath": null, "shell": "/bin/zsh"}"#).claudePath == nil)
+        #expect(try decode(#"{"claudePath": null, "shell": "/bin/zsh"}"#).agentPaths[.claude] == nil)
         #expect(try decode(#"{"shell": "/bin/zsh"}"#).shell == "/bin/zsh")
     }
 

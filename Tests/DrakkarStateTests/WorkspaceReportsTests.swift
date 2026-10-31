@@ -21,7 +21,7 @@ struct WorkspaceReportsTests {
         var store: AppStore { harness.store }
 
         func send(
-            _ name: HookEvent.Name,
+            _ name: ClaudeHookEvent.Name,
             session: String = "s1",
             source: String? = nil,
             reason: String? = nil,

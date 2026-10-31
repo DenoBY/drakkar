@@ -12,7 +12,7 @@ struct PaneStatusTests {
     private func agent(
         _ harness: Harness,
         in project: ProjectStore,
-        after event: HookEvent.Name = .userPromptSubmit,
+        after event: ClaudeHookEvent.Name = .userPromptSubmit,
         tool: String? = nil
     ) async -> PaneModel? {
         let tab = project.newTab(.claude)

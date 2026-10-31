@@ -16,6 +16,8 @@ package struct AgentProfile: Sendable {
     package var copyListFile: String?
     /// Reads a reason the agent gives `git worktree lock`; `nil` for one it did not write.
     package var readLock: @Sendable (String) -> AgentLock?
+    /// What the interface says about the agent's program; `nil` says nothing of it.
+    package var program: AgentProgram?
 
     package init(
         kind: AgentKind,
@@ -23,7 +25,8 @@ package struct AgentProfile: Sendable {
         worktrees: AgentWorktreeConvention,
         defaultCopy: [String] = [],
         copyListFile: String? = nil,
-        readLock: @escaping @Sendable (String) -> AgentLock? = { _ in nil }
+        readLock: @escaping @Sendable (String) -> AgentLock? = { _ in nil },
+        program: AgentProgram? = nil
     ) {
         self.kind = kind
         self.files = files
@@ -31,6 +34,24 @@ package struct AgentProfile: Sendable {
         self.defaultCopy = defaultCopy
         self.copyListFile = copyListFile
         self.readLock = readLock
+        self.program = program
+    }
+}
+
+/// What an agent's adapter tells the interface about the agent's program, in the words hints use.
+package struct AgentProgram: Sendable, Hashable {
+    /// The command that resumes a session, such as `claude --resume`.
+    package var resumeCommand: String
+    /// The folder the agent keeps its sessions in, such as `~/.claude/projects`.
+    package var sessionsFolder: String
+    /// The agent's settings file that may name a status line of the user's, such as
+    /// `~/.claude/settings.json`; `nil` when Drakkar draws no status line for the agent.
+    package var statusLineSettings: String?
+
+    package init(resumeCommand: String, sessionsFolder: String, statusLineSettings: String? = nil) {
+        self.resumeCommand = resumeCommand
+        self.sessionsFolder = sessionsFolder
+        self.statusLineSettings = statusLineSettings
     }
 }
 

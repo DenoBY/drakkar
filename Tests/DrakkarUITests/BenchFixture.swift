@@ -124,7 +124,13 @@ struct BenchProject {
         let services = StoreServices(
             git: git,
             worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
-            claudeLocator: LoginShellClaudeLocator(runner: runner),
+            adapters: AgentAdapterSet([
+                ClaudeAdapter(
+                    locator: LoginShellClaudeLocator(runner: runner),
+                    writeHookFiles: { _ in throw CocoaError(.featureUnsupported) },
+                    statusLineCommand: homes.ownStatusLine
+                )
+            ]),
             hookServer: LocalHookServer(),
             sessions: ClaudeSessionStore(home: homes.claude, watcher: watcher),
             settings: FileSettingsStore(folder: support),
@@ -132,9 +138,7 @@ struct BenchProject {
             notifier: SilentNotifier(),
             fileWatcher: watcher,
             files: SystemFileProbe(),
-            writeHookSettings: { _ in throw CocoaError(.featureUnsupported) },
             inventory: homes.inventory(git: git),
-            ownStatusLine: homes.ownStatusLine
         )
         store = ProjectStore(project: Project(root: root), services: services, app: nil)
     }

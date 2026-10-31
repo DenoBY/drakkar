@@ -1,0 +1,211 @@
+import DrakkarCore
+import Foundation
+
+/// How Drakkar runs one agent: finds its program, starts its sessions and reads the user's own status line.
+///
+/// The composition root makes one per agent with what it needs, and the stores take them through
+/// ``AgentAdapterSet``; a new agent is a new adapter beside the Claude one.
+package protocol AgentAdapter: Sendable {
+    /// The agent it runs.
+    var kind: AgentKind { get }
+
+    /// Finds the agent's program.
+    var locator: any AgentLocator { get }
+
+    /// Writes what the agent's sessions need to report to `endpoint`, such as its hook settings, and
+    /// returns the launcher of its sessions.
+    ///
+    /// - Parameters:
+    ///   - endpoint: The running hook server.
+    ///   - environment: The environment panes inherit.
+    /// - Returns: The launcher that starts sessions reporting to `endpoint`.
+    /// - Throws: When what the sessions need could not be written.
+    func launcher(for endpoint: HookEndpoint, environment: [String: String]) throws -> any AgentLauncher
+
+    /// Reads the command of the user's own status line from the agent's settings.
+    ///
+    /// - Returns: The command, `nil` when there is none or the agent has no status line.
+    func ownStatusLine() async -> String?
+}
+
+extension AgentAdapter {
+    /// An agent without a status line has no line of the user's either.
+    package func ownStatusLine() async -> String? { nil }
+}
+
+/// The agent adapters of a launch, by kind.
+package struct AgentAdapterSet: Sendable {
+    private let adapters: [AgentKind: any AgentAdapter]
+
+    /// Makes the set; a later adapter of the same kind replaces an earlier one.
+    package init(_ adapters: [any AgentAdapter]) {
+        self.adapters = Dictionary(adapters.map { ($0.kind, $0) }) { _, later in later }
+    }
+
+    /// The adapter of an agent, `nil` for a kind none runs.
+    package subscript(kind: AgentKind) -> (any AgentAdapter)? {
+        adapters[kind]
+    }
+
+    /// Every adapter, in the order of ``AgentKind/agents``.
+    package var all: [any AgentAdapter] {
+        AgentKind.agents.compactMap { adapters[$0] }
+    }
+}
+
+/// Where an agent's program is.
+package enum AgentLocation: Sendable, Hashable {
+    case found(URL)
+    /// No program; `configuredPath` is the path from Settings when that one is wrong.
+    case notFound(configuredPath: String?)
+}
+
+/// Finds an agent's program.
+package protocol AgentLocator: Sendable {
+    /// How the program is looked up, as a pane that found none tells it, such as
+    /// `zsh -l -c 'command -v claude'`.
+    var lookupDescription: String { get }
+
+    /// Finds the program: the path from Settings when set, otherwise a lookup; a lookup that found it is
+    /// cached until `forget()`.
+    ///
+    /// - Parameter configuredPath: The path from Settings; `~` is expanded.
+    /// - Returns: The executable, or why there is none.
+    func locate(configuredPath: String?) async -> AgentLocation
+
+    /// Drops the cached lookup, after the user installed the program or changed their shell setup.
+    func forget() async
+
+    /// Asks the program for its version, such as `2.1.303`.
+    ///
+    /// - Parameter program: The executable ``locate(configuredPath:)`` found.
+    /// - Returns: The version, `nil` when the program did not tell one.
+    func version(of program: URL) async -> String?
+}
+
+extension AgentLocator {
+    /// A locator that runs no program, such as a fake in a harness, knows no version.
+    package func version(of program: URL) async -> String? { nil }
+}
+
+/// How an agent starts in a pane; every start names its session, so the pane knows it from the start.
+///
+/// There is no "continue the latest session" start: an agent would pick a session by itself, possibly
+/// one that is live in another pane. `latestResumable(in:sessions:live:open:)` picks one instead.
+package enum AgentStart: Sendable, Hashable {
+    /// A new session with an id Drakkar chose.
+    case new(sessionID: UUID)
+    /// A new session that starts with `prompt` already sent.
+    case request(sessionID: UUID, prompt: String)
+    /// The session `sessionID`, continued under the same id.
+    case resume(sessionID: String)
+    /// A copy of `sessionID` under the new id `newSessionID`; the original stays as it was.
+    case fork(sessionID: String, newSessionID: UUID)
+
+    /// Resumes the most recent session that ran in `directory` and runs nowhere now.
+    ///
+    /// - Parameters:
+    ///   - directory: Working directory of the pane.
+    ///   - sessions: Summaries from `SessionStore.sessions(in:)`.
+    ///   - live: Running processes from `SessionStore.liveSessions()`.
+    ///   - open: Session ids of Drakkar's own panes, running or not.
+    /// - Returns: `.resume` of that session, `nil` when there is none. Headless sessions are skipped.
+    package static func latestResumable(
+        in directory: URL,
+        sessions: [SessionSummary],
+        live: [AgentPresence],
+        open: Set<String>
+    ) -> AgentStart? {
+        let paths = Set([FilePaths.plainPath(of: directory), FilePaths.realPath(of: directory)])
+        let busy = open.union(live.map(\.sessionID))
+        let candidates = sessions.filter { session in
+            !session.isHeadless && !busy.contains(session.id)
+                && !paths.isDisjoint(with: [
+                    FilePaths.plainPath(of: session.cwd), FilePaths.realPath(of: session.cwd),
+                ])
+        }
+        return candidates.max { $0.updatedAt < $1.updatedAt }.map { .resume(sessionID: $0.id) }
+    }
+}
+
+/// The command, environment and folder for a pane running an agent.
+package struct AgentLaunch: Sendable, Hashable {
+    package var executable: URL
+    package var arguments: [String]
+    /// Variables to set on top of the app's environment.
+    package var environment: [String: String]
+    package var workingDirectory: URL
+    /// Session id the pane runs.
+    package var sessionID: String
+
+    /// The command line for a terminal surface, every word quoted for the shell.
+    package var commandLine: String {
+        ([executable.path(percentEncoded: false)] + arguments).map(ShellQuote.word).joined(separator: " ")
+    }
+}
+
+/// Starts one agent's sessions so that they report to one hook endpoint.
+package protocol AgentLauncher: Sendable {
+    /// Describes how to start the agent in a pane.
+    ///
+    /// - Parameters:
+    ///   - start: New session, resume or fork.
+    ///   - program: The agent's executable.
+    ///   - agentID: Id of the pane, sent back with every hook event.
+    ///   - place: The folder it starts in and what it may read besides.
+    /// - Returns: The command, environment and folder for the terminal surface.
+    func launch(_ start: AgentStart, program: URL, agentID: String, in place: AgentLaunchPlace) -> AgentLaunch
+}
+
+/// Where an agent starts in a pane and what it may read besides.
+package struct AgentLaunchPlace: Sendable, Hashable {
+    /// Working directory; a resumed session must start in the folder it ran in.
+    package var directory: URL
+    /// The projects a workspace of a folder of several left out, which every start, resumes and forks
+    /// included, may read.
+    package var additionalDirectories: [URL]
+    /// The project's folder of flow plugins; `nil` for none.
+    package var pluginFolder: URL?
+
+    package init(directory: URL, additionalDirectories: [URL] = [], pluginFolder: URL? = nil) {
+        self.directory = directory
+        self.additionalDirectories = additionalDirectories
+        self.pluginFolder = pluginFolder
+    }
+}
+
+/// A folder an agent has worked in, from the sessions it keeps.
+package struct AgentProject: Sendable, Hashable {
+    /// The working directory of the sessions.
+    package var folder: URL
+    /// Number of sessions.
+    package var sessions: Int
+    /// When the newest session was last written.
+    package var lastActivity: Date
+
+    package init(folder: URL, sessions: Int, lastActivity: Date) {
+        self.folder = folder
+        self.sessions = sessions
+        self.lastActivity = lastActivity
+    }
+}
+
+/// Lists the folders an agent has worked in.
+package protocol AgentProjectFinder: Sendable {
+    /// Folders that still exist on disk, most recently active first.
+    func projects() async -> [AgentProject]
+}
+
+/// Quoting for POSIX shells.
+enum ShellQuote {
+    /// `word` as one shell word: unchanged when it is safe, single-quoted otherwise.
+    static func word(_ word: String) -> String {
+        let safe = CharacterSet(
+            charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./=:@%+,"
+        )
+        if !word.isEmpty, word.unicodeScalars.allSatisfy(safe.contains) {
+            return word
+        }
+        return "'" + word.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
+    }
+}

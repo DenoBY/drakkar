@@ -54,7 +54,7 @@ enum TabRowsScenario {
         }
         let first = try s.found(claude, "the first claude pane")
         try await s.prepare("That claude reports 53% of its context in use") {
-            let status = ClaudeStatusLine(
+            let status = AgentUsage(
                 model: "Opus 5.5",
                 context: .init(usedTokens: 530_000, windowSize: 1_000_000, percent: 53)
             )

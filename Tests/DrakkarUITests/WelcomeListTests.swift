@@ -9,8 +9,8 @@ import Testing
 @MainActor
 @Suite("Welcome list")
 struct WelcomeListTests {
-    private struct NoProjects: ClaudeProjectFinder {
-        func projects() async -> [ClaudeProject] { [] }
+    private struct NoProjects: AgentProjectFinder {
+        func projects() async -> [AgentProject] { [] }
     }
 
     @Test("The project rows end before the scroller, not under it")

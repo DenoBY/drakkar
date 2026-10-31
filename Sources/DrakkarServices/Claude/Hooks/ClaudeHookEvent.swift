@@ -3,8 +3,6 @@ import Foundation
 
 /// A Claude Code hook event delivered to Drakkar, decoded from the hook's JSON input.
 package struct ClaudeHookEvent: Sendable, Hashable {
-    package typealias Name = HookEvent.Name
-
     package var name: Name
     package var sessionID: String
     /// The Drakkar pane the agent runs in, from `DRAKKAR_AGENT_ID`; the hook sender adds it, not Claude Code.
@@ -122,8 +120,8 @@ package struct ClaudeHookEvent: Sendable, Hashable {
     /// - Parameters:
     ///   - data: The hook input.
     ///   - agentID: The Drakkar pane the request came from.
-    /// - Throws: `HookEventError` when the data is not JSON or has no event name or session id.
-    package init(json data: Data, agentID: String? = nil) throws(HookEventError) {
+    /// - Throws: `ClaudeHookEventError` when the data is not JSON or has no event name or session id.
+    package init(json data: Data, agentID: String? = nil) throws(ClaudeHookEventError) {
         guard let raw = JSONDecoder.decodeLine(Raw.self, from: data) else { throw .invalidJSON }
         guard let name = raw.string("hook_event_name"), !name.isEmpty else { throw .missingField("hook_event_name") }
         guard let sessionID = raw.string("session_id"), !sessionID.isEmpty else { throw .missingField("session_id") }

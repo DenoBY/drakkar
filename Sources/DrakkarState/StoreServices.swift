@@ -8,7 +8,8 @@ package struct StoreServices: Sendable {
     /// Runs every `git fetch`: coalesces overlapping ones and remembers when each repository was fetched.
     package let fetcher: RepositoryFetcher
     package var worktrees: any WorktreeManager
-    package var claudeLocator: any ClaudeLocator
+    /// Runs each agent: finds its program, starts its sessions and reads its own status line.
+    package var adapters: AgentAdapterSet
     package var hookServer: any HookServer
     package var sessions: any SessionStore
     package var settings: any SettingsStore
@@ -17,10 +18,7 @@ package struct StoreServices: Sendable {
     package var fileWatcher: any FileWatcher
     /// Tells whether files and folders exist.
     package var files: any FileProbe
-    /// Writes the `claude --settings` hook file for an endpoint, and the `--mcp-config` file when it
-    /// can, and returns what it wrote; it throws only when the hook file was not written.
-    package var writeHookSettings: @Sendable (HookEndpoint) throws -> HookFiles
-    /// Environment the panes inherit, for the proxy exceptions of the launcher.
+    /// Environment the panes inherit, for the proxy exceptions of the launchers.
     package var environment: [String: String]
     /// Plays the alert sound of an agent notice shown inside the app.
     package var playAlert: @Sendable () -> Void
@@ -35,8 +33,6 @@ package struct StoreServices: Sendable {
     /// Drops git's entry of a worktree whose folder is gone, given the entry's gitdir
     /// (`<common dir>/worktrees/<id>/`).
     package var dropWorktreeEntry: @Sendable (URL) throws -> Void
-    /// Reads the command of the user's own `statusLine` from Claude Code's settings; `nil` when none.
-    package var ownStatusLine: @Sendable () async -> String?
     /// The flows on disk; `nil` runs claude without flows.
     package var flowStore: (any FlowStore)?
     /// Builds the flows into plugins and the projects' plugin folders; `nil` passes no `--plugin-dir`.
@@ -71,7 +67,7 @@ package struct StoreServices: Sendable {
     package init(
         git: any GitClient,
         worktrees: any WorktreeManager,
-        claudeLocator: any ClaudeLocator,
+        adapters: AgentAdapterSet,
         hookServer: any HookServer,
         sessions: any SessionStore,
         settings: any SettingsStore,
@@ -79,7 +75,6 @@ package struct StoreServices: Sendable {
         notifier: any Notifier,
         fileWatcher: any FileWatcher,
         files: any FileProbe,
-        writeHookSettings: @escaping @Sendable (HookEndpoint) throws -> HookFiles,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         playAlert: @escaping @Sendable () -> Void = {},
         shellIntegration: ShellIntegration? = nil,
@@ -87,7 +82,6 @@ package struct StoreServices: Sendable {
         inventory: (any WorktreeInventory)? = nil,
         occupancy: (any WorktreeOccupancy)? = nil,
         dropWorktreeEntry: @escaping @Sendable (URL) throws -> Void = StoreServices.dropEntry(gitdir:),
-        ownStatusLine: @escaping @Sendable () async -> String? = { await ClaudeHome().statusLineCommand() },
         flowStore: (any FlowStore)? = nil,
         flowPlugins: (any FlowPlugins)? = nil,
         flowImports: (any FlowPluginImports)? = nil,
@@ -107,7 +101,7 @@ package struct StoreServices: Sendable {
         self.git = git
         fetcher = RepositoryFetcher(git: git)
         self.worktrees = worktrees
-        self.claudeLocator = claudeLocator
+        self.adapters = adapters
         self.hookServer = hookServer
         self.sessions = sessions
         self.settings = settings
@@ -115,7 +109,6 @@ package struct StoreServices: Sendable {
         self.notifier = notifier
         self.fileWatcher = fileWatcher
         self.files = files
-        self.writeHookSettings = writeHookSettings
         self.environment = environment
         self.playAlert = playAlert
         self.shellIntegration = shellIntegration
@@ -123,7 +116,6 @@ package struct StoreServices: Sendable {
         self.inventory = inventory ?? GitWorktreeInventory(git: git, agents: agents, probes: AgentAdapters.copyProbes())
         self.occupancy = occupancy ?? SystemWorktreeOccupancy(runner: SystemProcessRunner())
         self.dropWorktreeEntry = dropWorktreeEntry
-        self.ownStatusLine = ownStatusLine
         self.flowStore = flowStore
         self.flowPlugins = flowPlugins
         self.flowImports = flowImports

@@ -38,7 +38,7 @@ enum SettingsKey: String, CaseIterable {
     case start, quit, pane, tab, sleep, updates
     case theme, uiSize, font, termSize, preview
     case shell, scrollback, cursor, option, copy
-    case claude, statusLine, statusLineShow, notifyWait, notifyDone, dock
+    case agentPath, statusLine, statusLineShow, notifyWait, notifyDone, dock
     case flowList, flowProjects, flowLines
     case worktrees, branchTypes, deleteBranch, agentWorkspaces, fetch, review
     case languageServers
@@ -124,14 +124,19 @@ enum SettingsKey: String, CaseIterable {
             )
         case .copy:
             row(.terminal, nil, "Copy on select", "Copy selected text to the clipboard", words: ["selection", "paste"])
-        case .claude:
-            row(.agents, "PROGRAMS", "claude", words: ["Claude Code", "PATH", "Choose…", "binary", "executable"])
+        case .agentPath:
+            row(
+                .agents,
+                "PROGRAMS",
+                AgentKind.defaultAgent.name,
+                words: [AgentKind.defaultAgent.productName, "PATH", "Choose…", "binary", "executable"]
+            )
         case .statusLine:
             row(
                 .agents,
                 "STATUS LINE",
-                "claude",
-                words: ["Status line", "statusLine", "Drakkar", "Mine", "Off", "Claude Code"]
+                AgentKind.defaultAgent.name,
+                words: ["Status line", "statusLine", "Drakkar", "Mine", "Off", AgentKind.defaultAgent.productName]
             )
         case .statusLineShow:
             row(.agents, "STATUS LINE", "Show", words: StatusLineSegment.allCases.map(\.label) + ["usage", "tokens"])

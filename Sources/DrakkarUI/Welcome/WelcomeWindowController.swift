@@ -22,7 +22,7 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
     /// Creates the window.
     ///
     /// - Parameters:
-    ///   - welcome: The list and what was found in Claude Code.
+    ///   - welcome: The list and the folders the agent worked in.
     ///   - version: The app version under the name.
     ///   - openFolder: Asks for a folder and opens it.
     ///   - openSettings: Opens the Settings window (⌘,).
@@ -45,7 +45,7 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         window.delegate = self
         sidebar.onSettings = openSettings
         firstRun.onOpenFolder = openFolder
-        firstRun.onChooseAgent = { [weak self] in self?.chooseClaude() }
+        firstRun.onChooseAgent = { [weak self] in self?.chooseAgent() }
         list.onOpenFolder = openFolder
         root.titleBar = titleBar
         root.sidebar = sidebar
@@ -61,7 +61,7 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         fatalError("init(coder:) is not supported")
     }
 
-    /// Brings the window forward and looks for folders and `claude` again.
+    /// Brings the window forward and looks for folders and the agent's program again.
     package func present() {
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
@@ -87,19 +87,19 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         root.needsLayout = true
     }
 
-    private func chooseClaude() {
+    private func chooseAgent() {
         guard let window else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.treatsFilePackagesAsDirectories = true
-        panel.message = "Choose the claude program"
+        panel.message = "Choose the \(welcome.agent.name) program"
         panel.prompt = "Use"
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             Task { @MainActor [weak self] in
-                await self?.welcome.useClaude(at: url.path(percentEncoded: false))
+                await self?.welcome.useAgent(at: url.path(percentEncoded: false))
             }
         }
     }

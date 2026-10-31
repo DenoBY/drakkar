@@ -37,7 +37,13 @@ final class AgentWorkspacesHarness {
         let services = StoreServices(
             git: git,
             worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
-            claudeLocator: HarnessLocator(claude: root.appending(path: "fake-claude.sh")),
+            adapters: AgentAdapterSet([
+                ClaudeAdapter(
+                    locator: HarnessLocator(claude: root.appending(path: "fake-claude.sh")),
+                    writeHookFiles: { _ in HookFiles(settings: URL(filePath: "/dev/null")) },
+                    statusLineCommand: homes.ownStatusLine
+                )
+            ]),
             hookServer: HarnessHookServer(),
             sessions: HarnessSessions(),
             settings: HarnessSettings(settings),
@@ -45,9 +51,7 @@ final class AgentWorkspacesHarness {
             notifier: HarnessNotifier(),
             fileWatcher: SystemFileWatcher(),
             files: SystemFileProbe(),
-            writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/dev/null")) },
             inventory: homes.inventory(git: git),
-            ownStatusLine: homes.ownStatusLine
         )
         store = AppStore(services: services)
         let pool = TerminalPool(app: terminalApp, store: store)
@@ -161,7 +165,7 @@ final class AgentWorkspacesHarness {
         for tab in project.tabs {
             guard let pane = tab.agentPane else { continue }
             let session = pane.sessionID ?? UUID().uuidString
-            for name in [HookEvent.Name.sessionStart, .userPromptSubmit] {
+            for name in [ClaudeHookEvent.Name.sessionStart, .userPromptSubmit] {
                 store.handle(ClaudeHookEvent(name: name, sessionID: session, agentID: pane.agentID))
             }
         }

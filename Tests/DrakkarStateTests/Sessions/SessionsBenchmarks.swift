@@ -26,7 +26,12 @@ struct SessionsBenchmarks {
             services: StoreServices(
                 git: fake,
                 worktrees: worktrees,
-                claudeLocator: FakeLocator(),
+                adapters: AgentAdapterSet([
+                    ClaudeAdapter(
+                        locator: FakeLocator(),
+                        writeHookFiles: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) }
+                    )
+                ]),
                 hookServer: FakeHookServer(),
                 sessions: sessions,
                 settings: FakeSettings(),
@@ -34,7 +39,6 @@ struct SessionsBenchmarks {
                 notifier: FakeNotifier(),
                 fileWatcher: FakeWatcher(),
                 files: files,
-                writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) },
                 environment: [:],
                 inventory: FakeInventory(worktrees: worktrees)
             )

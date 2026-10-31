@@ -697,7 +697,12 @@ struct ReviewHarness {
             services: StoreServices(
                 git: git,
                 worktrees: worktrees,
-                claudeLocator: FakeLocator(),
+                adapters: AgentAdapterSet([
+                    ClaudeAdapter(
+                        locator: FakeLocator(),
+                        writeHookFiles: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) }
+                    )
+                ]),
                 hookServer: FakeHookServer(),
                 sessions: FakeSessions(),
                 settings: FakeSettings(),
@@ -705,7 +710,6 @@ struct ReviewHarness {
                 notifier: FakeNotifier(),
                 fileWatcher: FakeWatcher(),
                 files: files,
-                writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) },
                 environment: [:],
                 inventory: worktrees,
                 occupancy: worktrees,

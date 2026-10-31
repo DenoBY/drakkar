@@ -488,7 +488,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return StoreServices(
             git: git,
             worktrees: environment.worktrees(git: git, runner: runner, shell: shell),
-            claudeLocator: environment.claudeLocator(runner: runner),
+            adapters: AgentAdapterSet([
+                ClaudeAdapter(
+                    locator: environment.claudeLocator(runner: runner),
+                    writeHookFiles: { endpoint in
+                        try HookFiles.write(
+                            for: endpoint,
+                            in: folder,
+                            shim: integration,
+                            home: home,
+                            claude: shellClaude
+                        )
+                    },
+                    statusLineCommand: environment.ownStatusLine
+                )
+            ]),
             hookServer: LocalHookServer(version: version),
             sessions: ClaudeSessionStore(
                 home: environment.claudeHome,
@@ -500,16 +514,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             notifier: environment.notifier(playSound: playAlert),
             fileWatcher: watcher,
             files: SystemFileProbe(),
-            writeHookSettings: { endpoint in
-                try HookFiles.write(for: endpoint, in: folder, shim: integration, home: home, claude: shellClaude)
-            },
             playAlert: playAlert,
             // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.
             shellIntegration: integrationReady ? integration : nil,
             sleepGuard: SystemSleepGuard(),
             inventory: environment.inventory(git: git),
             occupancy: SystemWorktreeOccupancy(runner: runner, probes: AgentAdapters.copyProbes(runner: runner)),
-            ownStatusLine: environment.ownStatusLine,
             flowStore: FileFlowStore(folder: folder, watcher: watcher, trash: environment.flowTrash),
             flowPlugins: FlowPluginWriter(folder: folder),
             flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeHome.root),

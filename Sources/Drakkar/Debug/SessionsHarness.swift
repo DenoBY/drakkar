@@ -50,7 +50,15 @@ final class SessionsHarness {
         let services = StoreServices(
             git: git,
             worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
-            claudeLocator: LoginShellClaudeLocator(runner: runner),
+            adapters: AgentAdapterSet([
+                ClaudeAdapter(
+                    locator: LoginShellClaudeLocator(runner: runner),
+                    writeHookFiles: { endpoint in
+                        HookFiles(settings: try HookSettings.write(for: endpoint, in: support))
+                    },
+                    statusLineCommand: homes.ownStatusLine
+                )
+            ]),
             hookServer: LocalHookServer(),
             sessions: sessions,
             settings: FileSettingsStore(folder: support),
@@ -58,9 +66,7 @@ final class SessionsHarness {
             notifier: QuietNotifier(),
             fileWatcher: watcher,
             files: SystemFileProbe(),
-            writeHookSettings: { endpoint in HookFiles(settings: try HookSettings.write(for: endpoint, in: support)) },
             inventory: homes.inventory(git: git),
-            ownStatusLine: homes.ownStatusLine
         )
         store = AppStore(services: services)
         hooks.sessions = mode

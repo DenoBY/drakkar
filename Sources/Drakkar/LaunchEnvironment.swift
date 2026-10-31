@@ -94,7 +94,7 @@ struct LaunchEnvironment {
     }
 
     /// Finds the claude new agent tabs run.
-    func claudeLocator(runner: any ProcessRunner) -> any ClaudeLocator {
+    func claudeLocator(runner: any ProcessRunner) -> any AgentLocator {
         guard let fakeClaude else { return LoginShellClaudeLocator(runner: runner) }
         return HarnessLocator(claude: fakeClaude)
     }

@@ -1,10 +1,10 @@
 import Foundation
 
-/// What `claude` shows under its prompt (Settings › Agents › STATUS LINE).
+/// What an agent shows under its prompt (Settings › Agents › STATUS LINE).
 package enum StatusLineMode: String, Sendable, Hashable, Codable, CaseIterable {
     /// The line Drakkar renders from the parts the user ticked.
     case drakkar
-    /// The user's own `statusLine` from Claude Code's `settings.json`, its output as is.
+    /// The user's own status line from the agent's settings, its output as is.
     case mine
     /// No line.
     case off
@@ -97,13 +97,15 @@ package struct StatusLineSegments: Sendable, Hashable, Codable {
 extension Settings {
     /// Returns the status line mode in effect.
     ///
-    /// The one chosen, else Mine when the user has a `statusLine` of their own and Drakkar otherwise.
+    /// The one chosen, else Mine when the user has a line of their own and Drakkar otherwise.
     /// Mine without one of the user's falls back to Drakkar, as the proxy does.
     ///
-    /// - Parameter userHasOwn: Whether Claude Code's `settings.json` names a `statusLine` command.
+    /// - Parameters:
+    ///   - agent: The agent whose line it is.
+    ///   - userHasOwn: Whether the agent's settings name a status line command of the user's.
     /// - Returns: The mode the proxy follows.
-    package func statusLineMode(userHasOwn: Bool) -> StatusLineMode {
-        switch claudeStatusLine {
+    package func statusLineMode(of agent: AgentKind, userHasOwn: Bool) -> StatusLineMode {
+        switch statusLines[agent] {
         case .drakkar: .drakkar
         case .off: .off
         case .mine: userHasOwn ? .mine : .drakkar

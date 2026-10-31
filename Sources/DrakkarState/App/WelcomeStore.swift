@@ -68,16 +68,16 @@ package enum NewGroupTarget: Sendable, Hashable {
     case empty
 }
 
-/// Welcome and the first run: the project list with groups, folders found in Claude Code, `claude`.
+/// Welcome and the first run: the project list with groups, folders the agent worked in, its program.
 @Observable
 package final class WelcomeStore {
     /// True once the folders were looked for.
     package private(set) var hasScanned = false
-    /// True when `claude` cannot be found.
-    package private(set) var claudeMissing = false
-    /// True when the `claude` chosen in Settings or with Choose… is not a program, so the warning
+    /// True when the agent's program cannot be found.
+    package private(set) var agentMissing = false
+    /// True when the program chosen in Settings or with Choose… is not a program, so the warning
     /// does not send the user to `PATH`.
-    package private(set) var chosenClaudeIsWrong = false
+    package private(set) var chosenAgentIsWrong = false
     /// Text in the search field.
     package var query = ""
     /// A group being created, its name field shown in the list.
@@ -90,14 +90,16 @@ package final class WelcomeStore {
     package private(set) var notice: String?
 
     @ObservationIgnored package let app: AppStore
-    @ObservationIgnored private let finder: any ClaudeProjectFinder
+    /// The agent whose folders and program the first run tells of.
+    @ObservationIgnored package let agent = AgentKind.defaultAgent
+    @ObservationIgnored private let finder: any AgentProjectFinder
     @ObservationIgnored private let home: String
     private var expanded: Set<String> = []
     private var activity: [String: Date] = [:]
     private var scanned: [FoundProject] = []
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
-    /// The first run lists this many folders found in Claude Code.
+    /// The first run lists this many folders the agent worked in.
     package static let foundLimit = 5
     /// Number of tile colours the UI has.
     package static let tintCount = 8
@@ -105,7 +107,7 @@ package final class WelcomeStore {
     /// Creates the store; ``refresh()`` fills it.
     package init(
         app: AppStore,
-        finder: any ClaudeProjectFinder,
+        finder: any AgentProjectFinder,
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) {
         self.app = app
@@ -118,7 +120,13 @@ package final class WelcomeStore {
         app.knownProjects.isEmpty
     }
 
-    /// Looks for folders in Claude Code and for `claude` again.
+    /// Where the agent keeps its sessions, as the first run names it, such as `~/.claude/projects`; empty
+    /// when its adapter does not tell.
+    package var sessionsFolder: String {
+        app.agents[agent]?.program?.sessionsFolder ?? ""
+    }
+
+    /// Looks for the folders the agent worked in and for its program again.
     package func refresh() async {
         let projects = await finder.projects().map {
             FoundProject(folder: $0.folder, sessions: $0.sessions, lastActivity: $0.lastActivity)
@@ -126,36 +134,36 @@ package final class WelcomeStore {
         activity = Dictionary(projects.map { (PathKey.normalized($0.folder), $0.lastActivity) }) { first, _ in first }
         scanned = projects
         hasScanned = true
-        await checkClaude()
+        await checkAgent()
     }
 
-    /// Checks again whether `claude` can be found.
-    package func checkClaude() async {
-        if case .missing(let configured) = await app.locateClaude() {
-            claudeMissing = true
-            chosenClaudeIsWrong = configured != nil
+    /// Checks again whether the agent's program can be found.
+    package func checkAgent() async {
+        if case .missing(let configured) = await app.locateAgent(agent) {
+            agentMissing = true
+            chosenAgentIsWrong = configured != nil
         } else {
-            claudeMissing = false
-            chosenClaudeIsWrong = false
+            agentMissing = false
+            chosenAgentIsWrong = false
         }
     }
 
-    /// Uses the `claude` the user picked and checks again.
-    package func useClaude(at path: String) async {
-        await app.useClaude(at: path)
-        await checkClaude()
+    /// Uses the program the user picked for the agent and checks again.
+    package func useAgent(at path: String) async {
+        await app.useAgent(agent, at: path)
+        await checkAgent()
     }
 
-    /// Folders found in `~/.claude/projects` that are not in the list yet, newest first.
+    /// Folders found in the agent's sessions that are not in the list yet, newest first.
     package var found: [FoundProject] {
         scanned.filter { candidate in
             let key = PathKey.normalized(candidate.folder)
-            // Home and the root are where claude runs for quick questions, not projects.
+            // Home and the root are where an agent runs for quick questions, not projects.
             return key != home && key != "/" && app.knownProject(at: candidate.folder) == nil
         }
     }
 
-    /// The first folders found in Claude Code, for the first run.
+    /// The first folders the agent worked in, for the first run.
     package var firstRunFound: [FoundProject] {
         Array(found.prefix(Self.foundLimit))
     }

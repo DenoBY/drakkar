@@ -30,7 +30,7 @@ package struct WorkspaceReportAnswer: Sendable {
 
 /// Takes what Claude Code passed to the status line of the pane `agentID` (`nil` when the request
 /// named none) and returns Drakkar's line for it, ANSI colours included.
-package typealias StatusLineProvider = @Sendable (_ agentID: String?, _ status: ClaudeStatusLine) async -> String
+package typealias StatusLineProvider = @Sendable (_ agentID: String?, _ status: AgentUsage) async -> String
 
 /// A hook of a flow line, posted to `/flow` by a flow plugin's `hooks.json`.
 package struct FlowCheckRequest: Sendable, Hashable {
@@ -565,7 +565,7 @@ struct RequestHandler: Sendable {
         /// An MCP message; ``MCPResponder`` answers it, which may take as long as creating worktrees.
         case mcp(HTTPRequest)
         /// The status line input of the pane `agentID`; the reply is Drakkar's line.
-        case statusLine(agentID: String?, status: ClaudeStatusLine)
+        case statusLine(agentID: String?, status: AgentUsage)
     }
 
     /// Refuses a request by its head, before its body is read.
@@ -625,7 +625,7 @@ struct RequestHandler: Sendable {
             return .reports(agentID: agent, deadline: timing.reportWait)
         }
         if route == .statusLine {
-            guard let status = try? ClaudeStatusLine(json: request.body) else { return .status(.badRequest) }
+            guard let status = try? ClaudeStatusLineInput.usage(json: request.body) else { return .status(.badRequest) }
             return .statusLine(agentID: agent, status: status)
         }
         do {
@@ -738,7 +738,7 @@ final class StatusLineSource: Sendable {
     }
 
     /// Drakkar's line for `status` as a plain-text reply; empty until a provider is set.
-    func response(agentID: String?, status: ClaudeStatusLine) async -> Data {
+    func response(agentID: String?, status: AgentUsage) async -> Data {
         guard let provider = provider.withLock({ $0 }) else { return HTTPStatus.ok.response }
         return HTTPStatus.ok.response(text: await provider(agentID, status))
     }

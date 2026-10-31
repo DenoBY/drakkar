@@ -1,8 +1,6 @@
 import Foundation
 
-/// Claude Code hook events by name, as flow checks match them; ``HookEventError`` is what a hook input
-/// that cannot be read fails with.
-package enum HookEvent {
+extension ClaudeHookEvent {
     /// Hook event names Drakkar reacts to; the rest are kept by name.
     package enum Name: Sendable, Hashable {
         case sessionStart
@@ -51,8 +49,8 @@ package enum HookEvent {
     }
 }
 
-/// A hook input Drakkar could not read.
-package enum HookEventError: Error, Sendable, Hashable {
+/// A hook or status line input from Claude Code that Drakkar could not read.
+package enum ClaudeHookEventError: Error, Sendable, Hashable {
     case invalidJSON
     case missingField(String)
 }

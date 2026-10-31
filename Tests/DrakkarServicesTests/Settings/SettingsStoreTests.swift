@@ -23,7 +23,7 @@ struct SettingsStoreTests {
         let folder = try TempFolder()
         let app = AppSupportFolder(url: folder.url.appending(path: "Drakkar", directoryHint: .isDirectory))
         var settings = Settings()
-        settings.claudePath = "/opt/claude"
+        settings.agentPaths[.claude] = "/opt/claude"
         settings.fetchIntervalMinutes = 0
         try await FileSettingsStore(folder: app).save(settings)
         #expect(await FileSettingsStore(folder: app).load() == settings)

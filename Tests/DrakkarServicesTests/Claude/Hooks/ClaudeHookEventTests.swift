@@ -167,12 +167,12 @@ struct HookEventTests {
 
     @Test("Input that is not JSON or lacks the event name or session id is rejected")
     func invalidInput() {
-        #expect(throws: HookEventError.invalidJSON) { try ClaudeHookEvent(json: Data("not json".utf8)) }
-        #expect(throws: HookEventError.invalidJSON) { try ClaudeHookEvent(json: Data("[1]".utf8)) }
-        #expect(throws: HookEventError.missingField("hook_event_name")) {
+        #expect(throws: ClaudeHookEventError.invalidJSON) { try ClaudeHookEvent(json: Data("not json".utf8)) }
+        #expect(throws: ClaudeHookEventError.invalidJSON) { try ClaudeHookEvent(json: Data("[1]".utf8)) }
+        #expect(throws: ClaudeHookEventError.missingField("hook_event_name")) {
             try ClaudeHookEvent(json: Data(#"{"session_id":"abc"}"#.utf8))
         }
-        #expect(throws: HookEventError.missingField("session_id")) {
+        #expect(throws: ClaudeHookEventError.missingField("session_id")) {
             try ClaudeHookEvent(json: Data(#"{"hook_event_name":"Stop","session_id":""}"#.utf8))
         }
     }

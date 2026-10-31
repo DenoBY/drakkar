@@ -37,13 +37,14 @@ package struct Settings: Sendable, Hashable, Codable {
     package var copyOnSelect = false
 
     // Agents
-    /// Path to `claude`, `nil` to look it up in the login shell.
-    package var claudePath: String?
+    /// Path to each agent's program; an agent left out is looked up in the login shell.
+    package var agentPaths: [AgentKind: String] = [:]
     package var notifyWhenNeedsYou = true
     package var notifyWhenFinished = true
     package var dockBadge = true
-    /// What `claude` shows under its prompt; `nil` until the user picks, see ``statusLineMode(userHasOwn:)``.
-    package var claudeStatusLine: StatusLineMode?
+    /// What each agent shows under its prompt; an agent left out has no choice yet, see
+    /// ``statusLineMode(of:userHasOwn:)``.
+    package var statusLines: [AgentKind: StatusLineMode] = [:]
     /// The parts of Drakkar's own status line.
     package var statusLineSegments = StatusLineSegments()
     /// Slug of the flow projects use unless they pick another one.

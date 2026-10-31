@@ -797,7 +797,7 @@ package final class ReviewStore {
             ? project.mainTabs.flatMap(\.orderedPanes).filter { $0.kind.isAgent }
             : project.tabs(for: workspace).compactMap(\.agentPane)
         // `max` keeps the first of equals: before any focus, the first claude in tab order.
-        return agents.filter { $0.command != nil && $0.exit == nil && $0.claudeMissing == nil }
+        return agents.filter { $0.command != nil && $0.exit == nil && $0.agentMissing == nil }
             .max { $0.focusOrder < $1.focusOrder }
     }
 

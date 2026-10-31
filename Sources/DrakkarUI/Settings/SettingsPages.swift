@@ -17,8 +17,8 @@ struct SettingsRootView: View {
                     // Flows lays out its own head, tree and editor down to the window's bottom.
                     SettingsFlowsPage(model: model)
                         .onAppear {
-                            model.checkClaude()
-                            model.checkStatusLine()
+                            model.checkAgents()
+                            model.checkStatusLines()
                         }
                 } else {
                     ScrollViewReader { scroller in
@@ -158,6 +158,8 @@ struct SettingsGroup<Content: View>: View {
 /// A label on the left, the control and its hint on the right.
 private struct SettingsRow<Control: View>: View {
     var key: SettingsKey
+    /// The label in place of the catalog's, such as the agent's name on a row of each agent.
+    var label: String?
     var mark: (String, RGBA)?
     var hint: String?
     var hintIndent: CGFloat = 0
@@ -167,6 +169,7 @@ private struct SettingsRow<Control: View>: View {
 
     init(
         _ key: SettingsKey,
+        label: String? = nil,
         mark: (String, RGBA)? = nil,
         hint: String? = nil,
         hintIndent: CGFloat = 0,
@@ -174,6 +177,7 @@ private struct SettingsRow<Control: View>: View {
         @ViewBuilder control: () -> Control
     ) {
         self.key = key
+        self.label = label
         self.mark = mark
         self.hint = hint
         self.hintIndent = hintIndent
@@ -185,7 +189,7 @@ private struct SettingsRow<Control: View>: View {
         HStack(alignment: .top, spacing: DesignTokens.Space.s16) {
             HStack(spacing: DesignTokens.Space.s6) {
                 if let mark { Text(mark.0).foregroundStyle(mark.1.color) }
-                Text(key.entry.label)
+                Text(label ?? key.entry.label)
                     .foregroundStyle(Theme.Color.textBody.color)
                     .background(highlighted ? Theme.Color.searchMatch.color : Color.clear)
             }
@@ -238,12 +242,20 @@ struct SettingsPageView: View {
             }
         }
         .onAppear {
-            model.checkClaude()
-            model.checkStatusLine()
+            model.checkAgents()
+            model.checkStatusLines()
         }
     }
 
     private var settings: DrakkarCore.Settings { model.settings }
+
+    /// The hint under Reopen projects and tabs: how an agent tab comes back, with the default agent's resume
+    /// command.
+    private var reopenHint: String {
+        let agent = AgentKind.defaultAgent
+        let resume = model.app.agents[agent]?.program.map { " (\($0.resumeCommand))" } ?? ""
+        return "Tabs come back with their splits and folders; a \(agent.name) tab resumes its own session\(resume)."
+    }
 
     private var lead: String? {
         switch model.page {
@@ -286,7 +298,7 @@ struct SettingsPageView: View {
                 SettingsRow(
                     .start,
                     hint: settings.onStart == .reopen
-                        ? "Tabs come back with their splits and folders; a claude tab resumes its own session (claude --resume)."
+                        ? reopenHint
                         : "Each project still opens with the tabs it had when you closed it.",
                     highlighted: lit(.start)
                 ) {
@@ -486,28 +498,37 @@ struct SettingsPageView: View {
     private var agents: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
             SettingsGroup(title: "PROGRAMS") {
-                SettingsRow(
-                    .claude,
-                    mark: (AgentKind.claude.mark, AgentKind.claude.markColor),
-                    highlighted: lit(.claude)
-                ) {
-                    ClaudePathField(model: model)
+                ForEach(AgentKind.agents, id: \.self) { agent in
+                    SettingsRow(
+                        .agentPath,
+                        label: agent.name,
+                        mark: (agent.mark, agent.markColor),
+                        highlighted: lit(.agentPath)
+                    ) {
+                        AgentPathField(model: model, agent: agent)
+                    }
                 }
             }
-            SettingsGroup(title: "STATUS LINE") {
-                SettingsRow(
-                    .statusLine,
-                    mark: (AgentKind.claude.mark, AgentKind.claude.markColor),
-                    highlighted: lit(.statusLine)
-                ) {
-                    StatusLineModeControl(model: model)
-                }
-                // The parts are only Drakkar's line; Mine and Off have nothing to tick.
-                if model.statusLineMode == .drakkar {
-                    SettingsRow(.statusLineShow, highlighted: lit(.statusLineShow)) {
-                        StatusLineShowControl(model: model)
+            let statusLineAgents = model.statusLineAgents
+            if !statusLineAgents.isEmpty {
+                SettingsGroup(title: "STATUS LINE") {
+                    ForEach(statusLineAgents, id: \.self) { agent in
+                        SettingsRow(
+                            .statusLine,
+                            label: agent.name,
+                            mark: (agent.mark, agent.markColor),
+                            highlighted: lit(.statusLine)
+                        ) {
+                            StatusLineModeControl(model: model, agent: agent)
+                        }
                     }
-                    .padding(.top, -DesignTokens.Space.s4)
+                    // The parts are only Drakkar's line; Mine and Off have nothing to tick.
+                    if statusLineAgents.contains(where: { model.statusLineMode(of: $0) == .drakkar }) {
+                        SettingsRow(.statusLineShow, highlighted: lit(.statusLineShow)) {
+                            StatusLineShowControl(model: model)
+                        }
+                        .padding(.top, -DesignTokens.Space.s4)
+                    }
                 }
             }
             SettingsGroup(title: "NOTIFICATIONS") {
@@ -691,9 +712,10 @@ private struct UpdateStatus: View {
     }
 }
 
-/// The path of `claude` with Choose…, and whether it was found.
-private struct ClaudePathField: View {
+/// The path of an agent's program with Choose…, and whether it was found.
+private struct AgentPathField: View {
     var model: SettingsModel
+    var agent: AgentKind
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
@@ -715,23 +737,23 @@ private struct ClaudePathField: View {
     }
 
     private var shownPath: String {
-        if let configured = model.settings.claudePath, !configured.isEmpty { return configured }
-        if case .found(let path) = model.claude { return path }
+        if let configured = model.settings.agentPaths[agent], !configured.isEmpty { return configured }
+        if case .found(let path) = model.programs[agent] { return path }
         return "Not on your PATH"
     }
 
     @ViewBuilder private var status: some View {
-        switch model.claude {
+        switch model.programs[agent] {
         case .found:
             HStack(spacing: DesignTokens.Space.s8) {
                 SettingsStatusLine(
                     dot: .done,
                     text: "Found",
                     color: Theme.Color.statusDone,
-                    meta: model.settings.claudePath == nil ? "on your login shell PATH" : "chosen here"
+                    meta: model.settings.agentPaths[agent] == nil ? "on your login shell PATH" : "chosen here"
                 )
-                if model.settings.claudePath != nil {
-                    SettingsLink(title: "Use the one on PATH") { model.useClaude(at: nil) }
+                if model.settings.agentPaths[agent] != nil {
+                    SettingsLink(title: "Use the one on PATH") { model.useAgent(agent, at: nil) }
                 }
             }
         case .missing(let configured):
@@ -742,12 +764,12 @@ private struct ClaudePathField: View {
                     color: Theme.Color.statusError
                 )
                 SettingsLink(title: "How to install") {
-                    if let guide = AgentKind.defaultAgent.installGuide {
+                    if let guide = agent.installGuide {
                         NSWorkspace.shared.open(guide)
                     }
                 }
                 if configured != nil {
-                    SettingsLink(title: "Use the one on PATH") { model.useClaude(at: nil) }
+                    SettingsLink(title: "Use the one on PATH") { model.useAgent(agent, at: nil) }
                 }
             }
         case nil:
@@ -760,11 +782,11 @@ private struct ClaudePathField: View {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.treatsFilePackagesAsDirectories = true
-        panel.message = "Choose the claude program"
+        panel.message = "Choose the \(agent.name) program"
         panel.prompt = "Use"
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
-            Task { @MainActor in model.useClaude(at: url.path(percentEncoded: false)) }
+            Task { @MainActor in model.useAgent(agent, at: url.path(percentEncoded: false)) }
         }
     }
 }

@@ -51,14 +51,20 @@ final class AppScreensHarness {
         let runner = SystemProcessRunner()
         let git = CLIGitClient(runner: runner)
         let watcher = SystemFileWatcher()
-        let locator: any ClaudeLocator =
+        let locator: any AgentLocator =
             state == "firstrun-missing" ? MissingClaude() : LoginShellClaudeLocator(runner: runner)
         homes = SandboxHomes(root: url)
         store = AppStore(
             services: StoreServices(
                 git: git,
                 worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
-                claudeLocator: locator,
+                adapters: AgentAdapterSet([
+                    ClaudeAdapter(
+                        locator: locator,
+                        writeHookFiles: { _ in HookFiles(settings: URL(filePath: "/dev/null")) },
+                        statusLineCommand: homes.ownStatusLine
+                    )
+                ]),
                 hookServer: LocalHookServer(),
                 sessions: ClaudeSessionStore(home: homes.claude, watcher: watcher),
                 settings: FileSettingsStore(folder: folder),
@@ -66,9 +72,7 @@ final class AppScreensHarness {
                 notifier: SilentNotifier(),
                 fileWatcher: watcher,
                 files: SystemFileProbe(),
-                writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/dev/null")) },
                 inventory: homes.inventory(git: git),
-                ownStatusLine: homes.ownStatusLine,
                 flowStore: FileFlowStore(
                     folder: folder,
                     watcher: watcher,
@@ -497,8 +501,9 @@ final class AppScreensHarness {
     }
 }
 
-private struct MissingClaude: ClaudeLocator {
-    func locate(configuredPath: String?) async -> ClaudeLocation { .notFound(configuredPath: nil) }
+private struct MissingClaude: AgentLocator {
+    let lookupDescription = LoginShellClaudeLocator.lookupDescription()
+    func locate(configuredPath: String?) async -> AgentLocation { .notFound(configuredPath: nil) }
     func forget() async {}
 }
 

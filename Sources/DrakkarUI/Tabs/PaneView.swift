@@ -205,7 +205,7 @@ package final class PaneView: Surface {
     }
 
     private func updateContent(_ project: ProjectStore) {
-        if let missing = pane.claudeMissing {
+        if let missing = pane.agentMissing {
             terminal?.endSearch()
             terminal?.removeFromSuperview()
             terminal = nil
@@ -282,9 +282,9 @@ package final class PaneView: Surface {
         )
     }
 
-    private func makeNotFound(_ missing: ClaudeMissing) -> EmptyStateView {
+    private func makeNotFound(_ missing: AgentMissing) -> EmptyStateView {
         let kind = pane.kind
-        let choose = ChromeButton("Choose \(kind.name)…", style: .primary) { [weak self] in self?.chooseClaude() }
+        let choose = ChromeButton("Choose \(kind.name)…", style: .primary) { [weak self] in self?.chooseAgent(kind) }
         let install = ChromeButton("How to install", style: .link) {
             if let url = kind.installGuide { NSWorkspace.shared.open(url) }
         }
@@ -292,7 +292,7 @@ package final class PaneView: Surface {
             self?.hooks.openSettings?("agents")
         }
         let detail =
-            missing.configuredPath.map { "\($0) → not an executable" } ?? "zsh -l -c 'command -v claude' → nothing"
+            missing.configuredPath.map { "\($0) → not an executable" } ?? "\(missing.lookup) → nothing"
         return EmptyStateView(
             glyph: (kind.mark, kind.markColor),
             dot: .error,
@@ -303,17 +303,17 @@ package final class PaneView: Surface {
         )
     }
 
-    private func chooseClaude() {
+    private func chooseAgent(_ kind: AgentKind) {
         guard let window, let app = project?.app else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.message = "Choose the claude program"
+        panel.message = "Choose the \(kind.name) program"
         panel.prompt = "Choose"
         panel.beginSheetModal(for: window) { response in
             guard response == .OK, let url = panel.url else { return }
-            Task { @MainActor in await app.useClaude(at: url.path(percentEncoded: false)) }
+            Task { @MainActor in await app.useAgent(kind, at: url.path(percentEncoded: false)) }
         }
     }
 

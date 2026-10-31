@@ -21,7 +21,7 @@ enum ShortAge {
     }
 }
 
-/// The first run: the mark, Open folder, folders found in Claude Code and a warning without `claude`.
+/// The first run: the mark, Open folder, folders the agent worked in and a warning without its program.
 package final class FirstRunView: FlippedView {
     var onOpenFolder: (() -> Void)?
     var onChooseAgent: (() -> Void)?
@@ -29,16 +29,16 @@ package final class FirstRunView: FlippedView {
     private let scroll = ChromeScrollView()
     private let content = FlippedView()
     private let mark = MarkView()
-    private let warning = ClaudeWarning()
+    private let warning: AgentWarning
     private let openButton = WelcomeOpenButton(title: "Open folder…", shortcut: nil)
     private let heading = TextLabel(
-        "Found in Claude Code",
+        "",
         style: DesignTokens.Text.heading,
         color: Theme.Color.textPrimary
     )
     private let headingNote = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let nothingFound = TextLabel(
-        "No Claude Code projects found yet.",
+        "",
         style: DesignTokens.Text.small,
         color: Theme.Color.textMuted
     )
@@ -47,7 +47,11 @@ package final class FirstRunView: FlippedView {
 
     init(welcome: WelcomeStore) {
         self.welcome = welcome
+        let product = welcome.agent.productName
+        warning = AgentWarning(agent: welcome.agent)
         super.init(frame: .zero)
+        heading.stringValue = "Found in \(product)"
+        nothingFound.stringValue = "No \(product) projects found yet."
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -59,7 +63,7 @@ package final class FirstRunView: FlippedView {
         )
         note.append(
             NSAttributedString(
-                string: "~/.claude/projects",
+                string: welcome.sessionsFolder,
                 attributes: [
                     .font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor,
                 ]
@@ -84,8 +88,8 @@ package final class FirstRunView: FlippedView {
     }
 
     private func render() {
-        warning.isHidden = !welcome.claudeMissing
-        warning.show(chosenIsWrong: welcome.chosenClaudeIsWrong)
+        warning.isHidden = !welcome.agentMissing
+        warning.show(chosenIsWrong: welcome.chosenAgentIsWrong)
         let found = welcome.firstRunFound
         rows.forEach { $0.removeFromSuperview() }
         rows = found.map { project in
@@ -181,14 +185,16 @@ package final class FirstRunView: FlippedView {
 
 /// `claude not found in your PATH · How to install · Choose…` over the Open folder button; after
 /// Choose… picked something that is not a program, `claude not found at the path you chose`.
-private final class ClaudeWarning: Surface {
+private final class AgentWarning: Surface {
     var onChoose: (() -> Void)?
     private let dot = StatusDotView(.waiting, diameter: Metrics.dotMedium)
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
+    private let agent: AgentKind
     private let install = ChromeButton("How to install", style: .link)
     private let choose = ChromeButton("Choose…", style: .link)
 
-    init() {
+    init(agent: AgentKind) {
+        self.agent = agent
         super.init(
             background: Theme.Color.promptFill,
             border: Theme.Color.promptBorder,
@@ -198,7 +204,7 @@ private final class ClaudeWarning: Surface {
         install.textFont = DesignTokens.Text.small.nsFont
         choose.textFont = DesignTokens.Text.small.nsFont
         install.onPress = {
-            if let guide = AgentKind.defaultAgent.installGuide { NSWorkspace.shared.open(guide) }
+            if let guide = agent.installGuide { NSWorkspace.shared.open(guide) }
         }
         choose.onPress = { [weak self] in self?.onChoose?() }
         [dot, message, install, choose].forEach(addSubview)
@@ -209,10 +215,10 @@ private final class ClaudeWarning: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Says where `claude` was not found: on `PATH`, or at the path the user chose.
+    /// Says where the program was not found: on `PATH`, or at the path the user chose.
     func show(chosenIsWrong: Bool) {
         let text = NSMutableAttributedString(
-            string: AgentKind.defaultAgent.name,
+            string: agent.name,
             attributes: [
                 .font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size),
                 .foregroundColor: Theme.Color.textPrimary.nsColor,
@@ -254,7 +260,7 @@ private final class ClaudeWarning: Surface {
     }
 }
 
-/// A folder found in Claude Code: the whole row opens it; Open shows on hover.
+/// A folder the agent worked in: the whole row opens it; Open shows on hover.
 private final class FoundRow: WelcomeHoverRow {
     var onOpen: (() -> Void)?
     private let icon = IconView(.folder, size: WelcomeMetrics.navIcon, color: Theme.Color.textMuted)

@@ -38,7 +38,7 @@ struct SubagentCopiesTests {
 
     func send(
         _ fixture: Fixture,
-        _ name: HookEvent.Name,
+        _ name: ClaudeHookEvent.Name,
         session: String = session,
         subagent: String? = nil,
         tool: String? = nil,
@@ -1109,7 +1109,7 @@ struct SubagentCopiesTests {
     )
     func reportedWhileListedEndsAtNextStop() {
         func event(
-            _ name: HookEvent.Name,
+            _ name: ClaudeHookEvent.Name,
             _ subagent: String?,
             _ agents: Set<String>?,
             _ tasks: [String: BackgroundTaskKind]?

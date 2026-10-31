@@ -1,7 +1,7 @@
 import DrakkarCore
 import SwiftUI
 
-/// Sizes of the STATUS LINE group: the options of claude's status line.
+/// Sizes of the STATUS LINE group: the options of an agent's status line.
 private enum StatusLineMetrics {
     /// The checkboxes: 16-point boxes with 4-point corners, the label 8 after, rows 24 tall.
     static let box: CGFloat = 16
@@ -20,12 +20,10 @@ private enum StatusLineMetrics {
     static let sampleLineHeight: CGFloat = 1.55
 }
 
-/// The `~/.claude/settings.json` the hints name.
-private let claudeSettingsPath = "~/.claude/settings.json"
-
 /// Drakkar / Mine / Off, the user's command under Mine, and the hint.
 struct StatusLineModeControl: View {
     var model: SettingsModel
+    var agent: AgentKind
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
@@ -33,14 +31,18 @@ struct StatusLineModeControl: View {
             SettingsSegmented(
                 options: [
                     SettingsSegment(id: StatusLineMode.drakkar.rawValue, label: "Drakkar"),
-                    SettingsSegment(id: StatusLineMode.mine.rawValue, label: "Mine", isEnabled: model.hasOwnStatusLine),
+                    SettingsSegment(
+                        id: StatusLineMode.mine.rawValue,
+                        label: "Mine",
+                        isEnabled: model.hasOwnStatusLine(agent)
+                    ),
                     SettingsSegment(id: StatusLineMode.off.rawValue, label: "Off"),
                 ],
-                selected: model.statusLineMode.rawValue
+                selected: model.statusLineMode(of: agent).rawValue
             ) { id in
-                if let mode = StatusLineMode(rawValue: id) { model.useStatusLine(mode) }
+                if let mode = StatusLineMode(rawValue: id) { model.useStatusLine(mode, for: agent) }
             }
-            if model.statusLineMode == .mine, let command = model.ownStatusLine {
+            if model.statusLineMode(of: agent) == .mine, let command = model.ownStatusLines[agent] {
                 Text(command)
                     .font(fonts.mono)
                     .foregroundStyle(Theme.Color.textPrimary.color)
@@ -59,18 +61,18 @@ struct StatusLineModeControl: View {
         }
     }
 
-    /// The hint, `~/.claude/settings.json` in mono.
+    /// The hint, the agent's settings file in mono.
     private var hint: AttributedString {
         let (before, after): (String, String) =
-            switch model.statusLineMode {
+            switch model.statusLineMode(of: agent) {
             case .drakkar:
-                model.hasOwnStatusLine || model.ownStatusLine == nil
-                    ? ("Drakkar draws the line under claude’s prompt. Your ", " is not changed.")
-                    : ("Drakkar draws the line under claude’s prompt. Mine: no statusLine in ", ".")
-            case .mine: ("Your own statusLine from ", ", as claude shows it everywhere.")
-            case .off: ("No line under claude’s prompt. Your ", " is not changed.")
+                model.hasOwnStatusLine(agent) || model.ownStatusLines[agent] == nil
+                    ? ("Drakkar draws the line under \(agent.name)’s prompt. Your ", " is not changed.")
+                    : ("Drakkar draws the line under \(agent.name)’s prompt. Mine: no statusLine in ", ".")
+            case .mine: ("Your own statusLine from ", ", as \(agent.name) shows it everywhere.")
+            case .off: ("No line under \(agent.name)’s prompt. Your ", " is not changed.")
             }
-        var path = AttributedString(claudeSettingsPath)
+        var path = AttributedString(model.statusLineSettings(of: agent))
         path.font = fonts.monoSmall
         path.foregroundColor = Theme.Color.textBody.color
         return AttributedString(before) + path + AttributedString(after)
@@ -119,7 +121,7 @@ struct StatusLineShowControl: View {
             )
     }
 
-    /// The terminal colour each style gets under claude, as the proxy prints it.
+    /// The terminal colour each style gets under an agent, as the proxy prints it.
     private static func color(_ style: StatusLinePiece.Style) -> RGBA {
         switch style {
         case .plain: Theme.Color.termForeground

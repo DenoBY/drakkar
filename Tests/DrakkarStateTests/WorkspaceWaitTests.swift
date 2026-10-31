@@ -22,7 +22,7 @@ struct WorkspaceWaitTests {
         var store: AppStore { harness.store }
 
         func send(
-            _ name: HookEvent.Name,
+            _ name: ClaudeHookEvent.Name,
             session: String = "s1",
             source: String? = nil,
             reason: String? = nil,
@@ -54,7 +54,7 @@ struct WorkspaceWaitTests {
             }
         }
 
-        func sendSubagent(_ name: HookEvent.Name, _ id: String) {
+        func sendSubagent(_ name: ClaudeHookEvent.Name, _ id: String) {
             store.handle(ClaudeHookEvent(name: name, sessionID: "s1", agentID: pane.agentID, subagentID: id))
         }
     }

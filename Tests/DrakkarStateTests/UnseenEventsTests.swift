@@ -110,7 +110,7 @@ struct UnseenRingTests {
         return Agents(project: project, first: first, second: second, shell: shell)
     }
 
-    private func send(_ harness: Harness, _ name: HookEvent.Name, to pane: PaneModel, error: String? = nil) {
+    private func send(_ harness: Harness, _ name: ClaudeHookEvent.Name, to pane: PaneModel, error: String? = nil) {
         harness.store.handle(
             ClaudeHookEvent(name: name, sessionID: pane.sessionID ?? "s", agentID: pane.agentID, error: error)
         )

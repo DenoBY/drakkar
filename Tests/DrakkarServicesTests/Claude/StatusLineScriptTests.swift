@@ -55,7 +55,7 @@ struct StatusLineScriptTests {
         /// Saves Drakkar's settings with `mode`; `nil` leaves the key out, as a user who never chose.
         func choose(_ mode: StatusLineMode?) async throws {
             var settings = Settings()
-            settings.claudeStatusLine = mode
+            settings.statusLines[.claude] = mode
             try await FileSettingsStore(folder: support).save(settings)
         }
 

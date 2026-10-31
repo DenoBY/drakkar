@@ -25,8 +25,8 @@ package struct FlowEditTarget: Sendable, Hashable {
 /// Nothing here is tied to one agent but the start of the tab: the button, the tab and the line
 /// under the flow's head take the agent's mark and name, so another agent can be offered later.
 package enum FlowEditor {
-    /// The agent the button opens; Drakkar runs only claude for now.
-    package static let agent = AgentKind.claude
+    /// The agent the button opens: the default one.
+    package static let agent = AgentKind.defaultAgent
 
     /// The first message of the tab.
     package static func prompt(_ target: FlowEditTarget) -> String {
@@ -65,8 +65,8 @@ extension ProjectStore {
     @discardableResult
     package func startFlowEditor(_ target: FlowEditTarget, agent: AgentKind = FlowEditor.agent) -> TabModel {
         mode = .workspaces
-        let start: ClaudeStart? =
-            agent == .claude ? .request(sessionID: UUID(), prompt: FlowEditor.prompt(target)) : nil
+        let start: AgentStart? =
+            agent.isAgent ? .request(sessionID: UUID(), prompt: FlowEditor.prompt(target)) : nil
         let tab = addTab(in: main.path, kind: agent, start: start)
         tab.rename(FlowEditor.tabTitle(target))
         return tab

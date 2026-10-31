@@ -97,7 +97,7 @@ package enum StatusLineScript {
     }
 
     /// The key of the mode in Drakkar's `settings.json`.
-    static let modeKey = "claudeStatusLine"
+    static let modeKey = Settings.statusLineKey(of: .claude)
 
     /// The `statusLine` entry of the settings file: the script's path quoted for the shell.
     static func command(_ script: URL) -> String {

@@ -66,10 +66,12 @@ package struct PaneRetirement: Sendable, Hashable {
     }
 }
 
-/// Why `claude` could not start in a pane.
-package struct ClaudeMissing: Sendable, Hashable {
-    /// The path from Settings when that one is wrong; `nil` when the login shell found nothing.
+/// Why an agent could not start in a pane: its program was not found.
+package struct AgentMissing: Sendable, Hashable {
+    /// The path from Settings when that one is wrong; `nil` when the lookup found nothing.
     package var configuredPath: String?
+    /// How the program was looked up, such as `zsh -l -c 'command -v claude'`.
+    package var lookup: String
 }
 
 /// One terminal pane: a shell or an agent, with what the app knows about it.
@@ -99,9 +101,9 @@ package final class PaneModel: Identifiable {
     package internal(set) var sessionID: String?
     /// Title the session got from `/rename` or Claude Code.
     package internal(set) var sessionTitle: String?
-    /// The latest status line input of the agent: context and limits; `nil` until its first update
+    /// What the agent last reported for the status line: context and limits; `nil` until its first update
     /// and after it ends.
-    package internal(set) var claudeStatus: ClaudeStatusLine?
+    package internal(set) var usage: AgentUsage?
     /// Title the program set in the terminal.
     package var terminalTitle = "" {
         didSet {
@@ -133,8 +135,8 @@ package final class PaneModel: Identifiable {
     package internal(set) var command: PaneCommand?
     /// Changes every time a new process must start in the pane, such as after Restart.
     package internal(set) var generation = 0
-    /// Set when `claude` was not found.
-    package internal(set) var claudeMissing: ClaudeMissing?
+    /// Set when the agent's program was not found.
+    package internal(set) var agentMissing: AgentMissing?
     /// Set after the agent process ended; its last screen stays visible.
     package internal(set) var exit: PaneExit?
     /// When the terminal last refused to start in the pane; `nil` while it runs or has not tried yet.
@@ -149,9 +151,9 @@ package final class PaneModel: Identifiable {
     @ObservationIgnored var endedShellSession: String?
     /// True once the session has a transcript: a restart resumes it instead of starting anew.
     var hasTranscript = false
-    /// The start that never ran because `claude` could not be launched, such as a request with its
-    /// prompt; Restart and choosing `claude` run it instead of a blank session.
-    @ObservationIgnored var unlaunchedStart: ClaudeStart?
+    /// The start that never ran because the agent could not be launched, such as a request with its
+    /// prompt; Restart and choosing the agent's program run it instead of a blank session.
+    @ObservationIgnored var unlaunchedStart: AgentStart?
     /// Set on an agent restored at launch until it first reports work: what a resumed session
     /// reports before that (a stop, a permission prompt) is old news, not something to notify.
     var isQuietAfterRestore = false
@@ -225,7 +227,7 @@ package final class PaneModel: Identifiable {
     var ownDisplayStatus: AgentStatus {
         // Not an error and nothing to wait for: an idle ring, outside the counters.
         if retirement != nil { return .idle }
-        if claudeMissing != nil { return .notFound }
+        if agentMissing != nil { return .notFound }
         if isRefusedAgent { return .error }
         return isStarting ? .working : status
     }
@@ -245,7 +247,7 @@ package final class PaneModel: Identifiable {
     /// The word next to the dot.
     package var statusWord: String {
         if let retirement { return retirement.word }
-        if claudeMissing != nil { return displayStatus.word }
+        if agentMissing != nil { return displayStatus.word }
         if isRefusedAgent { return "not started" }
         return isStarting ? "starting" : displayStatus.word
     }
@@ -294,14 +296,14 @@ package final class PaneModel: Identifiable {
         ask = nil
         sessionID = nil
         sessionTitle = nil
-        claudeStatus = nil
+        usage = nil
         hasTranscript = false
         isQuietAfterRestore = false
     }
 
-    /// The share of the context window in use, from the status line; `nil` until claude reports one.
+    /// The share of the context window in use, from the status line; `nil` until the agent reports one.
     package var contextPercent: Int? {
-        kind.isAgent ? claudeStatus?.context?.percent : nil
+        kind.isAgent ? usage?.context?.percent : nil
     }
 
     /// Takes the status the agent reports for its process where the hooks say nothing: Esc sends no

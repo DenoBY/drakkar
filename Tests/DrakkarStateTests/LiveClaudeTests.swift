@@ -79,7 +79,7 @@ final class RecordingHookServer: HookServer {
 extension AgentEvent {
     /// The hook the event came from, as the reports print it; a tool's start and end are both `PreToolUse`,
     /// except the return of a subagent's call.
-    fileprivate var name: HookEvent.Name {
+    fileprivate var name: ClaudeHookEvent.Name {
         switch kind {
         case .sessionStarted: .sessionStart
         case .sessionEnded: .sessionEnd

@@ -71,7 +71,13 @@ final class ReviewHarness {
         let services = StoreServices(
             git: git,
             worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
-            claudeLocator: HarnessLocator(claude: claude),
+            adapters: AgentAdapterSet([
+                ClaudeAdapter(
+                    locator: HarnessLocator(claude: claude),
+                    writeHookFiles: { _ in HookFiles(settings: URL(filePath: "/dev/null")) },
+                    statusLineCommand: homes.ownStatusLine
+                )
+            ]),
             hookServer: HarnessHookServer(),
             sessions: HarnessSessions(),
             settings: HarnessSettings(state == "final" ? Self.finalSettings : Settings()),
@@ -79,9 +85,7 @@ final class ReviewHarness {
             notifier: HarnessNotifier(),
             fileWatcher: SystemFileWatcher(),
             files: SystemFileProbe(),
-            writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/dev/null")) },
             inventory: homes.inventory(git: git),
-            ownStatusLine: homes.ownStatusLine
         )
         store = AppStore(services: services)
         let pool = TerminalPool(app: terminalApp, store: store)
@@ -635,7 +639,7 @@ final class ReviewHarness {
             let name = project.workspace(of: tab).folderName
             let session = pane.sessionID ?? UUID().uuidString
             let title = name == "fix-reattach" ? "Fix reattach after ssh drop" : nil
-            func send(_ event: HookEvent.Name, tool: String? = nil) {
+            func send(_ event: ClaudeHookEvent.Name, tool: String? = nil) {
                 store.handle(
                     ClaudeHookEvent(
                         name: event,
@@ -934,9 +938,10 @@ final class ReviewHarness {
 
 // MARK: - Stand-in services
 
-struct HarnessLocator: ClaudeLocator {
+struct HarnessLocator: AgentLocator {
+    let lookupDescription = LoginShellClaudeLocator.lookupDescription()
     let claude: URL
-    func locate(configuredPath: String?) async -> ClaudeLocation { .found(claude) }
+    func locate(configuredPath: String?) async -> AgentLocation { .found(claude) }
     func forget() async {}
 }
 

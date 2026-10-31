@@ -7,12 +7,37 @@ extension Settings {
         case checkForUpdates, keepAwakeWhileWorking
         case interfaceFontSize, terminalFont, terminalFontSize
         case shell, scrollbackLines, cursor, optionKey, copyOnSelect
-        case claudePath, notifyWhenNeedsYou, notifyWhenFinished, dockBadge
-        case claudeStatusLine, statusLineSegments, defaultFlow
+        case notifyWhenNeedsYou, notifyWhenFinished, dockBadge
+        case statusLineSegments, defaultFlow
         case worktreesFolder, branchPrefix, branchTypes, deleteBranchWhenMerged, fetchIntervalMinutes
         case agentsCanCreateWorkspaces
         case reviewOpenMode, autosave, shortcutsFollowKeyPosition
         case keymap
+    }
+
+    /// A key named after an agent, such as `claudePath`.
+    struct AgentKey: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+
+        init(stringValue: String) {
+            self.stringValue = stringValue
+        }
+
+        init?(intValue: Int) {
+            nil
+        }
+    }
+
+    /// The key of an agent's program path in the settings file: `claudePath`.
+    package static func pathKey(of agent: AgentKind) -> String {
+        agent.rawValue + "Path"
+    }
+
+    /// The key of an agent's status line mode in the settings file: `claudeStatusLine`; the status line
+    /// proxy reads it too.
+    package static func statusLineKey(of agent: AgentKind) -> String {
+        agent.rawValue + "StatusLine"
     }
 
     /// Decodes settings written by any version of Drakkar.
@@ -47,11 +72,9 @@ extension Settings {
         values.update(&cursor, .cursor)
         values.update(&optionKey, .optionKey)
         values.update(&copyOnSelect, .copyOnSelect)
-        values.update(&claudePath, .claudePath)
         values.update(&notifyWhenNeedsYou, .notifyWhenNeedsYou)
         values.update(&notifyWhenFinished, .notifyWhenFinished)
         values.update(&dockBadge, .dockBadge)
-        values.update(&claudeStatusLine, .claudeStatusLine)
         values.update(&statusLineSegments, .statusLineSegments)
         values.update(&defaultFlow, .defaultFlow)
         values.update(&worktreesFolder, .worktreesFolder)
@@ -72,6 +95,61 @@ extension Settings {
         values.update(&autosave, .autosave)
         values.update(&shortcutsFollowKeyPosition, .shortcutsFollowKeyPosition)
         values.update(&keymap, .keymap)
+        let agentValues = try decoder.container(keyedBy: AgentKey.self)
+        for agent in AgentKind.agents {
+            // An explicit `null` reads as absent: the agent is looked up, and its line not chosen yet.
+            let pathKey = AgentKey(stringValue: Self.pathKey(of: agent))
+            if let path = try? agentValues.decodeIfPresent(String.self, forKey: pathKey) {
+                agentPaths[agent] = path
+            }
+            let modeKey = AgentKey(stringValue: Self.statusLineKey(of: agent))
+            if let mode = try? agentValues.decodeIfPresent(StatusLineMode.self, forKey: modeKey) {
+                statusLines[agent] = mode
+            }
+        }
+    }
+
+    /// Encodes the settings; an agent's path and status line mode go under keys named after it.
+    package func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(onStart, forKey: .onStart)
+        try values.encode(askBeforeQuitWhileWorking, forKey: .askBeforeQuitWhileWorking)
+        try values.encode(askBeforeClosingRunningPane, forKey: .askBeforeClosingRunningPane)
+        try values.encode(askBeforeClosingWorkingAgent, forKey: .askBeforeClosingWorkingAgent)
+        try values.encode(closingSwitchesSplit, forKey: .closingSwitchesSplit)
+        try values.encode(checkForUpdates, forKey: .checkForUpdates)
+        try values.encode(keepAwakeWhileWorking, forKey: .keepAwakeWhileWorking)
+        try values.encode(interfaceFontSize, forKey: .interfaceFontSize)
+        try values.encode(terminalFont, forKey: .terminalFont)
+        try values.encode(terminalFontSize, forKey: .terminalFontSize)
+        try values.encodeIfPresent(shell, forKey: .shell)
+        try values.encode(scrollbackLines, forKey: .scrollbackLines)
+        try values.encode(cursor, forKey: .cursor)
+        try values.encode(optionKey, forKey: .optionKey)
+        try values.encode(copyOnSelect, forKey: .copyOnSelect)
+        try values.encode(notifyWhenNeedsYou, forKey: .notifyWhenNeedsYou)
+        try values.encode(notifyWhenFinished, forKey: .notifyWhenFinished)
+        try values.encode(dockBadge, forKey: .dockBadge)
+        try values.encode(statusLineSegments, forKey: .statusLineSegments)
+        try values.encode(defaultFlow, forKey: .defaultFlow)
+        try values.encode(worktreesFolder, forKey: .worktreesFolder)
+        try values.encode(branchPrefix, forKey: .branchPrefix)
+        try values.encode(branchTypes, forKey: .branchTypes)
+        try values.encode(deleteBranchWhenMerged, forKey: .deleteBranchWhenMerged)
+        try values.encode(fetchIntervalMinutes, forKey: .fetchIntervalMinutes)
+        try values.encode(agentsCanCreateWorkspaces, forKey: .agentsCanCreateWorkspaces)
+        try values.encode(reviewOpenMode, forKey: .reviewOpenMode)
+        try values.encode(autosave, forKey: .autosave)
+        try values.encode(shortcutsFollowKeyPosition, forKey: .shortcutsFollowKeyPosition)
+        try values.encode(keymap, forKey: .keymap)
+        var agentValues = encoder.container(keyedBy: AgentKey.self)
+        for agent in AgentKind.agents {
+            try agentValues.encodeIfPresent(agentPaths[agent], forKey: AgentKey(stringValue: Self.pathKey(of: agent)))
+            try agentValues.encodeIfPresent(
+                statusLines[agent],
+                forKey: AgentKey(stringValue: Self.statusLineKey(of: agent))
+            )
+        }
     }
 }
 

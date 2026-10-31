@@ -124,8 +124,8 @@ package final class AppStore {
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
-    /// The launcher of new agents; Restart listening replaces it with one for the new port.
-    @ObservationIgnored var launcher: Task<ClaudeLauncher?, Never>?
+    /// The launchers of new agents; Restart listening replaces them with ones for the new port.
+    @ObservationIgnored var launcher: Task<AgentLaunchers?, Never>?
     /// The tokens of this launch's hook endpoints, Restart listening's new ones too.
     ///
     /// A process carrying one in `DRAKKAR_TOKEN` was started by an agent of this Drakkar. Never logged or shown.
@@ -329,25 +329,23 @@ package final class AppStore {
     ///   - services: The hook server and where the hook files go.
     ///   - flows: Rebuilds the flow plugins for the endpoint.
     ///   - listeningAgain: Restart listening: a new port and a new token.
-    /// - Returns: The launcher of new agents; `nil` when the server cannot listen or the hook
+    /// - Returns: The launchers of new agents; `nil` when the server cannot listen or an agent's hook
     ///   settings cannot be written.
     static func makeLauncher(
         _ services: StoreServices,
         flows: FlowsStore,
         listeningAgain: Bool = false
-    ) async -> ClaudeLauncher? {
+    ) async -> AgentLaunchers? {
         do {
             let endpoint =
                 listeningAgain ? try await services.hookServer.listenAgain() : try await services.hookServer.start()
-            // Before the launcher is handed out: a claude started with it waits for this rebuild.
+            // Before the launchers are handed out: an agent started with them waits for this rebuild.
             await flows.useHookEndpoint(endpoint)
-            let files = try services.writeHookSettings(endpoint)
-            return ClaudeLauncher(
-                endpoint: endpoint,
-                settingsFile: files.settings,
-                mcpConfigFile: files.mcpConfig,
-                environment: services.environment
-            )
+            var launchers: [AgentKind: any AgentLauncher] = [:]
+            for adapter in services.adapters.all {
+                launchers[adapter.kind] = try adapter.launcher(for: endpoint, environment: services.environment)
+            }
+            return AgentLaunchers(token: endpoint.token, byAgent: launchers)
         } catch {
             log.error(
                 "Hook server failed to start: \(String(describing: type(of: error)), privacy: .public) \(String(describing: error), privacy: .private)"
@@ -585,26 +583,26 @@ package final class AppStore {
 
     // MARK: - Agents
 
-    /// Starts `claude` in a pane, or marks the pane when `claude` cannot be found.
-    func startClaude(in pane: PaneModel, start: ClaudeStart) async {
+    /// Starts the pane's agent, or marks the pane when the agent's program cannot be found.
+    func startAgent(in pane: PaneModel, start: AgentStart) async {
         remindOfLostHookServer()
         var source = self.launcher
-        guard var launcher = await source?.value else {
+        guard let adapter = services.adapters[pane.kind], var launchers = await source?.value else {
             pane.unlaunchedStart = start
-            pane.claudeMissing = nil
+            pane.agentMissing = nil
             pane.isStarting = false
             pane.status = .error
             return
         }
-        let location = await services.claudeLocator.locate(configuredPath: settings.claudePath)
+        let location = await adapter.locator.locate(configuredPath: settings.agentPaths[pane.kind])
         guard let root = owner(of: pane)?.0.project.root else { return }
         let pluginFolder = await flows.preparePluginFolder(forProject: root)
-        // Re-check after await: Restart listening may have replaced the launcher meanwhile, and the
-        // one taken above would start claude with the old port.
+        // Re-check after await: Restart listening may have replaced the launchers meanwhile, and the
+        // ones taken above would start the agent with the old port.
         while let current = self.launcher, current != source {
             source = current
             guard let fresh = await current.value else { break }
-            launcher = fresh
+            launchers = fresh
         }
         // Re-check after await: the pane may have been closed meanwhile.
         guard let (project, tab) = owner(of: pane) else { return }
@@ -612,21 +610,24 @@ package final class AppStore {
         case .notFound(let configuredPath):
             let before = pane.displayStatus
             pane.unlaunchedStart = start
-            pane.claudeMissing = ClaudeMissing(configuredPath: configuredPath)
+            pane.agentMissing = AgentMissing(configuredPath: configuredPath, lookup: adapter.locator.lookupDescription)
             pane.command = nil
             statusChanged(of: pane, in: tab, of: project, from: before)
         case .found(let executable):
+            guard let launcher = launchers.byAgent[pane.kind] else { return }
             pane.unlaunchedStart = nil
             let launch = launcher.launch(
                 start,
-                claude: executable,
+                program: executable,
                 agentID: pane.agentID,
-                in: pane.directory,
-                additionalDirectories: project.additionalDirectories(of: tab),
-                pluginFolder: pluginFolder
+                in: AgentLaunchPlace(
+                    directory: pane.directory,
+                    additionalDirectories: project.additionalDirectories(of: tab),
+                    pluginFolder: pluginFolder
+                )
             )
             pane.sessionID = launch.sessionID
-            pane.claudeMissing = nil
+            pane.agentMissing = nil
             pane.command = PaneCommand(
                 command: launch.commandLine,
                 directory: launch.workingDirectory,
@@ -637,14 +638,14 @@ package final class AppStore {
         scheduleSave()
     }
 
-    /// Remembers the `claude` the user chose and starts the panes that could not find it.
-    package func useClaude(at path: String) async {
+    /// Remembers the program the user chose for an agent and starts its panes that could not find one.
+    package func useAgent(_ kind: AgentKind, at path: String) async {
         var updated = settings
-        updated.claudePath = path
+        updated.agentPaths[kind] = path
         await saveSettings(updated)
-        await services.claudeLocator.forget()
+        await services.adapters[kind]?.locator.forget()
         for project in projects {
-            for pane in project.tabs.flatMap(\.orderedPanes) where pane.claudeMissing != nil {
+            for pane in project.tabs.flatMap(\.orderedPanes) where pane.kind == kind && pane.agentMissing != nil {
                 project.restart(pane)
             }
         }

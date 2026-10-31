@@ -24,7 +24,7 @@ package struct ClaudeFlowDialect: FlowDialect {
     package func checkInput(from body: Data) -> FlowCheckInput? {
         guard let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
             let name = object["hook_event_name"] as? String,
-            let moment = Self.moment(of: HookEvent.Name(name))
+            let moment = Self.moment(of: ClaudeHookEvent.Name(name))
         else { return nil }
         let tool = object["tool_input"] as? [String: Any]
         let prefix = "\(FlowPluginWriter.pluginName):"
@@ -125,7 +125,7 @@ package struct ClaudeFlowDialect: FlowDialect {
     }
 
     /// The hook event of `moment`.
-    static func event(of moment: FlowCheckMoment) -> HookEvent.Name {
+    static func event(of moment: FlowCheckMoment) -> ClaudeHookEvent.Name {
         switch moment {
         case .beforeTool: .preToolUse
         case .afterTool: .postToolUse
@@ -137,7 +137,7 @@ package struct ClaudeFlowDialect: FlowDialect {
     }
 
     /// The moment of a hook event, `nil` for an event no flow line runs at.
-    private static func moment(of event: HookEvent.Name) -> FlowCheckMoment? {
+    private static func moment(of event: ClaudeHookEvent.Name) -> FlowCheckMoment? {
         FlowCheckMoment.allCases.first { Self.event(of: $0) == event }
     }
 

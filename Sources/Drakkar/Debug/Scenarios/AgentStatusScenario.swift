@@ -453,7 +453,7 @@ enum AgentStatusScenario {
     /// `commands`) in flight.
     @MainActor
     private static func send(
-        _ name: HookEvent.Name,
+        _ name: ClaudeHookEvent.Name,
         subagent: String? = nil,
         tool: String? = nil,
         input: ClaudeHookEvent.ToolInput? = nil,

@@ -32,10 +32,10 @@ package struct WorkingCopy: Sendable, Hashable {
     package var name: String
 }
 
-/// Whether `claude` can be started, for Welcome and Settings › Agents.
-package enum ClaudeCheck: Sendable, Hashable {
+/// Whether an agent's program can be started, for Welcome and Settings › Agents.
+package enum AgentCheck: Sendable, Hashable {
     case found(path: String)
-    /// Not on the login shell's `PATH`; `configuredPath` is the path from Settings when that one is wrong.
+    /// Not found by the lookup; `configuredPath` is the path from Settings when that one is wrong.
     case missing(configuredPath: String?)
 }
 
@@ -318,12 +318,19 @@ extension AppStore {
         await saveSettings(updated)
     }
 
-    /// Where `claude` is, with the path from Settings when one is set.
-    package func locateClaude() async -> ClaudeCheck {
-        switch await services.claudeLocator.locate(configuredPath: settings.claudePath) {
-        case .found(let executable): .found(path: executable.path(percentEncoded: false))
-        case .notFound(let configuredPath): .missing(configuredPath: configuredPath)
+    /// Where an agent's program is, with the path from Settings when one is set.
+    package func locateAgent(_ kind: AgentKind) async -> AgentCheck {
+        let configured = settings.agentPaths[kind]
+        guard let adapter = services.adapters[kind] else { return .missing(configuredPath: configured) }
+        switch await adapter.locator.locate(configuredPath: configured) {
+        case .found(let executable): return .found(path: executable.path(percentEncoded: false))
+        case .notFound(let configuredPath): return .missing(configuredPath: configuredPath)
         }
+    }
+
+    /// What the agents' adapters tell about their files, copies and programs.
+    package var agents: AgentRegistry {
+        services.agents
     }
 
     /// True when a folder exists at `url`.

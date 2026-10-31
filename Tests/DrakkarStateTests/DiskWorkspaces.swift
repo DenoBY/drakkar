@@ -174,7 +174,12 @@ final class DiskWorkspaces {
         return StoreServices(
             git: client,
             worktrees: GitWorktreeManager(git: client, runner: runner, shell: "/bin/sh", home: base),
-            claudeLocator: FakeLocator(),
+            adapters: AgentAdapterSet([
+                ClaudeAdapter(
+                    locator: FakeLocator(),
+                    writeHookFiles: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) }
+                )
+            ]),
             hookServer: claude.hookServer,
             sessions: claude.sessions,
             settings: settings,
@@ -182,7 +187,6 @@ final class DiskWorkspaces {
             notifier: FakeNotifier(),
             fileWatcher: FakeWatcher(),
             files: DiskFileProbe(),
-            writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) },
             environment: [:],
             inventory: GitWorktreeInventory(
                 git: client,
@@ -593,9 +597,11 @@ extension StoreServices {
     }
 
     /// The services with `locator` in place of theirs.
-    fileprivate func locating(with locator: any ClaudeLocator) -> StoreServices {
+    fileprivate func locating(with locator: any AgentLocator) -> StoreServices {
         var services = self
-        services.claudeLocator = locator
+        services.adapters = AgentAdapterSet([
+            ClaudeAdapter(locator: locator, writeHookFiles: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) })
+        ])
         return services
     }
 

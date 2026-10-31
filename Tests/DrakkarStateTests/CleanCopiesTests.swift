@@ -134,7 +134,7 @@ struct CleanCopiesTests {
         // A claude pane that works: its subagent counts while it runs it.
         let tab = project.addTab(in: project.main.path, kind: .claude, start: nil)
         let agent = try #require(tab.orderedPanes.first).agentID
-        func send(_ name: HookEvent.Name, subagent: String? = nil) {
+        func send(_ name: ClaudeHookEvent.Name, subagent: String? = nil) {
             disk.app.handle(ClaudeHookEvent(name: name, sessionID: Self.session, agentID: agent, subagentID: subagent))
         }
         send(.sessionStart)
@@ -463,7 +463,7 @@ struct CleanCopiesTests {
         try await disk.commitAll("copy work", in: copy)
         let tab = project.addTab(in: project.main.path, kind: .shell, start: nil)
         let agent = try #require(tab.orderedPanes.first).agentID
-        func send(_ name: HookEvent.Name) {
+        func send(_ name: ClaudeHookEvent.Name) {
             disk.app.handle(
                 ClaudeHookEvent(name: name, sessionID: Self.session, agentID: agent, subagentID: "w2", cwd: copy)
             )

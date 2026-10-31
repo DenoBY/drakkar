@@ -82,7 +82,7 @@ extension ProjectStore {
     }
 
     @discardableResult
-    func addTab(in path: URL, kind: AgentKind, start: ClaudeStart?, activating: Bool = true) -> TabModel {
+    func addTab(in path: URL, kind: AgentKind, start: AgentStart?, activating: Bool = true) -> TabModel {
         let tab = TabModel(workspacePath: path)
         let pane = PaneModel(kind: kind, directory: path)
         tab.add(pane, beside: nil, axis: .sideBySide)
@@ -102,16 +102,15 @@ extension ProjectStore {
         return tab
     }
 
-    /// Starts the program of a pane: a shell at once, claude through the app's launcher.
-    func launch(_ pane: PaneModel, start: ClaudeStart?) {
+    /// Starts the program of a pane: a shell at once, an agent through the app's launchers.
+    func launch(_ pane: PaneModel, start: AgentStart?) {
         pane.exit = nil
         pane.startFailure = nil
-        pane.claudeMissing = nil
-        pane.claudeStatus = nil
+        pane.agentMissing = nil
+        pane.usage = nil
         pane.isInShell = false
         pane.processID = nil
-        switch pane.kind {
-        case .shell:
+        if !pane.kind.isAgent {
             pane.isStarting = false
             pane.status = .idle
             let shell = app?.settings.shell
@@ -128,7 +127,7 @@ extension ProjectStore {
             let environment = integration.merging(workspace) { _, own in own }
             pane.command = PaneCommand(command: shell, directory: pane.directory, environment: environment)
             pane.generation += 1
-        case .claude:
+        } else {
             pane.isStarting = true
             if case .request = start { pane.startsWithPrompt = true } else { pane.startsWithPrompt = false }
             pane.status = .idle
@@ -143,7 +142,7 @@ extension ProjectStore {
             Task { [weak self] in
                 guard let self else { return }
                 let start = await self.forkingRunningSession(start, of: pane)
-                await self.app?.startClaude(in: pane, start: start)
+                await self.app?.startAgent(in: pane, start: start)
             }
         }
         app?.scheduleSave()
@@ -151,7 +150,7 @@ extension ProjectStore {
 
     /// `start`, or a fork of its session when that session already runs in another pane or another
     /// `claude`: two processes resuming one session would both write its transcript.
-    private func forkingRunningSession(_ start: ClaudeStart, of pane: PaneModel) async -> ClaudeStart {
+    private func forkingRunningSession(_ start: AgentStart, of pane: PaneModel) async -> AgentStart {
         guard case .resume(let session) = start else { return start }
         let live = await services.sessions.liveSessions()
         // Read the panes after the await: one may have started or exited meanwhile.
@@ -175,11 +174,11 @@ extension ProjectStore {
     }
 
     /// The newest session in `directory` that runs nowhere, to continue it.
-    func latestSession(in directory: URL) async -> ClaudeStart? {
+    func latestSession(in directory: URL) async -> AgentStart? {
         let sessions = await services.sessions.sessions(in: [directory])
         let live = await services.sessions.liveSessions()
         let open = Set(tabs.flatMap(\.orderedPanes).compactMap(\.sessionID))
-        return ClaudeStart.latestResumable(in: directory, sessions: sessions, live: live, open: open)
+        return AgentStart.latestResumable(in: directory, sessions: sessions, live: live, open: open)
     }
 
     // MARK: - Splits
@@ -595,7 +594,7 @@ extension ProjectStore {
             return
         }
         // The meter of an agent that is gone would only mislead.
-        pane.claudeStatus = nil
+        pane.usage = nil
         guard pane.kind.isAgent, pane.command != nil, pane.exit == nil else { return }
         // Its turn ended with the process: a deletion waiting for its Stop waits no more.
         review?.dropDeferredDelete(of: pane.agentID)
@@ -656,7 +655,7 @@ extension ProjectStore {
         guard pane.retirement == nil else { return }
         review?.dropDeferredDelete(of: pane.agentID)
         if !pane.kind.isAgent { pane.kind = .defaultAgent }
-        let start: ClaudeStart =
+        let start: AgentStart =
             if let unlaunched = pane.unlaunchedStart {
                 unlaunched
             } else if pane.hasTranscript, let session = pane.sessionID {

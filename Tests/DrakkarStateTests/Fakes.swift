@@ -738,12 +738,13 @@ final class FakeEntryDropper: Sendable {
     }
 }
 
-final class FakeLocator: ClaudeLocator, Sendable {
+final class FakeLocator: AgentLocator, Sendable {
+    let lookupDescription = LoginShellClaudeLocator.lookupDescription()
     let missing = Mutex(false)
     /// Runs before each answer, so a test can hold a start of claude in the middle.
     let pause = Mutex<(@Sendable () async -> Void)?>(nil)
 
-    func locate(configuredPath: String?) async -> ClaudeLocation {
+    func locate(configuredPath: String?) async -> AgentLocation {
         if let pause = pause.withLock({ $0 }) { await pause() }
         // Like the real one, a path from Settings is the answer, found or not.
         guard missing.withLock({ $0 }) else { return .found(URL(filePath: configuredPath ?? "/bin/claude")) }
@@ -939,7 +940,7 @@ struct Harness {
             services: StoreServices(
                 git: client ?? git,
                 worktrees: worktrees,
-                claudeLocator: locator,
+                adapters: AgentAdapterSet([ClaudeAdapter(locator: locator, writeHookFiles: writeHookSettings)]),
                 hookServer: hookServer,
                 sessions: sessions,
                 settings: settings,
@@ -947,7 +948,6 @@ struct Harness {
                 notifier: notifier,
                 fileWatcher: fileWatcher,
                 files: files,
-                writeHookSettings: writeHookSettings,
                 environment: [:],
                 shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/"))),
                 sleepGuard: sleepGuard,

@@ -1,52 +1,24 @@
 import Foundation
 import os
 
-/// Where the `claude` executable is.
-package enum ClaudeLocation: Sendable, Hashable {
-    case found(URL)
-    /// No `claude`; `configuredPath` is the path from Settings when that one is wrong.
-    case notFound(configuredPath: String?)
-}
-
-/// Finds the `claude` executable.
-package protocol ClaudeLocator: Sendable {
-    /// Finds `claude`: the path from Settings when set, otherwise a lookup; a lookup that found it is
-    /// cached until `forget()`.
-    ///
-    /// - Parameter configuredPath: `Settings.claudePath`; `~` is expanded.
-    /// - Returns: The executable, or why there is none.
-    func locate(configuredPath: String?) async -> ClaudeLocation
-
-    /// Drops the cached lookup, after the user installed `claude` or changed their shell setup.
-    func forget() async
-
-    /// Asks `claude` for its version, such as `2.1.303`.
-    ///
-    /// - Parameter claude: The executable ``locate(configuredPath:)`` found.
-    /// - Returns: The version, `nil` when `claude` did not tell one.
-    func version(of claude: URL) async -> String?
-}
-
-extension ClaudeLocator {
-    /// A locator that runs no `claude`, such as a fake in a harness, knows no version.
-    package func version(of claude: URL) async -> String? { nil }
-}
-
-/// `ClaudeLocator` that asks the user's login shell, then checks the usual install folders.
+/// Finds `claude`: asks the user's login shell, then checks the usual install folders.
 ///
 /// An app started from the Dock gets a minimal `PATH`; `zsh -l -c 'command -v claude'` sees the
 /// `PATH` from `.zprofile`. The native installer adds `~/.local/bin` in `.zshrc`, which a
 /// non-interactive login shell does not read, hence the known folders after it.
-package actor LoginShellClaudeLocator: ClaudeLocator {
+package actor LoginShellClaudeLocator: AgentLocator {
     private static let log = Logger(subsystem: "dev.drakkar", category: "claude")
     private static let lookupTimeout = Duration.seconds(10)
     private static let versionTimeout = Duration.seconds(5)
+    /// What the login shell runs to find `claude`.
+    private static let lookupCommand = "command -v claude"
 
     private let runner: any ProcessRunner
     private let shell: String
     private let knownPaths: [String]
     private let isExecutable: @Sendable (String) -> Bool
     private var lookup: Task<URL?, Never>?
+    package nonisolated let lookupDescription: String
 
     /// Creates a locator.
     ///
@@ -63,8 +35,14 @@ package actor LoginShellClaudeLocator: ClaudeLocator {
     ) {
         self.runner = runner
         self.shell = shell
+        lookupDescription = Self.lookupDescription(shell: shell)
         knownPaths = Self.knownPaths(home: home)
         self.isExecutable = isExecutable
+    }
+
+    /// How `shell` is asked for `claude`, as a pane that found none tells it: `zsh -l -c 'command -v claude'`.
+    package static func lookupDescription(shell: String = "/bin/zsh") -> String {
+        "\(URL(filePath: shell).lastPathComponent) -l -c '\(lookupCommand)'"
     }
 
     /// Folders the installers put `claude` in, tried when the login shell does not find it.
@@ -78,7 +56,7 @@ package actor LoginShellClaudeLocator: ClaudeLocator {
         ]
     }
 
-    package func locate(configuredPath: String?) async -> ClaudeLocation {
+    package func locate(configuredPath: String?) async -> AgentLocation {
         if let configuredPath, !configuredPath.isEmpty {
             let path = (configuredPath as NSString).expandingTildeInPath
             return isExecutable(path) ? .found(URL(filePath: path)) : .notFound(configuredPath: configuredPath)
@@ -88,16 +66,16 @@ package actor LoginShellClaudeLocator: ClaudeLocator {
         let found = await task.value
         // Only a found claude is kept: one installed after a failed search is found the next time.
         if found == nil, lookup == task { lookup = nil }
-        return found.map(ClaudeLocation.found) ?? .notFound(configuredPath: nil)
+        return found.map(AgentLocation.found) ?? .notFound(configuredPath: nil)
     }
 
     package func forget() {
         lookup = nil
     }
 
-    package func version(of claude: URL) async -> String? {
+    package func version(of program: URL) async -> String? {
         let request = ProcessRequest(
-            executable: claude.path(percentEncoded: false),
+            executable: program.path(percentEncoded: false),
             arguments: ["--version"],
             timeout: Self.versionTimeout
         )
@@ -132,7 +110,7 @@ package actor LoginShellClaudeLocator: ClaudeLocator {
     private func loginShellPath() async -> String? {
         let request = ProcessRequest(
             executable: shell,
-            arguments: ["-l", "-c", "command -v claude"],
+            arguments: ["-l", "-c", Self.lookupCommand],
             timeout: Self.lookupTimeout
         )
         do {

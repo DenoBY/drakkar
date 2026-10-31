@@ -61,11 +61,11 @@ package final class SettingsModel {
     /// The taken shortcut the recording row shows, with Replace.
     var keyConflict: KeyConflict? { keyRecording.conflict }
     private var keyRecording = KeyRecording()
-    /// Where `claude` is, once looked up.
-    private(set) var claude: ClaudeCheck?
-    /// The command of the user's own `statusLine` in Claude Code's settings: `nil` until looked up,
-    /// an empty string when there is none.
-    private(set) var ownStatusLine: String?
+    /// Where each agent's program is, once looked up.
+    private(set) var programs: [AgentKind: AgentCheck] = [:]
+    /// The command of the user's own status line in each agent's settings: absent until looked up, an
+    /// empty string when there is none.
+    private(set) var ownStatusLines: [AgentKind: String] = [:]
 
     @ObservationIgnored let app: AppStore
     @ObservationIgnored let updates: UpdateChecker
@@ -131,34 +131,48 @@ package final class SettingsModel {
         Task { await app.saveSettings(updated) }
     }
 
-    /// Looks up `claude` again, for the Agents page.
-    func checkClaude() {
-        Task {
-            let check = await app.locateClaude()
-            claude = check
+    /// Looks up the agents' programs again, for the Agents page.
+    func checkAgents() {
+        for agent in AgentKind.agents {
+            Task {
+                let check = await app.locateAgent(agent)
+                programs[agent] = check
+            }
         }
     }
 
-    /// Looks up the user's own status line again, for the Agents page.
-    func checkStatusLine() {
-        Task {
-            ownStatusLine = await app.ownStatusLine() ?? ""
+    /// Looks up the user's own status lines again, for the Agents page.
+    func checkStatusLines() {
+        for agent in statusLineAgents {
+            Task {
+                ownStatusLines[agent] = await app.ownStatusLine(of: agent) ?? ""
+            }
         }
     }
 
-    /// True when Claude Code's settings name a `statusLine` command of the user's.
-    var hasOwnStatusLine: Bool {
-        !(ownStatusLine ?? "").isEmpty
+    /// The agents Drakkar draws a status line for, in the order of ``AgentKind/agents``.
+    var statusLineAgents: [AgentKind] {
+        AgentKind.agents.filter { app.agents[$0]?.program?.statusLineSettings != nil }
     }
 
-    /// The status line mode shown: the one chosen, or the default for the user's settings.
-    var statusLineMode: StatusLineMode {
-        settings.statusLineMode(userHasOwn: hasOwnStatusLine)
+    /// The agent's settings file that may name a status line of the user's, as the hints name it.
+    func statusLineSettings(of agent: AgentKind) -> String {
+        app.agents[agent]?.program?.statusLineSettings ?? ""
     }
 
-    /// Uses the status line `mode`; running agents take it on their next update.
-    func useStatusLine(_ mode: StatusLineMode) {
-        update { $0.claudeStatusLine = mode }
+    /// True when the agent's settings name a status line command of the user's.
+    func hasOwnStatusLine(_ agent: AgentKind) -> Bool {
+        !(ownStatusLines[agent] ?? "").isEmpty
+    }
+
+    /// The status line mode shown for the agent: the one chosen, or the default for the user's settings.
+    func statusLineMode(of agent: AgentKind) -> StatusLineMode {
+        settings.statusLineMode(of: agent, userHasOwn: hasOwnStatusLine(agent))
+    }
+
+    /// Uses the status line `mode` for the agent; its running sessions take it on their next update.
+    func useStatusLine(_ mode: StatusLineMode, for agent: AgentKind) {
+        update { $0.statusLines[agent] = mode }
     }
 
     /// Shows or hides a part of Drakkar's status line.
@@ -166,17 +180,17 @@ package final class SettingsModel {
         update { $0.statusLineSegments[segment].toggle() }
     }
 
-    /// Uses the `claude` the user picked, or the one on `PATH` for `nil`.
-    func useClaude(at path: String?) {
+    /// Uses the program the user picked for the agent, or the one on `PATH` for `nil`.
+    func useAgent(_ agent: AgentKind, at path: String?) {
         Task {
             if let path {
-                await app.useClaude(at: path)
+                await app.useAgent(agent, at: path)
             } else {
                 var updated = app.settings
-                updated.claudePath = nil
+                updated.agentPaths[agent] = nil
                 await app.saveSettings(updated)
             }
-            claude = await app.locateClaude()
+            programs[agent] = await app.locateAgent(agent)
         }
     }
 

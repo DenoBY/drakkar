@@ -2,33 +2,11 @@ import DrakkarCore
 import Foundation
 import os
 
-/// A folder Claude Code has worked in, from its transcripts in `~/.claude/projects`.
-package struct ClaudeProject: Sendable, Hashable {
-    /// The working directory of the sessions.
-    package var folder: URL
-    /// Number of session transcripts.
-    package var sessions: Int
-    /// When the newest transcript was last written.
-    package var lastActivity: Date
-
-    package init(folder: URL, sessions: Int, lastActivity: Date) {
-        self.folder = folder
-        self.sessions = sessions
-        self.lastActivity = lastActivity
-    }
-}
-
-/// Lists the folders Claude Code has worked in.
-package protocol ClaudeProjectFinder: Sendable {
-    /// Folders that still exist on disk, most recently active first.
-    func projects() async -> [ClaudeProject]
-}
-
-/// `ClaudeProjectFinder` on the transcript folders of `~/.claude/projects`.
+/// Lists the folders Claude Code has worked in, from the transcript folders of `~/.claude/projects`.
 ///
 /// A folder name loses the path (`-Users-me-my-app` could be `my/app` or `my-app`), so the working
 /// directory is read from the newest transcripts of each folder instead.
-package struct ClaudeProjectScanner: ClaudeProjectFinder {
+package struct ClaudeProjectScanner: AgentProjectFinder {
     private static let log = Logger(subsystem: "dev.drakkar", category: "session")
     /// Transcripts tried per folder when the newest ones have no working directory yet.
     static let attempts = 3
@@ -48,7 +26,7 @@ package struct ClaudeProjectScanner: ClaudeProjectFinder {
     }
 
     @concurrent
-    package func projects() async -> [ClaudeProject] {
+    package func projects() async -> [AgentProject] {
         let folders: [URL]
         do {
             folders = try FileManager.default.contentsOfDirectory(
@@ -63,12 +41,12 @@ package struct ClaudeProjectScanner: ClaudeProjectFinder {
         }
         let root = await worktreesRoot()
         // Two transcript folders can name the same directory (a symlinked path, an old name).
-        var found: [String: ClaudeProject] = [:]
+        var found: [String: AgentProject] = [:]
         for folder in folders {
             guard let project = Self.project(in: folder, worktreesRoot: root) else { continue }
             let key = project.folder.standardizedFileURL.path(percentEncoded: false)
             if let known = found[key] {
-                found[key] = ClaudeProject(
+                found[key] = AgentProject(
                     folder: known.folder,
                     sessions: known.sessions + project.sessions,
                     lastActivity: max(known.lastActivity, project.lastActivity)
@@ -80,7 +58,7 @@ package struct ClaudeProjectScanner: ClaudeProjectFinder {
         return found.values.sorted { $0.lastActivity > $1.lastActivity }
     }
 
-    private static func project(in folder: URL, worktreesRoot: URL?) -> ClaudeProject? {
+    private static func project(in folder: URL, worktreesRoot: URL?) -> AgentProject? {
         let transcripts = transcripts(in: folder)
         guard let newest = transcripts.first else { return nil }
         for (file, date) in transcripts.prefix(attempts) {
@@ -91,7 +69,7 @@ package struct ClaudeProjectScanner: ClaudeProjectFinder {
             guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
                 return nil
             }
-            return ClaudeProject(folder: cwd, sessions: transcripts.count, lastActivity: newest.1)
+            return AgentProject(folder: cwd, sessions: transcripts.count, lastActivity: newest.1)
         }
         return nil
     }

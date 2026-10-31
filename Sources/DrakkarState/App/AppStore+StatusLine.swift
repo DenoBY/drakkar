@@ -24,25 +24,26 @@ package struct ContextMeter: Sendable, Hashable {
 }
 
 extension AppStore {
-    /// Keeps the status line input of the pane `agentID` and returns Drakkar's line for it.
+    /// Keeps what the agent of the pane `agentID` reported for the status line and returns Drakkar's
+    /// line for it.
     ///
     /// The line is rendered whatever the mode: the proxy prints it only in the Drakkar mode. A pane
     /// Drakkar does not know still gets its line.
     ///
     /// - Parameters:
-    ///   - status: What Claude Code passed to the status line.
+    ///   - status: What the agent reported for the status line.
     ///   - agentID: The pane the proxy runs in, `nil` when it named none.
     /// - Returns: The line with ANSI colours.
-    package func statusLine(_ status: ClaudeStatusLine, fromAgent agentID: String?) -> String {
-        if let agentID, let pane = place(ofAgent: agentID)?.pane, pane.kind.isAgent, pane.claudeStatus != status {
-            pane.claudeStatus = status
+    package func statusLine(_ status: AgentUsage, fromAgent agentID: String?) -> String {
+        if let agentID, let pane = place(ofAgent: agentID)?.pane, pane.kind.isAgent, pane.usage != status {
+            pane.usage = status
         }
         return StatusLineRenderer.render(status, segments: settings.statusLineSegments)
     }
 
-    /// The command of the user's own `statusLine` in Claude Code's settings, `nil` when there is none.
-    package func ownStatusLine() async -> String? {
-        await services.ownStatusLine()
+    /// The command of the user's own status line in an agent's settings, `nil` when there is none.
+    package func ownStatusLine(of kind: AgentKind) async -> String? {
+        await services.adapters[kind]?.ownStatusLine()
     }
 }
 

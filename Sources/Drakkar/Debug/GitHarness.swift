@@ -47,7 +47,15 @@ final class GitHarness {
             services: StoreServices(
                 git: git,
                 worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
-                claudeLocator: LoginShellClaudeLocator(runner: runner),
+                adapters: AgentAdapterSet([
+                    ClaudeAdapter(
+                        locator: LoginShellClaudeLocator(runner: runner),
+                        writeHookFiles: { endpoint in
+                            HookFiles(settings: try HookSettings.write(for: endpoint, in: folder))
+                        },
+                        statusLineCommand: homes.ownStatusLine
+                    )
+                ]),
                 hookServer: LocalHookServer(),
                 sessions: ClaudeSessionStore(home: homes.claude, watcher: watcher),
                 settings: FileSettingsStore(folder: folder),
@@ -55,10 +63,7 @@ final class GitHarness {
                 notifier: UserNotifier(),
                 fileWatcher: watcher,
                 files: SystemFileProbe(),
-                writeHookSettings: { endpoint in HookFiles(settings: try HookSettings.write(for: endpoint, in: folder))
-                },
                 inventory: homes.inventory(git: git),
-                ownStatusLine: homes.ownStatusLine
             )
         )
         feature = GitFeature(services: GitScreenServices(details: git, files: SystemFileReader()))

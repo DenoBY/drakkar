@@ -192,7 +192,7 @@ struct HookServerNoticeTests {
         server.receiveUnexpandedMCPHeaders()
         #expect(await eventually { harness.store.hookNotice != nil })
         let notice = try #require(harness.store.hookNotice)
-        #expect(notice.kind == .toolsUnreachable(version: nil))
+        #expect(notice.kind == .toolsUnreachable(agent: .claude, version: nil))
         let window = try #require(harness.store.window(of: project))
         #expect(harness.store.hookNotice(in: window)?.id == notice.id)
 
@@ -212,7 +212,7 @@ struct HookServerNoticeTests {
         let second = Harness(hookServer: other)
         _ = await second.open()
         other.receiveUnexpandedMCPHeaders()
-        #expect(await eventually { second.store.hookNotice?.kind == .toolsUnreachable(version: nil) })
+        #expect(await eventually { second.store.hookNotice?.kind == .toolsUnreachable(agent: .claude, version: nil) })
         other.losePort()
         #expect(await eventually { second.store.hookNotice?.kind == .lost })
     }

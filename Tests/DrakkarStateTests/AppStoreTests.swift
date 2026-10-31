@@ -242,12 +242,12 @@ struct ProjectStoreTests {
         let project = await harness.open()
         harness.locator.missing.withLock { $0 = true }
         let tab = project.newTab(.claude)
-        #expect(await eventually { tab.agentPane?.claudeMissing != nil })
+        #expect(await eventually { tab.agentPane?.agentMissing != nil })
         #expect(project.counts.failures == ["not found"])
         harness.locator.missing.withLock { $0 = false }
-        await harness.store.useClaude(at: "/bin/claude")
+        await harness.store.useAgent(.claude, at: "/bin/claude")
         #expect(await eventually { tab.agentPane?.command != nil })
-        #expect(harness.store.settings.claudePath == "/bin/claude")
+        #expect(harness.store.settings.agentPaths[.claude] == "/bin/claude")
     }
 
     @Test("An exited agent keeps its pane; Restart resumes the session it had")

@@ -5,9 +5,9 @@ import Testing
 
 @testable import DrakkarState
 
-struct FakeFinder: ClaudeProjectFinder {
-    var found: [ClaudeProject] = []
-    func projects() async -> [ClaudeProject] { found }
+struct FakeFinder: AgentProjectFinder {
+    var found: [AgentProject] = []
+    func projects() async -> [AgentProject] { found }
 }
 
 @MainActor
@@ -273,20 +273,20 @@ struct WelcomeStoreTests {
         let home = project("/Users/me")
         harness.store.knownProjects = [Project(root: project("/Users/me/known"))]
         let found = ["/Users/me", "/Users/me/known", "/Users/me/new"].map {
-            ClaudeProject(folder: project($0), sessions: 1, lastActivity: Date())
+            AgentProject(folder: project($0), sessions: 1, lastActivity: Date())
         }
         let welcome = WelcomeStore(app: harness.store, finder: FakeFinder(found: found), home: home)
         await welcome.refresh()
         #expect(welcome.found.map(\.folder.lastPathComponent) == ["new"])
         #expect(welcome.displayPath("/Users/me/new") == "~/new")
-        #expect(!welcome.claudeMissing)
+        #expect(!welcome.agentMissing)
         harness.locator.missing.withLock { $0 = true }
-        await welcome.checkClaude()
-        #expect(welcome.claudeMissing)
-        #expect(!welcome.chosenClaudeIsWrong)
-        await welcome.useClaude(at: "/Users/me/notes.txt")
-        #expect(welcome.claudeMissing)
-        #expect(welcome.chosenClaudeIsWrong)
+        await welcome.checkAgent()
+        #expect(welcome.agentMissing)
+        #expect(!welcome.chosenAgentIsWrong)
+        await welcome.useAgent(at: "/Users/me/notes.txt")
+        #expect(welcome.agentMissing)
+        #expect(welcome.chosenAgentIsWrong)
     }
 
     @Test("Initials take the first letters of up to two words")

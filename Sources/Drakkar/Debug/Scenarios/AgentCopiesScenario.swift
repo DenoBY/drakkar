@@ -102,7 +102,7 @@ enum AgentCopiesScenario {
         }
         let pane = try s.found(claude, "the claude pane")
         try await s.prepare("That claude runs the subagent of \(name): SessionStart, a prompt, SubagentStart") {
-            for event in [HookEvent.Name.sessionStart, .userPromptSubmit] {
+            for event in [ClaudeHookEvent.Name.sessionStart, .userPromptSubmit] {
                 s.app.store.handle(ClaudeHookEvent(name: event, sessionID: session, agentID: pane.agentID))
             }
             s.app.store.handle(

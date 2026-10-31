@@ -29,7 +29,7 @@ package struct StatusLinePiece: Sendable, Hashable {
     }
 }
 
-/// Drakkar's status line under `claude`: `Opus 5.5 (Concise) | high | 65.8K/1M (7%) | 5h 2% → 19:00 |
+/// Drakkar's status line under an agent: `Opus 5.5 (Concise) | high | 65.8K/1M (7%) | 5h 2% → 19:00 |
 /// week 15% → Sat 04:00`, plus `$1.84` when the cost is ticked.
 ///
 /// Plain text, with the context and the limits yellow from 50% and coral from 75%. No branch: Drakkar
@@ -38,13 +38,13 @@ package enum StatusLineRenderer {
     /// The line for a terminal, with ANSI colours; empty when no part has anything to show.
     ///
     /// - Parameters:
-    ///   - status: What Claude Code passed to the status line.
+    ///   - status: What the agent reported for the status line.
     ///   - segments: The parts the user ticked.
     ///   - now: The moment reset times are measured from.
     ///   - timeZone: The zone of the reset times.
     /// - Returns: The line, without a newline.
     package static func render(
-        _ status: ClaudeStatusLine,
+        _ status: AgentUsage,
         segments: StatusLineSegments,
         now: Date = Date(),
         timeZone: TimeZone = .current
@@ -54,7 +54,7 @@ package enum StatusLineRenderer {
 
     /// The runs of the line, separators included.
     package static func pieces(
-        _ status: ClaudeStatusLine,
+        _ status: AgentUsage,
         segments: StatusLineSegments,
         now: Date = Date(),
         timeZone: TimeZone = .current
@@ -74,7 +74,7 @@ package enum StatusLineRenderer {
     /// The runs of one part, one per `|`-separated item; empty when the input has nothing for it.
     private static func part(
         _ segment: StatusLineSegment,
-        of status: ClaudeStatusLine,
+        of status: AgentUsage,
         now: Date,
         timeZone: TimeZone
     ) -> [StatusLinePiece] {
@@ -98,7 +98,7 @@ package enum StatusLineRenderer {
     }
 
     /// `Opus 5.5 (Concise)`: the model and its output style with a capital, the default style left out.
-    private static func model(of status: ClaudeStatusLine) -> String? {
+    private static func model(of status: AgentUsage) -> String? {
         guard let model = status.model else { return nil }
         guard let style = status.outputStyle, style.lowercased() != "default" else { return model }
         return "\(model) (\(style.prefix(1).uppercased() + style.dropFirst()))"
@@ -106,7 +106,7 @@ package enum StatusLineRenderer {
 
     private static func limit(
         _ label: String,
-        _ limit: ClaudeStatusLine.Limit,
+        _ limit: AgentUsage.Limit,
         now: Date,
         timeZone: TimeZone
     ) -> StatusLinePiece {
@@ -164,16 +164,16 @@ package enum StatusLineRenderer {
     }
 }
 
-extension ClaudeStatusLine {
+extension AgentUsage {
     /// The Settings sample: Opus 5.5 (Concise), high, 65.8K of 1M, the 5-hour limit back at 19:00 and the
     /// week's three days from now at 04:00.
-    package static func sample(calendar: Calendar = .current, now: Date = Date()) -> ClaudeStatusLine {
+    package static func sample(calendar: Calendar = .current, now: Date = Date()) -> AgentUsage {
         let today = calendar.startOfDay(for: now)
         let sevenPM = calendar.date(bySettingHour: 19, minute: 0, second: 0, of: today)
         let weekReset = calendar.date(byAdding: .day, value: 3, to: today).flatMap {
             calendar.date(bySettingHour: 4, minute: 0, second: 0, of: $0)
         }
-        return ClaudeStatusLine(
+        return AgentUsage(
             model: "Opus 5.5",
             outputStyle: "Concise",
             effort: "high",

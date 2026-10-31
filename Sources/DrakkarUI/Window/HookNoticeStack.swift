@@ -35,7 +35,7 @@ final class HookNoticeStack {
             }
             view = NoticeView(
                 dot: .error,
-                title: "Drakkar lost touch with claude",
+                title: "Drakkar lost touch with \(AgentKind.defaultAgent.name)",
                 detail: "The hook server stopped; statuses and flow checks pause.",
                 links: [restart]
             )
@@ -45,22 +45,22 @@ final class HookNoticeStack {
                 title: "Listening again",
                 detail: "Agents started earlier still use the old address: restart them to see their status."
             )
-        case .toolsUnreachable(let version):
+        case .toolsUnreachable(let agent, let version):
             // No link: the only way out is a Drakkar update.
             view = NoticeView(
                 dot: .error,
-                title: "claude can’t use Drakkar’s tools",
-                detail: Self.toolsUnreachableDetail(version: version)
+                title: "\(agent.name) can’t use Drakkar’s tools",
+                detail: Self.toolsUnreachableDetail(agent: agent, version: version)
             )
         }
         view.onClose = { [weak store] in store?.dismissHookNotice(id: notice.id) }
         return view
     }
 
-    /// The detail of "claude can’t use Drakkar’s tools", with the Claude Code version when known.
-    static func toolsUnreachableDetail(version: String?) -> String {
-        let claude = version.map { "Claude Code \($0)" } ?? "This Claude Code"
-        return "\(claude) stopped filling in Drakkar’s settings for its tools. "
+    /// The detail of "claude can’t use Drakkar’s tools", with the version of the agent's program when known.
+    static func toolsUnreachableDetail(agent: AgentKind, version: String?) -> String {
+        let program = version.map { "\(agent.productName) \($0)" } ?? "This \(agent.productName)"
+        return "\(program) stopped filling in Drakkar’s settings for its tools. "
             + "Agents can’t create or merge workspaces until Drakkar is updated."
     }
 }

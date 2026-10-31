@@ -16,7 +16,7 @@ struct BackgroundAgentsTests {
         let tab: TabModel
         let pane: PaneModel
 
-        func send(_ name: HookEvent.Name, subagent: String? = nil, tool: String? = nil, source: String? = nil) {
+        func send(_ name: ClaudeHookEvent.Name, subagent: String? = nil, tool: String? = nil, source: String? = nil) {
             harness.store.handle(
                 ClaudeHookEvent(
                     name: name,

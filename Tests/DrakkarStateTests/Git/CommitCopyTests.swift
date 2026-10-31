@@ -61,7 +61,12 @@ private final class DiskRepository {
             services: StoreServices(
                 git: client,
                 worktrees: GitWorktreeManager(git: client, runner: runner, shell: "/bin/zsh", home: base),
-                claudeLocator: FakeLocator(),
+                adapters: AgentAdapterSet([
+                    ClaudeAdapter(
+                        locator: FakeLocator(),
+                        writeHookFiles: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) }
+                    )
+                ]),
                 hookServer: FakeHookServer(),
                 sessions: FakeSessions(),
                 settings: FakeSettings(),
@@ -69,7 +74,6 @@ private final class DiskRepository {
                 notifier: FakeNotifier(),
                 fileWatcher: FakeWatcher(),
                 files: DiskFiles(),
-                writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) },
                 environment: [:],
                 inventory: GitWorktreeInventory(
                     git: client,

@@ -63,7 +63,12 @@ package enum ClaudeAgent {
         worktrees: worktrees,
         defaultCopy: defaultCopy,
         copyListFile: copyListFile,
-        readLock: lock(reason:)
+        readLock: lock(reason:),
+        program: AgentProgram(
+            resumeCommand: "claude --resume",
+            sessionsFolder: "~/.claude/projects",
+            statusLineSettings: "~/.claude/settings.json"
+        )
     )
 
     /// The variables a Claude Code session sets for what it runs, which Drakkar drops from what it

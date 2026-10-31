@@ -4,22 +4,22 @@ import Foundation
 
 /// A notice about the hook server, in one window.
 ///
-/// Every kind stays until it is closed. When Claude Code stops filling in the variables of the headers
+/// Every kind stays until it is closed. When an agent stops filling in the variables of the headers
 /// Drakkar writes, only its MCP requests say so, as `.toolsUnreachable`; hooks that lost theirs leave
 /// a line in the log and no notice.
 package struct HookServerNotice: Identifiable, Sendable, Hashable {
     package enum Kind: Sendable, Hashable {
         /// The server stopped listening and could not get its port back: no statuses, no flow
-        /// checks. It stays until Restart listening or ×, and comes back when a claude starts
+        /// checks. It stays until Restart listening or ×, and comes back when an agent starts
         /// while the server is still down.
         case lost
         /// Restart listening went through while agents started before it still run with the old
         /// address.
         case listeningAgain
-        /// An agent's MCP request came with `${DRAKKAR_TOKEN}` unfilled: that Claude Code, `version`
-        /// when known, no longer fills in the headers of `MCPConfig`, and agents cannot use Drakkar's
-        /// tools until Drakkar is updated. Shown once a launch; × hides it until the next one.
-        case toolsUnreachable(version: String?)
+        /// An agent's MCP request came with `${DRAKKAR_TOKEN}` unfilled: that agent, `version` of its
+        /// program when known, no longer fills in the headers of its MCP config, and agents cannot use
+        /// Drakkar's tools until Drakkar is updated. Shown once a launch; × hides it until the next one.
+        case toolsUnreachable(agent: AgentKind, version: String?)
     }
 
     package let id = UUID()
@@ -42,7 +42,7 @@ extension AppStore {
         )
     }
 
-    /// Follows MCP requests whose headers Claude Code did not fill in, to say in a window, once a
+    /// Follows MCP requests whose headers an agent did not fill in, to say in a window, once a
     /// launch, that agents cannot use Drakkar's tools.
     func listenForUnexpandedHeaders() {
         let requests = services.hookServer.unexpandedMCPHeaders
@@ -55,18 +55,25 @@ extension AppStore {
         )
     }
 
-    /// Shows that agents cannot use Drakkar's tools, once a launch, with the version of claude when it
-    /// tells one.
+    /// Shows that agents cannot use Drakkar's tools, once a launch, with the version of the agent's program
+    /// when it tells one.
     func toolsUnreachable() async {
         guard !toolsNoticeShown else { return }
         toolsNoticeShown = true
+        // The request does not tell which agent sent it; Drakkar's MCP config is the default agent's.
+        let agent = AgentKind.defaultAgent
         var version: String?
-        if case .found(let claude) = await services.claudeLocator.locate(configuredPath: settings.claudePath) {
-            version = await services.claudeLocator.version(of: claude)
+        if let locator = services.adapters[agent]?.locator,
+            case .found(let program) = await locator.locate(configuredPath: settings.agentPaths[agent])
+        {
+            version = await locator.version(of: program)
         }
         // Re-check after await: the server may have been lost meanwhile, and that notice stays.
         guard hookNotice?.kind != .lost else { return }
-        hookNotice = HookServerNotice(kind: .toolsUnreachable(version: version), windowID: hookNoticeWindow())
+        hookNotice = HookServerNotice(
+            kind: .toolsUnreachable(agent: agent, version: version),
+            windowID: hookNoticeWindow()
+        )
     }
 
     private func hookServerLost() {
@@ -74,8 +81,8 @@ extension AppStore {
         hookNotice = HookServerNotice(kind: .lost, windowID: hookNoticeWindow())
     }
 
-    /// Shows "Drakkar lost touch with claude" again, closed with × earlier, as a claude starts while
-    /// the hook server is still down: that claude reports nothing until Restart listening.
+    /// Shows "Drakkar lost touch with …" again, closed with × earlier, as an agent starts while
+    /// the hook server is still down: that agent reports nothing until Restart listening.
     func remindOfLostHookServer() {
         guard isHookServerDown, hookNotice?.kind != .lost else { return }
         hookNotice = HookServerNotice(kind: .lost, windowID: hookNoticeWindow())
@@ -102,7 +109,7 @@ extension AppStore {
             if let made { self?.agentTokens.insert(made.token) }
             return made
         }
-        let rebuilt = Task { () -> ClaudeLauncher? in
+        let rebuilt = Task { () -> AgentLaunchers? in
             if let made = await attempt.value { return made }
             return await previous?.value
         }
