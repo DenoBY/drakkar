@@ -304,96 +304,111 @@ struct FilesStoreTests {
         #expect(document.buffer == "agent\n" && !document.isDirty && document.conflict == nil)
     }
 
-    @Test("Show difference takes the agent's places at once; Apply writes the chosen result")
-    func comparison() async {
+    /// A tab at the banner, the store it is in and its file.
+    private struct Conflicted {
+        var store: FilesStore
+        var document: EditorDocument
+        var file: URL
+    }
+
+    /// A tab with your edit in `a.py` and the agent's on disk, at the banner.
+    private func conflicted() async -> Conflicted {
         let (store, project) = await makeStore()
-        files.put(url(project, "a.py"), "a\nb\nc\nd\n")
+        let file = url(project, "a.py")
+        files.put(file, "a\nb\nc\nd\n")
         let document = store.open("a.py", in: project.main.path)
         #expect(await eventually { document.content == .text })
         store.edited(document, text: "a\nB mine\nc\nd\n")
-        files.put(url(project, "a.py"), "A\nB agent\nc\nd\n")
+        files.put(file, "A\nB agent\nc\nd\n")
         await store.checkDisk(document)
-        store.compareWithDisk(document)
-        guard let merge = document.merge else {
-            Issue.record("no comparison")
-            return
-        }
-        #expect(merge.merge.differences.count == 1)
-        #expect(merge.openCount == 1)
-        await store.applyComparison(document)
-        #expect(document.merge != nil)
-        store.choose(.mine, at: 0, in: document)
-        await store.applyComparison(document)
-        #expect(document.merge == nil && document.conflict == nil)
-        #expect(await eventually { files.text(url(project, "a.py")) == "a\nB mine\nc\nd\n" })
+        #expect(document.conflict?.text == "A\nB agent\nc\nd\n")
+        return Conflicted(store: store, document: document, file: file)
     }
 
-    /// A comparison of four differences: both of you changed lines 2, 8 and 14, only the agent line 5.
-    private func comparisonOfFour(in project: ProjectStore) -> EditorDocument {
-        let base = (0..<20).map { "line \($0)" }
-        var mine = base
-        var disk = base
-        for line in [2, 8, 14] {
-            mine[line] = "mine \(line)"
-            disk[line] = "agent \(line)"
-        }
-        disk[5] = "agent 5"
-        let document = EditorDocument(copy: project.main.path, path: "a.py")
-        document.merge = FilesStore.mergeSession(
-            base: base.joined(separator: "\n"),
-            mine: mine.joined(separator: "\n"),
-            disk: disk.joined(separator: "\n"),
-            agent: .claude
-        )
-        return document
+    @Test("Show difference opens Merge… on the three versions; Apply writes the Result and the banner goes")
+    func diskMergeApplies() async throws {
+        let tab = await conflicted()
+        let (store, document, file) = (tab.store, tab.document, tab.file)
+        let merge = try #require(store.openDiskMerge(document))
+        #expect(merge.base == "a\nb\nc\nd\n" && merge.mine == "a\nB mine\nc\nd\n")
+        #expect(merge.theirs == "A\nB agent\nc\nd\n")
+        #expect(document.diskMerge == merge)
+        #expect(store.openDiskMerge(document) == nil)
+        #expect(store.unsavedTabs.contains { $0 === document })
+        await store.applyDiskMerge(document, merge, text: "A\nB mine\nc\nd\n")
+        #expect(files.text(file) == "A\nB mine\nc\nd\n")
+        #expect(document.buffer == "A\nB mine\nc\nd\n")
+        #expect(document.diskMerge == nil && document.conflict == nil)
+        #expect(!document.isDirty && document.saveState == .saved)
     }
 
-    @Test("The arrows go round the differences still to choose and skip the chosen ones; none left, they stay")
-    func arrowsSkipChosen() async throws {
-        let (store, project) = await makeStore()
-        let document = comparisonOfFour(in: project)
-        let start = try #require(document.merge)
-        #expect(start.choices == [nil, .theirs, nil, nil])
-        #expect(start.current == 0)
-        var visited: [Int] = []
-        for offset in [1, 1, 1, -1, -1] {
-            store.moveDifference(by: offset, in: document)
-            visited.append(try #require(document.merge).current)
-        }
-        #expect(visited == [2, 3, 0, 3, 2])
-        store.choose(.mine, at: 2, in: document)
-        store.moveDifference(by: -1, in: document)
-        #expect(document.merge?.current == 0)
-        store.moveDifference(by: -1, in: document)
-        #expect(document.merge?.current == 3)
-
-        store.choose(.mine, at: 0, in: document)
-        store.choose(.theirs, at: 3, in: document)
-        #expect(document.merge?.openCount == 0)
-        store.focusDifference(1, in: document)
-        store.moveDifference(by: 1, in: document)
-        #expect(document.merge?.current == 1)
-        store.moveDifference(by: -1, in: document)
-        #expect(document.merge?.current == 1)
+    @Test("Cancel closes Merge…: the banner and your text stay, nothing is written")
+    func diskMergeCancels() async throws {
+        let tab = await conflicted()
+        let (store, document, file) = (tab.store, tab.document, tab.file)
+        let merge = try #require(store.openDiskMerge(document))
+        let writes = files.writes.withLock { $0 }
+        store.cancelDiskMerge(document)
+        #expect(document.diskMerge == nil)
+        #expect(document.conflict?.text == "A\nB agent\nc\nd\n")
+        #expect(document.buffer == "a\nB mine\nc\nd\n" && document.isDirty)
+        #expect(files.text(file) == "A\nB agent\nc\nd\n")
+        // An Apply after Cancel is not Merge…'s any more.
+        await store.applyDiskMerge(document, merge, text: "x\n")
+        #expect(document.buffer == "a\nB mine\nc\nd\n")
+        #expect(files.writes.withLock { $0 } == writes)
     }
 
-    @Test("Choosing the chosen side again keeps it and focuses the difference; the other side changes it")
-    func chooseAgainKeeps() async throws {
-        let (store, project) = await makeStore()
-        let document = comparisonOfFour(in: project)
-        store.choose(.mine, at: 2, in: document)
-        store.focusDifference(0, in: document)
-        store.choose(.mine, at: 2, in: document)
-        var merge = try #require(document.merge)
-        #expect(merge.choices[2] == .mine)
-        #expect(merge.current == 2)
-        store.choose(.theirs, at: 1, in: document)
-        merge = try #require(document.merge)
-        #expect(merge.choices[1] == .theirs)
-        store.choose(.mine, at: 1, in: document)
-        merge = try #require(document.merge)
-        #expect(merge.choices == [nil, .mine, .mine, nil])
-        #expect(merge.current == 1)
+    @Test("The agent writes again while Merge… is open: Apply keeps its write, the Result waits in the tab")
+    func diskMergeKeepsNewerWrite() async throws {
+        let tab = await conflicted()
+        let (store, document, file) = (tab.store, tab.document, tab.file)
+        let merge = try #require(store.openDiskMerge(document))
+        files.put(file, "A\nB agent again\nc\nd\n")
+        await store.checkDisk(document)
+        #expect(document.diskMerge == merge)
+        #expect(document.conflict?.text == "A\nB agent again\nc\nd\n")
+        await store.applyDiskMerge(document, merge, text: "A\nB mine\nc\nd\n")
+        #expect(files.text(file) == "A\nB agent again\nc\nd\n")
+        #expect(document.buffer == "A\nB mine\nc\nd\n" && document.isDirty)
+        #expect(document.diskMerge == nil)
+        #expect(document.conflict?.text == "A\nB agent again\nc\nd\n")
+        // The next Merge… compares the Result with the newer write, from the version it was made against.
+        let next = try #require(store.openDiskMerge(document))
+        #expect(next.base == "A\nB agent\nc\nd\n" && next.mine == "A\nB mine\nc\nd\n")
+        #expect(next.theirs == "A\nB agent again\nc\nd\n")
+    }
+
+    @Test("Accept Left on a tab without edits whose write meets a newer one leaves edits the tab cannot close over")
+    func diskMergeAcceptLeftStaysUnsaved() async throws {
+        let tab = await conflicted()
+        let (store, document, file) = (tab.store, tab.document, tab.file)
+        // Your edit undone at the banner: nothing of yours is unsaved any more.
+        store.edited(document, text: "a\nb\nc\nd\n")
+        #expect(!document.isDirty)
+        let merge = try #require(store.openDiskMerge(document))
+        files.put(file, "A\nB agent again\nc\nd\n")
+        await store.applyDiskMerge(document, merge, text: merge.mine)
+        #expect(files.text(file) == "A\nB agent again\nc\nd\n")
+        #expect(document.buffer == "a\nb\nc\nd\n" && document.isDirty)
+        store.closeTab(document)
+        #expect(store.tabs.contains { $0 === document })
+    }
+
+    @Test("While Merge… is open, a save writes nothing, also once the disk holds the last saved bytes again")
+    func diskMergeBlocksSave() async throws {
+        let tab = await conflicted()
+        let (store, document, file) = (tab.store, tab.document, tab.file)
+        _ = try #require(store.openDiskMerge(document))
+        files.put(file, "a\nb\nc\nd\n")
+        await store.checkDisk(document)
+        let writes = files.writes.withLock { $0 }
+        await store.save(document)
+        #expect(files.writes.withLock { $0 } == writes)
+        #expect(files.text(file) == "a\nb\nc\nd\n")
+        #expect(document.diskMerge != nil)
+        store.closeTab(document)
+        #expect(store.tabs.contains { $0 === document })
     }
 
     @Test("Rename moves the file and its tab; Delete asks, trashes and closes the tab")

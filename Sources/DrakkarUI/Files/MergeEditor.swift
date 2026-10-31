@@ -13,17 +13,20 @@ package struct MergeEditorInput {
         package var name: String
         /// What the version is, muted after the name: `workspace`, `target`.
         package var role: String
+        /// The agent that wrote the version, its mark before the name; `nil` for none.
+        package var agent: AgentKind?
 
-        package init(name: String, role: String) {
+        package init(name: String, role: String, agent: AgentKind? = nil) {
             self.name = name
             self.role = role
+            self.agent = agent
         }
     }
 
     /// The file's path in its folder: the title names the file and its folder, the code is coloured by its type.
     package var path: String
-    /// Whether the file is one of the synced files (`CLAUDE.md`, `.claude`): a tag after the folder says so.
-    package var isSynced: Bool
+    /// The tag after the folder: `synced file`, `changed on disk`; `nil` for none.
+    package var tag: String?
     /// The version both sides grew from; the result starts as it.
     package var base: String
     /// The version on the left: the workspace's, or HEAD's.
@@ -34,36 +37,50 @@ package struct MergeEditorInput {
     package var rightSide: Side
     /// What the result is, muted after `Result`: `fix-reattach after the merge`.
     package var resultRole: String
+    /// What the question on Apply says the result keeps where a change is left unaccepted.
+    package var applyNote: String
+    /// Whether the changes only one side made are taken on opening, so only the conflicts wait.
+    package var takesNonConflicting: Bool
 
-    /// Creates the input; the result's role defaults to `<left> after the merge`.
+    /// Creates the input; the result's role defaults to `<left> after the merge`, the note on Apply to what a
+    /// merge of branches keeps.
     ///
     /// - Parameters:
     ///   - path: The file's path in its folder.
-    ///   - isSynced: Whether the file is a synced file.
+    ///   - tag: The tag after the folder; `nil` for none.
     ///   - base: The version both sides grew from.
     ///   - left: The left version.
     ///   - right: The right version.
     ///   - leftSide: The name and role of the left version.
     ///   - rightSide: The name and role of the right version.
     ///   - resultRole: What the result is; `nil` for `<left> after the merge`.
+    ///   - applyNote: What the question on Apply says the result keeps; `nil` for what a merge of branches keeps.
+    ///   - takesNonConflicting: Whether the changes only one side made are taken on opening.
     package init(
         path: String,
-        isSynced: Bool = false,
+        tag: String? = nil,
         base: String,
         left: String,
         right: String,
         leftSide: Side,
         rightSide: Side,
-        resultRole: String? = nil
+        resultRole: String? = nil,
+        applyNote: String? = nil,
+        takesNonConflicting: Bool = false
     ) {
         self.path = path
-        self.isSynced = isSynced
+        self.tag = tag
         self.base = base
         self.left = left
         self.right = right
         self.leftSide = leftSide
         self.rightSide = rightSide
         self.resultRole = resultRole ?? "\(leftSide.name) after the merge"
+        self.applyNote =
+            applyNote
+            ?? "Where nothing was picked, the Result keeps the lines from before either branch changed them, and "
+            + "\((path as NSString).lastPathComponent) counts as resolved."
+        self.takesNonConflicting = takesNonConflicting
     }
 }
 
@@ -78,7 +95,7 @@ extension MergeEditorInput {
     init(_ file: MergeFileInput, left: Side, right: Side, resultRole: String? = nil) {
         self.init(
             path: file.path,
-            isSynced: file.isSynced,
+            tag: file.isSynced ? "synced file" : nil,
             base: file.base.joined(separator: "\n"),
             left: file.left.joined(separator: "\n"),
             right: file.right.joined(separator: "\n"),
@@ -96,6 +113,33 @@ extension MergeEditorInput {
             left: Side(name: merge.left.name, role: merge.left.role),
             right: Side(name: merge.right.name, role: merge.right.role),
             resultRole: merge.result
+        )
+    }
+
+    /// Creates the input for a file changed on disk under unsaved edits: your text on the left, the disk's on the
+    /// right, the changes only one side made taken.
+    ///
+    /// - Parameters:
+    ///   - merge: The versions Merge… opens with.
+    ///   - path: The file's path in its copy.
+    ///   - now: The time the age of the change on disk is counted to.
+    init(_ merge: DiskMerge, path: String, now: Date = .now) {
+        let ago = ConflictBanner.age(of: merge.date, now: now)
+        let right =
+            merge.agent.map { Side(name: $0.name, role: "on disk, \(ago)", agent: $0) }
+            ?? Side(name: "Disk", role: "changed \(ago)")
+        let change = merge.agent.map { "\($0.name) changed them" } ?? "the file changed on disk"
+        self.init(
+            path: path,
+            tag: "changed on disk",
+            base: merge.base,
+            left: merge.mine,
+            right: merge.theirs,
+            leftSide: Side(name: "You", role: "not saved"),
+            rightSide: right,
+            resultRole: "your tab after Apply",
+            applyNote: "Where nothing was picked, the Result keeps the lines from before \(change).",
+            takesNonConflicting: true
         )
     }
 }
@@ -130,7 +174,7 @@ package enum MergeEditor {
         let name = (input.path as NSString).lastPathComponent
         let dialog = DialogView(
             title: "Merge \(name)",
-            accessory: MergeEditorAccessory(path: input.path, isSynced: input.isSynced),
+            accessory: MergeEditorAccessory(path: input.path, tag: input.tag),
             width: MergeEditorMetrics.width,
             body: body,
             hint: [.confirm("apply"), .cancel],
@@ -151,7 +195,7 @@ package enum MergeEditor {
         let applyResult: () -> Void = { [weak body, weak dialog] in
             guard let body, let window = dialog?.window else { return }
             guard let question = body.model.applyQuestion else { return finish(body.model.resultText) }
-            MergeApplyQuestion.ask(question, file: name, in: window) { finish(body.model.resultText) }
+            MergeApplyQuestion.ask(question, note: input.applyNote, in: window) { finish(body.model.resultText) }
         }
         acceptLeft.onPress = { [weak body] in body?.acceptWhole(.left) }
         acceptRight.onPress = { [weak body] in body?.acceptWhole(.right) }
@@ -167,14 +211,8 @@ package enum MergeEditor {
 /// The question Apply asks while a change is left unaccepted: what the result keeps there.
 @MainActor
 private enum MergeApplyQuestion {
-    static func ask(_ title: String, file: String, in window: NSWindow, onApply: @escaping () -> Void) {
-        let text = TextLabel(
-            "Where nothing was picked, the Result keeps the lines from before either branch changed them, and "
-                + "\(file) counts as resolved.",
-            style: DesignTokens.Text.body,
-            color: Theme.Color.textBody
-        )
-        .wraps()
+    static func ask(_ title: String, note: String, in window: NSWindow, onApply: @escaping () -> Void) {
+        let text = TextLabel(note, style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps()
         let cancel = ChromeButton("Cancel", style: .plain)
         let apply = ChromeButton("Apply anyway", style: .primary)
         let dialog = DialogView(
@@ -242,6 +280,8 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
             left: Self.lines(input.left),
             right: Self.lines(input.right)
         )
+        // Taken before the text loads, so Undo does not step back over them.
+        if input.takesNonConflicting { model.applyNonConflicting(.both) }
         language = SyntaxLanguage.forPath(input.path)
         toolbar = MergeEditorToolbar(left: input.leftSide.name, right: input.rightSide.name)
         header = MergeEditorHeader(input)
@@ -1750,14 +1790,16 @@ private final class MergeEditorHeader: Surface {
 
     /// The labels over one column.
     private struct Title {
+        var mark: TextLabel?
         var name: TextLabel
         var role: TextLabel
         var readOnly: TextLabel?
     }
 
     init(_ input: MergeEditorInput) {
-        func title(_ name: String, _ role: String, readOnly: Bool) -> Title {
+        func title(_ name: String, _ role: String, agent: AgentKind? = nil, readOnly: Bool) -> Title {
             Title(
+                mark: agent.map { TextLabel($0.mark, style: DesignTokens.Text.body, color: $0.markColor) },
                 name: TextLabel(name, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary),
                 role: TextLabel(role, style: DesignTokens.Text.small, color: Theme.Color.textMuted),
                 readOnly: readOnly
@@ -1765,14 +1807,14 @@ private final class MergeEditorHeader: Surface {
             )
         }
         titles = [
-            title(input.leftSide.name, input.leftSide.role, readOnly: true),
+            title(input.leftSide.name, input.leftSide.role, agent: input.leftSide.agent, readOnly: true),
             title("Result", input.resultRole, readOnly: false),
-            title(input.rightSide.name, input.rightSide.role, readOnly: true),
+            title(input.rightSide.name, input.rightSide.role, agent: input.rightSide.agent, readOnly: true),
         ]
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.bottom]
         for title in titles {
-            [title.name, title.role].forEach(addSubview)
+            [title.mark, title.name, title.role].compactMap(\.self).forEach(addSubview)
             if let readOnly = title.readOnly { addSubview(readOnly) }
         }
     }
@@ -1795,7 +1837,7 @@ private final class MergeEditorHeader: Surface {
                 end -= width + Dims.headerGap
             }
             var labelX = x + Dims.headerLeft
-            for label in [title.name, title.role] {
+            for label in [title.mark, title.name, title.role].compactMap(\.self) {
                 let width = min(label.fittingWidth, max(0, end - labelX))
                 place(label, x: labelX, height: height, width: width)
                 labelX += width + Dims.headerGap - DesignTokens.Space.s4
@@ -1806,23 +1848,25 @@ private final class MergeEditorHeader: Surface {
 
 // MARK: - Controls
 
-/// The folder after the title (`Sources/DrakkarState/Review`, `project root`) and the `synced file` tag.
+/// The folder after the title (`Sources/DrakkarState/Review`, `project root`) and the tag: `synced file`,
+/// `changed on disk`.
 private final class MergeEditorAccessory: FlippedView {
     private let folder: TextLabel
-    private let syncedTag: Surface?
-    private let tagLabel = TextLabel("synced file", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+    private let tagBox: Surface?
+    private let tagLabel: TextLabel
 
-    init(path: String, isSynced: Bool) {
+    init(path: String, tag: String?) {
         let directory = (path as NSString).deletingLastPathComponent
         folder = TextLabel(
             directory.isEmpty ? "project root" : directory,
             style: DesignTokens.Text.monoSmall,
             color: Theme.Color.textMuted
         )
-        syncedTag = isSynced ? Surface(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.xs) : nil
+        tagLabel = TextLabel(tag ?? "", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+        tagBox = tag == nil ? nil : Surface(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.xs)
         super.init(frame: .zero)
         addSubview(folder)
-        if let tag = syncedTag {
+        if let tag = tagBox {
             tag.addSubview(tagLabel)
             addSubview(tag)
         }
@@ -1837,7 +1881,7 @@ private final class MergeEditorAccessory: FlippedView {
 
     override var fittingSize: NSSize {
         typealias Dims = MergeEditorMetrics
-        let width = folder.fittingWidth + (syncedTag == nil ? 0 : Dims.accessoryGap - DesignTokens.Space.s4 + tagWidth)
+        let width = folder.fittingWidth + (tagBox == nil ? 0 : Dims.accessoryGap - DesignTokens.Space.s4 + tagWidth)
         return NSSize(width: width, height: Dims.tagHeight)
     }
 
@@ -1846,7 +1890,7 @@ private final class MergeEditorAccessory: FlippedView {
         typealias Dims = MergeEditorMetrics
         let folderWidth = min(folder.fittingWidth, bounds.width)
         place(folder, x: 0, height: bounds.height, width: folderWidth)
-        guard let tag = syncedTag else { return }
+        guard let tag = tagBox else { return }
         let x = folderWidth + Dims.accessoryGap - DesignTokens.Space.s4
         tag.frame = NSRect(x: x, y: 0, width: max(0, min(tagWidth, bounds.width - x)), height: Dims.tagHeight)
         tag.place(

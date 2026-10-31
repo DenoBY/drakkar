@@ -16,7 +16,6 @@ final class FilesWorkArea: FlippedView {
     private weak var actions: (any FilesActions)?
     private let tabStrip: FileTabStrip
     private let banner = ConflictBanner()
-    private let mergeBar = MergeToolbar()
     private let failedBanner = SaveFailedBanner()
     private let conflictBar = ConflictFileBar()
     private let permissionBar = ServerPermissionBar()
@@ -24,12 +23,13 @@ final class FilesWorkArea: FlippedView {
     private let noFile = NoFileView()
     private let unreadable = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
     private var panes: [UUID: EditorPane] = [:]
-    private var mergeViews: [UUID: MergeView] = [:]
     private var viewers: [UUID: PictureViewer] = [:]
     private var shown: NSView?
     private var deleteDialog: DialogView?
     /// Merge… open over the window on a file with conflict markers.
     private var conflictMerge: DialogView?
+    /// Merge… open over the window on a file changed on disk under unsaved edits (Show difference).
+    private var diskMergeDialog: OpenDiskMerge?
     private var matchTask: Task<Void, Never>?
     /// The search the find bar's matches come from.
     private var matched: FindSearch?
@@ -45,7 +45,7 @@ final class FilesWorkArea: FlippedView {
         wantsLayer = true
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
         unreadable.alignment = .center
-        [tabStrip, banner, mergeBar, failedBanner, conflictBar, permissionBar, findBar, noFile, unreadable]
+        [tabStrip, banner, failedBanner, conflictBar, permissionBar, findBar, noFile, unreadable]
             .forEach(addSubview)
         wireBars()
         noFile.onOpenFile = { [weak self] in
@@ -66,7 +66,11 @@ final class FilesWorkArea: FlippedView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil { store.start() }
+        if window != nil {
+            store.start()
+        } else {
+            closeDiskMerge()
+        }
     }
 
     private func wireBars() {
@@ -75,8 +79,7 @@ final class FilesWorkArea: FlippedView {
             Task { await self.store.save(active) }
         }
         banner.onShowDifference = { [weak self] in
-            guard let self, let active = self.store.active else { return }
-            self.store.compareWithDisk(active)
+            self?.openDiskMerge()
         }
         banner.onTakeTheirs = { [weak self] in
             guard let self, let active = self.store.active else { return }
@@ -89,18 +92,6 @@ final class FilesWorkArea: FlippedView {
         banner.onKeepMine = { [weak self] in
             guard let self, let active = self.store.active else { return }
             Task { await self.store.keepMyVersion(active) }
-        }
-        mergeBar.onMove = { [weak self] offset in
-            guard let self, let active = self.store.active else { return }
-            self.store.moveDifference(by: offset, in: active)
-        }
-        mergeBar.onCancel = { [weak self] in
-            guard let self, let active = self.store.active else { return }
-            self.store.cancelComparison(active)
-        }
-        mergeBar.onApply = { [weak self] in
-            guard let self, let active = self.store.active else { return }
-            Task { await self.store.applyComparison(active) }
         }
         conflictBar.onMerge = { [weak self] in self?.openConflictMerge() }
         permissionBar.onStart = { [weak self] in self?.store.project?.allowLanguageServers() }
@@ -131,6 +122,41 @@ final class FilesWorkArea: FlippedView {
         }
     }
 
+    /// Opens Merge… on the active file and the version on disk; Apply puts the result in the tab and writes it.
+    private func openDiskMerge() {
+        guard diskMergeDialog == nil, let window, let active = store.active, let merge = store.openDiskMerge(active)
+        else { return }
+        let store = store
+        let dialog = MergeEditor.show(
+            MergeEditorInput(merge, path: active.path),
+            in: window,
+            onApply: { [weak self] text in
+                self?.diskMergeDialog = nil
+                Task { await store.applyDiskMerge(active, merge, text: text) }
+            },
+            onCancel: { [weak self] in
+                self?.diskMergeDialog = nil
+                store.cancelDiskMerge(active)
+            }
+        )
+        diskMergeDialog = OpenDiskMerge(dialog: dialog, document: active, merge: merge)
+    }
+
+    /// Closes Merge… on the version on disk once its tab is gone or the store closed it: the tab keeps its banner,
+    /// and no Apply comes to a tab that is not waiting for it.
+    private func closeStaleDiskMerge() {
+        guard let open = diskMergeDialog else { return }
+        let isOpen = store.tabs.contains { $0 === open.document } && open.document.diskMerge == open.merge
+        if !isOpen { closeDiskMerge() }
+    }
+
+    private func closeDiskMerge() {
+        guard let open = diskMergeDialog else { return }
+        diskMergeDialog = nil
+        open.dialog.close()
+        store.cancelDiskMerge(open.document)
+    }
+
     // MARK: - Render
 
     /// The shortcuts Settings › Keymap gives Open file, Find in files and Replace, where they show.
@@ -142,18 +168,18 @@ final class FilesWorkArea: FlippedView {
 
     private func render() {
         dropViews(keeping: Set(store.tabs.map(\.id)))
+        closeStaleDiskMerge()
         let active = store.active
         let hasTabs = active != nil
         tabStrip.isHidden = !hasTabs
         noFile.isHidden = hasTabs
         showKeys()
-        let merge = active?.merge
-        banner.isHidden = active?.conflict == nil || merge != nil
-        mergeBar.isHidden = merge == nil
-        if let active, let conflict = active.conflict, merge == nil { banner.show(conflict) }
-        if let active, let merge { mergeBar.show(merge, conflict: active.conflict) }
+        // Merge… over the window answers the banner while it is open.
+        let isMerging = active?.diskMerge != nil
+        banner.isHidden = active?.conflict == nil || isMerging
+        if let active, let conflict = active.conflict, !isMerging { banner.show(conflict) }
         // The agent's banner decides first; a failed write waits behind it.
-        if let active, active.conflict == nil, merge == nil, case .failed(let reason) = active.saveState {
+        if let active, active.conflict == nil, !isMerging, case .failed(let reason) = active.saveState {
             failedBanner.show(name: active.name, reason: reason)
             failedBanner.isHidden = false
         } else {
@@ -163,7 +189,7 @@ final class FilesWorkArea: FlippedView {
         permissionBar.isHidden = active == nil || !store.asksToStartServers
         if !permissionBar.isHidden, let project = store.project { permissionBar.show(project: project.project.name) }
         findBar.isHidden =
-            !findBar.isOpen || active == nil || merge != nil || active?.content != .text || showsSVGPreview(active)
+            !findBar.isOpen || active == nil || active?.content != .text || showsSVGPreview(active)
         let view = contentView(for: active)
         let switched = shown !== view
         if switched {
@@ -200,15 +226,11 @@ final class FilesWorkArea: FlippedView {
         viewer.show(picture, name: document.name)
     }
 
-    /// Removes the editors, comparisons and picture viewers of closed tabs.
+    /// Removes the editors and picture viewers of closed tabs.
     private func dropViews(keeping alive: Set<UUID>) {
         for (id, pane) in panes where !alive.contains(id) {
             pane.removeFromSuperview()
             panes[id] = nil
-        }
-        for (id, view) in mergeViews where !alive.contains(id) {
-            view.removeFromSuperview()
-            mergeViews[id] = nil
         }
         for (id, viewer) in viewers where !alive.contains(id) {
             viewer.removeFromSuperview()
@@ -216,11 +238,11 @@ final class FilesWorkArea: FlippedView {
         }
     }
 
-    /// The bar over a file with conflict markers while a merge or rebase is stopped; the agent's comparison
+    /// The bar over a file with conflict markers while a merge or rebase is stopped; Merge… on the version on disk
     /// goes first.
     private func renderConflictBars(_ active: EditorDocument?) {
         let operation = active.flatMap(store.conflictOperation(of:))
-        if let active, let operation, active.content == .text, active.merge == nil, !active.conflictStarts.isEmpty {
+        if let active, let operation, active.content == .text, active.diskMerge == nil, !active.conflictStarts.isEmpty {
             conflictBar.show(operation, conflicts: active.conflictStarts.count)
             conflictBar.isHidden = false
         } else {
@@ -274,15 +296,6 @@ final class FilesWorkArea: FlippedView {
         case .text:
             viewers[document.id]?.removeFromSuperview()
             viewers[document.id] = nil
-            if document.merge != nil {
-                if let view = mergeViews[document.id] { return view }
-                let view = MergeView(document: document, store: store)
-                addSubview(view)
-                mergeViews[document.id] = view
-                return view
-            }
-            mergeViews[document.id]?.removeFromSuperview()
-            mergeViews[document.id] = nil
             return pane(for: document)
         }
     }
@@ -347,7 +360,7 @@ final class FilesWorkArea: FlippedView {
             tabStrip.frame = NSRect(x: 0, y: y, width: width, height: Metrics.tabStripHeight)
             y += Metrics.tabStripHeight
         }
-        for bar in [banner, mergeBar, failedBanner, conflictBar, permissionBar] as [NSView]
+        for bar in [banner, failedBanner, conflictBar, permissionBar] as [NSView]
         where !bar.isHidden {
             bar.frame = NSRect(x: 0, y: y, width: width, height: FilesMetrics.bannerHeight)
             y += FilesMetrics.bannerHeight
@@ -359,7 +372,6 @@ final class FilesWorkArea: FlippedView {
         }
         let content = NSRect(x: 0, y: y, width: width, height: max(0, bounds.height - y))
         for pane in panes.values { pane.frame = content }
-        for view in mergeViews.values { view.frame = content }
         for viewer in viewers.values { viewer.frame = content }
         let labelHeight = FilesMetrics.emptyTitleHeight
         unreadable.frame = NSRect(x: 0, y: content.midY - labelHeight / 2, width: width, height: labelHeight)
@@ -370,17 +382,6 @@ final class FilesWorkArea: FlippedView {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard !isHiddenOrHasHiddenAncestor, window?.isKeyWindow == true else { return false }
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let key = event.shortcutCharacters ?? ""
-        if let active = store.active, active.merge != nil {
-            switch (key.lowercased(), flags) {
-            case ("s", .command):
-                Task { await store.applyComparison(active) }
-                return true
-            default:
-                break
-            }
-        }
         // Close pane closes the file tab in front, Next tab and Previous tab walk the file tabs, with the
         // keys Settings › Keymap gives them.
         let keymap = store.project?.app?.settings.keymap ?? [:]
@@ -394,14 +395,6 @@ final class FilesWorkArea: FlippedView {
             return true
         }
         return super.performKeyEquivalent(with: event)
-    }
-
-    override func keyDown(with event: NSEvent) {
-        guard let active = store.active, active.merge != nil, Int(event.keyCode) == FilesKeyCode.escape else {
-            super.keyDown(with: event)
-            return
-        }
-        store.cancelComparison(active)
     }
 
     // MARK: - Find in file
@@ -763,3 +756,10 @@ protocol KeyboardPanel: NSView {}
 extension QuickOpenPanel: KeyboardPanel {}
 
 extension FindInFilesPanel: KeyboardPanel {}
+
+/// Merge… open on a file changed on disk, the tab it was opened on and the versions it opened with.
+private struct OpenDiskMerge {
+    let dialog: DialogView
+    let document: EditorDocument
+    let merge: DiskMerge
+}

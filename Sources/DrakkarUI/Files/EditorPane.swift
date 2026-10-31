@@ -352,7 +352,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         shouldChangeTextIn affectedCharRange: NSRange,
         replacementString: String?
     ) -> Bool {
-        guard document.merge == nil else { return false }
+        guard document.diskMerge == nil else { return false }
         // The text storage's delegate is TextKit 2's content storage, so edits are noted here:
         // the range in the new text is where the replacement lands.
         let inserted = NSRange(

@@ -1,6 +1,5 @@
 import AppKit
 import DrakkarCore
-import DrakkarServices
 import Foundation
 import Testing
 
@@ -161,51 +160,6 @@ struct GitListBenchmarks {
             tree.keyDown(with: down)
             Bench.settle(window)
         }
-        withExtendedLifetime(window) {}
-    }
-
-    @Test("Compare with disk: to the next of 150 differences in 3000 lines")
-    func mergeView() async throws {
-        let project = try BenchProject(name: "shop")
-        defer { project.remove() }
-        let files = FilesStore(
-            project: project.store,
-            services: FilesServices(
-                files: SystemProjectFiles(runner: SystemProcessRunner()),
-                languageServers: { root in
-                    LanguageServerPool(
-                        repositoryRoot: root.path(percentEncoded: false),
-                        locator: LanguageServerLocator.standard()
-                    )
-                }
-            )
-        )
-        let base = (1...3000).map { "        $this->value\($0) = $request->input('field_\($0)', null);" }
-        var mine = base
-        var disk = base
-        for line in stride(from: 10, to: 3000, by: 20) {
-            // Both of you changed the line, so every difference waits for a side and the arrows go to it.
-            mine[line] = "        $mine = \(line);"
-            disk[line] = "        $disk = \(line);"
-        }
-        let document = EditorDocument(copy: project.root, path: "app/Big.php")
-        document.merge = FilesStore.mergeSession(
-            base: base.joined(separator: "\n"),
-            mine: mine.joined(separator: "\n"),
-            disk: disk.joined(separator: "\n"),
-            agent: .claude
-        )
-        let count = document.merge?.choices.count ?? 0
-        #expect(count >= 100)
-        let view = MergeView(document: document, store: files)
-        let window = Bench.window(with: view, size: NSSize(width: 1200, height: 900))
-        Bench.settle(window)
-        await Bench.measure("Merge next difference, \(count) differences in 3000 lines", steps: 30) { _ in
-            files.moveDifference(by: 1, in: document)
-            await Bench.drain()
-            Bench.settle(window)
-        }
-        #expect(document.merge?.current != 0)
         withExtendedLifetime(window) {}
     }
 

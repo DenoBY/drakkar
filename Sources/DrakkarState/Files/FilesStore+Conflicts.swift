@@ -33,7 +33,7 @@ extension FilesStore {
     /// - Returns: What Merge… shows; `nil` when the file is not a text conflict of the stop, an edit could not
     ///   be saved, or git keeps no text of a side (a notice says why).
     package func openConflictMerge(_ document: EditorDocument) async -> ConflictMerge? {
-        guard document.content == .text, document.merge == nil, let operation = conflictOperation(of: document),
+        guard document.content == .text, document.diskMerge == nil, let operation = conflictOperation(of: document),
             ConflictMerge.opens(document.path, of: operation)
         else { return nil }
         // Apply writes the file: an edit still in the buffer would meet a changed disk.

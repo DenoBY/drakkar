@@ -137,6 +137,8 @@ package final class AppStore {
     @ObservationIgnored var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var fetchTask: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    /// The last write of the state; the next one waits for it, so the newest state lands last.
+    @ObservationIgnored private(set) var stateWrite: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
     /// Processes of agents whose panes Drakkar closed, while the registry still lists them.
     @ObservationIgnored private(set) var stoppedAgentPIDs: Set<Int32> = []
@@ -1326,11 +1328,20 @@ package final class AppStore {
         // Until the restore ends the windows hold only part of the saved state; the file still
         // has all of it.
         guard isReady else { return }
-        do {
-            try await services.appState.save(snapshot())
-        } catch {
-            Self.log.error("Saving the app state failed: \(String(describing: error), privacy: .private)")
+        let state = snapshot()
+        let previous = stateWrite
+        let write = Task { [services] in
+            // The store may take writes out of order: an older state landing after this one would
+            // undo what changed since, such as a tab opened just before quitting.
+            await previous?.value
+            do {
+                try await services.appState.save(state)
+            } catch {
+                Self.log.error("Saving the app state failed: \(String(describing: error), privacy: .private)")
+            }
         }
+        stateWrite = write
+        await write.value
     }
 
     private func restore() async {

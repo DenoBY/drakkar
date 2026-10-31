@@ -126,7 +126,7 @@ extension FilesStore {
     /// A tab with edits not on disk keeps its text: reading the file again would lose them.
     func renamed(_ document: EditorDocument, wasViewOnly: Bool) {
         guard (document.pictureKind?.isViewOnly == true) != wasViewOnly, !document.isDirty,
-            document.conflict == nil, document.merge == nil
+            document.conflict == nil, document.diskMerge == nil
         else { return }
         Task {
             await serialized(document) { [weak self] in
@@ -223,7 +223,7 @@ extension FilesStore {
 
     /// Writes the buffer if the disk holds `expected`; anything else raises the banner.
     private func write(_ document: EditorDocument, over expected: DiskSnapshot) async {
-        guard document.content == .text, document.merge == nil else { return }
+        guard document.content == .text, document.diskMerge == nil else { return }
         let text = document.buffer
         guard text != document.savedText || expected != document.savedSnapshot else {
             document.isDirty = false
@@ -274,12 +274,12 @@ extension FilesStore {
         }
     }
 
-    /// Tabs whose edits are not on disk: unsaved, failed to save, or in the comparison.
+    /// Tabs whose edits are not on disk: unsaved, failed to save, or in Merge… with the version on disk.
     ///
     /// A tab at the banner without edits is not one: its text is what was last read or
     /// written, so closing it loses nothing, also when the agent deleted the file.
     package var unsavedTabs: [EditorDocument] {
-        tabs.filter { $0.isDirty || $0.merge != nil }
+        tabs.filter { $0.isDirty || $0.diskMerge != nil }
     }
 
     // MARK: - Changes on disk
@@ -307,7 +307,7 @@ extension FilesStore {
         // The app's own write, or a write that changed nothing.
         if snapshot == document.savedSnapshot { return }
         if snapshot == document.conflict?.snapshot { return }
-        guard !document.isDirty, document.merge == nil, document.conflict == nil,
+        guard !document.isDirty, document.diskMerge == nil, document.conflict == nil,
             case .text(let text, let format) = Self.version(of: snapshot, name: document.name)
         else {
             raiseConflict(document, snapshot: snapshot)
@@ -346,21 +346,8 @@ extension FilesStore {
             case .missing: .deleted
             case .unreadable(let reason): .unreadable(reason)
             }
-        let agent = agent(in: document.copy)
-        document.conflict = ExternalChange(kind: kind, snapshot: snapshot, date: .now, agent: agent)
-        if let merge = document.merge {
-            if case .changed(let text) = kind, merge.theirs != text {
-                // The agent changed the file again while comparing: compare with the newest version.
-                document.merge = Self.mergeSession(
-                    base: document.savedText,
-                    mine: document.buffer,
-                    disk: text,
-                    agent: agent
-                )
-            } else if kind.isGone {
-                document.merge = nil
-            }
-        }
+        // An open Merge… keeps the versions it opened with: its Apply writes only over the snapshot it saw.
+        document.conflict = ExternalChange(kind: kind, snapshot: snapshot, date: .now, agent: agent(in: document.copy))
     }
 
     /// Drops unsaved edits and loads the version on disk (Take the agent's).
@@ -383,8 +370,8 @@ extension FilesStore {
     package func keepMyVersion(_ document: EditorDocument) async {
         guard let conflict = document.conflict, conflict.canKeepMine else { return }
         document.saveTask?.cancel()
-        adoptDiskBase(conflict, in: document)
-        document.merge = nil
+        adoptDiskBase(conflict.snapshot, in: document)
+        document.diskMerge = nil
         await serialized(document) { [weak self] in
             await self?.write(document, over: conflict.snapshot)
         }
@@ -395,71 +382,56 @@ extension FilesStore {
         removeTab(document)
     }
 
-    /// Opens the comparison of the buffer with the version on disk (Show difference).
-    package func compareWithDisk(_ document: EditorDocument) {
-        guard let conflict = document.conflict, case .changed(let text) = conflict.kind else { return }
-        document.merge = Self.mergeSession(
+    /// Opens Merge… on the buffer and the version on disk (Show difference).
+    ///
+    /// - Returns: The versions Merge… compares; `nil` when there is no text on disk or Merge… is open already.
+    package func openDiskMerge(_ document: EditorDocument) -> DiskMerge? {
+        guard document.diskMerge == nil, let conflict = document.conflict, case .changed(let text) = conflict.kind
+        else { return nil }
+        let merge = DiskMerge(
             base: document.savedText,
             mine: document.buffer,
-            disk: text,
-            agent: conflict.agent
+            theirs: text,
+            snapshot: conflict.snapshot,
+            agent: conflict.agent,
+            date: conflict.date
         )
+        document.diskMerge = merge
+        return merge
     }
 
-    /// Chooses a side for one difference and focuses it; choosing the chosen side again keeps it,
-    /// changing your mind is choosing the other side.
-    package func choose(_ side: ThreeWayMerge.Side, at index: Int, in document: EditorDocument) {
-        guard var merge = document.merge, merge.choices.indices.contains(index) else { return }
-        merge.choices[index] = side
-        merge.current = index
-        document.merge = merge
-    }
-
-    /// Moves to the next or previous difference still waiting for a side (the arrows ↓ ↑), round
-    /// the file; does nothing once every difference is chosen.
-    package func moveDifference(by offset: Int, in document: EditorDocument) {
-        guard var merge = document.merge, offset != 0 else { return }
-        let open = merge.choices.indices.filter { merge.choices[$0] == nil }
-        guard let first = open.first, let last = open.last else { return }
-        for _ in 0..<abs(offset) {
-            let current = merge.current
-            merge.current = offset > 0 ? open.first { $0 > current } ?? first : open.last { $0 < current } ?? last
-        }
-        document.merge = merge
-    }
-
-    /// Focuses one difference, as a click on its lines does.
-    package func focusDifference(_ index: Int, in document: EditorDocument) {
-        guard var merge = document.merge, merge.choices.indices.contains(index) else { return }
-        merge.current = index
-        document.merge = merge
-    }
-
-    /// Closes the comparison; the banner stays and nothing is saved.
-    package func cancelComparison(_ document: EditorDocument) {
-        document.merge = nil
-    }
-
-    /// Puts the chosen sides into the buffer and saves it over the compared disk version (Apply ⌘S).
-    package func applyComparison(_ document: EditorDocument) async {
-        guard let merge = document.merge, merge.openCount == 0, let conflict = document.conflict else { return }
-        let text = merge.merge.result(merge.choices).joined(separator: "\n")
-        adoptDiskBase(conflict, in: document)
-        document.merge = nil
+    /// Puts Merge…'s result in the tab and writes it over the version on disk Merge… opened with (Apply).
+    ///
+    /// If the disk changed again meanwhile, nothing is written: the result stays in the tab and the banner comes
+    /// back with the newer version.
+    ///
+    /// - Parameters:
+    ///   - document: The tab Merge… was opened on.
+    ///   - merge: The versions Merge… opened with.
+    ///   - text: Merge…'s result.
+    package func applyDiskMerge(_ document: EditorDocument, _ merge: DiskMerge, text: String) async {
+        guard tabs.contains(where: { $0 === document }), document.diskMerge == merge else { return }
+        adoptDiskBase(merge.snapshot, in: document)
+        document.diskMerge = nil
         document.replace(with: text, undoable: true)
         countConflicts(in: document)
-        document.isDirty = text != merge.theirs
+        document.isDirty = text != document.savedText
         textChanged(document, startingServer: false)
         bufferChanged(document)
         await serialized(document) { [weak self] in
-            await self?.write(document, over: conflict.snapshot)
+            await self?.write(document, over: merge.snapshot)
         }
     }
 
-    /// Takes the disk version of a conflict as the base of the next write: its text, and its
+    /// Closes Merge… on the version on disk; the banner stays and nothing is saved.
+    package func cancelDiskMerge(_ document: EditorDocument) {
+        document.diskMerge = nil
+    }
+
+    /// Takes a version on disk as the base of the next write: its text, and its
     /// line endings and byte order mark, so the write changes only what the user edited.
-    private func adoptDiskBase(_ conflict: ExternalChange, in document: EditorDocument) {
-        guard case .text(let text, let format) = Self.version(of: conflict.snapshot, name: document.name) else {
+    private func adoptDiskBase(_ snapshot: DiskSnapshot, in document: EditorDocument) {
+        guard case .text(let text, let format) = Self.version(of: snapshot, name: document.name) else {
             return
         }
         document.savedText = text
@@ -470,24 +442,11 @@ extension FilesStore {
 
     private func resolve(_ document: EditorDocument) {
         document.conflict = nil
-        document.merge = nil
+        document.diskMerge = nil
         document.isDirty = document.buffer != document.savedText
         document.saveState = document.isDirty ? .unsaved : .saved
         textChanged(document, startingServer: false)
         Task { await refreshChanges(document) }
-    }
-
-    static func mergeSession(base: String, mine: String, disk: String, agent: AgentKind?) -> MergeSession {
-        let merge = ThreeWayMerge(base: lines(base), mine: lines(mine), theirs: lines(disk))
-        let choices = merge.automaticChoices
-        return MergeSession(
-            merge: merge,
-            choices: choices,
-            current: choices.firstIndex { $0 == nil } ?? 0,
-            theirs: disk,
-            date: .now,
-            agent: agent
-        )
     }
 
     /// Lines of a text; the last line keeps no terminator, so joining with `\n` gives it back.

@@ -813,9 +813,31 @@ final class FakeSettings: SettingsStore, Sendable {
 
 final class FakeAppState: AppStateStore, Sendable {
     let saved = Mutex<AppState?>(nil)
+    /// Holds the next save until ``releaseHeldSave()``, as a slow disk would.
+    let holdsNextSave = Mutex(false)
+    private let held = Mutex<CheckedContinuation<Void, Never>?>(nil)
+
+    var isHoldingSave: Bool { held.withLock { $0 != nil } }
 
     func load() async throws(PersistenceError) -> AppState? { saved.withLock { $0 } }
-    func save(_ state: AppState) async throws(PersistenceError) { saved.withLock { $0 = state } }
+
+    func save(_ state: AppState) async throws(PersistenceError) {
+        let holds = holdsNextSave.withLock { holds in
+            defer { holds = false }
+            return holds
+        }
+        if holds {
+            await withCheckedContinuation { continuation in held.withLock { $0 = continuation } }
+        }
+        saved.withLock { $0 = state }
+    }
+
+    func releaseHeldSave() {
+        held.withLock { continuation in
+            continuation?.resume()
+            continuation = nil
+        }
+    }
 }
 
 final class FakeNotifier: Notifier, Sendable {

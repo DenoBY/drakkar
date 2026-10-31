@@ -151,4 +151,96 @@ struct MergeEditorLookTests {
         #expect(labels(.left).isEmpty)
         #expect(labels(.right) == ["Append to Result", "Ignore"])
     }
+
+    /// A change of the left side on row 1, of the right side on row 5, conflicts on rows 3 and 7.
+    private static let disk = MergeEditorInput(
+        path: "daemon/values.py",
+        tag: "changed on disk",
+        base: "a = 1\nb = 2\nc = 3\nd = 4\ne = 5\nf = 6\ng = 7\nh = 8\ni = 9",
+        left: "a = 1\nb = 20\nc = 3\nd = 40\ne = 5\nf = 6\ng = 7\nh = 80\ni = 9",
+        right: "a = 1\nb = 2\nc = 3\nd = 400\ne = 5\nf = 60\ng = 7\nh = 800\ni = 9",
+        leftSide: MergeEditorInput.Side(name: "You", role: "not saved"),
+        rightSide: MergeEditorInput.Side(name: AgentKind.claude.name, role: "on disk", agent: .claude),
+        resultRole: "your tab after Apply",
+        takesNonConflicting: true
+    )
+
+    private func labels(_ text: String, in view: NSView) -> [TextLabel] {
+        descendants(of: view).compactMap { $0 as? TextLabel }
+            .filter { $0.stringValue == text && !$0.isHiddenOrHasHiddenAncestor }
+    }
+
+    @Test("Non-conflicting changes taken on opening leave only the conflicts, the first one current, nothing to undo")
+    func takesNonConflicting() throws {
+        let window = Bench.window(with: FlippedView(), size: NSSize(width: 1400, height: 600))
+        defer { window.close() }
+        let dialog = MergeEditor.show(Self.disk, in: window, onApply: { _ in }, onCancel: {})
+        Bench.settle(window)
+        let code = try #require(descendants(of: dialog).compactMap { $0 as? CodeTextView }.first)
+        let opened = "a = 1\nb = 20\nc = 3\nd = 4\ne = 5\nf = 60\ng = 7\nh = 8\ni = 9"
+        #expect(code.string == opened)
+        #expect(labels("2 conflicts left", in: dialog).count == 1)
+        #expect(code.undoManager?.canUndo == false)
+        // ↓ from the first conflict lands on the second; from none or the second it would land on the first.
+        let next = try #require(
+            descendants(of: dialog).compactMap { $0 as? NSControl }.first { $0.accessibilityLabel() == "Next conflict" }
+        )
+        let point = next.convert(NSPoint(x: next.bounds.midX, y: next.bounds.midY), to: nil)
+        let click = try #require(
+            NSEvent.mouseEvent(
+                with: .leftMouseUp,
+                location: point,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 0
+            )
+        )
+        next.mouseUp(with: click)
+        Bench.settle(window)
+        let second = opened.split(separator: "\n").prefix(7).reduce(0) { $0 + $1.utf16.count + 1 }
+        #expect(code.selectedRange() == NSRange(location: second, length: 0))
+        #expect(code.string == opened)
+    }
+
+    @Test("The tag after the folder reads the input's tag, and none shows without one")
+    func tag() throws {
+        let window = Bench.window(with: FlippedView(), size: NSSize(width: 1400, height: 600))
+        defer { window.close() }
+        let dialog = MergeEditor.show(Self.disk, in: window, onApply: { _ in }, onCancel: {})
+        Bench.settle(window)
+        let tag = try #require(labels("changed on disk", in: dialog).first)
+        #expect(tag.frame.width > 0)
+        let folder = try #require(labels("daemon", in: dialog).first)
+        #expect(folder.convert(folder.bounds, to: nil).maxX < tag.convert(tag.bounds, to: nil).minX)
+        dialog.close()
+        let plain = MergeEditor.show(Self.input, in: window, onApply: { _ in }, onCancel: {})
+        Bench.settle(window)
+        #expect(labels("changed on disk", in: plain).isEmpty)
+        #expect(labels("synced file", in: plain).isEmpty)
+    }
+
+    @Test("The agent's mark stands before its name over the column, in the agent's colour; a side without one has none")
+    func agentMark() throws {
+        let window = Bench.window(with: FlippedView(), size: NSSize(width: 1400, height: 600))
+        defer { window.close() }
+        let dialog = MergeEditor.show(Self.disk, in: window, onApply: { _ in }, onCancel: {})
+        Bench.settle(window)
+        let agent = AgentKind.claude
+        let marks = labels(agent.mark, in: dialog)
+        try #require(marks.count == 1)
+        let mark = marks[0]
+        #expect(mark.color == agent.markColor)
+        let name = try #require(labels(agent.name, in: dialog).first)
+        let markFrame = mark.convert(mark.bounds, to: nil)
+        let nameFrame = name.convert(name.bounds, to: nil)
+        #expect(markFrame.maxX <= nameFrame.minX)
+        #expect(abs(markFrame.midY - nameFrame.midY) < 2)
+        // Over the right column: past the result's title.
+        let result = try #require(labels("Result", in: dialog).first)
+        #expect(markFrame.minX > result.convert(result.bounds, to: nil).maxX)
+    }
 }
