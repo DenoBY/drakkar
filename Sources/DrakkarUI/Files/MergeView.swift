@@ -15,8 +15,10 @@ final class MergeView: FlippedView {
     private let canvas = CompareCanvas()
     private let map = MergeMap()
     private var loop: ObservationLoop?
-    /// The difference last brought into sight; `nil` until the comparison is on screen, and again after it changed.
+    /// The difference in focus the last render saw.
     private var shownCurrent: Int?
+    /// Whether the first layout in a window brought the difference in focus into sight.
+    private var hasRevealed = false
 
     init(document: EditorDocument, store: FilesStore) {
         self.document = document
@@ -63,23 +65,26 @@ final class MergeView: FlippedView {
     private func render() {
         guard let session = document.merge else { return }
         header.show(agent: session.agent, date: session.date)
-        // The agent wrote the file again: the new comparison's difference in focus comes into sight anew.
-        if canvas.show(CompareCanvas.Content(session), path: document.path) { shownCurrent = nil }
+        let restarted = canvas.show(CompareCanvas.Content(session), path: document.path)
         map.show(canvas.marks, total: canvas.rows.height)
         needsLayout = true
+        let moved = session.current != shownCurrent
+        shownCurrent = session.current
+        // The focus moved, or the agent wrote the file again: the difference in focus comes into sight on the
+        // rows laid out for it.
+        guard hasRevealed, window != nil, restarted || moved else { return }
+        layoutSubtreeIfNeeded()
+        revealCurrent()
     }
 
     @objc private func scrolled(_ notification: Notification) {
         canvas.follow()
     }
 
-    /// Scrolls the difference in focus into sight when it moved, its first rows in both columns at the anchor a
-    /// quarter down.
+    /// Scrolls the difference in focus into sight when it is out of it, its first rows in both columns at the anchor
+    /// a quarter down.
     private func revealCurrent() {
-        guard let current = document.merge?.current, current != shownCurrent, window != nil,
-            scroll.contentSize.height > 0
-        else { return }
-        shownCurrent = current
+        guard let current = document.merge?.current, window != nil, scroll.contentSize.height > 0 else { return }
         let clip = scroll.contentView
         let visible = clip.bounds
         let lowest = visible.maxY - MergeEditorMetrics.row * 3
@@ -109,7 +114,10 @@ final class MergeView: FlippedView {
         header.columns = canvas.columns
         // A taller or shorter viewport moves the anchor the columns line up on.
         canvas.follow()
-        revealCurrent()
+        if !hasRevealed, window != nil, content.height > 0 {
+            hasRevealed = true
+            revealCurrent()
+        }
     }
 
     override func keyDown(with event: NSEvent) {
