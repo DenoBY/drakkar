@@ -119,7 +119,7 @@ struct BranchDeletionQuestion: Equatable {
 }
 
 /// `Delete 6 branches?`: what Delete takes when local work or a remote branch goes, with Cancel and
-/// `Delete anyway`; Return does not delete.
+/// `Delete anyway`; ⌘Return deletes, Return alone does not.
 @MainActor
 struct BranchDeletionDialog {
     let dialog: DialogView
@@ -142,9 +142,10 @@ struct BranchDeletionDialog {
             title: question.title,
             width: BranchDeletionMetrics.width,
             body: TextDialogBody(parts),
-            hint: [.cancel],
+            hint: [.confirm("delete"), .cancel],
             buttons: [cancel, confirm]
         )
+        dialog.requiresCommandForDefault = true
     }
 
     /// The group's header, muted, over a line per branch: its name in mono, then its word muted.

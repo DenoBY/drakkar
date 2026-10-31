@@ -26,16 +26,15 @@ final class BacklogToolBroker {
 
     /// Runs backlog tool `tool` for the agent in pane `agentID`.
     func call(tool: String, arguments: [String: LSPAny], agentID: String) async -> MCPToolResult {
-        guard let app, let place = app.place(ofAgent: agentID), place.pane.retirement == nil,
-            let backlog = place.project.rootBacklog
-        else {
-            return .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
-        }
+        let unknown = MCPToolResult.error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
+        guard let app, let first = app.place(ofAgent: agentID), first.pane.retirement == nil,
+            let backlog = first.project.rootBacklog
+        else { return unknown }
         await backlog.load()
-        // Re-check after await: the tab may have closed meanwhile.
-        guard app.place(ofAgent: agentID) != nil else {
-            return .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
-        }
+        // Re-check after await: the tab may have closed, or the pane retired or moved, meanwhile.
+        guard let place = app.place(ofAgent: agentID), place.pane.retirement == nil,
+            place.project.rootBacklog === backlog
+        else { return unknown }
         let caller = Caller(
             project: place.project,
             workspace: place.project.workspace(of: place.tab),
@@ -140,7 +139,7 @@ final class BacklogToolBroker {
         case .failure(let error): return .error(error.message)
         }
         let backlog = caller.backlog
-        guard let before = backlog.task(update.number) else { return .error(Self.message(.noTask(update.number))) }
+        guard backlog.task(update.number) != nil else { return .error(Self.message(.noTask(update.number))) }
         var projects: [String]?
         if let asked = update.projects {
             switch Self.projects(asked, in: caller.project) {
@@ -148,15 +147,21 @@ final class BacklogToolBroker {
             case .failure(let refusal): return .error(refusal.message)
             }
         }
-        // Read before any change: a refused status leaves the other fields as they were too.
+        // Read before any change: the call changes all it asks for or nothing.
         let head = update.status == .done && caller.workspace.isMain ? await self.head(of: caller) : nil
+        // Re-check after await: Start agent may have begun on the task meanwhile.
+        if update.status == .inProgress, caller.project.isStartingBacklogTask(update.number) {
+            return .error(Self.startingMessage(update.number))
+        }
+        let link =
+            caller.workspace.isMain
+            ? caller.project.backlogLink(of: caller.pane) : caller.project.backlogLink(of: caller.workspace)
+        let change = AgentChange(update: update, projects: projects, link: link, head: head)
         do throws(BacklogError) {
-            if let status = update.status, status != before.status || status == .inProgress {
-                try change(update.number, to: status, head: head, for: caller)
+            try backlog.changeAll { backlog, now, listed throws(BacklogError) in
+                try change.apply(to: &backlog, at: now, listed: listed)
             }
-            try Self.applyFields(of: update, projects: projects, to: backlog)
         } catch {
-            await backlog.flush()
             return .error(Self.message(error))
         }
         await backlog.flush()
@@ -164,37 +169,31 @@ final class BacklogToolBroker {
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: json(of: task, for: caller, withBody: false)))
     }
 
-    /// Changes the title, description, label and projects `update` gives.
-    private static func applyFields(
-        of update: BacklogToolArguments.Update,
-        projects: [String]?,
-        to backlog: BacklogStore
-    ) throws(BacklogError) {
-        if update.title != nil || update.body != nil, let task = backlog.task(update.number) {
-            try backlog.edit(update.number, title: update.title ?? task.title, body: update.body ?? task.body)
-        }
-        if let label = update.label { try backlog.setLabel(label, of: update.number) }
-        if let projects { try backlog.setProjects(projects, of: update.number) }
-    }
+    /// What `backlog_update` changes, read before the change.
+    private struct AgentChange {
+        let update: BacklogToolArguments.Update
+        let projects: [String]?
+        /// Where the caller works: the task goes in progress there.
+        let link: BacklogLink
+        /// The main checkout's HEAD, for Done there.
+        let head: String?
 
-    /// Moves a task as an agent does: in progress where the caller works, done with the main checkout's HEAD.
-    private func change(
-        _ number: Int,
-        to status: BacklogStatus,
-        head: String?,
-        for caller: Caller
-    ) throws(BacklogError) {
-        let backlog = caller.backlog
-        switch status {
-        case .inProgress:
-            let link =
-                caller.workspace.isMain
-                ? caller.project.backlogLink(of: caller.pane) : caller.project.backlogLink(of: caller.workspace)
-            try backlog.take(number, link: link)
-        case .done:
-            try backlog.finish(number, commit: head)
-        case .todo:
-            try backlog.move(number, to: .todo)
+        /// Moves the task as an agent does, then changes its title, description, label and projects.
+        func apply(to backlog: inout Backlog, at now: Date, listed: (String) -> Bool) throws(BacklogError) {
+            let number = update.number
+            guard let current = backlog.task(number) else { throw .noTask(number) }
+            if let status = update.status, status != current.status || status == .inProgress {
+                switch status {
+                case .inProgress: try backlog.take(number, link: link, listed: listed)
+                case .done: try backlog.finish(number, commit: head, listed: listed, at: now)
+                case .todo: try backlog.move(number, to: .todo, listed: listed, at: now)
+                }
+            }
+            if update.title != nil || update.body != nil {
+                try backlog.edit(number, title: update.title ?? current.title, body: update.body ?? current.body)
+            }
+            if let label = update.label { try backlog.setLabel(label, of: number) }
+            if let projects { try backlog.setProjects(projects, of: number) }
         }
     }
 
@@ -227,6 +226,11 @@ final class BacklogToolBroker {
         return .success(known.filter(named.contains))
     }
 
+    /// Why an agent cannot take task `number`: Start agent is making its workspace.
+    static func startingMessage(_ number: Int) -> String {
+        "Drakkar is creating a workspace for task #\(number) (Start agent); the task goes in progress there."
+    }
+
     /// One sentence for the agent on why a change was refused.
     static func message(_ error: BacklogError) -> String {
         switch error {
@@ -247,8 +251,9 @@ final class BacklogToolBroker {
 }
 
 extension AgentWorkspaceBroker {
-    /// Why `create_workspaces` refuses the backlog tasks its tasks name: a number with no task, a task in
-    /// progress in another workspace, or one named twice; `nil` when every one can go in progress.
+    /// Why `create_workspaces` refuses the backlog tasks its tasks name: a number with no task, a task Start
+    /// agent is making a workspace for or in progress in another workspace, or one named twice; `nil` when
+    /// every one can go in progress.
     func backlogRefusal(of tasks: [WorkspaceTaskArguments], in project: ProjectStore) async -> String? {
         let numbers = tasks.compactMap(\.backlogTask)
         guard !numbers.isEmpty else { return nil }
@@ -258,6 +263,7 @@ extension AgentWorkspaceBroker {
         for number in numbers {
             guard seen.insert(number).inserted else { return "Task #\(number) is named by two tasks; give it to one." }
             guard let task = backlog.task(number) else { return BacklogToolBroker.message(.noTask(number)) }
+            if project.isStartingBacklogTask(number) { return BacklogToolBroker.startingMessage(number) }
             if backlog.isHeld(task), let workspace = task.link?.workspace {
                 return BacklogToolBroker.message(.heldByWorkspace(workspace))
             }

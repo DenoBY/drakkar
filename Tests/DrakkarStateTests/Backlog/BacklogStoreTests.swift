@@ -99,6 +99,26 @@ struct BacklogStoreTests {
         #expect(store.task(1)?.link?.workspace?.path == Self.workspace)
     }
 
+    @Test("The read forgets the Deletes the trash no longer keeps; one it keeps stays for its Undo")
+    func readForgetsGoneDeletes() async throws {
+        var saved = try Self.saved()
+        let kept = UUID()
+        let gone = UUID()
+        saved.apply(.deleted(workspace: Self.workspace, batch: gone))
+        let other = BacklogWorkspace(path: "/projects/drakkar/.worktrees/ws-2", branch: nil)
+        try saved.take(2, link: .workspace(other), listed: { _ in false })
+        saved.apply(.deleted(workspace: other.path, batch: kept))
+        let storage = HeldBacklogStorage(saved: saved)
+        let store = BacklogStore(root: "/projects/drakkar", storage: storage)
+        store.isUndoable = { $0 == kept }
+        storage.release()
+        await store.load()
+        #expect(store.task(1)?.deletion == nil)
+        #expect(store.task(1)?.status == .todo)
+        #expect(store.task(2)?.deletion?.batch == kept)
+        #expect(storage.kept.last?.task(1)?.deletion == nil)
+    }
+
     @Test("A listed workspace holds its task; only one Start runs at a time")
     func heldAndStarting() async throws {
         let storage = HeldBacklogStorage(saved: try Self.saved())

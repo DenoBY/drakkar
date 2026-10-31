@@ -159,6 +159,24 @@ struct BacklogToolBrokerTests {
         #expect(try fixture.backlog.task(1)?.label == .chore)
     }
 
+    @Test("A field refused after a status leaves the status as it was too: the call changes all or nothing")
+    func refusedFieldKeepsStatus() async throws {
+        let fixture = try await fixture()
+        await add(fixture)
+        let refused = await fixture.call(
+            BacklogMCPTools.backlogUpdate,
+            ["number": 1, "status": "in_progress", "title": "  ", "label": "bug"],
+            from: fixture.workspacePane
+        )
+        #expect(refused.isError)
+        #expect(refused.text == "A task needs a title.")
+        let task = try #require(try fixture.backlog.task(1))
+        #expect(task.status == .todo)
+        #expect(task.link == nil)
+        #expect(task.label == .feature)
+        #expect(task.title == "Show the Todo count")
+    }
+
     @Test("create_workspaces with a backlog task puts the task in progress in the new workspace")
     func createWorkspacesForTask() async throws {
         let fixture = try await fixture()

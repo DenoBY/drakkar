@@ -45,10 +45,18 @@ extension ProjectStore {
     /// Why Start agent cannot start on `task` now, `nil` when it can.
     package func backlogStartRefusal(of task: BacklogTask) -> BacklogStartRefusal? {
         guard repository.hasRepositories else { return .noRepository }
-        if rootBacklog?.starting.contains(task.number) == true { return .starting }
+        if isStartingBacklogTask(task.number) { return .starting }
         if task.status == .inProgress { return .inProgress }
         if repository.isMultiRepo, backlogProjects(of: task).isEmpty { return .pickProjects }
         return nil
+    }
+
+    /// True while Start agent makes a workspace for task `number`, also while "Set up workspaces for …?" asks
+    /// before it: no one else takes the task meanwhile.
+    package func isStartingBacklogTask(_ number: Int) -> Bool {
+        if rootBacklog?.starting.contains(number) == true { return true }
+        guard case .setUpWorkspaces(let question)? = (owner ?? self).dialog else { return false }
+        return question.request.backlogTask == number
     }
 
     /// Starts the default agent on a backlog task in a new workspace from main (Start agent).
@@ -57,8 +65,9 @@ extension ProjectStore {
     /// in any project it goes to; the branch type comes from the label. The agent gets the title and the
     /// description as its first prompt in a tab that opens in the background. The task goes in progress once
     /// the workspace is made, also when "Set up workspaces?" asks first; a creation that fails leaves it in
-    /// Todo and shows why, as New workspace does. While the workspace is made, the task is
-    /// ``BacklogStore/starting`` and a second Start does nothing.
+    /// Todo and shows why, as New workspace does. While the workspace is made or the question asks, the task
+    /// is starting (``isStartingBacklogTask(_:)``): a second Start does nothing and agents cannot take it. A
+    /// workspace made for the task links it only when no other listed workspace holds it by then.
     ///
     /// - Parameter number: The task's number.
     package func startAgent(onBacklogTask number: Int) async {

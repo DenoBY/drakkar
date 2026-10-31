@@ -110,6 +110,89 @@ struct BacklogStartTests {
         #expect(backlog.task(1)?.status == .inProgress)
     }
 
+    /// What the backlog tools answer to an agent taking task #1 in workspace `fix`, and to one making a
+    /// workspace for it from main.
+    private func takeAttempts(in project: ProjectStore, tools: DrakkarTools) async throws -> [MCPToolResult] {
+        let fix = try #require(project.workspaces.first(where: isFix))
+        let inFix = try #require(project.addTab(in: fix.path, kind: .shell, start: nil).orderedPanes.first)
+        let inMain = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let update = await tools.call(
+            tool: BacklogMCPTools.backlogUpdate,
+            arguments: ["number": 1, "status": "in_progress"],
+            agentID: inFix.agentID
+        )
+        let create = await tools.call(
+            tool: DrakkarMCPTools.createWorkspaces,
+            arguments: ["tasks": [["task": "Fix it", "name": "other", "type": "fix", "backlog_task": 1]]],
+            agentID: inMain.agentID
+        )
+        return [update, create]
+    }
+
+    /// True for the workspace `fix` the project had before Start agent.
+    private func isFix(_ workspace: WorkspaceModel) -> Bool {
+        workspace.path.lastPathComponent == "fix"
+    }
+
+    @Test("While Start agent makes the workspace, agents can neither take the task nor make one for it")
+    func agentsWaitForStart() async throws {
+        let harness = Harness(repository: FakeRepository(workspaces: ["fix"]))
+        let project = await harness.open()
+        let backlog = try await backlog(of: project)
+        let tools = DrakkarTools(app: harness.store)
+        let answers = Mutex<[String]>([])
+        harness.worktrees.duringCreate.withLock { hook in
+            hook = {
+                guard let attempts = try? await takeAttempts(in: project, tools: tools) else { return }
+                answers.withLock { $0 = attempts.map { $0.isError ? $0.text : "taken" } }
+            }
+        }
+        await project.startAgent(onBacklogTask: 1)
+        let refusal = BacklogToolBroker.startingMessage(1)
+        #expect(answers.withLock { $0 } == [refusal, refusal])
+        #expect(created(harness).count == 1)
+        let workspace = try #require(project.workspaces.first { !isFix($0) })
+        #expect(backlog.task(1)?.link == project.backlogLink(of: workspace))
+    }
+
+    @Test("Behind \"Set up workspaces?\" the task is starting; a workspace that holds it by then keeps it")
+    func setupQuestionHoldsTask() async throws {
+        let harness = Harness(
+            repository: FakeRepository(workspaces: ["fix"]),
+            workspaceFiles: FakeWorkspaceFiles(entries: []),
+            asksFirstWorkspaceSetup: true
+        )
+        let project = await harness.open()
+        let backlog = try await backlog(of: project)
+        let tools = DrakkarTools(app: harness.store)
+        await project.startAgent(onBacklogTask: 1)
+        guard case .setUpWorkspaces(let question) = project.dialog else {
+            Issue.record("expected the setup question, got \(String(describing: project.dialog))")
+            return
+        }
+        let task = try #require(backlog.task(1))
+        #expect(project.backlogStartRefusal(of: task) == .starting)
+        let refusal = BacklogToolBroker.startingMessage(1)
+        #expect(try await takeAttempts(in: project, tools: tools).map(\.text) == [refusal, refusal])
+
+        // Set up… closes the question; the workspace waits for Workspace settings' Done.
+        await project.answerWorkspaceSetup(.setUp)
+        let fix = try #require(project.workspaces.first(where: isFix))
+        let inFix = try #require(project.addTab(in: fix.path, kind: .shell, start: nil).orderedPanes.first)
+        let taken = await tools.call(
+            tool: BacklogMCPTools.backlogUpdate,
+            arguments: ["number": 1, "status": "in_progress"],
+            agentID: inFix.agentID
+        )
+        #expect(!taken.isError, "\(taken.text)")
+        // Done in Workspace settings marks the project set up and makes the workspace the question held.
+        project.markWorkspaceSetupAnswered()
+        await project.newWorkspace(question.request)
+        #expect(project.workspaces.contains { !isFix($0) })
+        #expect(backlog.task(1)?.link == project.backlogLink(of: fix))
+        #expect(backlog.task(1)?.status == .inProgress)
+    }
+
     @Test("A workspace gone from the list without a Delete leaves its task alone, and holds it no longer")
     func missingWorkspaceKeepsTask() async throws {
         let harness = Harness(repository: FakeRepository(workspaces: ["fix"]))

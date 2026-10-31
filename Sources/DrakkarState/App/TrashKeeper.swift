@@ -75,6 +75,11 @@ final class TrashKeeper {
         batches[batch].map { !$0.isBusy } ?? false
     }
 
+    /// Returns true while what `batch` put in the trash is kept, its Undo running or not.
+    func keeps(_ batch: UUID) -> Bool {
+        batches[batch] != nil
+    }
+
     /// Returns true when the worktree that was at `path` is in the trash with Undo still offered.
     func offersUndo(of path: URL) -> Bool {
         let key = PathKey.normalized(path)

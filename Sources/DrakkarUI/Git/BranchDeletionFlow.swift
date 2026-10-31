@@ -33,7 +33,7 @@ struct BranchDeletionFlow {
         }
     }
 
-    /// Shows the question; Return does not delete, as it is asked only when work or a remote branch goes.
+    /// Shows the question, asked only when work or a remote branch goes; ⌘Return deletes, Return alone does not.
     private func ask(_ plan: BranchDeletionPlan, lost: [BranchKey: Int]) {
         let parts = BranchDeletionDialog(question: BranchDeletionQuestion(plan: plan, lost: lost))
         let dialog = parts.dialog
@@ -44,10 +44,12 @@ struct BranchDeletionFlow {
         }
         parts.cancel.onPress = close
         dialog.onCancel = close
-        parts.confirm.onPress = {
+        let confirm = {
             close()
             Task { await delete(plan) }
         }
+        parts.confirm.onPress = confirm
+        dialog.onDefault = confirm
         _ = present(dialog)
     }
 

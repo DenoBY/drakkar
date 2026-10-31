@@ -15,6 +15,7 @@ extension AppStore {
         backlog.isListed = { [weak self] path in
             self?.project(at: root)?.workspaces.contains { PathKey.normalized($0.path) == path } ?? false
         }
+        backlog.isUndoable = { [weak self] batch in self?.trash.keeps(batch) ?? false }
         backlogs[key] = backlog
         backlog.startLoading()
         return backlog

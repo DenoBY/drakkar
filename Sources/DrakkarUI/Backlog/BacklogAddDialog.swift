@@ -201,15 +201,17 @@ private final class LabelChoice: Surface {
     override var fittingSize: NSSize {
         let widths = buttons.map(\.fittingWidth).reduce(0, +)
         let gaps = DesignTokens.Space.s2 * CGFloat(max(0, buttons.count - 1))
-        return NSSize(width: widths + gaps + 2 + 2, height: BacklogMetrics.segmentHeight + 2 + 2)
+        let inset = BacklogMetrics.segmentInset
+        return NSSize(width: widths + gaps + inset * 2, height: BacklogMetrics.segmentHeight + inset * 2)
     }
 
     override func layout() {
         super.layout()
-        var x: CGFloat = 2
+        let inset = BacklogMetrics.segmentInset
+        var x = inset
         for button in buttons {
             let width = button.fittingWidth
-            button.frame = NSRect(x: x, y: 2, width: width, height: BacklogMetrics.segmentHeight)
+            button.frame = NSRect(x: x, y: inset, width: width, height: BacklogMetrics.segmentHeight)
             x += width + DesignTokens.Space.s2
         }
     }
@@ -225,7 +227,7 @@ private final class LabelChoice: Surface {
         init(_ label: BacklogLabel) {
             self.label = label
             text = TextLabel(label.rawValue, font: BacklogType.segment, color: label.color)
-            super.init(cornerRadius: 5)
+            super.init(cornerRadius: BacklogMetrics.segmentRadius)
             showsPointingHand = true
             addSubview(text)
         }
@@ -235,11 +237,14 @@ private final class LabelChoice: Surface {
             fatalError("init(coder:) is not supported")
         }
 
-        var fittingWidth: CGFloat { text.fittingWidth + BacklogMetrics.segmentPadding * 2 - 4 }
+        /// The segment's own padding: ``BacklogMetrics/segmentPadding`` counts from the track's edge, past its inset.
+        private static var padding: CGFloat { BacklogMetrics.segmentPadding - BacklogMetrics.segmentInset }
+
+        var fittingWidth: CGFloat { text.fittingWidth + Self.padding * 2 }
 
         override func layout() {
             super.layout()
-            place(text, x: BacklogMetrics.segmentPadding - 2, height: bounds.height, width: text.fittingWidth)
+            place(text, x: Self.padding, height: bounds.height, width: text.fittingWidth)
         }
 
         override func mouseDown(with event: NSEvent) {

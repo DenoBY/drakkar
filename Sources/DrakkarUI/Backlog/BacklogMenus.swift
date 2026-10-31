@@ -8,7 +8,7 @@ enum BacklogMenus {
     /// Why a task its workspace holds cannot move or go: the note of the items it turns off.
     static let heldNote = "delete its workspace"
 
-    /// The right-click menu of a task's row: Open, Start agent (or where it is worked on), Move to ›,
+    /// The right-click menu of a task's row: Open, Start agent in Todo (or where it is worked on), Move to ›,
     /// Label ›, Delete.
     static func rowMenu(for task: BacklogTask, controller: BacklogController, window: NSWindow?) -> PopupMenu {
         let number = task.number
@@ -56,12 +56,14 @@ enum BacklogMenus {
         return menu
     }
 
-    /// Start agent in new workspace for a task in Todo or done, Go to workspace or Go to session for one in
-    /// progress; `nil` in a folder without git.
+    /// Start agent in new workspace for a task in Todo, Go to workspace or Go to session for one in progress;
+    /// `nil` for a done task, as its card offers no Start agent either, and in a folder without git.
     private static func workItem(for task: BacklogTask, controller: BacklogController) -> MenuItem? {
         let number = task.number
         switch task.status {
-        case .todo, .done:
+        case .done:
+            return nil
+        case .todo:
             let refusal = controller.startRefusal(of: task)
             if refusal == .noRepository { return nil }
             let start = { [weak controller] in controller?.start(number) }
@@ -72,7 +74,7 @@ enum BacklogMenus {
                 action: { start() }
             )
             item.iconColor = AgentKind.defaultAgent.markColor
-            item.isEnabled = task.status == .todo && refusal == nil
+            item.isEnabled = refusal == nil
             item.hint = controller.startHint(for: refusal)
             return item
         case .inProgress:

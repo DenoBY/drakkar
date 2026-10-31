@@ -249,7 +249,7 @@ final class BacklogFullView: BacklogTaskView {
         let backWidth = back.intrinsicContentSize.width
         back.frame = NSRect(x: x, y: (barHeight - control) / 2, width: backWidth, height: control)
         x += backWidth + Dims.barGap
-        let separatorHeight = Scale.length(16)
+        let separatorHeight = Dims.barSeparator
         separator.frame = NSRect(x: x, y: (barHeight - separatorHeight) / 2, width: 1, height: separatorHeight)
         x += 1 + Dims.barGap
         place(numberLabel, x: x, height: barHeight, width: numberLabel.fittingWidth)

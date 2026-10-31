@@ -217,6 +217,18 @@ struct BacklogTests {
         #expect(!otherChanged)
     }
 
+    @Test("A workspace made for a task another listed workspace holds by then leaves the task there")
+    func takenKeepsHeldTask() throws {
+        var backlog = try Self.started()
+        let heldChanged = backlog.apply(.taken(task: 1, link: .workspace(Self.parent)), listed: Self.listed)
+        #expect(!heldChanged)
+        #expect(backlog.task(1)?.link == .workspace(Self.workspace))
+        let againChanged = backlog.apply(.taken(task: 1, link: .workspace(Self.workspace)), listed: Self.listed)
+        #expect(!againChanged)
+        backlog.apply(.taken(task: 1, link: .workspace(Self.parent)), listed: Self.unlisted)
+        #expect(backlog.task(1)?.link == .workspace(Self.parent))
+    }
+
     @Test("A project added to the task's workspace joins its projects once")
     func projectAdded() throws {
         var backlog = try Self.started()

@@ -109,18 +109,31 @@ package final class BacklogScreen {
 
     /// The groups of the shown tasks: Todo, In progress, Done, those with tasks only.
     ///
-    /// A group folds only while the status filter is All: picking Done shows it open.
+    /// Todo and In progress keep the backlog's order; Done shows the last done first. A group folds only
+    /// while the status filter is All: picking Done shows it open.
     package func groups(_ tasks: [BacklogTask]) -> [BacklogGroup] {
         let shown = visible(tasks)
         return BacklogStatus.allCases.compactMap { status in
-            let members = shown.filter { $0.status == status }
+            var members = shown.filter { $0.status == status }
             guard !members.isEmpty else { return nil }
+            if status == .done { members = Self.lastDoneFirst(members) }
             return BacklogGroup(
                 status: status,
                 tasks: members,
                 isFolded: self.status == nil && folded.contains(status)
             )
         }
+    }
+
+    /// Done tasks, the last done first; ties, and tasks with no time of Done, keep their order.
+    private static func lastDoneFirst(_ tasks: [BacklogTask]) -> [BacklogTask] {
+        tasks.enumerated()
+            .sorted { first, second in
+                let left = first.element.doneAt ?? .distantPast
+                let right = second.element.doneAt ?? .distantPast
+                return left != right ? left > right : first.offset < second.offset
+            }
+            .map(\.element)
     }
 
     /// Folds or unfolds a group; only while the status filter is All.

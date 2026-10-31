@@ -20,6 +20,10 @@ package final class BacklogStore {
     ///
     /// ``AppStore`` fills it.
     @ObservationIgnored var isListed: (String) -> Bool = { _ in false }
+    /// Tells whether the Delete of a trash batch can still be undone; the saved backlog forgets the others.
+    ///
+    /// ``AppStore`` fills it from the trash; none by default, as Undo ends when Drakkar quits.
+    @ObservationIgnored var isUndoable: (UUID) -> Bool = { _ in false }
     /// The time of new tasks and of Done; tests set it.
     @ObservationIgnored var now: () -> Date = { Date() }
     @ObservationIgnored private let storage: (any BacklogStorage)?
@@ -67,10 +71,12 @@ package final class BacklogStore {
     private func read() async {
         backlog = await storage?.load(project: root) ?? Backlog()
         isLoaded = true
-        let events = waitingEvents
+        // A Delete of an earlier run has no Undo any more: its batch left the trash with that run.
+        let gone = Set(backlog.tasks.compactMap(\.deletion?.batch)).filter { !isUndoable($0) }
+        let events = gone.map(BacklogEvent.batchPurged) + waitingEvents
         waitingEvents = []
         var changed = false
-        for event in events where backlog.apply(event) { changed = true }
+        for event in events where backlog.apply(event, listed: isListed) { changed = true }
         if changed { save() }
     }
 
@@ -148,15 +154,18 @@ package final class BacklogStore {
         try change { backlog throws(BacklogError) in try backlog.take(number, link: link, listed: listed) }
     }
 
-    /// Marks a task done by an agent, with the commit that finished it.
+    /// Makes the changes of `body` all or none, such as an agent's status and fields at once: one refused leaves
+    /// the backlog as it was.
     ///
-    /// - Throws: ``BacklogError``.
-    package func finish(_ number: Int, commit: String?) throws(BacklogError) {
+    /// - Parameter body: Changes a copy of the backlog; it gets the time of Done and which workspaces the
+    ///   project lists.
+    /// - Throws: The first refusal of `body`, ``BacklogError/notLoaded``.
+    func changeAll(
+        _ body: (inout Backlog, Date, (String) -> Bool) throws(BacklogError) -> Void
+    ) throws(BacklogError) {
         let now = now()
         let listed = isListed
-        try change { backlog throws(BacklogError) in
-            try backlog.finish(number, commit: commit, listed: listed, at: now)
-        }
+        try change { backlog throws(BacklogError) in try body(&backlog, now, listed) }
     }
 
     /// Moves the tasks an event of a workspace or a Delete concerns; before the saved backlog is read,
@@ -166,7 +175,7 @@ package final class BacklogStore {
             waitingEvents.append(event)
             return
         }
-        if backlog.apply(event) { save() }
+        if backlog.apply(event, listed: isListed) { save() }
     }
 
     /// Marks the start of a task's workspace by Start agent.

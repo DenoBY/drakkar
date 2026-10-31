@@ -1,6 +1,8 @@
 import AppKit
+import DrakkarCore
 import Testing
 
+@testable import DrakkarState
 @testable import DrakkarUI
 
 @MainActor
@@ -73,6 +75,26 @@ struct DialogConfirmKeyTests {
     func cleanCopiesDialog() throws {
         let window = window()
         let dialog = CleanCopiesDialog(count: 3, parentBranch: "main", staying: []).dialog
+        #expect(dialog.requiresCommandForDefault)
+        #expect(dialog.hintText == "⌘↵ delete · Esc cancel")
+        let runs = try confirmations(of: dialog, in: window)
+        #expect(runs.plain == 0)
+        #expect(runs.command == 1)
+    }
+
+    @Test("Delete of branches that lose work confirms on ⌘↵ only, as its hint says")
+    func branchDeletionDialog() throws {
+        let window = window()
+        let ref = BranchRef(name: "wf-1", fullName: "refs/heads/wf-1", kind: .local, target: "a1")
+        let source = BranchSource(
+            refs: [ref],
+            remotes: [],
+            merged: MergedBranches(intoHead: [], intoUpstream: [:]),
+            holders: [:]
+        )
+        let keys: Set = [BranchKey(project: nil, ref: ref.fullName)]
+        let plan = BranchDeletionPlan.make(keys, sources: [nil: source], order: [nil])
+        let dialog = BranchDeletionDialog(question: BranchDeletionQuestion(plan: plan, lost: [:])).dialog
         #expect(dialog.requiresCommandForDefault)
         #expect(dialog.hintText == "⌘↵ delete · Esc cancel")
         let runs = try confirmations(of: dialog, in: window)

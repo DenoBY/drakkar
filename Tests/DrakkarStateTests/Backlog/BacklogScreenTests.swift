@@ -62,6 +62,22 @@ struct BacklogScreenTests {
         #expect(screen.folded == [.done])
     }
 
+    @Test("Done shows the last done first; the other groups keep the backlog's order")
+    func doneByTime() {
+        let done = { (number: Int, minutes: Double?) in
+            BacklogTask(
+                number: number,
+                title: "Task \(number)",
+                status: .done,
+                createdAt: Self.now,
+                doneAt: minutes.map { Self.now.addingTimeInterval($0 * 60) }
+            )
+        }
+        let tasks = Self.tasks + [done(4, 5), done(3, 30), done(2, nil), done(1, 30)]
+        let groups = BacklogScreen().groups(tasks)
+        #expect(groups.map { $0.tasks.map(\.number) } == [[31, 30, 26], [18], [3, 1, 4, 5, 2]])
+    }
+
     @Test("The arrows walk the rows shown, past folded groups, and stop at the ends")
     func arrowsWalkShownRows() {
         let screen = BacklogScreen()

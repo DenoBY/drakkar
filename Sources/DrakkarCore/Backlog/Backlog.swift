@@ -32,7 +32,8 @@ package enum BacklogEvent: Sendable, Hashable {
     /// The project `name` was added to the workspace of a folder of several repositories.
     case projectAdded(name: String, workspace: String)
     /// The task numbered `task` is worked on in `link` now: the workspace Start agent or an agent made for
-    /// it is there. Unlike ``Backlog/take(_:link:listed:)`` it waits for the saved backlog.
+    /// it is there. Unlike ``Backlog/take(_:link:listed:)`` it waits for the saved backlog; like it, it
+    /// leaves alone a task another listed workspace holds.
     case taken(task: Int, link: BacklogLink)
 }
 
@@ -208,15 +209,19 @@ package struct Backlog: Sendable, Hashable {
 
     /// Moves the tasks an event concerns.
     ///
+    /// - Parameters:
+    ///   - event: What happened.
+    ///   - listed: Tells whether the project lists the workspace at a normalized path: such a workspace keeps
+    ///     its task from ``BacklogEvent/taken(task:link:)`` for another; none by default.
     /// - Returns: True when a task changed.
     @discardableResult
-    package mutating func apply(_ event: BacklogEvent) -> Bool {
+    package mutating func apply(_ event: BacklogEvent, listed: (String) -> Bool = { _ in false }) -> Bool {
         let before = tasks
-        for index in tasks.indices { Self.apply(event, to: &tasks[index]) }
+        for index in tasks.indices { Self.apply(event, to: &tasks[index], listed: listed) }
         return tasks != before
     }
 
-    private static func apply(_ event: BacklogEvent, to task: inout BacklogTask) {
+    private static func apply(_ event: BacklogEvent, to task: inout BacklogTask, listed: (String) -> Bool) {
         switch event {
         case .merged(let path, let commit, let now) where task.isWorked(in: path):
             task.status = .done
@@ -245,7 +250,8 @@ package struct Backlog: Sendable, Hashable {
             task.deletion = nil
         case .projectAdded(let name, let path) where task.isWorked(in: path) && !task.projects.contains(name):
             task.projects.append(name)
-        case .taken(let number, let link) where task.number == number:
+        case .taken(let number, let link)
+        where task.number == number && (task.link == link || !task.isHeld(listed: listed)):
             task.status = .inProgress
             task.link = link
             task.doneAt = nil
