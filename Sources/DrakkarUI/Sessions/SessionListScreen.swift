@@ -11,6 +11,8 @@ final class SessionListScreen: Panel {
     private var rendering: VisibleRendering?
     /// The selection last scrolled into view, so a re-render does not fight the reader's scrolling.
     private var revealedID: String?
+    /// The list had the keyboard when an empty result hid it.
+    private var listLostKeyboard = false
 
     init(store: SessionsStore) {
         self.store = store
@@ -66,8 +68,14 @@ final class SessionListScreen: Panel {
         filters.show(listing, mainName: project.mainName, hasBranches: project.repository.isGit)
         list.show(listing.groups, selectedID: selected?.id, renamingID: store.renamingID, query: store.filter.query)
         let isEmpty = store.isLoaded && rows.isEmpty
+        // Hiding the list takes the keyboard to the window; it comes back with the rows.
+        if isEmpty, list.hasKeyboard { listLostKeyboard = true }
         empty.isHidden = !isEmpty
         list.isHidden = isEmpty
+        if !isEmpty, listLostKeyboard {
+            listLostKeyboard = false
+            if window?.firstResponder === window { list.focus() }
+        }
         if isEmpty { empty.show(store.filter, searched: listing.searched, hasFavourites: !store.favourites.isEmpty) }
         if selected?.id != revealedID {
             revealedID = selected?.id

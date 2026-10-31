@@ -181,12 +181,14 @@ package final class SessionsStore {
     /// up typing in the filter. A newer change cancels the work for an older one.
     private func followListing(generation: Int) {
         guard isFollowing, generation == followGeneration else { return }
-        let (rows, filter) = withObservationTracking {
-            (untimedRows(), self.filter)
+        let (rows, filter, isLoaded) = withObservationTracking {
+            (untimedRows(), self.filter, self.isLoaded)
         } onChange: { [weak self] in
             Task { @MainActor in self?.followListing(generation: generation) }
         }
         listingTask?.cancel()
+        // A listing of the sessions not yet read would show No sessions for a moment.
+        guard isLoaded else { return }
         listingTask = Task { [weak self] in
             let listing = await SessionListing.make(rows, filter: filter, now: Date(), calendar: .current)
             // Re-check after await: a newer change or a pause may have come meanwhile.

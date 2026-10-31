@@ -136,6 +136,17 @@ enum SessionsScenario {
         }
         await s.shot("sessions", of: window)
 
+        try await s.step("Press ↓ right away") {
+            s.user.pressInFocus(String(Arrow.down), [], in: window)
+        } expect: {
+            let row = try s.ui.drawnRow(login.prompt, inListLabeled: "Sessions", in: window)
+            try s.check(
+                row.object.isAccessibilitySelected?() == true,
+                "the next row selected",
+                got: "not selected, focus: \(s.ui.focus(in: window))"
+            )
+        }
+
         try await s.step("Click the “\(login.prompt)” row") {
             try s.user.press(try s.ui.drawnRow(login.prompt, inListLabeled: "Sessions", in: window))
         } expect: {

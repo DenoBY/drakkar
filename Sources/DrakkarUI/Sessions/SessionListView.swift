@@ -65,6 +65,11 @@ final class SessionListView: NSView {
         window?.makeFirstResponder(canvas)
     }
 
+    /// The list takes the keys.
+    var hasKeyboard: Bool {
+        window?.firstResponder === canvas
+    }
+
     override func layout() {
         super.layout()
         scroll.frame = bounds
