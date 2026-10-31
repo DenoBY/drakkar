@@ -90,10 +90,6 @@ final class FilesWorkArea: FlippedView {
             guard let self, let active = self.store.active else { return }
             Task { await self.store.keepMyVersion(active) }
         }
-        mergeBar.onFocus = { [weak self] index in
-            guard let self, let active = self.store.active else { return }
-            self.store.focusDifference(index, in: active)
-        }
         mergeBar.onMove = { [weak self] offset in
             guard let self, let active = self.store.active else { return }
             self.store.moveDifference(by: offset, in: active)

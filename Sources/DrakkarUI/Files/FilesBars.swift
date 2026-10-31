@@ -528,16 +528,21 @@ private final class AlertIcon: FlippedView {
 
 // MARK: - Comparison toolbar
 
-/// The same yellow bar while comparing: one chip per difference, ↑ ↓, Cancel, Apply.
+/// The same yellow bar while comparing: how many differences are left to choose, ↑ ↓, Cancel, Apply.
 package final class MergeToolbar: Surface {
-    var onFocus: ((Int) -> Void)?
+    /// The counter of the bar: its words and the colour of the dot before them.
+    struct Counter: Equatable {
+        var text: String
+        var dot: DotStyle
+    }
+
     var onMove: ((Int) -> Void)?
     var onCancel: (() -> Void)?
     var onApply: (() -> Void)?
     private let star = TextLabel("✻", style: DesignTokens.Text.body, color: Theme.Color.accent)
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
+    private let dot = StatusDotView(.waiting, diameter: Metrics.dotMedium)
     private let count = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    private var chips: [MergeChip] = []
     private let up = PathButton(path: FilesIcon.arrowUp, iconSize: FilesMetrics.treeIcon)
     private let down = PathButton(path: FilesIcon.arrowDown, iconSize: FilesMetrics.treeIcon)
     private let separator = Surface(background: Theme.Color.borderControl)
@@ -561,7 +566,7 @@ package final class MergeToolbar: Surface {
         apply.keyHint = "⌘S"
         apply.textFont = DesignTokens.Text.small.nsFont
         apply.onPress = { [weak self] in self?.onApply?() }
-        [star, message, count, up, down, separator, cancel, apply].forEach(addSubview)
+        [star, message, dot, count, up, down, separator, cancel, apply].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -578,34 +583,30 @@ package final class MergeToolbar: Surface {
         if window == nil { clock.stop() }
     }
 
+    /// The counter for these choices: `4 differences · 2 to choose` by a yellow dot until every
+    /// difference has a side, then `· all chosen` by a green one.
+    static func counter(choices: [ThreeWayMerge.Side?]) -> Counter {
+        let total = choices.count == 1 ? "1 difference" : "\(choices.count) differences"
+        let open = choices.count { $0 == nil }
+        return open == 0
+            ? Counter(text: total + " · all chosen", dot: .done)
+            : Counter(text: total + " · \(open) to choose", dot: .waiting)
+    }
+
     /// Shows a comparison; `conflict` is the change on disk it compares with, which the message names.
     func show(_ session: MergeSession, conflict: ExternalChange?) {
         star.isHidden = session.agent == nil
         self.conflict = conflict
         updateMessage()
         clock.start()
-        let total = session.choices.count
-        count.stringValue = total == 1 ? "1 difference" : "\(total) differences"
-        // Chips group the chosen ones by side, then the ones still open.
-        chips.forEach { $0.removeFromSuperview() }
-        chips = []
-        let theirsName = session.agent.map { "\($0)'s" } ?? "disk"
-        let groups: [(word: String, side: ThreeWayMerge.Side?)] = [
-            ("mine", .mine), (theirsName, .theirs), ("not chosen", nil),
-        ]
-        for (word, side) in groups {
-            let indices = session.choices.indices.filter { session.choices[$0] == side }
-            guard !indices.isEmpty else { continue }
-            let chip = MergeChip(count: indices.count, word: word, open: side == nil)
-            chip.isCurrent = indices.contains(session.current)
-            chip.toolTip = "Differences " + indices.map { "\($0 + 1)" }.joined(separator: ", ")
-            let first = indices.first { $0 != session.current } ?? indices[0]
-            chip.onPress = { [weak self] in self?.onFocus?(first) }
-            addSubview(chip)
-            chips.append(chip)
-        }
-        apply.isEnabled = session.openCount == 0
-        apply.toolTip = session.openCount == 0 ? nil : "Choose a side for every difference first"
+        let counter = Self.counter(choices: session.choices)
+        count.stringValue = counter.text
+        dot.style = counter.dot
+        let open = session.openCount > 0
+        up.isEnabled = open
+        down.isEnabled = open
+        apply.isEnabled = !open
+        apply.toolTip = open ? "Choose a side for every difference first" : nil
         needsLayout = true
     }
 
@@ -636,19 +637,12 @@ package final class MergeToolbar: Surface {
             right -= control + DesignTokens.Space.s2
         }
         right -= Dims.barGap - DesignTokens.Space.s2
-        for chip in chips.reversed() {
-            let width = chip.fittingWidth
-            chip.frame = NSRect(
-                x: right - width,
-                y: (height - Dims.mergeChipHeight) / 2,
-                width: width,
-                height: Dims.mergeChipHeight
-            )
-            right -= width + Dims.barGap
-        }
         let countWidth = count.fittingWidth
         place(count, x: right - countWidth, height: height, width: countWidth)
-        right -= countWidth + Dims.barGap
+        right -= countWidth + DesignTokens.Space.s6
+        let dotSize = Metrics.dotMedium
+        dot.frame = NSRect(x: right - dotSize, y: ((height - dotSize) / 2).rounded(), width: dotSize, height: dotSize)
+        right -= dotSize + Dims.barGap
         var x = Dims.barPadding
         if !star.isHidden {
             let width = star.fittingWidth
@@ -656,63 +650,6 @@ package final class MergeToolbar: Surface {
             x += width + Dims.barGap - DesignTokens.Space.s4
         }
         place(message, x: x, height: height, width: max(0, right - x))
-    }
-}
-
-/// A chip of the comparison toolbar: `● 1 claude's`, `● 2 not chosen`.
-private final class MergeChip: Surface {
-    var onPress: (() -> Void)?
-    var isCurrent = false {
-        didSet {
-            background = isCurrent ? Theme.Color.surfaceSelected : nil
-            label.color =
-                isCurrent ? Theme.Color.textPrimary : (open ? Theme.Color.statusWaiting : Theme.Color.textBody)
-        }
-    }
-    private let open: Bool
-    private let dot: StatusDotView
-    private let number: TextLabel
-    private let label: TextLabel
-
-    init(count: Int, word: String, open: Bool) {
-        self.open = open
-        dot = StatusDotView(open ? .waiting : .done, diameter: Metrics.dotMedium)
-        number = TextLabel("\(count)", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-        label = TextLabel(
-            word,
-            style: DesignTokens.Text.small,
-            color: open ? Theme.Color.statusWaiting : Theme.Color.textBody
-        )
-        super.init(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.xs)
-        [dot, number, label].forEach(addSubview)
-        showsPointingHand = true
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    var fittingWidth: CGFloat {
-        DesignTokens.Space.s8 * 2 + Metrics.dotMedium + DesignTokens.Space.s6 * 2 + number.fittingWidth
-            + label.fittingWidth - DesignTokens.Space.s4 * 2
-    }
-
-    override package func layout() {
-        super.layout()
-        let height = bounds.height
-        var x = DesignTokens.Space.s8
-        let dotSize = Metrics.dotMedium
-        dot.frame = NSRect(x: x, y: (height - dotSize) / 2, width: dotSize, height: dotSize)
-        x += dotSize + DesignTokens.Space.s6
-        let numberWidth = number.fittingWidth
-        place(number, x: x, height: height, width: numberWidth)
-        x += numberWidth + DesignTokens.Space.s6 - DesignTokens.Space.s4
-        place(label, x: x, height: height, width: bounds.width - x)
-    }
-
-    override package func mouseDown(with event: NSEvent) {
-        onPress?()
     }
 }
 

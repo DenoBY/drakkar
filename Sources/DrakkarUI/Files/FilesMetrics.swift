@@ -171,7 +171,6 @@ enum FilesMetrics {
 
     static let mergeHeader = Scale.length(30)
     static let mergeStrip = Scale.length(30)
-    static let mergeChipHeight = Scale.length(24)
     static let mergeStripButton = Scale.length(22)
     /// The ✓ in a chosen strip button: 11 points, stroke 2.6 on the 24 grid.
     static let mergeTick: CGFloat = 11
