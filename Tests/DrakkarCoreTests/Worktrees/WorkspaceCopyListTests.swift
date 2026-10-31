@@ -4,6 +4,8 @@ import Testing
 
 @Suite("Copy list with modes")
 struct WorkspaceCopyListTests {
+    private let agents = TestAgents.registry
+
     @Test("A mode reads by its name or the old one, copied or synced, and is written by its name")
     func modeNames() throws {
         let decoded = try JSONDecoder().decode(
@@ -24,7 +26,8 @@ struct WorkspaceCopyListTests {
         let list = WorkspaceCopyList(
             stored: [".env*", "CLAUDE.local.md", "/.claude/", "vendor/"],
             sync: nil,
-            removedPresets: nil
+            removedPresets: nil,
+            agents: agents
         )
         #expect(list.copied == [".env*", "vendor/", ".claude/settings.local.json"])
         #expect(list.synced == ["CLAUDE.local.md", ".claude"])
@@ -34,7 +37,7 @@ struct WorkspaceCopyListTests {
 
     @Test("A project never set up syncs every preset and copies the defaults")
     func defaults() {
-        let list = WorkspaceCopyList(stored: WorkspaceConfig.defaultCopy, sync: nil, removedPresets: nil)
+        let list = WorkspaceCopyList(stored: agents.defaultCopy, sync: nil, removedPresets: nil, agents: agents)
         #expect(list.copied == [".env*", ".claude/settings.local.json"])
         #expect(list.synced.isEmpty)
         #expect(list.implicitPresets.map(\.path) == ["CLAUDE.md", ".claude", "CLAUDE.local.md"])
@@ -46,7 +49,8 @@ struct WorkspaceCopyListTests {
         let list = WorkspaceCopyList(
             stored: [".env*", ".claude/"],
             sync: ["/docs/private/", "notes"],
-            removedPresets: ["CLAUDE.local.md"]
+            removedPresets: ["CLAUDE.local.md"],
+            agents: agents
         )
         #expect(list.copied == [".env*", ".claude/"])
         #expect(list.synced == ["docs/private", "notes"])
@@ -64,16 +68,22 @@ struct WorkspaceCopyListTests {
         let list = WorkspaceCopyList(
             copied: ["CLAUDE.md"],
             synced: [],
-            removedPresets: ["CLAUDE.md", "notes", ".claude/"]
+            removedPresets: ["CLAUDE.md", "notes", ".claude/"],
+            presets: agents.presets
         )
         #expect(list.removedPresets == [".claude"])
-        let both = WorkspaceCopyList(copied: [".claude/", ".env"], synced: [".claude"])
+        let both = WorkspaceCopyList(copied: [".claude/", ".env"], synced: [".claude"], presets: agents.presets)
         #expect(both.copied == [".env"] && both.synced == [".claude"])
     }
 
     @Test("An agent's list replaces the lines; a preset it does not name keeps its line or removal")
     func replacingLines() {
-        let before = WorkspaceCopyList(copied: [".env", ".claude/"], synced: ["notes"], removedPresets: ["CLAUDE.md"])
+        let before = WorkspaceCopyList(
+            copied: [".env", ".claude/"],
+            synced: ["notes"],
+            removedPresets: ["CLAUDE.md"],
+            presets: agents.presets
+        )
         let after = before.replacingLines(copied: ["vendor/"], synced: ["docs"])
         #expect(after.copied == ["vendor/", ".claude/"])
         #expect(after.synced == ["docs"])
@@ -95,24 +105,24 @@ struct WorkspaceCopyListTests {
         }
         #expect(WorkspaceCopyList.path("docs/private/plan.md", isIn: "docs/private"))
         #expect(!WorkspaceCopyList.path("docs/privateer", isIn: "docs/private"))
-        #expect(SyncPreset.named("/.claude/")?.path == ".claude")
-        #expect(SyncPreset.named(".claude/skills") == nil)
+        #expect(agents.preset(named: "/.claude/")?.path == ".claude")
+        #expect(agents.preset(named: ".claude/skills") == nil)
     }
 
     @Test(
         "A preset names who reads it and shows a folder with its slash; Claude's presets stand as .claude/ and CLAUDE.md"
     )
     func presetTexts() throws {
-        let folder = try #require(SyncPreset.named(".claude"))
+        let folder = try #require(agents.preset(named: ".claude"))
         #expect(folder.reader == "Claude Code")
         #expect(folder.shownPath == ".claude/")
-        #expect(SyncPreset.named("CLAUDE.md")?.shownPath == "CLAUDE.md")
-        #expect(SyncPreset.examples == ".claude/ and CLAUDE.md")
+        #expect(agents.preset(named: "CLAUDE.md")?.shownPath == "CLAUDE.md")
+        #expect(agents.presetExamples == ".claude/ and CLAUDE.md")
     }
 
     @Test("Claude's set carries a nested root of a record; what it never carries stays out")
     func nestedRoots() {
-        let set = AgentFileSet.claude.with(roots: ["docs/private", ".claude"])
+        let set = TestAgents.files.with(roots: ["docs/private", ".claude"])
         #expect(set.carries("docs/private"))
         #expect(set.carries("docs/private/plan.md"))
         #expect(!set.carries("docs/readme.md"))
@@ -136,6 +146,6 @@ struct WorkspaceCopyListTests {
         #expect(object?.keys.sorted() == ["copy"])
         let wrong = try WorkspaceConfig.decode(Data(#"{"copy": [".env"], "sync": "notes"}"#.utf8))
         #expect(wrong.copy == [".env"] && wrong.sync == nil)
-        #expect(!WorkspaceConfig.defaultCopy.contains("CLAUDE.local.md"))
+        #expect(!agents.defaultCopy.contains("CLAUDE.local.md"))
     }
 }

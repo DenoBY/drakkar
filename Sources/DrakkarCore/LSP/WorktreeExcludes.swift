@@ -2,12 +2,15 @@ import Foundation
 
 /// Tells language servers to skip the agents' in-repository worktrees.
 ///
-/// `.claude/worktrees/<name>` holds full copies of the code; a server that indexes them finds every
-/// symbol several times. Only servers with a documented exclude setting get one; servers without
-/// one (typescript-language-server, for example) index the copies.
+/// An agent's copy folder, such as `.claude/worktrees/<name>`, holds full copies of the code; a server that
+/// indexes them finds every symbol several times. Only servers with a documented exclude setting get one;
+/// servers without one (typescript-language-server, for example) index the copies.
 package enum WorktreeExcludes {
-    /// Folders of the repository that hold worktrees, relative to the root.
-    package static let folders = [".claude/worktrees", ".worktrees"]
+    /// Returns the folders of the repository that hold worktrees, relative to the root: the agents' own
+    /// copy folders and the folder workspaces lived in before the workspace root moved out.
+    package static func folders(agents: AgentRegistry) -> [String] {
+        agents.copyFolders + [".worktrees"]
+    }
 
     /// intelephense's own `files.exclude` (1.18), which a list of ours would replace.
     package static let intelephenseDefaults: [LSPAny] = [
@@ -36,14 +39,16 @@ package enum WorktreeExcludes {
     ///   - executable: The server's command, a name or a path.
     ///   - initializationOptions: The options from the configs, placeholders expanded.
     ///   - settings: The settings from the configs, placeholders expanded.
+    ///   - folders: The folders to skip (``folders(agents:)``).
     /// - Returns: Both, with the folders in the server's own place.
     package static func applied(
         forExecutable executable: String,
         initializationOptions: LSPAny?,
-        settings: LSPAny?
+        settings: LSPAny?,
+        folders: [String]
     ) -> (initializationOptions: LSPAny?, settings: LSPAny?) {
         var result = (initializationOptions: initializationOptions, settings: settings)
-        for setting in lists(forExecutable: executable, settings: settings) {
+        for setting in lists(forExecutable: executable, settings: settings, folders: folders) {
             switch setting.place {
             case .initializationOptions:
                 result.initializationOptions = adding(setting, to: result.initializationOptions)
@@ -54,7 +59,7 @@ package enum WorktreeExcludes {
         return result
     }
 
-    private static func lists(forExecutable executable: String, settings: LSPAny?) -> [ListSetting] {
+    private static func lists(forExecutable executable: String, settings: LSPAny?, folders: [String]) -> [ListSetting] {
         switch (executable as NSString).lastPathComponent {
         case "intelephense":
             let globs: [LSPAny] = folders.map { .string("**/\($0)/**") }

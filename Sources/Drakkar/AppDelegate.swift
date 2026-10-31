@@ -508,7 +508,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             shellIntegration: integrationReady ? integration : nil,
             sleepGuard: SystemSleepGuard(),
             inventory: environment.inventory(git: git),
-            occupancy: SystemWorktreeOccupancy(runner: runner),
+            occupancy: SystemWorktreeOccupancy(runner: runner, probes: AgentAdapters.copyProbes(runner: runner)),
             ownStatusLine: environment.ownStatusLine,
             flowStore: FileFlowStore(folder: folder, watcher: watcher, trash: environment.flowTrash),
             flowPlugins: FlowPluginWriter(folder: folder),
@@ -516,7 +516,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             flowDialect: ClaudeFlowDialect(),
             asksFirstWorkspaceSetup: true,
             workspaceRuns: WorkspaceRunLog(folder: folder),
-            supportFolder: folder.url
+            supportFolder: folder.url,
+            agents: AgentAdapters.registry
         )
     }
 

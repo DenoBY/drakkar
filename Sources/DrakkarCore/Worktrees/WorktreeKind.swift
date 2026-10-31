@@ -7,11 +7,14 @@ package struct AgentWorktreeOwner: Sendable, Hashable {
     package var displayName: String
     /// True when the agent removes the worktree itself once done, such as a Claude subagent's copy.
     package var isDisposable: Bool
+    /// True when the agent locks the worktree while it works there (``AgentWorktreeConvention/locksCopies``).
+    package var locksCopies: Bool
 
-    package init(agent: String, displayName: String, isDisposable: Bool = false) {
+    package init(agent: String, displayName: String, isDisposable: Bool = false, locksCopies: Bool = false) {
         self.agent = agent
         self.displayName = displayName
         self.isDisposable = isDisposable
+        self.locksCopies = locksCopies
     }
 }
 

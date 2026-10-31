@@ -33,28 +33,6 @@ package struct AgentFileSet: Sendable, Hashable {
         self.ignoredNames = ignoredNames
     }
 
-    /// Claude Code's: `CLAUDE.md`, `.claude/` and `CLAUDE.local.md`, without the per-workspace
-    /// `settings.local.json` and the runtime state Claude Code keeps there.
-    ///
-    /// That state is what Claude Code 2.1.302 adds to `info/exclude` under `# claude-code-runtime`
-    /// (its worktrees, `/loop`'s scheduled tasks, checkpoints…): a workspace's own, never an edit; an
-    /// agent copy, linked, shares its parent's.
-    package static let claude = AgentFileSet(
-        agent: "claude",
-        reader: "Claude Code",
-        roots: ["CLAUDE.md", ".claude", "CLAUDE.local.md"],
-        folders: [".claude"],
-        neverCarried: [
-            ".claude/worktrees", ".claude/settings.local.json", ".claude/scheduled_tasks.lock",
-            ".claude/scheduled_tasks.json", ".claude/routines/.state", ".claude/checkpoints", ".claude/mailbox",
-            ".claude/agent-registry.json", ".claude/agent-memory-local", ".claude/first-run",
-            ".claude/assistant-daemon-state.json",
-        ]
-    )
-
-    /// The files of every agent Drakkar runs.
-    package static let all: [AgentFileSet] = [.claude]
-
     /// Largest file merged line by line; a larger one is carried whole.
     package static let textLimit = 8 * 1024 * 1024
     /// Bytes looked at for a NUL, as git does, to tell a binary file.

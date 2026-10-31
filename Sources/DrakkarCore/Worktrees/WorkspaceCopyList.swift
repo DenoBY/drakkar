@@ -32,6 +32,8 @@ package enum CopyMode: String, Sendable, Hashable, Codable, CaseIterable {
 
 /// An agent file a project may keep out of git, such as `.claude`: synced without a line of its own until
 /// the user changes its mode or removes it.
+///
+/// The agents' presets are ``AgentRegistry/presets``.
 package struct SyncPreset: Sendable, Hashable {
     /// Relative to the checkout, without slashes around: `CLAUDE.md`, `.claude`.
     package var path: String
@@ -48,33 +50,9 @@ package struct SyncPreset: Sendable, Hashable {
         self.isFolder = isFolder
     }
 
-    /// The roots of every agent's files, in the agents' order.
-    package static let all: [SyncPreset] = AgentFileSet.all.flatMap { files in
-        files.roots.map {
-            SyncPreset(path: $0, agent: files.agent, reader: files.reader, isFolder: files.folders.contains($0))
-        }
-    }
-
     /// The path as text shows it: a folder with its `/`, such as `.claude/`.
     package var shownPath: String {
         isFolder ? path + "/" : path
-    }
-
-    /// Presets that stand for the rest in a sentence, such as `.claude/ and CLAUDE.md`: each agent's first
-    /// folder and first file.
-    package static var examples: String {
-        let shown = AgentFileSet.all.flatMap { files in
-            let presets = all.filter { $0.agent == files.agent }
-            return [presets.first(where: \.isFolder), presets.first { !$0.isFolder }].compactMap { $0?.shownPath }
-        }
-        guard let last = shown.last else { return "" }
-        return shown.count == 1 ? last : shown.dropLast().joined(separator: ", ") + " and " + last
-    }
-
-    /// The preset a copy-list line names, such as `.claude` for `/.claude/`; `nil` for any other line.
-    package static func named(_ line: String) -> SyncPreset? {
-        let path = WorkspaceCopyList.normalizedPath(line)
-        return all.first { $0.path == path }
     }
 }
 
@@ -102,10 +80,19 @@ package struct WorkspaceCopyList: Sendable, Hashable {
     package var synced: [String]
     /// Presets the user removed, never synced again on their own.
     package var removedPresets: [String]
+    /// Every agent's presets (``AgentRegistry/presets``), synced without a line unless named or removed.
+    package let presets: [SyncPreset]
 
     /// Makes the list from lines of both modes; synced paths are normalized and repeats dropped, a copied
     /// line that is also synced among them.
-    package init(copied: [String], synced: [String], removedPresets: [String] = []) {
+    ///
+    /// - Parameters:
+    ///   - copied: The copied lines.
+    ///   - synced: The synced lines.
+    ///   - removedPresets: The presets the user removed; a path no preset has is dropped.
+    ///   - presets: Every agent's presets.
+    package init(copied: [String], synced: [String], removedPresets: [String] = [], presets: [SyncPreset]) {
+        self.presets = presets
         var paths: [String] = []
         for path in synced.map(Self.normalizedPath) where !path.isEmpty && !paths.contains(path) {
             paths.append(path)
@@ -115,18 +102,19 @@ package struct WorkspaceCopyList: Sendable, Hashable {
         let rows = Set(copied.map(Self.normalizedPath) + paths)
         var removed: [String] = []
         for path in removedPresets.map(Self.normalizedPath)
-        where SyncPreset.named(path) != nil && !rows.contains(path) && !removed.contains(path) {
+        where presets.contains(where: { $0.path == path }) && !rows.contains(path) && !removed.contains(path) {
             removed.append(path)
         }
         self.removedPresets = removed
     }
 
-    /// Makes the list from lines in the given order.
-    package init(rows: [CopyRow], removedPresets: [String] = []) {
+    /// Makes the list from lines in the given order, with every agent's presets.
+    package init(rows: [CopyRow], removedPresets: [String] = [], presets: [SyncPreset]) {
         self.init(
             copied: rows.filter { $0.mode == .copy }.map(\.path),
             synced: rows.filter { $0.mode == .sync }.map(\.path),
-            removedPresets: removedPresets
+            removedPresets: removedPresets,
+            presets: presets
         )
     }
 
@@ -141,18 +129,20 @@ package struct WorkspaceCopyList: Sendable, Hashable {
     ///   - copy: The stored copy list.
     ///   - sync: The stored synced list, `nil` when the store has none.
     ///   - removedPresets: The stored removed presets, `nil` when the store has none.
-    package init(stored copy: [String], sync: [String]?, removedPresets: [String]?) {
+    ///   - agents: The agents whose files are the presets and whose settings are copied by default.
+    package init(stored copy: [String], sync: [String]?, removedPresets: [String]?, agents: AgentRegistry) {
+        let presets = agents.presets
         guard let sync else {
-            let presets = copy.compactMap(SyncPreset.named).map(\.path)
-            var copied = copy.filter { SyncPreset.named($0) == nil }
-            for line in WorkspaceConfig.defaultCopy
-            where !copied.contains(line) && presets.contains(where: { Self.path(line, isIn: $0) }) {
+            let named = copy.compactMap(agents.preset(named:)).map(\.path)
+            var copied = copy.filter { agents.preset(named: $0) == nil }
+            for line in agents.defaultCopy
+            where !copied.contains(line) && named.contains(where: { Self.path(line, isIn: $0) }) {
                 copied.append(line)
             }
-            self.init(copied: copied, synced: presets)
+            self.init(copied: copied, synced: named, presets: presets)
             return
         }
-        self.init(copied: copy, synced: sync, removedPresets: removedPresets ?? [])
+        self.init(copied: copy, synced: sync, removedPresets: removedPresets ?? [], presets: presets)
     }
 
     /// The lines, the synced first, each in the list's order.
@@ -163,7 +153,7 @@ package struct WorkspaceCopyList: Sendable, Hashable {
     /// The presets synced without a line: neither a line of either mode nor removed.
     package var implicitPresets: [SyncPreset] {
         let named = Set(copied.map(Self.normalizedPath) + synced + removedPresets)
-        return SyncPreset.all.filter { !named.contains($0.path) }
+        return presets.filter { !named.contains($0.path) }
     }
 
     /// The paths new workspaces and agent copies sync: the synced lines, then the implicit presets.
@@ -180,7 +170,7 @@ package struct WorkspaceCopyList: Sendable, Hashable {
         let named = Set((copied + synced).map(Self.normalizedPath))
         var keptCopied = copied
         var keptSynced = synced
-        for preset in SyncPreset.all where !named.contains(preset.path) {
+        for preset in presets where !named.contains(preset.path) {
             if let line = self.copied.first(where: { Self.normalizedPath($0) == preset.path }) {
                 keptCopied.append(line)
             } else if self.synced.contains(preset.path) {
@@ -190,7 +180,8 @@ package struct WorkspaceCopyList: Sendable, Hashable {
         return WorkspaceCopyList(
             copied: keptCopied,
             synced: keptSynced,
-            removedPresets: removedPresets.filter { !named.contains($0) }
+            removedPresets: removedPresets.filter { !named.contains($0) },
+            presets: presets
         )
     }
 

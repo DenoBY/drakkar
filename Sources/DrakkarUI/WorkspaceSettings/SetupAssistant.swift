@@ -9,24 +9,36 @@ import Foundation
 enum SetupAssistant {
     /// The request claude starts with, ending with the settings the project has now.
     ///
-    /// - Parameter current: The project's workspace settings as Workspace settings show them.
+    /// - Parameters:
+    ///   - current: The project's workspace settings as Workspace settings show them.
+    ///   - agents: The agents whose files the rules name.
     /// - Returns: The request.
-    static func prompt(current: WorkspaceSettingsSnapshot) -> String {
-        WorkspaceSetupGuide.request + "\n\nCurrent settings: " + settingsJSON(current)
+    static func prompt(current: WorkspaceSettingsSnapshot, agents: AgentRegistry) -> String {
+        WorkspaceSetupGuide.request(agents: agents) + "\n\nCurrent settings: " + settingsJSON(current)
     }
 
     /// The request about `project`: one project of a folder of several repositories, every project of the
     /// folder for a folder that is no repository itself, else the project alone.
     static func prompt(for project: ProjectStore) -> String {
+        let agents = project.agents
         if let root = project.owner {
-            return prompt(project: project.project.name, folder: root.project.name, places: places(in: root))
-                + "\n\nCurrent settings: " + settingsJSON(project.workspaceSettings())
+            return prompt(
+                project: project.project.name,
+                folder: root.project.name,
+                places: places(in: root),
+                agents: agents
+            ) + "\n\nCurrent settings: " + settingsJSON(project.workspaceSettings())
         }
         if project.isPlainRoot {
             let settings = project.rootRepositories.map { ($0.project.name, $0.store.workspaceSettings()) }
-            return prompt(allProjectsOf: project.project.name, places: places(in: project), settings: settings)
+            return prompt(
+                allProjectsOf: project.project.name,
+                places: places(in: project),
+                settings: settings,
+                agents: agents
+            )
         }
-        return prompt(current: project.workspaceSettings())
+        return prompt(current: project.workspaceSettings(), agents: agents)
     }
 
     /// The request about `project` of `folder`, with each project's place in it; its settings follow.
@@ -35,9 +47,11 @@ enum SetupAssistant {
     ///   - project: The project's name.
     ///   - folder: The folder's name.
     ///   - places: The folder's projects in its order, which numbers their ports.
+    ///   - agents: The agents whose files the rules name.
     /// - Returns: The request.
-    static func prompt(project: String, folder: String, places: [String]) -> String {
-        WorkspaceSetupGuide.request(project: project, folder: folder) + "\n\nProjects of \(folder) by place:\n"
+    static func prompt(project: String, folder: String, places: [String], agents: AgentRegistry) -> String {
+        WorkspaceSetupGuide.request(project: project, folder: folder, agents: agents)
+            + "\n\nProjects of \(folder) by place:\n"
             + places.enumerated().map { "\($0.offset) \($0.element)" }.joined(separator: "\n")
     }
 
@@ -47,17 +61,19 @@ enum SetupAssistant {
     ///   - folder: The folder's name.
     ///   - places: The folder's projects in its order, which numbers their ports.
     ///   - settings: The settings of each project read so far, by name.
+    ///   - agents: The agents whose files the rules name.
     /// - Returns: The request.
     static func prompt(
         allProjectsOf folder: String,
         places: [String],
-        settings: [(name: String, current: WorkspaceSettingsSnapshot)]
+        settings: [(name: String, current: WorkspaceSettingsSnapshot)],
+        agents: AgentRegistry
     ) -> String {
         let current = Dictionary(settings.map { ($0.name, $0.current) }) { first, _ in first }
         let lines = places.enumerated().map { place, name in
             "\(place) \(name): " + (current[name].map(settingsJSON) ?? "not read yet")
         }
-        return WorkspaceSetupGuide.request(allProjectsOf: folder)
+        return WorkspaceSetupGuide.request(allProjectsOf: folder, agents: agents)
             + "\n\nProjects of \(folder) by place, with their current settings:\n" + lines.joined(separator: "\n")
     }
 

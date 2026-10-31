@@ -224,7 +224,7 @@ struct RemovalSnapshot {
         case .process(let pid, let program):
             "\(program.isEmpty ? "A program" : program) (pid \(pid)) runs in \(name)."
         case .drakkarTab: "\(name) is open in a tab."
-        case .claudeLock: "An agent is working in \(name)."
+        case .agentLock: "An agent is working in \(name)."
         case .foreignLock(let why): "\(name) is locked: \(why.hasSuffix(".") ? String(why.dropLast()) : why)."
         case .setup(_, isFull: true): "Full setup runs in \(name)."
         case .setup(let command, isFull: false):

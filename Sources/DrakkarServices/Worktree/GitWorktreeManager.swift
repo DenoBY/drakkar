@@ -20,6 +20,8 @@ package struct GitWorktreeManager: WorktreeManager {
     let addGate = WorktreeAddGate()
     /// Hands out the workspaces' blocks of ports, inside the add gate.
     let ports: PortLedger
+    /// The agents whose files workspaces sync and whose copy folders git leaves out.
+    let agents: AgentRegistry
 
     /// Creates a manager.
     /// - Parameters:
@@ -30,6 +32,7 @@ package struct GitWorktreeManager: WorktreeManager {
     ///   - trash: Moves deleted worktrees aside for Undo.
     ///   - teardowns: Keeps the teardowns Delete readied for the purge, in Drakkar's data folder.
     ///   - ports: Hands out the workspaces' blocks of ports.
+    ///   - agents: The agents whose files workspaces sync and whose copy folders git leaves out.
     package init(
         git: any GitClient,
         runner: any ProcessRunner,
@@ -37,8 +40,10 @@ package struct GitWorktreeManager: WorktreeManager {
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         trash: WorktreeTrash = WorktreeTrash(),
         teardowns: TrashTeardownLedger = TrashTeardownLedger(file: nil),
-        ports: PortLedger = PortLedger()
+        ports: PortLedger = PortLedger(),
+        agents: AgentRegistry = AgentAdapters.registry
     ) {
+        self.agents = agents
         self.trash = trash
         self.teardowns = teardowns
         self.ports = ports
@@ -142,7 +147,7 @@ package struct GitWorktreeManager: WorktreeManager {
         }
         // Best effort: an unreadable info/exclude must not stop a workspace from being made.
         if let exclude = try? await gitCall({ try await git.gitPath("info/exclude", in: project) }) {
-            try? await WorkspaceFiles.excludeClaudeWorktrees(excludeFile: exclude)
+            try? await WorkspaceFiles.excludeAgentCopyFolders(of: agents, excludeFile: exclude)
         }
         var marker = Self.marker(
             name: name,
@@ -254,7 +259,7 @@ package struct GitWorktreeManager: WorktreeManager {
         setupStarted: (@Sendable (String) -> Void)? = nil
     ) async -> CreatedWorkspace {
         var created = CreatedWorkspace(workspace: workspace, ports: ports)
-        let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
+        let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences, agents: agents)
         let synced = settings.syncedRoots
         let copy = await copier.copy(
             settings.copy,
@@ -264,12 +269,7 @@ package struct GitWorktreeManager: WorktreeManager {
             progress: progress
         )
         // After the copy, so the files it copies, such as `.claude/settings.local.json`, stay the workspace's own.
-        await AgentFileCopies.provide(
-            from: agentFilesBase ?? project,
-            into: workspace.path,
-            roots: synced,
-            runner: runner
-        )
+        await provideAgentFiles(from: agentFilesBase ?? project, into: workspace.path, roots: synced)
         created.copied = copy.copied
         created.failedCopies = copy.failures
         // A `.drakkar/` the checkout lacks, such as one kept out of git, comes along; the branch's own
@@ -308,7 +308,7 @@ package struct GitWorktreeManager: WorktreeManager {
         leaving: [URL],
         preferences: ProjectPreferences
     ) async -> [FailedCopy] {
-        let settings = ProjectWorkspaceSettings.read(project: root, preferences: preferences)
+        let settings = ProjectWorkspaceSettings.read(project: root, preferences: preferences, agents: agents)
         var failures: [FailedCopy] = []
         var copies = PlainRootCopies(synced: settings.syncedRoots)
         do {
@@ -340,11 +340,18 @@ package struct GitWorktreeManager: WorktreeManager {
             // Unnoted, the copies count as edited: Delete leaves them in the folder.
             failures.append(FailedCopy(path: PlainWorkspaceNotes.name, reason: error.localizedDescription))
         }
-        await AgentFileCopies.provide(from: root, into: folder, roots: copies.synced, runner: runner)
+        await provideAgentFiles(from: root, into: folder, roots: copies.synced)
         if case .failed(let more) = await copyDrakkarFolder(from: root, to: folder, for: .setup) {
             failures += more
         }
         return failures
+    }
+
+    /// Gives `folder` its own copy of the synced files of `base` (``AgentFileCopies``), recorded for the
+    /// default agent.
+    private func provideAgentFiles(from base: URL, into folder: URL, roots: [String]) async {
+        guard let files = agents[.defaultAgent]?.files else { return }
+        await AgentFileCopies.provide(from: base, into: folder, roots: roots, files: files, runner: runner)
     }
 
     @concurrent
@@ -359,8 +366,8 @@ package struct GitWorktreeManager: WorktreeManager {
     func provideOwnRootFiles(_ root: URL, into folder: URL, preferences: ProjectPreferences) async
         -> [FailedCopy]
     {
-        let settings = ProjectWorkspaceSettings.read(project: root, preferences: preferences)
-        await AgentFileCopies.provide(from: root, into: folder, roots: settings.syncedRoots, runner: runner)
+        let settings = ProjectWorkspaceSettings.read(project: root, preferences: preferences, agents: agents)
+        await provideAgentFiles(from: root, into: folder, roots: settings.syncedRoots)
         let drakkar = folder.appending(path: DrakkarFolder.name, directoryHint: .isDirectory)
         guard !FileManager.default.fileExists(atPath: drakkar.path(percentEncoded: false)),
             case .failed(let failures) = await copyDrakkarFolder(from: root, to: folder, for: .setup)
@@ -412,7 +419,7 @@ package struct GitWorktreeManager: WorktreeManager {
         preferences: ProjectPreferences,
         projects: [String]?
     ) async -> SetupOutcome? {
-        let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
+        let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences, agents: agents)
         guard let command = settings[keyPath: command] else {
             return nil
         }
@@ -758,7 +765,7 @@ package struct GitWorktreeManager: WorktreeManager {
     ) async -> RemovalStepResult {
         let (project, preferences) = (context.project, context.preferences)
         let step = RemovalStep.teardown(worktree)
-        let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
+        let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences, agents: agents)
         guard let command = settings.teardown else {
             return RemovalStepResult(step: step, outcome: .done)
         }

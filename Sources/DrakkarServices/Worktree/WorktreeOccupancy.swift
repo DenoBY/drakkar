@@ -1,7 +1,6 @@
 import Darwin
 import DrakkarCore
 import Foundation
-import os
 
 /// Which of the processes Drakkar started count as keeping a worktree busy.
 package enum DrakkarProcesses: Sendable, Hashable {
@@ -11,11 +10,11 @@ package enum DrakkarProcesses: Sendable, Hashable {
     /// Those its tabs run, such as an agent's `npm run test:watch` in a subagent's copy, which no tab of
     /// the copy shows; only the commands Drakkar runs itself (git, setup), its direct children, are not.
     case tabProcesses
-    /// Only what quitting Drakkar stops: what its tabs' shells and `claude` run, and the Claude locks
-    /// of a `claude` they run. Anyone else's process or lock is left out, since that work goes on
-    /// without Drakkar.
+    /// Only what quitting Drakkar stops: what its tabs' shells and agents run, and the locks of an
+    /// agent they run. Anyone else's process or lock is left out, since that work goes on without
+    /// Drakkar.
     ///
-    /// A tab's `login` is Drakkar's child and its shell or `claude` a grandchild, as is a child of a
+    /// A tab's `login` is Drakkar's child and its shell or agent a grandchild, as is a child of a
     /// command Drakkar runs itself, such as a language server's `tsserver` or a git hook: none of them
     /// counts, so an idle shell at its prompt in a copy is not work.
     case stoppedByQuit
@@ -48,11 +47,9 @@ extension WorktreeOccupancy {
     }
 }
 
-/// `WorktreeOccupancy` on libproc and `ps`.
+/// `WorktreeOccupancy` on libproc, with the agents' probes for their locks.
 package struct SystemWorktreeOccupancy: WorktreeOccupancy {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
-
-    private let runner: any ProcessRunner
+    private let probes: [AgentKind: any AgentCopyProbe]
     private let isAlive: @Sendable (Int32) -> Bool
     private let ownPID: Int32
     private let commandLines: any ProcessCommandLines
@@ -60,17 +57,20 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
     /// Creates the occupancy check.
     ///
     /// - Parameters:
-    ///   - runner: Runner for `ps`, which tells a reused pid from the process that took a lock.
+    ///   - runner: Runner for the default probes' commands.
+    ///   - probes: Each agent's probe, which tells whether the process that took its lock still runs;
+    ///     `nil` takes ``AgentAdapters/copyProbes(claudeHome:runner:)``.
     ///   - isAlive: Whether a process with the pid exists.
     ///   - ownPID: Drakkar's own pid: it is never reported, the processes descending from it only as asked.
     ///   - commandLines: Where a busy process's name comes from: the command it was started as.
     package init(
         runner: any ProcessRunner,
-        isAlive: @escaping @Sendable (Int32) -> Bool = ClaudeSessionStore.isProcessAlive,
+        probes: [AgentKind: any AgentCopyProbe]? = nil,
+        isAlive: @escaping @Sendable (Int32) -> Bool = ProcessLiveness.isAlive,
         ownPID: Int32 = getpid(),
         commandLines: any ProcessCommandLines = SystemProcessCommandLines()
     ) {
-        self.runner = runner
+        self.probes = probes ?? AgentAdapters.copyProbes(runner: runner)
         self.isAlive = isAlive
         self.ownPID = ownPID
         self.commandLines = commandLines
@@ -86,27 +86,27 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
                 Self.generation(of: process.pid, below: ownPID, parents: snapshot.parents).map { $0 > 2 } ?? false
             }
         }
-        var lockAlive: [ClaudeLockKey: Bool] = [:]
+        var lockAlive: [AgentLock: Bool] = [:]
         // A process inside nested worktrees is found for each; its arguments are read once.
         var names: [Int32: String] = [:]
         var reasons: [URL: [BusyReason]] = [:]
         for entry in worktrees {
-            let folder = ClaudeHome.realPath(of: entry.worktree.path)
+            let folder = FilePaths.realPath(of: entry.worktree.path)
             var found =
                 processes
                 .filter { $0.directory == folder || $0.directory.hasPrefix(folder + "/") }
                 .map { BusyReason.process(pid: $0.pid, name: name(of: $0, known: &names)) }
             switch entry.lock {
-            case .claude(_, _, let pid, _) where own == .stoppedByQuit && !holds(pid, snapshot.parents):
+            case .agentLock(let lock) where own == .stoppedByQuit && !holds(lock.pid, snapshot.parents):
                 break
-            case .claude(_, _, let pid, let start):
-                let key = ClaudeLockKey(pid: pid, start: start)
-                if let known = lockAlive[key] {
-                    found.append(.claudeLock(alive: known))
+            case .agentLock(let lock):
+                if let known = lockAlive[lock] {
+                    found.append(.agentLock(agent: lock.agent, alive: known))
                 } else {
-                    let alive = await isClaudeLockAlive(pid: pid, start: start)
-                    lockAlive[key] = alive
-                    found.append(.claudeLock(alive: alive))
+                    // A lock of an agent without a probe stays protected.
+                    let alive = await probes[lock.agent]?.isHolderAlive(lock) ?? true
+                    lockAlive[lock] = alive
+                    found.append(.agentLock(agent: lock.agent, alive: alive))
                 }
             case .other where own == .stoppedByQuit:
                 break
@@ -125,55 +125,10 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
         pids.filter(isAlive)
     }
 
-    /// True when the `claude` with `pid` that took a lock runs in one of Drakkar's tabs.
+    /// True when the agent with `pid` that took a lock runs in one of Drakkar's tabs.
     private func holds(_ pid: Int, _ parents: [Int32: Int32]) -> Bool {
         guard let pid = Int32(exactly: pid) else { return false }
         return Self.descends(pid, from: ownPID, parents: parents)
-    }
-
-    /// Returns whether the Claude Code process that took a lock still runs.
-    ///
-    /// - Parameters:
-    ///   - pid: The pid written in the lock.
-    ///   - start: The lock's `ps -o lstart=` time in UTC; when given, a process with the same pid that
-    ///     started at another time is a reused pid, not the lock's holder.
-    /// - Returns: False only when the holder is surely gone; true when `ps` cannot tell.
-    package func isClaudeLockAlive(pid: Int, start: String?) async -> Bool {
-        guard let pid = Int32(exactly: pid), isAlive(pid) else {
-            return false
-        }
-        guard let start else {
-            return true
-        }
-        let request = ProcessRequest(
-            executable: "/bin/ps",
-            arguments: ["-o", "lstart=", "-p", String(pid)],
-            // Claude Code writes the start time in the C locale and UTC.
-            environment: ["LC_ALL": "C", "TZ": "UTC"],
-            timeout: .seconds(5)
-        )
-        do {
-            let result = try await runner.run(request)
-            guard result.succeeded else {
-                // `ps` exits non-zero when the pid is gone by now.
-                return false
-            }
-            return Self.normalizedTime(result.stdoutText) == Self.normalizedTime(start)
-        } catch {
-            // Keep the worktree protected when its holder cannot be checked.
-            Self.log.error("ps failed for a Claude lock: \(error.localizedDescription, privacy: .public)")
-            return true
-        }
-    }
-
-    /// Collapses runs of spaces: `ps` pads the day of the month and the end of the line.
-    static func normalizedTime(_ text: String) -> String {
-        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    }
-
-    private struct ClaudeLockKey: Hashable {
-        var pid: Int
-        var start: String?
     }
 
     /// True when `ancestor` is `pid` or on its chain of parents.

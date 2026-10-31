@@ -23,8 +23,13 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         self.app = app
     }
 
+    /// What the agents' adapters tell about their files; none once the app is gone.
+    var agents: AgentRegistry {
+        app?.services.agents ?? AgentRegistry([])
+    }
+
     func tools() async -> [MCPTool] {
-        DrakkarMCPTools.definitions(branchTypes: app?.settings.branchTypes ?? BranchName.defaultTypes)
+        DrakkarMCPTools.definitions(branchTypes: app?.settings.branchTypes ?? BranchName.defaultTypes, agents: agents)
     }
 
     func instructions(forAgent agentID: String) async -> String? {
@@ -49,7 +54,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
             let parentBranch = parent.branch.map { " on branch \($0)" } ?? ""
             lines.append("Its parent is \(describe(parent, in: project))\(parentBranch); merges go there.")
             lines.append(
-                "Drakkar carries the synced files (such as \(SyncPreset.examples)) back into the parent when the "
+                "Drakkar carries the synced files (such as \(agents.presetExamples)) back into the parent when the "
                     + "workspace is merged: do not copy them over by hand or ask the user to."
             )
         }

@@ -50,6 +50,8 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     package var commandSource: CommandSource
     /// True when the copy list, both modes, comes from `.drakkar/workspace.json` or `.worktreeinclude`.
     package var copyFromRepository: Bool
+    /// Every agent's presets of the copy list (``AgentRegistry/presets``).
+    package var presets: [SyncPreset]
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
 
@@ -57,16 +59,18 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
         setup: String? = nil,
         teardown: String? = nil,
         fullSetup: String? = nil,
-        copy: [String] = WorkspaceConfig.defaultCopy,
+        copy: [String]? = nil,
         sync: [String] = [],
         removedPresets: [String] = [],
         commandSource: CommandSource = .preferences,
-        copyFromRepository: Bool = false
+        copyFromRepository: Bool = false,
+        agents: AgentRegistry = AgentAdapters.registry
     ) {
         self.setup = setup
         self.teardown = teardown
         self.fullSetup = fullSetup
-        self.copy = copy
+        self.copy = copy ?? agents.defaultCopy
+        presets = agents.presets
         self.sync = sync
         self.removedPresets = removedPresets
         self.commandSource = commandSource
@@ -75,7 +79,7 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
 
     /// The copy list with its modes.
     package var copyList: WorkspaceCopyList {
-        WorkspaceCopyList(copied: copy, synced: sync, removedPresets: removedPresets)
+        WorkspaceCopyList(copied: copy, synced: sync, removedPresets: removedPresets, presets: presets)
     }
 
     /// The paths new workspaces and agent copies sync: the synced lines and the presets synced without
@@ -87,15 +91,20 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     /// With `.drakkar/workspace.json` present its commands are the project's, even when it leaves one
     /// out; else each command waiting for Allow in place of the user's, else Drakkar's own. The copy list
     /// is the file's `copy` and `sync`, else `.worktreeinclude` (copied lines only), else the preferences'
-    /// lists, else `WorkspaceConfig.defaultCopy`, without the patterns that name `.drakkar/`, which
+    /// lists, else ``AgentRegistry/defaultCopy``, without the patterns that name `.drakkar/`, which
     /// Drakkar brings itself. A list kept without `sync` is read as before lines had modes
-    /// (``WorkspaceCopyList/init(stored:sync:removedPresets:)``).
+    /// (``WorkspaceCopyList/init(stored:sync:removedPresets:agents:)``).
     ///
     /// - Parameters:
     ///   - project: Root of the main checkout.
     ///   - preferences: What the user set in Drakkar for the project.
+    ///   - agents: The agents whose files are the copy list's presets.
     /// - Returns: The commands, the copy list and where they come from.
-    package static func read(project: URL, preferences: ProjectPreferences) -> ProjectWorkspaceSettings {
+    package static func read(
+        project: URL,
+        preferences: ProjectPreferences,
+        agents: AgentRegistry = AgentAdapters.registry
+    ) -> ProjectWorkspaceSettings {
         let config = repositoryConfig(project: project)
         let include = FileManager.default
             .contents(atPath: project.appending(path: WorkspaceConfig.worktreeIncludePath).path(percentEncoded: false))
@@ -106,17 +115,19 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
             list = WorkspaceCopyList(
                 stored: config.copy ?? [],
                 sync: config.sync,
-                removedPresets: config.removedPresets
+                removedPresets: config.removedPresets,
+                agents: agents
             )
             fromRepository = true
         } else if let include {
-            list = WorkspaceCopyList(stored: include, sync: nil, removedPresets: nil)
+            list = WorkspaceCopyList(stored: include, sync: nil, removedPresets: nil, agents: agents)
             fromRepository = true
         } else {
             list = WorkspaceCopyList(
-                stored: preferences.copyPaths ?? WorkspaceConfig.defaultCopy,
+                stored: preferences.copyPaths ?? agents.defaultCopy,
                 sync: preferences.syncPaths,
-                removedPresets: preferences.removedPresets
+                removedPresets: preferences.removedPresets,
+                agents: agents
             )
             fromRepository = false
         }
@@ -125,7 +136,8 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
             copy: WorkspaceConfig.withoutDrakkarFolder(list.copied),
             sync: WorkspaceConfig.withoutDrakkarFolder(list.synced),
             removedPresets: list.removedPresets,
-            copyFromRepository: fromRepository
+            copyFromRepository: fromRepository,
+            agents: agents
         )
         if let config {
             settings.setup = nonEmpty(config.setup)

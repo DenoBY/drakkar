@@ -13,20 +13,29 @@ package struct GitdirFacts: Sendable, Hashable {
     }
 }
 
-/// Where the repository and Drakkar's folders are, for `WorktreeClassifier`.
-package struct ClassifierContext: Sendable, Hashable {
+/// Where the repository and Drakkar's folders are, and the agents Drakkar runs, for `WorktreeClassifier`.
+package struct ClassifierContext: Sendable {
     package var mainRoot: URL
     /// The folder inside the repository that held workspaces before the workspace root moved out of it.
     package var legacyFolder: String
     /// The workspace root, such as `~/.drakkar/worktrees`; `nil` while workspaces still live in the repository.
     package var drakkarRoot: URL?
     package var home: URL
+    /// The agents whose conventions and locks tell their copies.
+    package var agents: AgentRegistry
 
-    package init(mainRoot: URL, legacyFolder: String = ".worktrees", drakkarRoot: URL?, home: URL) {
+    package init(
+        mainRoot: URL,
+        legacyFolder: String = ".worktrees",
+        drakkarRoot: URL?,
+        home: URL,
+        agents: AgentRegistry
+    ) {
         self.mainRoot = mainRoot
         self.legacyFolder = legacyFolder
         self.drakkarRoot = drakkarRoot
         self.home = home
+        self.agents = agents
     }
 }
 
@@ -36,7 +45,7 @@ package enum WorktreeClassifier {
     ///
     /// Evidence, strongest first: Drakkar's marker, the hook's folder for subagents' copies or a workspace
     /// folder under the workspace root,
-    /// a direct child of the legacy folder, an agent's gitdir marker or Claude lock, an agent's path rule.
+    /// a direct child of the legacy folder, an agent's gitdir marker or lock, an agent's path rule.
     /// Paths are compared as given (standardized, not resolved): callers pass canonical URLs,
     /// with symlinks resolved the same way for the entries, the facts and the context.
     ///
@@ -56,7 +65,7 @@ package enum WorktreeClassifier {
             facts[directoryPath(url)] = fact
         }
         let mainPath = directoryPath(context.mainRoot)
-        let locks = entries.map { $0.lockReason.map(WorktreeLock.init(reason:)) }
+        let locks = entries.map { $0.lockReason.map { WorktreeLock(reason: $0, agents: context.agents) } }
         let kinds = entries.indices.map { index -> WorktreeKind in
             let path = paths[index]
             if index == 0 || path == mainPath {
@@ -95,15 +104,10 @@ package enum WorktreeClassifier {
         // A subagent's copy made by Drakkar's `WorktreeCreate` hook lies under the workspace root, so
         // its marker decides before any folder rule. The hook writes the marker after `git worktree add`,
         // and may fail to: its folder says the worktree is a copy before the marker can.
-        if fact?.marker?.createdBy == .subagent || agentsFolderComponents(path, root: context.drakkarRoot) != nil {
-            let claude = AgentWorktreeConventions.claude
-            return .agent(
-                AgentWorktreeOwner(
-                    agent: claude.id,
-                    displayName: claude.displayName,
-                    isDisposable: claude.isDisposable(name: URL(filePath: path).lastPathComponent)
-                )
-            )
+        if fact?.marker?.createdBy == .subagent || agentsFolderComponents(path, root: context.drakkarRoot) != nil,
+            let maker = context.agents.copyMaker
+        {
+            return .agent(owner(path, convention: maker))
         }
         if fact?.marker != nil || isWorkspaceFolder(path, root: context.drakkarRoot) {
             return .workspace
@@ -114,11 +118,13 @@ package enum WorktreeClassifier {
             return .legacyWorkspace
         }
         let markerFiles = fact?.markerFiles ?? []
-        let byGitdir = AgentWorktreeConventions.all.first { convention in
+        let conventions = context.agents.worktreeConventions
+        let byGitdir = conventions.first { convention in
             convention.gitdirMarkers.contains { markerFiles.contains($0) }
         }
-        let byLock: AgentWorktreeConvention? = if case .claude = lock { AgentWorktreeConventions.claude } else { nil }
-        let byPath = AgentWorktreeConventions.all.first { convention in
+        let byLock: AgentWorktreeConvention? =
+            if case .agentLock(let held) = lock { context.agents[held.agent]?.worktrees } else { nil }
+        let byPath = conventions.first { convention in
             convention.pathRules.contains { rule in
                 folders(for: rule, toplevels: toplevels, context: context).contains {
                     relativeComponents(path, under: $0)?.isEmpty == false
@@ -128,12 +134,16 @@ package enum WorktreeClassifier {
         guard let convention = byGitdir ?? byLock ?? byPath else {
             return .external
         }
-        return .agent(
-            AgentWorktreeOwner(
-                agent: convention.id,
-                displayName: convention.displayName,
-                isDisposable: convention.isDisposable(name: URL(filePath: path).lastPathComponent)
-            )
+        return .agent(owner(path, convention: convention))
+    }
+
+    /// The owner of the copy at `path` an agent with `convention` made.
+    private static func owner(_ path: String, convention: AgentWorktreeConvention) -> AgentWorktreeOwner {
+        AgentWorktreeOwner(
+            agent: convention.id,
+            displayName: convention.displayName,
+            isDisposable: convention.isDisposable(name: URL(filePath: path).lastPathComponent),
+            locksCopies: convention.locksCopies
         )
     }
 
@@ -225,7 +235,7 @@ package enum WorktreeClassifier {
         case .workspace, .legacyWorkspace, .agent:
             break
         }
-        // The hook's fallback puts a subagent's copy in the main checkout's `.claude/worktrees` even
+        // The hook's fallback puts a subagent's copy in the agent's own folder of the main checkout even
         // when a workspace asked for it: the marker knows better than the folder.
         if marker?.createdBy == .subagent, let parent = marker?.parent {
             return URL(filePath: parent, directoryHint: .isDirectory)

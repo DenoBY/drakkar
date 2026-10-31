@@ -24,11 +24,13 @@ package enum DrakkarMCPTools {
 
     /// Returns the tool definitions for `tools/list`.
     ///
-    /// - Parameter branchTypes: The branch types from Settings, the values `type` accepts; an empty
-    ///   list leaves `type` free.
+    /// - Parameters:
+    ///   - branchTypes: The branch types from Settings, the values `type` accepts; an empty list leaves
+    ///     `type` free.
+    ///   - agents: The agents whose synced files the descriptions name.
     /// - Returns: `create_workspaces`, `list_workspaces`, `workspace_status`, `workspace_info`,
     ///   `merge_workspace`, `delete_workspace`, `add_workspace_project`.
-    package static func definitions(branchTypes: [String]) -> [MCPTool] {
+    package static func definitions(branchTypes: [String], agents: AgentRegistry) -> [MCPTool] {
         [
             MCPTool(
                 name: createWorkspaces,
@@ -87,55 +89,65 @@ package enum DrakkarMCPTools {
                     + "which you read in place, read-only, at their original paths (read_only).",
                 inputSchema: emptySchema
             ),
-            mergeDefinition,
+            mergeDefinition(agents: agents),
             deleteDefinition,
             addProjectDefinition,
         ]
     }
 
     /// `merge_workspace`: what Merge in Drakkar's Review does, for when the user asks the agent to merge.
-    private static let mergeDefinition = MCPTool(
-        name: mergeWorkspace,
-        description: "Merge a Drakkar workspace's branch into the branch it merges into (its parent "
-            + "workspace's, else the branch it was made from), as Merge in Drakkar's Review does: a merge commit, "
-            + "checked for conflicts first, carrying the workspace's synced files (CLAUDE.md, .claude); a branch "
-            + "checked out in another workspace or folder is not merged into. Use "
-            + "ONLY when the user asks you to merge; never on your own initiative. An agent in a workspace may "
-            + "merge only its own workspace and its child workspaces; the agent in the main checkout may merge any "
-            + "workspace of the project. A workspace with uncommitted changes or a working agent is not merged. On "
-            + "conflicts nothing is merged and the answer says how to resolve them; call it again once they are "
-            + "resolved. In a project of several repositories it merges each project of the workspace that has "
-            + "commits into the branch that project was made from: all are checked for conflicts first, then all are "
-            + "merged or none, and the answer goes project by project.",
-        inputSchema: [
-            "type": "object",
-            "properties": [
-                "workspace": [
-                    "type": "string",
-                    "description": .string(
-                        "Workspace name as list_workspaces gives it, e.g. login-form; omit for your own workspace."
-                    ),
+    private static func mergeDefinition(agents: AgentRegistry) -> MCPTool {
+        MCPTool(
+            name: mergeWorkspace,
+            description: "Merge a Drakkar workspace's branch into the branch it merges into (its parent "
+                + "workspace's, else the branch it was made from), as Merge in Drakkar's Review does: a merge commit, "
+                + "checked for conflicts first, carrying the workspace's synced files (\(syncedExamples(agents))); a "
+                + "branch checked out in another workspace or folder is not merged into. Use "
+                + "ONLY when the user asks you to merge; never on your own initiative. An agent in a workspace may "
+                + "merge only its own workspace and its child workspaces; the agent in the main checkout may merge any "
+                + "workspace of the project. A workspace with uncommitted changes or a working agent is not merged. On "
+                + "conflicts nothing is merged and the answer says how to resolve them; call it again once they are "
+                + "resolved. In a project of several repositories it merges each project of the workspace that has "
+                + "commits into the branch that project was made from: all are checked for conflicts first, then all are "
+                + "merged or none, and the answer goes project by project.",
+            inputSchema: [
+                "type": "object",
+                "properties": [
+                    "workspace": [
+                        "type": "string",
+                        "description": .string(
+                            "Workspace name as list_workspaces gives it, e.g. login-form; omit for your own workspace."
+                        ),
+                    ],
+                    "delete": [
+                        "type": "boolean",
+                        "description": .string(
+                            "Delete the workspace and its branch after the merge, only if the user asked for that; "
+                                + "your own workspace goes when you finish your turn. It stays when anything would be "
+                                + "lost, and the answer says why."
+                        ),
+                    ],
+                    "title": [
+                        "type": "string",
+                        "description": .string(
+                            "Title of the merge commit, `Merge <branch>: <title>`: one line, at most "
+                                + "\(ChildMergeMessage.titleLimit) characters, saying what the branch did as a whole, "
+                                + "e.g. Add the login form; omit for the subject of the branch's first commit."
+                        ),
+                    ],
                 ],
-                "delete": [
-                    "type": "boolean",
-                    "description": .string(
-                        "Delete the workspace and its branch after the merge, only if the user asked for that; "
-                            + "your own workspace goes when you finish your turn. It stays when anything would be "
-                            + "lost, and the answer says why."
-                    ),
-                ],
-                "title": [
-                    "type": "string",
-                    "description": .string(
-                        "Title of the merge commit, `Merge <branch>: <title>`: one line, at most "
-                            + "\(ChildMergeMessage.titleLimit) characters, saying what the branch did as a whole, "
-                            + "e.g. Add the login form; omit for the subject of the branch's first commit."
-                    ),
-                ],
-            ],
-            "additionalProperties": false,
-        ]
-    )
+                "additionalProperties": false,
+            ]
+        )
+    }
+
+    /// Each agent's first synced file and first synced folder, such as `CLAUDE.md, .claude`.
+    private static func syncedExamples(_ agents: AgentRegistry) -> String {
+        agents.fileSets.flatMap { files in
+            [files.roots.first { !files.folders.contains($0) }, files.roots.first { files.folders.contains($0) }]
+                .compactMap(\.self)
+        }.joined(separator: ", ")
+    }
 
     /// `delete_workspace`: what Delete in Drakkar's Review does, without a merge, for when the user asks the
     /// agent to delete a workspace.

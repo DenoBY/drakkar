@@ -141,7 +141,10 @@ struct ReviewCompareTests {
             refs,
             branch: nil,
             found: nil,
-            busy: BusyBranches(agentCopies: ["worktree-named"])
+            busy: BusyBranches(
+                agentCopies: ["worktree-named"],
+                agentPrefixes: AgentAdapters.registry.worktreeConventions.flatMap(\.provingBranchPrefixes)
+            )
         )
         #expect(choices.map(\.name) == ["develop", "worktree-mine"])
     }

@@ -86,7 +86,7 @@ struct MCPProtocolTests {
         #expect(step(#"{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}"#) == .listTools(id: .number(3)))
         let data = MCPProtocol.toolsResponse(
             id: .number(3),
-            tools: DrakkarMCPTools.definitions(branchTypes: ["feature"])
+            tools: DrakkarMCPTools.definitions(branchTypes: ["feature"], agents: TestAgents.registry)
         )
         let tools = try #require(try json(data)["result"]?["tools"]?.arrayValue)
         #expect(
@@ -106,7 +106,9 @@ struct MCPProtocolTests {
     @Test("create_workspaces takes the branch types from Settings, and projects on each task")
     func createSchema() throws {
         let tool = try #require(
-            DrakkarMCPTools.definitions(branchTypes: ["feature", "hotfix"]).first { $0.name == "create_workspaces" }
+            DrakkarMCPTools.definitions(branchTypes: ["feature", "hotfix"], agents: TestAgents.registry).first {
+                $0.name == "create_workspaces"
+            }
         )
         let items = try #require(tool.inputSchema.value(atPath: "properties.tasks.items"))
         #expect(items.value(atPath: "properties.type.enum") == ["feature", "hotfix"])
@@ -117,14 +119,20 @@ struct MCPProtocolTests {
         #expect(items["required"] == ["task", "name", "type"])
         #expect(tool.inputSchema.value(atPath: "properties.tasks.minItems") == 1)
 
-        let free = try #require(DrakkarMCPTools.definitions(branchTypes: []).first { $0.name == "create_workspaces" })
+        let free = try #require(
+            DrakkarMCPTools.definitions(branchTypes: [], agents: TestAgents.registry).first {
+                $0.name == "create_workspaces"
+            }
+        )
         #expect(free.inputSchema.value(atPath: "properties.tasks.items.properties.type.enum") == nil)
     }
 
     @Test("merge_workspace says it is only for a merge the user asks for, and takes a workspace, delete and title")
     func mergeSchema() throws {
         let tool = try #require(
-            DrakkarMCPTools.definitions(branchTypes: []).first { $0.name == DrakkarMCPTools.mergeWorkspace }
+            DrakkarMCPTools.definitions(branchTypes: [], agents: TestAgents.registry).first {
+                $0.name == DrakkarMCPTools.mergeWorkspace
+            }
         )
         #expect(tool.description.contains("Use ONLY when the user asks you to merge; never on your own initiative."))
         #expect(tool.inputSchema.value(atPath: "properties.workspace.type") == "string")
@@ -136,7 +144,9 @@ struct MCPProtocolTests {
     @Test("delete_workspace says it is only for a delete the user asks for, and takes only a workspace")
     func deleteSchema() throws {
         let tool = try #require(
-            DrakkarMCPTools.definitions(branchTypes: []).first { $0.name == DrakkarMCPTools.deleteWorkspace }
+            DrakkarMCPTools.definitions(branchTypes: [], agents: TestAgents.registry).first {
+                $0.name == DrakkarMCPTools.deleteWorkspace
+            }
         )
         #expect(
             tool.description.contains("Use ONLY when the user asks you to delete it; never on your own initiative.")
@@ -153,7 +163,9 @@ struct MCPProtocolTests {
     @Test("add_workspace_project takes a required project and an optional workspace, and is a known tool")
     func addProjectSchema() throws {
         let tool = try #require(
-            DrakkarMCPTools.definitions(branchTypes: []).first { $0.name == DrakkarMCPTools.addWorkspaceProject }
+            DrakkarMCPTools.definitions(branchTypes: [], agents: TestAgents.registry).first {
+                $0.name == DrakkarMCPTools.addWorkspaceProject
+            }
         )
         #expect(tool.description.contains("several repositories"))
         #expect(tool.inputSchema.value(atPath: "properties.project.type") == "string")

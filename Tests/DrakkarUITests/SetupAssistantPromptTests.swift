@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarServices
 import Foundation
 import Testing
 
@@ -21,7 +22,10 @@ struct SetupAssistantPromptTests {
         )
     }
 
-    private let prompt = SetupAssistant.prompt(current: Self.settings(setup: nil, copy: WorkspaceConfig.defaultCopy))
+    private let prompt = SetupAssistant.prompt(
+        current: Self.settings(setup: nil, copy: AgentAdapters.registry.defaultCopy),
+        agents: AgentAdapters.registry
+    )
 
     @Test("The request saves through Drakkar's tool with the arguments it takes, not by writing a file")
     func savesThroughTool() {
@@ -44,7 +48,7 @@ struct SetupAssistantPromptTests {
     func settingsLocalInCopy() {
         #expect(prompt.contains("Keep .claude/settings.local.json in \"copy\" in the mode copy"))
         #expect(prompt.contains("a synced .claude/ never brings it."))
-        #expect(AgentFileSet.claude.neverCarried.contains(".claude/settings.local.json"))
+        #expect(ClaudeAgent.files.neverCarried.contains(".claude/settings.local.json"))
     }
 
     @Test("The request says how to choose copied or synced, what syncs or waits for Allow, and leaves presets")
@@ -63,7 +67,10 @@ struct SetupAssistantPromptTests {
 
     @Test("The request ends with the settings the project has now, as JSON")
     func endsWithCurrentSettings() throws {
-        let current = SetupAssistant.prompt(current: Self.settings(setup: "npm ci", copy: [".env*", "vendor/"]))
+        let current = SetupAssistant.prompt(
+            current: Self.settings(setup: "npm ci", copy: [".env*", "vendor/"]),
+            agents: AgentAdapters.registry
+        )
         let marker = "Current settings: "
         let range = try #require(current.range(of: marker, options: .backwards))
         let json = try #require(current[range.upperBound...].data(using: .utf8))
@@ -76,7 +83,7 @@ struct SetupAssistantPromptTests {
         var synced = Self.settings(setup: nil, copy: [".env*"])
         synced.sync = ["notes"]
         synced.fullSetup = "bash .drakkar/db-from-main.sh"
-        let withSync = SetupAssistant.prompt(current: synced)
+        let withSync = SetupAssistant.prompt(current: synced, agents: AgentAdapters.registry)
         let expected =
             #"{"copy":[".env*",{"mode":"sync","path":"notes"}],"full_setup":"bash .drakkar/db-from-main.sh","#
             + #""setup":null,"teardown":null}"#
@@ -201,7 +208,12 @@ struct SetupAssistantPromptTests {
 
     @Test("The request about a project of a folder names it and the folder, saves with its name, lists the places")
     func projectOfFolder() {
-        let prompt = SetupAssistant.prompt(project: "xyz-backend", folder: "xyz", places: Self.folderPlaces)
+        let prompt = SetupAssistant.prompt(
+            project: "xyz-backend",
+            folder: "xyz",
+            places: Self.folderPlaces,
+            agents: AgentAdapters.registry
+        )
         #expect(
             prompt.hasPrefix(
                 "Set up Drakkar workspaces for the project xyz-backend of the folder xyz, a folder of several "
@@ -209,7 +221,12 @@ struct SetupAssistantPromptTests {
                     + "\"xyz-backend\", not by writing a file: \"setup\""
             )
         )
-        #expect(prompt.contains("\n" + WorkspaceSetupGuide.rules + "\n\n" + WorkspaceSetupGuide.folderRules))
+        #expect(
+            prompt.contains(
+                "\n" + WorkspaceSetupGuide.rules(agents: AgentAdapters.registry) + "\n\n"
+                    + WorkspaceSetupGuide.folderRules
+            )
+        )
         #expect(prompt.hasSuffix("\n\nProjects of xyz by place:\n0 auth\n1 xyz-backend\n2 xyz-local-docker"))
     }
 
@@ -221,7 +238,8 @@ struct SetupAssistantPromptTests {
             settings: [
                 ("xyz-backend", Self.settings(setup: "composer install", copy: [".env"])),
                 ("auth", Self.settings(setup: nil, copy: [])),
-            ]
+            ],
+            agents: AgentAdapters.registry
         )
         #expect(
             prompt.hasPrefix(
@@ -230,7 +248,12 @@ struct SetupAssistantPromptTests {
                     + "\"project\", not by writing a file:"
             )
         )
-        #expect(prompt.contains("\n" + WorkspaceSetupGuide.rules + "\n\n" + WorkspaceSetupGuide.folderRules + "\n\n"))
+        #expect(
+            prompt.contains(
+                "\n" + WorkspaceSetupGuide.rules(agents: AgentAdapters.registry) + "\n\n"
+                    + WorkspaceSetupGuide.folderRules + "\n\n"
+            )
+        )
         let lines = try #require(
             prompt.components(separatedBy: "Projects of xyz by place, with their current settings:\n").last
         )
@@ -279,7 +302,7 @@ struct SetupAssistantPromptTests {
             WorkspaceEnvironment.port, WorkspaceEnvironment.portBase, WorkspaceEnvironment.portCount,
             WorkspaceEnvironment.projects, WorkspaceEnvironment.groupPortBase,
         ]
-        let request = WorkspaceSetupGuide.request(allProjectsOf: "xyz")
+        let request = WorkspaceSetupGuide.request(allProjectsOf: "xyz", agents: AgentAdapters.registry)
         let named = Set(request.matches(of: /\$([A-Z_]+)/).map { String($0.output.1) })
         #expect(named.isSuperset(of: [WorkspaceEnvironment.projects, WorkspaceEnvironment.groupPortBase]))
         #expect(named.subtracting(known).isEmpty, "unknown: \(named.subtracting(known).sorted())")
@@ -300,10 +323,14 @@ struct SetupAssistantPromptTests {
         #expect(root.isPlainRoot)
 
         let about = SetupAssistant.prompt(for: backend)
-        #expect(about.hasPrefix(WorkspaceSetupGuide.request(project: "xyz-backend", folder: "xyz")))
+        #expect(
+            about.hasPrefix(
+                WorkspaceSetupGuide.request(project: "xyz-backend", folder: "xyz", agents: AgentAdapters.registry)
+            )
+        )
         #expect(about.contains("Projects of xyz by place:\n0 auth\n1 xyz-backend\n\nCurrent settings: {"))
         let all = SetupAssistant.prompt(for: root)
-        #expect(all.hasPrefix(WorkspaceSetupGuide.request(allProjectsOf: "xyz")))
+        #expect(all.hasPrefix(WorkspaceSetupGuide.request(allProjectsOf: "xyz", agents: AgentAdapters.registry)))
         #expect(all.contains("Projects of xyz by place, with their current settings:\n0 auth: {"))
         #expect(all.contains("\n1 xyz-backend: {"))
 

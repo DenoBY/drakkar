@@ -99,25 +99,11 @@ package struct ClaudeHome: Sendable, Hashable {
 
     /// The path without a trailing slash, as Claude Code records a working directory.
     static func plainPath(of directory: URL) -> String {
-        let path = directory.path(percentEncoded: false)
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        FilePaths.plainPath(of: directory)
     }
 
-    /// The path with symlinks resolved by `realpath(3)`.
-    ///
-    /// `URL.resolvingSymlinksInPath()` turns `/private/var` back into `/var`, the opposite of what
-    /// Claude Code (and git) print. A path that does not exist, such as a session's working directory
-    /// deleted since, resolves through the nearest folder above it that does, so both spellings of it
-    /// still compare equal.
+    /// The path with symlinks resolved, as Claude Code names a transcript folder (``FilePaths/realPath(of:)``).
     static func realPath(of directory: URL) -> String {
-        let path = plainPath(of: directory)
-        if let resolved = realpath(path, nil) {
-            defer { free(resolved) }
-            return String(cString: resolved)
-        }
-        let parent = (path as NSString).deletingLastPathComponent
-        guard !parent.isEmpty, parent != path else { return path }
-        return (realPath(of: URL(filePath: parent, directoryHint: .isDirectory)) as NSString)
-            .appendingPathComponent((path as NSString).lastPathComponent)
+        FilePaths.realPath(of: directory)
     }
 }

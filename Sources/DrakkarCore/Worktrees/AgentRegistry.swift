@@ -1,0 +1,133 @@
+import Foundation
+
+/// What an agent's adapter tells general code about the agent's files, copies and locks.
+package struct AgentProfile: Sendable {
+    package var kind: AgentKind
+    /// The files the agent reads its instructions and settings from, which workspaces sync.
+    package var files: AgentFileSet
+    /// Where the agent puts its copies and what it leaves in their gitdir.
+    package var worktrees: AgentWorktreeConvention
+    /// Copy-list lines a project copies when it names none, such as the agent's settings a workspace keeps
+    /// its own.
+    package var defaultCopy: [String]
+    /// Reads a reason the agent gives `git worktree lock`; `nil` for one it did not write.
+    package var readLock: @Sendable (String) -> AgentLock?
+
+    package init(
+        kind: AgentKind,
+        files: AgentFileSet,
+        worktrees: AgentWorktreeConvention,
+        defaultCopy: [String] = [],
+        readLock: @escaping @Sendable (String) -> AgentLock? = { _ in nil }
+    ) {
+        self.kind = kind
+        self.files = files
+        self.worktrees = worktrees
+        self.defaultCopy = defaultCopy
+        self.readLock = readLock
+    }
+}
+
+/// The agents Drakkar runs, by kind, as their adapters describe them; the composition root makes it and
+/// hands it to the code that needs their files, copies or locks.
+package struct AgentRegistry: Sendable {
+    private let profiles: [AgentKind: AgentProfile]
+
+    /// Makes the registry; a later profile of the same kind replaces an earlier one.
+    package init(_ profiles: [AgentProfile]) {
+        self.profiles = Dictionary(profiles.map { ($0.kind, $0) }) { _, later in later }
+    }
+
+    /// The profile of an agent, `nil` for a kind no adapter describes.
+    package subscript(kind: AgentKind) -> AgentProfile? {
+        profiles[kind]
+    }
+
+    /// Every profile, in the order of ``AgentKind/agents``.
+    package var all: [AgentProfile] {
+        AgentKind.agents.compactMap { profiles[$0] }
+    }
+
+    /// The files of every agent, in the agents' order.
+    package var fileSets: [AgentFileSet] {
+        all.map(\.files)
+    }
+
+    /// The files of the agent with the id a copy's record names (``AgentFileSet/agent``).
+    package func fileSet(agent: String) -> AgentFileSet? {
+        fileSets.first { $0.agent == agent }
+    }
+
+    /// The roots of every agent's files as presets of the copy list, in the agents' order.
+    package var presets: [SyncPreset] {
+        fileSets.flatMap { files in
+            files.roots.map {
+                SyncPreset(path: $0, agent: files.agent, reader: files.reader, isFolder: files.folders.contains($0))
+            }
+        }
+    }
+
+    /// The preset a copy-list line names, such as `.claude` for `/.claude/`; `nil` for any other line.
+    package func preset(named line: String) -> SyncPreset? {
+        let path = WorkspaceCopyList.normalizedPath(line)
+        return presets.first { $0.path == path }
+    }
+
+    /// Presets that stand for the rest in a sentence, such as `.claude/ and CLAUDE.md`: each agent's first
+    /// folder and first file.
+    package var presetExamples: String {
+        let presets = presets
+        let shown = fileSets.flatMap { files in
+            let own = presets.filter { $0.agent == files.agent }
+            return [own.first(where: \.isFolder), own.first { !$0.isFolder }].compactMap { $0?.shownPath }
+        }
+        return Self.sentence(shown)
+    }
+
+    /// Every agent's roots as text names them, such as `CLAUDE.md, .claude/ and CLAUDE.local.md`.
+    ///
+    /// - Parameter slash: Whether a folder is written with its `/`.
+    /// - Returns: The roots joined as a sentence does.
+    package func rootsSentence(slash: Bool) -> String {
+        Self.sentence(presets.map { slash ? $0.shownPath : $0.path })
+    }
+
+    /// What a project copies when it names nothing: local env files and each agent's settings that a
+    /// workspace keeps its own.
+    package var defaultCopy: [String] {
+        [".env*"] + all.flatMap(\.defaultCopy)
+    }
+
+    /// The worktree conventions of the agents Drakkar runs, then those it only recognises, in the order a
+    /// path rule is tried.
+    package var worktreeConventions: [AgentWorktreeConvention] {
+        all.map(\.worktrees) + AgentWorktreeConventions.recognized
+    }
+
+    /// The folders inside a checkout where the agents Drakkar runs put their own copies, such as
+    /// `.claude/worktrees`.
+    package var copyFolders: [String] {
+        all.flatMap { profile in
+            profile.worktrees.pathRules.compactMap { rule in
+                if case .insideWorktree(let folder) = rule { folder } else { nil }
+            }
+        }
+    }
+
+    /// The convention of the agent whose `WorktreeCreate` hook makes subagents' copies under the workspace
+    /// root: the default agent, as a copy's marker names no other.
+    package var copyMaker: AgentWorktreeConvention? {
+        self[.defaultAgent]?.worktrees
+    }
+
+    /// Reads a lock reason with each agent's adapter; `nil` when none of them wrote it.
+    package func readLock(_ reason: String) -> AgentLock? {
+        all.lazy.compactMap { $0.readLock(reason) }.first
+    }
+
+    /// Joins words as a sentence does: `a`, `a and b`, `a, b and c`.
+    private static func sentence(_ words: [String]) -> String {
+        guard let last = words.last else { return "" }
+        return words.count == 1 ? last : words.dropLast().joined(separator: ", ") + " and " + last
+    }
+}

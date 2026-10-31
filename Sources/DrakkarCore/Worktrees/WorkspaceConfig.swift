@@ -11,7 +11,8 @@ package struct WorkspaceConfig: Sendable, Hashable, Codable {
     /// The command that brings a workspace made with the light ``setup`` to the full one, such as with
     /// the main checkout's real data; it runs only when the user or the agent asks.
     package var fullSetup: String?
-    /// Paths and globs relative to the repository root, copied from the main checkout.
+    /// Paths and globs relative to the repository root, copied from the main checkout; `nil` copies
+    /// ``AgentRegistry/defaultCopy``.
     package var copy: [String]?
     /// Paths relative to the repository root synced into workspaces (``CopyMode/sync``); `nil` in a
     /// file written before lines had modes (``WorkspaceCopyList/init(stored:sync:removedPresets:)``).
@@ -23,10 +24,6 @@ package struct WorkspaceConfig: Sendable, Hashable, Codable {
     package static let relativePath = ".drakkar/workspace.json"
     /// Claude Code's list of ignored files to copy into worktrees, relative to the repository root.
     package static let worktreeIncludePath = ".worktreeinclude"
-    /// What is copied when the project names nothing: local env and agent settings that git ignores.
-    ///
-    /// `.claude/settings.local.json` is a workspace's own: a synced `.claude` never carries it.
-    package static let defaultCopy = [".env*", ".claude/settings.local.json"]
 
     package init(
         setup: String? = nil,

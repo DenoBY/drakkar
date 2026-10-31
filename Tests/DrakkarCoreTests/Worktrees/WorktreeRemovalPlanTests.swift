@@ -227,16 +227,16 @@ struct WorktreeRemovalPlanTests {
 
     @Test("A live Claude lock needs confirmation, then is unlocked before removal")
     func liveClaudeLock() throws {
-        let lock = WorktreeLock.claude(holder: .agent, name: "a1", pid: 42, start: nil)
+        let lock = WorktreeLock.agentLock(AgentLock(agent: .claude, holder: .subagent, name: "a1", pid: 42, start: nil))
         let worktrees = [main, workspace, agent(lock: lock)]
         let facts = [
             Self.wsPath: RemovalFacts(mergedIntoBase: true),
-            Self.agentPath: RemovalFacts(busy: [.claudeLock(alive: true)], mergedIntoBase: true),
+            Self.agentPath: RemovalFacts(busy: [.agentLock(agent: .claude, alive: true)], mergedIntoBase: true),
         ]
         let asked = try #require(summaryOf(try plan(Self.wsPath, worktrees, facts: facts)))
         #expect(asked.isBusy)
         #expect(!asked.losesWork)
-        #expect(asked.entries.first?.busy == [.claudeLock(alive: true)])
+        #expect(asked.entries.first?.busy == [.agentLock(agent: .claude, alive: true)])
 
         let confirmed = try plan(Self.wsPath, worktrees, facts: facts, choice: RemovalChoice(confirmedBusy: true))
         #expect(
@@ -251,19 +251,19 @@ struct WorktreeRemovalPlanTests {
     }
 
     @Test("A Claude lock without word on its process counts as live")
-    func claudeLockWithoutFacts() throws {
-        let lock = WorktreeLock.claude(holder: .agent, name: "a1", pid: 42, start: nil)
+    func agentLockWithoutFacts() throws {
+        let lock = WorktreeLock.agentLock(AgentLock(agent: .claude, holder: .subagent, name: "a1", pid: 42, start: nil))
         let result = try plan(
             Self.wsPath,
             [main, workspace, agent(lock: lock)],
             facts: [Self.wsPath: RemovalFacts(), Self.agentPath: RemovalFacts()]
         )
-        #expect(summaryOf(result)?.entries.first?.busy == [.claudeLock(alive: true)])
+        #expect(summaryOf(result)?.entries.first?.busy == [.agentLock(agent: .claude, alive: true)])
     }
 
     @Test("A dead Claude lock and a Drakkar lock are unlocked without confirmation")
     func deadClaudeLock() throws {
-        let lock = WorktreeLock.claude(holder: .agent, name: "a1", pid: 42, start: nil)
+        let lock = WorktreeLock.agentLock(AgentLock(agent: .claude, holder: .subagent, name: "a1", pid: 42, start: nil))
         let drakkarLocked = classified(
             Self.wsPath,
             kind: .workspace,
@@ -274,7 +274,10 @@ struct WorktreeRemovalPlanTests {
         let result = try plan(
             Self.wsPath,
             [main, drakkarLocked, agent(lock: lock)],
-            facts: [Self.wsPath: RemovalFacts(), Self.agentPath: RemovalFacts(busy: [.claudeLock(alive: false)])],
+            facts: [
+                Self.wsPath: RemovalFacts(),
+                Self.agentPath: RemovalFacts(busy: [.agentLock(agent: .claude, alive: false)]),
+            ],
             choice: RemovalChoice(deleteBranch: .keep)
         )
         #expect(

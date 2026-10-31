@@ -133,6 +133,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var repositoryRetry: Task<Void, Never>?
     @ObservationIgnored var repositoryRetryDelay: Duration?
     @ObservationIgnored let services: StoreServices
+    /// What the agents' adapters tell about their files, copies and locks.
+    package var agents: AgentRegistry { services.agents }
     /// The terminal tab each copy showed last, by the copy's path: a click on its row opens it.
     @ObservationIgnored var lastTabIDs: [URL: UUID] = [:]
     /// Focus changes so far; stamps ``PaneModel/focusOrder``.

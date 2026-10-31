@@ -19,6 +19,11 @@ package struct AgentWorktreeConvention: Sendable, Hashable, Identifiable {
     package var gitdirMarkers: [String]
     /// Branch prefixes the agent uses: a hint for the UI, never proof of the owner on their own.
     package var branchPrefixes: [String]
+    /// Branch prefixes that prove a branch is the agent's without a copy checking it out: `branchPrefixes`
+    /// unless one of those is generic, such as Claude Code's `worktree-`.
+    package var provingBranchPrefixes: [String]
+    /// True when the agent locks each copy while it works there, so a copy without its lock was released.
+    package var locksCopies: Bool
     /// Regular expressions matching the whole folder name of a worktree the agent throws away itself.
     package var disposableNames: [String]
 
@@ -28,6 +33,8 @@ package struct AgentWorktreeConvention: Sendable, Hashable, Identifiable {
         pathRules: [PathRule],
         gitdirMarkers: [String] = [],
         branchPrefixes: [String] = [],
+        provingBranchPrefixes: [String]? = nil,
+        locksCopies: Bool = false,
         disposableNames: [String] = []
     ) {
         self.id = id
@@ -35,36 +42,25 @@ package struct AgentWorktreeConvention: Sendable, Hashable, Identifiable {
         self.pathRules = pathRules
         self.gitdirMarkers = gitdirMarkers
         self.branchPrefixes = branchPrefixes
+        self.provingBranchPrefixes = provingBranchPrefixes ?? branchPrefixes
+        self.locksCopies = locksCopies
         self.disposableNames = disposableNames
     }
 
     /// Returns whether a worktree folder name is one the agent removes on its own when done.
     package func isDisposable(name: String) -> Bool {
         disposableNames.contains { pattern in
-            // The patterns are constants below; one that does not compile simply matches nothing.
+            // The patterns are constants of the conventions; one that does not compile simply matches nothing.
             (try? Regex(pattern)).flatMap { name.wholeMatch(of: $0) } != nil
         }
     }
 }
 
-/// The worktree conventions of the coding agents Drakkar recognises.
+/// The worktree conventions of coding agents Drakkar recognises but does not run; those of the agents it
+/// runs come from their adapters (``AgentRegistry/worktreeConventions``).
 package enum AgentWorktreeConventions {
-    /// Claude Code: `--worktree` sessions and subagent isolation.
-    package static let claude = AgentWorktreeConvention(
-        id: "claude",
-        displayName: "Claude",
-        pathRules: [.insideWorktree(".claude/worktrees")],
-        gitdirMarkers: ["CLAUDE_BASE"],
-        branchPrefixes: ["worktree-"],
-        // Subagents (`agent-a` + 7 or 16 hex), workflows, background jobs and bridge sessions.
-        disposableNames: [
-            "agent-a(?:[0-9a-f]{7}|[0-9a-f]{16})", "wf_.+", "bg-.+", "job-.+", "bridge-.+",
-        ]
-    )
-
-    /// Every known agent, in the order a path rule is tried.
-    package static let all: [AgentWorktreeConvention] = [
-        claude,
+    /// The agents in the order a path rule is tried, after the ones Drakkar runs.
+    package static let recognized: [AgentWorktreeConvention] = [
         AgentWorktreeConvention(
             id: "codex",
             displayName: "Codex",
@@ -102,9 +98,4 @@ package enum AgentWorktreeConventions {
             gitdirMarkers: ["paseo"]
         ),
     ]
-
-    /// Returns the convention with the given id.
-    package static func convention(id: String) -> AgentWorktreeConvention? {
-        all.first { $0.id == id }
-    }
 }

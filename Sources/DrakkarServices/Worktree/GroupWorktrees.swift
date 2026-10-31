@@ -162,7 +162,10 @@ enum WorktreeGroupPath {
 package enum RootFileLinks {
     /// Names never linked: git's folder, Finder's file, the agents' files and Drakkar's folder.
     static var ownNames: Set<String> {
-        Set([".git", ".DS_Store", DrakkarFolder.name, PlainWorkspaceNotes.name] + AgentFileSet.all.flatMap(\.roots))
+        Set(
+            [".git", ".DS_Store", DrakkarFolder.name, PlainWorkspaceNotes.name]
+                + AgentAdapters.registry.fileSets.flatMap(\.roots)
+        )
     }
 
     /// Links each of the entries `names` of `root` that `folder` lacks into it, by the same name.

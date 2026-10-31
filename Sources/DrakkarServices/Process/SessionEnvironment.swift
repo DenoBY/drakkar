@@ -1,23 +1,43 @@
 import DrakkarCore
 import Foundation
 
+/// The variables an agent's session sets for what it runs, as its adapter names them.
+package struct SessionVariables: Sendable, Hashable {
+    /// Whole names, such as `CLAUDECODE`.
+    package var names: Set<String>
+    /// The prefix of the rest, such as `CLAUDE_CODE_`.
+    package var prefix: String
+    /// Prefixed variables that are the user's own configuration, not session state, by their prefix.
+    package var keptPrefixes: [String]
+    /// Prefixed variables that are the user's own configuration, by name.
+    package var keptNames: Set<String>
+
+    package init(names: Set<String>, prefix: String, keptPrefixes: [String] = [], keptNames: Set<String> = []) {
+        self.names = names
+        self.prefix = prefix
+        self.keptPrefixes = keptPrefixes
+        self.keptNames = keptNames
+    }
+
+    /// True when `name` is one of the session's variables.
+    package func contains(_ name: String) -> Bool {
+        if names.contains(name) { return true }
+        guard name.hasPrefix(prefix), !keptNames.contains(name) else { return false }
+        return !keptPrefixes.contains { name.hasPrefix($0) }
+    }
+}
+
 /// Removes from an environment what Drakkar inherits from the terminal it was started in.
 ///
-/// Drakkar started from a terminal that runs Claude Code (`open` in a session) inherits that
-/// session's variables. Passed on, `CLAUDE_CODE_CHILD_SESSION` makes every `claude` Drakkar starts
-/// switch transcript saving off. Started from a workspace's pane, it inherits that workspace's variables,
-/// its name and block of ports among them: libghostty and setup only add a workspace's own, so the
-/// main checkout, other worktrees and workspaces without a block or a link would look like that one.
+/// Drakkar started from a terminal that runs an agent (`open` in a session) inherits that session's
+/// variables (``AgentAdapters/sessionVariables``), which would change how the agents Drakkar starts behave.
+/// Started from a workspace's pane, it inherits that workspace's variables, its name and block of ports
+/// among them: libghostty and setup only add a workspace's own, so the main checkout, other worktrees and
+/// workspaces without a block or a link would look like that one.
 package enum SessionEnvironment {
-    private static let markers: Set<String> = ["CLAUDECODE", "CLAUDE_PID"]
-    private static let sessionPrefix = "CLAUDE_CODE_"
-    /// `CLAUDE_CODE_*` variables that are the user's own configuration, not session state.
-    private static let userPrefixes = ["CLAUDE_CODE_USE_"]
-    private static let userNames: Set<String> = ["CLAUDE_CODE_OAUTH_TOKEN"]
-
-    /// Removes a foreign Claude Code session's and a workspace's variables from `environment`.
+    /// Removes a foreign agent session's and a workspace's variables from `environment`.
     ///
-    /// - Returns: `environment` without the variables of a foreign Claude Code session and of a workspace.
+    /// - Returns: `environment` without the variables of a foreign agent session and of a workspace.
     package static func cleaned(_ environment: [String: String]) -> [String: String] {
         environment.filter { !isForeign($0.key) }
     }
@@ -36,8 +56,6 @@ package enum SessionEnvironment {
     }
 
     private static func isForeign(_ name: String) -> Bool {
-        if markers.contains(name) || WorkspaceEnvironment.isWorkspaceVariable(name) { return true }
-        guard name.hasPrefix(sessionPrefix), !userNames.contains(name) else { return false }
-        return !userPrefixes.contains { name.hasPrefix($0) }
+        WorkspaceEnvironment.isWorkspaceVariable(name) || AgentAdapters.sessionVariables.contains { $0.contains(name) }
     }
 }

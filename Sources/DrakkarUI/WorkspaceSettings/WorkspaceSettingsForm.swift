@@ -76,7 +76,7 @@ final class WorkspaceSettingsForm {
     @ObservationIgnored weak var project: ProjectStore?
     private var draft: WorkspaceSettingsDraft
     /// What the main checkout says about the lines and the presets, as last read.
-    private(set) var disk = CopyListDisk()
+    private(set) var disk: CopyListDisk
     /// Where each line stays while the sheet is open, by ``WorkspaceCopyRow/orderKey``: taken when the list
     /// is read, so a line whose mode changes keeps its place; lines added since go last.
     private var order: [String]?
@@ -96,6 +96,7 @@ final class WorkspaceSettingsForm {
         self.project = project
         self.place = place
         draft = WorkspaceSettingsDraft(project.workspaceSettings())
+        disk = CopyListDisk(presets: project.agents.presets, defaultCopy: project.agents.defaultCopy)
         projectName = project.project.name
         Task { [weak self] in await self?.load() }
     }
@@ -254,10 +255,11 @@ final class WorkspaceSettingsForm {
         let read = factsReads
         let paths = draft.rows.map(\.path)
         let facts = await project.copyListFacts(for: paths)
-        let found = await project.copyMatches(paths + SyncPreset.all.map(\.path))
+        let agents = project.agents
+        let found = await project.copyMatches(paths + agents.presets.map(\.path))
         // Re-check after await: a later read, for lines added meanwhile, has the last word.
         guard read == factsReads else { return false }
-        disk = CopyListDisk(facts: facts, matches: found)
+        disk = CopyListDisk(facts: facts, matches: found, presets: agents.presets, defaultCopy: agents.defaultCopy)
         return true
     }
 

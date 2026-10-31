@@ -95,9 +95,10 @@ nonisolated package enum AgentCopyState: Sendable, Hashable {
 
     /// Derives the state from what keeps the copy busy and the work it holds.
     ///
-    /// Abandoned only where it is known for sure: a Claude lock whose process is gone. A Claude copy
-    /// without a lock was released by its agent, so its work waits to be merged. Other agents keep no
-    /// lock, so an idle copy of theirs says only that no agent runs there.
+    /// Abandoned only where it is known for sure: an agent's lock whose process is gone. A copy of an agent
+    /// that locks its copies (``AgentWorktreeOwner/locksCopies``) without a lock was released by its agent,
+    /// so its work waits to be merged. Other agents keep no lock, so an idle copy of theirs says only that
+    /// no agent runs there.
     ///
     /// - Parameters:
     ///   - owner: The agent that made the copy.
@@ -107,17 +108,17 @@ nonisolated package enum AgentCopyState: Sendable, Hashable {
         let reasons = busy ?? []
         let isWorking = reasons.contains { reason in
             switch reason {
-            case .process, .leftBehind, .drakkarTab, .claudeLock(alive: true), .setup: true
-            case .claudeLock(alive: false), .foreignLock: false
+            case .process, .leftBehind, .drakkarTab, .agentLock(_, alive: true), .setup: true
+            case .agentLock(_, alive: false), .foreignLock: false
             }
         }
         if isWorking {
             self = .working
         } else if !work.exists {
             self = work.changesInParent ? .merged : .clean
-        } else if reasons.contains(.claudeLock(alive: false)) {
+        } else if reasons.contains(where: \.isDeadAgentLock) {
             self = .abandoned
-        } else if busy == nil || owner.agent == AgentWorktreeConventions.claude.id {
+        } else if busy == nil || owner.locksCopies {
             self = .unmerged(additions: work.additions, deletions: work.deletions)
         } else {
             self = .noAgentRunning

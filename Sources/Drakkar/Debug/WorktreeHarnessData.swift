@@ -6,9 +6,10 @@ import Foundation
 /// copies, missing folders and external worktrees.
 nonisolated enum DemoWorktreeCopies {
     private static let claude = AgentWorktreeOwner(
-        agent: AgentWorktreeConventions.claude.id,
-        displayName: "Claude",
-        isDisposable: true
+        agent: ClaudeAgent.worktrees.id,
+        displayName: ClaudeAgent.worktrees.displayName,
+        isDisposable: true,
+        locksCopies: ClaudeAgent.worktrees.locksCopies
     )
     private static let codex = AgentWorktreeOwner(agent: "codex", displayName: "Codex")
 
@@ -22,14 +23,14 @@ nonisolated enum DemoWorktreeCopies {
                 worktree: Worktree(path: path, head: nil, branch: "worktree-\(name)", lockReason: lock),
                 kind: .agent(owner),
                 parent: parent,
-                lock: lock.map(WorktreeLock.init(reason:))
+                lock: lock.map { WorktreeLock(reason: $0, agents: AgentAdapters.registry) }
             )
         }
         func external(_ path: URL, branch: String, lock: String? = nil) -> ClassifiedWorktree {
             ClassifiedWorktree(
                 worktree: Worktree(path: path, head: nil, branch: branch, lockReason: lock),
                 kind: .external,
-                lock: lock.map(WorktreeLock.init(reason:))
+                lock: lock.map { WorktreeLock(reason: $0, agents: AgentAdapters.registry) }
             )
         }
         let fix = project.appending(path: ".worktrees/fix-reattach", directoryHint: .isDirectory)
@@ -69,8 +70,8 @@ nonisolated struct DemoOccupancy: WorktreeOccupancy {
             worktrees.map { entry in
                 let reasons: [BusyReason] =
                     switch entry.worktree.path.lastPathComponent {
-                    case "agent-31c0": [.claudeLock(alive: true)]
-                    case "agent-e9b1": [.claudeLock(alive: false)]
+                    case "agent-31c0": [.agentLock(agent: .claude, alive: true)]
+                    case "agent-e9b1": [.agentLock(agent: .claude, alive: false)]
                     default: []
                     }
                 return (entry.worktree.path, reasons)

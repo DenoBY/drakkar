@@ -1,17 +1,36 @@
 import Foundation
 
-/// Who holds a worktree lock, read from the reason given to `git worktree lock --reason`.
-package enum WorktreeLock: Sendable, Hashable {
-    /// What a Claude Code lock protects.
-    package enum ClaudeHolder: String, Sendable, Hashable {
-        /// A subagent's isolated worktree.
-        case agent
-        /// A worktree made by `claude --worktree`.
+/// A lock an agent Drakkar runs took on one of its copies while its process runs.
+package struct AgentLock: Sendable, Hashable {
+    /// What the lock protects.
+    package enum Holder: String, Sendable, Hashable {
+        /// A subagent's isolated copy.
+        case subagent
+        /// A copy a session of the agent runs in, such as one made by `claude --worktree`.
         case session
     }
 
-    /// A lock Claude Code took while its process runs; `start` is its `ps -o lstart=` time, when given.
-    case claude(holder: ClaudeHolder, name: String, pid: Int, start: String?)
+    package var agent: AgentKind
+    package var holder: Holder
+    /// The name the agent gave the subagent or the session.
+    package var name: String
+    package var pid: Int
+    /// The process's `ps -o lstart=` time, when the agent wrote it: a reused pid is told apart by it.
+    package var start: String?
+
+    package init(agent: AgentKind, holder: Holder, name: String, pid: Int, start: String?) {
+        self.agent = agent
+        self.holder = holder
+        self.name = name
+        self.pid = pid
+        self.start = start
+    }
+}
+
+/// Who holds a worktree lock, read from the reason given to `git worktree lock --reason`.
+package enum WorktreeLock: Sendable, Hashable {
+    /// A lock an agent Drakkar runs took, as its adapter reads it.
+    case agentLock(AgentLock)
     /// A lock Drakkar took; the text after `drakkar `.
     case drakkar(String)
     /// Any other lock; empty for a lock without a reason.
@@ -21,18 +40,13 @@ package enum WorktreeLock: Sendable, Hashable {
     package static let drakkarPrefix = "drakkar"
 
     /// Reads a lock reason.
-    package init(reason: String) {
-        // Claude Code writes `claude agent <name> (pid 123 start <lstart>)` and the session form;
-        // `start` lets a reused pid be told apart from the process that took the lock.
-        let claudeLock = #/claude (agent|session) (.{1,255}) \(pid (\d{1,10})(?: start (.{1,255}))?\)/#
-        if let match = reason.wholeMatch(of: claudeLock), let pid = Int(match.output.3) {
-            let holder: ClaudeHolder = match.output.1 == "agent" ? .agent : .session
-            self = .claude(
-                holder: holder,
-                name: String(match.output.2),
-                pid: pid,
-                start: match.output.4.map(String.init)
-            )
+    ///
+    /// - Parameters:
+    ///   - reason: The reason `git worktree list` prints.
+    ///   - agents: The agents whose adapters read their own locks.
+    package init(reason: String, agents: AgentRegistry) {
+        if let lock = agents.readLock(reason) {
+            self = .agentLock(lock)
         } else if reason == Self.drakkarPrefix {
             self = .drakkar("")
         } else if reason.hasPrefix(Self.drakkarPrefix + " ") {

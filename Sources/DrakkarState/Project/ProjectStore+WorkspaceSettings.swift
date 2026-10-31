@@ -37,6 +37,8 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     /// The synced lines an agent saved while git saw them, in the order of ``sync``: each waits for the
     /// user's Allow while git still sees it (``CopyListFacts/awaitsAllow(_:)``).
     package var pendingSync: [String] = []
+    /// Every agent's presets of the copy list (``AgentRegistry/presets``).
+    package var presets: [SyncPreset] = AgentAdapters.registry.presets
     /// The commands with the fingerprints of `.drakkar/` that run only once approved: the
     /// repository's, those waiting for Allow and those the user allowed; `nil` for the user's own.
     package var approvable: WorkspaceCommands?
@@ -49,7 +51,7 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     /// The copy list with its modes; its presets synced without a line are
     /// ``WorkspaceCopyList/implicitPresets``.
     package var copyList: WorkspaceCopyList {
-        WorkspaceCopyList(copied: copy, synced: sync, removedPresets: removedPresets)
+        WorkspaceCopyList(copied: copy, synced: sync, removedPresets: removedPresets, presets: presets)
     }
 }
 
@@ -129,7 +131,11 @@ extension ProjectStore {
     /// Reads the project's setup, full setup, teardown and copy list from the repository's file, else from Drakkar.
     package func workspaceSettings() -> WorkspaceSettingsSnapshot {
         let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
-        let settings = ProjectWorkspaceSettings.read(project: project.root, preferences: preferences)
+        let settings = ProjectWorkspaceSettings.read(
+            project: project.root,
+            preferences: preferences,
+            agents: services.agents
+        )
         let approvable = settings.commandSource.approvable
         var snapshot = WorkspaceSettingsSnapshot(
             source: .drakkar,
@@ -147,6 +153,7 @@ extension ProjectStore {
             origin: settings.commandSource.origin
         )
         let marked = Set(preferences.pendingSyncPaths)
+        snapshot.presets = settings.presets
         snapshot.pendingSync = settings.sync.filter(marked.contains)
         switch settings.commandSource {
         case .repository(let commands):
@@ -289,9 +296,14 @@ extension ProjectStore {
             for command in typed {
                 entry[keyPath: Self.own(command)] = command.pick(setup: setup, teardown: teardown, fullSetup: fullSetup)
             }
-            entry.copyPaths = copy == WorkspaceConfig.defaultCopy ? nil : copy
+            entry.copyPaths = copy == services.agents.defaultCopy ? nil : copy
             if let sync {
-                let list = WorkspaceCopyList(copied: copy, synced: sync, removedPresets: removedPresets)
+                let list = WorkspaceCopyList(
+                    copied: copy,
+                    synced: sync,
+                    removedPresets: removedPresets,
+                    presets: services.agents.presets
+                )
                 entry.syncPaths = list.synced
                 entry.removedPresets = list.removedPresets
                 // A line removed or turned copied no longer waits for Allow.

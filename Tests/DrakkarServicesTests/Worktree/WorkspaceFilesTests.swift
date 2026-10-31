@@ -51,7 +51,9 @@ struct WorkspaceFilesTests {
                 group.addTask { try await WorkspaceFiles.excludeFolder(name, excludeFile: exclude) }
             }
             group.addTask { try await WorkspaceFiles.setExcluded(true, excludeFile: exclude) }
-            group.addTask { try await WorkspaceFiles.excludeClaudeWorktrees(excludeFile: exclude) }
+            group.addTask {
+                try await WorkspaceFiles.excludeAgentCopyFolders(of: AgentAdapters.registry, excludeFile: exclude)
+            }
             try await group.waitForAll()
         }
         let lines = Set(try String(contentsOf: exclude, encoding: .utf8).split(separator: "\n").map(String.init))
@@ -59,7 +61,7 @@ struct WorkspaceFilesTests {
     }
 
     @Test("The agents' worktree folder is added once to info/exclude and vanishes from git status")
-    func excludeClaudeWorktrees() async throws {
+    func excludeAgentCopyFolders() async throws {
         let repo = try folder()
         func git(_ arguments: String...) throws -> String {
             let process = Process()
@@ -80,8 +82,8 @@ struct WorkspaceFilesTests {
         #expect(try git("status", "--porcelain").contains(".claude"))
 
         let exclude = repo.appending(path: ".git/info/exclude")
-        try await WorkspaceFiles.excludeClaudeWorktrees(excludeFile: exclude)
-        try await WorkspaceFiles.excludeClaudeWorktrees(excludeFile: exclude)
+        try await WorkspaceFiles.excludeAgentCopyFolders(of: AgentAdapters.registry, excludeFile: exclude)
+        try await WorkspaceFiles.excludeAgentCopyFolders(of: AgentAdapters.registry, excludeFile: exclude)
         let text = try String(contentsOf: exclude, encoding: .utf8)
         #expect(text.components(separatedBy: "/.claude/worktrees/").count == 2)
         #expect(try git("status", "--porcelain").isEmpty)

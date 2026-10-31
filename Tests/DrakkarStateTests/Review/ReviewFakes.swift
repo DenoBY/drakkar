@@ -575,7 +575,8 @@ extension ReviewWorktrees: WorktreeInventory {
             mainRoot: repository,
             legacyFolder: legacyFolder,
             drakkarRoot: drakkarRoot,
-            home: repository
+            home: repository,
+            agents: AgentAdapters.registry
         )
         var entries = WorktreeClassifier.classify(entries: listed, gitdirFacts: [:], context: context)
         let state = git.state.withLock {
@@ -585,7 +586,7 @@ extension ReviewWorktrees: WorktreeInventory {
             }
             return $0
         }
-        let owner = AgentWorktreeOwner(agent: "claude", displayName: "Claude", isDisposable: true)
+        let owner = AgentWorktreeOwner(agent: "claude", displayName: "Claude", isDisposable: true, locksCopies: true)
         for name in state.agentCopies {
             let path = repository.appending(path: ".claude/worktrees/\(name)", directoryHint: .isDirectory)
             let parent = state.agentParents[name].map {

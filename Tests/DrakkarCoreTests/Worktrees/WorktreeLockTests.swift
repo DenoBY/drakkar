@@ -3,35 +3,30 @@ import Foundation
 import Testing
 
 struct WorktreeLockTests {
-    @Test("Claude subagent lock with pid and start time")
-    func claudeAgent() {
-        let lock = WorktreeLock(reason: "claude agent agent-a1b2c3d (pid 4242 start Wed Oct 15 10:00:00 2026)")
-        #expect(lock == .claude(holder: .agent, name: "agent-a1b2c3d", pid: 4242, start: "Wed Oct 15 10:00:00 2026"))
+    private let agents = TestAgents.registry
+
+    @Test("An agent's own lock is read by its adapter")
+    func agentLock() {
+        let lock = WorktreeLock(reason: "claude session my feature (pid 7)", agents: agents)
+        #expect(lock == .agentLock(AgentLock(agent: .claude, holder: .session, name: "my feature", pid: 7, start: nil)))
     }
 
-    @Test("Claude session lock without a start time, name with spaces")
-    func claudeSession() {
-        let lock = WorktreeLock(reason: "claude session my feature (pid 7)")
-        #expect(lock == .claude(holder: .session, name: "my feature", pid: 7, start: nil))
-    }
-
-    @Test("Text that only looks like a Claude lock is another lock")
-    func notClaude() {
-        #expect(WorktreeLock(reason: "claude agent x (pid abc)") == .other("claude agent x (pid abc)"))
-        #expect(WorktreeLock(reason: "claude agent x (pid 12345678901)") == .other("claude agent x (pid 12345678901)"))
-        #expect(WorktreeLock(reason: "claude bot x (pid 1)") == .other("claude bot x (pid 1)"))
-        #expect(WorktreeLock(reason: "on usb") == .other("on usb"))
+    @Test("Without an adapter that reads it, an agent's lock is another lock")
+    func noAdapter() {
+        let reason = "claude agent agent-a1b2c3d (pid 4242)"
+        #expect(WorktreeLock(reason: reason, agents: AgentRegistry([])) == .other(reason))
+        #expect(WorktreeLock(reason: "on usb", agents: agents) == .other("on usb"))
     }
 
     @Test("A bare lock is another lock with no reason")
     func bare() {
-        #expect(WorktreeLock(reason: "") == .other(""))
+        #expect(WorktreeLock(reason: "", agents: agents) == .other(""))
     }
 
     @Test("Drakkar's own reasons round-trip")
     func drakkar() {
-        #expect(WorktreeLock(reason: WorktreeLock.drakkarReason("removing")) == .drakkar("removing"))
-        #expect(WorktreeLock(reason: WorktreeLock.drakkarReason("")) == .drakkar(""))
-        #expect(WorktreeLock(reason: "drakkarish") == .other("drakkarish"))
+        #expect(WorktreeLock(reason: WorktreeLock.drakkarReason("removing"), agents: agents) == .drakkar("removing"))
+        #expect(WorktreeLock(reason: WorktreeLock.drakkarReason(""), agents: agents) == .drakkar(""))
+        #expect(WorktreeLock(reason: "drakkarish", agents: agents) == .other("drakkarish"))
     }
 }

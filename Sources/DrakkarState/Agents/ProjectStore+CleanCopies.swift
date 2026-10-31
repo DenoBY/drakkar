@@ -130,7 +130,7 @@ extension ProjectStore {
     ///
     /// A copy goes only when it has no uncommitted files or agent-file edits not carried, every commit it
     /// is on is in the parent's branch or merging it there would change no file (``hold(of:in:)``),
-    /// nothing works there (a process, a Claude lock, a Drakkar tab, a subagent or workflow agent its
+    /// nothing works there (a process, an agent's lock, a Drakkar tab, a subagent or workflow agent its
     /// `claude` still runs) and no worktree is nested in it. It works the same for copies without
     /// Drakkar's marker, such as `wf_…` ones of older Claude Code workflows: git decides.
     /// Without a clean copy it says so in a notice: the confirmation would have nothing to ask.
@@ -265,16 +265,16 @@ extension ProjectStore {
 
     /// What a live lock on `copy` says, from the last check; `nil` when no live lock holds it.
     ///
-    /// A Claude lock whose process is gone is left out: removal clears it.
+    /// An agent's lock whose process is gone is left out: removal clears it.
     private func lockNote(of copy: WorkspaceModel) -> String? {
         for reason in copy.busyReasons ?? [] {
             switch reason {
-            case .claudeLock(alive: true):
-                if case .claude(_, _, let pid, _) = copy.lock { return "locked by claude (pid \(pid))" }
-                return "locked by claude"
+            case .agentLock(let agent, alive: true):
+                if case .agentLock(let lock) = copy.lock { return "locked by \(agent.name) (pid \(lock.pid))" }
+                return "locked by \(agent.name)"
             case .foreignLock(let text):
                 return text.isEmpty ? "locked" : "locked: \(text)"
-            case .process, .drakkarTab, .claudeLock(alive: false), .setup, .leftBehind:
+            case .process, .drakkarTab, .agentLock(_, alive: false), .setup, .leftBehind:
                 continue
             }
         }
@@ -407,7 +407,7 @@ extension ProjectStore {
     }
 
     /// Reads `going` again as Delete would and moves it to the trash when it is still as the
-    /// confirmation saw it; a Claude lock whose process is gone is cleared first.
+    /// confirmation saw it; an agent's lock whose process is gone is cleared first.
     ///
     /// - Parameters:
     ///   - going: The copy as the confirmation saw it.
@@ -450,7 +450,7 @@ extension ProjectStore {
         // since the confirmation, or the copy may have left the row. Clean up stops nothing: a process an
         // agent left there keeps the copy too.
         guard snapshot.members.count == 1, let member = snapshot.targetMember, member.uncommitted.isEmpty,
-            member.head == going.head, member.busy.allSatisfy({ $0 == .claudeLock(alive: false) }),
+            member.head == going.head, member.busy.allSatisfy(\.isDeadAgentLock),
             member.branch == nil ? member.uniqueCommits == 0 : member.mergedIntoBase,
             agentWorktrees[parentPath]?.contains(where: { $0 === copy }) == true, !isInUse(copy)
         else { return .changed }

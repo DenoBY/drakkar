@@ -35,8 +35,13 @@ package enum WorkspaceSettingsMCPTools {
     ]
 
     /// Returns the tool definitions for `tools/list`.
-    package static func definitions() -> [MCPTool] {
-        [
+    ///
+    /// - Parameter agents: The agents whose synced files the descriptions name.
+    /// - Returns: `save_workspace_settings`, `workspace_settings`, `run_workspace_setup`,
+    ///   `try_workspace_setup`, `workspace_setup_guide`.
+    package static func definitions(agents: AgentRegistry) -> [MCPTool] {
+        let presets = agents.rootsSentence(slash: false)
+        return [
             MCPTool(
                 name: saveWorkspaceSettings,
                 description: "Save this project's Drakkar workspace settings: the setup command run in each new "
@@ -94,8 +99,8 @@ package enum WorkspaceSettingsMCPTools {
                                 "The whole copy list, replacing its copy and sync entries: paths relative to "
                                     + "the project root. A string is a copy entry and may be a gitignore pattern, "
                                     + "such as `.env*` or `vendor/`; an object gives the mode: {\"path\": \"notes/\", "
-                                    + "\"mode\": \"sync\"} (or \"copy\"). CLAUDE.md, .claude and "
-                                    + "CLAUDE.local.md you leave out keep their mode. A sync entry Drakkar cannot "
+                                    + "\"mode\": \"sync\"} (or \"copy\"). \(presets) you leave out keep their mode. "
+                                    + "A sync entry Drakkar cannot "
                                     + "sync is not saved, one that waits for the user's Allow is, and the answer "
                                     + "names both. .drakkar/ is left out: Drakkar brings it itself."
                             ),
@@ -107,8 +112,8 @@ package enum WorkspaceSettingsMCPTools {
             MCPTool(
                 name: workspaceSettings,
                 description: "Read-only: this project's Drakkar workspace settings as Drakkar applies them (where "
-                    + "they are stored, setup, full setup, teardown, the copy list with each entry's mode, CLAUDE.md, .claude and "
-                    + "CLAUDE.local.md synced without an entry or removed, what Drakkar brings into workspaces itself, commands and "
+                    + "they are stored, setup, full setup, teardown, the copy list with each entry's mode, \(presets) "
+                    + "synced without an entry or removed, what Drakkar brings into workspaces itself, commands and "
                     + "synced paths waiting for the user's Allow) and the last setup, full setup and teardown run of each workspace "
                     + "(outcome, duration, the end of the output). In a folder of several repositories without "
                     + "project: the folder's own and each project's place in the folder, ports, whether it has a "

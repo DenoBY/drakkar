@@ -17,7 +17,8 @@ final class DrakkarTools: MCPToolHandler {
     }
 
     func tools() async -> [MCPTool] {
-        await workspaces.tools() + FlowMCPTools.definitions() + WorkspaceSettingsMCPTools.definitions()
+        await workspaces.tools() + FlowMCPTools.definitions()
+            + WorkspaceSettingsMCPTools.definitions(agents: workspaces.agents)
     }
 
     func instructions(forAgent agentID: String) async -> String? {

@@ -4,6 +4,8 @@ import DrakkarCore
 struct BusyBranches: Sendable, Hashable {
     var workspaces: Set<String> = []
     var agentCopies: Set<String> = []
+    /// Prefixes that prove a branch is an agent's (``AgentWorktreeConvention/provingBranchPrefixes``).
+    var agentPrefixes: [String] = []
 }
 
 extension ProjectStore {
@@ -11,7 +13,8 @@ extension ProjectStore {
     var busyBranches: BusyBranches {
         BusyBranches(
             workspaces: Set(workspaces.compactMap(\.branch)),
-            agentCopies: Set(agentWorktrees.values.flatMap(\.self).compactMap(\.branch))
+            agentCopies: Set(agentWorktrees.values.flatMap(\.self).compactMap(\.branch)),
+            agentPrefixes: services.agents.worktreeConventions.flatMap(\.provingBranchPrefixes)
         )
     }
 }

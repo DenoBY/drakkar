@@ -189,7 +189,7 @@ extension ProjectStore {
         updatePreferences { entry in
             if config.copy != nil || config.sync != nil {
                 let copy = config.copy ?? []
-                entry.copyPaths = copy == WorkspaceConfig.defaultCopy ? nil : copy
+                entry.copyPaths = copy == services.agents.defaultCopy ? nil : copy
                 entry.syncPaths = config.sync
                 entry.removedPresets = config.removedPresets ?? []
             }
@@ -265,7 +265,8 @@ extension ProjectStore {
     package func copyListFacts(for paths: [String]) async -> CopyListFacts {
         let root = project.root
         let lines = paths.filter(WorkspaceCopyList.namesOnePath)
-        let presets = SyncPreset.all.map(\.path)
+        let allPresets = services.agents.presets
+        let presets = allPresets.map(\.path)
         let asked = lines.map(WorkspaceCopyList.normalizedPath) + presets
         let plain = isPlainRoot
         let ignored = plain ? Set(asked) : await services.workspaceFiles.ignoredPaths(asked, in: root)
@@ -275,7 +276,7 @@ extension ProjectStore {
         let marked = Set(workspaceSettings().pendingSync)
         return CopyListFacts(
             syncable: Set(lines.filter { ignored.contains(WorkspaceCopyList.normalizedPath($0)) }),
-            presets: SyncPreset.all.map { preset in
+            presets: allPresets.map { preset in
                 PresetFacts(
                     preset: preset,
                     exists: found[preset.path].map { $0 != .notFound } ?? false,

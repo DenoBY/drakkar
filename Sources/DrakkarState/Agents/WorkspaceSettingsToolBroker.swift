@@ -100,7 +100,8 @@ final class WorkspaceSettingsToolBroker {
                 return .error("`\(unknown)` is not an argument: \(tool) takes none.")
             }
             let folderOfSeveral = AgentWorkspaceBroker.rootProjects(of: caller.place) != nil
-            return MCPToolResult(text: WorkspaceSetupGuide.guide(folderOfSeveral: folderOfSeveral))
+            let agents = caller.project.services.agents
+            return MCPToolResult(text: WorkspaceSetupGuide.guide(folderOfSeveral: folderOfSeveral, agents: agents))
         default:
             return .error("Drakkar has no tool \(tool).")
         }
@@ -283,13 +284,15 @@ final class WorkspaceSettingsToolBroker {
                 : .waiting(command, as: text, by: .agent(caller.agent), besides: after.pendingCommands)
         }
         if case .set(let copied) = arguments.copy {
+            let agents = caller.project.services.agents
             let old = WorkspaceCopyList(
-                stored: before.copyPaths ?? WorkspaceConfig.defaultCopy,
+                stored: before.copyPaths ?? agents.defaultCopy,
                 sync: before.syncPaths,
-                removedPresets: before.removedPresets
+                removedPresets: before.removedPresets,
+                agents: agents
             )
             let list = old.replacingLines(copied: copied, synced: arguments.synced)
-            after.copyPaths = list.copied == WorkspaceConfig.defaultCopy ? nil : list.copied
+            after.copyPaths = list.copied == agents.defaultCopy ? nil : list.copied
             after.syncPaths = list.synced
             after.removedPresets = list.removedPresets
             after.pendingSyncPaths = Self.marks(
@@ -336,7 +339,8 @@ final class WorkspaceSettingsToolBroker {
             let old = WorkspaceCopyList(
                 stored: config.copy ?? [],
                 sync: config.sync,
-                removedPresets: config.removedPresets
+                removedPresets: config.removedPresets,
+                agents: caller.project.services.agents
             )
             let list = old.replacingLines(copied: copied, synced: arguments.synced)
             syncedLines = (old.synced, list.synced)
@@ -418,7 +422,8 @@ final class WorkspaceSettingsToolBroker {
         var settings = ProjectWorkspaceSettings(
             copy: folder.workspaceSettings().copy,
             sync: folder.workspaceSettings().sync,
-            removedPresets: folder.workspaceSettings().removedPresets
+            removedPresets: folder.workspaceSettings().removedPresets,
+            agents: folder.services.agents
         )
         let list = settings.copyList.replacingLines(copied: copied, synced: arguments.synced)
         (settings.copy, settings.sync, settings.removedPresets) = (list.copied, list.synced, list.removedPresets)

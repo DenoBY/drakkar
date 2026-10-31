@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarServices
 import Foundation
 import Testing
 
@@ -8,6 +9,7 @@ import Testing
 @MainActor
 @Suite("Workspace settings: the copy list's copied and synced lines")
 struct WorkspaceSettingsCopyListTests {
+    private static let agents = AgentAdapters.registry
     /// `CLAUDE.md` and `.claude/` on disk and ignored, `CLAUDE.local.md` absent.
     private static let presets = CopyListFacts(
         syncable: ["Vendor/", "docs"],
@@ -35,7 +37,12 @@ struct WorkspaceSettingsCopyListTests {
         "gone/": .notFound,
     ]
 
-    private static let disk = CopyListDisk(facts: presets, matches: matches)
+    private static let disk = CopyListDisk(
+        facts: presets,
+        matches: matches,
+        presets: agents.presets,
+        defaultCopy: agents.defaultCopy
+    )
 
     private static func rows(
         _ lines: [CopyRow],
@@ -47,7 +54,12 @@ struct WorkspaceSettingsCopyListTests {
         WorkspaceSettingsForm.copyRows(
             lines: lines,
             removedPresets: removed,
-            disk: CopyListDisk(facts: facts, matches: matches),
+            disk: CopyListDisk(
+                facts: facts,
+                matches: matches,
+                presets: agents.presets,
+                defaultCopy: agents.defaultCopy
+            ),
             carriesDrakkarFolder: carries,
             order: order
         )

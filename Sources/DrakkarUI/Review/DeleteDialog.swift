@@ -579,7 +579,7 @@ final class DeleteDialog {
         case .process(let pid, let name) where runsAgent(name): "\(name) · working (pid \(pid))"
         case .process(let pid, let name): "\(name) · running (pid \(pid))"
         case .drakkarTab: "open in a tab"
-        case .claudeLock: "claude · working"
+        case .agentLock(let agent, _): "\(agent.name) · working"
         case .foreignLock(let why): "locked: \(why)"
         case .setup(_, isFull: true): "full setup · running"
         case .setup(let command, isFull: false): command.isEmpty ? "setup · running" : "setup \(command) · running"

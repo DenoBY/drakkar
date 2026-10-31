@@ -235,7 +235,7 @@ extension ReviewStore {
     ) async throws -> MergeRefusal? {
         guard let project = store ?? project else { throw CancellationError() }
         let git = project.services.git
-        var roots = SyncPreset.all.map(\.path)
+        var roots = project.services.agents.presets.map(\.path)
         roots += project.workspaceSettings().sync.filter { !roots.contains($0) }
         let added = try await git.symbolicLinks(roots, at: revision, in: folder)
         guard !added.isEmpty else { return nil }

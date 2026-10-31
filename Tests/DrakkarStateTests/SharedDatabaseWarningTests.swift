@@ -28,11 +28,11 @@ struct SharedDatabaseWarningStateTests {
         let harness = Harness(root: try folder())
         let project = await harness.open()
         #expect(project.sharedDatabaseWarning)
-        project.saveWorkspaceSettings(setup: "npm i", teardown: nil, copy: WorkspaceConfig.defaultCopy)
+        project.saveWorkspaceSettings(setup: "npm i", teardown: nil, copy: AgentAdapters.registry.defaultCopy)
         #expect(!project.sharedDatabaseWarning)
         project.saveWorkspaceSettings(setup: nil, teardown: nil, copy: [".claude/settings.local.json"])
         #expect(!project.sharedDatabaseWarning)
-        project.saveWorkspaceSettings(setup: nil, teardown: nil, copy: WorkspaceConfig.defaultCopy)
+        project.saveWorkspaceSettings(setup: nil, teardown: nil, copy: AgentAdapters.registry.defaultCopy)
         #expect(project.sharedDatabaseWarning)
     }
 

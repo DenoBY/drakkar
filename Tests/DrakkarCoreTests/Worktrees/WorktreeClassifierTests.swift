@@ -6,7 +6,8 @@ struct WorktreeClassifierTests {
     let context = ClassifierContext(
         mainRoot: URL(filePath: "/Users/me/repo", directoryHint: .isDirectory),
         drakkarRoot: URL(filePath: "/Users/me/.drakkar/worktrees", directoryHint: .isDirectory),
-        home: URL(filePath: "/Users/me", directoryHint: .isDirectory)
+        home: URL(filePath: "/Users/me", directoryHint: .isDirectory),
+        agents: TestAgents.registry
     )
 
     func entry(_ path: String, lock: String? = nil) -> Worktree {
@@ -25,7 +26,7 @@ struct WorktreeClassifierTests {
     }
 
     func claude(disposable: Bool) -> WorktreeKind {
-        .agent(AgentWorktreeOwner(agent: "claude", displayName: "Claude", isDisposable: disposable))
+        .agent(AgentWorktreeOwner(agent: "claude", displayName: "Claude", isDisposable: disposable, locksCopies: true))
     }
 
     func agent(_ id: String, _ name: String) -> WorktreeKind {
@@ -89,7 +90,9 @@ struct WorktreeClassifierTests {
             #expect(result[index].parent?.path(percentEncoded: false) == parent, "\(entries[index].path)")
         }
         #expect(result[1].marker != nil)
-        #expect(result[11].lock == .claude(holder: .session, name: "w", pid: 12, start: nil))
+        #expect(
+            result[11].lock == .agentLock(AgentLock(agent: .claude, holder: .session, name: "w", pid: 12, start: nil))
+        )
         #expect(result[16].lock == .other("on usb"))
         #expect(result[2].lock == nil)
     }
@@ -226,15 +229,8 @@ struct WorktreeClassifierTests {
         #expect(result.allSatisfy { $0.parent == nil })
     }
 
-    @Test("Claude's disposable worktree names")
-    func disposableNames() {
-        let claude = AgentWorktreeConventions.claude
-        for name in ["agent-a1b2c3d4", "agent-a0123456789abcdef", "wf_build", "bg-12", "job-x", "bridge-1"] {
-            #expect(claude.isDisposable(name: name), "\(name)")
-        }
-        for name in ["agent-a1b2c3d", "agent-a1b2c3d4e", "agent-a1B2c3d4", "feature-x", "wf_", "my-bg-1"] {
-            #expect(!claude.isDisposable(name: name), "\(name)")
-        }
-        #expect(AgentWorktreeConventions.convention(id: "codex")?.isDisposable(name: "bg-1") == false)
+    @Test("An agent Drakkar only recognises keeps the worktrees it makes")
+    func recognisedNotDisposable() {
+        #expect(AgentWorktreeConventions.recognized.first { $0.id == "codex" }?.isDisposable(name: "bg-1") == false)
     }
 }

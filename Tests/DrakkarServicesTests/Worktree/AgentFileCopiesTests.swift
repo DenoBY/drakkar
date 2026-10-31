@@ -187,7 +187,8 @@ struct AgentFileCopiesTests {
         await AgentFileCopies.provide(
             from: repo.url,
             into: workspace,
-            roots: AgentFileSet.claude.roots,
+            roots: ClaudeAgent.files.roots,
+            files: ClaudeAgent.files,
             runner: TempRepository.runner
         )
         #expect(repo.read(".claude/skills/own.md", in: workspace) == "mine\n")
@@ -333,6 +334,7 @@ struct AgentFileCopiesTests {
             from: repo.url,
             into: workspace,
             roots: ["docs/private"],
+            files: ClaudeAgent.files,
             runner: TempRepository.runner
         )
         #expect(!FileManager.default.fileExists(atPath: outside.appending(path: "private").path(percentEncoded: false)))

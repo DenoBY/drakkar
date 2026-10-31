@@ -8,7 +8,7 @@ import Testing
 /// missing, and the others are still read.
 @Suite("Agent file tree", .enabled(if: getuid() != 0, "root reads files whatever their permissions"))
 struct AgentFileTreeTests {
-    static let set = AgentFileSet.claude
+    static let set = ClaudeAgent.files
 
     static func read(_ folder: TempFolder) throws -> AgentFileTree.Scan {
         try AgentFileTree.read(folder.url, roots: set.roots, set: set)

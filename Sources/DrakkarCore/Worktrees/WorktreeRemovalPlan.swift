@@ -7,8 +7,9 @@ package enum BusyReason: Sendable, Hashable {
     case process(pid: Int32, name: String)
     /// A Drakkar tab open in the worktree.
     case drakkarTab
-    /// A Claude Code lock; `alive` tells whether the process that took it still runs.
-    case claudeLock(alive: Bool)
+    /// A lock an agent Drakkar runs took (``AgentLock``); `alive` tells whether the process that took it
+    /// still runs.
+    case agentLock(agent: AgentKind, alive: Bool)
     /// A lock somebody else took, with its reason.
     case foreignLock(reason: String)
     /// A workspace setup or full setup (`isFull`) Drakkar runs there, by its first line; Delete stops it first.
@@ -17,13 +18,18 @@ package enum BusyReason: Sendable, Hashable {
     /// the command it was started as; Delete stops it first.
     case leftBehind(pid: Int32, name: String)
 
-    /// True when removing the worktree needs the user's say-so; a dead Claude lock and what an agent
+    /// True when removing the worktree needs the user's say-so; a dead agent lock and what an agent
     /// left behind do not.
     package var needsConfirmation: Bool {
         switch self {
-        case .claudeLock(alive: false), .leftBehind: false
-        case .process, .drakkarTab, .claudeLock(alive: true), .foreignLock, .setup: true
+        case .agentLock(_, alive: false), .leftBehind: false
+        case .process, .drakkarTab, .agentLock(_, alive: true), .foreignLock, .setup: true
         }
+    }
+
+    /// True for an agent's lock whose process is gone.
+    package var isDeadAgentLock: Bool {
+        if case .agentLock(_, alive: false) = self { true } else { false }
     }
 }
 
@@ -336,10 +342,10 @@ private struct Planned {
     var busy: [BusyReason] {
         var reasons = facts.busy
         switch worktree.lock {
-        case .claude:
-            if !reasons.contains(where: { if case .claudeLock = $0 { true } else { false } }) {
+        case .agentLock(let lock):
+            if !reasons.contains(where: { if case .agentLock = $0 { true } else { false } }) {
                 // Without word on the process, the lock may still be held.
-                reasons.append(.claudeLock(alive: true))
+                reasons.append(.agentLock(agent: lock.agent, alive: true))
             }
         case .other(let reason):
             if !reasons.contains(where: { if case .foreignLock = $0 { true } else { false } }) {

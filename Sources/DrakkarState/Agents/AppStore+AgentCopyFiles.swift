@@ -24,7 +24,11 @@ extension AppStore {
         // A project's copy in the copy of a workspace of several repositories is named after its project.
         let member = place.project.members.first { $0.project.root.lastPathComponent == request.copy.lastPathComponent }
         let root = (member ?? place.project).project.root
-        let settings = ProjectWorkspaceSettings.read(project: root, preferences: preferences(for: root))
+        let settings = ProjectWorkspaceSettings.read(
+            project: root,
+            preferences: preferences(for: root),
+            agents: services.agents
+        )
         do {
             // An empty list still copies the workspace's `.drakkar/`.
             let result = try await services.workspaceFiles.copyIntoAgentCopy(

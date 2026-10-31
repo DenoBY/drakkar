@@ -48,7 +48,7 @@ struct AgentFilesTests {
         """
     )
     func claudeSet() {
-        let set = AgentFileSet.claude
+        let set = TestAgents.files
         #expect(set.carries("CLAUDE.md"))
         #expect(set.carries(".claude/skills/build/SKILL.md"))
         #expect(!set.carries(".claude/settings.local.json"))
@@ -62,7 +62,7 @@ struct AgentFilesTests {
 
     @Test("A copy-list pattern names an agent root only through a root it spells out")
     func agentRootOfPattern() {
-        let set = AgentFileSet.claude
+        let set = TestAgents.files
         #expect(set.agentRoot(ofPattern: "/CLAUDE.md") == "CLAUDE.md")
         #expect(set.agentRoot(ofPattern: "CLAUDE.local.md") == "CLAUDE.local.md")
         #expect(set.agentRoot(ofPattern: ".claude/") == ".claude")

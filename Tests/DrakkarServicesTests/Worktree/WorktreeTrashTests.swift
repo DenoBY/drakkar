@@ -74,7 +74,7 @@ struct WorktreeTrashTests {
         func inventoryPaths() async throws -> [String] {
             let inventory = GitWorktreeInventory(
                 git: TempRepository.client,
-                claudeHome: ClaudeHome(root: repo.sibling("claude")),
+                probes: AgentAdapters.copyProbes(claudeHome: ClaudeHome(root: repo.sibling("claude"))),
                 home: repo.sibling("home")
             )
             return try await inventory.inventory(of: repo.url, legacyFolder: ".worktrees", drakkarRoot: root)

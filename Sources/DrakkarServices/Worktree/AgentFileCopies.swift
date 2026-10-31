@@ -40,7 +40,12 @@ enum AgentFileCopies {
     ///
     /// With `AF_STORE` set the copy is the folder of a workspace without git, from a base without git: every
     /// root the base has is taken, and the snapshot and record go to `AF_STORE` (``PlainWorkspaceNotes``).
-    static let shellFunction = #"""
+    ///
+    /// - Parameter files: The agent whose record the copies get, and whose never-carried entries are never
+    ///   copied.
+    /// - Returns: The function's text.
+    static func shellFunction(files: AgentFileSet) -> String {
+        #"""
         provide_agent_files() {
           af_base=$(cd "$1" 2>/dev/null && pwd -P) || return 0
           af_copy=$(cd "$2" 2>/dev/null && pwd -P) || return 0
@@ -189,7 +194,7 @@ enum AgentFileCopies {
             af_name=${af_entry##*/}
             [ -e "$af_entry" ] || [ -L "$af_entry" ] || continue
             case $1/$af_name in
-              \#(neverCopied)) continue ;;
+              \#(neverCopied(files))) continue ;;
             esac
             if [ ! -e "$af_folder/$af_name" ] && [ ! -L "$af_folder/$af_name" ]; then
               agent_files_copy "$af_entry" "$af_folder/$af_name"
@@ -201,29 +206,34 @@ enum AgentFileCopies {
           [ ! -L "$af_source" ]
         }
         """#
-
-    /// The agent whose record the copies get, and whose files are never copied: only Claude in this version.
-    private static let files = AgentFileSet.claude
+    }
 
     /// `case` patterns of the entries a folder root's copy leaves out.
-    private static var neverCopied: String {
+    private static func neverCopied(_ files: AgentFileSet) -> String {
         (files.neverCarried + files.ignoredNames.sorted().map { "*/" + $0 }).joined(separator: " | ")
     }
 
-    /// Runs ``shellFunction`` for a workspace that was just added.
+    /// Runs ``shellFunction(files:)`` for a workspace that was just added.
     ///
     /// - Parameters:
     ///   - base: The checkout it was made from: the main checkout or the parent workspace.
     ///   - copy: The new worktree.
     ///   - roots: The paths to sync, normalized (``WorkspaceCopyList/syncedRoots``); passed as arguments,
     ///     never written into the script.
+    ///   - files: The agent whose record the copies get (``shellFunction(files:)``).
     ///   - runner: Runs `/bin/sh`.
     @concurrent
-    static func provide(from base: URL, into copy: URL, roots: [String], runner: any ProcessRunner) async {
+    static func provide(
+        from base: URL,
+        into copy: URL,
+        roots: [String],
+        files: AgentFileSet,
+        runner: any ProcessRunner
+    ) async {
         // A glob or a step out of the checkout is no path to sync.
         let roots = roots.map(WorkspaceCopyList.normalizedPath).filter(WorkspaceCopyList.namesOnePath)
         guard !roots.isEmpty else { return }
-        let script = shellFunction + "\nprovide_agent_files \"$@\"\n"
+        let script = shellFunction(files: files) + "\nprovide_agent_files \"$@\"\n"
         var environment = ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"]
         if let notes = PlainWorkspaceNotes.folder(of: copy) {
             do {
@@ -249,7 +259,7 @@ enum AgentFileCopies {
                 log.error("Copying the agent files failed: \(result.stderrText, privacy: .private)")
             }
         } catch {
-            // Claude in the workspace then runs without the ignored instructions, as before the copies.
+            // The agent in the workspace then runs without the ignored instructions, as before the copies.
             log.error("Copying the agent files failed: \(error.localizedDescription, privacy: .private)")
         }
     }

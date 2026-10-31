@@ -32,7 +32,9 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
 
     /// The copy list as edited, what Done saves
     /// (``ProjectStore/saveWorkspaceSettings(setup:fullSetup:teardown:list:shown:)``).
-    package var list: WorkspaceCopyList { WorkspaceCopyList(rows: rows, removedPresets: removedPresets) }
+    package var list: WorkspaceCopyList {
+        WorkspaceCopyList(rows: rows, removedPresets: removedPresets, presets: snapshot.presets)
+    }
 
     /// The copied lines as edited.
     package var copy: [String] { list.copied }
@@ -51,7 +53,7 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
     package mutating func setMode(_ mode: CopyMode, of path: String) {
         if let index = index(of: path) {
             rows[index] = CopyRow(path: mode == .sync ? WorkspaceCopyList.normalizedPath(path) : path, mode: mode)
-        } else if SyncPreset.named(path) != nil {
+        } else if preset(named: path) != nil {
             rows.append(CopyRow(path: WorkspaceCopyList.normalizedPath(path), mode: mode))
             removedPresets.removeAll { $0 == WorkspaceCopyList.normalizedPath(path) }
         }
@@ -60,7 +62,7 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
     /// Takes the line `path` out of the list; a preset is remembered as removed, so it is not synced on its own.
     package mutating func removeRow(_ path: String) {
         if let index = index(of: path) { rows.remove(at: index) }
-        if let preset = SyncPreset.named(path), !removedPresets.contains(preset.path) {
+        if let preset = preset(named: path), !removedPresets.contains(preset.path) {
             removedPresets.append(preset.path)
         }
     }
@@ -68,7 +70,7 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
     /// Adds the line `path` with `mode` at the end, unless the list has it; a removed preset is no
     /// longer removed.
     package mutating func addRow(_ path: String, mode: CopyMode) {
-        if let preset = SyncPreset.named(path) { removedPresets.removeAll { $0 == preset.path } }
+        if let preset = preset(named: path) { removedPresets.removeAll { $0 == preset.path } }
         guard index(of: path) == nil else { return }
         rows.append(CopyRow(path: mode == .sync ? WorkspaceCopyList.normalizedPath(path) : path, mode: mode))
     }
@@ -79,9 +81,15 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
         let normalized = WorkspaceCopyList.normalizedPath(path)
         return rows.firstIndex { row in
             row.path == path
-                || ((row.mode == .sync || SyncPreset.named(row.path) != nil)
+                || ((row.mode == .sync || preset(named: row.path) != nil)
                     && WorkspaceCopyList.normalizedPath(row.path) == normalized)
         }
+    }
+
+    /// The preset a line names, such as `.claude` for `/.claude/`; `nil` for any other line.
+    private func preset(named line: String) -> SyncPreset? {
+        let path = WorkspaceCopyList.normalizedPath(line)
+        return snapshot.presets.first { $0.path == path }
     }
 
     /// True when the repository's file took over while edits waited: they cannot be saved.

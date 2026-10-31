@@ -457,13 +457,14 @@ struct WorktreeHooksTests {
     /// An agent copy as an earlier Drakkar made it: its own copy of the agent files, with a snapshot.
     private static func copiedAsBefore(_ name: String, in setup: Setup, folder: URL) async throws -> String {
         let path = Self.lastLine(try await setup.create(name: name, agentWorktrees: folder))
-        for root in AgentFileSet.claude.roots where isLink(path + "/" + root) {
+        for root in ClaudeAgent.files.roots where isLink(path + "/" + root) {
             try FileManager.default.removeItem(atPath: path + "/" + root)
         }
         await AgentFileCopies.provide(
             from: setup.repo,
             into: URL(filePath: path),
-            roots: AgentFileSet.claude.roots,
+            roots: ClaudeAgent.files.roots,
+            files: ClaudeAgent.files,
             runner: setup.runner
         )
         #expect(await AgentFilesSync(git: CLIGitClient(runner: setup.runner)).record(of: URL(filePath: path)) != nil)
@@ -481,7 +482,7 @@ struct WorktreeHooksTests {
         #expect(made.stdoutText == plainPath(folder) + "/agent-l1\n")
         let copy = URL(filePath: Self.lastLine(made), directoryHint: .isDirectory)
         let main = plainPath(setup.repo)
-        for root in AgentFileSet.claude.roots {
+        for root in ClaudeAgent.files.roots {
             #expect(Self.target(plainPath(copy) + "/" + root) == main + "/" + root, "\(root)")
         }
         #expect(Self.read(".claude/settings.local.json", in: copy) == "{}\n")
@@ -660,7 +661,7 @@ struct WorktreeHooksTests {
         let again = try await setup.create(name: "agent-o1", agentWorktrees: folder)
         #expect(again.succeeded, "\(again.stderrText)")
         #expect(Self.lastLine(again) == path)
-        for root in AgentFileSet.claude.roots {
+        for root in ClaudeAgent.files.roots {
             #expect(!Self.isLink(path + "/" + root), "\(root)")
         }
         #expect(!setup.exists(path + "/CLAUDE.local.md"))
@@ -677,7 +678,8 @@ struct WorktreeHooksTests {
         await AgentFileCopies.provide(
             from: setup.repo,
             into: workspace,
-            roots: AgentFileSet.claude.roots,
+            roots: ClaudeAgent.files.roots,
+            files: ClaudeAgent.files,
             runner: setup.runner
         )
         try setup.temp.write("skill\nin the workspace\n", to: "ws-1/.claude/skills/build/SKILL.md")
@@ -726,7 +728,7 @@ struct WorktreeHooksTests {
                     copy: request.copy,
                     project: repo,
                     patterns: [".claude/settings.local.json", "vendor.txt"],
-                    synced: AgentFileSet.claude.roots,
+                    synced: ClaudeAgent.files.roots,
                     reused: request.reused
                 )
             )
@@ -785,7 +787,7 @@ struct WorktreeHooksTests {
         await server.provideAgentCopyFiles { request in
             do {
                 _ = try await tools.copyIntoAgentCopy(
-                    AgentCopyFiles(copy: request.copy, project: repo, patterns: [], synced: AgentFileSet.claude.roots)
+                    AgentCopyFiles(copy: request.copy, project: repo, patterns: [], synced: ClaudeAgent.files.roots)
                 )
                 return true
             } catch {

@@ -118,7 +118,7 @@ struct WorkspaceCopier: Sendable {
     ///   - project: Root of the main checkout.
     /// - Returns: The paths to copy, in order.
     private func withoutSynced(_ paths: [String], roots: [String], in project: URL) async -> [String] {
-        let neverCarried = AgentFileSet.all.flatMap(\.neverCarried)
+        let neverCarried = AgentAdapters.registry.fileSets.flatMap(\.neverCarried)
         let owners = paths.map { path -> String? in
             guard !neverCarried.contains(where: { WorkspaceCopyList.path(path, isIn: $0) }) else { return nil }
             return roots.first { WorkspaceCopyList.path(path, isIn: $0) }

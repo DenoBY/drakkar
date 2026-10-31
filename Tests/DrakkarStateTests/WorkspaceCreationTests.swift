@@ -6,7 +6,12 @@ import Testing
 
 @testable import DrakkarState
 
-nonisolated private let claude = AgentWorktreeOwner(agent: "claude", displayName: "Claude", isDisposable: true)
+nonisolated private let claude = AgentWorktreeOwner(
+    agent: "claude",
+    displayName: "Claude",
+    isDisposable: true,
+    locksCopies: true
+)
 
 /// A project folder on disk with a `.drakkar/workspace.json`.
 private func repositoryFolder(config: String?) throws -> URL {
@@ -117,7 +122,7 @@ struct WorkspaceCreationTests {
     func quickWorkspaceCopies() async {
         let harness = Harness()
         let project = await harness.open()
-        #expect(project.workspaceSettings().copy == WorkspaceConfig.defaultCopy)
+        #expect(project.workspaceSettings().copy == AgentAdapters.registry.defaultCopy)
         await project.newWorkspace(agent: .claude)
         #expect(harness.worktrees.createdPreferences.withLock { $0.first?.copyPaths } == nil)
 
@@ -284,10 +289,10 @@ struct WorkspaceSettingsTests {
         #expect(settings.setup == "npm i")
         #expect(settings.teardown == "npm run down")
         #expect(settings.copy == [".env"])
-        #expect(project.saveWorkspaceSettings(setup: "  ", teardown: nil, copy: WorkspaceConfig.defaultCopy))
+        #expect(project.saveWorkspaceSettings(setup: "  ", teardown: nil, copy: AgentAdapters.registry.defaultCopy))
         settings = project.workspaceSettings()
         #expect(settings.setup == nil)
-        #expect(settings.copy == WorkspaceConfig.defaultCopy)
+        #expect(settings.copy == AgentAdapters.registry.defaultCopy)
         let saved = harness.store.preferences(for: project.project.root)
         #expect(saved.copyPaths == nil)
     }
@@ -552,11 +557,11 @@ struct QuitCopiesTests {
         let tabbed = harness.addAgentCopy("agent-d", parent: harness.root)
         // A claude started in another terminal works in agent-a: it goes on after Drakkar quits.
         harness.occupancy.reasons.withLock {
-            $0[outside] = [.claudeLock(alive: true), .process(pid: 41, name: "claude")]
+            $0[outside] = [.agentLock(agent: .claude, alive: true), .process(pid: 41, name: "claude")]
         }
         harness.occupancy.drakkarWork.withLock {
             $0[own] = [.process(pid: 42, name: "node")]
-            $0[dead] = [.claudeLock(alive: false)]
+            $0[dead] = [.agentLock(agent: .claude, alive: false)]
             $0[tabbed] = [.process(pid: 43, name: "zsh")]
         }
         let project = await harness.open()
@@ -573,7 +578,7 @@ struct QuitCopiesTests {
         #expect(harness.store.shouldConfirmQuit)
 
         // Now a claude of Drakkar's own panes holds agent-a's lock.
-        harness.occupancy.drakkarWork.withLock { $0[outside] = [.claudeLock(alive: true)] }
+        harness.occupancy.drakkarWork.withLock { $0[outside] = [.agentLock(agent: .claude, alive: true)] }
         await harness.store.refreshWorkingCopies(timeout: .seconds(5))
         #expect(harness.store.workingCopiesNote == "2 agent worktrees still working")
     }
@@ -714,7 +719,7 @@ struct QuitCopiesTests {
     func quiet() async {
         let harness = Harness()
         let live = harness.addAgentCopy("agent-a", parent: harness.root)
-        harness.occupancy.drakkarWork.withLock { $0[live] = [.claudeLock(alive: true)] }
+        harness.occupancy.drakkarWork.withLock { $0[live] = [.agentLock(agent: .claude, alive: true)] }
         _ = await harness.open()
         await harness.store.refreshWorkingCopies(timeout: .seconds(5))
         #expect(harness.store.shouldConfirmQuit)

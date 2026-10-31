@@ -8,7 +8,7 @@ import Testing
 struct MCPServerTests {
     private struct FakeTools: MCPToolHandler {
         func tools() async -> [MCPTool] {
-            DrakkarMCPTools.definitions(branchTypes: ["feature", "bugfix"])
+            DrakkarMCPTools.definitions(branchTypes: ["feature", "bugfix"], agents: AgentAdapters.registry)
         }
 
         func instructions(forAgent agentID: String) async -> String? {

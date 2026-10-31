@@ -4,38 +4,41 @@ import Testing
 
 struct WorktreeExcludesTests {
     private let placeholders = PlaceholderValues(root: "/repo", cache: "/c", home: "/h", environment: [:])
+    private let folders = WorktreeExcludes.folders(agents: TestAgents.registry)
 
     private func spec(_ language: String, _ config: LanguageServerConfig) throws -> LanguageServerSpec {
         let registry = LanguageServerRegistry(levels: [LanguageServerConfigFile(servers: [language: config])])
-        return try #require(registry.spec(for: language, placeholders: placeholders))
+        return try #require(registry.spec(for: language, placeholders: placeholders, worktreeFolders: folders))
     }
 
     @Test("Each server with an exclude setting gets the folders in its own place")
     func payloads() throws {
         let registry = LanguageServerRegistry.builtIn
-        let php = try #require(registry.spec(for: "php", placeholders: placeholders))
+        let php = try #require(registry.spec(for: "php", placeholders: placeholders, worktreeFolders: folders))
         let globs = try #require(php.settings?.value(atPath: "intelephense.files.exclude")?.arrayValue)
         #expect(globs.contains("**/.claude/worktrees/**") && globs.contains("**/.worktrees/**"))
         #expect(globs.contains("**/node_modules/**"))
 
         // pyright's own default `**/.*` skips both folders; any list would replace it and turn off
         // pyright's virtualenv skipping.
-        let python = try #require(registry.spec(for: "python", placeholders: placeholders))
+        let python = try #require(registry.spec(for: "python", placeholders: placeholders, worktreeFolders: folders))
         #expect(python.settings?.value(atPath: "python.analysis.exclude") == nil)
 
-        let go = try #require(registry.spec(for: "go", placeholders: placeholders))
+        let go = try #require(registry.spec(for: "go", placeholders: placeholders, worktreeFolders: folders))
         #expect(
             go.initializationOptions?["directoryFilters"]?.arrayValue
                 == ["-**/node_modules", "-.claude/worktrees", "-.worktrees"]
         )
 
-        let rust = try #require(registry.spec(for: "rust", placeholders: placeholders))
+        let rust = try #require(registry.spec(for: "rust", placeholders: placeholders, worktreeFolders: folders))
         #expect(
             rust.initializationOptions?.value(atPath: "files.excludeDirs")?.arrayValue
                 == [".claude/worktrees", ".worktrees"]
         )
 
-        let typescript = try #require(registry.spec(for: "typescript", placeholders: placeholders))
+        let typescript = try #require(
+            registry.spec(for: "typescript", placeholders: placeholders, worktreeFolders: folders)
+        )
         #expect(typescript.settings == nil && typescript.initializationOptions == nil)
     }
 
@@ -64,7 +67,9 @@ struct WorktreeExcludesTests {
             servers: ["php": LanguageServerConfig(settings: ["intelephense": ["environment": ["phpVersion": "8.2"]]])]
         )
         let registry = LanguageServerRegistry(levels: [BuiltInLanguageServers.file, user])
-        let settings = try #require(registry.spec(for: "php", placeholders: placeholders)?.settings)
+        let settings = try #require(
+            registry.spec(for: "php", placeholders: placeholders, worktreeFolders: folders)?.settings
+        )
         #expect(settings.value(atPath: "intelephense.environment.phpVersion") == "8.2")
         let globs = try #require(settings.value(atPath: "intelephense.files.exclude")?.arrayValue)
         #expect(globs.starts(with: WorktreeExcludes.intelephenseDefaults))

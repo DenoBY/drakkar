@@ -36,6 +36,8 @@ package actor LanguageServerPool: LanguageServerProvider {
     private let sink: AsyncStream<LanguageServerEvent>.Continuation
     private let repositoryRoot: String
     private let locator: LanguageServerLocator
+    /// The folders of the repository that hold worktrees, which servers with an exclude setting skip.
+    private let worktreeFolders: [String]
     private var live: [LanguageServerKey: LanguageServer] = [:]
     /// Keys of `live`, least recently used first.
     private var usage: [LanguageServerKey] = []
@@ -54,9 +56,15 @@ package actor LanguageServerPool: LanguageServerProvider {
     /// - Parameters:
     ///   - repositoryRoot: The git root; project roots are searched below it.
     ///   - locator: File-system lookups, `LanguageServerLocator.standard()` in the app.
-    package init(repositoryRoot: String, locator: LanguageServerLocator) {
+    ///   - agents: The agents whose copy folders servers skip.
+    package init(
+        repositoryRoot: String,
+        locator: LanguageServerLocator,
+        agents: AgentRegistry = AgentAdapters.registry
+    ) {
         self.repositoryRoot = (repositoryRoot as NSString).standardizingPath
         self.locator = locator
+        worktreeFolders = WorktreeExcludes.folders(agents: agents)
         (events, sink) = AsyncStream.makeStream(of: LanguageServerEvent.self)
     }
 
@@ -147,7 +155,8 @@ package actor LanguageServerPool: LanguageServerProvider {
         guard let language = registry.language(forPath: file, firstLine: firstLine),
             let probe = registry.spec(
                 for: language,
-                placeholders: locator.placeholders(language: language, root: repositoryRoot)
+                placeholders: locator.placeholders(language: language, root: repositoryRoot),
+                worktreeFolders: worktreeFolders
             )
         else { throw noServer }
         let root = locator.projectRoot(for: file, spec: probe, repositoryRoot: repositoryRoot)
@@ -155,7 +164,11 @@ package actor LanguageServerPool: LanguageServerProvider {
         // with the repository root two subprojects would share one index between two processes.
         guard root != repositoryRoot else { return (LanguageServerKey(language: language, root: root), probe) }
         guard
-            let spec = registry.spec(for: language, placeholders: locator.placeholders(language: language, root: root))
+            let spec = registry.spec(
+                for: language,
+                placeholders: locator.placeholders(language: language, root: root),
+                worktreeFolders: worktreeFolders
+            )
         else {
             throw noServer
         }

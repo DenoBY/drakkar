@@ -58,7 +58,9 @@ struct SharedDatabaseEndToEndTests {
 
         try disk.write(".env", "DB_DATABASE=shop\n", in: disk.repo("drakkar"))
         let drakkar = await disk.open(disk.repo("drakkar"))
-        #expect(drakkar.saveWorkspaceSettings(setup: "touch ready", teardown: nil, copy: WorkspaceConfig.defaultCopy))
+        #expect(
+            drakkar.saveWorkspaceSettings(setup: "touch ready", teardown: nil, copy: AgentAdapters.registry.defaultCopy)
+        )
         #expect(!drakkar.sharedDatabaseWarning)
         let drakkarWorkspace = try await newClaudeWorkspace(in: drakkar, disk: disk)
         #expect(disk.exists(drakkarWorkspace.path.appending(path: "ready")))
@@ -115,7 +117,13 @@ struct SharedDatabaseEndToEndTests {
         let workspace = try await newClaudeWorkspace(in: project, disk: disk)
         #expect(project.setupStatus(at: workspace.path) == .sharedDatabase)
 
-        #expect(project.saveWorkspaceSettings(setup: "touch set-up", teardown: nil, copy: WorkspaceConfig.defaultCopy))
+        #expect(
+            project.saveWorkspaceSettings(
+                setup: "touch set-up",
+                teardown: nil,
+                copy: AgentAdapters.registry.defaultCopy
+            )
+        )
         guard case .setupReady(let ready) = project.setupStatus(at: workspace.path) else {
             Issue.record("expected Setup ready, got \(String(describing: project.setupStatus(at: workspace.path)))")
             return
@@ -146,7 +154,9 @@ struct SharedDatabaseEndToEndTests {
         #expect(!project.workspaces.contains { $0.path == workspace.path })
         #expect(project.setupStatus(at: workspace.path) == nil)
 
-        #expect(project.saveWorkspaceSettings(setup: "touch x", teardown: nil, copy: WorkspaceConfig.defaultCopy))
+        #expect(
+            project.saveWorkspaceSettings(setup: "touch x", teardown: nil, copy: AgentAdapters.registry.defaultCopy)
+        )
         project.promoteSharedDatabaseStrips()
         #expect(project.setupStatus(at: workspace.path) == nil)
     }

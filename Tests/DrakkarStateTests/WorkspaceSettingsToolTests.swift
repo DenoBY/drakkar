@@ -439,7 +439,11 @@ struct WorkspaceSettingsToolTests {
         _ = await fixture.save(["setup": "npm ci"])
         let notice = try #require(fixture.app.workspaceNotices.first)
         // The user's Done with a setup of their own.
-        fixture.project.saveWorkspaceSettings(setup: "make yours", teardown: nil, copy: WorkspaceConfig.defaultCopy)
+        fixture.project.saveWorkspaceSettings(
+            setup: "make yours",
+            teardown: nil,
+            copy: AgentAdapters.registry.defaultCopy
+        )
         await fixture.app.undoWorkspaceSettings(notice)
         saved = fixture.preferences
         #expect(saved.setupCommand == "make yours" && saved.pendingCommands == nil)
@@ -468,7 +472,7 @@ struct WorkspaceSettingsToolTests {
             fixture.project.saveWorkspaceSettings(
                 setup: shown.setup,
                 teardown: "make halt",
-                copy: WorkspaceConfig.defaultCopy,
+                copy: AgentAdapters.registry.defaultCopy,
                 shown: shown
             )
         )

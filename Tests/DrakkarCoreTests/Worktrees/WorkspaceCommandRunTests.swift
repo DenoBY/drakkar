@@ -47,8 +47,20 @@ struct WorkspaceCommandRunTests {
 
     @Test("The setup request is the guide's opening and its rules")
     func guide() {
-        #expect(WorkspaceSetupGuide.request.hasSuffix("\n\n" + WorkspaceSetupGuide.rules))
-        #expect(WorkspaceSetupGuide.request.hasPrefix("Set up Drakkar workspaces for this project."))
-        #expect(WorkspaceSetupGuide.rules.hasPrefix("Copy\n- Each entry of \"copy\" has a mode."))
+        #expect(
+            WorkspaceSetupGuide.request(agents: TestAgents.registry).hasSuffix(
+                "\n\n" + WorkspaceSetupGuide.rules(agents: TestAgents.registry)
+            )
+        )
+        #expect(
+            WorkspaceSetupGuide.request(agents: TestAgents.registry).hasPrefix(
+                "Set up Drakkar workspaces for this project."
+            )
+        )
+        #expect(
+            WorkspaceSetupGuide.rules(agents: TestAgents.registry).hasPrefix(
+                "Copy\n- Each entry of \"copy\" has a mode."
+            )
+        )
     }
 }

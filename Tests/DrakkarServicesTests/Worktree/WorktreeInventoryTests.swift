@@ -41,9 +41,8 @@ struct WorktreeFixture {
     func inventory(isAlive: @escaping @Sendable (Int32) -> Bool = { _ in false }) async throws -> Inventory {
         let inventory = GitWorktreeInventory(
             git: TempRepository.client,
-            claudeHome: claudeHome,
-            home: repo.sibling("home"),
-            isAlive: isAlive
+            probes: [.claude: ClaudeCopyProbe(home: claudeHome, isAlive: isAlive)],
+            home: repo.sibling("home")
         )
         return try await inventory.inventory(of: repo.url, legacyFolder: ".worktrees", drakkarRoot: root)
     }
@@ -92,7 +91,12 @@ struct WorktreeInventoryTests {
         #expect(inventory.entry(fixture.workspace)?.kind == .workspace)
         #expect(inventory.entry(fixture.external)?.kind == .external)
         let copy = try #require(inventory.entry(fixture.copy))
-        #expect(copy.kind == .agent(AgentWorktreeOwner(agent: "claude", displayName: "Claude", isDisposable: true)))
+        #expect(
+            copy.kind
+                == .agent(
+                    AgentWorktreeOwner(agent: "claude", displayName: "Claude", isDisposable: true, locksCopies: true)
+                )
+        )
         #expect(samePath(copy.parent, fixture.workspace))
 
         let main = try #require(inventory.entries.first)

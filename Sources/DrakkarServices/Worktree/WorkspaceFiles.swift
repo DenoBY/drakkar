@@ -60,18 +60,21 @@ package enum WorkspaceFiles {
         try await edit(excludeFile, line: excludeLine, present: false) { $0 == excludeLine }
     }
 
-    /// The folder that holds the agents' in-repository worktrees.
-    static let claudeWorktreesFolder = ".claude/worktrees"
-
-    /// Adds the `.claude/worktrees/` line to `info/exclude` unless an equivalent one is there.
+    /// Adds a line for each agent's own copy folder, such as `/.claude/worktrees/`, to `info/exclude` unless
+    /// an equivalent one is there.
     ///
     /// `info/exclude` is shared by every worktree of the repository and never committed, so the
     /// project's `.gitignore` stays as it is. Same safety as ``setExcluded(_:excludeFile:)``.
     ///
+    /// - Parameters:
+    ///   - agents: The agents whose copy folders (``AgentRegistry/copyFolders``) are left out.
+    ///   - excludeFile: The repository's `info/exclude`, which may not exist.
     /// - Throws: `WorkspaceFilesError.readFailed` or `writeFailed`.
     @concurrent
-    package static func excludeClaudeWorktrees(excludeFile: URL) async throws {
-        try await excludeFolder(claudeWorktreesFolder, excludeFile: excludeFile)
+    package static func excludeAgentCopyFolders(of agents: AgentRegistry, excludeFile: URL) async throws {
+        for folder in agents.copyFolders {
+            try await excludeFolder(folder, excludeFile: excludeFile)
+        }
     }
 
     /// Adds `/<folder>/` to `info/exclude` unless an equivalent line is there, so worktrees inside the

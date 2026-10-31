@@ -5,7 +5,12 @@ import Testing
 
 @testable import DrakkarState
 
-nonisolated private let claude = AgentWorktreeOwner(agent: "claude", displayName: "Claude", isDisposable: true)
+nonisolated private let claude = AgentWorktreeOwner(
+    agent: "claude",
+    displayName: "Claude",
+    isDisposable: true,
+    locksCopies: true
+)
 nonisolated private let codex = AgentWorktreeOwner(agent: "codex", displayName: "Codex")
 
 extension Harness {
@@ -258,15 +263,15 @@ struct BusyCopyTests {
         let harness = Harness()
         let working = harness.addAgentCopy("agent-a", parent: harness.root)
         let tabbed = harness.addAgentCopy("agent-b", parent: harness.root)
-        harness.occupancy.reasons.withLock { $0[working] = [.claudeLock(alive: true)] }
+        harness.occupancy.reasons.withLock { $0[working] = [.agentLock(agent: .claude, alive: true)] }
         let project = await harness.open()
         let copies = project.agentWorktrees(of: project.main)
         // The refresh that listed the copies checked them.
-        #expect(copies.map(\.busyReasons) == [[.claudeLock(alive: true)], []])
+        #expect(copies.map(\.busyReasons) == [[.agentLock(agent: .claude, alive: true)], []])
         project.addTab(in: tabbed, kind: .shell, start: nil)
 
         await project.refreshBusy()
-        #expect(copies[0].busyReasons == [.claudeLock(alive: true)])
+        #expect(copies[0].busyReasons == [.agentLock(agent: .claude, alive: true)])
         #expect(copies[1].busyReasons == [.drakkarTab])
         #expect(copies.allSatisfy { $0.isBusy })
         #expect(copies[0].copyState == .working)
@@ -341,11 +346,11 @@ struct AgentCopyStateTests {
     )
 
     nonisolated static let cases: [Case] = [
-        Case(owner: claude, busy: [.claudeLock(alive: true)], work: none, expected: .working),
+        Case(owner: claude, busy: [.agentLock(agent: .claude, alive: true)], work: none, expected: .working),
         Case(owner: codex, busy: [.process(pid: 1, name: "node")], work: work, expected: .working),
         Case(owner: claude, busy: [.drakkarTab], work: none, expected: .working),
-        Case(owner: claude, busy: [.claudeLock(alive: false)], work: work, expected: .abandoned),
-        Case(owner: claude, busy: [.claudeLock(alive: false)], work: none, expected: .clean),
+        Case(owner: claude, busy: [.agentLock(agent: .claude, alive: false)], work: work, expected: .abandoned),
+        Case(owner: claude, busy: [.agentLock(agent: .claude, alive: false)], work: none, expected: .clean),
         Case(owner: claude, busy: [], work: work, expected: .unmerged(additions: 24, deletions: 3)),
         Case(owner: claude, busy: nil, work: work, expected: .unmerged(additions: 24, deletions: 3)),
         Case(owner: codex, busy: nil, work: work, expected: .unmerged(additions: 24, deletions: 3)),

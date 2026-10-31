@@ -70,8 +70,8 @@ struct MCPResponder: Sendable {
             // Before the store is ready the agent still learns the tools; calls say to wait.
             let list =
                 await handler?.tools()
-                ?? DrakkarMCPTools.definitions(branchTypes: BranchName.defaultTypes) + FlowMCPTools.definitions()
-                + WorkspaceSettingsMCPTools.definitions()
+                ?? DrakkarMCPTools.definitions(branchTypes: BranchName.defaultTypes, agents: AgentAdapters.registry)
+                + FlowMCPTools.definitions() + WorkspaceSettingsMCPTools.definitions(agents: AgentAdapters.registry)
             return HTTPStatus.ok.response(json: MCPProtocol.toolsResponse(id: id, tools: list))
         case .callTool(let id, let name, let arguments):
             let result: MCPToolResult

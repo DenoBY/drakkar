@@ -748,13 +748,13 @@ package enum WorktreeHooks {
 
     /// The agent's own files the script links without Drakkar, quoted for the shell.
     private static var presets: String {
-        AgentFileSet.claude.roots.map { "'" + $0.replacingOccurrences(of: "'", with: #"'\''"#) + "'" }
+        ClaudeAgent.files.roots.map { "'" + $0.replacingOccurrences(of: "'", with: #"'\''"#) + "'" }
             .joined(separator: " ")
     }
 
     /// `find` operands that match the agent files never compared: the never-carried paths and names.
     private static var neverCompared: String {
-        let files = AgentFileSet.claude
+        let files = ClaudeAgent.files
         let paths = files.neverCarried.map { "-path '\($0)'" }
         let names = files.ignoredNames.sorted().map { "-name '\($0)'" }
         return (paths + names).joined(separator: " -o ")

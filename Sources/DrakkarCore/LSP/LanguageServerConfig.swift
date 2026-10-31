@@ -368,13 +368,25 @@ package struct LanguageServerRegistry: Sendable {
     }
 
     /// Builds the spec for a language with placeholders expanded; `nil` when it has no command.
-    package func spec(for language: String, placeholders: PlaceholderValues) -> LanguageServerSpec? {
+    ///
+    /// - Parameters:
+    ///   - language: The language's name.
+    ///   - placeholders: The values of the placeholders.
+    ///   - worktreeFolders: The folders of the repository that hold worktrees, which a server with an
+    ///     exclude setting skips (``WorktreeExcludes/folders(agents:)``).
+    /// - Returns: The spec.
+    package func spec(
+        for language: String,
+        placeholders: PlaceholderValues,
+        worktreeFolders: [String] = []
+    ) -> LanguageServerSpec? {
         guard let config = config(for: language), let command = config.command, !command.isEmpty else { return nil }
         let expandedCommand = command.map(placeholders.expand)
         let options = WorktreeExcludes.applied(
             forExecutable: expandedCommand.first ?? "",
             initializationOptions: config.initializationOptions.flatMap(placeholders.expand),
-            settings: config.settings.flatMap(placeholders.expand)
+            settings: config.settings.flatMap(placeholders.expand),
+            folders: worktreeFolders
         )
         return LanguageServerSpec(
             language: language,

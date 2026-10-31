@@ -37,9 +37,9 @@ extension ProjectStore {
                 updateFolderWatches()
                 return
             }
-            // Agents put their worktrees in .claude/worktrees; keep those copies out of git status.
+            // Agents put their own copies in a folder of the checkout; keep those out of git status.
             if let exclude = try? await services.git.gitPath("info/exclude", in: root) {
-                try? await WorkspaceFiles.excludeClaudeWorktrees(excludeFile: exclude)
+                try? await WorkspaceFiles.excludeAgentCopyFolders(of: services.agents, excludeFile: exclude)
                 // The repositories inside are projects of their own, not untracked folders of the root's;
                 // their worktrees sit in the root's workspaces the same way.
                 for folder in nested {

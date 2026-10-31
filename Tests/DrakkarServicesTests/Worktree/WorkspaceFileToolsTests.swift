@@ -84,7 +84,7 @@ struct WorkspaceFileToolsTests {
     @Test("Ignored folders the copy list misses are named as on disk, sized without following links")
     func notCopied() async throws {
         let repo = try await project()
-        let missed = await tools.notCopied(in: repo.url, copy: WorkspaceConfig.defaultCopy)
+        let missed = await tools.notCopied(in: repo.url, copy: AgentAdapters.registry.defaultCopy)
         #expect(
             missed == [
                 NotCopiedEntry(name: "Vendor", isFolder: true, bytes: 150),
@@ -281,7 +281,7 @@ struct WorkspaceFileToolsTests {
                         copy: copy,
                         project: repo.url,
                         patterns: [".env", ".claude/settings.local.json"],
-                        synced: AgentFileSet.claude.roots,
+                        synced: ClaudeAgent.files.roots,
                         reused: reused
                     )
                 )

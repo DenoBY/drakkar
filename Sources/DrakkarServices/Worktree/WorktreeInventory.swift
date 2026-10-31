@@ -8,7 +8,7 @@ package struct Inventory: Sendable, Hashable {
     package var entries: [ClassifiedWorktree]
     /// Paths of the worktrees nested in a worktree, relative to it, keyed by its path.
     ///
-    /// Only worktrees that hold others have an entry. Claude Code's copies live in the main checkout
+    /// Only worktrees that hold others have an entry. An agent's own copies may live in the main checkout
     /// whichever workspace they belong to, so the main checkout's status and file tree exclude them.
     package var nestedByCopy: [URL: [String]]
     /// The gitdir (`.git/worktrees/<id>/`) of each linked worktree, keyed by its path.
@@ -42,35 +42,34 @@ package protocol WorktreeInventory: Sendable {
     func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory
 }
 
-/// `WorktreeInventory` on git, the gitdirs and Claude Code's session registry.
+/// `WorktreeInventory` on git, the gitdirs and the agents' probes of their copies.
 package actor GitWorktreeInventory: WorktreeInventory {
     private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
-    /// The file in a Claude copy's gitdir that keeps the parent learned while Claude ran.
+    /// The file in an agent copy's gitdir that keeps the parent learned while the agent ran.
     static let learnedParentFileName = "drakkar-parent.json"
-    private static let claudeBaseFileName = "CLAUDE_BASE"
 
     private let git: any GitClient
-    private let claudeHome: ClaudeHome
+    private let agents: AgentRegistry
+    private let probes: [AgentKind: any AgentCopyProbe]
     private let home: URL
-    private let isAlive: @Sendable (Int32) -> Bool
 
     /// Creates the inventory.
     ///
     /// - Parameters:
     ///   - git: Client for `worktree list` and the common dir.
-    ///   - claudeHome: Claude Code's folder, whose session registry tells which workspace a copy is for.
+    ///   - agents: The agents whose conventions and locks tell their copies.
+    ///   - probes: Each agent's probe, which tells which workspace a copy of its own is for.
     ///   - home: The user's home folder, for the agents' path rules.
-    ///   - isAlive: Whether a process with the pid exists.
     package init(
         git: any GitClient,
-        claudeHome: ClaudeHome,
-        home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        isAlive: @escaping @Sendable (Int32) -> Bool = ClaudeSessionStore.isProcessAlive
+        agents: AgentRegistry = AgentAdapters.registry,
+        probes: [AgentKind: any AgentCopyProbe],
+        home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) {
         self.git = git
-        self.claudeHome = claudeHome
+        self.agents = agents
+        self.probes = probes
         self.home = home
-        self.isAlive = isAlive
     }
 
     package func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
@@ -89,7 +88,7 @@ package actor GitWorktreeInventory: WorktreeInventory {
         listed = [main] + kept
         var facts: [URL: GitdirFacts] = [:]
         var madeAt: [URL: Date] = [:]
-        let markerNames = Set(AgentWorktreeConventions.all.flatMap(\.gitdirMarkers))
+        let markerNames = Set(agents.worktreeConventions.flatMap(\.gitdirMarkers))
         for entry in listed.dropFirst() {
             guard let gitdir = gitdirs[entry.path] else {
                 continue
@@ -104,10 +103,11 @@ package actor GitWorktreeInventory: WorktreeInventory {
             mainRoot: main.path,
             legacyFolder: legacyFolder,
             drakkarRoot: drakkarRoot.map(Self.canonical),
-            home: Self.canonical(home)
+            home: Self.canonical(home),
+            agents: agents
         )
         var entries = WorktreeClassifier.classify(entries: listed, gitdirFacts: facts, context: context)
-        resolveClaudeParents(&entries, gitdirs: gitdirs)
+        resolveCopyParents(&entries, gitdirs: gitdirs)
         return Inventory(
             entries: entries,
             nestedByCopy: Self.nested(listed.map(\.path)),
@@ -116,21 +116,23 @@ package actor GitWorktreeInventory: WorktreeInventory {
         )
     }
 
-    // MARK: - Claude parents
+    // MARK: - Copy parents
 
-    /// Puts each Claude copy under the worktree it was made for.
+    /// Puts each copy of an agent with a probe under the worktree it was made for.
     ///
-    /// Claude Code keeps every copy in `<main checkout>/.claude/worktrees`, even when it runs in a
-    /// workspace elsewhere, so the containing folder always names the main checkout. Evidence, strongest
-    /// first: the working directory of the live Claude process that holds the lock (remembered in the
-    /// copy's gitdir for when it exits), the remembered parent, the base commit matching the HEAD of
-    /// exactly one workspace. Without any, the copy stays under the main checkout.
-    private func resolveClaudeParents(_ entries: inout [ClassifiedWorktree], gitdirs: [URL: URL]) {
+    /// Such an agent may keep every copy in its folder of the main checkout, such as
+    /// `<main checkout>/.claude/worktrees`, even when it runs in a workspace elsewhere, so the containing
+    /// folder always names the main checkout. Evidence, strongest first: the working directory of the live
+    /// process that holds the lock (remembered in the copy's gitdir for when it exits), the remembered
+    /// parent, the base commit matching the HEAD of exactly one workspace. Without any, the copy stays under
+    /// the main checkout.
+    private func resolveCopyParents(_ entries: inout [ClassifiedWorktree], gitdirs: [URL: URL]) {
         guard let main = entries.first?.worktree.path else {
             return
         }
         for index in entries.indices.dropFirst() {
-            guard case .agent(let owner) = entries[index].kind, owner.agent == AgentWorktreeConventions.claude.id,
+            guard case .agent(let owner) = entries[index].kind,
+                let probe = AgentKind(rawValue: owner.agent).flatMap({ probes[$0] }),
                 entries[index].parent == nil || entries[index].parent == main,
                 let gitdir = gitdirs[entries[index].worktree.path]
             else {
@@ -142,16 +144,16 @@ package actor GitWorktreeInventory: WorktreeInventory {
                     && !Self.contains(entries[index].worktree.path, entries[candidate].worktree.path)
             }
             let stored = Self.readLearnedParent(gitdir: gitdir)
-            if let live = liveParent(of: entries[index], among: candidates, entries: entries) {
+            if let live = liveParent(of: entries[index], probe: probe, among: candidates, entries: entries) {
                 entries[index].parent = live
-                if stored.map(ClaudeHome.realPath) != ClaudeHome.realPath(of: live) {
+                if stored.map(FilePaths.realPath) != FilePaths.realPath(of: live) {
                     Self.writeLearnedParent(live, gitdir: gitdir)
                 }
             } else if let stored,
                 let known = candidates.first(where: { Self.samePath(entries[$0].worktree.path, stored) })
             {
                 entries[index].parent = entries[known].worktree.path
-            } else if let base = Self.claudeBase(gitdir: gitdir) {
+            } else if let base = probe.copyBase(gitdir: gitdir) {
                 entries[index].parent = Self.parent(byBase: base, among: candidates, entries: entries) ?? main
             } else {
                 entries[index].parent = main
@@ -159,25 +161,21 @@ package actor GitWorktreeInventory: WorktreeInventory {
         }
     }
 
-    /// Returns the worktree that holds the working directory of the Claude process that locked the copy.
-    private func liveParent(of copy: ClassifiedWorktree, among candidates: [Int], entries: [ClassifiedWorktree]) -> URL?
-    {
-        guard case .claude(_, _, let pid, let start) = copy.lock, let pid = Int32(exactly: pid), isAlive(pid),
-            let session = readSession(pid: pid), let cwd = session.cwd
-        else {
+    /// Returns the worktree that holds the working directory of the agent process that locked the copy.
+    private func liveParent(
+        of copy: ClassifiedWorktree,
+        probe: any AgentCopyProbe,
+        among candidates: [Int],
+        entries: [ClassifiedWorktree]
+    ) -> URL? {
+        guard case .agentLock(let lock) = copy.lock, let cwd = probe.holderFolder(of: lock) else {
             return nil
         }
-        // A registry file of a reused pid belongs to another process than the lock's holder.
-        if let start, let procStart = session.procStart,
-            SystemWorktreeOccupancy.normalizedTime(start) != SystemWorktreeOccupancy.normalizedTime(procStart)
-        {
-            return nil
-        }
-        let directory = ClaudeHome.realPath(of: URL(filePath: cwd, directoryHint: .isDirectory))
+        let directory = FilePaths.realPath(of: cwd)
         let holder =
             candidates
             .filter { candidate in
-                let folder = ClaudeHome.realPath(of: entries[candidate].worktree.path)
+                let folder = FilePaths.realPath(of: entries[candidate].worktree.path)
                 return directory == folder || directory.hasPrefix(folder + "/")
             }
             .max {
@@ -185,21 +183,6 @@ package actor GitWorktreeInventory: WorktreeInventory {
                     < Self.directoryPath(entries[$1].worktree.path).count
             }
         return holder.map { entries[$0].worktree.path }
-    }
-
-    /// The fields Drakkar needs from Claude Code's `sessions/<pid>.json`.
-    private struct SessionRegistryFile: Decodable {
-        var cwd: String?
-        var procStart: String?
-    }
-
-    private func readSession(pid: Int32) -> SessionRegistryFile? {
-        let file = claudeHome.sessions.appending(path: "\(pid).json")
-        guard let data = FileManager.default.contents(atPath: file.path(percentEncoded: false)) else {
-            return nil
-        }
-        // A file being rewritten reads again on the next scan; it must not fail the list.
-        return try? JSONDecoder().decode(SessionRegistryFile.self, from: data)
     }
 
     /// Returns the one workspace whose HEAD is the copy's base, unless the main checkout is there too.
@@ -215,15 +198,6 @@ package actor GitWorktreeInventory: WorktreeInventory {
             return candidate != 0 && entries[candidate].worktree.head == base
         }
         return matches.count == 1 ? entries[matches[0]].worktree.path : nil
-    }
-
-    private static func claudeBase(gitdir: URL) -> String? {
-        let file = gitdir.appending(path: claudeBaseFileName)
-        guard let data = FileManager.default.contents(atPath: file.path(percentEncoded: false)) else {
-            return nil
-        }
-        let base = data.lossyUTF8.trimmingCharacters(in: .whitespacesAndNewlines)
-        return base.isEmpty ? nil : base
     }
 
     /// What `drakkar-parent.json` holds.
@@ -255,8 +229,8 @@ package actor GitWorktreeInventory: WorktreeInventory {
             let learned = LearnedParent(parent: parent.path(percentEncoded: false), learnedAt: Date())
             try encoder.encode(learned).write(to: file, options: .atomic)
         } catch {
-            // Only the memory is lost: the next scan while Claude runs learns the parent again.
-            log.error("Cannot remember the parent of a Claude copy: \(error.localizedDescription, privacy: .public)")
+            // Only the memory is lost: the next scan while the agent runs learns the parent again.
+            log.error("Cannot remember the parent of an agent copy: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -332,7 +306,7 @@ package actor GitWorktreeInventory: WorktreeInventory {
     }
 
     private static func samePath(_ lhs: URL, _ rhs: URL) -> Bool {
-        ClaudeHome.realPath(of: lhs) == ClaudeHome.realPath(of: rhs)
+        FilePaths.realPath(of: lhs) == FilePaths.realPath(of: rhs)
     }
 
     private static func exists(_ url: URL) -> Bool {

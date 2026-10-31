@@ -60,7 +60,11 @@ struct WorktreeServicesTests {
         #expect(reasons[workspace] == [.process(pid: pid, name: "sleep")])
         let main = try #require(inventory.entries.first).worktree.path
         #expect(reasons[main] == [])
-        #expect(reasons[try #require(inventory.entry(fixture.copy)).worktree.path] == [.claudeLock(alive: true)])
+        #expect(
+            reasons[try #require(inventory.entry(fixture.copy)).worktree.path] == [
+                .agentLock(agent: .claude, alive: true)
+            ]
+        )
         #expect(
             reasons[try #require(inventory.entry(fixture.external)).worktree.path] == [.foreignLock(reason: "someone")]
         )
@@ -179,7 +183,7 @@ struct WorktreeServicesTests {
         let own = await SystemWorktreeOccupancy(runner: TempRepository.runner)
             .busyReasons(of: inventory.entries, own: .stoppedByQuit)
         #expect(own[workspace] == [.process(pid: started, name: "sleep")])
-        #expect(own[copy] == [.claudeLock(alive: true)])
+        #expect(own[copy] == [.agentLock(agent: .claude, alive: true)])
         #expect(own[external] == [])
         // With a pid of no process as Drakkar's, all of it is someone else's.
         let others = await SystemWorktreeOccupancy(runner: TempRepository.runner, ownPID: Int32.max)
@@ -272,12 +276,15 @@ struct WorktreeServicesTests {
         try sleeper.run()
         defer { sleeper.terminate() }
         let pid = sleeper.processIdentifier
-        let occupancy = SystemWorktreeOccupancy(runner: TempRepository.runner)
+        let probe = ClaudeCopyProbe(runner: TempRepository.runner)
+        func lock(_ pid: Int32, start: String?) -> AgentLock {
+            AgentLock(agent: .claude, holder: .subagent, name: "a1", pid: Int(pid), start: start)
+        }
 
-        #expect(await occupancy.isClaudeLockAlive(pid: Int(pid), start: try await startTime(of: pid)))
-        #expect(await occupancy.isClaudeLockAlive(pid: Int(pid), start: nil))
-        #expect(await !occupancy.isClaudeLockAlive(pid: Int(pid), start: "Thu Jan  1 00:00:00 1970"))
-        #expect(await !occupancy.isClaudeLockAlive(pid: Int(Int32.max), start: nil))
+        #expect(await probe.isHolderAlive(lock(pid, start: try await startTime(of: pid))))
+        #expect(await probe.isHolderAlive(lock(pid, start: nil)))
+        #expect(await !probe.isHolderAlive(lock(pid, start: "Thu Jan  1 00:00:00 1970")))
+        #expect(await !probe.isHolderAlive(lock(Int32.max, start: nil)))
     }
 
     @Test("Of the pids asked about, only those of processes that still run come back")

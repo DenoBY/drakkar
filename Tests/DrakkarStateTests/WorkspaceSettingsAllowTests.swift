@@ -349,7 +349,9 @@ extension WorkspaceSettingsTests {
     func saveAsApprovesOwn() async throws {
         let harness = Harness(root: try projectFolder())
         let project = await harness.open()
-        #expect(project.saveWorkspaceSettings(setup: "make up", teardown: nil, copy: WorkspaceConfig.defaultCopy))
+        #expect(
+            project.saveWorkspaceSettings(setup: "make up", teardown: nil, copy: AgentAdapters.registry.defaultCopy)
+        )
         #expect(await project.saveWorkspaceFile())
         let settings = project.workspaceSettings()
         #expect(settings.source == .repoFile)

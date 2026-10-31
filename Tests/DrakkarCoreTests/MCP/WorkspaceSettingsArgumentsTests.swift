@@ -107,7 +107,7 @@ struct WorkspaceSettingsArgumentsTests {
 
     @Test("The tool is listed with a closed schema and known to the protocol")
     func definition() throws {
-        let tools = WorkspaceSettingsMCPTools.definitions()
+        let tools = WorkspaceSettingsMCPTools.definitions(agents: TestAgents.registry)
         #expect(
             tools.map(\.name) == [
                 "save_workspace_settings", "workspace_settings", "run_workspace_setup", "try_workspace_setup",
@@ -142,7 +142,11 @@ struct WorkspaceSettingsArgumentsTests {
 
     @Test("workspace_settings is read-only and takes project; run_workspace_setup takes workspace, full, project")
     func readAndRunDefinitions() throws {
-        let tools = Dictionary(uniqueKeysWithValues: WorkspaceSettingsMCPTools.definitions().map { ($0.name, $0) })
+        let tools = Dictionary(
+            uniqueKeysWithValues: WorkspaceSettingsMCPTools.definitions(agents: TestAgents.registry).map {
+                ($0.name, $0)
+            }
+        )
         let read = try #require(tools[WorkspaceSettingsMCPTools.workspaceSettings])
         #expect(read.description.hasPrefix("Read-only:"))
         #expect(read.description.contains("check, review or diagnose"))
@@ -168,7 +172,11 @@ struct WorkspaceSettingsArgumentsTests {
         "try_workspace_setup takes only project and runs only when asked; workspace_setup_guide is read-only and says when"
     )
     func trialAndGuideDefinitions() throws {
-        let tools = Dictionary(uniqueKeysWithValues: WorkspaceSettingsMCPTools.definitions().map { ($0.name, $0) })
+        let tools = Dictionary(
+            uniqueKeysWithValues: WorkspaceSettingsMCPTools.definitions(agents: TestAgents.registry).map {
+                ($0.name, $0)
+            }
+        )
         let trial = try #require(tools[WorkspaceSettingsMCPTools.tryWorkspaceSetup])
         #expect(trial.inputSchema.value(atPath: "properties.project.type") == "string")
         #expect(trial.inputSchema["additionalProperties"] == false)
@@ -201,7 +209,7 @@ struct WorkspaceSettingsArgumentsTests {
 
     @Test("The copy description says .drakkar/ is left out and presets left out keep their mode")
     func copyLeavesDrakkarOut() throws {
-        let tool = try #require(WorkspaceSettingsMCPTools.definitions().first)
+        let tool = try #require(WorkspaceSettingsMCPTools.definitions(agents: TestAgents.registry).first)
         let text = String(describing: tool.inputSchema)
         #expect(text.contains(".drakkar/ is left out: Drakkar brings it itself."))
         #expect(text.contains("CLAUDE.md, .claude and CLAUDE.local.md you leave out keep their mode."))

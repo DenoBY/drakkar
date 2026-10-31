@@ -71,7 +71,11 @@ private final class DiskRepository {
                 files: DiskFiles(),
                 writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) },
                 environment: [:],
-                inventory: GitWorktreeInventory(git: client, claudeHome: claudeHome, home: base),
+                inventory: GitWorktreeInventory(
+                    git: client,
+                    probes: AgentAdapters.copyProbes(claudeHome: claudeHome),
+                    home: base
+                ),
                 occupancy: FakeOccupancy()
             )
         )

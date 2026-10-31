@@ -88,7 +88,7 @@ package struct PlainRootCopies: Sendable, Hashable {
     /// True when `path` of `root` is there and is one no sync carries, such as `.claude/settings.local.json`.
     private static func neverCarried(_ path: String, in root: URL) -> Bool {
         var info = stat()
-        return AgentFileSet.all.contains { $0.neverCarried.contains(path) }
+        return AgentAdapters.registry.fileSets.contains { $0.neverCarried.contains(path) }
             && lstat(root.appending(path: path).path(percentEncoded: false), &info) == 0
     }
 

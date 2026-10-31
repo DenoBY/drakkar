@@ -65,6 +65,8 @@ package struct StoreServices: Sendable {
     /// This Drakkar's support folder, which agents' copies name in their marker; `nil` takes every copy
     /// for this Drakkar's.
     package var supportFolder: URL?
+    /// What the agents' adapters tell about their files, copies and locks.
+    package var agents: AgentRegistry
 
     package init(
         git: any GitClient,
@@ -98,8 +100,10 @@ package struct StoreServices: Sendable {
         workspaceFiles: (any WorkspaceFileTools)? = nil,
         asksFirstWorkspaceSetup: Bool = false,
         workspaceRuns: any WorkspaceRunRecording = WorkspaceRunLog(file: nil),
-        supportFolder: URL? = nil
+        supportFolder: URL? = nil,
+        agents: AgentRegistry = AgentAdapters.registry
     ) {
+        self.agents = agents
         self.git = git
         fetcher = RepositoryFetcher(git: git)
         self.worktrees = worktrees
@@ -116,7 +120,7 @@ package struct StoreServices: Sendable {
         self.playAlert = playAlert
         self.shellIntegration = shellIntegration
         self.sleepGuard = sleepGuard
-        self.inventory = inventory ?? GitWorktreeInventory(git: git, claudeHome: ClaudeHome())
+        self.inventory = inventory ?? GitWorktreeInventory(git: git, agents: agents, probes: AgentAdapters.copyProbes())
         self.occupancy = occupancy ?? SystemWorktreeOccupancy(runner: SystemProcessRunner())
         self.dropWorktreeEntry = dropWorktreeEntry
         self.ownStatusLine = ownStatusLine

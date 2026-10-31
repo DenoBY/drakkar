@@ -792,7 +792,7 @@ final class WindowHarness {
                 drakkar.saveWorkspaceSettings(
                     setup: setup,
                     teardown: "./vendor/bin/sail down -v",
-                    copy: WorkspaceConfig.defaultCopy + ["node_modules/"],
+                    copy: AgentAdapters.registry.defaultCopy + ["node_modules/"],
                     shown: drakkar.workspaceSettings()
                 )
             }
@@ -843,7 +843,7 @@ final class WindowHarness {
             setup: "cp .env.example .env\ncomposer install\n./vendor/bin/sail up -d",
             teardown: "./vendor/bin/sail down -v",
             fullSetup: .set(Self.fullSetup),
-            copy: WorkspaceConfig.defaultCopy + ["node_modules/"],
+            copy: AgentAdapters.registry.defaultCopy + ["node_modules/"],
             shown: drakkar.workspaceSettings()
         )
         guard let controller = coordinator.frontController ?? anyController(), let window = controller.window,
@@ -958,7 +958,12 @@ final class WindowHarness {
                 setup: nil,
                 fullSetup: nil,
                 teardown: nil,
-                list: WorkspaceCopyList(copied: copy.copied, synced: copy.synced, removedPresets: copy.removed),
+                list: WorkspaceCopyList(
+                    copied: copy.copied,
+                    synced: copy.synced,
+                    removedPresets: copy.removed,
+                    presets: AgentAdapters.registry.presets
+                ),
                 shown: drakkar.workspaceSettings()
             )
         }
@@ -1899,7 +1904,7 @@ private final class DemoWorkspaceFiles: WorkspaceFileTools {
         let visible = visible.withLock { $0 }
         return Set(
             paths.filter {
-                (SyncPreset.named($0) != nil || Self.ignored.contains($0)) && !visible.contains($0)
+                (AgentAdapters.registry.preset(named: $0) != nil || Self.ignored.contains($0)) && !visible.contains($0)
                     && Self.exists($0, in: project)
             }
         )

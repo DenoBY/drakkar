@@ -33,7 +33,7 @@ struct WorkspaceSetupGuideToolTests {
         let disk = try await DiskWorkspaces()
         let (result, instructions) = try await guide(in: disk, folder: disk.repo())
         #expect(!result.isError)
-        #expect(result.text == WorkspaceSetupGuide.rules)
+        #expect(result.text == WorkspaceSetupGuide.rules(agents: AgentAdapters.registry))
         #expect(!result.text.contains("Projects of a folder"))
         #expect(
             instructions?.contains("Before saving or changing workspace settings, read workspace_setup_guide.") == true
@@ -45,7 +45,10 @@ struct WorkspaceSetupGuideToolTests {
         let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"])
         let (result, _) = try await guide(in: disk, folder: disk.repo("ivroshe"))
         #expect(!result.isError)
-        #expect(result.text == WorkspaceSetupGuide.rules + "\n\n" + WorkspaceSetupGuide.folderRules)
+        #expect(
+            result.text == WorkspaceSetupGuide.rules(agents: AgentAdapters.registry) + "\n\n"
+                + WorkspaceSetupGuide.folderRules
+        )
     }
 
     @Test("The guide takes no arguments")

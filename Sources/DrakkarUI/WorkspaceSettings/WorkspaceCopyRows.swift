@@ -25,19 +25,19 @@ extension WorkspaceSettingsForm {
         carriesDrakkarFolder: Bool,
         order: [String]?
     ) -> [WorkspaceCopyRow] {
-        let list = WorkspaceCopyList(rows: lines, removedPresets: removedPresets)
+        let list = WorkspaceCopyList(rows: lines, removedPresets: removedPresets, presets: disk.presets)
         let facts = disk.facts
         let shown = lines.filter { line in
             if WorkspaceConfig.namesDrakkarFolder(line.path) { return false }
-            if let preset = SyncPreset.named(line.path) { return facts.preset(preset.path)?.exists == true }
-            return !WorkspaceConfig.defaultCopy.contains(line.path) || finds(disk.match(line.path))
+            if let preset = disk.preset(named: line.path) { return facts.preset(preset.path)?.exists == true }
+            return !disk.defaultCopy.contains(line.path) || finds(disk.match(line.path))
         }
         func row(_ line: CopyRow) -> WorkspaceCopyRow { line.row(disk) }
         let implicit = facts.shownPresets(of: list).map { CopyRow(path: $0.path, mode: .sync) }
         let synced = implicit + shown.filter { $0.mode == .sync }
         let copied = shown.filter { $0.mode == .copy }
-        let defaults = copied.filter { WorkspaceConfig.defaultCopy.contains($0.path) }
-        let added = copied.filter { !WorkspaceConfig.defaultCopy.contains($0.path) }
+        let defaults = copied.filter { disk.defaultCopy.contains($0.path) }
+        let added = copied.filter { !disk.defaultCopy.contains($0.path) }
         let scripts =
             carriesDrakkarFolder
             ? [WorkspaceCopyRow(pattern: drakkarFolderTitle, title: drakkarFolderTitle, kind: .scripts)] : []
@@ -169,6 +169,16 @@ struct CopyListDisk: Hashable {
     var facts = CopyListFacts()
     /// What each pattern finds, by the pattern as asked.
     var matches: [String: CopyMatch] = [:]
+    /// Every agent's presets (``AgentRegistry/presets``).
+    var presets: [SyncPreset] = []
+    /// The lines a project copies when it names none (``AgentRegistry/defaultCopy``).
+    var defaultCopy: [String] = []
+
+    /// The preset a line names, such as `.claude` for `/.claude/`; `nil` for any other line.
+    func preset(named line: String) -> SyncPreset? {
+        let path = WorkspaceCopyList.normalizedPath(line)
+        return presets.first { $0.path == path }
+    }
 
     /// What `pattern` finds, asked as written, normalized or as a folder: a line keeps its match when its
     /// mode drops or brings back the `/`.
@@ -179,7 +189,7 @@ struct CopyListDisk: Hashable {
 
     /// True when the line `pattern` may be synced: one path git ignores, a preset by its own facts.
     func canSync(_ pattern: String) -> Bool {
-        if let preset = SyncPreset.named(pattern) { return facts.preset(preset.path)?.isIgnored == true }
+        if let preset = preset(named: pattern) { return facts.preset(preset.path)?.isIgnored == true }
         let path = WorkspaceCopyList.normalizedPath(pattern)
         return WorkspaceCopyList.namesOnePath(pattern)
             && facts.syncable.contains { WorkspaceCopyList.normalizedPath($0) == path }
@@ -189,7 +199,7 @@ struct CopyListDisk: Hashable {
 extension CopyRow {
     /// The row that shows the line.
     fileprivate func row(_ disk: CopyListDisk) -> WorkspaceCopyRow {
-        let preset = SyncPreset.named(path)
+        let preset = disk.preset(named: path)
         let match = disk.match(path)
         let normalized = WorkspaceCopyList.normalizedPath(path)
         let title = mode == .sync || preset != nil ? (match == .folder ? normalized + "/" : normalized) : path

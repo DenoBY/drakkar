@@ -103,7 +103,7 @@ extension ReviewStore {
             !tracked.contains($0) && !named.contains(ReviewNaming.remoteBranch(fromUpstream: $0))
         }
         return refs.filter { ref in
-            if isAgentBranch(ref, owned: busy.agentCopies) { return false }
+            if isAgentBranch(ref, owned: busy.agentCopies, prefixes: busy.agentPrefixes) { return false }
             switch ref.kind {
             case .local: return !busy.workspaces.contains(ref.name)
             case .remote: return !owned.contains(ref.name)
@@ -112,14 +112,11 @@ extension ReviewStore {
         }
     }
 
-    /// True for a branch an agent made: one with an agent's branch prefix, or one checked out in an
-    /// agent's copy, which is how the generic `worktree-` prefix is told from a user's branch.
-    static func isAgentBranch(_ ref: BranchRef, owned: Set<String>) -> Bool {
+    /// True for a branch an agent made: one with a prefix that proves an agent's branch
+    /// (``AgentWorktreeConvention/provingBranchPrefixes``), or one checked out in an agent's copy, which is
+    /// how a generic prefix such as `worktree-` is told from a user's branch.
+    static func isAgentBranch(_ ref: BranchRef, owned: Set<String>, prefixes: [String]) -> Bool {
         let name = ref.kind == .remote ? ReviewNaming.remoteBranch(fromUpstream: ref.name) : ref.name
-        if owned.contains(name) { return true }
-        return AgentWorktreeConventions.all.flatMap(\.branchPrefixes).contains { prefix in
-            // Claude's `worktree-` is generic; only its `worktree-agent-` is proof without a copy.
-            prefix == "worktree-" ? name.hasPrefix("worktree-agent-") : name.hasPrefix(prefix)
-        }
+        return owned.contains(name) || prefixes.contains { name.hasPrefix($0) }
     }
 }

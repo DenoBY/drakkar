@@ -46,7 +46,7 @@ struct WorktreeEndToEndTests {
         let facts = try review.deleteDialog()
         #expect(facts.children.map(\.name) == ["agent-a1"])
         #expect(facts.children.first?.uncommitted == ["draft.txt"])
-        #expect(facts.children.first?.busy.contains(.claudeLock(alive: true)) == true)
+        #expect(facts.children.first?.busy.contains(.agentLock(agent: .claude, alive: true)) == true)
         guard case .needsConfirmation(let summary) = facts.outcome else {
             Issue.record("expected a confirmation")
             return

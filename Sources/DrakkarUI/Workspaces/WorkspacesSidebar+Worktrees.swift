@@ -510,7 +510,11 @@ extension WorkspacesSidebar {
     /// Asks before removing the lock, naming who took it.
     private func confirmUnlock(_ copy: WorkspaceModel) {
         guard let window, let lock = copy.lock else { return }
-        let reason = TextLabel(Self.describe(lock), style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps()
+        let reason = TextLabel(
+            Self.describe(lock, agents: project?.agents),
+            style: DesignTokens.Text.body,
+            color: Theme.Color.textBody
+        ).wraps()
         let warning = TextLabel(
             "Git keeps a locked worktree from being pruned, moved or removed. Unlock it only when the program "
                 + "that locked it no longer uses it.",
@@ -540,11 +544,11 @@ extension WorkspacesSidebar {
         dialog.show(in: window)
     }
 
-    private static func describe(_ lock: WorktreeLock) -> String {
+    private static func describe(_ lock: WorktreeLock, agents: AgentRegistry?) -> String {
         switch lock {
-        case .claude(let holder, let name, let pid, _):
-            let what = holder == .agent ? "subagent" : "session"
-            return "Claude Code locked it for its \(what) \(name) (pid \(pid))."
+        case .agentLock(let held):
+            let program = agents?[held.agent]?.files.reader ?? held.agent.name
+            return "\(program) locked it for its \(held.holder.rawValue) \(held.name) (pid \(held.pid))."
         case .drakkar(let detail):
             return detail.isEmpty ? "Drakkar locked it." : "Drakkar locked it: \(detail)."
         case .other(let reason):

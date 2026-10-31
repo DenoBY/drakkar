@@ -236,7 +236,7 @@ extension WorkspaceSettingsToolBroker {
     /// The presets synced without an entry, and those the user removed; a listed one is in "copy".
     private static func presets(of list: WorkspaceCopyList) -> [LSPAny] {
         let implicit = Set(list.implicitPresets.map(\.path))
-        return SyncPreset.all.compactMap { preset in
+        return list.presets.compactMap { preset in
             let state: String
             if implicit.contains(preset.path) {
                 state = "synced without an entry, when the project has it and git ignores it"

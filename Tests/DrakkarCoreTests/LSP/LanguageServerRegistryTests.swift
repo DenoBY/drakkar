@@ -58,7 +58,10 @@ struct LanguageServerRegistryTests {
 
     @Test("Placeholders expand and an unset env variable drops its key")
     func placeholderExpansion() throws {
-        let spec = try #require(LanguageServerRegistry.builtIn.spec(for: "php", placeholders: placeholders))
+        let folders = WorktreeExcludes.folders(agents: TestAgents.registry)
+        let spec = try #require(
+            LanguageServerRegistry.builtIn.spec(for: "php", placeholders: placeholders, worktreeFolders: folders)
+        )
         #expect(spec.initializationOptions == ["storagePath": "/cache/php/repo-1234"])
         #expect(spec.settings?.value(atPath: "intelephense.files.exclude")?.arrayValue?.count == 10)
         #expect(placeholders.expand("${HOME}/x:${env:TOKEN}:${ROOT}") == "/Users/me/x:secret:/repo")
