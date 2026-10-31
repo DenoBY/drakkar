@@ -75,7 +75,7 @@ enum Bench {
         )
     }
 
-    /// A key-down event of `keyCode` typing `characters`, such as an arrow or F7.
+    /// A key-down event of `keyCode` typing `characters`, such as an arrow.
     static func key(_ keyCode: UInt16, _ characters: String) throws -> NSEvent {
         try #require(
             NSEvent.keyEvent(

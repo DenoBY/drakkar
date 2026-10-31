@@ -49,6 +49,7 @@ enum ResolveMyselfScenario {
             "Sources/DrakkarUI/Review/ReviewMetrics.swift",
             "Sources/DrakkarUI/Files/MergeEditor.swift",
             "Sources/DrakkarUI/Files/MergeEditorLayout.swift",
+            "Sources/DrakkarUI/Files/MergeControls.swift",
             "Sources/DrakkarUI/Git/OperationBar.swift",
             "Sources/DrakkarUI/Components/Dialog.swift",
             "Sources/DrakkarUI/Components/DialogResizing.swift",

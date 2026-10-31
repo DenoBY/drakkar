@@ -330,6 +330,11 @@ enum Arrow {
     static let right = Character(UnicodeScalar(NSRightArrowFunctionKey) ?? " ")
 }
 
+/// Characters of the page keys, as the keyboard sends them.
+enum FunctionKey {
+    static let pageDown = Character(UnicodeScalar(NSPageDownFunctionKey) ?? " ")
+}
+
 /// Virtual key codes of the US layout: libghostty encodes a key by its code as well as its text.
 private enum KeyCodes {
     private static let codes: [Character: UInt16] = [
@@ -339,6 +344,7 @@ private enum KeyCodes {
         "p": 35, "\r": 36, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45,
         "m": 46, ".": 47, "\t": 48, " ": 49, "`": 50, "\u{7f}": 51, "\u{1b}": 53,
         Arrow.left: 123, Arrow.right: 124, Arrow.down: 125, Arrow.up: 126,
+        FunctionKey.pageDown: 121,
     ]
 
     /// Characters typed with ⇧, by the character of the same key without it.

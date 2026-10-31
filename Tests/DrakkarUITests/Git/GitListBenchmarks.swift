@@ -164,7 +164,7 @@ struct GitListBenchmarks {
         withExtendedLifetime(window) {}
     }
 
-    @Test("Compare with disk: F7 to the next of 150 differences in 3000 lines")
+    @Test("Compare with disk: to the next of 150 differences in 3000 lines")
     func mergeView() async throws {
         let project = try BenchProject(name: "shop")
         defer { project.remove() }
@@ -184,12 +184,9 @@ struct GitListBenchmarks {
         var mine = base
         var disk = base
         for line in stride(from: 10, to: 3000, by: 20) {
-            // Every other difference is yours, the rest the agent's.
-            if line % 40 == 10 {
-                mine[line] = "        $mine = \(line);"
-            } else {
-                disk[line] = "        $disk = \(line);"
-            }
+            // Both of you changed the line, so every difference waits for a side and the arrows go to it.
+            mine[line] = "        $mine = \(line);"
+            disk[line] = "        $disk = \(line);"
         }
         let document = EditorDocument(copy: project.root, path: "app/Big.php")
         document.merge = FilesStore.mergeSession(
@@ -203,9 +200,8 @@ struct GitListBenchmarks {
         let view = MergeView(document: document, store: files)
         let window = Bench.window(with: view, size: NSSize(width: 1200, height: 900))
         Bench.settle(window)
-        let f7 = try Bench.key(98, "\u{F70A}")
-        await Bench.measure("Merge F7, \(count) differences in 3000 lines", steps: 30) { _ in
-            view.keyDown(with: f7)
+        await Bench.measure("Merge next difference, \(count) differences in 3000 lines", steps: 30) { _ in
+            files.moveDifference(by: 1, in: document)
             await Bench.drain()
             Bench.settle(window)
         }

@@ -9,7 +9,15 @@ package enum WordDiff {
     /// a line marks nothing useful, so it is dropped.
     static let maximumCoverage = 0.6
     /// Matching is quadratic in tokens; minified lines longer than this are left without highlights.
-    static let maximumLineLength = 4_000
+    package static let maximumLineLength = 4_000
+
+    /// Splits a text into the words, runs of whitespace and single punctuation marks it is matched by.
+    ///
+    /// - Parameter text: The text; a line feed is whitespace and joins the run around it.
+    /// - Returns: The tokens in order; joined, they give `text` back.
+    package static func words(_ text: String) -> [String] {
+        tokens(text).map { String($0.text) }
+    }
 
     /// Returns the changed parts of a pair of lines in UTF-16 offsets.
     ///

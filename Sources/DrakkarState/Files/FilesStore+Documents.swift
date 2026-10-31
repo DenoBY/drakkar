@@ -406,22 +406,29 @@ extension FilesStore {
         )
     }
 
-    /// Chooses a side for one difference; choosing the chosen side again clears it.
+    /// Chooses a side for one difference and focuses it; choosing the chosen side again keeps it,
+    /// changing your mind is choosing the other side.
     package func choose(_ side: ThreeWayMerge.Side, at index: Int, in document: EditorDocument) {
         guard var merge = document.merge, merge.choices.indices.contains(index) else { return }
-        merge.choices[index] = merge.choices[index] == side ? nil : side
+        merge.choices[index] = side
         merge.current = index
         document.merge = merge
     }
 
-    /// Moves to the next or previous difference (F7 / ⇧F7).
+    /// Moves to the next or previous difference still waiting for a side (the arrows ↓ ↑), round
+    /// the file; does nothing once every difference is chosen.
     package func moveDifference(by offset: Int, in document: EditorDocument) {
-        guard var merge = document.merge, !merge.choices.isEmpty else { return }
-        merge.current = (merge.current + offset + merge.choices.count) % merge.choices.count
+        guard var merge = document.merge, offset != 0 else { return }
+        let open = merge.choices.indices.filter { merge.choices[$0] == nil }
+        guard let first = open.first, let last = open.last else { return }
+        for _ in 0..<abs(offset) {
+            let current = merge.current
+            merge.current = offset > 0 ? open.first { $0 > current } ?? first : open.last { $0 < current } ?? last
+        }
         document.merge = merge
     }
 
-    /// Focuses one difference, as a click on its chip does.
+    /// Focuses one difference, as a click on its lines does.
     package func focusDifference(_ index: Int, in document: EditorDocument) {
         guard var merge = document.merge, merge.choices.indices.contains(index) else { return }
         merge.current = index

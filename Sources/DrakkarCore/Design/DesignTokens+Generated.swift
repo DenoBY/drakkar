@@ -73,10 +73,34 @@ extension DesignTokens {
         package static let diffDelFill = RGBA(hex: 0xC75450, alpha: 0.16)
         /// Changed words inside a removed line.
         package static let diffDelWord = RGBA(hex: 0xC75450, alpha: 0.38)
-        /// Changed words inside a line of a waiting change in Merge…, on its diff-hunk-fill band.
+        /// Changed words inside a line of a waiting change in Merge… that modifies base lines, on its merge-change-fill rows.
         package static let mergeChangeWord = RGBA(hex: 0x6897BB, alpha: 0.30)
-        /// Changed words inside a line of a waiting conflict in Merge…, on its prompt-fill band.
-        package static let mergeConflictWord = RGBA(hex: 0xBE9117, alpha: 0.30)
+        /// Changed words inside a line of a waiting conflict in Merge…, on its merge-conflict-fill band.
+        package static let mergeConflictWord = RGBA(hex: 0xE5776F, alpha: 0.30)
+        /// Lines of a waiting one-side change in Merge… that modifies base lines, across the column and the gutter; its lines are merge-marker-change.
+        package static let mergeChangeFill = RGBA(hex: 0x77A6CB, alpha: 0.16)
+        /// Lines of a waiting one-side change in Merge… that adds lines to base; its lines are merge-marker-add.
+        package static let mergeAddFill = RGBA(hex: 0x629755, alpha: 0.16)
+        /// Lines of a waiting one-side change in Merge… that deletes base lines; its lines are merge-marker-delete. Grey, so it never reads as a conflict.
+        package static let mergeDeleteFill = RGBA(hex: 0x9AA0A6, alpha: 0.16)
+        /// Lines of a waiting conflict in Merge…, a status-error red; its lines are merge-marker-conflict.
+        package static let mergeConflictFill = RGBA(hex: 0xE5776F, alpha: 0.16)
+        /// Lines of the current conflict in Merge…, a stronger merge-conflict-fill.
+        package static let mergeConflictCurrentFill = RGBA(hex: 0xE5776F, alpha: 0.28)
+        /// Result and the waiting side of a conflict in Merge… with one side taken; no dotted outline.
+        package static let mergeConflictPendingFill = RGBA(hex: 0xE5776F, alpha: 0.08)
+        /// Lines of the side going into the file in Files' comparison with the agent's version once its difference is chosen; the other side's lines are text-muted and struck through.
+        package static let mergeKeptFill = RGBA(hex: 0x629755, alpha: 0.10)
+        /// Merge…'s Result marker on lines modified from base, and the dotted outline of a resolved modifying change. status-working toned down.
+        package static let mergeMarkerChange = RGBA(hex: 0x77A6CB, alpha: 0.55)
+        /// Merge…'s Result marker on lines added to base, and the dotted outline of a resolved adding change. status-done toned down.
+        package static let mergeMarkerAdd = RGBA(hex: 0x8FB573, alpha: 0.55)
+        /// Merge…'s Result marker on lines joined by Resolve simple, and the dotted outline of the joined conflict. status-remote toned down.
+        package static let mergeMarkerMerged = RGBA(hex: 0xB08FC2, alpha: 0.55)
+        /// Dotted outline of a resolved deleting change in Merge…; text-faint toned down.
+        package static let mergeMarkerDelete = RGBA(hex: 0x6E7379, alpha: 0.55)
+        /// Dotted outline of a resolved conflict in Merge…; status-error toned down.
+        package static let mergeMarkerConflict = RGBA(hex: 0xE5776F, alpha: 0.55)
         /// Hunk header row background; its text is status-working.
         package static let diffHunkFill = RGBA(hex: 0x6897BB, alpha: 0.08)
         /// Cursor line of a focused diff on an unchanged row; in Final on every row. Its numbers are text-body.

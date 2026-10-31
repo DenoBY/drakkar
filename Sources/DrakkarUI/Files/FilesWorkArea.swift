@@ -90,10 +90,6 @@ final class FilesWorkArea: FlippedView {
             guard let self, let active = self.store.active else { return }
             Task { await self.store.keepMyVersion(active) }
         }
-        mergeBar.onFocus = { [weak self] index in
-            guard let self, let active = self.store.active else { return }
-            self.store.focusDifference(index, in: active)
-        }
         mergeBar.onMove = { [weak self] offset in
             guard let self, let active = self.store.active else { return }
             self.store.moveDifference(by: offset, in: active)
@@ -392,20 +388,11 @@ final class FilesWorkArea: FlippedView {
     }
 
     override func keyDown(with event: NSEvent) {
-        guard let active = store.active, active.merge != nil else {
+        guard let active = store.active, active.merge != nil, Int(event.keyCode) == FilesKeyCode.escape else {
             super.keyDown(with: event)
             return
         }
-        let flags = event.modifierFlags.intersection([.shift, .command, .option, .control])
-        let offset = flags == .shift ? -1 : 1
-        switch Int(event.keyCode) {
-        case FilesKeyCode.f7:
-            store.moveDifference(by: offset, in: active)
-        case FilesKeyCode.escape:
-            store.cancelComparison(active)
-        default:
-            super.keyDown(with: event)
-        }
+        store.cancelComparison(active)
     }
 
     // MARK: - Find in file
@@ -622,7 +609,6 @@ private struct FindSearch: Equatable {
 
 /// Virtual key codes the editor reads directly.
 enum FilesKeyCode {
-    static let f7 = 98
     static let escape = 53
     static let enter = 36
 }

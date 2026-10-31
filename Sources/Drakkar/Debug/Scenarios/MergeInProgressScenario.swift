@@ -38,6 +38,7 @@ enum MergeInProgressScenario {
             "Sources/DrakkarUI/Files/FilesWorkArea.swift",
             "Sources/DrakkarUI/Files/MergeEditor.swift",
             "Sources/DrakkarUI/Files/MergeEditorLayout.swift",
+            "Sources/DrakkarUI/Files/MergeControls.swift",
             "Sources/DrakkarState/Files/FilesStore+Conflicts.swift",
             "Sources/DrakkarState/Files/ConflictMerge.swift",
             "Sources/DrakkarState/Files/MergeEditorModel.swift",

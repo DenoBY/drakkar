@@ -45,19 +45,41 @@ struct ClipWidthFilesTests {
         }
     }
 
+    /// `lines` lines where you and the agent changed the middle one differently.
     private func mergeSession(lines: Int) -> MergeSession {
         let base = (0..<lines).map { "line \($0)" }
         var mine = base
+        var disk = base
         mine[lines / 2] = "mine"
-        var session = FilesStore.mergeSession(
+        disk[lines / 2] = "disk"
+        return FilesStore.mergeSession(
             base: base.joined(separator: "\n"),
             mine: mine.joined(separator: "\n"),
-            disk: base.joined(separator: "\n"),
+            disk: disk.joined(separator: "\n"),
             agent: "claude"
         )
-        session.choices = [nil]
-        session.current = 0
-        return session
+    }
+
+    /// The label of the comparison's column titles reading `text`.
+    private func title(_ text: String, in view: NSView) throws -> TextLabel {
+        let header = try #require(view.subviews.first)
+        return try #require(header.subviews.compactMap { $0 as? TextLabel }.first { $0.stringValue == text })
+    }
+
+    /// Whether `Yours` and `claude's` start over their columns' code, `read-only` of each ends before the column does.
+    private func titlesFollow(_ columns: CompareColumns, in view: NSView) throws -> Bool {
+        let header = try #require(view.subviews.first)
+        let readOnly = header.subviews.compactMap { $0 as? TextLabel }.filter { $0.stringValue == "read-only" }
+            .sorted { $0.frame.minX < $1.frame.minX }
+        let left = MergeEditorMetrics.headerLeft
+        let right = MergeEditorMetrics.headerRight
+        let yours = try title("Yours", in: view).frame
+        let star = try title("✻", in: view).frame
+        let agent = try title("claude's", in: view).frame
+        let ends = [columns.codeWidth(.mine) - right, columns.codeX(.theirs) + columns.codeWidth(.theirs) - right]
+        return yours.minX == left && star.minX == columns.codeX(.theirs) + left
+            && agent.minX > star.maxX && readOnly.count == 2
+            && zip(readOnly, ends).allSatisfy { abs($0.frame.maxX - $1) < 0.01 }
     }
 
     @Test("The comparison's rows stay as wide as its clip view, with the scroller and once it hides")
@@ -72,20 +94,19 @@ struct ClipWidthFilesTests {
         defer { window.close() }
         Bench.settle(window)
         let scroll = try innerScroll(in: view)
-        let canvas = try #require(scroll.documentView)
-        // The header's line between the sides, over the rows' own.
-        let header = try #require(view.subviews.first)
-        let divider = try #require(header.subviews.first { $0.frame.width == 1 })
+        let canvas = try #require(scroll.documentView as? CompareCanvas)
+        #expect(document.merge?.choices == [nil])
         #expect(scroll.contentSize.width < scroll.frame.width)
         #expect(canvas.frame.width == scroll.contentSize.width)
-        #expect(divider.frame.minX == (canvas.bounds.width / 2).rounded())
+        // The titles stand over the columns, which end before the scroller.
+        #expect(try titlesFollow(CompareColumns(width: scroll.contentSize.width, maxNumber: 200), in: view))
 
         document.merge = mergeSession(lines: 3)
         await Bench.drain()
         Bench.settle(window)
         #expect(scroll.contentSize.width == scroll.frame.width)
         #expect(canvas.frame.width == scroll.contentSize.width)
-        #expect(divider.frame.minX == (canvas.bounds.width / 2).rounded())
+        #expect(try titlesFollow(CompareColumns(width: scroll.contentSize.width, maxNumber: 3), in: view))
     }
 
     @Test("The Merge editor's rows stay as wide as its clip view when unfolding brings the scroller")
@@ -121,7 +142,7 @@ struct ClipWidthFilesTests {
         #expect(scroll.contentSize.width < scroll.frame.width)
         #expect(canvas.frame.width == scroll.contentSize.width)
         // The result's column, its code view inside, and the column titles follow the narrower rows.
-        let columns = MergeEditorColumns(width: scroll.contentSize.width)
+        let columns = MergeEditorColumns(width: scroll.contentSize.width, maxNumber: base.count)
         let code = try #require(descendants(of: canvas).compactMap { $0 as? CodeTextView }.first)
         let column = try #require(code.superview)
         #expect(column.frame.minX == columns.codeX(.result))
@@ -130,7 +151,7 @@ struct ClipWidthFilesTests {
         let result = try #require(
             descendants(of: dialog).compactMap { $0 as? TextLabel }.first { $0.stringValue == "Result" }
         )
-        #expect(result.frame.minX == columns.x(.result) + MergeEditorMetrics.headerLeft)
+        #expect(result.frame.minX == columns.codeX(.result) + MergeEditorMetrics.headerLeft)
     }
 
     @Test("Open file's rows stay as wide as the list when fewer matches hide its scroller")

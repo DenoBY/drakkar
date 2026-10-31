@@ -113,7 +113,8 @@ package nonisolated struct DiffSyntaxColors: Sendable {
         return true
     }
 
-    private static func highlight(_ lines: [String], language: SyntaxLanguage) -> [[SyntaxToken]] {
+    /// The syntax colours of each of `lines`, relative to its start.
+    static func highlight(_ lines: [String], language: SyntaxLanguage) -> [[SyntaxToken]] {
         perLine(SyntaxHighlighter.tokens(in: lines.joined(separator: "\n"), language: language), lines)
     }
 
