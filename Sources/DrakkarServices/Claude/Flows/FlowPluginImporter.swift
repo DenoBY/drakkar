@@ -498,7 +498,7 @@ package actor FlowPluginImporter: FlowPluginImports {
         for config in componentFiles("lspServers", manifest: manifest, folder: folder, standard: ".lsp.json") {
             contents.servers += FlowPluginContents.servers(from: config, kind: .lsp)
         }
-        contents.binFiles = files(in: folder.appending(path: "bin", directoryHint: .isDirectory))
+        contents.programs = files(in: folder.appending(path: "bin", directoryHint: .isDirectory)).map { "bin/" + $0 }
         contents.runningFiles = runningFiles(in: folder, manifest: manifest)
         return contents
     }
@@ -516,7 +516,7 @@ package actor FlowPluginImporter: FlowPluginImports {
         // file of the plugin is checked, a README too.
         for path in files(in: folder) where path.lowercased().hasSuffix(".md") {
             guard let data = data(folder, path), let text = String(data: data, encoding: .utf8),
-                let runs = FlowPluginContents.runs(markdown: text)
+                let runs = ClaudeSkillMarkdown.runs(markdown: text)
             else { continue }
             running.append("\(path): \(runs)")
         }
@@ -793,7 +793,7 @@ package actor FlowPluginImporter: FlowPluginImports {
     /// The skill, command or agent in the file at `path`, `nil` when there is no file.
     private static func item(_ folder: URL, _ path: String, fallback: String) -> FlowPluginItem? {
         guard let data = data(folder, path) else { return nil }
-        return FlowPluginItem(markdown: String(data: data, encoding: .utf8) ?? "", fallback: fallback)
+        return ClaudeSkillMarkdown.item(markdown: String(data: data, encoding: .utf8) ?? "", fallback: fallback)
     }
 
     /// The hooks file of a plugin, inside its copy.

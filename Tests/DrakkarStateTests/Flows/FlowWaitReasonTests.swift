@@ -58,18 +58,21 @@ struct FlowWaitReasonTests {
             line.kind = .skill(skill)
         }
         #expect(
-            FlowsPage.runsText(of: line)
+            FlowsPage.runsText(of: line, loading: flowDialect)
                 == "Runs: scripts/collect.sh (executable) · z/run.sh (executable) · !`git log --oneline -20`"
         )
-        #expect(FlowsPage.runsText(of: Self.skill("plain", body: "Read it.")) == nil)
+        #expect(FlowsPage.runsText(of: Self.skill("plain", body: "Read it."), loading: flowDialect) == nil)
         // Two commands and a block: every one, the block whole.
         let body = "Log: !`git log -5`, then !`git status`.\n\n```!\nls -la\npwd\n```\nDone."
         #expect(
-            FlowsPage.runsText(of: Self.skill("many", body: body))
+            FlowsPage.runsText(of: Self.skill("many", body: body), loading: flowDialect)
                 == "Runs: ```!\nls -la\npwd\n``` · !`git log -5` · !`git status`"
         )
         #expect(
-            FlowsPage.runsText(of: FlowLine(id: "r", title: "R", kind: .ruleWhenFits(when: "w", text: "```!\nls\n```")))
+            FlowsPage.runsText(
+                of: FlowLine(id: "r", title: "R", kind: .ruleWhenFits(when: "w", text: "```!\nls\n```")),
+                loading: flowDialect
+            )
                 == "Runs: ```!\nls\n```"
         )
     }

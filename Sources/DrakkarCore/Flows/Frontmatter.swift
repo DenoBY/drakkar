@@ -45,7 +45,7 @@ package struct Frontmatter {
                 continue
             }
             if trimmed.hasPrefix("#") { continue }
-            // A list right under its key, not indented: `allowed-tools:` then `- Bash(git:*)`.
+            // A list right under its key, not indented: `tools:` then `- Read`.
             if trimmed == "-" || trimmed.hasPrefix("- ") {
                 header.addItem(trimmed, to: current)
                 continue

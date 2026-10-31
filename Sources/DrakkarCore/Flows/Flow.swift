@@ -1,6 +1,6 @@
 import Foundation
 
-/// A named list of lines that sets how claude works in the projects that use it.
+/// A named list of lines that sets how the agent works in the projects that use it.
 package struct Flow: Sendable, Hashable, Identifiable {
     /// The folder name, a ``FlowSlug``; projects and settings refer to the flow by it.
     package var slug: String
@@ -219,8 +219,8 @@ package struct FlowSnapshot: Sendable, Hashable {
     /// Lines that run something and whose current text the user has not allowed; Drakkar does not
     /// run them.
     package var awaitingApproval: Set<FlowLineRef>
-    /// Who wrote the current text of a line waiting for Allow, a ``FlowChange/mark``: an agent such as
-    /// `claude`, `imported` or `outside`; a waiting line without one has no change Drakkar saw.
+    /// Who wrote the current text of a line waiting for Allow, a ``FlowChange/mark``: an agent's raw
+    /// value, `imported` or `outside`; a waiting line without one has no change Drakkar saw.
     package var changedBy: [FlowLineRef: String]
 
     package init(

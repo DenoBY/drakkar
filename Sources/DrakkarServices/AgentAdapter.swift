@@ -80,6 +80,12 @@ package struct AgentAdapterSet: Sendable {
         var seen = Set<String>()
         return all.flatMap(\.flowDialect.reservedNames).filter { seen.insert($0).inserted }
     }
+
+    /// What any agent runs by itself as it loads a skill's text: a flow is built into each agent's
+    /// plugin, so a line waits for Allow when any of them would run something.
+    package var flowLoadCommands: any FlowLoadCommands {
+        AnyAgentLoadCommands(all.map(\.flowDialect))
+    }
 }
 
 /// Where an agent's program is.

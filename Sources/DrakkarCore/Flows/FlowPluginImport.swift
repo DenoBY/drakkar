@@ -1,6 +1,6 @@
 import Foundation
 
-/// A Claude Code plugin copied into Drakkar for flows to load.
+/// An agent's plugin copied into Drakkar for flows to load.
 package struct ImportedFlowPlugin: Sendable, Hashable, Identifiable {
     /// The `plugin` of its lines and the name of its link in a project's plugin folder.
     package var slug: String
@@ -55,7 +55,7 @@ package struct UnreadableFlowPlugin: Sendable, Hashable, Identifiable {
     package enum Problem: Sendable, Hashable {
         /// The copy's folder is gone, by its path as shown: ``FlowPluginSource/shown(_:home:)``.
         case copyMissing(String)
-        /// Its `plugin.json` is missing or not a plugin's: `noManifest` or `badManifest`.
+        /// Its manifest is missing or not a plugin's: `noManifest` or `badManifest`.
         case manifest(FlowPluginError)
     }
 

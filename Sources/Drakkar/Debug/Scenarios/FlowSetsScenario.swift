@@ -418,7 +418,10 @@ enum FlowSetsScenario {
 
     /// The approval key of `line`, once `flow-approvals.json` on disk holds it.
     private static func requireApproval(of line: FlowLine, support: URL, s: ScenarioContext) throws -> String {
-        let key = try s.found(FlowApprovals.key(for: line, inFlow: slug), "an approval key for \(line.id)")
+        let key = try s.found(
+            FlowApprovals.key(for: line, inFlow: slug, loading: s.app.store.flows.loading),
+            "an approval key for \(line.id)"
+        )
         let approvals = FlowApprovals.read(folder: AppSupportFolder(url: support))
         try s.check(
             approvals.keys.contains(key),

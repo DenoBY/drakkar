@@ -15,7 +15,7 @@ package struct FlowLine: Sendable, Hashable, Identifiable {
     package var set: String?
     /// One line on what the line does, shown under its name; empty for none.
     ///
-    /// Not part of ``approvalText(inFlow:)``: like the title, it changes what the user reads, not what runs.
+    /// Not part of ``approvalText(inFlow:loading:)``: like the title, it changes what the user reads, not what runs.
     package var about: String
     package var kind: Kind
 
@@ -69,8 +69,8 @@ package struct FlowLine: Sendable, Hashable, Identifiable {
     /// Everything the hook of a line that runs at a hook event stands for, `nil` for one that does not.
     ///
     /// The line id, the kind, what it runs or says, the tools, timing, condition or role that decide
-    /// when, and its budget, length-prefixed like ``approvalText(inFlow:)``. A session's hooks keep
-    /// the line as it was when claude started: a check runs only while the line still reads the same,
+    /// when, and its budget, length-prefixed like ``approvalText(inFlow:loading:)``. A session's hooks
+    /// keep the line as it was when the agent started: a check runs only while the line still reads the same,
     /// in whichever flow it is.
     package var checkText: String? {
         let parts: [String]
@@ -110,9 +110,9 @@ package struct FlowLine: Sendable, Hashable, Identifiable {
     package enum Kind: Sendable, Hashable {
         /// Always: text added to every session of the flow.
         case rule(text: String)
-        /// When the task fits: text claude loads when the task matches `when`.
+        /// When the task fits: text the agent loads when the task matches `when`.
         case ruleWhenFits(when: String, text: String)
-        /// A skill claude can call or load when the task matches.
+        /// A skill the agent can call or load when the task matches.
         case skill(FlowSkill)
         /// A subagent the main agent hands work to.
         case role(FlowRole)
@@ -122,20 +122,20 @@ package struct FlowLine: Sendable, Hashable, Identifiable {
         case messageCommand(FlowCommand)
         /// A command or reminder around tool calls.
         case toolCheck(FlowToolCheck)
-        /// A check before claude finishes a reply.
+        /// A check before the agent finishes a reply.
         case finishCheck(FlowFinishCheck)
-        /// Any Claude Code hook, as its JSON.
+        /// Any hook of the agent, as its JSON.
         case rawHook(FlowRawHook)
         /// An imported plugin, by its folder name.
         case plugin(name: String)
     }
 }
 
-/// A skill of a flow: a folder `<id>/` with `SKILL.md` and the files next to it, as in Claude Code.
+/// A skill of a flow: a folder `<id>/` with `SKILL.md` and the files next to it.
 package struct FlowSkill: Sendable, Hashable {
-    /// The skill's kebab-case name, as claude calls it.
+    /// The skill's kebab-case name, as the agent calls it.
     package var name: String
-    /// When claude should use it.
+    /// When the agent should use it.
     package var when: String
     /// The `SKILL.md` text below its header.
     package var body: String
@@ -156,10 +156,10 @@ package struct FlowSkill: Sendable, Hashable {
         self.isFolder = isFolder
     }
 
-    /// Whether the skill runs something by itself: its text runs a command as claude loads it
-    /// (`` !`cmd` ``, a ` ```! ` block), or a file next to it is executable.
-    package var runsSomething: Bool {
-        FlowPluginContents.runs(body: body) != nil || files.contains(where: \.executable)
+    /// Whether the skill runs something by itself: its text runs a command as the agent loads it, as
+    /// `loading` reads it, or a file next to it is executable.
+    package func runsSomething(loading: any FlowLoadCommands) -> Bool {
+        !loading.loadCommands(in: body).isEmpty || files.contains(where: \.executable)
     }
 }
 
@@ -234,7 +234,7 @@ package struct FlowCommand: Sendable, Hashable {
     }
 }
 
-/// What a check does: run a command or remind claude of something.
+/// What a check does: run a command or remind the agent of something.
 package enum FlowCheckAction: Sendable, Hashable {
     case command(String)
     case reminder(String)
@@ -268,7 +268,7 @@ package struct FlowToolCheck: Sendable, Hashable {
     }
 }
 
-/// A check before claude finishes a reply.
+/// A check before the agent finishes a reply.
 package struct FlowFinishCheck: Sendable, Hashable {
     /// When the check applies.
     package enum Condition: String, Sendable, Hashable, CaseIterable {
@@ -296,9 +296,9 @@ package struct FlowFinishCheck: Sendable, Hashable {
     }
 }
 
-/// A Claude Code hook kept as written.
+/// A hook of the agent kept as written; the agent's adapter reads its event, matcher and handler.
 package struct FlowRawHook: Sendable, Hashable {
-    /// The hook event, such as `PreToolUse`.
+    /// The hook event in the agent's words, such as `PreToolUse`.
     package var event: String
     /// The event's matcher, empty for none.
     package var matcher: String

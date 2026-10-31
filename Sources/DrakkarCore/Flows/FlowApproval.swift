@@ -4,11 +4,14 @@ extension FlowLine {
     /// Whether the line runs something on this Mac and so needs the user's Allow before Drakkar runs it.
     ///
     /// Commands (on each message, when a role finishes, around tools, before finishing) and raw hooks
-    /// run. So does a skill (or a "when the task fits" rule, which claude loads as a skill) whose text
-    /// runs a command as it loads (`` !`cmd` ``, a ` ```! ` block), or whose folder holds an
-    /// executable file. Other rules and skills, roles, reminders and plugin references do not.
-    package var needsApproval: Bool {
-        approvalParts != nil
+    /// run. So does a skill (or a "when the task fits" rule, which the agent loads as a skill) whose
+    /// text runs a command as it loads, as `loading` reads it, or whose folder holds an executable
+    /// file. Other rules and skills, roles, reminders and plugin references do not.
+    ///
+    /// - Parameter loading: What the agents run as they load a skill's text.
+    /// - Returns: Whether the line waits for Allow until the user gives it.
+    package func needsApproval(loading: any FlowLoadCommands) -> Bool {
+        approvalParts(loading: loading) != nil
     }
 
     /// The exact text the user approves for this line in `flow`, `nil` when it runs nothing.
@@ -18,25 +21,30 @@ extension FlowLine {
     /// `enabled` and time limit are not part of it. Fields are length-prefixed, so text moved from
     /// one field to the next does not give the same result.
     ///
-    /// - Parameter flow: The slug of the flow the line belongs to.
+    /// - Parameters:
+    ///   - flow: The slug of the flow the line belongs to.
+    ///   - loading: What the agents run as they load a skill's text; it decides only whether a skill
+    ///     or a "when the task fits" rule runs anything, and is never part of the text.
     /// - Returns: The text an approval is keyed by.
-    package func approvalText(inFlow flow: String) -> String? {
-        guard let parts = approvalParts else { return nil }
+    package func approvalText(inFlow flow: String, loading: any FlowLoadCommands) -> String? {
+        guard let parts = approvalParts(loading: loading) else { return nil }
         return ([flow, id, FlowFile.kindName(of: kind)] + parts).map { "\($0.utf8.count):\($0)" }.joined(
             separator: "\n"
         )
     }
 
-    /// The fields that decide what the line runs and when, `nil` when it runs nothing.
-    private var approvalParts: [String]? {
+    // The fields that decide what the line runs and when, `nil` when it runs nothing; one case per
+    // kind keeps what each approval covers side by side.
+    // swiftlint:disable:next cyclomatic_complexity
+    private func approvalParts(loading: any FlowLoadCommands) -> [String]? {
         switch kind {
         case .rule, .role, .plugin:
             return nil
         case .ruleWhenFits(let when, let text):
-            guard FlowPluginContents.runs(body: text) != nil else { return nil }
+            guard !loading.loadCommands(in: text).isEmpty else { return nil }
             return [when, text]
         case .skill(let skill):
-            guard skill.runsSomething else { return nil }
+            guard skill.runsSomething(loading: loading) else { return nil }
             // Every file of the folder by path, permission and content: any change asks again.
             let files = skill.files.flatMap { [$0.path, $0.executable ? "executable" : "", $0.digest] }
             return [skill.name, skill.when, skill.body] + files
@@ -59,34 +67,27 @@ extension FlowLine {
 extension FlowLine {
     /// What a skill or a "when the task fits" rule runs by itself, for the line waiting for Allow.
     ///
-    /// Every executable file of the folder, then every command its text runs as it loads (each
-    /// ` ```! ` block whole, each `` !`command` ``). Empty for other kinds, whose command is their own
-    /// field.
-    package var runsByItself: [String] {
+    /// Every executable file of the folder, then every command its text runs as it loads, as
+    /// `loading` lists them. Empty for other kinds, whose command is their own field.
+    package func runsByItself(loading: any FlowLoadCommands) -> [String] {
         switch kind {
         case .skill(let skill):
-            return skill.files.filter(\.executable).map { "\($0.path) (executable)" } + Self.commands(in: skill.body)
+            return skill.files.filter(\.executable).map { "\($0.path) (executable)" }
+                + loading.loadCommands(in: skill.body)
         case .ruleWhenFits(_, let text):
-            return Self.commands(in: text)
+            return loading.loadCommands(in: text)
         default:
             return []
         }
     }
 
-    /// Whether the line runs a command as claude loads it, not only a script next to it.
-    package var runsLoadCommand: Bool {
+    /// Whether the line runs a command as the agent loads it, not only a script next to it.
+    package func runsLoadCommand(loading: any FlowLoadCommands) -> Bool {
         switch kind {
-        case .skill(let skill): FlowPluginContents.runs(body: skill.body) != nil
-        case .ruleWhenFits(_, let text): FlowPluginContents.runs(body: text) != nil
+        case .skill(let skill): !loading.loadCommands(in: skill.body).isEmpty
+        case .ruleWhenFits(_, let text): !loading.loadCommands(in: text).isEmpty
         default: false
         }
-    }
-
-    /// The load commands of `text`; whatever made the text need Allow is always listed.
-    private static func commands(in text: String) -> [String] {
-        let commands = FlowPluginContents.loadCommands(in: text)
-        guard commands.isEmpty, let first = FlowPluginContents.loadCommand(in: text) else { return commands }
-        return [first]
     }
 }
 
@@ -95,7 +96,7 @@ extension FlowLine {
 package enum FlowChange: Sendable, Hashable {
     /// An agent's tool call.
     case agent(AgentKind)
-    /// The user added it from `~/.claude`; the sheet did not show what it runs.
+    /// The user added it from the agent's home folder; the sheet did not show what it runs.
     case imported
     /// An edit outside Drakkar: by hand, by an agent's own file tools, or files changed after the
     /// page showed them.

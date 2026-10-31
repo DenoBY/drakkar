@@ -30,7 +30,7 @@ package struct FlowCaption: Sendable, Hashable {
     /// A part of the line, joined to the next by ` · `.
     package struct Part: Sendable, Hashable {
         package var text: String
-        /// True for Claude Code's own words (an event, tool names), shown monospaced.
+        /// True for the agent's own words (an event, tool names), shown monospaced.
         package var isTechnical: Bool
 
         package init(text: String, isTechnical: Bool) {
@@ -53,7 +53,7 @@ package struct FlowCaption: Sendable, Hashable {
         FlowCaption(parts: [Part(text: text, isTechnical: false)])
     }
 
-    /// A line of Claude Code's own words.
+    /// A line of the agent's own words.
     package static func technical(_ text: String) -> FlowCaption {
         FlowCaption(parts: [Part(text: text, isTechnical: true)])
     }

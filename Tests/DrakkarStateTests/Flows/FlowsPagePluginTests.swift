@@ -190,7 +190,7 @@ struct FlowsPagePluginTests {
         let lint = FlowPluginHook(event: "PostToolUse", matcher: "Edit|Write", handler: "./lint.sh")
         let start = FlowPluginHook(event: "SessionStart", matcher: "", handler: "./hello.sh")
         let before = FlowPluginContents(name: "team", hooks: [start])
-        let after = FlowPluginContents(name: "team", hooks: [start, lint], binFiles: ["tool"])
+        let after = FlowPluginContents(name: "team", hooks: [start, lint], programs: ["bin/tool"])
         let update = FlowsPage.pluginRuns(after, before: before)
         #expect(update.runs == "PostToolUse · Edit|Write → ./lint.sh\nbin/tool")
         #expect(update.isNew)

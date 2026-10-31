@@ -1,8 +1,8 @@
 import DrakkarCore
 import Foundation
 
-/// How Claude Code runs flows: the JSON its hooks post to `/flow` and read back, and its words for
-/// Settings › Flows.
+/// How Claude Code runs flows: the JSON its hooks post to `/flow` and read back, the commands its
+/// skills run as they load, and its words for Settings › Flows.
 ///
 /// Hook output shapes, checked against https://code.claude.com/docs/en/hooks (Claude Code 2.1.301):
 ///
@@ -61,6 +61,11 @@ package struct ClaudeFlowDialect: FlowDialect {
 
     /// The prefixes Claude Code refuses in the names of plugins' skills and agents.
     static let reservedNames = ["claude", "anthropic"]
+
+    /// Each ` ```! ` block and `` !`command` `` Claude Code runs as it loads a skill.
+    package func loadCommands(in text: String) -> [String] {
+        ClaudeSkillMarkdown.commands(in: text)
+    }
 
     /// Holds the finish and asks claude to hand the reply's changes to the role `role`.
     ///

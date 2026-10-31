@@ -206,7 +206,8 @@ package final class AppStore {
             plugins: services.flowPlugins,
             imports: services.flowImports,
             dialect: services.adapters.defaultAgent.flowDialect,
-            reservedNames: services.adapters.reservedFlowNames
+            reservedNames: services.adapters.reservedFlowNames,
+            loading: services.adapters.flowLoadCommands
         )
         flowChecks = FlowCheckRunner(git: services.git, commands: services.flowCommands)
         flows.app = self

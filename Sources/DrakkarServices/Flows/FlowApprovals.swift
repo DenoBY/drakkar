@@ -5,9 +5,9 @@ import os
 
 /// The flow lines the user allowed to run, kept on this Mac in `<AppSupport>/flow-approvals.json`.
 ///
-/// The file lives outside `flows/` on purpose: anything that can write a line file, claude's own
+/// The file lives outside `flows/` on purpose: anything that can write a line file, the agent's own
 /// file tools included, must not be able to approve the command in it. An approval is the SHA-256 of
-/// ``FlowLine/approvalText(inFlow:)``, so a line whose command or hook changes by one byte waits for
+/// ``FlowLine/approvalText(inFlow:loading:)``, so a line whose command or hook changes by one byte waits for
 /// Allow again.
 package struct FlowApprovals: Sendable {
     private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
@@ -20,7 +20,7 @@ package struct FlowApprovals: Sendable {
     static let changeLimit = 200
 
     private let file: URL
-    /// Approval keys, see ``key(for:inFlow:)``.
+    /// Approval keys, see ``key(for:inFlow:loading:)``.
     package private(set) var keys: Set<String>
     /// Who wrote each text still waiting for Allow, a ``FlowChange/mark`` (an agent, `imported`,
     /// `outside`), by its key.
@@ -51,8 +51,8 @@ package struct FlowApprovals: Sendable {
     }
 
     /// The ``FlowChange/mark`` of the current text of `line`, when it waits for Allow and has one.
-    package func author(of line: FlowLine, inFlow flow: String) -> String? {
-        guard let key = Self.key(for: line, inFlow: flow), !keys.contains(key) else { return nil }
+    package func author(of line: FlowLine, inFlow flow: String, loading: any FlowLoadCommands) -> String? {
+        guard let key = Self.key(for: line, inFlow: flow, loading: loading), !keys.contains(key) else { return nil }
         return changedBy[key]
     }
 
@@ -72,16 +72,22 @@ package struct FlowApprovals: Sendable {
         try save(keys, changes)
     }
 
-    /// The key an approval of `line` in `flow` is stored under, `nil` when the line runs nothing.
-    package static func key(for line: FlowLine, inFlow flow: String) -> String? {
-        line.approvalText(inFlow: flow).map { text in
+    /// The key an approval of `line` in `flow` is stored under.
+    ///
+    /// - Parameters:
+    ///   - line: The line.
+    ///   - flow: The slug of the flow it belongs to.
+    ///   - loading: What the agents run as they load a skill's text.
+    /// - Returns: The SHA-256 of its approval text in hex, `nil` when the line runs nothing.
+    package static func key(for line: FlowLine, inFlow flow: String, loading: any FlowLoadCommands) -> String? {
+        line.approvalText(inFlow: flow, loading: loading).map { text in
             SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
         }
     }
 
     /// Whether `line` may run: it runs nothing, or the user allowed its current text.
-    package func isApproved(_ line: FlowLine, inFlow flow: String) -> Bool {
-        guard let key = Self.key(for: line, inFlow: flow) else { return true }
+    package func isApproved(_ line: FlowLine, inFlow flow: String, loading: any FlowLoadCommands) -> Bool {
+        guard let key = Self.key(for: line, inFlow: flow, loading: loading) else { return true }
         return keys.contains(key)
     }
 

@@ -4,7 +4,7 @@ import Foundation
 import os
 
 /// A change an agent made to a flow through Drakkar's tools, shown in the window of the agent's
-/// tab: `✻ claude added a check · swift test` with Allow, Show and Undo; or a follow-up saying an
+/// tab: `<mark> <agent> added a check · swift test` with Allow, Show and Undo; or a follow-up saying an
 /// Allow or Undo of one could not be done.
 package struct FlowNotice: Identifiable, Sendable, Hashable {
     package let id: UUID
@@ -13,7 +13,7 @@ package struct FlowNotice: Identifiable, Sendable, Hashable {
     /// The agent that made the change; the notice shows its mark.
     package let agent: AgentKind
     package let title: String
-    /// `claude in drakkar · main`; `look at it again` on a follow-up.
+    /// `<agent> in drakkar · main`; `look at it again` on a follow-up.
     package let detail: String
     /// The flow Show opens, by slug.
     package let flow: String

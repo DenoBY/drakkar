@@ -2,7 +2,7 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
-/// What `✻ Edit with claude` talks through: a flow, or a line or set of it.
+/// What `<mark> Edit with <agent>` talks through: a flow, or a line or set of it.
 package struct FlowEditTarget: Sendable, Hashable {
     /// A line or set of the flow, by id with the name the page shows.
     package enum Item: Sendable, Hashable {
@@ -20,7 +20,7 @@ package struct FlowEditTarget: Sendable, Hashable {
     }
 }
 
-/// `✻ Edit with claude` on Settings › Flows: an agent tab that talks the flow through with the user.
+/// `<mark> Edit with <agent>` on Settings › Flows: an agent tab that talks the flow through with the user.
 ///
 /// Nothing here is tied to one agent but the start of the tab: the button, the tab and the line
 /// under the flow's head take the agent's mark and name, so another agent can be offered later.
@@ -50,7 +50,7 @@ package enum FlowEditor {
         }
     }
 
-    /// The button's label after the agent's mark: `Edit with claude`.
+    /// The button's label after the agent's mark: `Edit with <agent>`.
     package static func buttonTitle(agent: AgentKind) -> String {
         "Edit with \(agent.name)"
     }

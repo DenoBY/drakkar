@@ -1000,7 +1000,8 @@ struct LiveClaudeTests {
         )
         #expect(!check.calls(of: FlowMCPTools.flowLineSave).isEmpty)
         let line = flows.flow("default")?.lines.first { line in
-            FlowsPage.summary(of: line).contains("echo hi") && line.approvalText(inFlow: "default") != nil
+            FlowsPage.summary(of: line).contains("echo hi")
+                && line.approvalText(inFlow: "default", loading: flows.loading) != nil
         }
         LiveClaude.report("20: check line \(line.map { FlowFile.serialize($0) } ?? "none")")
         LiveClaude.report("20: notices \(flows.notices.map(\.title))")

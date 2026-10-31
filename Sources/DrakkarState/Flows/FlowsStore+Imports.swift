@@ -202,13 +202,9 @@ extension FlowsStore {
         guard let target = self.flow(flow) else { throw .noSuchFlow(flow) }
         for line in FlowsPage.lines(from: items, in: target, reserved: reservedNames) {
             // The pick allows what the agent only reads. The sheet does not show what a skill runs (an
-            // executable file, a `!`command``), so such a skill waits for Allow on its line.
-            try await saveLine(
-                line,
-                in: flow,
-                approvedByUser: !line.needsApproval,
-                changedBy: line.needsApproval ? .imported : nil
-            )
+            // executable file, a command it runs as it loads), so such a skill waits for Allow on its line.
+            let runs = line.needsApproval(loading: loading)
+            try await saveLine(line, in: flow, approvedByUser: !runs, changedBy: runs ? .imported : nil)
         }
     }
 

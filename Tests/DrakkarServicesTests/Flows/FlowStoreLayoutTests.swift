@@ -181,7 +181,9 @@ private enum Example {
     /// Allows `line` of the default flow, as the user's Allow in an earlier launch.
     static func allow(_ line: FlowLine, _ fixture: LayoutFixture) throws {
         var approvals = FlowApprovals.read(folder: fixture.support)
-        try approvals.approve(try #require(FlowApprovals.key(for: line, inFlow: "default")))
+        try approvals.approve(
+            try #require(FlowApprovals.key(for: line, inFlow: "default", loading: ClaudeFlowDialect()))
+        )
     }
 
     /// The plugin Drakkar builds of `flow`, every file with its bytes.

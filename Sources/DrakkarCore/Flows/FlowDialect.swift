@@ -1,10 +1,10 @@
 import Foundation
 
-/// How one agent runs flows: the shape of its check calls and replies, and the words Settings ›
-/// Flows uses for its events, tools and plugins.
+/// How one agent runs flows: the shape of its check calls and replies, what its skills run as they
+/// load, and the words Settings › Flows uses for its events, tools and plugins.
 ///
 /// The agent's adapter supplies it; the flow model, the check runner and the page know only this.
-package protocol FlowDialect: Sendable {
+package protocol FlowDialect: FlowLoadCommands {
     // MARK: - Checks
 
     /// Reads the body of a check call; `nil` when it is not one or comes at no moment a line runs at.

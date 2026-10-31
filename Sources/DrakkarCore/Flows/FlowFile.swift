@@ -3,7 +3,7 @@ import Foundation
 /// Reads and writes the files of a flow folder.
 ///
 /// A flow is a folder `flows/<flow-slug>/` with a `flow.json` and one `<line-id>.md` per line. A
-/// skill is a folder instead, as in Claude Code: `<line-id>/SKILL.md` is its line file, and any other
+/// skill is a folder instead: `<line-id>/SKILL.md` is its line file, and any other
 /// files and folders in it (scripts, templates, references) go into the plugin next to it as they
 /// are. A skill written as one `<line-id>.md` file before skills were folders is still read.
 /// People edit these files by hand, so the format is small and strict.
@@ -54,13 +54,13 @@ import Foundation
 /// while its role does. Every kind takes `about`, one line on what the line does, shown under its
 /// name (default: empty). `time-limit` is whole seconds, 1 to 3600, default 120. Whether a
 /// command may run is not in these files: Drakkar keeps approvals on this Mac (see
-/// ``FlowLine/approvalText(inFlow:)``), so editing a file cannot approve it. Kinds, their keys and
+/// ``FlowLine/approvalText(inFlow:loading:)``), so editing a file cannot approve it. Kinds, their keys and
 /// what the text below the header is:
 ///
 /// - `rule` — the rule text.
 /// - `rule-when-fits` — `when` (required); the rule text.
-/// - `skill` — `name` (kebab-case, default: the folder name), `when` (required); the body claude
-///   reads. A skill whose body runs a command as it loads (`` !`cmd` ``) or whose folder holds an
+/// - `skill` — `name` (kebab-case, default: the folder name), `when` (required); the body the agent
+///   reads. A skill whose body runs a command as the agent loads it or whose folder holds an
 ///   executable file waits for Allow, keyed by every file of the folder.
 /// - `role` — `call-it-for` (required), `model` (`same-as-main`, `opus`, `sonnet`, `haiku`; default
 ///   `same-as-main`), `access` (`read-only`, `can-edit`; default `read-only`); the instructions.

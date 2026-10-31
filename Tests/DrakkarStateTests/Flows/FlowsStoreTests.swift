@@ -25,7 +25,9 @@ final class FakeFlowStore: FlowStore, Sendable {
     ///   - issues: Files that did not read.
     init(_ flows: [Flow], tracksApprovals: Bool = false, issues: [FlowIssue] = []) {
         state = Mutex(FlowSnapshot(flows: flows, issues: issues))
-        let keys = flows.flatMap { flow in flow.lines.compactMap { FlowApprovals.key(for: $0, inFlow: flow.slug) } }
+        let keys = flows.flatMap { flow in
+            flow.lines.compactMap { FlowApprovals.key(for: $0, inFlow: flow.slug, loading: ClaudeFlowDialect()) }
+        }
         approvals = Mutex(tracksApprovals ? Set(keys) : nil)
     }
 
@@ -40,7 +42,8 @@ final class FakeFlowStore: FlowStore, Sendable {
                 var changedBy: [FlowLineRef: String] = [:]
                 for flow in flows {
                     for line in flow.lines {
-                        guard let key = FlowApprovals.key(for: line, inFlow: flow.slug), !approved.contains(key)
+                        guard let key = FlowApprovals.key(for: line, inFlow: flow.slug, loading: ClaudeFlowDialect()),
+                            !approved.contains(key)
                         else { continue }
                         let ref = FlowLineRef(flow: flow.slug, line: line.id)
                         awaiting.insert(ref)
@@ -56,7 +59,7 @@ final class FakeFlowStore: FlowStore, Sendable {
     }
 
     private func approve(_ line: FlowLine, in flow: String) {
-        guard let key = FlowApprovals.key(for: line, inFlow: flow) else { return }
+        guard let key = FlowApprovals.key(for: line, inFlow: flow, loading: ClaudeFlowDialect()) else { return }
         approvals.withLock { _ = $0?.insert(key) }
     }
 
@@ -89,7 +92,7 @@ final class FakeFlowStore: FlowStore, Sendable {
                 Self.put(line, in: &after)
                 withdrawAllow(of: after.needsAllowAgain(from: before), in: flow, by: author)
             }
-            if let key = FlowApprovals.key(for: line, inFlow: flow) {
+            if let key = FlowApprovals.key(for: line, inFlow: flow, loading: ClaudeFlowDialect()) {
                 authors.withLock { $0[key] = author.mark }
             }
         }
@@ -99,7 +102,7 @@ final class FakeFlowStore: FlowStore, Sendable {
     /// As the file store: a line an agent makes work or armed, by any route, waits for Allow again.
     private func withdrawAllow(of lines: [FlowLine], in flow: String, by author: FlowChange) {
         for line in lines {
-            guard let key = FlowApprovals.key(for: line, inFlow: flow) else { continue }
+            guard let key = FlowApprovals.key(for: line, inFlow: flow, loading: ClaudeFlowDialect()) else { continue }
             approvals.withLock { _ = $0?.remove(key) }
             authors.withLock { $0[key] = author.mark }
         }
@@ -172,7 +175,10 @@ final class FakeFlowStore: FlowStore, Sendable {
 
     func approveLine(_ id: String, in flow: String, as shown: FlowLine) async throws(FlowStoreError) {
         guard approvals.withLock({ $0 != nil }), let line = state.withLock({ $0.flow(flow)?.line(id) }) else { return }
-        guard FlowApprovals.key(for: line, inFlow: flow) == FlowApprovals.key(for: shown, inFlow: flow) else {
+        guard
+            FlowApprovals.key(for: line, inFlow: flow, loading: ClaudeFlowDialect())
+                == FlowApprovals.key(for: shown, inFlow: flow, loading: ClaudeFlowDialect())
+        else {
             throw .changedSince(flow: flow, line: id)
         }
         approve(line, in: flow)
@@ -285,7 +291,9 @@ final class FakeFlowStore: FlowStore, Sendable {
         skill.files.sort { $0.path < $1.path }
         var after = before
         after.kind = .skill(skill)
-        let same = FlowApprovals.key(for: before, inFlow: flow) == FlowApprovals.key(for: shown, inFlow: flow)
+        let same =
+            FlowApprovals.key(for: before, inFlow: flow, loading: ClaudeFlowDialect())
+            == FlowApprovals.key(for: shown, inFlow: flow, loading: ClaudeFlowDialect())
         if approving, same, !snapshot.isAwaitingApproval(shown.id, in: flow) {
             approve(after, in: flow)
         }

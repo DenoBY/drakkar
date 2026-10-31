@@ -49,7 +49,7 @@ struct FlowsPageTests {
                 )
             )
         )
-        #expect(FlowsPage.allowText(of: check) == "swift test\nmore")
+        #expect(FlowsPage.allowText(of: check, loading: flowDialect) == "swift test\nmore")
         #expect(
             FlowsPage.allowWhen(of: check, in: flow, dialect: flowDialect)
                 == "Runs before finishing a reply · up to 600 s"
@@ -411,12 +411,12 @@ struct FlowsPageTests {
         renamed.title = "Run tests"
         renamed.enabled = false
         renamed.kind = .messageCommand(FlowCommand(command: "swift test", timeLimit: .seconds(600)))
-        #expect(!FlowsPage.approves(renamed, replacing: old, inFlow: "f", wasWaiting: false))
+        #expect(!FlowsPage.approves(renamed, replacing: old, inFlow: "f", wasWaiting: false, loading: flowDialect))
         var edited = old
         edited.kind = .messageCommand(FlowCommand(command: "swift test --parallel"))
-        #expect(FlowsPage.approves(edited, replacing: old, inFlow: "f", wasWaiting: false))
-        #expect(FlowsPage.approves(edited, replacing: old, inFlow: "f", wasWaiting: true))
-        #expect(FlowsPage.approves(old, replacing: nil, inFlow: "f", wasWaiting: false))
+        #expect(FlowsPage.approves(edited, replacing: old, inFlow: "f", wasWaiting: false, loading: flowDialect))
+        #expect(FlowsPage.approves(edited, replacing: old, inFlow: "f", wasWaiting: true, loading: flowDialect))
+        #expect(FlowsPage.approves(old, replacing: nil, inFlow: "f", wasWaiting: false, loading: flowDialect))
         let reminder = FlowLine(
             id: "c",
             title: "C",
@@ -424,7 +424,9 @@ struct FlowsPageTests {
         )
         var reworded = reminder
         reworded.kind = .toolCheck(FlowToolCheck(timing: .before, tools: "Bash", action: .reminder("b")))
-        #expect(!FlowsPage.approves(reworded, replacing: reminder, inFlow: "f", wasWaiting: false))
+        #expect(
+            !FlowsPage.approves(reworded, replacing: reminder, inFlow: "f", wasWaiting: false, loading: flowDialect)
+        )
     }
 
     @Test("A waiting check's When or Tools, a hook's Event or Matcher do not allow claude's command")
@@ -438,19 +440,19 @@ struct FlowsPageTests {
         for edit in [when, tools] {
             var line = waiting
             line.kind = .toolCheck(edit)
-            #expect(!FlowsPage.approves(line, replacing: waiting, inFlow: "f", wasWaiting: true))
-            #expect(FlowsPage.approves(line, replacing: waiting, inFlow: "f", wasWaiting: false))
+            #expect(!FlowsPage.approves(line, replacing: waiting, inFlow: "f", wasWaiting: true, loading: flowDialect))
+            #expect(FlowsPage.approves(line, replacing: waiting, inFlow: "f", wasWaiting: false, loading: flowDialect))
         }
         var command = check
         command.action = .command("swift test")
         var rewritten = waiting
         rewritten.kind = .toolCheck(command)
-        #expect(FlowsPage.approves(rewritten, replacing: waiting, inFlow: "f", wasWaiting: true))
+        #expect(FlowsPage.approves(rewritten, replacing: waiting, inFlow: "f", wasWaiting: true, loading: flowDialect))
 
         let hook = FlowLine(id: "h", title: "H", kind: .rawHook(FlowRawHook(event: "Stop", handler: "{}")))
         var moved = hook
         moved.kind = .rawHook(FlowRawHook(event: "PreToolUse", matcher: "Bash", handler: "{}"))
-        #expect(!FlowsPage.approves(moved, replacing: hook, inFlow: "f", wasWaiting: true))
+        #expect(!FlowsPage.approves(moved, replacing: hook, inFlow: "f", wasWaiting: true, loading: flowDialect))
     }
 
     @Test("A waiting skill with an executable file is allowed only by Allow, not by an edit of its text")
@@ -462,8 +464,8 @@ struct FlowsPageTests {
         edited.body = "Plan well."
         var line = waiting
         line.kind = .skill(edited)
-        #expect(!FlowsPage.approves(line, replacing: waiting, inFlow: "f", wasWaiting: true))
-        #expect(FlowsPage.approves(line, replacing: waiting, inFlow: "f", wasWaiting: false))
+        #expect(!FlowsPage.approves(line, replacing: waiting, inFlow: "f", wasWaiting: true, loading: flowDialect))
+        #expect(FlowsPage.approves(line, replacing: waiting, inFlow: "f", wasWaiting: false, loading: flowDialect))
 
         let loads = FlowSkill(name: "s", when: "Planning.", body: "!`date`")
         var newWhen = loads
@@ -475,8 +477,8 @@ struct FlowsPageTests {
         whenLine.kind = .skill(newWhen)
         var bodyLine = loading
         bodyLine.kind = .skill(body)
-        #expect(!FlowsPage.approves(whenLine, replacing: loading, inFlow: "f", wasWaiting: true))
-        #expect(FlowsPage.approves(bodyLine, replacing: loading, inFlow: "f", wasWaiting: true))
+        #expect(!FlowsPage.approves(whenLine, replacing: loading, inFlow: "f", wasWaiting: true, loading: flowDialect))
+        #expect(FlowsPage.approves(bodyLine, replacing: loading, inFlow: "f", wasWaiting: true, loading: flowDialect))
     }
 
     @Test("Revert allows the opened line as a save would, unless it was waiting for Allow when opened")
@@ -484,7 +486,11 @@ struct FlowsPageTests {
         let opened = FlowLine(id: "tests", title: "Tests", kind: .messageCommand(FlowCommand(command: "swift test")))
         var edited = opened
         edited.kind = .messageCommand(FlowCommand(command: "swift test --parallel"))
-        #expect(FlowsPage.revertApproves(opened, replacing: edited, inFlow: "f", wasWaiting: false))
-        #expect(!FlowsPage.revertApproves(opened, replacing: edited, inFlow: "f", wasWaiting: true))
+        #expect(
+            FlowsPage.revertApproves(opened, replacing: edited, inFlow: "f", wasWaiting: false, loading: flowDialect)
+        )
+        #expect(
+            !FlowsPage.revertApproves(opened, replacing: edited, inFlow: "f", wasWaiting: true, loading: flowDialect)
+        )
     }
 }

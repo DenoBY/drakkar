@@ -28,11 +28,11 @@ extension FlowsPage {
     /// Everything a waiting line runs, whole, every line of it: what Allow approves.
     ///
     /// A skill's executable files and load commands, or the command or hook; never its About.
-    package static func allowText(of line: FlowLine) -> String {
-        runsText(of: line) ?? command(of: line) ?? editorText(of: line)
+    package static func allowText(of line: FlowLine, loading: any FlowLoadCommands) -> String {
+        runsText(of: line, loading: loading) ?? command(of: line) ?? editorText(of: line)
     }
 
-    /// When a waiting line runs and for how long, under ``allowText(of:)``: `Runs before finishing a
+    /// When a waiting line runs and for how long, under ``allowText(of:loading:)``: `Runs before finishing a
     /// reply · up to 600 s`; `nil` for a skill or rule, which run as the agent loads them.
     package static func allowWhen(of line: FlowLine, in flow: Flow, dialect: any FlowDialect) -> String? {
         switch line.kind {
@@ -72,7 +72,7 @@ extension FlowsPage {
             (hook.matcher.isEmpty ? hook.event : "\(hook.event) · \(hook.matcher)") + " → " + hook.handler
         }
         let servers = contents.servers.map { "\($0.kind == .mcp ? "MCP" : "LSP") server \($0.name): \($0.launch)" }
-        return hooks + contents.binFiles.map { "bin/" + $0 } + servers + contents.runningFiles
+        return hooks + contents.programs + servers + contents.runningFiles
     }
 
     // MARK: - History

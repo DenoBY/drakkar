@@ -379,6 +379,8 @@ package actor FileFlowStore: FlowStore {
     private var activity: FlowActivity?
     /// The words no flow, line or set name may start with: those the agents reserve in their plugins.
     private let reservedNames: [String]
+    /// What the agents run by themselves as they load a skill's text, which approvals ask Allow for.
+    private let loading: any FlowLoadCommands
 
     /// Creates a store; nothing is read until the first `load()`.
     ///
@@ -389,14 +391,17 @@ package actor FileFlowStore: FlowStore {
     ///   - trash: Moves a deleted file of a skill folder to the Trash, ``systemTrash`` in the app; a
     ///     fake in tests; `nil` refuses to delete one.
     ///   - reservedNames: The words no flow, line or set name may start with.
+    ///   - loading: What the agents run by themselves as they load a skill's text.
     package init(
         folder: AppSupportFolder,
         watcher: any FileWatcher,
         now: @escaping @Sendable () -> Date = Date.init,
         trash: FlowTrash? = nil,
-        reservedNames: [String] = AgentAdapters.reservedFlowNames
+        reservedNames: [String] = AgentAdapters.reservedFlowNames,
+        loading: any FlowLoadCommands = AgentAdapters.flowLoadCommands
     ) {
         self.reservedNames = reservedNames
+        self.loading = loading
         self.folder = folder
         root = folder.url.appending(path: Self.folderName, directoryHint: .isDirectory)
         historyRoot = folder.url.appending(path: Self.historyFolderName, directoryHint: .isDirectory)
@@ -525,10 +530,10 @@ package actor FileFlowStore: FlowStore {
         var awaiting: Set<FlowLineRef> = []
         var changedBy: [FlowLineRef: String] = [:]
         for flow in flows {
-            for line in flow.lines where !approvals.isApproved(line, inFlow: flow.slug) {
+            for line in flow.lines where !approvals.isApproved(line, inFlow: flow.slug, loading: loading) {
                 let ref = FlowLineRef(flow: flow.slug, line: line.id)
                 awaiting.insert(ref)
-                changedBy[ref] = approvals.author(of: line, inFlow: flow.slug)
+                changedBy[ref] = approvals.author(of: line, inFlow: flow.slug, loading: loading)
             }
         }
         return FlowSnapshot(flows: flows, issues: issues, awaitingApproval: awaiting, changedBy: changedBy)
@@ -688,11 +693,11 @@ package actor FileFlowStore: FlowStore {
         after.put(line)
         let place = try storage(of: line, in: flow, as: after, manifest: manifest)
         let stored = try asStored(line, at: place)
-        let approval = FlowApprovals.key(for: stored, inFlow: flow)
+        let approval = FlowApprovals.key(for: stored, inFlow: flow, loading: loading)
         if approvedByUser {
             // The user allows what the page showed: a skill whose files changed on disk since keeps
             // waiting, as changed outside Drakkar.
-            if let approval, approval == FlowApprovals.key(for: line, inFlow: flow) {
+            if let approval, approval == FlowApprovals.key(for: line, inFlow: flow, loading: loading) {
                 try approve(approval)
             } else if let approval {
                 try recordChange(approval, by: .outside)
@@ -725,7 +730,7 @@ package actor FileFlowStore: FlowStore {
     /// again, even for a text allowed before.
     private func withdrawAllow(of lines: [FlowLine], in flow: String, by author: FlowChange) throws(FlowStoreError) {
         for line in lines {
-            guard let approval = FlowApprovals.key(for: line, inFlow: flow) else { continue }
+            guard let approval = FlowApprovals.key(for: line, inFlow: flow, loading: loading) else { continue }
             try revoke(approval)
             try recordChange(approval, by: author)
         }
@@ -932,8 +937,10 @@ package actor FileFlowStore: FlowStore {
 
     package func approveLine(_ id: String, in flow: String, as shown: FlowLine) throws(FlowStoreError) {
         guard let line = try existingFlow(flow).line(id) else { throw .noSuchLine(flow: flow, line: id) }
-        guard let approval = FlowApprovals.key(for: line, inFlow: flow) else { return }
-        guard approval == FlowApprovals.key(for: shown, inFlow: flow) else { throw .changedSince(flow: flow, line: id) }
+        guard let approval = FlowApprovals.key(for: line, inFlow: flow, loading: loading) else { return }
+        guard approval == FlowApprovals.key(for: shown, inFlow: flow, loading: loading) else {
+            throw .changedSince(flow: flow, line: id)
+        }
         try approve(approval)
         refresh()
     }
@@ -1013,7 +1020,7 @@ package actor FileFlowStore: FlowStore {
             line = try? readLineFile(old, id: id)
         }
         // A line whose file does not read is never allowed by its Undo.
-        let waiting = line.map { !loadedApprovals().isApproved($0, inFlow: flow) } ?? true
+        let waiting = line.map { !loadedApprovals().isApproved($0, inFlow: flow, loading: loading) } ?? true
         var removed = FlowRemovedLine(flow: flow, id: id, line: line, index: 0, wasWaiting: waiting)
         try keepInHistory(old, flow: flow, entry: id)
         if item.isSkillFolder {
@@ -1100,9 +1107,11 @@ package actor FileFlowStore: FlowStore {
         // What was deleted, not what came back: `refresh()` then withdraws Allow from a kept copy
         // switched on, or taken out of a set that is off, since it was deleted.
         if let line = removed.line { known[flow]?.put(line) }
-        guard approvedByUser, let approval = FlowApprovals.key(for: stored, inFlow: flow) else { return }
+        guard approvedByUser, let approval = FlowApprovals.key(for: stored, inFlow: flow, loading: loading) else {
+            return
+        }
         // A kept folder changed since it was deleted is not what the user saw.
-        if let line = removed.line, approval == FlowApprovals.key(for: line, inFlow: flow) {
+        if let line = removed.line, approval == FlowApprovals.key(for: line, inFlow: flow, loading: loading) {
             try approve(approval)
         } else {
             try recordChange(approval, by: .outside)
@@ -1359,9 +1368,9 @@ package actor FileFlowStore: FlowStore {
             throw .writeFailed(path: FlowLayout.plainPath(item.url), reason: error.message)
         }
         guard case .skill(let skill) = before.kind else { throw .noSuchLine(flow: flow, line: shown.id) }
-        let approval = FlowApprovals.key(for: before, inFlow: flow)
+        let approval = FlowApprovals.key(for: before, inFlow: flow, loading: loading)
         let waiting = approval.map { !loadedApprovals().keys.contains($0) } ?? false
-        let approves = !waiting && approval == FlowApprovals.key(for: shown, inFlow: flow)
+        let approves = !waiting && approval == FlowApprovals.key(for: shown, inFlow: flow, loading: loading)
         return SkillChange(item: item, before: before, skill: skill, approves: approves)
     }
 
@@ -1378,7 +1387,9 @@ package actor FileFlowStore: FlowStore {
         skill.files = files.sorted { $0.path < $1.path }
         after.kind = .skill(skill)
         known[flow]?.put(after)
-        guard approvedByUser, let approval = FlowApprovals.key(for: after, inFlow: flow) else { return }
+        guard approvedByUser, let approval = FlowApprovals.key(for: after, inFlow: flow, loading: loading) else {
+            return
+        }
         if change.approves {
             try approve(approval)
         } else {
@@ -1648,7 +1659,9 @@ package actor FileFlowStore: FlowStore {
         for line in namedLikeSet + source.lines.filter({ !namedLikeSet.contains($0) }) {
             // Copying keeps the exact approved texts, so the copy runs only what the user allowed;
             // only the user can assign a flow to a project.
-            if approvals.isApproved(line, inFlow: flow), let approval = FlowApprovals.key(for: line, inFlow: slug) {
+            if approvals.isApproved(line, inFlow: flow, loading: loading),
+                let approval = FlowApprovals.key(for: line, inFlow: slug, loading: loading)
+            {
                 try approve(approval)
             }
             let text = Data(FlowFile.serialize(line).utf8)
@@ -1809,10 +1822,10 @@ package actor FileFlowStore: FlowStore {
     /// Drakkar" unless an agent wrote it, so it needs no mark.
     private func markOutsideEdits(to flows: [Flow]) {
         for flow in flows {
-            for line in flow.lines where !line.runsByItself.isEmpty {
+            for line in flow.lines where !line.runsByItself(loading: loading).isEmpty {
                 let approvals = loadedApprovals()
                 guard known[flow.slug]?.line(line.id) != line,
-                    let approval = FlowApprovals.key(for: line, inFlow: flow.slug),
+                    let approval = FlowApprovals.key(for: line, inFlow: flow.slug, loading: loading),
                     !approvals.keys.contains(approval), approvals.changedBy[approval] == nil
                 else { continue }
                 do {
@@ -1848,7 +1861,8 @@ package actor FileFlowStore: FlowStore {
     private func withdrawAllowOfOutsideChanges(to flows: [Flow], working: (Flow) -> [FlowLine]) {
         for flow in flows {
             let approved = working(flow).filter { line in
-                FlowApprovals.key(for: line, inFlow: flow.slug).map(loadedApprovals().keys.contains) == true
+                FlowApprovals.key(for: line, inFlow: flow.slug, loading: loading).map(loadedApprovals().keys.contains)
+                    == true
             }
             do {
                 try withdrawAllow(of: approved, in: flow.slug, by: .outside)

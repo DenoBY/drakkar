@@ -18,6 +18,9 @@ package enum AgentAdapters {
     /// with.
     package static let reservedFlowNames = ClaudeFlowDialect.reservedNames
 
+    /// What every agent runs by itself as it loads a skill's text, which approvals ask Allow for.
+    package static let flowLoadCommands: any FlowLoadCommands = AnyAgentLoadCommands([ClaudeFlowDialect()])
+
     /// Returns each agent's probe of the processes behind its locks and copies.
     ///
     /// - Parameters:

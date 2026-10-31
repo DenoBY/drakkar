@@ -157,7 +157,7 @@ extension FlowsPageState {
     ///
     /// A save to a line or file deleted since is dropped, and so is one to a line gone from the
     /// flow, so a late save never brings it back. A line's own text replaces that of the line as it
-    /// is now, allowed as ``FlowsPage/approves(_:replacing:inFlow:wasWaiting:)`` says; a file's
+    /// is now, allowed as ``FlowsPage/approves(_:replacing:inFlow:wasWaiting:loading:)`` says; a file's
     /// write is allowed by the store only if the skill is still `shown`.
     ///
     /// - Parameters:
@@ -185,7 +185,8 @@ extension FlowsPageState {
             line,
             replacing: flow.line(line.id),
             inFlow: flow.slug,
-            wasWaiting: flows.isAwaitingApproval(line.id, in: flow.slug)
+            wasWaiting: flows.isAwaitingApproval(line.id, in: flow.slug),
+            loading: flows.loading
         )
         try await flows.saveLine(line, in: flow.slug, approvedByUser: approves)
     }

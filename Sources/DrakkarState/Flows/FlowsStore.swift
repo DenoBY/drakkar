@@ -42,6 +42,8 @@ package final class FlowsStore {
     @ObservationIgnored package let dialect: any FlowDialect
     /// The words no flow name may start with: those every agent reserves in its plugins.
     @ObservationIgnored package let reservedNames: [String]
+    /// What every agent runs by itself as it loads a skill's text, which approvals ask Allow for.
+    @ObservationIgnored package let loading: any FlowLoadCommands
     @ObservationIgnored private let store: (any FlowStore)?
     @ObservationIgnored private let plugins: (any FlowPlugins)?
     @ObservationIgnored let imports: (any FlowPluginImports)?
@@ -63,15 +65,19 @@ package final class FlowsStore {
     ///   - imports: Imported plugins, the agent's home folder and Export; `nil` offers none.
     ///   - dialect: How the default agent runs flows.
     ///   - reservedNames: The words no flow name may start with; `nil` takes those of `dialect`.
+    ///   - loading: What every agent runs by itself as it loads a skill's text; `nil` takes what
+    ///     `dialect` reads.
     init(
         store: (any FlowStore)?,
         plugins: (any FlowPlugins)?,
         imports: (any FlowPluginImports)? = nil,
         dialect: any FlowDialect,
-        reservedNames: [String]? = nil
+        reservedNames: [String]? = nil,
+        loading: (any FlowLoadCommands)? = nil
     ) {
         self.dialect = dialect
         self.reservedNames = reservedNames ?? dialect.reservedNames
+        self.loading = loading ?? dialect
         self.store = store
         self.plugins = plugins
         self.imports = imports
@@ -119,8 +125,10 @@ package final class FlowsStore {
         case .imported: return .imported
         case .outside: return .outside
         case nil:
-            guard let line = self.flow(flow)?.line(id), !line.runsByItself.isEmpty else { return .outside }
-            return line.runsLoadCommand ? .runsCommand : .runsScript
+            guard let line = self.flow(flow)?.line(id), !line.runsByItself(loading: loading).isEmpty else {
+                return .outside
+            }
+            return line.runsLoadCommand(loading: loading) ? .runsCommand : .runsScript
         }
     }
 
@@ -177,14 +185,20 @@ package final class FlowsStore {
     }
 
     /// The user's Undo of a deleted line: it comes back at its place, a skill with its whole folder,
-    /// allowed as Revert allows (``FlowsPage/revertApproves(_:replacing:inFlow:wasWaiting:)``), so a
-    /// line that waited for Allow still waits.
+    /// allowed as Revert allows (``FlowsPage/revertApproves(_:replacing:inFlow:wasWaiting:loading:)``),
+    /// so a line that waited for Allow still waits.
     ///
     /// - Throws: `FlowStoreError`; `changedSince` when the flow has a line with its id again.
     package func restoreLine(_ removed: FlowRemovedLine) async throws(FlowStoreError) {
         let approves =
             removed.line.map {
-                FlowsPage.revertApproves($0, replacing: nil, inFlow: removed.flow, wasWaiting: removed.wasWaiting)
+                FlowsPage.revertApproves(
+                    $0,
+                    replacing: nil,
+                    inFlow: removed.flow,
+                    wasWaiting: removed.wasWaiting,
+                    loading: loading
+                )
             } ?? false
         try await files(removed.flow).restoreLine(removed, approvedByUser: approves)
         await reload()

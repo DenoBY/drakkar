@@ -28,7 +28,7 @@ package enum FlowAddition: CaseIterable, Sendable, Hashable {
 package enum FlowWaitReason: Sendable, Hashable {
     /// An agent's tool call wrote it.
     case added(AgentKind)
-    /// The user added it from `~/.claude`, and it runs something the sheet did not show.
+    /// The user added it from the agent's home folder, and it runs something the sheet did not show.
     case imported
     /// A skill or "when the task fits" rule whose text runs a command as it loads, with no change
     /// Drakkar saw.
@@ -263,36 +263,40 @@ package enum FlowsPage {
     /// role); its name, switch, time limit or a reminder leave a line that waits for Allow waiting.
     /// A line waiting for Allow is allowed only by a rewrite of the one field that shows all it
     /// runs — its command, hook or skill text: a new When, Tools, Event or Matcher would run
-    /// claude's command unseen, and a skill with an executable file waits for Allow itself.
+    /// the agent's command unseen, and a skill with an executable file waits for Allow itself.
     ///
     /// - Parameters:
     ///   - line: The line as saved.
     ///   - old: The line it replaces; `nil` for a line the user made.
     ///   - flow: The flow's slug.
     ///   - wasWaiting: Whether `old` waits for Allow.
+    ///   - loading: What the agents run by themselves as they load a skill's text.
     /// - Returns: Whether the save approves what `line` runs.
     package static func approves(
         _ line: FlowLine,
         replacing old: FlowLine?,
         inFlow flow: String,
-        wasWaiting: Bool
+        wasWaiting: Bool,
+        loading: any FlowLoadCommands
     ) -> Bool {
         guard let old else { return true }
-        guard old.approvalText(inFlow: flow) != line.approvalText(inFlow: flow) else { return false }
+        guard old.approvalText(inFlow: flow, loading: loading) != line.approvalText(inFlow: flow, loading: loading)
+        else { return false }
         guard wasWaiting else { return true }
         guard let field = runningField(of: line) else { return false }
         return field != runningField(of: old)
     }
 
     /// Whether Revert allows `line`, the line as it was when opened, to run: as a save does, but never
-    /// a line that was waiting for Allow then, so undoing an edit cannot approve claude's command.
+    /// a line that was waiting for Allow then, so undoing an edit cannot approve the agent's command.
     package static func revertApproves(
         _ line: FlowLine,
         replacing old: FlowLine?,
         inFlow flow: String,
-        wasWaiting: Bool
+        wasWaiting: Bool,
+        loading: any FlowLoadCommands
     ) -> Bool {
-        !wasWaiting && approves(line, replacing: old, inFlow: flow, wasWaiting: false)
+        !wasWaiting && approves(line, replacing: old, inFlow: flow, wasWaiting: false, loading: loading)
     }
 
     /// The failed change `action` (`save`, `allow`) of line `id`, in words, with the file to reveal.
@@ -407,8 +411,8 @@ package enum FlowsPage {
 
     /// What a waiting skill or "when the task fits" rule runs, shown in the open line:
     /// `Runs: scripts/collect.sh (executable) · !`git log``; `nil` for other lines.
-    package static func runsText(of line: FlowLine) -> String? {
-        let runs = line.runsByItself
+    package static func runsText(of line: FlowLine, loading: any FlowLoadCommands) -> String? {
+        let runs = line.runsByItself(loading: loading)
         return runs.isEmpty ? nil : "Runs: " + runs.joined(separator: " · ")
     }
 

@@ -601,7 +601,11 @@ struct FlowPluginImporterTests {
         _ = await store.load()
 
         for item in await Self.importer(temp).homeItems() {
-            try await store.saveLine(item.line, in: "default", approvedByUser: !item.line.needsApproval)
+            try await store.saveLine(
+                item.line,
+                in: "default",
+                approvedByUser: !item.line.needsApproval(loading: ClaudeFlowDialect())
+            )
         }
 
         let flow = support.appending(path: "flows/default")

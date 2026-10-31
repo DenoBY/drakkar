@@ -15,7 +15,7 @@ struct FlowsDialogTests {
         contents: FlowPluginContents(
             name: "team-conventions",
             hooks: [FlowPluginHook(event: "PostToolUse", matcher: "Edit|Write", handler: "./bin/format")],
-            binFiles: ["format"]
+            programs: ["bin/format"]
         ),
         allowKey: "key"
     )

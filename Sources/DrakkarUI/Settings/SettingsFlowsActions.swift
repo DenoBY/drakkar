@@ -83,7 +83,8 @@ final class FlowsPageUI {
                 saved,
                 replacing: flow.line(saved.id),
                 inFlow: slug,
-                wasWaiting: flows.isAwaitingApproval(saved.id, in: slug)
+                wasWaiting: flows.isAwaitingApproval(saved.id, in: slug),
+                loading: flows.loading
             )
             await perform("save", line: saved.id) { [flows] in
                 try await flows.saveLine(saved, in: slug, approvedByUser: approves)

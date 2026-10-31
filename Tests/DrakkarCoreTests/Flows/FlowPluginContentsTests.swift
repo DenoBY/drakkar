@@ -22,59 +22,31 @@ struct FlowPluginContentsTests {
         #expect(FlowPluginSource.shown("/", home: "/Users/me") == "/")
     }
 
-    @Test("A header that runs or allows something, or that Drakkar does not know, makes a file run")
-    func runningHeaders() {
-        #expect(FlowPluginContents.runs(markdown: "---\nname: a\ndescription: b\nmodel: opus\n---\nText.") == nil)
-        #expect(FlowPluginContents.runs(markdown: "---\nallowed-tools: Bash\n---\nx") == "allowed-tools: Bash")
-        #expect(
-            FlowPluginContents.runs(markdown: "---\nname: a\nhooks:\n  Stop:\n    - x\n---\nx")
-                == "hooks in its header"
-        )
-        #expect(FlowPluginContents.runs(markdown: "---\nmcpServers: [db]\n---\nx") == "mcpServers in its header")
-        #expect(
-            FlowPluginContents.runs(markdown: "---\nsomething-new: yes\n---\nx") == "unknown header key something-new"
-        )
-        #expect(FlowPluginContents.runs(markdown: "---\nauthor: me\ntags: [a, b]\n---\nx") == nil)
-        #expect(
-            FlowPluginContents.runs(markdown: "---\nallowed-tools:\n- Bash(git:*)\n---\nx")
-                == "allowed-tools: Bash(git:*)"
-        )
-        #expect(FlowPluginContents.runs(markdown: "---\nname: a\ntools:\n- Read\n---\nx") == nil)
-    }
-
-    @Test("A header this reader does not understand counts as running something")
-    func unreadableHeaders() {
-        let odd = [
-            "---\n? hooks\n: x\n---\nx",
-            "---\n  hooks: x\nname: a\n---\nx",
-            "---\nname: a\rhooks: x\n---\nx",
-            "---\nname: a\u{2028}hooks: x\n---\nx",
-            "---\n\"hooks\": x\n---\nx",
-            "---\nname:hooks\n---\nx",
-            "---\n- a\n---\nx",
-            "---\nname: a\njust words\n---\nx",
-        ]
-        for text in odd {
-            #expect(
-                FlowPluginContents.runs(markdown: text) == "a header Drakkar cannot read",
-                "\(text.debugDescription)"
-            )
-        }
-        #expect(
-            FlowPluginContents.runs(markdown: "---\n# a comment\nname: a\n\ndescription: |\n  b\n  c\n---\nx") == nil
-        )
-        #expect(FlowPluginContents.runs(markdown: "Run !`date`") == "runs !`date`")
-    }
-
-    @Test("A skill or agent is named by its header, else by its file; a missing description is empty")
-    func items() {
-        #expect(
-            FlowPluginItem(markdown: "---\nname: style\ndescription: >\n  Keeps\n  style\n---\nTabs.", fallback: "x")
-                == FlowPluginItem(name: "style", description: "Keeps style")
-        )
-        #expect(FlowPluginItem(markdown: "Tabs.", fallback: "style") == FlowPluginItem(name: "style"))
+    @Test("Contents counted by number are named skill-1, agent-1; the note counts them")
+    func counted() {
         let counted = FlowPluginContents(name: "x", skills: 2, agents: 1)
         #expect(counted.skills.map(\.name) == ["skill-1", "skill-2"])
         #expect(counted.detail(agent: .claude) == "2 skills, 1 agent")
+    }
+
+    @Test("What runs lists hooks, programs, servers, then running files; any of them asks Allow")
+    func runs() {
+        let contents = FlowPluginContents(
+            name: "x",
+            hooks: [FlowPluginHook(event: "Stop", matcher: "", handler: "./stop.sh")],
+            programs: ["bin/tool"],
+            servers: [FlowPluginServer(kind: .mcp, name: "docs", launch: "npx docs")],
+            runningFiles: ["skills/a/SKILL.md: runs x", "bin/more: " + FlowPluginContents.linkOutNote]
+        )
+        #expect(
+            contents.runsText
+                == "Hook Stop: ./stop.sh\nbin/tool\nMCP server docs: npx docs\nskills/a/SKILL.md: runs x\nbin/more: "
+                + FlowPluginContents.linkOutNote
+        )
+        #expect(contents.detail(agent: .claude) == "hooks, MCP, bin, runs commands")
+        #expect(contents.withoutLinkNotes.runningFiles == ["skills/a/SKILL.md: runs x"])
+        #expect(contents.needsAllow)
+        #expect(FlowPluginContents(name: "x", programs: ["bin/tool"]).needsAllow)
+        #expect(!FlowPluginContents(name: "x", skills: 3).needsAllow)
     }
 }

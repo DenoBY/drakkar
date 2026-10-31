@@ -178,7 +178,7 @@ final class FlowToolBroker {
         }
         let waiting = flows.isAwaitingApproval(id, in: flow.slug)
         let undo = flows.remember(.line(flow: flow.slug, id: id, previous: existing, written: line), by: caller.agent)
-        let title = FlowChangeText.lineTitle(line, previous: existing, agent: caller.agent)
+        let title = FlowChangeText.lineTitle(line, previous: existing, agent: caller.agent, loading: flows.loading)
         let allowing = waiting && FlowChangeText.showsAllItRuns(line, title: title) ? line : nil
         notify(title, flow: flow, line: id, allowing: allowing, undo: undo, for: caller)
         let note =
@@ -212,7 +212,7 @@ final class FlowToolBroker {
         }
         let undo = flows.remember(.line(flow: flow.slug, id: id, previous: line, written: nil), by: caller.agent)
         notify(
-            FlowChangeText.title(caller.agent, "removed", line: line),
+            FlowChangeText.title(caller.agent, "removed", line: line, loading: flows.loading),
             flow: flow,
             line: id,
             undo: undo,
@@ -412,18 +412,25 @@ final class FlowToolBroker {
 
 /// The words of a flow notice.
 enum FlowChangeText {
-    /// `<agent> <verb> a <kind> · <name>`: `claude added a check · swift test`,
-    /// `claude changed a role · Reviewer`, `claude turned off a rule · Plan first`.
-    static func lineTitle(_ line: FlowLine, previous: FlowLine?, agent: AgentKind) -> String {
-        guard let previous else { return title(agent, "added", line: line) }
+    /// `<agent> <verb> a <kind> · <name>`: `<agent> added a check · swift test`,
+    /// `<agent> changed a role · Reviewer`, `<agent> turned off a rule · Plan first`.
+    static func lineTitle(
+        _ line: FlowLine,
+        previous: FlowLine?,
+        agent: AgentKind,
+        loading: any FlowLoadCommands
+    ) -> String {
+        guard let previous else { return title(agent, "added", line: line, loading: loading) }
         var switched = previous
         switched.enabled = line.enabled
-        if switched == line { return title(agent, line.enabled ? "turned on" : "turned off", line: line) }
-        return title(agent, "changed", line: line)
+        if switched == line {
+            return title(agent, line.enabled ? "turned on" : "turned off", line: line, loading: loading)
+        }
+        return title(agent, "changed", line: line, loading: loading)
     }
 
-    /// `<agent> <verb> a set · <name>`: `claude created a set · Planning`, `claude renamed a set · Plan`,
-    /// `claude turned off a set · Planning`, `claude changed a set · Planning`.
+    /// `<agent> <verb> a set · <name>`: `<agent> created a set · Planning`, `<agent> renamed a set · Plan`,
+    /// `<agent> turned off a set · Planning`, `<agent> changed a set · Planning`.
     static func setTitle(_ set: FlowSet, previous: FlowSet?, agent: AgentKind) -> String {
         let verb: String
         if let previous {
@@ -439,8 +446,8 @@ enum FlowChangeText {
     }
 
     /// `<agent> <verb> a <kind> · <name>` for `line`.
-    static func title(_ agent: AgentKind, _ verb: String, line: FlowLine) -> String {
-        "\(agent.name) \(verb) a \(noun(of: line)) · \(subject(of: line))"
+    static func title(_ agent: AgentKind, _ verb: String, line: FlowLine, loading: any FlowLoadCommands) -> String {
+        "\(agent.name) \(verb) a \(noun(of: line)) · \(subject(of: line, loading: loading))"
     }
 
     /// Whether `title` shows all that an Allow of `line` approves, so its notice may offer Allow.
@@ -481,8 +488,8 @@ enum FlowChangeText {
     }
 
     /// What a command line runs (`swift test`), else the line's title.
-    private static func subject(of line: FlowLine) -> String {
+    private static func subject(of line: FlowLine, loading: any FlowLoadCommands) -> String {
         if case .rawHook = line.kind { return name(of: line) }
-        return line.approvalText(inFlow: "") != nil ? FlowsPage.summary(of: line) : name(of: line)
+        return line.approvalText(inFlow: "", loading: loading) != nil ? FlowsPage.summary(of: line) : name(of: line)
     }
 }

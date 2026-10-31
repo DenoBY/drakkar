@@ -2,22 +2,22 @@ import Foundation
 
 /// What a plugin imported into a flow holds, as Settings › Flows lists it and asks Allow for.
 ///
-/// Skills, agents and commands only add text the agent reads. Hooks, `bin/` programs and MCP or LSP
-/// servers run on this Mac, so a plugin with any of them waits for the user's Allow before Drakkar
-/// links it into a project.
+/// The agent's adapter reads it from the plugin's files. Skills and agents only add text the agent
+/// reads. Hooks, programs and MCP or LSP servers run on this Mac, and so may files the adapter finds
+/// running something as they load, so a plugin with any of them waits for the user's Allow before
+/// Drakkar links it into a project.
 package struct FlowPluginContents: Sendable, Hashable {
     /// The plugin's name in its manifest: the agent's prefix for its skills and agents.
     package var name: String
-    /// Skills, `commands/` files included: Claude Code treats commands as skills.
+    /// Skills, with whatever else the agent treats as skills.
     package var skills: [FlowPluginItem]
     package var agents: [FlowPluginItem]
     package var hooks: [FlowPluginHook]
-    /// Files under `bin/`, by path inside it.
-    package var binFiles: [String]
+    /// Programs the plugin puts within the agent's reach, by path inside the plugin, such as `bin/tool`.
+    package var programs: [String]
     package var servers: [FlowPluginServer]
-    /// Skills, commands and agents that run commands as they load (`` !`cmd` ``) or whose header
-    /// runs or allows something (`allowed-tools`, `hooks`…), as `path: what`; also a `plugin.json`
-    /// that adds them in a way Drakkar does not read.
+    /// Files that run or allow something by themselves as the agent loads them, as `path: what`; also
+    /// a manifest that adds files in a way Drakkar does not read, and links out of the copy.
     package var runningFiles: [String]
 
     package init(
@@ -25,7 +25,7 @@ package struct FlowPluginContents: Sendable, Hashable {
         skills: [FlowPluginItem] = [],
         agents: [FlowPluginItem] = [],
         hooks: [FlowPluginHook] = [],
-        binFiles: [String] = [],
+        programs: [String] = [],
         servers: [FlowPluginServer] = [],
         runningFiles: [String] = []
     ) {
@@ -33,7 +33,7 @@ package struct FlowPluginContents: Sendable, Hashable {
         self.skills = skills
         self.agents = agents
         self.hooks = hooks
-        self.binFiles = binFiles
+        self.programs = programs
         self.servers = servers
         self.runningFiles = runningFiles
     }
@@ -44,7 +44,7 @@ package struct FlowPluginContents: Sendable, Hashable {
         skills: Int,
         agents: Int = 0,
         hooks: [FlowPluginHook] = [],
-        binFiles: [String] = [],
+        programs: [String] = [],
         servers: [FlowPluginServer] = [],
         runningFiles: [String] = []
     ) {
@@ -53,7 +53,7 @@ package struct FlowPluginContents: Sendable, Hashable {
             skills: (0..<skills).map { FlowPluginItem(name: "skill-\($0 + 1)") },
             agents: (0..<agents).map { FlowPluginItem(name: "agent-\($0 + 1)") },
             hooks: hooks,
-            binFiles: binFiles,
+            programs: programs,
             servers: servers,
             runningFiles: runningFiles
         )
@@ -71,83 +71,7 @@ package struct FlowPluginContents: Sendable, Hashable {
 
     /// Whether the plugin runs anything on this Mac, and so waits for the user's Allow.
     package var needsAllow: Bool {
-        !hooks.isEmpty || !binFiles.isEmpty || !servers.isEmpty || !runningFiles.isEmpty
-    }
-
-    /// What a skill, command or agent file runs by itself, `nil` for plain text: a header key that
-    /// runs or allows something (`allowed-tools`, `hooks`, `mcpServers`, `permissionMode`) or that
-    /// Drakkar does not know, or the first `` !`command` `` (or ` ```! ` block) Claude Code runs as it
-    /// loads the file.
-    package static func runs(markdown text: String) -> String? {
-        let (header, body) = Frontmatter.split(text)
-        if let tools = header.value("allowed-tools") { return "allowed-tools: \(tools)" }
-        guard header.isPlain else { return "a header Drakkar cannot read" }
-        // Hooks and servers are nested YAML Drakkar does not read; the key alone says it runs.
-        if let key = header.keys.first(where: runningHeaderKeys.contains) { return "\(key) in its header" }
-        if let key = header.keys.first(where: { !quietHeaderKeys.contains($0) }) { return "unknown header key \(key)" }
-        return runs(body: body)
-    }
-
-    /// Header keys that run or allow something by themselves.
-    private static let runningHeaderKeys: Set<String> = ["allowed-tools", "hooks", "mcpServers", "permissionMode"]
-
-    /// Header keys of skills, commands and agents that only describe the file or what the agent may do
-    /// when it asks as usual; any other key, a new one included, asks Allow.
-    private static let quietHeaderKeys: Set<String> = [
-        "name", "description", "when_to_use", "argument-hint", "arguments", "disable-model-invocation",
-        "user-invocable", "model", "effort", "context", "agent", "paths", "shell", "license", "version",
-        "metadata", "compatibility", "tools", "disallowedTools", "maxTurns", "skills", "memory", "background",
-        "isolation", "color", "initialPrompt", "author", "tags", "category", "title", "keywords", "globs",
-        "homepage", "repository",
-    ]
-
-    /// The first `` !`command` `` (or ` ```! ` block) in the text below a header, `nil` for none.
-    package static func runs(body: String) -> String? {
-        loadCommand(in: body).map { "runs \($0)" }
-    }
-
-    /// Every command a text runs as Claude Code loads it, in order: each ` ```! ` block whole, as
-    /// written, then each `` !`command` `` outside those blocks.
-    package static func loadCommands(in body: String) -> [String] {
-        var blocks: [String] = []
-        var block: [String]?
-        var rest: [String] = []
-        for line in body.components(separatedBy: "\n") {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if block == nil, trimmed.hasPrefix("```!") {
-                block = [line]
-            } else if block != nil {
-                block?.append(line)
-                if trimmed == "```" {
-                    blocks.append(block?.joined(separator: "\n") ?? "")
-                    block = nil
-                }
-            } else {
-                rest.append(line)
-            }
-        }
-        // An unclosed block runs to the end of the text.
-        if let block { blocks.append(block.joined(separator: "\n")) }
-        var inline: [String] = []
-        var text = Substring(rest.joined(separator: "\n"))
-        while let start = text.range(of: "!`") {
-            let after = text[start.upperBound...]
-            let command = after.prefix { $0 != "`" && $0 != "\n" }
-            if !command.trimmingCharacters(in: .whitespaces).isEmpty { inline.append("!`\(command)`") }
-            text = after.dropFirst(command.count)
-        }
-        return blocks + inline
-    }
-
-    /// The first command a text runs as Claude Code loads it: `` !`git status` `` or `a ```! block`.
-    package static func loadCommand(in body: String) -> String? {
-        if let start = body.range(of: "!`") {
-            let rest = body[start.upperBound...]
-            let command = rest.prefix { $0 != "`" && $0 != "\n" }
-            return "!`\(command)`"
-        }
-        if body.contains("```!") { return "a ```! block" }
-        return nil
+        !hooks.isEmpty || !programs.isEmpty || !servers.isEmpty || !runningFiles.isEmpty
     }
 
     /// Returns the short note of its line, such as `4 skills, 1 agent, hooks`, for the plugin of `agent`.
@@ -158,22 +82,20 @@ package struct FlowPluginContents: Sendable, Hashable {
         if !hooks.isEmpty { parts.append("hooks") }
         if servers.contains(where: { $0.kind == .mcp }) { parts.append("MCP") }
         if servers.contains(where: { $0.kind == .lsp }) { parts.append("LSP") }
-        if !binFiles.isEmpty { parts.append("bin") }
+        if !programs.isEmpty { parts.append("bin") }
         if !runningFiles.isEmpty { parts.append("runs commands") }
         return parts.isEmpty ? "nothing \(agent.name) loads" : parts.joined(separator: ", ")
     }
 
-    /// What runs, one item per line, for the Allow question: hook events with their commands, `bin/`
-    /// files, servers with how they start.
+    /// What runs, one item per line, for the Allow question: hook events with their commands,
+    /// programs, servers with how they start, then the files that run something.
     package var runsText: String {
         var lines: [String] = []
         for hook in hooks {
             let matcher = hook.matcher.isEmpty ? "" : " (\(hook.matcher))"
             lines.append("Hook \(hook.event)\(matcher): \(hook.handler)")
         }
-        for file in binFiles {
-            lines.append("bin/\(file)")
-        }
+        lines += programs
         for server in servers {
             lines.append("\(server.kind == .mcp ? "MCP" : "LSP") server \(server.name): \(server.launch)")
         }
@@ -186,29 +108,15 @@ package struct FlowPluginContents: Sendable, Hashable {
     }
 }
 
-/// A skill, command or agent of an imported plugin, as its header names and describes it.
+/// A skill or agent of an imported plugin, as its file names and describes it.
 package struct FlowPluginItem: Sendable, Hashable {
     package var name: String
-    /// The `description`, on one line; empty when the file has none.
+    /// The description, on one line; empty when the file has none.
     package var description: String
 
     package init(name: String, description: String = "") {
         self.name = name
         self.description = description
-    }
-
-    /// The item a skill, command or agent file describes: its `name`, or `fallback` without one.
-    ///
-    /// - Parameters:
-    ///   - text: The file's text.
-    ///   - fallback: The name the agent uses when the header has none: the skill's folder, the
-    ///     command's or agent's file without `.md`.
-    package init(markdown text: String, fallback: String) {
-        let (header, _) = Frontmatter.split(text)
-        self.init(
-            name: header.value("name") ?? fallback,
-            description: Frontmatter.oneLine(header.value("description") ?? "")
-        )
     }
 }
 
@@ -279,7 +187,7 @@ package enum FlowPluginSource: Sendable, Hashable, Codable {
         return trimmed.hasPrefix(home + "/") ? "~" + trimmed.dropFirst(home.count) : trimmed
     }
 
-    /// The Source field of its line: `git · github.com/acme/claude-conventions`, `folder · ~/x`.
+    /// The Source field of its line: `git · github.com/acme/conventions`, `folder · ~/x`.
     package func text(home: String) -> String {
         switch self {
         case .folder(let path):

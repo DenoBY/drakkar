@@ -274,7 +274,7 @@ private struct FlowLinePane: View {
             if isWaiting {
                 FlowAllowBox(
                     head: FlowsPage.allowHead(flows.waitReason(of: line.id, in: flow.slug), dialect: flows.dialect),
-                    runs: FlowsPage.allowText(of: line),
+                    runs: FlowsPage.allowText(of: line, loading: flows.loading),
                     when: FlowsPage.allowWhen(of: line, in: flow, dialect: flows.dialect)
                 ) { ui.allow(line, in: flow.slug) }
             }

@@ -9,9 +9,9 @@ package enum FlowPluginStatus: Sendable, Hashable {
     /// Its newest copy runs something the user has not allowed; projects keep the copy allowed
     /// before, if there is one.
     case waitingForAllow(ImportedFlowPlugin)
-    /// Another plugin of the flow, or the flow's own, has this name; claude would load only one.
+    /// Another plugin of the flow, or the flow's own, has this name; the agent would load only one.
     case clash(name: String)
-    /// Imported on this Mac, but its copy can't be read: gone, or its `plugin.json` broken.
+    /// Imported on this Mac, but its copy can't be read: gone, or its manifest broken.
     case notLoaded(UnreadableFlowPlugin)
     /// This Mac has no record of it, such as a flows folder copied from another one.
     case missing
@@ -126,7 +126,7 @@ extension FlowsPage {
         case .notLoaded(let unreadable):
             switch unreadable.problem {
             case .copyMissing: "not loaded: its copy is missing"
-            case .manifest: "not loaded: plugin.json can’t be read"
+            case .manifest: "not loaded: \(dialect.pluginManifest.split(separator: "/").last ?? "") can’t be read"
             }
         case .missing: "not imported on this Mac"
         }
@@ -152,7 +152,7 @@ extension FlowsPage {
         if counted != "empty" { parts.append(counted) }
         if contents.servers.contains(where: { $0.kind == .mcp }) { parts.append("MCP") }
         if contents.servers.contains(where: { $0.kind == .lsp }) { parts.append("LSP") }
-        if !contents.binFiles.isEmpty { parts.append("bin") }
+        if !contents.programs.isEmpty { parts.append("bin") }
         return parts.isEmpty ? "nothing the agent loads" : parts.joined(separator: " · ")
     }
 

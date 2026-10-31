@@ -335,7 +335,11 @@ struct FlowStoreApprovalTests {
         let again = FileFlowStore(folder: AppSupportFolder(url: fixture.temp.url), watcher: FakeFileWatcher())
         #expect(await again.load().awaitingApproval.isEmpty)
         #expect(
-            FlowApprovals.read(folder: AppSupportFolder(url: fixture.temp.url)).isApproved(tests, inFlow: "default")
+            FlowApprovals.read(folder: AppSupportFolder(url: fixture.temp.url)).isApproved(
+                tests,
+                inFlow: "default",
+                loading: ClaudeFlowDialect()
+            )
         )
     }
 
@@ -1391,7 +1395,10 @@ struct FlowStoreSkillFileTests {
             in: "default"
         )
         let added = try await shown("notes", in: fixture)
-        #expect(FlowApprovals.key(for: added, inFlow: "default") != FlowApprovals.key(for: allowed, inFlow: "default"))
+        #expect(
+            FlowApprovals.key(for: added, inFlow: "default", loading: ClaudeFlowDialect())
+                != FlowApprovals.key(for: allowed, inFlow: "default", loading: ClaudeFlowDialect())
+        )
         #expect(fixture.text("default/notes/docs/usage.md") == "Use it.\n")
         #expect(await !waits("notes", in: fixture))
 
