@@ -135,8 +135,18 @@ final class SessionsHarness {
         guard let window = NSApp.windows.first(where: { $0.isVisible }) else { return }
         window.setContentSize(NSSize(width: 1440, height: 860))
         window.center()
+        // The sessions load after the window shows; the arrows only move once the selected row has its buttons.
+        for _ in 0..<50 {
+            let controls = views(of: NSControl.self, in: window.contentView)
+            if controls.contains(where: { $0.accessibilityLabel() == "View" }) { break }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
         // Selects "Daemon: one pty per session", the fourth row without sdk sessions.
         if state != "live", !isReal {
+            // The list takes the arrows only while it has the keyboard, which a window in the background never gave it.
+            if let list = views(of: NSView.self, in: window.contentView).first(where: { $0.accessibilityRole() == .list }) {
+                window.makeFirstResponder(list)
+            }
             for _ in 0..<3 { send(key: "", modifiers: [], keyCode: Self.downArrow, in: window) }
         }
         // The row's buttons appear on the next turn of the run loop.

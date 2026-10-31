@@ -159,6 +159,12 @@ private final class SessionsStatusBar: SessionsBarView {
         rendering?.viewDidUnhide()
     }
 
+    /// The keys of the list, or of the rename field while a row is renamed in place.
+    private var listHints: [KeyHint] {
+        guard store.renamingID == nil else { return [KeyHint("↵", "rename"), KeyHint("Esc", "cancel")] }
+        return [KeyHint("↑↓", "select"), KeyHint("↵", "view, or go to a live tab"), KeyHint("Esc", "clear filters")]
+    }
+
     private func render() {
         let project = store.project
         // The title bar shows the main checkout's branch; the bar adds only what differs.
@@ -169,13 +175,7 @@ private final class SessionsStatusBar: SessionsBarView {
             let sessions = total == 1 ? "1 session" : "\(total) sessions"
             show(
                 left: branch + [StatusText.make("\(sessions) · \(store.listed?.live ?? 0) live")],
-                right: [
-                    KeyHintLine.attributed([
-                        KeyHint("↑↓", "select"),
-                        KeyHint("↵", "view, or go to a live tab"),
-                        KeyHint("Esc", "clear filters"),
-                    ])
-                ]
+                right: [KeyHintLine.attributed(listHints)]
             )
             return
         }

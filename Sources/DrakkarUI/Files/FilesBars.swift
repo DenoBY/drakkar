@@ -394,17 +394,18 @@ package final class SaveFailedBanner: Surface {
     var onTryAgain: (() -> Void)?
     private let icon = AlertIcon()
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
+    private let keys = KeyHintLine([KeyHint("⌘S", "try again")])
     private let tryAgain = ChromeButton("Try again", style: .secondary)
 
     init() {
         super.init(background: Theme.Color.statusErrorFill)
         dividers = [.bottom]
         dividerColor = Theme.Color.statusError
-        tryAgain.keyHint = "⌘S"
+        tryAgain.toolTip = "Try again (⌘S)"
         tryAgain.textFont = DesignTokens.Text.small.nsFont
         tryAgain.textColor = Theme.Color.textPrimary
         tryAgain.onPress = { [weak self] in self?.onTryAgain?() }
-        [icon, message, tryAgain].forEach(addSubview)
+        [icon, message, keys, tryAgain].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -442,6 +443,13 @@ package final class SaveFailedBanner: Surface {
         let iconSize = Dims.bannerIcon
         icon.frame = NSRect(x: Dims.barPadding, y: (height - iconSize) / 2, width: iconSize, height: iconSize)
         let x = icon.frame.maxX + Dims.barGap - DesignTokens.Space.s2
+        // The key hint line gives way when the message would not fit whole: the tooltip still has the key.
+        let keysWidth = keys.fittingWidth
+        keys.isHidden = right - keysWidth - Dims.barGap - x < message.fittingWidth
+        if !keys.isHidden {
+            place(keys, x: right - keysWidth, height: height, width: keysWidth)
+            right -= keysWidth + Dims.barGap
+        }
         place(message, x: x, height: height, width: max(0, right - x))
     }
 }
@@ -552,6 +560,7 @@ package final class MergeToolbar: Surface {
     private let up = PathButton(path: FilesIcon.arrowUp, iconSize: FilesMetrics.treeIcon)
     private let down = PathButton(path: FilesIcon.arrowDown, iconSize: FilesMetrics.treeIcon)
     private let separator = Surface(background: Theme.Color.borderControl)
+    private let keys = KeyHintLine([KeyHint("⌘S", "apply"), KeyHint("Esc", "cancel")])
     private let cancel = ChromeButton("Cancel", style: .secondary)
     private let apply = ChromeButton("Apply", style: .primary)
     private var conflict: ExternalChange?
@@ -565,14 +574,13 @@ package final class MergeToolbar: Surface {
         down.toolTip = "Next difference"
         up.onPress = { [weak self] in self?.onMove?(-1) }
         down.onPress = { [weak self] in self?.onMove?(1) }
-        cancel.keyHint = "Esc"
+        cancel.toolTip = "Cancel (Esc)"
         cancel.textFont = DesignTokens.Text.small.nsFont
         cancel.textColor = Theme.Color.textPrimary
         cancel.onPress = { [weak self] in self?.onCancel?() }
-        apply.keyHint = "⌘S"
         apply.textFont = DesignTokens.Text.small.nsFont
         apply.onPress = { [weak self] in self?.onApply?() }
-        [star, message, dot, count, up, down, separator, cancel, apply].forEach(addSubview)
+        [star, message, dot, count, up, down, separator, keys, cancel, apply].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -616,7 +624,7 @@ package final class MergeToolbar: Surface {
         up.isEnabled = open
         down.isEnabled = open
         apply.isEnabled = !open
-        apply.toolTip = open ? "Choose a side for every difference first" : nil
+        apply.toolTip = open ? "Choose a side for every difference first" : "Apply (⌘S)"
         needsLayout = true
     }
 
@@ -628,11 +636,33 @@ package final class MergeToolbar: Surface {
         super.layout()
         typealias Dims = FilesMetrics
         let height = bounds.height
+        var x = Dims.barPadding
+        if !star.isHidden {
+            let width = star.fittingWidth
+            place(star, x: x, height: height, width: width)
+            x += width + Dims.barGap - DesignTokens.Space.s4
+        }
+        // The key hint line gives way when the message would not fit whole: the tooltips still have the keys.
+        var right = placeControls(showingKeys: true)
+        if right - x < message.fittingWidth { right = placeControls(showingKeys: false) }
+        place(message, x: x, height: height, width: max(0, right - x))
+    }
+
+    /// Lays out everything right of the message and returns where the message has to end.
+    private func placeControls(showingKeys: Bool) -> CGFloat {
+        typealias Dims = FilesMetrics
+        let height = bounds.height
         let control = Dims.bannerButtonHeight
         var right = bounds.width - Dims.barPadding
         for button in [apply, cancel] {
             let width = button.intrinsicContentSize.width
             button.frame = NSRect(x: right - width, y: (height - control) / 2, width: width, height: control)
+            right -= width + Dims.barGap
+        }
+        keys.isHidden = !showingKeys
+        if showingKeys {
+            let width = keys.fittingWidth
+            place(keys, x: right - width, height: height, width: width)
             right -= width + Dims.barGap
         }
         separator.frame = NSRect(
@@ -652,14 +682,7 @@ package final class MergeToolbar: Surface {
         right -= countWidth + DesignTokens.Space.s6
         let dotSize = Metrics.dotMedium
         dot.frame = NSRect(x: right - dotSize, y: ((height - dotSize) / 2).rounded(), width: dotSize, height: dotSize)
-        right -= dotSize + Dims.barGap
-        var x = Dims.barPadding
-        if !star.isHidden {
-            let width = star.fittingWidth
-            place(star, x: x, height: height, width: width)
-            x += width + Dims.barGap - DesignTokens.Space.s4
-        }
-        place(message, x: x, height: height, width: max(0, right - x))
+        return right - dotSize - Dims.barGap
     }
 }
 

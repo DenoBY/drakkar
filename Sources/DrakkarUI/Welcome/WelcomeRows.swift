@@ -56,7 +56,7 @@ package final class GroupHeaderView: WelcomeHoverRow, WelcomeListRow {
     private let count: TextLabel
     private let more = moreButton()
     private let field: WelcomeNameField?
-    private let hints: WelcomeEditHints?
+    private let hints: EditKeyHints?
     var menuOpen = false {
         didSet { updateLook() }
     }
@@ -78,7 +78,7 @@ package final class GroupHeaderView: WelcomeHoverRow, WelcomeListRow {
                 font: DesignTokens.Text.title.resized(to: DesignTokens.Text.body.size)
             )
             self.field = field
-            hints = WelcomeEditHints(
+            hints = EditKeyHints(
                 action: "rename",
                 onCommit: { [weak field] in field?.commit() },
                 onCancel: { [weak field] in field?.cancel() }
@@ -156,7 +156,7 @@ package final class GroupHeaderView: WelcomeHoverRow, WelcomeListRow {
             let size = WelcomeMetrics.groupField
             field.frame = NSRect(x: x, y: (height - size.height) / 2, width: size.width, height: size.height)
             x += size.width + gap
-            let hintsWidth = hints.width
+            let hintsWidth = hints.fittingWidth
             hints.frame = NSRect(
                 x: bounds.width - DesignTokens.Space.s12 - hintsWidth,
                 y: 0,
@@ -182,7 +182,7 @@ package final class NewGroupView: FlippedView, WelcomeListRow {
     private let folder = IconView(.folder, size: WelcomeMetrics.navIcon, color: Theme.Color.textMuted)
     private let field: WelcomeNameField
     private let count: TextLabel
-    private let hints: WelcomeEditHints
+    private let hints: EditKeyHints
 
     init(projects: Int, actions: any WelcomeRowActions) {
         self.actions = actions
@@ -193,7 +193,7 @@ package final class NewGroupView: FlippedView, WelcomeListRow {
         )
         self.field = field
         count = TextLabel(countLabel(projects), style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-        hints = WelcomeEditHints(
+        hints = EditKeyHints(
             action: "create",
             onCommit: { [weak field] in field?.commit() },
             onCancel: { [weak field] in field?.cancel() }
@@ -232,7 +232,7 @@ package final class NewGroupView: FlippedView, WelcomeListRow {
         field.frame = NSRect(x: x, y: (height - size.height) / 2, width: size.width, height: size.height)
         x += size.width + gap
         place(count, x: x, height: height, width: count.fittingWidth)
-        let hintsWidth = hints.width
+        let hintsWidth = hints.fittingWidth
         hints.frame = NSRect(
             x: bounds.width - WelcomeMetrics.rowPadding - hintsWidth,
             y: 0,
@@ -259,7 +259,7 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
     private let note: TextLabel
     private let tabs: [TabLineView]
     private let field: WelcomeNameField?
-    private let hints: WelcomeEditHints?
+    private let hints: EditKeyHints?
     var menuOpen = false {
         didSet { updateLook() }
     }
@@ -295,7 +295,7 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
                 font: DesignTokens.Text.bodyStrong.nsFont
             )
             self.field = field
-            hints = WelcomeEditHints(
+            hints = EditKeyHints(
                 action: "rename",
                 onCommit: { [weak field] in field?.commit() },
                 onCancel: { [weak field] in field?.cancel() }
@@ -393,7 +393,7 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
         right -= moreSide + DesignTokens.Space.s8 + DesignTokens.Space.s4
 
         if let field, let hints {
-            let hintsWidth = hints.width
+            let hintsWidth = hints.fittingWidth
             hints.frame = NSRect(x: right - hintsWidth, y: 0, width: hintsWidth, height: header)
             let size = Dims.renameField
             let pathHeight = DesignTokens.Text.monoSmall.lineHeight

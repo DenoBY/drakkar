@@ -84,7 +84,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
             store?.toggleFavourite(viewer.summary.id)
         }
         [back, slash, glyph, titleLabel, favourite].forEach(pathBar.addSubview)
-        findButton.keyHint = "⌘F"
+        findButton.toolTip = "Find (⌘F)"
         findButton.onPress = { [weak self] in self?.toggleFind() }
         expandButton.onPress = { [weak self] in self?.transcript.toggleAllExpanded() }
         forkButton.onPress = { [weak self] in self?.fork() }

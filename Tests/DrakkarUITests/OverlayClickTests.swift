@@ -77,6 +77,24 @@ struct OverlayClickTests {
         #expect(closes == 1)
     }
 
+    @Test("The key hints by a name edited in place act on a click: ↵ rename commits, Esc cancel cancels")
+    func editHintClicks() throws {
+        var pressed: [String] = []
+        let hints = EditKeyHints(
+            action: "rename",
+            onCommit: { pressed.append("commit") },
+            onCancel: { pressed.append("cancel") }
+        )
+        hints.frame = NSRect(x: 0, y: 384, width: hints.fittingWidth, height: 16)
+        try #require(window.contentView).addSubview(hints)
+        hints.layoutSubtreeIfNeeded()
+        // The hints sit at the bottom of the flipped content view, the window's y runs up.
+        _ = try click(.leftMouseDown, at: NSPoint(x: 4, y: 8))
+        _ = try click(.leftMouseDown, at: NSPoint(x: hints.fittingWidth - 12, y: 8))
+        _ = try click(.leftMouseDown, at: NSPoint(x: hints.fittingWidth + 40, y: 8))
+        #expect(pressed == ["commit", "cancel"])
+    }
+
     @Test("A click or right click outside the panel closes it")
     func outsideCloses() throws {
         let (panel, closes) = try presentPanel()

@@ -59,10 +59,9 @@ enum SessionListMetrics {
     static let starIcon: CGFloat = 13
     /// The right-click menu of a row.
     static let rowMenuWidth = Scale.length(232)
-    /// Row buttons: 24 tall, `padding: 0 10px`, `gap: 6px`; Esc has `padding: 0 8px`.
+    /// Row buttons: 24 tall, `padding: 0 10px`, `gap: 6px`.
     static let actionHeight = Scale.length(24)
     static let actionPadding = Scale.length(10)
-    static let escPadding = Scale.length(8)
     static let actionGap = Scale.length(6)
     /// The rename field: 24 tall, `padding: 0 8px`.
     static let renamePadding = Scale.length(8)

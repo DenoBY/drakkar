@@ -277,12 +277,14 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         addSubview(box)
         renameNote.stringValue = actions.renameNote()
         addSubview(renameNote)
-        let save = SessionButton("Rename ↵", look: .accent, padding: SessionListMetrics.actionPadding) { [weak self] in
+        let save = SessionButton("Rename", look: .accent, padding: SessionListMetrics.actionPadding) { [weak self] in
             self?.commitRename()
         }
-        let cancel = SessionButton("Esc", padding: SessionListMetrics.escPadding) { [weak self] in
+        save.toolTip = "Rename (↵)"
+        let cancel = SessionButton("Cancel", padding: SessionListMetrics.actionPadding) { [weak self] in
             self?.actions.cancelRename()
         }
+        cancel.toolTip = "Cancel (Esc)"
         buttons = [save, cancel]
         buttons.forEach(addSubview)
         layoutSubtreeIfNeeded()

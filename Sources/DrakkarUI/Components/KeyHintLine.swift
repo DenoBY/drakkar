@@ -95,3 +95,54 @@ package final class KeyHintLine: NSView {
     // Clicks go to the view the line sits in, which knows what a hint does.
     override package func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
+
+/// `↵ rename · Esc cancel` by a name edited in place: a key hint line whose two hints also act on a click.
+package final class EditKeyHints: FlippedView {
+    /// Runs on a click on the ↵ hint.
+    package var onCommit: (() -> Void)?
+    /// Runs on a click on the Esc hint.
+    package var onCancel: (() -> Void)?
+    private let line: KeyHintLine
+
+    /// Creates the line; `action` is what ↵ does, as `rename`.
+    package init(action: String, onCommit: (() -> Void)? = nil, onCancel: (() -> Void)? = nil) {
+        line = KeyHintLine([KeyHint("↵", action), KeyHint("Esc", "cancel")])
+        self.onCommit = onCommit
+        self.onCancel = onCancel
+        super.init(frame: .zero)
+        addSubview(line)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// The width the line needs.
+    package var fittingWidth: CGFloat { line.fittingWidth }
+
+    override package func layout() {
+        super.layout()
+        line.frame = bounds
+        window?.invalidateCursorRects(for: self)
+    }
+
+    private func rect(of keys: String) -> NSRect? {
+        line.span(of: keys).map { line.convert($0, to: self) }
+    }
+
+    override package func resetCursorRects() {
+        for keys in ["↵", "Esc"] {
+            if let rect = rect(of: keys) { addPointingHand(over: rect) }
+        }
+    }
+
+    override package func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if rect(of: "↵")?.contains(point) == true {
+            onCommit?()
+        } else if rect(of: "Esc")?.contains(point) == true {
+            onCancel?()
+        }
+    }
+}

@@ -40,7 +40,7 @@ enum SessionGlyph {
     }
 }
 
-/// A button of the Sessions screens: 12-point text with an optional icon and key hint.
+/// A button of the Sessions screens: 12-point text with an optional icon.
 ///
 /// Sizes vary between the bars (24, 26 and 28 points tall, padding 8 to 14), so the owner sets the
 /// frame from ``fittingWidth``.
@@ -55,9 +55,6 @@ final class SessionButton: NSControl {
     }
 
     var title: String {
-        didSet { changed() }
-    }
-    var keyHint: String? {
         didSet { changed() }
     }
     /// Pressed look, for a toggle that is on (Find while the find bar is open).
@@ -125,17 +122,11 @@ final class SessionButton: NSControl {
         title.isEmpty ? .zero : (title as NSString).size(withAttributes: [.font: labelFont])
     }
 
-    private var hintSize: NSSize {
-        guard let keyHint else { return .zero }
-        return (keyHint as NSString).size(withAttributes: [.font: DesignTokens.Text.monoSmall.nsFont])
-    }
-
-    /// Width of the title, icon and key hint with the padding on both sides.
+    /// Width of the title and icon with the padding on both sides.
     var fittingWidth: CGFloat {
         let gap = SessionScreenMetrics.buttonGap
         var width = padding * 2 + ceil(titleSize.width)
         if glyph != nil { width += glyphSize + (title.isEmpty ? 0 : gap) }
-        if keyHint != nil { width += gap + ceil(hintSize.width) }
         return ceil(width)
     }
 
@@ -177,18 +168,6 @@ final class SessionButton: NSControl {
             ]
             (title as NSString).draw(
                 at: NSPoint(x: x, y: (bounds.height - titleSize.height) / 2),
-                withAttributes: attributes
-            )
-            x += ceil(titleSize.width) + gap
-        }
-        if let keyHint {
-            let quiet = isOn ? Theme.Color.textBody : Theme.Color.textMuted
-            let color = isEnabled && look != .accent ? quiet : textColor
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: color.nsColor,
-            ]
-            (keyHint as NSString).draw(
-                at: NSPoint(x: x, y: (bounds.height - hintSize.height) / 2),
                 withAttributes: attributes
             )
         }

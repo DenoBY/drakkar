@@ -70,7 +70,7 @@ final class PullRequestDialog {
                 item.iconColor = Theme.Color.statusRemote
                 item.monoTitle = true
                 item.note = base.isDefault ? "default" : nil
-                item.key = base.name == form.base ? "✓" : nil
+                item.tick = base.name == form.base
                 item.isSelected = base.name == form.base
                 item.indent = DesignTokens.Space.s8
                 entries.append(.item(item))
