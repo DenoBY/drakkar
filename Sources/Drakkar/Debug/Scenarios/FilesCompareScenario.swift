@@ -115,7 +115,11 @@ enum FilesCompareScenario {
             s.user.type("\n", in: window)
         } expect: {
             let editor = try s.ui.editorText(in: window)
-            try s.check(window.firstResponder === editor, "the editor focused", got: "\(s.ui.focus(in: window)) focused")
+            try s.check(
+                window.firstResponder === editor,
+                "the editor focused",
+                got: "\(s.ui.focus(in: window)) focused"
+            )
         }
 
         try await s.step("Type “\(typed)” at the start of lines 1, 4, 7 and 13, going down with ↓ and ⌘←") {
@@ -150,7 +154,8 @@ enum FilesCompareScenario {
             try s.user.press(try s.ui.button("Show difference", in: window))
         } expect: {
             let editor = try s.ui.requireDialog("Merge \(file)", in: window)
-            for label in ["changed on disk", "You", "not saved", "Result", "your tab after Apply", agent.name, agent.mark] {
+            let labels = ["changed on disk", "You", "not saved", "Result", "your tab after Apply", agent.name]
+            for label in labels + [agent.mark] {
                 _ = try s.ui.label(label, in: window, inside: editor)
             }
             let age = UIProbe.subtree(editor).compactMap { $0 as? NSTextField }.first {
@@ -165,7 +170,7 @@ enum FilesCompareScenario {
         }
     }
 
-    /// » × takes yours in the first conflict, « × the agent's in the second.
+    /// Takes yours in the first conflict with `»` and `×`, the agent's in the second with `«` and `×`.
     private static func pickSides(window: NSWindow, s: ScenarioContext) async throws {
         let yours = text(edited(mine: [both[0], mineOnly], theirs: [theirsOnly]))
         let picks = [
@@ -298,7 +303,11 @@ enum FilesCompareScenario {
         // Window coordinates grow upwards.
         let top = buttons.max { $0.convert($0.bounds, to: nil).midY < $1.convert($1.bounds, to: nil).midY }
         let labels = UIProbe.subtree(editor).compactMap { ($0 as? NSControl)?.accessibilityLabel() }
-        return try s.found(top, "“\(label)” in the \(right ? "right" : "left") gutter", got: labels.joined(separator: " | "))
+        return try s.found(
+            top,
+            "“\(label)” in the \(right ? "right" : "left") gutter",
+            got: labels.joined(separator: " | ")
+        )
     }
 
     /// The text of Merge…'s Result: its one editable column.

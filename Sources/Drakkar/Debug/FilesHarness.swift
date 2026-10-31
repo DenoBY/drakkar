@@ -281,7 +281,7 @@ final class FilesHarness {
     }
 
     /// Presses Show difference of the banner; for `diff-chosen`, then takes the agent's `reconnect` and your deletion
-    /// of the comment in Merge…, as » « and × would.
+    /// of the comment in Merge…, as `»` `«` and `×` would.
     private func showDifference(in window: NSWindow) async {
         views(of: ChromeButton.self, in: window.contentView)
             .first { !$0.isHiddenOrHasHiddenAncestor && $0.title == "Show difference" }?
