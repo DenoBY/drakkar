@@ -81,7 +81,7 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
         if query.stringValue != screen.query, query.currentEditor() == nil { query.stringValue = screen.query }
         queryBox.border = screen.query.isEmpty ? Theme.Color.borderControl : Theme.Color.accent
         let visible = screen.visible(tasks)
-        shown.stringValue = "\(visible.count) of \(tasks.count)"
+        shown.stringValue = screen.isFiltered ? "\(visible.count) of \(tasks.count)" : ""
         newTask.toolTip = Keymap.tip("New task", command: "addToBacklog", in: controller.keymap)
         let state: BacklogEmptyView.State? =
             tasks.isEmpty ? .noTasks : (visible.isEmpty ? .noMatch : nil)
@@ -201,7 +201,7 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
     }
 }
 
-/// The groups and rows of the Backlog's list, and its keys: ↑↓ select, ↵ open, ⌘⌫ delete, Esc closes the card.
+/// The groups and rows of the Backlog's list, and its keys: ↑↓ select, ↵ open, ⌘⌫ delete; Esc does nothing.
 private final class BacklogRows: NSView {
     var onResize: (() -> Void)?
     private let controller: BacklogController
@@ -352,7 +352,7 @@ private final class BacklogRows: NSView {
             guard flags.isEmpty else { return super.keyDown(with: event) }
             if let number = controller.screen.selected { controller.open(number) }
         case BacklogKey.escape:
-            if controller.screen.selected != nil { controller.select(nil) }
+            break
         case BacklogKey.delete where flags == .command:
             deleteSelected()
         default:
@@ -374,9 +374,8 @@ private final class BacklogRows: NSView {
         controller.delete(task.number, in: window)
     }
 
-    override func cancelOperation(_ sender: Any?) {
-        if controller.screen.selected != nil { controller.select(nil) }
-    }
+    // Esc stops here: a task stays selected, its card beside the list.
+    override func cancelOperation(_ sender: Any?) {}
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
@@ -464,9 +463,6 @@ private final class BacklogRowView: NSView {
         didSet { needsDisplay = true }
     }
     private var isSelected = false
-    private var isHovered = false {
-        didSet { needsDisplay = true }
-    }
     private let number = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let label = BacklogChip()
     private var projectChips: [BacklogChip] = []
@@ -539,11 +535,8 @@ private final class BacklogRowView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let fill: RGBA? =
-            isSelected || isMenuOpen
-            ? Theme.Color.surfaceSelected : (isHovered ? Theme.Color.surfaceSelectedInactive : nil)
-        guard let fill else { return }
-        fill.nsColor.setFill()
+        guard isSelected || isMenuOpen else { return }
+        Theme.Color.surfaceSelected.nsColor.setFill()
         let radius = DesignTokens.Radius.sm
         NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
     }
@@ -631,21 +624,6 @@ private final class BacklogRowView: NSView {
     }
 
     // MARK: - Mouse
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-        )
-    }
-
-    override func mouseEntered(with event: NSEvent) { isHovered = true }
-    override func mouseExited(with event: NSEvent) { isHovered = false }
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .pointingHand)
