@@ -198,8 +198,12 @@ final class BacklogController {
 
     /// Deletes a task to the trash of this session: the notice's Undo puts it back where it was.
     func delete(_ number: Int, in window: NSWindow?) {
-        guard let backlog, let removed = try? backlog.delete(number) else { return }
+        guard let backlog else { return }
+        let next = screen.selection(afterDeleting: number, in: backlog.tasks)
+        guard let removed = try? backlog.delete(number) else { return }
         screen.forget(missingFrom: backlog.tasks)
+        screen.selected = next
+        screen.keepSelection(in: backlog.tasks)
         guard let window else { return }
         let undo = NoticeLink("Undo") { [weak backlog] in backlog?.restore(removed.task, at: removed.index) }
         let notice = NoticeView(dot: .done, title: "Task deleted", detail: removed.task.title, links: [undo])
@@ -294,6 +298,7 @@ private final class BacklogArea: NSView {
     private func render() {
         let screen = controller.screen
         screen.forget(missingFrom: controller.tasks)
+        screen.keepSelection(in: controller.tasks)
         let opened = screen.opened
         full.isHidden = opened == nil
         list.isHidden = opened != nil

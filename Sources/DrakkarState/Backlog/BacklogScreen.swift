@@ -47,7 +47,7 @@ package final class BacklogScreen {
     /// The groups that show only their heading while the status filter is All; Done starts folded.
     package var folded: Set<BacklogStatus> = [.done]
 
-    /// Creates the look of a project's backlog: every task, Done folded, nothing selected.
+    /// Creates the look of a project's backlog: every task, Done folded; ``keepSelection(in:)`` picks the task.
     package init() {}
 
     /// True while any filter or the text narrows the list.
@@ -154,12 +154,37 @@ package final class BacklogScreen {
         return rows.indices.contains(next) ? rows[next] : nil
     }
 
-    /// Forgets the selection, the opened task and the edit of tasks that are gone, as after Delete.
+    /// Forgets the opened task and the edit of tasks that are gone, as after Delete.
     package func forget(missingFrom tasks: [BacklogTask]) {
         let numbers = Set(tasks.map(\.number))
-        if let selected, !numbers.contains(selected) { self.selected = nil }
         if let opened, !numbers.contains(opened) { self.opened = nil }
         if let editing, !numbers.contains(editing) { self.editing = nil }
+    }
+
+    /// Keeps a task selected while the filters show any: the selected one while they show it, else the first.
+    ///
+    /// A folded group keeps its selected task. The task being edited or over the whole area stays selected while
+    /// it exists, even hidden by a filter: a new card would end the edit. With nothing to show, nothing is selected.
+    package func keepSelection(in tasks: [BacklogTask]) {
+        let next = selection(in: tasks)
+        if selected != next { selected = next }
+    }
+
+    private func selection(in tasks: [BacklogTask]) -> Int? {
+        if let selected, selected == editing || selected == opened, tasks.contains(where: { $0.number == selected }) {
+            return selected
+        }
+        let shown = visible(tasks)
+        if let selected, shown.contains(where: { $0.number == selected }) { return selected }
+        let shownGroups = groups(tasks)
+        let rows = shownGroups.filter { !$0.isFolded }.flatMap(\.tasks)
+        return (rows.first ?? shownGroups.flatMap(\.tasks).first)?.number
+    }
+
+    /// The task selected once `number` is deleted: the row below it, else the one above; others keep theirs.
+    package func selection(afterDeleting number: Int, in tasks: [BacklogTask]) -> Int? {
+        guard selected == number else { return selected }
+        return task(after: 1, in: tasks) ?? task(after: -1, in: tasks)
     }
 }
 

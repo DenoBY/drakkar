@@ -89,14 +89,84 @@ struct BacklogScreenTests {
         #expect(screen.task(after: -1, in: Self.tasks) == 26)
     }
 
-    @Test("A deleted task leaves no selection, opened task or edit behind")
+    @Test("A deleted task leaves no opened task or edit behind")
     func forgetsMissingTasks() {
         let screen = BacklogScreen()
         screen.selected = 26
         screen.opened = 26
         screen.editing = 26
         screen.forget(missingFrom: Self.tasks.filter { $0.number != 26 })
-        #expect(screen.selected == nil && screen.opened == nil && screen.editing == nil)
+        #expect(screen.opened == nil && screen.editing == nil)
+    }
+
+    @Test("With nothing selected, the first row shown is")
+    func selectsFirstRow() {
+        let screen = BacklogScreen()
+        screen.keepSelection(in: Self.tasks)
+        #expect(screen.selected == 31)
+    }
+
+    @Test("A filter that hides the selected task selects the first it shows; clearing it keeps that one")
+    func filterMovesSelection() {
+        let screen = BacklogScreen()
+        screen.selected = 31
+        screen.label = .bug
+        screen.keepSelection(in: Self.tasks)
+        #expect(screen.selected == 31)
+        screen.query = "flickers"
+        screen.keepSelection(in: Self.tasks)
+        #expect(screen.selected == 26)
+        screen.clearFilters()
+        screen.keepSelection(in: Self.tasks)
+        #expect(screen.selected == 26)
+    }
+
+    @Test("Deleting the selected task selects the row below, the last one the row above")
+    func deleteSelectsNeighbour() {
+        let screen = BacklogScreen()
+        screen.selected = 30
+        #expect(screen.selection(afterDeleting: 30, in: Self.tasks) == 26)
+        screen.selected = 18
+        #expect(screen.selection(afterDeleting: 18, in: Self.tasks) == 26)
+        #expect(screen.selection(afterDeleting: 31, in: Self.tasks) == 18)
+    }
+
+    @Test("Nothing shown selects nothing; only folded Done shown selects its top row")
+    func emptyAndFolded() {
+        let screen = BacklogScreen()
+        screen.selected = 31
+        screen.query = "nothing like it"
+        screen.keepSelection(in: Self.tasks)
+        #expect(screen.selected == nil)
+        let done = { (number: Int, minutes: Double) in
+            BacklogTask(
+                number: number,
+                title: "Task \(number)",
+                status: .done,
+                createdAt: Self.now,
+                doneAt: Self.now.addingTimeInterval(minutes * 60)
+            )
+        }
+        screen.query = ""
+        screen.keepSelection(in: [done(1, 5), done(2, 30)])
+        #expect(screen.selected == 2)
+    }
+
+    @Test("The task being edited or over the whole area stays selected when a filter hides it")
+    func editAndOpenedHoldSelection() {
+        let screen = BacklogScreen()
+        screen.selected = 31
+        screen.editing = 31
+        screen.status = .done
+        screen.keepSelection(in: Self.tasks)
+        #expect(screen.selected == 31)
+        screen.editing = nil
+        screen.opened = 31
+        screen.keepSelection(in: Self.tasks)
+        #expect(screen.selected == 31)
+        screen.opened = nil
+        screen.keepSelection(in: Self.tasks)
+        #expect(screen.selected == 5)
     }
 
     @Test("Times read as the list and the card say them")
