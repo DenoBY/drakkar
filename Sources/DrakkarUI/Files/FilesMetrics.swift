@@ -169,12 +169,6 @@ enum FilesMetrics {
 
     // MARK: - Comparison
 
-    static let mergeHeader = Scale.length(30)
-    static let mergeStrip = Scale.length(30)
-    static let mergeStripButton = Scale.length(22)
-    /// The ✓ in a chosen strip button: 11 points, stroke 2.6 on the 24 grid.
-    static let mergeTick: CGFloat = 11
-    static let tickStroke: CGFloat = 2.6
     /// The branch icon of the bars over a conflicted file and its comparison of HEAD and incoming:
     /// 13 points.
     static let conflictBarIcon: CGFloat = 13
@@ -244,8 +238,6 @@ enum FilesFonts {
     static var codeCaption: NSFont { DesignTokens.Text.code.resized(to: 12) }
     /// Mono 12 for paths in the chrome: Find in files' folder field and preview header.
     static var pathCaption: NSFont { DesignTokens.Text.code.resized(to: Scale.font(12)) }
-    /// `Yours` and `claude's` over the comparison: medium 12.
-    static var sideTitle: NSFont { DesignTokens.Text.bodyStrong.resized(to: Scale.font(12)) }
     /// Matched letters in Open file: semibold 13.
     static var matchedLetters: NSFont { DesignTokens.Text.title.resized(to: Scale.font(13)) }
 }
