@@ -4,7 +4,7 @@ import DrakkarState
 
 /// Find in files (⇧⌘F): the query and how it matches, where to look, one row per match and a
 /// preview of the selected one; centred near the top of the window, without a scrim.
-package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu {
+package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePanelDelegate, OverlayMenu {
     private let store: FilesStore
     private let search: FileSearch
     private let searchIcon = IconView(.search, size: FilesMetrics.panelIcon, color: Theme.Color.textMuted)
@@ -30,7 +30,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
         border: Theme.Color.borderControl,
         cornerRadius: DesignTokens.Radius.sm
     )
-    private let folderIcon = IconView(.folder, size: FilesMetrics.smallIcon, color: Theme.Color.textMuted)
+    private let folderIcon = ChromeButton(icon: .folder, style: .statusIcon)
     private let folderField = PlainField(font: FilesFonts.pathCaption, placeholder: "folder/")
     private let copyIcon = IconView(.branch, size: FilesMetrics.smallIcon, color: Theme.Color.statusRemote)
     private let copyLabel = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
@@ -72,6 +72,9 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
             folderField.stringValue = folder + "/"
         }
         scope.onChange = { [weak self] _ in self?.queryChanged() }
+        folderIcon.iconSize = FilesMetrics.smallIcon
+        folderIcon.toolTip = "Choose folder…"
+        folderIcon.onPress = { [weak self] in self?.chooseFolder() }
         includeExcluded.onChange = { [weak self] on in
             self?.search.includesExcluded = on
             self?.queryChanged()
@@ -149,6 +152,63 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
         selected = 0
         search.schedule()
         needsLayout = true
+    }
+
+    // MARK: - Choose folder
+
+    /// The copy the open panel chooses in, while it is shown.
+    private var choosingIn: URL?
+
+    /// Opens the folder chooser in the folder typed, else at the copy's root; the chosen folder becomes the scope.
+    private func chooseFolder() {
+        guard let window, let root = search.searchedCopy else { return }
+        let typed = folderField.stringValue.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+        let start = typed.isEmpty ? root : root.appending(path: typed, directoryHint: .isDirectory)
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.showsHiddenFiles = true
+        panel.directoryURL = FileManager.default.fileExists(atPath: start.path) ? start : root
+        panel.prompt = "Choose"
+        panel.delegate = self
+        choosingIn = root
+        panel.beginSheetModal(for: window) { [weak self] response in
+            let url = panel.url
+            Task { @MainActor in
+                guard let self else { return }
+                self.choosingIn = nil
+                guard response == .OK, let url, let folder = Self.folder(url, in: root) else { return }
+                self.useFolder(folder)
+            }
+        }
+    }
+
+    private func useFolder(_ folder: String) {
+        folderField.stringValue = folder.isEmpty ? "" : folder + "/"
+        if folder.isEmpty { scope.selectedIndex = 0 }
+        queryChanged()
+        window?.makeFirstResponder(folder.isEmpty ? field : folderField)
+    }
+
+    /// The folder `url` names relative to `root`, without a trailing `/`: empty for the root itself, `nil` outside it.
+    static func folder(_ url: URL, in root: URL) -> String? {
+        let base = root.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        let path = url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        guard path.count >= base.count, Array(path.prefix(base.count)) == base else { return nil }
+        return path.dropFirst(base.count).joined(separator: "/")
+    }
+
+    package func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
+        guard let root = choosingIn else { return true }
+        return Self.folder(url, in: root) != nil
+    }
+
+    package func panel(_ sender: Any, validate url: URL) throws {
+        guard let root = choosingIn, Self.folder(url, in: root) == nil else { return }
+        throw CocoaError(.fileReadNoPermission, userInfo: [
+            NSLocalizedDescriptionKey: "Choose a folder inside \(root.lastPathComponent).",
+        ])
     }
 
     private func render() {
@@ -460,17 +520,20 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
                 width: boxWidth,
                 height: Dims.maskHeight
             )
+            // The button's square reaches a little round the icon, which stays where a plain icon would be.
+            let reach = DesignTokens.Space.s2
+            let iconSquare = Dims.smallIcon + reach * 2
             folderIcon.frame = NSRect(
-                x: DesignTokens.Space.s8,
-                y: (Dims.maskHeight - Dims.smallIcon) / 2,
-                width: Dims.smallIcon,
-                height: Dims.smallIcon
+                x: DesignTokens.Space.s8 - reach,
+                y: (Dims.maskHeight - iconSquare) / 2,
+                width: iconSquare,
+                height: iconSquare
             )
             let folderHeight = folderField.fittingSize.height
             folderField.frame = NSRect(
-                x: folderIcon.frame.maxX + DesignTokens.Space.s6,
+                x: folderIcon.frame.maxX - reach + DesignTokens.Space.s6,
                 y: (Dims.maskHeight - folderHeight) / 2,
-                width: boxWidth - folderIcon.frame.maxX - DesignTokens.Space.s10,
+                width: boxWidth - folderIcon.frame.maxX + reach - DesignTokens.Space.s10,
                 height: folderHeight
             )
             x += boxWidth + DesignTokens.Space.s10
