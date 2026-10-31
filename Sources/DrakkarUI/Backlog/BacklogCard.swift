@@ -484,6 +484,11 @@ private final class BacklogPlaceBlock: NSView {
 private final class BacklogMetaLine: NSView {
     private let controller: BacklogController
     private let sentence: Bool
+
+    /// Font of the line's words: a sentence in the card, mono in a row.
+    private var textFont: NSFont {
+        sentence ? DesignTokens.Text.small.nsFont : DesignTokens.Text.monoSmall.nsFont
+    }
     private let lead = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let hashLink = BacklogHashLink()
     private let tail = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -510,7 +515,7 @@ private final class BacklogMetaLine: NSView {
     func show(_ task: BacklogTask) {
         let now = Date()
         let calendar = Calendar.current
-        let font = sentence ? DesignTokens.Text.small.nsFont : DesignTokens.Text.monoSmall.nsFont
+        let font = textFont
         let mono =
             sentence ? DesignTokens.Text.monoSmall.resized(to: Scale.font(11.5)) : DesignTokens.Text.monoSmall.nsFont
         hashLink.font = mono
@@ -522,7 +527,7 @@ private final class BacklogMetaLine: NSView {
         var tailText = ""
         func add(_ text: String, color: RGBA = Theme.Color.textMuted, font use: NSFont? = nil) {
             leadText.append(
-                NSAttributedString(string: text, attributes: [.font: use ?? font, .foregroundColor: color.nsColor])
+                NSAttributedString(string: text, attributes: [.font: use ?? textFont, .foregroundColor: color.nsColor])
             )
         }
         switch task.status {

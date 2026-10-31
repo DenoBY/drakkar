@@ -1128,8 +1128,9 @@ enum BranchMenu {
             for ref in parts.favourites {
                 slots.append(.branch(ref, depth: 1, title: ref.name, inRecent: false))
             }
-            let copies = parts.others.filter(isCopyBranch)
-            tree(parts.others.filter { !isCopyBranch($0) }.map { ($0, Substring($0.name)) }, depth: 1)
+            let copies = parts.others.filter { Self.isCopyBranch($0, agents: agents) }
+            let mine = parts.others.filter { !Self.isCopyBranch($0, agents: agents) }
+            tree(mine.map { ($0, Substring($0.name)) }, depth: 1)
             slots += copies.map { Slot.searchOnly($0, depth: 1) }
         }
         if !locals.isEmpty {
