@@ -345,7 +345,7 @@ struct FlowPluginImporterTests {
         }
         let stage = try await Self.importer(temp).stage(git: url)
         #expect(stage.contents.skills.count == 3)
-        let imported = temp.url.appending(path: "flow-plugins/imported").path(percentEncoded: false)
+        let imported = temp.url.appending(path: "flow-plugins/claude/imported").path(percentEncoded: false)
         #expect(try FileManager.default.contentsOfDirectory(atPath: imported) == [stage.id])
     }
 
@@ -432,7 +432,7 @@ struct FlowPluginImporterTests {
         #expect(Self.text("bin/more", in: rebuilt) == "#!/bin/sh\necho more\n")
 
         let tampered = try await importer.stageCopy(of: "team-conventions")
-        try temp.write("evil", to: "flow-plugins/imported/\(tampered.id)/bin/tool")
+        try temp.write("evil", to: "flow-plugins/claude/imported/\(tampered.id)/bin/tool")
         await #expect(throws: FlowPluginError.changedSince) {
             try await importer.commit(tampered, allowing: true)
         }

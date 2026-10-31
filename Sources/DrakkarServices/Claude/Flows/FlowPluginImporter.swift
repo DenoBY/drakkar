@@ -3,8 +3,8 @@ import DrakkarCore
 import Foundation
 import os
 
-/// Imported plugins under `<AppSupport>/flow-plugins/imported/<slug>@<version>/`, their sources and
-/// copies in `flow-plugins/imported.json`, Allows in `<AppSupport>/flow-plugin-approvals.json`.
+/// Imported plugins under `<AppSupport>/flow-plugins/claude/imported/<slug>@<version>/`, their sources
+/// and copies in `flow-plugins/claude/imported.json`, Allows in `<AppSupport>/flow-plugin-approvals.json`.
 ///
 /// Every copy is a new folder, never written over: `<version>` is the start of the SHA-256 of all its
 /// files (paths and bytes, Markdown too, `.git` dropped). A plugin keeps two copies at most: the
@@ -19,7 +19,7 @@ import os
 package actor FlowPluginImporter: FlowPluginImports {
     private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
 
-    /// The folder of imported plugins inside `flow-plugins/`.
+    /// The folder of imported plugins inside `flow-plugins/claude/`.
     package static let folderName = "imported"
     /// The approvals file of imported plugins in the Application Support folder.
     package static let approvalsName = "flow-plugin-approvals.json"
@@ -48,7 +48,7 @@ package actor FlowPluginImporter: FlowPluginImports {
     ///   - claudeHome: Claude Code's folder, `~/.claude`, read only.
     ///   - limits: How much a copy may hold; smaller in tests.
     package init(folder: AppSupportFolder, git: any GitClient, claudeHome: URL, limits: Limits = Limits()) {
-        let plugins = folder.url.appending(path: FlowPluginWriter.folderName, directoryHint: .isDirectory)
+        let plugins = FlowPluginWriter.root(in: folder)
         root = plugins.appending(path: Self.folderName, directoryHint: .isDirectory)
         sourcesFile = plugins.appending(path: "imported.json", directoryHint: .notDirectory)
         support = folder

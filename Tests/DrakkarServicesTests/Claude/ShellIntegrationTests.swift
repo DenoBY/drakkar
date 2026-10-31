@@ -130,9 +130,9 @@ struct ShellIntegrationTests {
     @Test("A shell pane gets its project's folder of flow plugins; a pane without one gets it emptied")
     func flowPluginsEnvironment() {
         let integration = ShellIntegration(folder: folder)
-        let plugins = URL(filePath: "/support/flow-plugins/projects/app-0a1b2c/", directoryHint: .isDirectory)
+        let plugins = URL(filePath: "/support/flow-plugins/claude/projects/app-0a1b2c/", directoryHint: .isDirectory)
         let pane = integration.environment(paneID: "pane-1", shell: nil, inherited: [:], flowPlugins: plugins)
-        #expect(pane["DRAKKAR_FLOW_PLUGINS"] == "/support/flow-plugins/projects/app-0a1b2c/")
+        #expect(pane["DRAKKAR_FLOW_PLUGINS"] == "/support/flow-plugins/claude/projects/app-0a1b2c/")
         let plain = integration.environment(paneID: "pane-1", shell: nil, inherited: ["DRAKKAR_FLOW_PLUGINS": "/stale"])
         #expect(plain["DRAKKAR_FLOW_PLUGINS"] == "")
     }

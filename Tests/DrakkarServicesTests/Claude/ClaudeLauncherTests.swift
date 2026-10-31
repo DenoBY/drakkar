@@ -54,7 +54,7 @@ struct ClaudeLauncherTests {
     func pluginFolder() throws {
         let config = URL(filePath: "/support/claude-mcp.json")
         let plugins = URL(
-            filePath: "/Users/dev/Library/Application Support/Drakkar/flow-plugins/projects/sundial-0a1b2c/"
+            filePath: "/Users/dev/Library/Application Support/Drakkar/flow-plugins/claude/projects/sundial-0a1b2c/"
         )
         let docs = URL(filePath: "/Users/dev/docs/", directoryHint: .isDirectory)
         let launcher = try launcher(mcpConfigFile: config)

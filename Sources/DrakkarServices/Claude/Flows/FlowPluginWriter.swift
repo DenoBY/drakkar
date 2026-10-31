@@ -5,7 +5,7 @@ import os
 
 /// Builds each flow into a Claude Code plugin and gives each project a folder that `--plugin-dir` loads.
 ///
-/// Layout under `<AppSupport>/flow-plugins/`:
+/// Layout under `<AppSupport>/flow-plugins/claude/`, beside the folders of other agents' plugins:
 ///
 ///     built/<flow>/.claude-plugin/plugin.json      the plugin, always named `drakkar`
 ///     built/<flow>/skills/<name>/SKILL.md          skills and "when the task fits" rules
@@ -23,7 +23,7 @@ import os
 package actor FlowPluginWriter: FlowPlugins {
     private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
 
-    /// Name of the folder in the Application Support folder.
+    /// Name of the folder of every agent's plugins in the Application Support folder.
     package static let folderName = "flow-plugins"
     /// Name of every plugin built from a flow, and of the symlink in a project's folder.
     package static let pluginName = "drakkar"
@@ -45,7 +45,7 @@ package actor FlowPluginWriter: FlowPlugins {
         folder: AppSupportFolder,
         hooks: @escaping @Sendable (Flow, HookEndpoint) -> String? = FlowHooks.json(for:endpoint:)
     ) {
-        let root = folder.url.appending(path: Self.folderName, directoryHint: .isDirectory)
+        let root = Self.root(in: folder)
         builtRoot = root.appending(path: "built", directoryHint: .isDirectory)
         projectsRoot = root.appending(path: "projects", directoryHint: .isDirectory)
         self.hooks = hooks
@@ -56,6 +56,15 @@ package actor FlowPluginWriter: FlowPlugins {
     }
 
     // MARK: - Paths
+
+    /// Returns the folder of Claude Code's plugins, built and imported, in `flow-plugins/`.
+    ///
+    /// - Parameter folder: Drakkar's Application Support folder.
+    /// - Returns: `<AppSupport>/flow-plugins/claude/`.
+    package static func root(in folder: AppSupportFolder) -> URL {
+        folder.url.appending(path: folderName, directoryHint: .isDirectory)
+            .appending(path: AgentKind.claude.rawValue, directoryHint: .isDirectory)
+    }
 
     nonisolated package func projectFolder(forProject root: URL) -> URL {
         projectsRoot.appending(path: Self.projectKey(for: root), directoryHint: .isDirectory)

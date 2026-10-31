@@ -202,7 +202,7 @@ enum FlowsHarnessFixture {
             }
         }
         writePlugin(
-            into: folder.deletingLastPathComponent().appending(path: "flow-plugins", directoryHint: .isDirectory),
+            into: FlowPluginWriter.root(in: AppSupportFolder(url: folder.deletingLastPathComponent())),
             copy: plugin
         )
     }

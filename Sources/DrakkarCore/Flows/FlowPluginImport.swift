@@ -90,7 +90,7 @@ package struct ImportedFlowPlugins: Sendable, Hashable {
 
 /// A plugin copied in but not added to a flow yet: what the import question shows.
 package struct FlowPluginStage: Sendable, Hashable, Identifiable {
-    /// Its hidden folder in `flow-plugins/imported/`.
+    /// Its hidden folder among the agent's imported plugins.
     package var id: String
     /// The folder it goes to when committed.
     package var slug: String
