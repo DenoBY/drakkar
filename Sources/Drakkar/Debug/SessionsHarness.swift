@@ -144,9 +144,8 @@ final class SessionsHarness {
         // Selects "Daemon: one pty per session", the fourth row without sdk sessions.
         if state != "live", !isReal {
             // The list takes the arrows only while it has the keyboard, which a window in the background never gave it.
-            if let list = views(of: NSView.self, in: window.contentView).first(where: { $0.accessibilityRole() == .list }) {
-                window.makeFirstResponder(list)
-            }
+            let list = views(of: NSView.self, in: window.contentView).first { $0.accessibilityRole() == .list }
+            if let list { window.makeFirstResponder(list) }
             for _ in 0..<3 { send(key: "", modifiers: [], keyCode: Self.downArrow, in: window) }
         }
         // The row's buttons appear on the next turn of the run loop.

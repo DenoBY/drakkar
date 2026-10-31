@@ -144,8 +144,9 @@ final class FlowsDialogs {
         }
     }
 
-    /// Shows `dialog`; every button and key takes it down first, then does what it does. With `requiresCommand`
-    /// only ⌘Return runs the action, as for a deletion.
+    /// Shows `dialog`; every button and key takes it down first, then does what it does.
+    ///
+    /// With `requiresCommand` only ⌘Return runs the action, as for a deletion.
     private func present(
         _ dialog: FlowsDialog,
         title: String,

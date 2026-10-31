@@ -925,7 +925,9 @@ enum BranchMenu {
             push.note = "up to date"
         }
         entries.append(.item(push))
-        entries.append(.item(action("New branch in all projects…", .plus, "newBranch") { $0.newBranchInAllProjects?($1) }))
+        entries.append(
+            .item(action("New branch in all projects…", .plus, "newBranch") { $0.newBranchInAllProjects?($1) })
+        )
         entries.append(.divider)
         var group = MenuItem("Projects")
         group.isGroup = true

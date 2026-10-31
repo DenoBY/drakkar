@@ -367,7 +367,7 @@ extension VerticalAlignment {
         static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
     }
 
-    /// The middle of a ``FlowInlineField``'s own line, not of the field with its key hint under it.
+    /// The middle of the own line of a ``FlowInlineField``, not of the field with its key hint under it.
     static let fieldCenter = VerticalAlignment(FieldCenter.self)
 }
 

@@ -121,8 +121,9 @@ package final class DialogView: Surface {
     package var onCancel: (() -> Void)?
     /// Runs on Return or ⌘Return.
     package var onDefault: (() -> Void)?
-    /// Return alone is left to the fields of the body; only ⌘Return runs the default. The key hint names
-    /// the key this sets.
+    /// Whether only ⌘Return runs the default, leaving Return alone to the fields of the body.
+    ///
+    /// The key hint names the key this sets.
     package var requiresCommandForDefault = false {
         didSet { showHints() }
     }

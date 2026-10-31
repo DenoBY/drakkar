@@ -433,8 +433,9 @@ private final class QuickList: FlippedView {
     }
 }
 
-/// The footer of a panel: its key hint line, then a count on the right, as
-/// `↵ open · ⇥ scope · Esc close … 6 files in 3 copies`. A click on `Esc close` closes the panel.
+/// The footer of a panel: its key hint line, then a count on the right.
+///
+/// It reads `↵ open · ⇥ scope · Esc close … 6 files in 3 copies`. A click on `Esc close` closes the panel.
 package final class PanelFooter: Surface {
     var onClose: (() -> Void)?
     private(set) var trailing = ""
