@@ -1615,8 +1615,8 @@ enum LiveClaude {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
-        if let token { request.setValue(token, forHTTPHeaderField: HookSettings.tokenHeader) }
-        if let agent { request.setValue(agent, forHTTPHeaderField: HookSettings.agentHeader) }
+        if let token { request.setValue(token, forHTTPHeaderField: HookHeader.token) }
+        if let agent { request.setValue(agent, forHTTPHeaderField: HookHeader.agent) }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.connectionProxyDictionary = [:]

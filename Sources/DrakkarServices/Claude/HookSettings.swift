@@ -1,38 +1,6 @@
 import Foundation
 import os
 
-/// Where Claude Code sends hook events, and the token that proves a request came from Drakkar.
-package struct HookEndpoint: Sendable, Hashable {
-    /// `http://127.0.0.1:<port>/hook` of the running `HookServer`.
-    package var url: URL
-    package var token: String
-
-    package init(url: URL, token: String) {
-        self.url = url
-        self.token = token
-    }
-
-    /// `http://127.0.0.1:<port>/mcp`, Drakkar's MCP server on the same listener.
-    package var mcpURL: URL {
-        url.deletingLastPathComponent().appending(path: "mcp")
-    }
-
-    /// Returns where the hooks of a flow line post.
-    ///
-    /// - Parameters:
-    ///   - line: The line's id.
-    ///   - check: The fingerprint of the line as the hook was written (`FlowLine.checkFingerprint`).
-    ///   - limit: The line's time limit; the server waits that long plus a margin for the check.
-    /// - Returns: `http://127.0.0.1:<port>/flow?line=<id>&check=<fingerprint>&limit=<seconds>`.
-    package func flowURL(line: String, check: String, limit: Duration) -> URL {
-        url.deletingLastPathComponent().appending(path: "flow").appending(queryItems: [
-            URLQueryItem(name: "line", value: line),
-            URLQueryItem(name: "check", value: check),
-            URLQueryItem(name: "limit", value: String(limit.components.seconds)),
-        ])
-    }
-}
-
 /// The settings file passed to `claude --settings` that reports agent status to Drakkar.
 ///
 /// The file holds the hooks and `worktree.baseRef: "head"`, so worktrees of subagents and
@@ -45,16 +13,6 @@ package struct HookEndpoint: Sendable, Hashable {
 package enum HookSettings {
     /// Name of the file in the Application Support folder.
     package static let fileName = "claude-hooks.json"
-
-    /// Header carrying `DRAKKAR_TOKEN`.
-    package static let tokenHeader = "X-Drakkar-Token"
-    /// Header carrying `DRAKKAR_AGENT_ID`.
-    package static let agentHeader = "X-Drakkar-Agent"
-    /// Header naming the agent that sends the request, by the raw value of its `AgentKind`.
-    ///
-    /// Written as is, so it arrives even when the variables in the other headers were left unfilled.
-    /// Missing means the default agent.
-    package static let agentKindHeader = "X-Drakkar-Agent-Kind"
 
     /// Events sent over HTTP: everything `ClaudeHookEvent.agentStatus` reads, plus `SessionEnd` and
     /// `SubagentStop`, after which Drakkar removes a subagent's clean copy.
@@ -79,9 +37,8 @@ package enum HookSettings {
     static let timeoutSeconds = 5
 
     /// Seconds the `Stop` hook waits in the background for reports of the workspaces the agent created;
-    /// by then Drakkar answers with none (`HookServerTiming.reportWait`), and the reports wait for the
-    /// next `Stop`.
-    package static let reportWaitSeconds = 86_400
+    /// by then Drakkar answers with none, and the reports wait for the next `Stop`.
+    static let reportWaitSeconds = HookServerTiming.reportWaitSeconds
 
     /// The settings JSON for `endpoint`.
     ///
@@ -155,8 +112,8 @@ package enum HookSettings {
         #"[ -n "${\#(ClaudeEnvironment.hookURL)}" ] || exit 0"#,
         #"curl -s -f -m 2 -X POST -H 'Content-Type: application/json' -K /dev/fd/3"#
             + #" --data-binary @- "${\#(ClaudeEnvironment.hookURL)}" 2>/dev/null 3<<DRAKKAR_HEADERS"#,
-        #"header = "\#(tokenHeader): ${\#(ClaudeEnvironment.token)}""#,
-        #"header = "\#(agentHeader): ${\#(ClaudeEnvironment.agentID)}""#,
+        #"header = "\#(HookHeader.token): ${\#(ClaudeEnvironment.token)}""#,
+        #"header = "\#(HookHeader.agent): ${\#(ClaudeEnvironment.agentID)}""#,
         "DRAKKAR_HEADERS",
         "exit 0",
     ].joined(separator: "\n")
@@ -172,8 +129,8 @@ package enum HookSettings {
         #"[ -n "${\#(ClaudeEnvironment.hookURL)}" ] || exit 0"#,
         #"reports=$(curl -s -f -m \#(reportWaitSeconds + 30) -X POST -H 'Content-Type: application/json' -K /dev/fd/3"#
             + #" --data-binary @- "${\#(ClaudeEnvironment.hookURL)%/hook}/reports" 2>/dev/null 3<<DRAKKAR_HEADERS"#,
-        #"header = "\#(tokenHeader): ${\#(ClaudeEnvironment.token)}""#,
-        #"header = "\#(agentHeader): ${\#(ClaudeEnvironment.agentID)}""#,
+        #"header = "\#(HookHeader.token): ${\#(ClaudeEnvironment.token)}""#,
+        #"header = "\#(HookHeader.agent): ${\#(ClaudeEnvironment.agentID)}""#,
         "DRAKKAR_HEADERS",
         ") || exit 0",
         #"[ -n "$reports" ] || exit 0"#,
@@ -258,8 +215,8 @@ package enum HookSettings {
                 try container.encode(url, forKey: .url)
                 try container.encode(
                     [
-                        HookSettings.tokenHeader: "${\(ClaudeEnvironment.token)}",
-                        HookSettings.agentHeader: "${\(ClaudeEnvironment.agentID)}",
+                        HookHeader.token: "${\(ClaudeEnvironment.token)}",
+                        HookHeader.agent: "${\(ClaudeEnvironment.agentID)}",
                     ],
                     forKey: .headers
                 )

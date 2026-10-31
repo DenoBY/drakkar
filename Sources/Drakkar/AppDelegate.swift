@@ -485,25 +485,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let playAlert: @Sendable () -> Void = {
             Task { @MainActor in NSSound(named: "Glass")?.play() }
         }
+        let adapters = AgentAdapterSet([
+            ClaudeAdapter(
+                locator: environment.claudeLocator(runner: runner),
+                writeHookFiles: { endpoint in
+                    try HookFiles.write(
+                        for: endpoint,
+                        in: folder,
+                        shim: integration,
+                        home: home,
+                        claude: shellClaude
+                    )
+                },
+                statusLineCommand: environment.ownStatusLine
+            )
+        ])
         return StoreServices(
             git: git,
             worktrees: environment.worktrees(git: git, runner: runner, shell: shell),
-            adapters: AgentAdapterSet([
-                ClaudeAdapter(
-                    locator: environment.claudeLocator(runner: runner),
-                    writeHookFiles: { endpoint in
-                        try HookFiles.write(
-                            for: endpoint,
-                            in: folder,
-                            shim: integration,
-                            home: home,
-                            claude: shellClaude
-                        )
-                    },
-                    statusLineCommand: environment.ownStatusLine
-                )
-            ]),
-            hookServer: LocalHookServer(version: version),
+            adapters: adapters,
+            hookServer: LocalHookServer(version: version, dialects: adapters.hookDialects),
             sessions: ClaudeSessionStore(
                 home: environment.claudeHome,
                 watcher: watcher,

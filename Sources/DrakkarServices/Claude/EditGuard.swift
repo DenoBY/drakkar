@@ -1,10 +1,5 @@
 import DrakkarCore
 import Foundation
-import Synchronization
-
-/// Returns the folders the agent in the pane `agentID` may edit files in; `nil` lets it edit anywhere,
-/// as the main checkout's agent does.
-package typealias EditScopeProvider = @Sendable (_ agentID: String) async -> AgentEditScope?
 
 /// Refuses Claude Code's `PreToolUse` of a file-editing tool whose file lies outside the agent's
 /// ``AgentEditScope``.
@@ -135,26 +130,5 @@ enum EditGuard {
         ]
         // Only strings in dictionaries: serialization cannot fail.
         return try? JSONSerialization.data(withJSONObject: output, options: [.sortedKeys, .withoutEscapingSlashes])
-    }
-}
-
-/// The edit scope provider, set once the app store is ready and read by every connection.
-final class EditScopeSource: Sendable {
-    private let provider = Mutex<EditScopeProvider?>(nil)
-
-    func set(_ provider: @escaping EditScopeProvider) {
-        self.provider.withLock { $0 = provider }
-    }
-
-    var isSet: Bool {
-        provider.withLock { $0 != nil }
-    }
-
-    /// The reply to the `PreToolUse` `body` of the pane `agentID`: a refusal, or an empty reply.
-    func response(agentID: String, body: Data) async -> Data {
-        guard let provider = provider.withLock({ $0 }), let scope = await provider(agentID),
-            let output = EditGuard.output(for: body, scope: scope)
-        else { return HTTPStatus.ok.response }
-        return HTTPStatus.ok.response(json: output)
     }
 }

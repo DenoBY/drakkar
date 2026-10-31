@@ -14,6 +14,9 @@ package enum AgentAdapters {
     /// The commands each agent puts in Drakkar's shells, whose runs report to their pane.
     package static let shellCommands = [ClaudeShim.command]
 
+    /// How the hook server reads each agent's hooks.
+    package static let hookDialects = AgentHookDialects([.claude: ClaudeHookDialect()])
+
     /// The words every agent reserves for the skills and agents of its plugins, which no flow name may start
     /// with.
     package static let reservedFlowNames = ClaudeFlowDialect.reservedNames

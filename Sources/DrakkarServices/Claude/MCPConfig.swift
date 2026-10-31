@@ -22,9 +22,9 @@ package enum MCPConfig {
             type: "http",
             url: endpoint.mcpURL.absoluteString,
             headers: [
-                HookSettings.tokenHeader: "${\(ClaudeEnvironment.token)}",
-                HookSettings.agentHeader: "${\(ClaudeEnvironment.agentID)}",
-                HookSettings.agentKindHeader: AgentKind.claude.rawValue,
+                HookHeader.token: "${\(ClaudeEnvironment.token)}",
+                HookHeader.agent: "${\(ClaudeEnvironment.agentID)}",
+                HookHeader.agentKind: AgentKind.claude.rawValue,
             ]
         )
         let encoder = JSONEncoder()

@@ -81,8 +81,8 @@ enum ToolsNoticeScenario {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
-        request.setValue("${DRAKKAR_TOKEN}", forHTTPHeaderField: HookSettings.tokenHeader)
-        request.setValue(pane.agentID, forHTTPHeaderField: HookSettings.agentHeader)
+        request.setValue("${DRAKKAR_TOKEN}", forHTTPHeaderField: HookHeader.token)
+        request.setValue(pane.agentID, forHTTPHeaderField: HookHeader.agent)
         request.httpBody = Data(#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#.utf8)
         let configuration = URLSessionConfiguration.ephemeral
         // Straight to 127.0.0.1, whatever proxy the Mac has.

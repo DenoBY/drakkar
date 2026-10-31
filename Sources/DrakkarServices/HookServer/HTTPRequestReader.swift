@@ -52,7 +52,7 @@ enum HTTPStatus: Int, Sendable {
 
     /// The whole response: no body, and the connection closes after it.
     ///
-    /// Claude Code reads an empty 2xx reply as "no decision", so a hook never changes what the
+    /// An agent reads an empty 2xx reply to its hook as "no decision", so a hook never changes what the
     /// agent does. A 405 names the one method the server takes, as HTTP requires.
     var response: Data {
         let allow = self == .methodNotAllowed ? "Allow: POST\r\n" : ""

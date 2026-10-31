@@ -47,7 +47,7 @@ struct MCPResponder: Sendable {
 
     /// The whole HTTP response to `request`.
     func response(to request: HTTPRequest) async -> Data {
-        let agent = request.header(HookSettings.agentHeader).flatMap { $0.isEmpty ? nil : $0 }
+        let agent = request.header(HookHeader.agent).flatMap { $0.isEmpty ? nil : $0 }
         let handler = tools.current
         switch MCPProtocol.step(for: request.body) {
         case .accepted:
@@ -80,7 +80,7 @@ struct MCPResponder: Sendable {
             if let agent, let handler {
                 result = await handler.call(tool: name, arguments: arguments, agentID: agent)
             } else if agent == nil {
-                result = .error(Self.noAgent)
+                result = .error(Self.noAgent(request.head.agentKind))
             } else {
                 result = .error(Self.notReady)
             }
@@ -88,7 +88,9 @@ struct MCPResponder: Sendable {
         }
     }
 
-    static let noAgent =
-        "Drakkar does not know which agent is calling: this claude was not started in a Drakkar pane."
+    /// The error of a call no pane is named for, from the agent `kind`.
+    static func noAgent(_ kind: AgentKind) -> String {
+        "Drakkar does not know which agent is calling: this \(kind.name) was not started in a Drakkar pane."
+    }
     static let notReady = "Drakkar is still starting. Try again in a few seconds."
 }

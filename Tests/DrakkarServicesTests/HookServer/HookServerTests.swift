@@ -81,6 +81,28 @@ struct HookServerTests {
         await server.stop()
     }
 
+    @Test("Hooks, status lines and context replies are read and written in the dialect the server is given")
+    func injectedDialect() async throws {
+        let server = LocalHookServer(token: "t0k", dialects: AgentHookDialects([.claude: PlainDialect()]))
+        await server.provideSessionContext { _, _ in "ctx" }
+        await server.provideStatusLine { _, status in status.model ?? "-" }
+        let endpoint = try await server.start()
+
+        let (status, reply) = try await post(Data("s-9".utf8), to: endpoint, token: "t0k")
+        #expect(status == 200)
+        #expect(String(bytes: reply, encoding: .utf8) == "context: ctx")
+        var events = server.events.makeAsyncIterator()
+        let event = try #require(await events.next())
+        #expect(event.sessionID == "s-9")
+        #expect(event.paneID == "pane-1")
+        #expect(event.kind == .sessionStarted(reason: .startup, title: nil))
+
+        let line = try await post(Data("opus".utf8), to: endpoint, token: "t0k", route: .statusLine)
+        #expect(String(bytes: line.1, encoding: .utf8) == "opus")
+        #expect(try await post(Data(), to: endpoint, token: "t0k").0 == 400)
+        await server.stop()
+    }
+
     @Test("stop() ends the event stream")
     func stopEndsEvents() async throws {
         let server = LocalHookServer()
@@ -373,15 +395,6 @@ struct HookServerTests {
         await server.stop()
     }
 
-    @Test("The SessionStart output is the documented hookSpecificOutput object")
-    func sessionStartOutput() {
-        let output = RequestHandler.sessionStartOutput("Also \"here\"/there")
-        #expect(
-            String(bytes: output, encoding: .utf8)
-                == #"{"hookSpecificOutput":{"additionalContext":"Also \"here\"/there","hookEventName":"SessionStart"}}"#
-        )
-    }
-
     /// The next event, `nil` when none arrives within `limit`.
     private func nextEvent(of server: LocalHookServer, within limit: Duration = .seconds(5)) async -> AgentEvent? {
         await withTaskGroup(of: AgentEvent?.self) { group in
@@ -405,6 +418,41 @@ struct HookServerTests {
         #expect(!RequestHandler.constantTimeEqual("abc", "abd"))
         #expect(!RequestHandler.constantTimeEqual("abc", "abcd"))
     }
+}
+
+/// A dialect whose hook body is the session id of a session that starts, whose status line body is the
+/// model, and whose context reply is plain text.
+private struct PlainDialect: AgentHookDialect {
+    struct Translator: AgentHookTranslator {
+        struct Empty: Error {}
+
+        static func read(_ body: Data, agentID: String?, receivedAt: Date) throws -> AgentEvent {
+            guard !body.isEmpty else { throw Empty() }
+            return AgentEvent(
+                agent: .claude,
+                paneID: agentID,
+                sessionID: String(bytes: body, encoding: .utf8) ?? "",
+                receivedAt: receivedAt,
+                kind: .sessionStarted(reason: .startup, title: nil)
+            )
+        }
+
+        static func reply(to hook: AgentEvent) -> AgentHookReply { .context }
+
+        mutating func translate(_ hook: AgentEvent) -> AgentEvent? { hook }
+
+        mutating func forget(session: String) {}
+    }
+
+    func usage(statusLine body: Data) throws -> AgentUsage {
+        AgentUsage(model: String(bytes: body, encoding: .utf8))
+    }
+
+    func contextOutput(_ context: String, at moment: AgentContextMoment) -> Data {
+        Data("context: \(context)".utf8)
+    }
+
+    func editRefusal(for body: Data, scope: AgentEditScope) -> Data? { nil }
 }
 
 @Suite("HTTP request reader")

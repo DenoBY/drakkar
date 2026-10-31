@@ -116,8 +116,8 @@ package enum FlowHooks {
             "type": "http",
             "url": endpoint.flowURL(line: line.id, check: line.checkFingerprint ?? "", limit: limit).absoluteString,
             "headers": [
-                HookSettings.tokenHeader: "${\(ClaudeEnvironment.token)}",
-                HookSettings.agentHeader: "${\(ClaudeEnvironment.agentID)}",
+                HookHeader.token: "${\(ClaudeEnvironment.token)}",
+                HookHeader.agent: "${\(ClaudeEnvironment.agentID)}",
             ],
             "allowedEnvVars": [ClaudeEnvironment.token, ClaudeEnvironment.agentID],
             "timeout": limit.components.seconds + timeoutMargin,

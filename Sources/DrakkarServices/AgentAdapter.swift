@@ -28,6 +28,9 @@ package protocol AgentAdapter: Sendable {
     /// How soon the agent follows up its own events.
     var timings: AgentTimings { get }
 
+    /// How the hook server reads the agent's hooks and answers them.
+    var hookDialect: any AgentHookDialect { get }
+
     /// Reads the command of the user's own status line from the agent's settings.
     ///
     /// - Returns: The command, `nil` when there is none or the agent has no status line.
@@ -72,6 +75,11 @@ package struct AgentAdapterSet: Sendable {
     /// adapter runs.
     package func timings(of kind: AgentKind) -> AgentTimings {
         (adapters[kind] ?? defaultAgent).timings
+    }
+
+    /// How the hook server reads each agent's hooks.
+    package var hookDialects: AgentHookDialects {
+        AgentHookDialects(Dictionary(all.map { ($0.kind, $0.hookDialect) }) { _, later in later })
     }
 
     /// The words every agent reserves for the skills and agents of its plugins, which no flow name may

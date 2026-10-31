@@ -602,8 +602,8 @@ enum WorkspaceSettingsScenario {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
-        request.setValue(token, forHTTPHeaderField: HookSettings.tokenHeader)
-        request.setValue(pane.agentID, forHTTPHeaderField: HookSettings.agentHeader)
+        request.setValue(token, forHTTPHeaderField: HookHeader.token)
+        request.setValue(pane.agentID, forHTTPHeaderField: HookHeader.agent)
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": ["name": tool, "arguments": arguments],

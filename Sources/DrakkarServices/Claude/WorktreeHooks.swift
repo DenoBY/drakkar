@@ -265,8 +265,8 @@ package enum WorktreeHooks {
             | curl -s -f --connect-timeout 1 -m \#(copyTimeout) -X POST \
               -H 'Content-Type: application/json' -K /dev/fd/3 --data-binary @- \
               "${\#(ClaudeEnvironment.hookURL)%/*}\#(Route.copy.rawValue)" >/dev/null 2>&1 3<<DRAKKAR_HEADERS
-        header = "\#(HookSettings.tokenHeader): ${\#(ClaudeEnvironment.token)-}"
-        header = "\#(HookSettings.agentHeader): $pane"
+        header = "\#(HookHeader.token): ${\#(ClaudeEnvironment.token)-}"
+        header = "\#(HookHeader.agent): $pane"
         DRAKKAR_HEADERS
           status=$?
           [ "$status" -eq 0 ] || [ "$status" -eq 28 ]

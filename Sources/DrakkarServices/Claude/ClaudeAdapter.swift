@@ -7,6 +7,7 @@ package struct ClaudeAdapter: AgentAdapter {
     package let locator: any AgentLocator
     package let flowDialect: any FlowDialect = ClaudeFlowDialect()
     package let timings = AgentTimings.claude
+    package let hookDialect: any AgentHookDialect = ClaudeHookDialect()
     private let writeHookFiles: @Sendable (HookEndpoint) throws -> HookFiles
     private let statusLineCommand: @Sendable () async -> String?
 
