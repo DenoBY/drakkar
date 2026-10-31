@@ -133,13 +133,14 @@ package enum MergeEditor {
             accessory: MergeEditorAccessory(path: input.path, isSynced: input.isSynced),
             width: MergeEditorMetrics.width,
             body: body,
-            hint: "",
+            hint: [.confirm("apply"), .cancel],
             buttons: [cancel, apply],
             leadingButtons: [acceptLeft, acceptRight],
             sizeKey: .mergeEditor
         )
         // Return breaks a line of the result; ⌘Return applies.
         dialog.requiresCommandForDefault = true
+        dialog.hintBesideLeadingButtons = true
         var finished = false
         let finish: (String?) -> Void = { [weak dialog] text in
             guard !finished else { return }
@@ -180,7 +181,7 @@ private enum MergeApplyQuestion {
             title: title,
             width: MergeEditorMetrics.questionWidth,
             body: TextDialogBody([text]),
-            hint: "⌘↵ apply · Esc back",
+            hint: [.confirm("apply"), .cancel],
             buttons: [cancel, apply]
         )
         dialog.requiresCommandForDefault = true

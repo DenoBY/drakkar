@@ -43,7 +43,7 @@ extension RunSetupDialog {
             accessory: accessory,
             width: RunSetupMetrics.width,
             body: SetupDialogBody([intro] + boxes + [remembered]),
-            hint: "↵ run · Esc skip",
+            hint: [.confirm("run"), .keys("Esc", "skip")],
             buttons: [skip, run],
             sizeKey: .runSetup
         )

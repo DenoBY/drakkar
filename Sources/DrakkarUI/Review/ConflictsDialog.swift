@@ -39,7 +39,7 @@ final class ConflictsDialog {
             accessory: Self.accessory(facts),
             width: ReviewMetrics.conflictsWidth,
             body: body,
-            hint: "",
+            hint: [.close],
             buttons: [close],
             sizeKey: .conflicts
         )
@@ -325,28 +325,35 @@ final class ConflictsDialog {
         main.isEnabled = facts.mainActionBlock == nil
         main.toolTip = facts.mainActionBlock
         let mains = facts.mainAction == nil ? [] : [main]
-        let hint: String
         let leading: [ChromeButton]
         switch facts.stage {
         case .merge(let operation):
             abort.title = OperationText.abortTitle(operation)
             leading = [abort]
-            hint = facts.isAllResolved ? "⌘↵ commit and merge · Esc close" : "↵ merge… · Esc close"
         case .rebase(let operation):
             abort.title = "Abort rebase"
             skip.isEnabled = operation.canSkip
             skip.toolTip = OperationText.skipHint(operation)
             leading = [abort, skip]
-            hint = ""
-        case .rebased:
+        case .rebased, .syncedOnly:
             leading = []
-            hint = ""
-        case .syncedOnly:
-            leading = []
-            hint = facts.isAllResolved ? "⌘↵ merge · Esc close" : "↵ merge… · Esc close"
         }
-        view.requiresCommandForDefault = mode != .table || selected.isEmpty
+        // Return opens Merge… on the selected file; with none, ⌘Return runs the main button.
+        let opensFile = mode == .table && !selected.isEmpty
+        let confirm = opensFile ? "merge…" : facts.mainAction.map(Self.verb)
+        view.requiresCommandForDefault = !opensFile
+        let hint: [DialogHint] = (confirm.map { [.confirm($0)] } ?? []) + [.close]
         view.setFooter(hint: hint, buttons: [close] + mains, leadingButtons: leading)
+    }
+
+    /// What the main button does, as the key hint names it.
+    private static func verb(_ action: ConflictsAction) -> String {
+        switch action {
+        case .commitAndMerge: "commit and merge"
+        case .continueRebase: "continue"
+        case .continueAndMerge: "continue and merge"
+        case .merge: "merge"
+        }
     }
 
     // MARK: - Actions

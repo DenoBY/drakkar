@@ -29,7 +29,7 @@ final class PullRequestDialog {
             accessory: accessory,
             width: ReviewMetrics.pullRequestWidth,
             body: form,
-            hint: "uses gh" + (facts.repository.map { " · \($0)" } ?? ""),
+            hint: [.confirm("create"), .cancel, .note("uses gh")] + (facts.repository.map { [.note($0)] } ?? []),
             buttons: [DialogParts.cancel { store.closeDialog() }, create],
             sizeKey: .pullRequest
         )

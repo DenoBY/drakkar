@@ -533,7 +533,7 @@ extension WorkspacesSidebar {
             accessory: TitleName(glyph: "⑂", name: (copy.branch ?? copy.folderName) + "?"),
             width: UnlockDialogMetrics.width,
             body: TextDialogBody([reason, warning]),
-            hint: "↵ unlock · Esc cancel",
+            hint: [.confirm("unlock"), .cancel],
             buttons: [cancel, unlock]
         )
         let run: () -> Void = { [weak dialog, weak project, weak copy] in

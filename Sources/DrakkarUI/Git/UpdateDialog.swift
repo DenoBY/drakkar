@@ -31,7 +31,7 @@ enum UpdateDialog {
             title: store.project.repositoryName.map { "Update \($0)" } ?? "Update project",
             width: UpdateMetrics.width,
             body: body,
-            hint: "↵ update · Esc close",
+            hint: [.confirm("update"), .cancel],
             buttons: [cancel, update]
         )
         dialog.onCancel = onCancel

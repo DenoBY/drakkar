@@ -53,7 +53,7 @@ struct BusyAgentsDialog {
             title: title,
             width: BusyAgentsMetrics.width,
             body: TextDialogBody(parts, spacing: DesignTokens.Space.s8),
-            hint: "↵ \(action.lowercased()) · Esc cancel",
+            hint: [.confirm("\(action.lowercased())"), .cancel],
             buttons: [cancel, confirm]
         )
     }

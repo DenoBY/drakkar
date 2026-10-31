@@ -713,9 +713,10 @@ enum TrashDialog {
             title: "Delete \(name)?",
             width: FilesMetrics.deleteDialogWidth,
             body: TextDialogBody(parts, spacing: DesignTokens.Space.s6),
-            hint: "↵ move to Trash · Esc cancel",
+            hint: [.confirm("move to Trash"), .cancel],
             buttons: [cancel, trash]
         )
+        dialog.requiresCommandForDefault = true
         cancel.onPress = { answer(false) }
         trash.onPress = { answer(true) }
         dialog.onCancel = { answer(false) }

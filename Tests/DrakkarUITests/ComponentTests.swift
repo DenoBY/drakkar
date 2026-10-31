@@ -127,7 +127,7 @@ func dialogFollowsResize() throws {
     )
     window.isReleasedWhenClosed = false
     let host = try #require(OverlayHost.of(window))
-    let dialog = DialogView(title: "Delete?", width: 400, body: TextDialogBody([]), hint: "", buttons: [])
+    let dialog = DialogView(title: "Delete?", width: 400, body: TextDialogBody([]), hint: [], buttons: [])
     dialog.show(in: window)
     #expect(abs(dialog.frame.midX - host.bounds.midX) <= 1)
     window.setContentSize(NSSize(width: 300, height: 400))
@@ -153,7 +153,7 @@ func tallDialogScrollsBody() throws {
         title: "Save changes?",
         width: 460,
         body: TextDialogBody(lines + [field], spacing: 0),
-        hint: "",
+        hint: [],
         buttons: [ChromeButton("Save", style: .primary)]
     )
     dialog.show(in: window)
@@ -208,7 +208,7 @@ func listDialogGrowsToHalfTheWindow() throws {
             title: "Push",
             width: 760,
             body: ListBody(needed: needed, shortest: shortest),
-            hint: "",
+            hint: [],
             buttons: [ChromeButton("Push", style: .primary)]
         )
         dialog.show(in: window)
@@ -239,7 +239,7 @@ func listDialogScrollsWholeBelowItsShortest() throws {
             title: "Merge into",
             width: 540,
             body: body,
-            hint: "",
+            hint: [],
             buttons: [ChromeButton("Merge", style: .primary)]
         )
         dialog.show(in: window)
@@ -296,7 +296,7 @@ func dialogScrollsToTextViewDelegatingToBody() throws {
     )
     window.isReleasedWhenClosed = false
     let body = MessageBody()
-    let dialog = DialogView(title: "Commit to", width: 460, body: body, hint: "", buttons: [])
+    let dialog = DialogView(title: "Commit to", width: 460, body: body, hint: [], buttons: [])
     dialog.show(in: window)
     dialog.layoutSubtreeIfNeeded()
     window.makeFirstResponder(body.text)

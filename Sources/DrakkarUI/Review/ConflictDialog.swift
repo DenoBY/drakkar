@@ -94,7 +94,7 @@ final class ConflictDialog {
             accessory: accessory,
             width: ReviewMetrics.conflictWidth,
             body: body,
-            hint: facts.withUncommittedChanges ? "⌘↵ commit · Esc close" : "⌘↵ ask \(agent.name) · Esc close",
+            hint: [.confirm(facts.withUncommittedChanges ? "commit" : "ask \(agent.name)"), .cancel],
             buttons: buttons + [primary],
             sizeKey: .mergeConflicts
         )
@@ -143,7 +143,7 @@ final class ConflictDialog {
         let lead = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps()
         let note: String
         let title: String
-        let hint: String
+        let hint: [DialogHint]
         let action: ChromeButton
         switch first {
         case .uncommitted(let paths):
@@ -160,7 +160,7 @@ final class ConflictDialog {
             text.append(GitFormat.text(".", DesignTokens.Text.body.nsFont, Theme.Color.textBody))
             lead.attributedStringValue = text
             note = "Conflicts opens after the commit."
-            hint = "⌘↵ commit · Esc cancel"
+            hint = [.confirm("commit"), .cancel]
             action = ChromeButton("Commit…", style: .primary) { [weak self] in self?.commitFirst(facts) }
         case .agentBusy:
             let agent = AgentKind.defaultAgent
@@ -169,7 +169,7 @@ final class ConflictDialog {
                 "The \(operation) changes files it may be editing right now. Resolve the conflicts "
                 + "yourself anyway?"
             note = "\(agent.name) keeps working; its next edits land on the \(operation)."
-            hint = "⌘↵ resolve · Esc cancel"
+            hint = [.confirm("resolve"), .cancel]
             action = ChromeButton("Resolve myself", style: .primary) { [weak self] in self?.resolveAnyway() }
         }
         let cancel = DialogParts.cancel { [weak self] in self?.store?.cancelResolveFirst() }

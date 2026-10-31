@@ -75,7 +75,8 @@ final class FlowsDialogs {
                     Self.text("Its projects go back to the default flow."),
                     Self.note("Its files are kept in the history."),
                 ],
-                hint: "↵ delete · Esc cancel",
+                hint: [.confirm("delete"), .cancel],
+                requiresCommand: true,
                 action: Action(button: ChromeButton("Delete", style: .destructive)) { [model] _ in
                     model.deleteFlow(slug)
                 }
@@ -90,7 +91,8 @@ final class FlowsDialogs {
                     Self.text(Self.linesGoing(lines)),
                     Self.note("Their texts stay in the history. Delete set keeps the lines instead."),
                 ],
-                hint: "↵ delete · Esc cancel",
+                hint: [.confirm("delete"), .cancel],
+                requiresCommand: true,
                 action: Action(button: ChromeButton("Delete", style: .destructive)) { [model] _ in
                     model.deleteSet(ref)
                 }
@@ -102,7 +104,7 @@ final class FlowsDialogs {
                 title: "Rename flow",
                 parts: [field],
                 field: field,
-                hint: "↵ rename · Esc cancel",
+                hint: [.confirm("rename"), .cancel],
                 action: Action(button: ChromeButton("Rename", style: .primary)) { [model] text in
                     model.flowsPage.newName = text
                     model.renameFlow(slug)
@@ -120,7 +122,7 @@ final class FlowsDialogs {
                     ),
                 ],
                 field: field,
-                hint: "↵ import · Esc cancel",
+                hint: [.confirm("import"), .cancel],
                 action: Action(button: ChromeButton("Import", style: .primary)) { [model] text in
                     model.flowsPage.gitSource = text
                     model.importFromGit(into: slug)
@@ -133,7 +135,7 @@ final class FlowsDialogs {
                 title: question.title,
                 width: FlowsDialogMetrics.allowWidth,
                 parts: [RunsBlock(question.runs), Self.note(question.note(dialect: dialect))],
-                hint: "Esc cancel",
+                hint: [.cancel],
                 action: Action(button: ChromeButton("Allow", style: .primary), onReturn: false) { [model] _ in
                     model.answer(question, allowing: true)
                 },
@@ -142,14 +144,16 @@ final class FlowsDialogs {
         }
     }
 
-    /// Shows `dialog`; every button and key takes it down first, then does what it does.
+    /// Shows `dialog`; every button and key takes it down first, then does what it does. With `requiresCommand`
+    /// only ⌘Return runs the action, as for a deletion.
     private func present(
         _ dialog: FlowsDialog,
         title: String,
         width: CGFloat = FlowsDialogMetrics.width,
         parts: [NSView],
         field: DialogTextField? = nil,
-        hint: String,
+        hint: [DialogHint],
+        requiresCommand: Bool = false,
         action: Action,
         onCancel: @escaping () -> Void = {}
     ) {
@@ -162,6 +166,7 @@ final class FlowsDialogs {
             hint: hint,
             buttons: [cancel, action.button]
         )
+        view.requiresCommandForDefault = requiresCommand
         // Only the closure is kept, not `action`: its button holds `confirm`, which must not hold the button.
         let run = action.run
         let confirm: () -> Void = { [weak self, weak field] in

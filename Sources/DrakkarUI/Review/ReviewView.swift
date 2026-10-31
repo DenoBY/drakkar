@@ -1225,7 +1225,7 @@ enum ReviewNotesLabel {
         let label = RichText().add("● ", font, Theme.Color.accent)
         guard !notes.isEmpty else {
             return label.add(
-                "No notes yet · click a line number or press ↩" + draftCount(drafts),
+                "No notes yet · click a line number or press ↵" + draftCount(drafts),
                 font,
                 Theme.Color.textBody
             )

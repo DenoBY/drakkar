@@ -114,7 +114,7 @@ private struct Shown {
         if let kept { memory.dialogSizes[DialogSizeKey.push.rawValue] = kept }
         host.dialogSizes = memory
         body = TallBody(needed: 300)
-        dialog = DialogView(title: "Push", width: 760, body: body, hint: "", buttons: [], sizeKey: key)
+        dialog = DialogView(title: "Push", width: 760, body: body, hint: [], buttons: [], sizeKey: key)
         dialog.show(in: window)
         dialog.layoutSubtreeIfNeeded()
     }

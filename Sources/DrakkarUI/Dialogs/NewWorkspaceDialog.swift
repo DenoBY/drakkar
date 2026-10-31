@@ -35,11 +35,11 @@ final class NewWorkspaceDialog {
 
     private weak var project: ProjectStore?
     private let body: NewWorkspaceBody
-    private let dialog: DialogView
+    let dialog: DialogView
     private let create = ChromeButton("Create workspace", style: .primary)
     /// The caller does not hold the dialog, yet its buttons and resizing run through it.
     private var openSelf: NewWorkspaceDialog?
-    /// Create waits for the branch check; a second ⌘↵ meanwhile does nothing.
+    /// Create waits for the branch check; a second ↵ meanwhile does nothing.
     private var isSubmitting = false
 
     /// Creates the form; `request` fills it again, as Try again… on a rolled back card does.
@@ -63,10 +63,9 @@ final class NewWorkspaceDialog {
             accessory: accessory,
             width: NewWorkspaceMetrics.dialogWidth,
             body: body,
-            hint: "⌘↵ create · Esc close",
+            hint: [.confirm("create"), .cancel],
             buttons: [cancel, create]
         )
-        dialog.requiresCommandForDefault = true
         cancel.onPress = { [weak self] in self?.close() }
         create.onPress = { [weak self] in self?.submit() }
         dialog.onCancel = { [weak self] in self?.close() }
@@ -695,7 +694,8 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        // ↵ alone creates nothing: the dialog creates on ⌘↵, as its hint says.
-        selector == #selector(NSResponder.insertNewline(_:))
+        guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
+        enclosingDialog?.runDefaultOnReturn()
+        return true
     }
 }

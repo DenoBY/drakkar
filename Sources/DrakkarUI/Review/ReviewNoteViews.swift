@@ -180,7 +180,7 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
             button.textFont = DesignTokens.Text.small.nsFont
         }
         cancel.toolTip = "Cancel (Esc)"
-        save.toolTip = "Save (Enter) · new line ⇧Enter"
+        save.toolTip = "Save (↵) · new line ⇧↵"
         save.textFont = ReviewType.strong.withSize(DesignTokens.Text.small.size)
         cancel.onPress = { [weak self] in self?.onCancel?() }
         save.onPress = { [weak self] in self?.commit() }

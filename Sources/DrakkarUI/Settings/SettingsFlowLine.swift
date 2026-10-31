@@ -105,7 +105,7 @@ struct FlowPaneHead: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: FlowsSettingsMetrics.aboutTop) {
-            HStack(spacing: DesignTokens.Space.s8) {
+            HStack(alignment: .fieldCenter, spacing: DesignTokens.Space.s8) {
                 SettingsIcon(data: icon).icon(size: FlowsSettingsMetrics.kindIcon, color: Theme.Color.textMuted.color)
                 if isReadOnly {
                     Text(name)
@@ -119,7 +119,8 @@ struct FlowPaneHead: View {
                         placeholder: namePlaceholder,
                         font: fonts.title,
                         color: Theme.Color.textPrimary,
-                        focusRequest: focusesName
+                        focusRequest: focusesName,
+                        keyHints: FlowsSettingsMetrics.renameHints
                     ) { rename($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
                     .accessibilityLabel("Name")
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -499,6 +500,14 @@ private struct FlowFileTabs: View {
             .background(Theme.Color.surfaceSidebar.color)
             .overlay(alignment: .top) { Theme.Color.borderDivider.color.frame(height: 1) }
             .overlay(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
+            // The tabs keep their height: the key hint of a name typed in one goes on a row under them.
+            if let naming = ui.fileNaming, naming.line == line.id {
+                KeyHintText(FlowsSettingsMetrics.renameHints, font: fonts.monoSmall)
+                    .padding(FlowsSettingsMetrics.renameHintInsets)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.Color.surfaceSidebar.color)
+                    .overlay(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
+            }
             if let file = skill?.files.first(where: { $0.path == state.tab }), file.executable {
                 scriptBar(file.path)
             }

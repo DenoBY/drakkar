@@ -107,7 +107,7 @@ func expansionStep() {
         return
     }
     #expect(fold.hiddenCount == 58)
-    #expect(fold.label == "58 lines hidden · Enter shows the next 40")
+    #expect(fold.label == "58 lines hidden · ↵ shows the next 40")
 }
 
 @Test("Whole file shows every line of the file and the removed ones, without folds or @@ lines")

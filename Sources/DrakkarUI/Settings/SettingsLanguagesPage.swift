@@ -174,7 +174,7 @@ struct LanguagesPage: View {
     private func installNote(_ note: LanguageServersStore.InstallNote) -> some View {
         HStack(spacing: DesignTokens.Space.s12) {
             Text(
-                "Typed in a new shell pane in \(note.project), not run: press ↩ there. "
+                "Typed in a new shell pane in \(note.project), not run: press ↵ there. "
                     + "The row turns green on Check again or when Settings comes to the front."
             )
             .font(fonts.small)

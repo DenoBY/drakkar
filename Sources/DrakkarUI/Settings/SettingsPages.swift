@@ -407,7 +407,7 @@ struct SettingsPageView: View {
                 .zIndex(model.openMenu == "font" ? 1 : 0)
                 SettingsRow(
                     .termSize,
-                    hint: "⌘+ and ⌘− change one pane for now; ⌘0 brings it back to this size.",
+                    hint: "⌘+ and ⌘- change one pane for now; ⌘0 brings it back to this size.",
                     highlighted: lit(.termSize)
                 ) {
                     SettingsStepper(value: settings.terminalFontSize, range: SettingsMetrics.terminalSizes) { size in

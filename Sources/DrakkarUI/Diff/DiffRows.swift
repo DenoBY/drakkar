@@ -92,7 +92,7 @@ package nonisolated struct DiffFold: Sendable, Hashable {
         let hidden = hiddenCount == 1 ? "1 line hidden" : "\(hiddenCount) lines hidden"
         guard canExpand else { return hidden }
         let step = DiffRowBuilder.expansionStep
-        return hiddenCount > step ? "\(hidden) · Enter shows the next \(step)" : "\(hidden) · Enter to expand"
+        return hiddenCount > step ? "\(hidden) · ↵ shows the next \(step)" : "\(hidden) · ↵ expands"
     }
 }
 

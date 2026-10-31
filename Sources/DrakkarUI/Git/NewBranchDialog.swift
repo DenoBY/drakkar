@@ -38,7 +38,7 @@ enum NewBranchDialog {
             title: store.isForAllProjects ? "New branch in all projects" : store.project.gitTitle("New branch"),
             width: NewBranchMetrics.width,
             body: body,
-            hint: "↵ create · Esc close",
+            hint: [.confirm("create"), .cancel],
             buttons: [cancel, create],
             sizeKey: .newBranch
         )

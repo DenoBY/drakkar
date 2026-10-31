@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import SwiftUI
 
 /// A key and what it does, as a key hint line shows it: `⌘↵ apply`.
 package struct KeyHint: Equatable, Sendable {
@@ -18,6 +19,8 @@ package struct KeyHint: Equatable, Sendable {
 /// app is this view, or ``attributed(_:)`` in a status bar, so they all read alike.
 package final class KeyHintLine: NSView {
     private static let separator = " · "
+    /// A text field draws its text this far in from its frame: the line fragment padding of its text.
+    private static let textInset: CGFloat = 2
     private let label = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
 
     /// Creates a line showing `hints`.
@@ -32,23 +35,18 @@ package final class KeyHintLine: NSView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// The whole line as it reads; set it for a line written out already, as dialogs pass theirs.
-    package var text: String {
-        get { label.stringValue }
-        set {
-            label.stringValue = newValue
-            needsLayout = true
-        }
-    }
+    /// The whole line as it reads.
+    package var text: String { label.stringValue }
 
     /// Shows `hints` in place of the line.
     package func show(_ hints: [KeyHint]) {
-        text = Self.line(hints)
+        label.stringValue = Self.line(hints)
+        needsLayout = true
     }
 
-    /// The line `hints` make: `⌘↵ apply · Esc cancel`.
+    /// The line `hints` make: `⌘↵ apply · Esc cancel`; a hint without keys reads as its action alone.
     package static func line(_ hints: [KeyHint]) -> String {
-        hints.map { "\($0.keys) \($0.action)" }.joined(separator: separator)
+        hints.map { $0.keys.isEmpty ? $0.action : "\($0.keys) \($0.action)" }.joined(separator: separator)
     }
 
     /// The line `hints` make in its style, for a status bar that lays out attributed text.
@@ -82,8 +80,9 @@ package final class KeyHintLine: NSView {
         let width = { (length: Int) in
             text.attributedSubstring(from: NSRange(location: 0, length: length)).size().width
         }
-        let minX = label.frame.minX + width(start.location)
-        let maxX = min(label.frame.maxX, label.frame.minX + width(end))
+        let textX = label.frame.minX + Self.textInset
+        let minX = textX + width(start.location)
+        let maxX = min(label.frame.maxX, textX + width(end))
         return NSRect(x: minX, y: 0, width: max(0, maxX - minX), height: bounds.height)
     }
 
@@ -94,6 +93,25 @@ package final class KeyHintLine: NSView {
 
     // Clicks go to the view the line sits in, which knows what a hint does.
     override package func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// The key hint line in a SwiftUI view: the text of ``KeyHintLine`` in its colour, in `font`, a mono-small
+/// font scaled as the view's own text is.
+struct KeyHintText: View {
+    var hints: [KeyHint]
+    var font: Font
+
+    init(_ hints: [KeyHint], font: Font) {
+        self.hints = hints
+        self.font = font
+    }
+
+    var body: some View {
+        Text(KeyHintLine.line(hints))
+            .font(font)
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .lineLimit(1)
+    }
 }
 
 /// `↵ rename · Esc cancel` by a name edited in place: a key hint line whose two hints also act on a click.

@@ -142,7 +142,7 @@ struct BranchDeletionDialog {
             title: question.title,
             width: BranchDeletionMetrics.width,
             body: TextDialogBody(parts),
-            hint: "Esc cancel",
+            hint: [.cancel],
             buttons: [cancel, confirm]
         )
     }

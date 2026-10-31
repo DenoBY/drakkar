@@ -60,7 +60,7 @@ enum UnsavedDialog {
                 title: documents.count == 1 ? "Save changes?" : "Save changes in \(documents.count) files?",
                 width: FilesMetrics.deleteDialogWidth,
                 body: TextDialogBody([intro, list, note], spacing: DesignTokens.Space.s8),
-                hint: "↵ save · Esc cancel",
+                hint: [.confirm("save"), .cancel],
                 buttons: [discard, cancel, save]
             )
             dialog = view

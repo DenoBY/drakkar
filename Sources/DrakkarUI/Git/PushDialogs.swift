@@ -53,7 +53,7 @@ enum PushDialogs {
             accessory: title,
             width: PushMetrics.width,
             body: body,
-            hint: "⌘↵ push · ↑↓ commit · ⌘-click select · Esc close",
+            hint: [.confirm("push"), .keys("↑↓", "commit"), .keys("⌘-click", "select"), .cancel],
             buttons: [cancel, run],
             sizeKey: .push
         )
@@ -92,7 +92,7 @@ enum PushDialogs {
             accessory: title,
             width: PushMetrics.rejectedWidth,
             body: body,
-            hint: "⌘↵ update and push · Esc cancel",
+            hint: [.confirm("update and push"), .cancel],
             buttons: [cancel, updateOnly, updateAndPush],
             sizeKey: .pushRejected
         )

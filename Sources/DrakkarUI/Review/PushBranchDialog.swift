@@ -38,7 +38,7 @@ final class PushBranchDialog {
             accessory: TextLabel(proposal.current, style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody),
             width: ReviewMetrics.pushDialogWidth,
             body: body,
-            hint: "⌘↵ push · Esc cancel",
+            hint: [.confirm("push"), .cancel],
             buttons: [cancel, push]
         )
         cancel.onPress = { [weak self] in self?.close() }

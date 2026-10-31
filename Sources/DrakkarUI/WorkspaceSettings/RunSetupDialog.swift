@@ -116,7 +116,7 @@ enum RunSetupDialog {
             accessory: accessory,
             width: RunSetupMetrics.width,
             body: SetupDialogBody(parts, stretching: codes.first),
-            hint: "↵ run · Esc skip",
+            hint: [.confirm("run"), .keys("Esc", "skip")],
             buttons: [skip, run],
             sizeKey: .runSetup
         )
@@ -237,7 +237,7 @@ enum RunSetupDialog {
             accessory: accessory,
             width: RunSetupMetrics.outputWidth,
             body: SetupDialogBody([outputView], stretching: outputView),
-            hint: lineCount == 1 ? "↵ close · last line" : "↵ close · last \(lineCount) lines",
+            hint: [.confirm("close"), .close, .note(lineCount == 1 ? "last line" : "last \(lineCount) lines")],
             buttons: [close],
             sizeKey: .setupOutput
         )

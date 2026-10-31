@@ -37,6 +37,38 @@ private enum DialogKey {
     static let escape: UInt16 = 53
 }
 
+/// A hint of a dialog's key hint line: its default action, under the key ``DialogView/requiresCommandForDefault``
+/// sets, or another key.
+package enum DialogHint: Equatable, Sendable {
+    /// What the default action does: `↵ create`, or `⌘↵ delete` in a dialog that requires ⌘.
+    case confirm(String)
+    /// Another key and what it does, or a note without a key.
+    case key(KeyHint)
+
+    /// `Esc cancel`: the dialog's action is not done yet.
+    package static let cancel = DialogHint.key(KeyHint("Esc", "cancel"))
+    /// `Esc close`: the dialog is a tool or a view.
+    package static let close = DialogHint.key(KeyHint("Esc", "close"))
+
+    /// Another key: `↑↓ select`.
+    package static func keys(_ keys: String, _ action: String) -> DialogHint {
+        .key(KeyHint(keys, action))
+    }
+
+    /// A note after the keys: `uses gh`.
+    package static func note(_ text: String) -> DialogHint {
+        .key(KeyHint("", text))
+    }
+
+    /// The hint as the line shows it in a dialog that does or does not require ⌘ for its default.
+    package func keyHint(requiresCommand: Bool) -> KeyHint {
+        switch self {
+        case .confirm(let action): KeyHint(requiresCommand ? "⌘↵" : "↵", action)
+        case .key(let hint): hint
+        }
+    }
+}
+
 /// Content of a ``DialogView``: tells how tall it is for a width.
 @MainActor
 package protocol DialogBody: NSView {
@@ -89,8 +121,11 @@ package final class DialogView: Surface {
     package var onCancel: (() -> Void)?
     /// Runs on Return or ⌘Return.
     package var onDefault: (() -> Void)?
-    /// Return alone is left to the fields of the body; only ⌘Return runs the default.
-    package var requiresCommandForDefault = false
+    /// Return alone is left to the fields of the body; only ⌘Return runs the default. The key hint names
+    /// the key this sets.
+    package var requiresCommandForDefault = false {
+        didSet { showHints() }
+    }
     /// Keeps the key hint in the footer row right after the buttons at the left, instead of on a row of its own
     /// under them.
     package var hintBesideLeadingButtons = false {
@@ -105,7 +140,8 @@ package final class DialogView: Surface {
     private let bodyDocument = FlippedView()
     private let footerLine = Surface()
     private var focusObservation: NSKeyValueObservation?
-    private let hint: KeyHintLine
+    private let hint = KeyHintLine()
+    private var hints: [DialogHint]
     private var buttons: [ChromeButton]
     private var leadingButtons: [ChromeButton]
     private let dialogWidth: CGFloat
@@ -123,7 +159,8 @@ package final class DialogView: Surface {
     ///   - accessory: Shown right after the title, such as `drakkar · This Mac` or `✻ name?`.
     ///   - width: Width of the card; it shrinks to fit narrow windows.
     ///   - body: The content between title and footer.
-    ///   - hint: Keyboard hint at the left of the footer: `⌘↵ create · Esc close`.
+    ///   - hint: Keyboard hint at the left of the footer: `[.confirm("create"), .cancel]` reads
+    ///     `↵ create · Esc cancel`, or `⌘↵ create · Esc cancel` once ``requiresCommandForDefault`` is set.
     ///   - buttons: Footer buttons at the right, left to right.
     ///   - leadingButtons: Footer buttons at the left, left to right, such as `Nothing to set up`; with
     ///     them the key hint, unless empty, moves to a row of its own under the buttons.
@@ -133,7 +170,7 @@ package final class DialogView: Surface {
         accessory: NSView? = nil,
         width: CGFloat,
         body: any DialogBody,
-        hint: String,
+        hint: [DialogHint],
         buttons: [ChromeButton],
         leadingButtons: [ChromeButton] = [],
         sizeKey: DialogSizeKey? = nil
@@ -141,9 +178,7 @@ package final class DialogView: Surface {
         titleLabel = TextLabel(title, style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
         titleAccessory = accessory
         self.body = body
-        let hintLine = KeyHintLine()
-        hintLine.text = hint
-        self.hint = hintLine
+        hints = hint
         self.buttons = buttons
         self.leadingButtons = leadingButtons
         self.sizeKey = sizeKey
@@ -167,6 +202,7 @@ package final class DialogView: Surface {
         footerLine.isHidden = true
         addSubview(footerLine)
         addSubview(self.hint)
+        showHints()
         (leadingButtons + buttons).forEach(addSubview)
         if sizeKey != nil { addResizeZones() }
     }
@@ -246,16 +282,29 @@ package final class DialogView: Surface {
     ///   - hint: Keyboard hint, empty for none.
     ///   - buttons: Buttons at the right, left to right.
     ///   - leadingButtons: Buttons at the left, left to right.
-    package func setFooter(hint: String, buttons: [ChromeButton], leadingButtons: [ChromeButton] = []) {
+    package func setFooter(hint: [DialogHint], buttons: [ChromeButton], leadingButtons: [ChromeButton] = []) {
         let kept = Set((buttons + leadingButtons).map(ObjectIdentifier.init))
         for button in self.leadingButtons + self.buttons where !kept.contains(ObjectIdentifier(button)) {
             button.removeFromSuperview()
         }
-        self.hint.text = hint
+        hints = hint
+        showHints()
         self.buttons = buttons
         self.leadingButtons = leadingButtons
         for button in leadingButtons + buttons where button.superview !== self { addSubview(button) }
         if host != nil { bodyDidResize() } else { needsLayout = true }
+    }
+
+    /// The key hint line as it reads.
+    var hintText: String { hint.text }
+
+    private func showHints() {
+        hint.show(hints.map { $0.keyHint(requiresCommand: requiresCommandForDefault) })
+    }
+
+    /// Runs the default action for Return typed in a field of the body, unless it waits for ⌘Return.
+    package func runDefaultOnReturn() {
+        if !requiresCommandForDefault { onDefault?() }
     }
 
     /// Re-measures after the body changed its height.
@@ -513,7 +562,7 @@ package final class DialogView: Surface {
     override package func keyDown(with event: NSEvent) {
         switch event.keyCode {
         case DialogKey.enter, DialogKey.keypadEnter:
-            if !requiresCommandForDefault || event.modifierFlags.contains(.command) { onDefault?() }
+            if event.modifierFlags.contains(.command) { onDefault?() } else { runDefaultOnReturn() }
         case DialogKey.escape:
             onCancel?()
         default:

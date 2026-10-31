@@ -50,7 +50,7 @@ enum ResolveConflictDialog {
             accessory: accessory(pick),
             width: ResolveConflictMetrics.width,
             body: body,
-            hint: "Esc cancel",
+            hint: [.cancel],
             buttons: [cancel] + choices.map(\.1)
         )
         let close: () -> Void = { [weak dialog] in dialog?.close() }
@@ -151,7 +151,7 @@ enum ConflictChoiceQuestion {
             title: question.title,
             width: ResolveConflictMetrics.questionWidth,
             body: StackBody(items),
-            hint: "Esc cancel",
+            hint: [.cancel],
             buttons: [cancel, confirm]
         )
         let close: () -> Void = { [weak dialog] in dialog?.close() }

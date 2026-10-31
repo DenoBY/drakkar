@@ -89,8 +89,8 @@ enum CommitDialog {
         let push = ChromeButton("Commit and push…", style: .secondary)
         let commit = ChromeButton("Commit", style: .primary)
         let canPush = store.canPush && !store.isFirstCommit
-        let hint =
-            canPush ? "⌘↵ commit · ⌥⌘↵ commit and push · Tab files · Esc close" : "⌘↵ commit · Tab files · Esc close"
+        let hint: [DialogHint] =
+            [.confirm("commit")] + (canPush ? [.keys("⌥⌘↵", "commit and push")] : []) + [.keys("⇥", "files"), .cancel]
         let dialog = DialogView(
             title: "Commit to",
             accessory: title,

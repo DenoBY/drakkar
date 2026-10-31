@@ -65,6 +65,16 @@ enum FlowsSettingsMetrics {
     static let aboutTop = Scale.length(3)
     /// The text of a field edited in place stands this far into its hover and focus box.
     static let inlineInset = Scale.length(4)
+    /// The key hint under a name typed in: 2 under the field, `4px 12px` around it under the file tabs.
+    static let renameHintGap = Scale.length(2)
+    static let renameHintInsets = EdgeInsets(
+        top: Scale.length(4),
+        leading: Scale.length(12),
+        bottom: Scale.length(4),
+        trailing: Scale.length(12)
+    )
+    /// `↵ rename · Esc cancel` under a name typed in place.
+    static let renameHints = [KeyHint("↵", "rename"), KeyHint("Esc", "cancel")]
     static let labelWidth = Scale.length(74)
     static let propRowGap = Scale.length(8)
     static let propColumnGap = Scale.length(12)
@@ -352,6 +362,15 @@ struct FlowFooter<Content: View>: View {
     }
 }
 
+extension VerticalAlignment {
+    private enum FieldCenter: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
+    }
+
+    /// The middle of a ``FlowInlineField``'s own line, not of the field with its key hint under it.
+    static let fieldCenter = VerticalAlignment(FieldCenter.self)
+}
+
 /// A name or About edited in place: plain text that shows a box on hover and an accent one while
 /// typed in; it saves on Return, as it loses focus and as it goes; Esc puts back what it had.
 struct FlowInlineField: View {
@@ -363,12 +382,22 @@ struct FlowInlineField: View {
     var lines = 1
     /// Takes the focus when it appears or when this turns true, as Rename asks.
     var focusRequest = false
+    /// The key hint shown under the field while it is typed in; empty for none.
+    var keyHints: [KeyHint] = []
     var commit: (String) -> Void
     @State private var text = ""
     @State private var isHovered = false
     @FocusState private var focused: Bool
+    @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
+        VStack(alignment: .leading, spacing: FlowsSettingsMetrics.renameHintGap) {
+            field.alignmentGuide(.fieldCenter) { $0[VerticalAlignment.center] }
+            if focused, !keyHints.isEmpty { KeyHintText(keyHints, font: fonts.monoSmall) }
+        }
+    }
+
+    private var field: some View {
         TextField("", text: $text, axis: lines > 1 ? .vertical : .horizontal)
             .textFieldStyle(.plain)
             .font(font)

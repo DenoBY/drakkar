@@ -23,7 +23,12 @@ struct CleanCopiesDialog {
 
     /// Builds the dialog for `plan`; the caller wires the buttons and shows it.
     init(plan: CopyCleanupPlan) {
-        let count = plan.going.count
+        self.init(count: plan.going.count, parentBranch: plan.parentBranch, staying: plan.staying)
+    }
+
+    /// Builds the dialog for `count` clean copies going, their commits all in `parentBranch`, and the copies
+    /// with work that stay.
+    init(count: Int, parentBranch: String, staying: [StayingCopy]) {
         let what = count == 1 ? "1 clean agent worktree" : "\(count) clean agent worktrees"
         let none =
             count == 1
@@ -32,15 +37,15 @@ struct CleanCopiesDialog {
         let goes = count == 1 ? "It goes" : "They go"
         var parts: [NSView] = [
             TextLabel(
-                "Nothing is lost: \(none) already in \(plan.parentBranch). \(goes) to the trash, Undo for 2 minutes.",
+                "Nothing is lost: \(none) already in \(parentBranch). \(goes) to the trash, Undo for 2 minutes.",
                 style: DesignTokens.Text.body,
                 color: Theme.Color.textMuted
             )
             .wraps()
         ]
-        if !plan.staying.isEmpty {
+        if !staying.isEmpty {
             let list = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
-            list.attributedStringValue = Self.stayingList(plan.staying)
+            list.attributedStringValue = Self.stayingList(staying)
             parts.append(list)
         }
         cancel = ChromeButton("Cancel", style: .plain)
@@ -49,9 +54,10 @@ struct CleanCopiesDialog {
             title: "Delete \(what)?",
             width: CleanCopiesMetrics.width,
             body: TextDialogBody(parts),
-            hint: "↵ delete · Esc cancel",
+            hint: [.confirm("delete"), .cancel],
             buttons: [cancel, confirm]
         )
+        dialog.requiresCommandForDefault = true
     }
 
     /// `2 WITH WORK STAY` over a line per copy: its name, then `+4 −2`, `3 files`, `1 commit`, `in use` or

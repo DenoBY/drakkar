@@ -38,7 +38,7 @@ enum CheckoutDialog {
             title: store.project.gitTitle("Checkout tag or revision"),
             width: CheckoutMetrics.width,
             body: body,
-            hint: "↑↓ select · ↵ checkout · Esc close",
+            hint: [.keys("↑↓", "select"), .confirm("checkout"), .cancel],
             buttons: [cancel, checkout],
             sizeKey: .checkout
         )

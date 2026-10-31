@@ -67,7 +67,7 @@ final class RollbackDialog {
             accessory: accessory,
             width: ReviewMetrics.dialogWidth,
             body: StackBody(items),
-            hint: "Space check · ⌘↵ rollback · Esc close",
+            hint: [.keys("Space", "check"), .confirm("rollback"), .close],
             buttons: [close, run],
             sizeKey: .rollback
         )
@@ -263,9 +263,10 @@ enum TrashFilesDialog {
             accessory: accessory,
             width: ReviewMetrics.trashDialogWidth,
             body: body,
-            hint: "↵ move to Trash · Esc cancel",
+            hint: [.confirm("move to Trash"), .cancel],
             buttons: [cancel, trash]
         )
+        dialog.requiresCommandForDefault = true
         dialog.onCancel = { store.closeDialog() }
         dialog.onDefault = run
         return dialog

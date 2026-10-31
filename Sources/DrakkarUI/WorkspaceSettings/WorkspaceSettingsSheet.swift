@@ -178,7 +178,7 @@ final class WorkspaceSettingsSheet {
             title: "Move settings to the project?",
             width: WorkspaceSettingsMetrics.moveWidth,
             body: body,
-            hint: "↵ move · Esc cancel",
+            hint: [.confirm("move"), .cancel],
             buttons: [cancel, move]
         )
         let close: () -> Void = { [weak dialog] in dialog?.close() }
@@ -218,7 +218,7 @@ final class WorkspaceSettingsSheet {
             title: "Move settings back to this Mac?",
             width: WorkspaceSettingsMetrics.moveWidth,
             body: TextDialogBody([deleted] + lines, spacing: DesignTokens.Space.s6),
-            hint: "↵ move · Esc cancel",
+            hint: [.confirm("move"), .cancel],
             buttons: [cancel, move]
         )
         let close: () -> Void = { [weak dialog] in dialog?.close() }
