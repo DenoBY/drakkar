@@ -124,7 +124,6 @@ struct SavedLayoutTests {
         #expect(await eventually { harness.store.stateWrite != slowWrite })
         harness.appState.releaseHeldSave()
         await quitting.value
-        await slowWrite?.value
         #expect(harness.appState.saved.withLock { $0?.panels.sidebarWidth } == 300)
     }
 

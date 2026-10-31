@@ -232,9 +232,9 @@ final class DiskWorkspaces {
     }
 
     /// Quits the current app store and starts a new one on what it saved, as a relaunch does.
-    func relaunch() async {
+    func relaunch(quitting: Bool = true) async {
         // Its own save at quit lands after any write still under way, as in the app.
-        await app.shutdown()
+        if quitting { await app.shutdown() }
         // A store the test never started saves nothing; the next one reads its state all the same.
         appState.saved.withLock { $0 = app.snapshot() }
         // A new run's ledger remembers nothing: only the markers say which blocks are held.

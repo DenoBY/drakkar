@@ -53,9 +53,11 @@ struct RefreshBenchmarks {
         await Self.measureEvents(project, runner: runner, disk: disk, label: "50 workspaces and 50 agents' copies")
 
         // A relaunch opens the saved project on new services: nothing learnt by the earlier run is kept.
+        // The old store quits outside the measure: only the open is timed.
+        await disk.app.shutdown()
         runner.reset()
         let open = await LoadSample.measure {
-            await disk.relaunch()
+            await disk.relaunch(quitting: false)
             if disk.app.projects.isEmpty { _ = await disk.app.open(repo) }
         }
         print("BENCH Open project, 50 workspaces and 50 agents' copies: \(open.line); \(runner.summary)")
