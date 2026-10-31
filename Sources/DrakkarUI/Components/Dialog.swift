@@ -105,7 +105,7 @@ package final class DialogView: Surface {
     private let bodyDocument = FlippedView()
     private let footerLine = Surface()
     private var focusObservation: NSKeyValueObservation?
-    private let hint: TextLabel
+    private let hint: KeyHintLine
     private var buttons: [ChromeButton]
     private var leadingButtons: [ChromeButton]
     private let dialogWidth: CGFloat
@@ -141,7 +141,9 @@ package final class DialogView: Surface {
         titleLabel = TextLabel(title, style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
         titleAccessory = accessory
         self.body = body
-        self.hint = TextLabel(hint, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+        let hintLine = KeyHintLine()
+        hintLine.text = hint
+        self.hint = hintLine
         self.buttons = buttons
         self.leadingButtons = leadingButtons
         self.sizeKey = sizeKey
@@ -249,7 +251,7 @@ package final class DialogView: Surface {
         for button in self.leadingButtons + self.buttons where !kept.contains(ObjectIdentifier(button)) {
             button.removeFromSuperview()
         }
-        self.hint.stringValue = hint
+        self.hint.text = hint
         self.buttons = buttons
         self.leadingButtons = leadingButtons
         for button in leadingButtons + buttons where button.superview !== self { addSubview(button) }
@@ -376,7 +378,7 @@ package final class DialogView: Surface {
 
     /// Whether the key hint sits on a row of its own under buttons at the left.
     private var hasHintRow: Bool {
-        !leadingButtons.isEmpty && !hint.stringValue.isEmpty && !hintBesideLeadingButtons
+        !leadingButtons.isEmpty && !hint.text.isEmpty && !hintBesideLeadingButtons
     }
 
     private var footerHeight: CGFloat {

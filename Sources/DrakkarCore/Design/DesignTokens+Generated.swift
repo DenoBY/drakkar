@@ -263,7 +263,7 @@ extension DesignTokens {
         package static var bodyStrong: TextStyle { Base.bodyStrong.scaled(by: InterfaceScale.factor) }
         /// Form labels, hints, secondary buttons.
         package static var small: TextStyle { Base.small.scaled(by: InterfaceScale.factor) }
-        /// Counts, badges, keyboard hints.
+        /// Counts, badges.
         package static var caption: TextStyle { Base.caption.scaled(by: InterfaceScale.factor) }
         /// Uppercase group labels in panels.
         package static var labelCaps: TextStyle { Base.labelCaps.scaled(by: InterfaceScale.factor) }

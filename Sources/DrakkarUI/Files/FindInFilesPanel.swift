@@ -199,8 +199,11 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
         }
         footer.show(
             hints: hasHits
-                ? [("↑↓", "select"), ("↵", "open in editor"), ("⌘↵", "open in new tab"), ("Esc", "close")]
-                : [("Esc", "close")],
+                ? [
+                    KeyHint("↑↓", "select"), KeyHint("↵", "open in editor"), KeyHint("⌘↵", "open in new tab"),
+                    KeyHint("Esc", "close"),
+                ]
+                : [KeyHint("Esc", "close")],
             trailing: count,
             failed: !hasHits && isCurrent && !search.isSearching && !typed.text.isEmpty
         )

@@ -335,7 +335,7 @@ extension WorkspacesArea: PaneHeaderDelegate {
             x: headerFrame.minX + PaneDragMetrics.listInset,
             y: headerFrame.minY - PaneDragMetrics.listGap
         )
-        let hints = MenuKeyHints([("↩", "right half"), ("⇧↩", "bottom half")], trailingKey: "esc")
+        let hints = [KeyHint("↵", "right half"), KeyHint("⇧↵", "bottom half"), KeyHint("Esc", "close")]
         PopupMenu(entries, width: Metrics.moveMenuWidth, keyHints: hints)
             .show(in: window, anchor: nil, placement: .at(point))
     }

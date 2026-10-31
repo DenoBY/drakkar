@@ -524,7 +524,7 @@ private final class ExitStrip: Surface {
         style: DesignTokens.Text.small,
         color: Theme.Color.textMuted
     )
-    private let key = TextLabel("↵ restart", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let key = KeyHintLine([KeyHint("↵", "restart")])
     private let shell = ChromeButton("Open shell here", style: .secondary)
     private let restart = ChromeButton("Restart", style: .primary)
 
@@ -585,7 +585,7 @@ private final class RetiredStrip: Surface {
         style: DesignTokens.Text.small,
         color: Theme.Color.textMuted
     )
-    private let key = TextLabel("↵ resume", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let key = KeyHintLine([KeyHint("↵", "resume")])
     private let close = ChromeButton("Close tab", style: .secondary)
     private let resume = ChromeButton("Resume", style: .primary)
 
@@ -645,7 +645,7 @@ private final class StartFailedStrip: Surface {
         color: Theme.Color.textPrimary
     )
     private let time = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let key = TextLabel("↵ retry", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let key = KeyHintLine([KeyHint("↵", "retry")])
     private let retry = ChromeButton("Retry", style: .primary)
 
     init() {

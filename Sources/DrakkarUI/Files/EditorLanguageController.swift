@@ -378,7 +378,7 @@ private final class CompletionPopup: Surface {
     private var ranked: [RankedCompletion] = []
     private var selected = 0
     private var list = CompletionListLayout(count: 0, selected: 0, previousFirst: 0)
-    private let footer = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+    private let footer = KeyHintLine([KeyHint("↵", "insert"), KeyHint("⇥", "next"), KeyHint("Esc", "close")])
     private let server = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let line = Surface(background: Theme.Color.borderDivider)
     private lazy var rows = DrawingView { [weak self] rect in self?.drawRows(rect) }
@@ -389,7 +389,6 @@ private final class CompletionPopup: Surface {
             border: Theme.Color.borderControl,
             cornerRadius: DesignTokens.Radius.md
         )
-        footer.stringValue = "↵ insert    ⇥ next    Esc close"
         server.alignment = .right
         // Pinned to the top: a frame change never leaves the old rows drawn lower down.
         rows.layerContentsRedrawPolicy = .duringViewResize

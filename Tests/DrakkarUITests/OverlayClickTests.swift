@@ -66,7 +66,7 @@ struct OverlayClickTests {
         let footer = PanelFooter()
         footer.frame = NSRect(x: 0, y: 368, width: 600, height: 32)
         try #require(window.contentView).addSubview(footer)
-        footer.show(hints: [("Esc", "close")], trailing: "")
+        footer.show(hints: [KeyHint("Esc", "close")], trailing: "")
         footer.layoutSubtreeIfNeeded()
         var closes = 0
         footer.onClose = { closes += 1 }

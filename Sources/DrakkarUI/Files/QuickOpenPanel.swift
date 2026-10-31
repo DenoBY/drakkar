@@ -169,14 +169,14 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         if !empty.isHidden { empty.showHint("Type a file name or path") }
     }
 
-    private var hints: [(String, String)] {
-        var hints = [("↵", "open")]
+    private var hints: [KeyHint] {
+        var hints = [KeyHint("↵", "open")]
         if matches.indices.contains(selected), matches[selected].candidate.mark?.isChange == true, store.isRepository {
-            hints.append(("⌥↵", "open in review"))
+            hints.append(KeyHint("⌥↵", "open in review"))
         }
-        hints.append(("⇥", "scope"))
-        if let openFileKeys { hints.append((openFileKeys, "include excluded")) }
-        hints.append(("Esc", "close"))
+        hints.append(KeyHint("⇥", "scope"))
+        if let openFileKeys { hints.append(KeyHint(openFileKeys, "include excluded")) }
+        hints.append(KeyHint("Esc", "close"))
         return hints
     }
 
@@ -433,11 +433,12 @@ private final class QuickList: FlippedView {
     }
 }
 
-/// The hint row at the bottom of a panel: `↵ open  ⇥ scope  Esc close … 6 files in 3 copies`.
+/// The footer of a panel: its key hint line, then a count on the right, as
+/// `↵ open · ⇥ scope · Esc close … 6 files in 3 copies`. A click on `Esc close` closes the panel.
 package final class PanelFooter: Surface {
     var onClose: (() -> Void)?
     private(set) var trailing = ""
-    private let hints = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
+    private let hints = KeyHintLine()
     private let count = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
 
     init() {
@@ -453,27 +454,10 @@ package final class PanelFooter: Surface {
     }
 
     /// Shows the hints and the trailing count; `failed` paints the count red, as `No matches`.
-    func show(hints pairs: [(String, String)], trailing: String, failed: Bool = false) {
+    func show(hints: [KeyHint], trailing: String, failed: Bool = false) {
         self.trailing = trailing
         count.color = failed ? Theme.Color.statusError : Theme.Color.textMuted
-        let font = FilesFonts.monoSmall
-        let text = NSMutableAttributedString()
-        for (index, pair) in pairs.enumerated() {
-            if index > 0 { text.append(NSAttributedString(string: "   ", attributes: [.font: font])) }
-            text.append(
-                NSAttributedString(
-                    string: pair.0,
-                    attributes: [.font: font, .foregroundColor: Theme.Color.textBody.nsColor]
-                )
-            )
-            text.append(
-                NSAttributedString(
-                    string: " " + pair.1,
-                    attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
-                )
-            )
-        }
-        hints.attributedStringValue = text
+        self.hints.show(hints)
         count.stringValue = trailing
         needsLayout = true
         window?.invalidateCursorRects(for: self)
@@ -484,18 +468,13 @@ package final class PanelFooter: Surface {
         let padding = FilesMetrics.panelInset
         let countWidth = count.fittingWidth
         place(count, x: bounds.width - padding - countWidth, height: bounds.height, width: countWidth)
-        place(hints, x: padding, height: bounds.height, width: max(0, bounds.width - padding * 2 - countWidth))
+        let hintsWidth = max(0, bounds.width - padding * 2 - countWidth)
+        hints.frame = NSRect(x: padding, y: 0, width: hintsWidth, height: bounds.height)
     }
 
-    /// The hints from `Esc` to the end of their text: Esc close is the only hint that is also a button.
+    /// Esc close, the only hint that is also a button, in the footer's coordinates.
     private var closeHintRect: NSRect? {
-        let text = hints.attributedStringValue
-        let escStart = (text.string as NSString).range(of: "Esc")
-        guard escStart.location != NSNotFound else { return nil }
-        let before = text.attributedSubstring(from: NSRange(location: 0, length: escStart.location)).size().width
-        let minX = hints.frame.minX + before
-        let maxX = min(hints.frame.maxX, hints.frame.minX + text.size().width)
-        return NSRect(x: minX, y: 0, width: max(0, maxX - minX), height: bounds.height)
+        hints.span(of: "Esc").map { hints.convert($0, to: self) }
     }
 
     override package func resetCursorRects() {

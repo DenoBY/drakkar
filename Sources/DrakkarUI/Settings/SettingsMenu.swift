@@ -7,7 +7,8 @@ struct SettingsMenuItem: Identifiable {
     var label: String
     /// Words on the right, such as the group a new line goes to.
     var note: String?
-    var monoNote = false
+    /// The shortcut on the right, in mono as the app's menus show it; it takes the place of ``note``.
+    var key: String?
     /// The note goes under the label instead of on the right, as in the Import menu.
     var noteBelow = false
     var help: String?
@@ -142,9 +143,14 @@ struct SettingsMenu: View {
                     }
                 }
                 Spacer(minLength: DesignTokens.Space.s10)
-                if let note = item.note {
+                if let key = item.key {
+                    Text(key)
+                        .font(fonts.monoSmall)
+                        .foregroundStyle(noteColor(item).color)
+                        .lineLimit(1)
+                } else if let note = item.note {
                     Text(note)
-                        .font(item.monoNote ? fonts.monoSmall : fonts.font(DesignTokens.Text.caption))
+                        .font(fonts.font(DesignTokens.Text.caption))
                         .foregroundStyle(noteColor(item).color)
                         .lineLimit(1)
                         .truncationMode(.middle)
