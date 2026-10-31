@@ -90,7 +90,10 @@ struct FilesStatusFitTests {
         )
         #expect(StatusFileInfo.text(facts: .page(3, of: 12), type: "PDF", bytes: 1_200_000) == "Page 3 of 12 · 1.2 MB")
         #expect(StatusFileInfo.text(facts: nil, type: "PNG", bytes: 12_000) == "PNG · 12 kB")
-        #expect(StatusFileInfo.text(facts: .size(width: 56, height: 40), type: "SVG", bytes: 521) == "56 × 40 · SVG · 521 bytes")
+        #expect(
+            StatusFileInfo.text(facts: .size(width: 56, height: 40), type: "SVG", bytes: 521)
+                == "56 × 40 · SVG · 521 bytes"
+        )
         #expect(StatusFileInfo.text(facts: nil, type: "ZIP", bytes: nil) == "ZIP")
         #expect(StatusFileInfo.text(facts: nil, type: nil, bytes: 3_100_000) == "3.1 MB")
 

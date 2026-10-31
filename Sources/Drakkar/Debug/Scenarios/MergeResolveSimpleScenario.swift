@@ -4,7 +4,9 @@ import DrakkarUI
 import Foundation
 
 /// Merge… on a file with two conflicts: one where the sides changed different words of a line, one where they
-/// changed the same word. Resolve simple joins the first and leaves the second, × puts the first back, and Apply
+/// changed the same word.
+///
+/// Resolve simple joins the first and leaves the second, × puts the first back, and Apply
 /// after a second Resolve simple writes the joined line, the second conflict's lines from before either branch.
 enum MergeResolveSimpleScenario {
     static let file = "refresh.swift"

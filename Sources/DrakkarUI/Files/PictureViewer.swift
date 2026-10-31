@@ -186,7 +186,8 @@ final class PictureViewer: FlippedView {
         reportPage()
         // A tab opened from Open file or a search took the keyboard before its pages came: the
         // pages take it now, so the arrows, Page Down, ⌘A and ⌘C work at once.
-        if let window, let pages = view.documentView, window.firstResponder === canvas || window.firstResponder === self {
+        if let window, let pages = view.documentView, window.firstResponder === canvas || window.firstResponder === self
+        {
             window.makeFirstResponder(pages)
         }
     }
@@ -196,7 +197,9 @@ final class PictureViewer: FlippedView {
         // Workaround: PDFView.go(to:) right after a new scale in the same layout pass leaves the
         // pages where PDFKit centred them for the scale. Remove when go(to:) alone opens the
         // files-image-viewer scenario's PDF at the top of page 1.
-        guard let pdfView, let document = pdfView.documentView, let scroll = document.enclosingScrollView else { return }
+        guard let pdfView, let document = pdfView.documentView, let scroll = document.enclosingScrollView else {
+            return
+        }
         let inView = pdfView.convert(page.bounds(for: pdfView.displayBox), from: page)
         let inDocument = document.convert(inView, from: pdfView)
         let clip = scroll.contentView

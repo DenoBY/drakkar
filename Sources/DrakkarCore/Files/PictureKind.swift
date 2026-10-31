@@ -117,7 +117,8 @@ package struct SVGSyntaxError: Sendable, Hashable {
         {
             return closing.name == innermost ? wellFormed : "<\(innermost)> is not closed before </\(closing.name)>"
         }
-        let after = text.dropFirst(place.column - 1) + lines.dropFirst(place.line).joined(separator: [UInt8(ascii: "\n")])
+        let after =
+            text.dropFirst(place.column - 1) + lines.dropFirst(place.line).joined(separator: [UInt8(ascii: "\n")])
         return after.allSatisfy(isSpace) ? "<\(innermost)> is not closed" : wellFormed
     }
 
@@ -130,7 +131,8 @@ package struct SVGSyntaxError: Sendable, Hashable {
     }
 
     private static func isSpace(_ byte: UInt8) -> Bool {
-        byte == UInt8(ascii: " ") || byte == UInt8(ascii: "\n") || byte == UInt8(ascii: "\r") || byte == UInt8(ascii: "\t")
+        byte == UInt8(ascii: " ") || byte == UInt8(ascii: "\n") || byte == UInt8(ascii: "\r")
+            || byte == UInt8(ascii: "\t")
     }
 }
 

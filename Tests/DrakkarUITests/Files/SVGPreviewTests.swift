@@ -9,7 +9,8 @@ import Testing
 @MainActor
 @Suite("SVG preview in the editor")
 struct SVGPreviewTests {
-    private let mark = #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 40"><rect width="9" height="9"/></svg>"#
+    private let mark =
+        #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 40"><rect width="9" height="9"/></svg>"#
 
     private func eventually(_ condition: () -> Bool) async -> Bool {
         for _ in 0..<250 {

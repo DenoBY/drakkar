@@ -26,7 +26,9 @@ struct PictureKindTests {
 
     @Test("Every image extension gets the image icon")
     func imageIcons() {
-        for name in ["a.png", "a.jpg", "a.jpeg", "a.gif", "a.webp", "a.bmp", "a.tif", "a.tiff", "a.heic", "a.ico", "a.icns"] {
+        for name in [
+            "a.png", "a.jpg", "a.jpeg", "a.gif", "a.webp", "a.bmp", "a.tif", "a.tiff", "a.heic", "a.ico", "a.icns",
+        ] {
             #expect(FileType.of(name) == .image, "\(name)")
         }
         #expect(FileType.of("spec.pdf") == nil)
@@ -53,7 +55,9 @@ struct PictureKindTests {
 
     @Test("Well-formed XML has no syntax error")
     func wellFormed() {
-        #expect(SVGSyntaxError.find(in: Data(#"<svg viewBox="0 0 4 4"><rect width="4" height="4"/></svg>"#.utf8)) == nil)
+        #expect(
+            SVGSyntaxError.find(in: Data(#"<svg viewBox="0 0 4 4"><rect width="4" height="4"/></svg>"#.utf8)) == nil
+        )
     }
 
     @Test("An element left open before another's end tag is named with both tags and the place")

@@ -5,7 +5,9 @@ import DrakkarUI
 import Foundation
 
 /// Files' comparison with the version on disk: typed edits in three lines, then the agent rewrites the same lines
-/// its own way. Show difference waits for a side in each with Apply off; ✓ Use mine chooses yours, ↓ goes only
+/// its own way.
+///
+/// Show difference waits for a side in each with Apply off; ✓ Use mine chooses yours, ↓ goes only
 /// through the differences still waiting, a click on a difference's lines focuses it; once every difference has a
 /// side ↑ ↓ are off and Apply writes the chosen sides.
 enum FilesCompareScenario {
@@ -133,7 +135,9 @@ enum FilesCompareScenario {
             try s.check(!apply.isEnabled, "Apply disabled", got: "enabled")
         }
 
-        let moves = [(1, "to the second"), (2, "to the third"), (1, "round the file past the chosen first to the second")]
+        let moves = [
+            (1, "to the second"), (2, "to the third"), (1, "round the file past the chosen first to the second"),
+        ]
         for (focused, what) in moves {
             try await s.step("Click ↓ (Next difference): \(what)") {
                 try s.user.press(try arrow("Next difference", in: window, s: s))
@@ -198,8 +202,7 @@ enum FilesCompareScenario {
 
     /// The ✓s of one side, one per difference, top to bottom: `Use mine`, or `Use claude's` (`Use disk's` without
     /// an agent) on the agent's side.
-    private static func ticks(_ side: ThreeWayMerge.Side, in window: NSWindow, s: ScenarioContext) throws -> [NSView]
-    {
+    private static func ticks(_ side: ThreeWayMerge.Side, in window: NSWindow, s: ScenarioContext) throws -> [NSView] {
         func isSide(_ label: String) -> Bool {
             side == .mine ? label == "Use mine" : label.hasPrefix("Use ") && label.hasSuffix("'s")
         }

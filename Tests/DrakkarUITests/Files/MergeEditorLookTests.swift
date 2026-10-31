@@ -113,7 +113,9 @@ struct MergeEditorLookTests {
         #expect(!isSame(marker, chrome))
     }
 
-    @Test("The gutters show × » on the left and « × on the right; the side a half-taken conflict waits on, × and append")
+    @Test(
+        "The gutters show × » on the left and « × on the right; the side a half-taken conflict waits on, × and append"
+    )
     func gutterButtons() throws {
         let window = Bench.window(with: FlippedView(), size: NSSize(width: 1400, height: 600))
         defer { window.close() }

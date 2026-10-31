@@ -41,7 +41,8 @@ final class ZoomControl: Surface {
         zoomIn.setAccessibilityLabel("Zoom in")
         actualSize.setAccessibilityLabel("Actual size")
         actualSize.toolTip = "Actual size"
-        for (segment, action) in [(zoomOut, Action.zoomOut), (zoomIn, .zoomIn), (fit, .fit), (actualSize, .actualSize)] {
+        for (segment, action) in [(zoomOut, Action.zoomOut), (zoomIn, .zoomIn), (fit, .fit), (actualSize, .actualSize)]
+        {
             segment.onPress = { [weak self] in self?.onPress?(action) }
         }
         [zoomOut, percent, zoomIn, divider, fit, actualSize].forEach(addSubview)
@@ -85,7 +86,11 @@ final class ZoomControl: Surface {
     override func updateTrackingAreas() {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(
-            NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+            NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                owner: self
+            )
         )
         super.updateTrackingAreas()
     }
@@ -102,7 +107,8 @@ final class ZoomControl: Surface {
         typealias Dims = FilesMetrics
         let edge = Dims.markdownSwitchInset + borderWidth
         let widths = segmentWidths
-        let width = widths.reduce(0, +) + CGFloat(widths.count - 1) * Dims.markdownSwitchInset
+        let width =
+            widths.reduce(0, +) + CGFloat(widths.count - 1) * Dims.markdownSwitchInset
             + Dims.zoomDividerMargin * 2
         return NSSize(width: width + edge * 2, height: Dims.markdownSegmentHeight + edge * 2)
     }
