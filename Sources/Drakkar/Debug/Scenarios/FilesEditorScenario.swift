@@ -12,7 +12,8 @@ import Foundation
 /// ticked; a click on an empty spot of either panel keeps it open; code nested
 /// in code — a template string in JSX — is coloured by what it is; ⇧⌘O in a project without files says what
 /// to type; a dropped final line break is a removal under the last line and a note in Review's diff;
-/// Rollback… in the tree's menu takes a file back.
+/// Rollback… in the tree's menu takes a file back; Rename… there edits the name in place, `↵ rename · Esc cancel`
+/// under the field, and ↵ renames the file on disk.
 enum FilesEditorScenario {
     static let notes = "notes.txt"
     static let cart = "src/cart.py"
@@ -64,12 +65,13 @@ enum FilesEditorScenario {
             "Sources/DrakkarUI/Components/TreeActions.swift",
             "Sources/DrakkarUI/Components/ChangeMapScale.swift",
             "Sources/DrakkarUI/Components/MouseReceiver.swift",
+            "Sources/DrakkarUI/Components/InlineRename.swift",
             "Sources/DrakkarState/TreeNavigation.swift",
             "Sources/DrakkarCore/Highlight/",
         ),
         summary:
             "Files: the tree is the disk, ignored in grey, the eye shows excluded; edit and ⌘S; "
-            + "⇧⌘O opens by name or path:line; ⇧⌘F opens a match"
+            + "⇧⌘O opens by name or path:line; ⇧⌘F opens a match; Rename… in the tree renames on disk"
     ) { s in
         let repo = try await s.prepare(
             "Make shop: src/, notes.txt, ignored .env, logs/, build/ and node_modules/, empty drafts/ and dust/"
@@ -434,6 +436,8 @@ enum FilesEditorScenario {
             _ = try s.ui.treeRow(dotenv, in: window)
         }
 
+        try await renameInTree(repo: repo, window: window, s: s)
+
         try await s.step("Right-click \(dotenv) in the tree again") {
             try s.user.rightClick(try s.ui.treeRow(dotenv, in: window))
         } expect: {
@@ -442,6 +446,41 @@ enum FilesEditorScenario {
         }
 
         try await openFileWithoutFiles(s: s)
+    }
+
+    /// Rename… in the tree's menu turns notes.txt into a field with `↵ rename · Esc cancel` under it; a new
+    /// name and ↵ rename the file on disk, its text kept.
+    private static func renameInTree(repo: URL, window: NSWindow, s: ScenarioContext) async throws {
+        let renamed = "todo.txt"
+        let text = try s.disk.read(notes, in: repo)
+        try await s.step("Right-click \(notes) in the tree") {
+            try s.user.rightClick(try s.ui.treeRow("\(notes) · modified", in: window))
+        } expect: {
+            _ = try s.ui.menuItem("Rename…", in: window)
+        }
+
+        try await s.step("Click Rename…") {
+            try s.user.press(try s.ui.menuItem("Rename…", in: window))
+        } expect: {
+            try s.check(window.firstResponder is NSTextView, "the name field focused", got: s.ui.focus(in: window))
+            _ = try s.ui.label("↵ rename · Esc cancel", in: window)
+        }
+        await s.shot("tree-rename", of: window)
+
+        try await s.step("Type \(renamed) and press Return") {
+            s.user.type("\(renamed)\n", in: window)
+        } expect: {
+            try s.check(!s.disk.exists(repo.appending(path: notes)), "\(notes) gone from disk", got: "still there")
+            try ScenarioCheckFailure.requireEqual(try s.disk.read(renamed, in: repo), text, "\(renamed) on disk")
+            let rows = s.ui.treeRowNames(in: window)
+            let shown = rows.contains { $0 == renamed || $0.hasPrefix("\(renamed) · ") }
+            try s.check(shown, "a tree row \(renamed)", got: "\(rows)")
+            try s.check(
+                s.ui.labels("↵ rename · Esc cancel", in: window).isEmpty,
+                "the name field closed",
+                got: "still open"
+            )
+        }
     }
 
     /// Fails when a piece of the editor's text is not coloured as `roles` says.

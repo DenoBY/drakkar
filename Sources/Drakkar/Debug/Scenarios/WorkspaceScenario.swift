@@ -37,10 +37,13 @@ enum WorkspaceScenario {
             "Sources/DrakkarState/Project/ProjectStore+RowMenu.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Delete.swift",
             "Sources/DrakkarState/Review/ReviewStore+AgentDelete.swift",
+            "Sources/DrakkarUI/Window/ProjectPickerMenu.swift",
+            "Sources/DrakkarUI/Components/KeyHintLine.swift",
             "Scripts/fake-claude.sh",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
-            "Open a repository: New claude tab runs the stand-in claude, branch main; New workspace fix-login from the "
+            "Open a repository: + lists it in OPEN PROJECTS, a search shows Esc clear, Esc clears it and Esc again "
+            + "closes; New claude tab runs the stand-in claude, branch main; New workspace fix-login from the "
             + "form, ↵ in its name field: Set up workspaces for shop? answered Nothing to set up; worktree, branch, "
             + "row, tab; the lit row, no tooltip; an agent's workspace listed in WORKSPACES; claude deletes another "
             + "with delete_workspace, refused while its agent starts; claude in fix-login leaves tail | ugrep running; "
@@ -55,6 +58,8 @@ enum WorkspaceScenario {
         let project = try s.ui.project(at: repo)
 
         await s.shot("opened", of: window)
+
+        try await projectPicker(window: window, s: s)
 
         var claude: PaneModel?
         try await s.step("Click New claude tab") {
@@ -651,5 +656,44 @@ enum WorkspaceScenario {
         try s.requireInsideRoot(folder, "the trash folder")
         let branches = try await s.disk.branches(of: repo)
         try s.check(branches.contains(branch), "\(branch) kept until the purge", got: branches.joined(separator: ", "))
+    }
+
+    /// "+" in the title bar opens the project picker with shop in OPEN PROJECTS; a search shows `Esc clear`,
+    /// Esc clears it and a second Esc closes the picker.
+    private static func projectPicker(window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Click + (Open a project)") {
+            let open = s.ui.views(in: window).compactMap { $0 as? ChromeButton }
+                .first { $0.toolTip?.hasPrefix("Open a project") == true }
+            try s.user.press(try s.found(open, "the + of the title bar"))
+        } expect: {
+            _ = try s.ui.label("OPEN PROJECTS", in: window)
+            try s.check(
+                s.ui.labels("Esc clear", in: window).isEmpty,
+                "no Esc clear before a search",
+                got: "shown"
+            )
+            try s.check(window.firstResponder is NSTextView, "the search focused", got: s.ui.focus(in: window))
+        }
+
+        try await s.step("Type “sh”") {
+            s.user.type("sh", in: window)
+        } expect: {
+            _ = try s.ui.label("Esc clear", in: window)
+            _ = try s.ui.label("OPEN PROJECTS", in: window)
+        }
+        await s.shot("project-picker", of: window)
+
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(s.ui.labels("Esc clear", in: window).isEmpty, "the search cleared", got: "Esc clear shown")
+            _ = try s.ui.label("OPEN PROJECTS", in: window)
+        }
+
+        try await s.step("Press Esc on the empty search") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(s.ui.labels("OPEN PROJECTS", in: window).isEmpty, "the picker closed", got: "still open")
+        }
     }
 }

@@ -16,8 +16,9 @@ import Foundation
 /// `SessionEnd`. A copy whose branch git merges into main from a terminal reads `clean` once the app sees
 /// main move; one still on the branch the hook made goes by itself then, after its subagent stopped
 /// unmerged, without Clean up, and so does one whose subagent renamed that branch (`git branch -m`), its
-/// row naming the new branch. A copy the hook added in the agents folder is an agent worktree before its
-/// marker is written, never a row of WORKSPACES.
+/// row naming the new branch; a clean one on a branch of its own stays until Clean up, which asks first. A
+/// copy the hook added in the agents folder is an agent worktree before its marker is written, never a row of
+/// WORKSPACES.
 ///
 /// A copy made from a workspace gets the project's copy list from that workspace, without setup, with
 /// the workspace's `.drakkar/` that git does not see, and its `.claude/settings.local.json`, with no
@@ -53,6 +54,8 @@ enum AgentCopiesScenario {
             "Sources/DrakkarUI/Review/ReviewTargetMenu.swift",
             "Sources/DrakkarState/Agents/AppStore+AgentCopyFiles.swift",
             "Sources/DrakkarCore/Worktrees/WorktreeClassifier.swift",
+            "Sources/DrakkarUI/Workspaces/CleanCopiesDialog.swift",
+            "Sources/DrakkarUI/Components/KeyHintLine.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "A subagent's copy shows as ⑂ 1 agent worktree under YOUR BRANCH, working while its subagent runs; "
@@ -64,7 +67,8 @@ enum AgentCopiesScenario {
             + "while its claude lives and goes when ⌘W closes that claude's tab; a copy whose branch git "
             + "merges into main from a terminal reads clean, not unmerged, and one on the hook's branch goes by "
             + "itself once main fast-forwards to it after its subagent stopped, as does one whose subagent "
-            + "renamed that branch, its row naming the new one; a copy made by the real "
+            + "renamed that branch, its row naming the new one; Clean up asks Delete 1 clean agent worktree? under "
+            + "⌘↵ delete · Esc cancel and ⌘↵ takes the merged copy; a copy made by the real "
             + "worktree-create hook from a workspace's claude gets vendor/ and .claude/settings.local.json of "
             + ".worktreeinclude and the .drakkar/ scripts git does not see from that workspace, without setup, and "
             + "no .claude link under a folder-only .claude/ pattern; a copy in the agents folder is an agent "
@@ -225,9 +229,10 @@ enum AgentCopiesScenario {
         try await declinedCall(repo: repo, window: window, project: project, pane: pane, s: s)
         try await strayProcess(repo: repo, window: window, project: project, pane: pane, s: s)
         try await closedWithItsTab(repo: repo, window: window, project: project, other: pane, s: s)
-        try await mergedFromTerminal(repo: repo, window: window, project: project, pane: pane, s: s)
+        let merged = try await mergedFromTerminal(repo: repo, window: window, project: project, pane: pane, s: s)
         try await goneOnceMerged(repo: repo, window: window, project: project, pane: pane, s: s)
         try await goneOnceRenamedMerged(repo: repo, window: window, project: project, pane: pane, s: s)
+        try await cleanUp(merged, window: window, s: s)
         try await filesFromWorkspace(repo: repo, window: window, project: project, s: s)
         try await beforeItsMarker(repo: repo, project: project, pane: pane, s: s)
     }
@@ -592,7 +597,7 @@ enum AgentCopiesScenario {
         project: ProjectStore,
         pane: PaneModel,
         s: ScenarioContext
-    ) async throws {
+    ) async throws -> URL {
         // A branch of its own: the automatic removal takes only a copy on the marker's, and this one
         // must stay once it holds nothing main lacks. Its row then reads the branch.
         let branch = "mine-\(mergedName)"
@@ -630,6 +635,7 @@ enum AgentCopiesScenario {
             try s.check(s.disk.exists(copy), "the copy kept: it is on a branch of its own", got: "removed")
         }
         await s.shot("merged-from-terminal", of: window)
+        return copy
     }
 
     static let goneName = "agent-a22"
@@ -730,6 +736,42 @@ enum AgentCopiesScenario {
             _ = try s.ui.sidebarButton("1 agent worktree", in: window)
         }
         await s.shot("gone-once-renamed-merged", of: window)
+    }
+
+    // MARK: - Clean up
+
+    /// Clean up on `⑂ 1 agent worktree` asks before it takes the copy git merged into main from a terminal,
+    /// which stayed `clean` on a branch of its own; the deletion confirms on ⌘↵ only.
+    private static func cleanUp(_ copy: URL, window: NSWindow, s: ScenarioContext) async throws {
+        let question = "Delete 1 clean agent worktree?"
+        try await s.step("Look at ⑂ 1 agent worktree with its clean copy") {
+        } expect: {
+            try s.check(s.disk.exists(copy), "\(mergedName) still there", got: "removed")
+            _ = try s.ui.button("Clean up", in: window, inside: try s.ui.sidebarButton("1 agent worktree", in: window))
+        }
+
+        try await s.step("Click Clean up") {
+            let group = try s.ui.sidebarButton("1 agent worktree", in: window)
+            try s.user.press(try s.ui.button("Clean up", in: window, inside: group))
+        } expect: {
+            let dialog = try s.ui.requireDialog(question, in: window)
+            let run = try s.ui.button("Delete 1", in: window, inside: dialog)
+            try s.check(run.isEnabled, "Delete 1 enabled", got: "disabled")
+            _ = try s.ui.label("⌘↵ delete · Esc cancel", in: window, inside: dialog)
+        }
+        await s.shot("clean-up", of: window)
+
+        try await s.step("Press ⌘↵ to delete", within: .seconds(30)) {
+            try s.user.press("\r", .command, in: window)
+        } expect: {
+            try s.check(s.ui.dialog(question, in: window) == nil, "the dialog closed", got: "still open")
+            try s.check(!s.disk.exists(copy), "\(mergedName)'s folder gone", got: "it is still there")
+            try s.check(
+                (try? s.ui.sidebarButton("1 agent worktree", in: window)) == nil,
+                "no ⑂ row in the sidebar",
+                got: "the row"
+            )
+        }
     }
 
     // MARK: - Files from the workspace
