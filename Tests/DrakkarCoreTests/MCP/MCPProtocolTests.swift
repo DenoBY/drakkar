@@ -188,6 +188,16 @@ struct MCPProtocolTests {
         #expect(bare == .callTool(id: .number(5), name: "workspace_info", arguments: [:]))
     }
 
+    @Test("tools/call of a backlog tool reaches the handler")
+    func backlogToolCall() {
+        for name in BacklogMCPTools.names {
+            let call = step(
+                #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"\#(name)","arguments":{"number":12}}}"#
+            )
+            #expect(call == .callTool(id: .number(7), name: name, arguments: ["number": 12]))
+        }
+    }
+
     @Test("tools/call of an unknown tool, without a name or with non-object arguments is invalid params")
     func badToolCall() throws {
         for body in [

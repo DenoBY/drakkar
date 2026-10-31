@@ -80,7 +80,7 @@ package enum MCPProtocol {
     package static func step(
         for body: Data,
         knownTools: Set<String> = DrakkarMCPTools.names.union(FlowMCPTools.names)
-            .union(WorkspaceSettingsMCPTools.names)
+            .union(WorkspaceSettingsMCPTools.names).union(BacklogMCPTools.names)
     ) -> Step {
         guard let json = try? JSONDecoder().decode(LSPAny.self, from: body) else {
             return .rejected(

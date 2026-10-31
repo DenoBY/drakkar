@@ -31,19 +31,23 @@ package struct WorkspaceTaskArguments: Sendable, Hashable {
     package var base: Base
     /// The projects the task changes, in the order of the folder's projects; empty in a single repository.
     package var projects: [Project]
+    /// The number of the backlog task the workspace is for; `nil` for none.
+    package var backlogTask: Int?
 
     package init(
         task: String,
         name: String,
         type: String? = nil,
         base: Base = .parent,
-        projects: [Project] = []
+        projects: [Project] = [],
+        backlogTask: Int? = nil
     ) {
         self.task = task
         self.name = name
         self.type = type
         self.base = base
         self.projects = projects
+        self.backlogTask = backlogTask
     }
 
     /// What is wrong with the arguments, in one sentence for the agent.
@@ -105,6 +109,13 @@ package struct WorkspaceTaskArguments: Sendable, Hashable {
             return .failure(ParseError("\(place).base must be a branch or commit, not an option."))
         }
         let base = base(text(object["base"]))
+        var backlogTask: Int?
+        if let value = object["backlog_task"], !value.isNull {
+            guard let number = value.intValue, number > 0 else {
+                return .failure(ParseError("\(place).backlog_task must be a task number, 12 for task #12."))
+            }
+            backlogTask = number
+        }
         let projects: [Project]
         switch taskProjects(of: object, from: base, place: place, rootProjects: rootProjects) {
         case .success(let named): projects = named
@@ -116,7 +127,8 @@ package struct WorkspaceTaskArguments: Sendable, Hashable {
                 name: name,
                 type: text(object["type"]),
                 base: base,
-                projects: projects
+                projects: projects,
+                backlogTask: backlogTask
             )
         )
     }

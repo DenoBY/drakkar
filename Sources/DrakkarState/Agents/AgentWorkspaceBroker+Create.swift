@@ -23,10 +23,9 @@ extension AgentWorkspaceBroker {
     func createWorkspaces(_ arguments: [String: LSPAny], for info: AgentInfo, agentID: String) async -> MCPToolResult {
         guard app?.settings.agentsCanCreateWorkspaces ?? false else { return .error(Self.creationOff) }
         let tasks: [WorkspaceTaskArguments]
-        let rootProjects = Self.rootProjects(of: info.project)
-        switch WorkspaceTaskArguments.parse(arguments, rootProjects: rootProjects) {
+        switch await checkedTasks(arguments, in: info.project) {
         case .success(let parsed): tasks = parsed
-        case .failure(let error): return .error(error.message)
+        case .failure(let refusal): return .error(refusal.message)
         }
         let project = info.project
         let asked = tasks.map(Self.request(from:))
@@ -74,6 +73,27 @@ extension AgentWorkspaceBroker {
             }
         }
         return MCPToolResult(text: text, isError: !made)
+    }
+
+    /// Why the tasks of a `create_workspaces` call are refused.
+    struct TasksRefusal: Error {
+        let message: String
+    }
+
+    /// Reads the tasks of a `create_workspaces` call and checks the backlog tasks they name.
+    private func checkedTasks(
+        _ arguments: [String: LSPAny],
+        in project: ProjectStore
+    ) async -> Result<[WorkspaceTaskArguments], TasksRefusal> {
+        switch WorkspaceTaskArguments.parse(arguments, rootProjects: Self.rootProjects(of: project)) {
+        case .success(let tasks):
+            if let refusal = await backlogRefusal(of: tasks, in: project) {
+                return .failure(TasksRefusal(message: refusal))
+            }
+            return .success(tasks)
+        case .failure(let error):
+            return .failure(TasksRefusal(message: error.message))
+        }
     }
 
     /// The lines that say which workspaces made in `project` are not set up: in a folder of several
@@ -161,7 +181,8 @@ extension AgentWorkspaceBroker {
             name: task.name,
             type: task.type,
             base: base(task.base),
-            projects: task.projects.map { ChildWorkspaceProject(name: $0.name, base: base($0.base)) }
+            projects: task.projects.map { ChildWorkspaceProject(name: $0.name, base: base($0.base)) },
+            backlogTask: task.backlogTask
         )
     }
 
