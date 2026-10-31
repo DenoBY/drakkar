@@ -460,7 +460,7 @@ private final class GroupHeading: NSView {
 }
 
 /// One task of the list: `#31`, its label, its projects, its title, its workspace with the agent's dot, its time.
-private final class BacklogRowView: NSView {
+final class BacklogRowView: NSView {
     var onSelect: (() -> Void)?
     var onOpen: (() -> Void)?
     var onMenu: ((NSEvent) -> Void)?
@@ -557,13 +557,27 @@ private final class BacklogRowView: NSView {
         let chipSize = label.fittingSize
         label.frame = NSRect(x: x, y: (height - chipSize.height) / 2, width: chipSize.width, height: chipSize.height)
         x += Dims.labelColumn + Dims.columnGap
-        let fixed =
-            Dims.numberColumn + Dims.labelColumn + Dims.statusColumn + Dims.timeColumn + Dims.columnGap * 5
-        let rest = max(Dims.titleMinWidth, inner - fixed)
-        let hasRight = !(placeLabel.isHidden && word.isHidden)
+        // In a narrow list the columns right of the title give way to its minimum instead of drawing over it:
+        // the workspace narrows to nothing, then the time and, past that, the workspace and status drop.
+        let span = inner - (x - Dims.rowPadding)
+        let rightCell = Dims.statusColumn + Dims.columnGap * 2
+        let timeCell = Dims.timeColumn + Dims.columnGap
+        let showsRight = !(placeLabel.isHidden && word.isHidden) && span - rightCell >= Dims.titleMinWidth
+        let titleSpan = span - (showsRight ? rightCell : 0)
+        let showsTime = titleSpan - timeCell >= Dims.titleMinWidth
+        let rest = max(0, titleSpan - (showsTime ? timeCell : 0))
+        if showsTime {
+            put(time, x: bounds.width - Dims.rowPadding - Dims.timeColumn, width: Dims.timeColumn)
+        } else {
+            time.frame = .zero
+        }
+        guard showsRight else {
+            [branchMark, placeLabel, dot, word].forEach { $0.frame = .zero }
+            layoutTitle(x: x, width: rest)
+            return
+        }
         let workspaceWidth = min(Dims.workspaceColumn, max(0, rest - Dims.titleMinWidth))
-        let titleCell = hasRight ? rest - workspaceWidth : rest + Dims.statusColumn + Dims.columnGap * 2
-        layoutTitle(x: x, width: titleCell)
+        layoutTitle(x: x, width: rest - workspaceWidth)
         x += rest - workspaceWidth + Dims.columnGap
         if !placeLabel.isHidden {
             let markWidth = branchMark.fittingWidth
@@ -579,7 +593,6 @@ private final class BacklogRowView: NSView {
         } else {
             put(word, x: x, width: Dims.statusColumn)
         }
-        put(time, x: bounds.width - Dims.rowPadding - Dims.timeColumn, width: Dims.timeColumn)
     }
 
     /// The projects, as many as leave the title its minimum, then `+N`; the title in the rest.
