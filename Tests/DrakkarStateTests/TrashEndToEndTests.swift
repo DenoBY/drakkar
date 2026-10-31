@@ -340,7 +340,6 @@ struct TrashEndToEndTests {
         record.deletedAt -= 10
         try WorktreeTrash.save(record)
 
-        await disk.app.shutdown()
         await disk.relaunch()
         project = try #require(disk.app.project(at: repo))
         await project.refreshGit()

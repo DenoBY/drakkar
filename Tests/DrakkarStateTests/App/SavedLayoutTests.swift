@@ -109,6 +109,25 @@ struct SavedLayoutTests {
         #expect(harness.appState.saved.withLock { $0?.windows.first?.projects } == [layout])
     }
 
+    @Test("A save still being written at quit lands before the state of the quit, not over it")
+    func quitWhileSaving() async {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        harness.appState.holdsNextSave.withLock { $0 = true }
+        harness.store.resizeSidebar(to: 200)
+        #expect(await eventually { harness.appState.isHoldingSave })
+        let slowWrite = harness.store.stateWrite
+
+        harness.store.resizeSidebar(to: 300)
+        let quitting = Task { await harness.store.shutdown() }
+        // The quit's write is made while the slow one still waits.
+        #expect(await eventually { harness.store.stateWrite != slowWrite })
+        harness.appState.releaseHeldSave()
+        await quitting.value
+        await slowWrite?.value
+        #expect(harness.appState.saved.withLock { $0?.panels.sidebarWidth } == 300)
+    }
+
     @Test("Saved tabs of a project removed from Welcome are forgotten at launch once its folder is gone")
     func removedProjectFolderGone() async throws {
         let harness = Harness()
