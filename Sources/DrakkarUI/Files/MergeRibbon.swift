@@ -79,6 +79,19 @@ enum MergeRibbon {
         )
     }
 
+    /// A solid line a dot thick through `gutter`: flat in the point above the border `start` up to `bend`, an S across
+    /// it, flat in the point above the border `end` on to the gutter's far edge.
+    static func line(through gutter: Range<CGFloat>, bend: Range<CGFloat>, from start: CGFloat, to end: CGFloat)
+        -> CGPath
+    {
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: gutter.lowerBound, y: start - Dims.dot / 2))
+        path.addLine(to: CGPoint(x: bend.lowerBound, y: start - Dims.dot / 2))
+        addS(to: path, ending: CGPoint(x: bend.upperBound, y: end - Dims.dot / 2))
+        path.addLine(to: CGPoint(x: gutter.upperBound, y: end - Dims.dot / 2))
+        return path
+    }
+
     /// The dash pattern of a dotted line `length` long across `bend`, stretched or squeezed a little so that it
     /// starts and ends in step with the grid of dots; and how far into the pattern it starts.
     static func dashes(length: CGFloat, across bend: Range<CGFloat>) -> (lengths: [CGFloat], phase: CGFloat) {

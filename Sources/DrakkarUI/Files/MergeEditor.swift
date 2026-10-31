@@ -1035,11 +1035,7 @@ private final class MergeEditorCanvas: ClipWidthView {
     }
 
     private static func colors(_ lines: [String], language: SyntaxLanguage?) -> [[SyntaxToken]] {
-        guard let language else { return [] }
-        return DiffSyntaxColors.perLine(
-            SyntaxHighlighter.tokens(in: lines.joined(separator: "\n"), language: language),
-            lines
-        )
+        language.map { DiffSyntaxColors.highlight(lines, language: $0) } ?? []
     }
 
     // MARK: The result's lines
@@ -1453,7 +1449,7 @@ private final class MergeEditorCanvas: ClipWidthView {
                 drawRows(span, across: across, canvasX: codeX, paint: look.paint(of: side), context: context)
             }
             let lines = band.lines.of(column)
-            for offset in Self.offsets(of: lines.count, from: span.lowerBound, crossing: rect) {
+            for offset in ColumnLayout.rows(lines.count, from: span.lowerBound, crossing: rect) {
                 let line = lines.lowerBound + offset
                 let top = span.lowerBound + CGFloat(offset) * Dims.row
                 let key = PreparedKey(side: side, line: line, word: fill == nil ? nil : look?.word)
@@ -1473,14 +1469,6 @@ private final class MergeEditorCanvas: ClipWidthView {
                 context.restoreGState()
             }
         }
-    }
-
-    /// Which of `count` rows from `top` cross `rect`.
-    private static func offsets(of count: Int, from top: CGFloat, crossing rect: NSRect) -> Range<Int> {
-        let row = MergeEditorMetrics.row
-        let first = max(0, Int(((rect.minY - top) / row).rounded(.down)))
-        let last = min(count, Int(((rect.maxY - top) / row).rounded(.up)))
-        return first..<max(first, last)
     }
 
     private func prepare(_ key: PreparedKey, words: [Range<Int>]) -> DiffLineRenderer.Line {
@@ -1526,7 +1514,7 @@ private final class MergeEditorCanvas: ClipWidthView {
         let currentLine = currentConflictStart(in: column)
         for (band, span) in bands(of: column, crossing: rect, shift: rowShift(column)) {
             let lines = band.lines.of(column)
-            for offset in Self.offsets(of: lines.count, from: span.lowerBound, crossing: rect) {
+            for offset in ColumnLayout.rows(lines.count, from: span.lowerBound, crossing: rect) {
                 let line = lines.lowerBound + offset
                 let text = NSAttributedString(string: "\(line + 1)", attributes: line == currentLine ? current : plain)
                 let size = text.size()

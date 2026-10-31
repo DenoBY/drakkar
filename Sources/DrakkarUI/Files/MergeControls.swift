@@ -21,10 +21,10 @@ final class IconButton: NSControl {
     var onPress: (() -> Void)?
     /// The icon's colour at rest and while hovered.
     var idle: RGBA {
-        didSet { needsDisplay = true }
+        didSet { if idle != oldValue { needsDisplay = true } }
     }
     var hover: RGBA {
-        didSet { needsDisplay = true }
+        didSet { if hover != oldValue { needsDisplay = true } }
     }
     /// What VoiceOver reads after the label: the button's state, such as a chosen side.
     var accessibleValue: String?

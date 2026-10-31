@@ -122,6 +122,14 @@ struct ColumnLayout: Equatable {
         tops.indices.contains(line) ? tops[line] : nil
     }
 
+    /// Which of `count` rows one under another from `top` cross `rect`, by their offset from the first.
+    static func rows(_ count: Int, from top: CGFloat, crossing rect: NSRect) -> Range<Int> {
+        let row = MergeEditorMetrics.row
+        let first = max(0, Int(((rect.minY - top) / row).rounded(.down)))
+        let last = min(count, Int(((rect.maxY - top) / row).rounded(.up)))
+        return first..<max(first, last)
+    }
+
     /// Puts `lines` one under another under the rows so far, as the column's part of a band.
     mutating func lay(_ lines: Range<Int>) {
         let top = bottom
@@ -509,9 +517,15 @@ struct MergeEditorColumns: Equatable {
     /// Lays the parts out across `width` for line numbers up to `maxNumber`.
     init(width: CGFloat, maxNumber: Int) {
         self.width = width
+        numberWidth = Self.numberWidth(maxNumber: maxNumber)
+    }
+
+    /// Width of a column of line numbers up to `maxNumber`: as wide as its digits, at least
+    /// ``MergeEditorMetrics/numberSlot``.
+    static func numberWidth(maxNumber: Int) -> CGFloat {
         let digits = CGFloat(String(max(maxNumber, 1)).count)
         let advance = ("0" as NSString).size(withAttributes: [.font: MergeEditorFonts.number]).width
-        numberWidth = max(MergeEditorMetrics.numberSlot, (digits * advance).rounded(.up))
+        return max(MergeEditorMetrics.numberSlot, (digits * advance).rounded(.up))
     }
 
     private var leftGutterWidth: CGFloat {
