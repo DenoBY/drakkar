@@ -70,11 +70,16 @@ package struct FlowLineArguments: Sendable, Hashable {
     /// - Parameters:
     ///   - id: The line's id.
     ///   - existing: The line with that id now, `nil` for a new line.
+    ///   - reserved: The words no name in the line may start with (``FlowSlug/isValid(_:reserved:)``).
     /// - Returns: The line.
     /// - Throws: `FlowToolArgumentError`: a new line without a kind or text, a line that starts
     ///   running a command or a check (new, a new kind or a new `action`) without `about`, or the
     ///   file's problem, such as `reviewer.md: unknown model "opuss"`.
-    package func line(id: String, replacing existing: FlowLine?) throws(FlowToolArgumentError) -> FlowLine {
+    package func line(
+        id: String,
+        replacing existing: FlowLine?,
+        reserved: [String]
+    ) throws(FlowToolArgumentError) -> FlowLine {
         var (header, body) = try start(from: existing)
         // A finish check that stops handing work to a role drops the role, as the file allows no role then.
         if let action = fields["action"], action != "hand-to", fields["role"] == nil {
@@ -95,7 +100,7 @@ package struct FlowLineArguments: Sendable, Hashable {
         if let text { body = text }
         let line: FlowLine
         do {
-            line = try FlowFile.parseLine(FlowFile.text(header: header, body: body), id: id)
+            line = try FlowFile.parseLine(FlowFile.text(header: header, body: body), id: id, reserved: reserved)
         } catch {
             throw FlowToolArgumentError(error.description)
         }

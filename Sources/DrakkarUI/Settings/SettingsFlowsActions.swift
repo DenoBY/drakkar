@@ -114,7 +114,7 @@ final class FlowsPageUI {
     func duplicate(_ id: String, in slug: String) {
         saves.run { [self] in
             guard let flow = flows.flow(slug), let original = flow.line(id), !original.isPluginLine else { return }
-            let copy = FlowsPage.duplicate(original, in: flow)
+            let copy = FlowsPage.duplicate(original, in: flow, reserved: flows.reservedNames)
             let approves = !flows.isAwaitingApproval(id, in: slug)
             await perform("duplicate", line: id) { [flows, state] in
                 try await flows.saveLine(copy, in: slug, approvedByUser: approves)
@@ -233,7 +233,7 @@ final class FlowsPageUI {
                 guard let flow else { return }
                 state.importNote = .init(
                     flow: flow,
-                    text: FlowsPage.importProblem(error, action: "undo"),
+                    text: FlowsPage.importProblem(error, action: "undo", dialect: flows.dialect),
                     isProblem: true
                 )
             }
@@ -272,7 +272,7 @@ final class FlowsPageUI {
             } catch {
                 state.problem = FlowProblem(
                     line: id,
-                    text: "Couldn’t update: " + FlowsPage.importProblem(error, action: "update")
+                    text: "Couldn’t update: " + FlowsPage.importProblem(error, action: "update", dialect: flows.dialect)
                 )
             }
         }

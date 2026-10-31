@@ -58,7 +58,7 @@ struct FlowPluginImporterTests {
         #expect(stage.slug == "team-conventions")
         #expect(stage.contents.skills.count == 3)
         #expect(stage.contents.agents.count == 1)
-        #expect(stage.contents.detail == "3 skills, 1 agent")
+        #expect(stage.contents.detail(agent: .claude) == "3 skills, 1 agent")
         #expect(!stage.contents.needsAllow)
         #expect(stage.allowKey == nil)
 
@@ -156,7 +156,7 @@ struct FlowPluginImporterTests {
 
         let stage = try await importer.stage(folder: source)
         #expect(stage.contents.needsAllow)
-        #expect(stage.contents.detail == "3 skills, 1 agent, hooks, MCP, bin")
+        #expect(stage.contents.detail(agent: .claude) == "3 skills, 1 agent, hooks, MCP, bin")
         #expect(stage.contents.runsText.contains("Hook PreToolUse (Bash): ./check.sh"))
         #expect(stage.contents.runsText.contains("bin/tool"))
         #expect(stage.contents.runsText.contains("MCP server docs: npx docs-server"))
@@ -473,7 +473,7 @@ struct FlowPluginImporterTests {
                 FlowPluginItem(name: "reviewer", description: "Reviews"),
             ]
         )
-        #expect(contents.detail == "5 skills, 2 agents")
+        #expect(contents.detail(agent: .claude) == "5 skills, 2 agents")
     }
 
     @Test("A plugin named drakkar is refused")

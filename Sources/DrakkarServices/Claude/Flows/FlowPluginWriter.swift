@@ -72,7 +72,11 @@ package actor FlowPluginWriter: FlowPlugins {
         var path = root.standardizedFileURL.path(percentEncoded: false)
         if path.count > 1, path.hasSuffix("/") { path.removeLast() }
         let digest = SHA256.hash(data: Data(path.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
-        let name = FlowSlug.make(from: root.lastPathComponent, fallback: "project")
+        let name = FlowSlug.make(
+            from: root.lastPathComponent,
+            fallback: "project",
+            reserved: ClaudeFlowDialect.reservedNames
+        )
         return "\(name.prefix(32))-\(digest)"
     }
 
@@ -129,7 +133,9 @@ package actor FlowPluginWriter: FlowPlugins {
         let folder = projectFolder(forProject: root)
         var kept: Set<String> = [Self.pluginName]
         for plugin in plugins {
-            guard FlowSlug.isValid(plugin.name), kept.insert(plugin.name).inserted else {
+            guard FlowSlug.isValid(plugin.name, reserved: ClaudeFlowDialect.reservedNames),
+                kept.insert(plugin.name).inserted
+            else {
                 Self.log.error("An imported plugin's name clashes; it is not linked")
                 continue
             }

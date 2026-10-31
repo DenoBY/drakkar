@@ -57,6 +57,11 @@ package struct ClaudeFlowDialect: FlowDialect {
     /// Claude Code keeps hook context small, so longer rules are cut.
     package var rulesLimit: Int { 10_000 }
 
+    package var reservedNames: [String] { Self.reservedNames }
+
+    /// The prefixes Claude Code refuses in the names of plugins' skills and agents.
+    static let reservedNames = ["claude", "anthropic"]
+
     /// Holds the finish and asks claude to hand the reply's changes to the role `role`.
     ///
     /// - Parameters:
@@ -143,6 +148,7 @@ package struct ClaudeFlowDialect: FlowDialect {
 
     // MARK: - Words
 
+    package var agent: AgentKind { .claude }
     package var product: String { "Claude Code" }
     package var pluginKind: String { "Claude plugin" }
     package var pluginManifest: String { ".claude-plugin/plugin.json" }

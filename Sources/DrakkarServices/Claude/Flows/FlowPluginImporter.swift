@@ -239,7 +239,9 @@ package actor FlowPluginImporter: FlowPluginImports {
         do {
             if let link = Self.outsideLinks(in: staging).first { throw FlowPluginError.linksOut(link) }
             let contents = try Self.contents(of: staging)
-            let slug = fixed ?? FlowSlug.make(from: contents.name, fallback: "plugin")
+            let slug =
+                fixed
+                ?? FlowSlug.make(from: contents.name, fallback: "plugin", reserved: ClaudeFlowDialect.reservedNames)
             if slug == FlowPluginWriter.pluginName || contents.name.lowercased() == FlowPluginWriter.pluginName {
                 throw FlowPluginError.reservedName(contents.name)
             }
@@ -336,7 +338,9 @@ package actor FlowPluginImporter: FlowPluginImports {
         do {
             try write(updated)
         } catch {
-            Self.log.error("Forgetting an imported plugin failed: \(error.message, privacy: .private)")
+            Self.log.error(
+                "Forgetting an imported plugin failed: \(error.message(dialect: ClaudeFlowDialect()), privacy: .private)"
+            )
         }
         removeUnusedCopies(of: slug)
     }

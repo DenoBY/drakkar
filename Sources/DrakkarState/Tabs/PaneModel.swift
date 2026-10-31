@@ -34,7 +34,7 @@ package struct PaneExit: Sendable, Hashable {
     package var date: Date
 }
 
-/// An agent pane whose workspace was deleted, merged first or not: its claude ended, the last screen
+/// An agent pane whose workspace was deleted, merged first or not: its agent ended, the last screen
 /// stays until the tab is closed or the conversation resumes in another folder.
 package struct PaneRetirement: Sendable, Hashable {
     /// The name of the deleted copy, `ring-buffer`.
@@ -85,21 +85,21 @@ package final class PaneModel: Identifiable {
     package internal(set) var status: AgentStatus = .idle
     /// From launch until the agent's first hook event: the row says "starting".
     ///
-    /// An agent launched with its prompt starts until that prompt is submitted, past its `SessionStart`.
+    /// An agent launched with its prompt starts until that prompt is submitted, past its session start.
     package internal(set) var isStarting = false
-    /// True from a launch with its prompt already sent until the agent's first event after `SessionStart`.
+    /// True from a launch with its prompt already sent until the agent's first event after its session start.
     var startsWithPrompt = false
-    /// Set for a moment after the registry made the agent idle, until its next hook event: the `Stop` of its
-    /// turn may come just after.
+    /// Set for a moment after the registry made the agent idle, until its next event: the end of its turn may
+    /// come just after.
     var idleSettle: UUID?
     /// The tool the agent waits on or runs, such as `Bash`.
     package internal(set) var statusDetail: String?
     /// What the agent asks of the user while it needs them, from the event that asked; `nil` when that
     /// event did not tell.
     package internal(set) var ask: AgentAsk?
-    /// Claude Code session the pane runs.
+    /// The agent's session the pane runs.
     package internal(set) var sessionID: String?
-    /// Title the session got from `/rename` or Claude Code.
+    /// Title the session got from the user or the agent.
     package internal(set) var sessionTitle: String?
     /// What the agent last reported for the status line: context and limits; `nil` until its first update
     /// and after it ends.
@@ -107,7 +107,7 @@ package final class PaneModel: Identifiable {
     /// Title the program set in the terminal.
     package var terminalTitle = "" {
         didSet {
-            // claude retitles itself as a resumed session loads, long after it starts; its hooks and its
+            // An agent retitles itself as a resumed session loads, long after it starts; its hooks and its
             // exit tell when it works.
             guard terminalTitle != oldValue, kind == .shell else { return }
             let now = Date()
@@ -144,7 +144,7 @@ package final class PaneModel: Identifiable {
     /// Set once the pane's workspace was deleted: nothing runs or starts in its folder again, only Resume
     /// in another one.
     package internal(set) var retirement: PaneRetirement?
-    /// True while a `claude` the user typed in the pane's shell reports through the hooks: the pane
+    /// True while an agent the user typed in the pane's shell reports to Drakkar: the pane
     /// shows an agent, but its process is still the shell.
     package internal(set) var isInShell = false
     /// The last session typed in the shell that ended; its late events must not bring it back.
@@ -159,9 +159,9 @@ package final class PaneModel: Identifiable {
     var isQuietAfterRestore = false
     /// The project's count of focus changes when the pane last got focus; 0 before the first.
     @ObservationIgnored var focusOrder = 0
-    /// When a hook last set ``status``; the registry of Claude Code only overrides what is older.
+    /// When an agent event last set ``status``; the agent's session registry only overrides what is older.
     @ObservationIgnored var hookStatusDate: Date?
-    /// The pid of the pane's claude, once the registry of Claude Code lists its session.
+    /// The pid of the pane's agent, once the agent's session registry lists its session.
     @ObservationIgnored var processID: Int32?
     /// The agent's subagents that run and the one that asks, from their hooks.
     @ObservationIgnored var subagents = PaneSubagents()
@@ -171,17 +171,17 @@ package final class PaneModel: Identifiable {
     /// The workspaces that held the agent since ``holdingWorkspaces`` was last zero, by their keys in
     /// ``WorkspaceHolds``: only their failure makes its release an error.
     @ObservationIgnored var heldInWait: Set<String> = []
-    /// Set when a workspace that held the agent after its Stop failed while the agent still waited for its own
+    /// Set when a workspace that held the agent after its end of turn failed while the agent still waited for its own
     /// background work: the end of its turn is an error then (``AppStore/endTurn(of:)``).
     @ObservationIgnored var childFailedInTurn = false
     /// The names of the workspaces that hold the agent now, as Drakkar's tools give them; the close dialog
     /// names them.
     package internal(set) var holdingNames: [String] = []
-    /// The answer that sent the agent's `Stop` hook reports of its workspaces, while the agent is not woken
+    /// The answer that sent the agent's end of turn reports of its workspaces, while the agent is not woken
     /// with them yet: their release keeps it waiting meanwhile instead of done (``AppStore/watchWorkspaceHolds()``).
     package internal(set) var awaitedReportWake: UUID?
-    /// True while the agent's `Stop` hook waits for reports of the workspaces it created, or is about to after
-    /// its `Stop`: only then can their reports wake it, and only then, or while ``awaitedReportWake``, do they
+    /// True while the agent's end of turn waits for reports of the workspaces it created, or is about to after
+    /// it: only then can their reports wake it, and only then, or while ``awaitedReportWake``, do they
     /// hold it.
     package internal(set) var reportWakeOpen = false
     /// Set when the wake ``awaitedReportWake`` waited for did not come, until the release it held back or the
@@ -196,7 +196,7 @@ package final class PaneModel: Identifiable {
     /// True when the agent ended a turn out of the user's sight since they last looked at its tab: a ring from
     /// then marks an answer to read, not only a wait that ended.
     @ObservationIgnored var answeredSinceSeen = false
-    /// How the agent's last turn ended, from its last `Stop` or `StopFailure`: what a workspace it works
+    /// How the agent's last turn ended, from its last ended or failed turn: what a workspace it works
     /// in reports to the agent that created it.
     @ObservationIgnored var lastTurnEnd: TurnEnd?
 
@@ -213,7 +213,7 @@ package final class PaneModel: Identifiable {
     /// counts as working, one whose turn is over waits for the workspaces it created that still work.
     ///
     /// Workspaces hold only an agent their reports can wake: one stopped mid-turn or relaunched since its last
-    /// `Stop` gets them at the end of its next turn instead.
+    /// end of turn gets them at the end of its next turn instead.
     package var displayStatus: AgentStatus {
         ownDisplayStatus.holding(workspaces: wakesForReports ? holdingWorkspaces : 0)
     }
@@ -254,7 +254,7 @@ package final class PaneModel: Identifiable {
 
     /// What to save to start the pane again on the next launch.
     ///
-    /// A `claude` typed in the shell comes back as Drakkar's own once it has a transcript to resume.
+    /// An agent typed in the shell comes back as Drakkar's own once it has a transcript to resume.
     var persistedState: PaneState {
         let saved = isInShell && !hasTranscript ? AgentKind.shell : kind
         let session = saved.isAgent && hasTranscript ? sessionID : nil
@@ -284,7 +284,7 @@ package final class PaneModel: Identifiable {
         return false
     }
 
-    /// The `claude` typed in the shell is gone: the pane is a plain shell again.
+    /// The agent typed in the shell is gone: the pane is a plain shell again.
     func leaveShell() {
         guard isInShell else { return }
         endedShellSession = sessionID
@@ -306,8 +306,8 @@ package final class PaneModel: Identifiable {
         kind.isAgent ? usage?.context?.percent : nil
     }
 
-    /// Takes the status the agent reports for its process where the hooks say nothing: Esc sends no
-    /// `Stop`, and an answered permission prompt no event until the tool is done.
+    /// Takes the status the agent reports for its process where its events say nothing: Esc ends no
+    /// turn, and an answered permission prompt no event until the tool is done.
     ///
     /// Only a working agent or one that asks changes, and only to a status that changed after its last
     /// hook. The entry tells about the agent's own loop, so not while it waits for its background
@@ -410,11 +410,11 @@ nonisolated extension AgentStatus {
     }
 }
 
-/// How an agent's turn ended, as its `Stop` or `StopFailure` told.
+/// How an agent's turn ended, as its ended or failed turn told.
 struct TurnEnd {
-    /// Its last message, `nil` when the hook gave none.
+    /// Its last message, `nil` when the event gave none.
     var message: String?
-    /// What failed, for a `StopFailure`: its details, else its error class.
+    /// What failed, for a failed turn: its details, else its error class.
     var failure: String?
     var date: Date
 }

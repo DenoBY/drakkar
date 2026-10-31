@@ -138,7 +138,10 @@ struct FlowStoreTests {
         let flow = try #require(await fixture.store.load().flow("default"))
         #expect(flow.lines == [edited])
         #expect(
-            try FlowFile.parseManifest(Data(fixture.text("default/flow.json")?.utf8 ?? "".utf8)).lines == ["reviewer"]
+            try FlowFile.parseManifest(
+                Data(fixture.text("default/flow.json")?.utf8 ?? "".utf8),
+                reserved: ClaudeFlowDialect.reservedNames
+            ).lines == ["reviewer"]
         )
         let names = try FileManager.default.contentsOfDirectory(
             atPath: fixture.flows.appending(path: "default").path(percentEncoded: false)
@@ -752,7 +755,10 @@ private let review = FlowSet(id: "review", name: "Review", about: "Review before
 extension Fixture {
     /// The sets in the `flow.json` of `flow`, as they are on disk.
     func sets(_ flow: String = "default") throws -> [FlowSet] {
-        try FlowFile.parseManifest(Data((text("\(flow)/flow.json") ?? "").utf8)).sets
+        try FlowFile.parseManifest(
+            Data((text("\(flow)/flow.json") ?? "").utf8),
+            reserved: ClaudeFlowDialect.reservedNames
+        ).sets
     }
 
     /// Writes `flow.json` of `flow` by hand.
@@ -842,7 +848,12 @@ struct FlowStoreSetTests {
         #expect(flow.sets.isEmpty)
         #expect(fixture.text("default/after-review.md") == nil && fixture.text("default/reviewer.md") == nil)
         #expect(fixture.historyCount(flow: "default", line: "after-review") == 1)
-        #expect(try FlowFile.parseManifest(Data((fixture.text("default/flow.json") ?? "").utf8)).lines == ["free"])
+        #expect(
+            try FlowFile.parseManifest(
+                Data((fixture.text("default/flow.json") ?? "").utf8),
+                reserved: ClaudeFlowDialect.reservedNames
+            ).lines == ["free"]
+        )
         await #expect(throws: FlowStoreError.noSuchLine(flow: "default", line: "review")) {
             try await fixture.store.deleteSet("review", in: "default", keepLines: false)
         }
@@ -1614,7 +1625,10 @@ struct FlowStoreUndoTests {
 
         #expect(await fixture.store.load().flow("default")?.lines.map(\.id) == ["first", "notes", "tests-pass"])
         #expect(
-            try FlowFile.parseManifest(Data(fixture.text("default/flow.json")?.utf8 ?? "".utf8)).lines == [
+            try FlowFile.parseManifest(
+                Data(fixture.text("default/flow.json")?.utf8 ?? "".utf8),
+                reserved: ClaudeFlowDialect.reservedNames
+            ).lines == [
                 "first", "notes", "tests-pass",
             ]
         )

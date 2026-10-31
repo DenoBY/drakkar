@@ -22,7 +22,7 @@ package struct StoreServices: Sendable {
     package var environment: [String: String]
     /// Plays the alert sound of an agent notice shown inside the app.
     package var playAlert: @Sendable () -> Void
-    /// Lets a `claude` typed in a shell pane report to it; `nil` leaves shells as they are.
+    /// Lets an agent typed in a shell pane report to it; `nil` leaves shells as they are.
     package var shellIntegration: ShellIntegration?
     /// Keeps the Mac awake while agents work; `nil` never holds it.
     package var sleepGuard: (any SleepGuard)?
@@ -33,7 +33,7 @@ package struct StoreServices: Sendable {
     /// Drops git's entry of a worktree whose folder is gone, given the entry's gitdir
     /// (`<common dir>/worktrees/<id>/`).
     package var dropWorktreeEntry: @Sendable (URL) throws -> Void
-    /// The flows on disk; `nil` runs claude without flows.
+    /// The flows on disk; `nil` runs the agents without flows.
     package var flowStore: (any FlowStore)?
     /// Builds the flows into plugins and the projects' plugin folders; `nil` passes no `--plugin-dir`.
     package var flowPlugins: (any FlowPlugins)?
@@ -41,8 +41,6 @@ package struct StoreServices: Sendable {
     package var flowImports: (any FlowPluginImports)?
     /// Runs the commands of flow checks.
     package var flowCommands: any ProcessRunner
-    /// How the agent runs flows: its check calls and the words Settings › Flows uses.
-    package var flowDialect: any FlowDialect
     /// Reads the command line of the program running in a pane, for "Close the pane?".
     package var commandLines: any ProcessCommandLines
     /// Finds and stops what agents left running in a worktree Delete removes.
@@ -86,7 +84,6 @@ package struct StoreServices: Sendable {
         flowPlugins: (any FlowPlugins)? = nil,
         flowImports: (any FlowPluginImports)? = nil,
         flowCommands: any ProcessRunner = SystemProcessRunner(),
-        flowDialect: any FlowDialect = ClaudeFlowDialect(),
         commandLines: any ProcessCommandLines = SystemProcessCommandLines(),
         leftBehind: (any LeftBehindProcesses)? = nil,
         serverProbe: any ServerProbe = SystemServerProbe(),
@@ -120,12 +117,11 @@ package struct StoreServices: Sendable {
         self.flowPlugins = flowPlugins
         self.flowImports = flowImports
         self.flowCommands = flowCommands
-        self.flowDialect = flowDialect
         self.commandLines = commandLines
         self.leftBehind = leftBehind ?? SystemLeftBehindProcesses(commandLines: commandLines)
         self.serverProbe = serverProbe
-        self.agentFiles = agentFiles ?? AgentFilesSync(git: git)
-        self.workspaceFiles = workspaceFiles ?? LocalWorkspaceFileTools(runner: SystemProcessRunner())
+        self.agentFiles = agentFiles ?? AgentFilesSync(git: git, agents: agents)
+        self.workspaceFiles = workspaceFiles ?? LocalWorkspaceFileTools(runner: SystemProcessRunner(), agents: agents)
         self.asksFirstWorkspaceSetup = asksFirstWorkspaceSetup
         self.workspaceRuns = workspaceRuns
         self.supportFolder = supportFolder

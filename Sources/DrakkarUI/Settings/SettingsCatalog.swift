@@ -81,7 +81,7 @@ enum SettingsKey: String, CaseIterable {
                 "CLOSING",
                 "Close tab",
                 "Ask before closing a tab with a working agent",
-                words: ["confirm", "Keep running in the background", "claude", "stop"]
+                words: ["confirm", "Keep running in the background", AgentKind.defaultAgent.name, "stop"]
             )
         case .sleep:
             row(
@@ -159,7 +159,7 @@ enum SettingsKey: String, CaseIterable {
                 "Flow",
                 words: [
                     "New flow", "Import", "Duplicate", "Rename", "Set as default", "default flow", "Delete flow",
-                    "Export as Claude plugin", "workflow", "how the agent works", "git", "~/.claude", "marketplace",
+                    "workflow", "how the agent works", "git", "marketplace",
                 ]
             )
         case .flowProjects:
@@ -177,12 +177,9 @@ enum SettingsKey: String, CaseIterable {
                 "Add",
                 words: FlowAddition.allCases.map(\.label) + [
                     "Set", "rule", "skill", "role", "subagent", "agent", "model", "command", "check", "tests", "review",
-                    "hook", "event", "matcher", "plugin", "History", "Allow", "When it finishes", "Edit with claude",
-                    "ask claude", "checkbox", "Undo", "Rename", "Duplicate", "Reveal in Finder", "file", "tab",
-                    "Time limit", "Call it for", "Access", "Loads when", "Fits when",
-                    // The group titles of the page before the tree, so a search people learned still finds it.
-                    "At session start", "When you send a message", "When claude sees it fits", "Claude hands work to",
-                    "When claude uses a tool", "Before claude says done", "Other hooks",
+                    "hook", "event", "matcher", "plugin", "History", "Allow", "When it finishes", "checkbox", "Undo",
+                    "Rename", "Duplicate", "Reveal in Finder", "file", "tab", "Time limit", "Call it for", "Access",
+                    "Loads when", "Fits when", "At session start", "When you send a message", "Other hooks",
                 ]
             )
         case .worktrees:
@@ -238,9 +235,22 @@ enum SettingsKey: String, CaseIterable {
 
 /// Every searchable row, page by page, in the words the pages show.
 enum SettingsCatalog {
-    static let entries: [SettingsEntry] =
-        SettingsKey.allCases.map(\.entry)
-        + Keymap.commands.map {
+    /// Every row; the Flows rows also take the words of `dialect`, the default agent's.
+    static func entries(flows dialect: any FlowDialect) -> [SettingsEntry] {
+        SettingsKey.allCases.map { key in
+            var entry = key.entry
+            switch key {
+            case .flowList: entry.words += FlowsPage.listSearchWords(dialect: dialect)
+            case .flowLines: entry.words += FlowsPage.lineSearchWords(dialect: dialect)
+            default: break
+            }
+            return entry
+        } + fixedEntries
+    }
+
+    /// The rows of the keymap and the languages.
+    private static let fixedEntries: [SettingsEntry] =
+        Keymap.commands.map {
             SettingsEntry(
                 page: .keymap,
                 id: "key." + $0.id,
@@ -258,8 +268,8 @@ enum SettingsCatalog {
             )
         }
 
-    /// Entries with every word of `query` in them, ignoring case; every entry for an empty query.
-    static func matches(_ query: String) -> [SettingsEntry] {
+    /// Entries of `entries` with every word of `query` in them, ignoring case; every entry for an empty query.
+    static func matches(_ query: String, in entries: [SettingsEntry]) -> [SettingsEntry] {
         let tokens = query.split(whereSeparator: \.isWhitespace).map(String.init)
         guard !tokens.isEmpty else { return entries }
         return entries.filter { $0.matches(tokens) }

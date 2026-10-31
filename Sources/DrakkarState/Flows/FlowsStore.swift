@@ -37,8 +37,11 @@ package final class FlowsStore {
     @ObservationIgnored var agentChanges: [AgentFlowChange] = []
 
     @ObservationIgnored weak var app: AppStore?
-    /// How the agent runs flows: its check calls and the words the page uses.
+    /// How the default agent runs flows: the words the page uses where no agent is known, and the name of
+    /// the flow's own plugin.
     @ObservationIgnored package let dialect: any FlowDialect
+    /// The words no flow name may start with: those every agent reserves in its plugins.
+    @ObservationIgnored package let reservedNames: [String]
     @ObservationIgnored private let store: (any FlowStore)?
     @ObservationIgnored private let plugins: (any FlowPlugins)?
     @ObservationIgnored let imports: (any FlowPluginImports)?
@@ -58,14 +61,17 @@ package final class FlowsStore {
     ///   - store: The flows on disk; `nil` leaves the store empty and every change refused.
     ///   - plugins: Builds the plugins; `nil` gives projects no plugin folder.
     ///   - imports: Imported plugins, the agent's home folder and Export; `nil` offers none.
-    ///   - dialect: How the agent runs flows.
+    ///   - dialect: How the default agent runs flows.
+    ///   - reservedNames: The words no flow name may start with; `nil` takes those of `dialect`.
     init(
         store: (any FlowStore)?,
         plugins: (any FlowPlugins)?,
         imports: (any FlowPluginImports)? = nil,
-        dialect: any FlowDialect
+        dialect: any FlowDialect,
+        reservedNames: [String]? = nil
     ) {
         self.dialect = dialect
+        self.reservedNames = reservedNames ?? dialect.reservedNames
         self.store = store
         self.plugins = plugins
         self.imports = imports
@@ -349,7 +355,7 @@ package final class FlowsStore {
 
     /// Earlier versions of line `id` in `flow`, newest first; none without a flow store.
     package func history(of id: String, in flow: String) async -> [FlowHistoryEntry] {
-        (await store?.history(of: id, in: flow) ?? []).map { FlowsPage.entry($0, id: id) }
+        (await store?.history(of: id, in: flow) ?? []).map { FlowsPage.entry($0, id: id, reserved: reservedNames) }
     }
 
     /// Slugs Settings and projects name: a new flow never takes one, so what a project follows
@@ -407,9 +413,9 @@ package final class FlowsStore {
     }
 
     /// The Always rules of the project's flow for a starting session, with the line about the flow
-    /// tools; `nil` when the flow has no enabled line.
-    func rulesContext(forProject root: URL) -> String? {
-        let limit = dialect.rulesLimit
+    /// tools, cut at `limit` characters (the agent's ``FlowDialect/rulesLimit``); `nil` when the flow has no
+    /// enabled line.
+    func rulesContext(forProject root: URL, limit: Int) -> String? {
         guard let flow = flow(forProject: root), let context = FlowRulesContext(flow: runnable(flow), limit: limit)
         else { return nil }
         if context.omitted > 0 {

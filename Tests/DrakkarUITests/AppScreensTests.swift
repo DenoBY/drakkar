@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarServices
 import Foundation
 import Testing
 
@@ -7,6 +8,9 @@ import Testing
 @MainActor
 @Suite("App screens")
 struct AppScreensTests {
+    /// Every row of Settings, with the default agent's flow words.
+    private static let settings = SettingsCatalog.entries(flows: ClaudeFlowDialect())
+
     @Test("Shortcuts parse the glyph form and print it back with modifiers in ⌃⌥⇧⌘ order")
     func shortcutText() throws {
         let shortcut = try #require(Shortcut("⇧⌘K"))
@@ -126,16 +130,16 @@ struct AppScreensTests {
 
     @Test("Settings search keeps the pages with a match and counts them")
     func settingsSearch() {
-        let pages = Set(SettingsCatalog.matches("font").map(\.page))
+        let pages = Set(SettingsCatalog.matches("font", in: Self.settings).map(\.page))
         #expect(pages == [.appearance])
-        #expect(SettingsCatalog.matches("").count == SettingsCatalog.entries.count)
-        #expect(SettingsCatalog.matches("commit").contains { $0.id == "key.commit" })
-        #expect(SettingsCatalog.matches("no such setting zzz").isEmpty)
+        #expect(SettingsCatalog.matches("", in: Self.settings).count == Self.settings.count)
+        #expect(SettingsCatalog.matches("commit", in: Self.settings).contains { $0.id == "key.commit" })
+        #expect(SettingsCatalog.matches("no such setting zzz", in: Self.settings).isEmpty)
     }
 
     @Test("Every row of every Settings page is found by its name, its heading and its page")
     func settingsSearchFindsEveryRow() {
-        let entries = SettingsCatalog.entries
+        let entries = Self.settings
         #expect(Set(entries.map(\.id)).count == entries.count)
         for key in SettingsKey.allCases {
             #expect(entries.contains { $0.id == key.rawValue }, "\(key)")
@@ -144,13 +148,16 @@ struct AppScreensTests {
         for page in SettingsPage.allCases {
             let rows = entries.filter { $0.page == page }
             #expect(!rows.isEmpty, "\(page)")
-            let byTitle = SettingsCatalog.matches(page.title)
+            let byTitle = SettingsCatalog.matches(page.title, in: Self.settings)
             for row in rows {
                 #expect(!row.name.isEmpty, "\(row.id)")
-                #expect(SettingsCatalog.matches(row.name).contains(row), "\(row.id) by \(row.name)")
+                #expect(SettingsCatalog.matches(row.name, in: Self.settings).contains(row), "\(row.id) by \(row.name)")
                 #expect(byTitle.contains(row), "\(row.id) by \(page.title)")
                 if let group = row.group {
-                    #expect(SettingsCatalog.matches(group.lowercased()).contains(row), "\(row.id) by \(group)")
+                    #expect(
+                        SettingsCatalog.matches(group.lowercased(), in: Self.settings).contains(row),
+                        "\(row.id) by \(group)"
+                    )
                 }
             }
         }
@@ -166,16 +173,16 @@ struct AppScreensTests {
         ]
     )
     func settingsSearchFindsNewerSettings(query: String, id: String) {
-        #expect(SettingsCatalog.matches(query).contains { $0.id == id })
+        #expect(SettingsCatalog.matches(query, in: Self.settings).contains { $0.id == id })
     }
 
     @Test("Settings search needs every word, in any order, and keeps a page that still has a match")
     func settingsSearchWords() {
-        #expect(SettingsCatalog.matches("size font").map(\.id) == ["uiSize", "termSize"])
-        #expect(SettingsCatalog.matches("FONT Terminal").contains { $0.id == "termSize" })
-        let fonts = SettingsCatalog.matches("font")
+        #expect(SettingsCatalog.matches("size font", in: Self.settings).map(\.id) == ["uiSize", "termSize"])
+        #expect(SettingsCatalog.matches("FONT Terminal", in: Self.settings).contains { $0.id == "termSize" })
+        let fonts = SettingsCatalog.matches("font", in: Self.settings)
         #expect(SettingsCatalog.page(for: fonts, current: .general) == .appearance)
-        let notify = SettingsCatalog.matches("notify")
+        let notify = SettingsCatalog.matches("notify", in: Self.settings)
         #expect(SettingsCatalog.page(for: notify, current: .agents) == .agents)
         #expect(SettingsCatalog.page(for: [], current: .terminal) == .terminal)
     }

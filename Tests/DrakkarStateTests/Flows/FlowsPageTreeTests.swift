@@ -443,7 +443,7 @@ extension FlowsPageTests {
     )
     func selectionAndTabs() throws {
         let flow = Self.strictFlow
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.select(.line("release-notes"))
         #expect(page.tab == "SKILL.md")
         #expect(page.editorAddress(in: flow) == FlowEditorAddress(flow: "strict-review", line: "release-notes"))
@@ -480,7 +480,7 @@ extension FlowsPageTests {
     )
     func showAndCollapse() throws {
         let flow = Self.defaultFlow
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         var tree = FlowsPage.tree(of: flow, dialect: flowDialect)
         let planning = tree[0]
         let plan = try #require(Self.node("line/plan", in: tree))
@@ -523,7 +523,7 @@ extension FlowsPageTests {
     func newLineInTree() async throws {
         let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
         await flows.start()
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.add(.rule, to: "default", set: "planning")
         let flow = try #require(flows.flow("default"))
         let tree = page.tree(of: flow, flows: flows)
@@ -557,7 +557,7 @@ extension FlowsPageTests {
     func deleteAndUndoLine() async throws {
         let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
         await flows.start()
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.select(.line("only-plan"))
         let planning = FlowsPage.tree(of: Self.defaultFlow, dialect: flowDialect)[0]
         page.toggle(planning, in: "default")
@@ -594,7 +594,7 @@ extension FlowsPageTests {
             dialect: flowDialect
         )
         await flows.start()
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.flow = "default"
         try await page.delete(.line("keep-clean"), in: "default", flows: flows)
         page.showFlow(try #require(flows.flow("strict-review")), flows: flows)
@@ -625,7 +625,7 @@ extension FlowsPageTests {
     func deleteAndUndoFile() async throws {
         let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
         await flows.start()
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.select(.line("plan"))
         page.selectTab("critic-code.md")
         let flow = try #require(flows.flow("default"))
@@ -654,7 +654,7 @@ extension FlowsPageTests {
     func deleteAndUndoSet() async throws {
         let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
         await flows.start()
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.select(.set("planning"))
         try await page.delete(.set("planning"), in: "default", flows: flows)
         let flow = try #require(flows.flow("default"))
@@ -683,7 +683,7 @@ extension FlowsPageTests {
             dialect: flowDialect
         )
         await flows.start()
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.select(.pluginItem(plugin: "team", item: "skill:commits"))
 
         try await page.delete(.plugin("team"), in: "strict-review", flows: flows)
@@ -725,7 +725,7 @@ extension FlowsPageTests {
             dialect: flowDialect
         )
         await flows.start()
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         try await page.delete(.plugin("team"), in: "strict-review", flows: flows)
         try await page.delete(.plugin("team"), in: "other", flows: flows)
         #expect(imports.removed.withLock { $0 }.isEmpty)
@@ -741,7 +741,7 @@ extension FlowsPageTests {
         let store = FakeFlowStore([Self.defaultFlow])
         let flows = FlowsStore(store: store, plugins: nil, dialect: flowDialect)
         await flows.start()
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.select(.line("keep-clean"))
         var flow = try #require(flows.flow("default"))
         let rule = try #require(page.editorAddress(in: flow))
@@ -810,7 +810,7 @@ extension FlowsPageTests {
 
     @Test("The note of an agent tab stays while the page first selects in the default flow, and goes with another flow")
     func agentNote() {
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.agentOpened = FlowsPageState.AgentTab(flow: "mine", agent: .claude, project: "drakkar", tabID: UUID())
         page.show(.line("ctx"), in: "mine")
         #expect(page.agentOpened != nil)

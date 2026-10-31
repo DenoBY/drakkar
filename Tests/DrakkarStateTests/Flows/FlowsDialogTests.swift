@@ -22,7 +22,7 @@ struct FlowsDialogTests {
 
     @Test("One dialog at a time: Allow, Delete flow, Delete set, Rename, Import from git")
     func order() {
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         #expect(page.pendingDialog == nil)
         page.gitImportFlow = "work"
         page.renamingFlow = "work"
@@ -46,7 +46,7 @@ struct FlowsDialogTests {
 
     @Test("An Allow question that arrives while Rename is open comes next, after Rename")
     func questionDuringRename() {
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.renamingFlow = "work"
         let shown = page.pendingDialog
         #expect(shown == .rename("work"))
@@ -59,7 +59,7 @@ struct FlowsDialogTests {
 
     @Test("A second Allow question waits behind the first instead of replacing it")
     func questionsQueue() {
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.renamingFlow = "work"
         var second = Self.stage
         second.id = ".stage-2"
@@ -77,7 +77,7 @@ struct FlowsDialogTests {
 
     @Test("Closing a dialog leaves one of its kind asked for another flow since")
     func closeOnlyItsOwn() {
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.deletingSet = FlowSetRef(flow: "work", set: "planning")
         page.close(.deleteSet(FlowSetRef(flow: "other", set: "planning")))
         #expect(page.deletingSet?.flow == "work")
@@ -98,7 +98,7 @@ struct FlowsDialogTests {
 
     @Test("Delete set keeps the flow it was asked in when the page shows another flow")
     func deleteSetKeepsFlow() {
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.flow = "work"
         page.deletingSet = FlowSetRef(flow: "work", set: "planning")
         page.show(flow: "other", line: nil)

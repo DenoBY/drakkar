@@ -99,7 +99,11 @@ struct FlowApprovalTests {
     @Test("An approval written into a line file is an unknown key")
     func noApprovalInFiles() {
         #expect {
-            try FlowFile.parseLine("---\nkind: message-command\npending-approval: false\n---\nls\n", id: "a")
+            try FlowFile.parseLine(
+                "---\nkind: message-command\npending-approval: false\n---\nls\n",
+                id: "a",
+                reserved: reservedFlowNames
+            )
         } throws: { error in
             (error as? FlowFileError)?.problem == .unknownKey(key: "pending-approval", kind: "message-command")
         }

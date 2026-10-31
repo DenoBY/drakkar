@@ -110,7 +110,7 @@ extension SettingsModel {
                 Self.flowsLog.error("Flow import failed: \(String(describing: error), privacy: .private)")
                 state.importNote = .init(
                     flow: slug,
-                    text: FlowsPage.importProblem(error, action: "import"),
+                    text: FlowsPage.importProblem(error, action: "import", dialect: flows.dialect),
                     isProblem: true
                 )
             }
@@ -139,7 +139,7 @@ extension SettingsModel {
                 if let stage = question.stage { await flows.discardPlugin(stage) }
                 state.importNote = .init(
                     flow: question.flow,
-                    text: FlowsPage.importProblem(error, action: "import"),
+                    text: FlowsPage.importProblem(error, action: "import", dialect: flows.dialect),
                     isProblem: true
                 )
             }
@@ -164,7 +164,7 @@ extension SettingsModel {
                 guard let slug else { return }
                 state.importNote = .init(
                     flow: slug,
-                    text: FlowsPage.importProblem(error, action: action),
+                    text: FlowsPage.importProblem(error, action: action, dialect: app.flows.dialect),
                     isProblem: true
                 )
             }

@@ -34,6 +34,8 @@ package typealias StatusLineProvider = @Sendable (_ agentID: String?, _ status: 
 
 /// A hook of a flow line, posted to `/flow` by a flow plugin's `hooks.json`.
 package struct FlowCheckRequest: Sendable, Hashable {
+    /// The agent whose hook posted it, whose ``FlowDialect`` reads it.
+    package var agent: AgentKind
     /// The pane from `X-Drakkar-Agent`, `nil` when the request named none.
     package var agentID: String?
     /// The line's id, from the `line` query item.
@@ -44,7 +46,8 @@ package struct FlowCheckRequest: Sendable, Hashable {
     /// The hook's JSON input as Claude Code sent it.
     package var body: Data
 
-    package init(agentID: String?, line: String, check: String?, body: Data) {
+    package init(agent: AgentKind, agentID: String?, line: String, check: String?, body: Data) {
+        self.agent = agent
         self.agentID = agentID
         self.line = line
         self.check = check
@@ -83,9 +86,6 @@ package typealias AgentCopyFilesProvider = @Sendable (AgentCopyRequest) async ->
 package protocol HookServer: Sendable {
     /// The agents' events, translated from their hooks, in arrival order; one consumer.
     var events: AsyncStream<AgentEvent> { get }
-
-    /// How soon the agents follow up their own events.
-    var timings: AgentTimings { get }
 
     /// Yields each time the listener failed and its port could not be had back: agents no longer
     /// reach Drakkar until ``listenAgain()`` binds a new port and the hook settings are written
@@ -147,12 +147,13 @@ package protocol HookServer: Sendable {
     /// Sets who answers the waits for workspace reports posted to `/reports`; until then the reply is
     /// empty, and the agent is not woken.
     func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) async
+
+    /// Forgets what it keeps of the session `session`, whose process is gone without telling, such as one of a
+    /// pane that closed or exited.
+    func forget(session: String)
 }
 
 extension HookServer {
-    /// Claude Code's pace.
-    package var timings: AgentTimings { .claude }
-
     /// A server that never loses its listener, such as a fake in a harness.
     package var outages: AsyncStream<Void> { AsyncStream { _ in } }
 
@@ -172,6 +173,9 @@ extension HookServer {
 
     /// A server no hook script reaches, such as a fake in a harness, wakes no agent.
     package func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) async {}
+
+    /// A server that keeps nothing of the sessions, such as a fake in a harness, has nothing to forget.
+    package func forget(session: String) {}
 }
 
 /// Why the hook server is not running.
@@ -231,6 +235,7 @@ package actor LocalHookServer: HookServer {
     private let workspaceReports = WorkspaceReportSource()
     private let timing: HookServerTiming
     private let version: String
+    private let agents: AgentRegistry
     private let queue = DispatchQueue(label: "dev.drakkar.hooks")
     private var listener: NWListener?
     private var endpoint: HookEndpoint?
@@ -246,16 +251,19 @@ package actor LocalHookServer: HookServer {
     ///   - maxReportWaits: Waits for workspace reports held at once, apart from both; more get 503.
     ///   - version: Drakkar's version, which the MCP server reports.
     ///   - timing: How long requests and answers may take.
+    ///   - agents: The agents whose files the MCP tools list before the store is ready.
     package init(
         token: String = LocalHookServer.makeToken(),
         maxConnections: Int = 32,
         maxLongRequests: Int = 16,
         maxReportWaits: Int = 64,
         version: String = "0.0.0",
-        timing: HookServerTiming = HookServerTiming()
+        timing: HookServerTiming = HookServerTiming(),
+        agents: AgentRegistry = AgentAdapters.registry
     ) {
         self.token = token
         self.version = version
+        self.agents = agents
         self.timing = timing
         slots = ConnectionSlots(limit: maxConnections)
         longSlots = ConnectionSlots(limit: maxLongRequests)
@@ -346,7 +354,7 @@ package actor LocalHookServer: HookServer {
             flowChecks: flowChecks,
             agentCopies: agentCopies,
             workspaceReports: workspaceReports,
-            mcp: MCPResponder(tools: mcpTools, serverVersion: version),
+            mcp: MCPResponder(tools: mcpTools, serverVersion: version, agents: agents),
             timing: timing
         )
         let queue = self.queue
@@ -402,6 +410,10 @@ package actor LocalHookServer: HookServer {
     // Async for the same reason.
     package func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) async {
         workspaceReports.set(provider)
+    }
+
+    package nonisolated func forget(session: String) {
+        feed.forget(session: session)
     }
 
     /// Flow checks and copies being answered now.
@@ -670,7 +682,7 @@ struct RequestHandler: Sendable {
         let maxSeconds = (FlowLine.maxTimeLimit + FlowLine.snapshotLimit).components.seconds
         let limit = value("limit").flatMap(Int64.init).map { Duration.seconds(min(max($0, 1), maxSeconds)) }
         return .flow(
-            FlowCheckRequest(agentID: agentID, line: line, check: value("check"), body: request.body),
+            FlowCheckRequest(agent: .claude, agentID: agentID, line: line, check: value("check"), body: request.body),
             deadline: (limit ?? FlowLine.defaultTimeLimit) + timing.flowCheckMargin
         )
     }
@@ -813,6 +825,11 @@ final class AgentEventFeed: Sendable {
 
     init(continuation: AsyncStream<AgentEvent>.Continuation) {
         self.continuation = continuation
+    }
+
+    /// Forgets what the translation keeps of `session`.
+    func forget(session: String) {
+        translator.withLock { $0.forget(session: session) }
     }
 
     /// Publishes the agent event `event` tells, if any, and returns it.

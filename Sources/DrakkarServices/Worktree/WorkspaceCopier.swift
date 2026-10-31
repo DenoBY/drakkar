@@ -10,6 +10,8 @@ struct WorkspaceCopier: Sendable {
     }
 
     let runner: any ProcessRunner
+    /// The agents whose files no sync carries.
+    let agents: AgentRegistry
 
     /// The reason given for a folder skipped because it is a repository or a worktree of its own.
     static let nestedRepositoryReason = "a git repository or worktree of its own; not copied"
@@ -118,7 +120,7 @@ struct WorkspaceCopier: Sendable {
     ///   - project: Root of the main checkout.
     /// - Returns: The paths to copy, in order.
     private func withoutSynced(_ paths: [String], roots: [String], in project: URL) async -> [String] {
-        let neverCarried = AgentAdapters.registry.fileSets.flatMap(\.neverCarried)
+        let neverCarried = agents.fileSets.flatMap(\.neverCarried)
         let owners = paths.map { path -> String? in
             guard !neverCarried.contains(where: { WorkspaceCopyList.path(path, isIn: $0) }) else { return nil }
             return roots.first { WorkspaceCopyList.path(path, isIn: $0) }

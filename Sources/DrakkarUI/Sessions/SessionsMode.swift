@@ -175,12 +175,17 @@ private final class SessionsStatusBar: SessionsBarView {
         }
         let summary = viewer.summary
         let row = store.row(of: summary)
+        let agent = AgentKind.defaultAgent
         let prompt =
             viewer.currentPrompt.map { "prompt \($0 + 1) of \(viewer.outline.count)" }
             ?? "\(viewer.outline.count) prompts"
         show(
             left: (row.branch == project.mainName ? [] : [StatusText.make(row.branch, mark: "⎇")]) + [
-                StatusText.make("claude · session \(viewer.shortID)", mark: "✻", markColor: Theme.Color.accent),
+                StatusText.make(
+                    "\(agent.name) · session \(viewer.shortID)",
+                    mark: agent.mark,
+                    markColor: agent.markColor
+                ),
                 StatusText.make(prompt),
             ],
             right: [

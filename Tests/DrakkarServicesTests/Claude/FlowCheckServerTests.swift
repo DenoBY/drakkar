@@ -76,7 +76,9 @@ struct FlowCheckServerTests {
         #expect(status == 200)
         #expect(reply == decision)
         #expect(
-            seen.withLock { $0 } == [FlowCheckRequest(agentID: "pane-1", line: "tests", check: "c0ffee", body: body)]
+            seen.withLock { $0 } == [
+                FlowCheckRequest(agent: .claude, agentID: "pane-1", line: "tests", check: "c0ffee", body: body)
+            ]
         )
 
         // A real hook after it is the first event: the check never reached the stream.

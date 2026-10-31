@@ -60,7 +60,7 @@ struct PaneSubagents: Equatable {
     }
 
     /// Takes `list`, the session's background subagents in flight, as the ones that run; `stopping`,
-    /// the subagent whose `SubagentStop` sent it, is over.
+    /// the subagent whose end sent it, is over.
     mutating func take(_ list: Set<String>, stopping: String? = nil) {
         running = list
         if let stopping { running.remove(stopping) }
@@ -84,7 +84,8 @@ struct PaneSubagents: Equatable {
         self.wakeExpected = wakeExpected
     }
 
-    /// Takes Claude Code's prompt that woke the agent: the wake it was expecting came.
+    /// Takes the prompt that woke the agent (``AgentEvent/Kind/promptSubmitted(by:title:)`` by `.wake`): the
+    /// wake it was expecting came.
     mutating func woke() {
         wakeExpected = false
     }
@@ -179,7 +180,7 @@ struct PaneSubagents: Equatable {
 
     /// Notes that subagent `id` asks the user, over the pane's `status` and what the pane asks.
     mutating func ask(_ id: String, over status: AgentStatus, asking ask: AgentAsk?) {
-        // It asks, so it runs, even if its `SubagentStart` got lost.
+        // It asks, so it runs, even if its start got lost.
         running.insert(id)
         if asking == nil {
             statusUnderAsk = status

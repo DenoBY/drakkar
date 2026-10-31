@@ -1196,7 +1196,7 @@ struct SubagentCopiesTests {
         // The restored tab resumes the session that asked for the copy.
         let pane = try #require(reopened.tabs.first?.orderedPanes.first)
         fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: Self.session, agentID: pane.agentID))
-        #expect(fixture.disk.app.liveClaudeSessions.contains(Self.session))
+        #expect(fixture.disk.app.liveAgentSessions.contains(Self.session))
         let model = try #require(reopened.subagentCopies().first?.copy)
         #expect(reopened.copyState(of: model) != .working)
     }
@@ -1238,7 +1238,7 @@ struct SubagentCopiesTests {
         let pane = try #require(fixture.tab.orderedPanes.first)
         fixture.disk.app.endSubagentSessions(of: [pane])
         #expect(pane.kind == .claude && pane.exit == nil && pane.sessionID == Self.session)
-        #expect(!fixture.disk.app.liveClaudeSessions.contains(Self.session))
+        #expect(!fixture.disk.app.liveAgentSessions.contains(Self.session))
         #expect(
             await eventuallyOnDisk {
                 !fixture.disk.exists(URL(filePath: unheard)) && !fixture.disk.exists(URL(filePath: entered))

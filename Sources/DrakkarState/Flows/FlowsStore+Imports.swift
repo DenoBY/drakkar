@@ -58,7 +58,7 @@ extension FlowsStore {
     ///   `FlowStoreError`.
     package func addPlugin(_ stage: FlowPluginStage, to flow: String, allowing: Bool) async throws {
         guard let target = self.flow(flow) else { throw FlowStoreError.noSuchFlow(flow) }
-        let line = try FlowsPage.pluginLine(for: stage, in: target, imported: importedPlugins)
+        let line = try FlowsPage.pluginLine(for: stage, in: target, imported: importedPlugins, reserved: reservedNames)
         _ = try await importer().commit(stage, allowing: allowing)
         await reloadImports()
         if let line {
@@ -200,7 +200,7 @@ extension FlowsStore {
     /// - Throws: `FlowStoreError`; lines before the failing one stay added.
     package func add(_ items: [AgentHomeItem], to flow: String) async throws(FlowStoreError) {
         guard let target = self.flow(flow) else { throw .noSuchFlow(flow) }
-        for line in FlowsPage.lines(from: items, in: target) {
+        for line in FlowsPage.lines(from: items, in: target, reserved: reservedNames) {
             // The pick allows what the agent only reads. The sheet does not show what a skill runs (an
             // executable file, a `!`command``), so such a skill waits for Allow on its line.
             try await saveLine(

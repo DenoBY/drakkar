@@ -5,52 +5,52 @@ import Foundation
 /// What the hooks told about subagents and sessions this run.
 ///
 /// A copy the `worktree-create` hook made may be removed only when its subagent cannot work in it
-/// any more. The hook runs before `SubagentStart` reaches Drakkar, so a copy whose subagent Drakkar
+/// any more. The hook runs before the subagent's start reaches Drakkar, so a copy whose subagent Drakkar
 /// has not heard of counts as working while the session that asked for it is alive, until a later
 /// end of that session's turn shows it never started: a declined `Agent` call leaves a copy whose
 /// subagent never starts.
 ///
 /// A subagent's copy is named after its agent; a workflow agent's is not (``SubagentCopyNames``), so the
-/// first `SubagentStart` whose `cwd` is such a folder names its agent. Later ones there are that agent's
+/// first subagent start whose folder is such a folder names its agent. Later ones there are that agent's
 /// own subagents.
 ///
-/// A `claude -w` or EnterWorktree copy has no subagent: its own session works in it. `/clear` and
-/// `/resume` end that session but not the `claude` in the copy, so such an end does not count; the
-/// sessions one pane ran end together when its `claude` really ends.
+/// A copy a session made for itself has no subagent: its own session works in it. A cleared or resumed
+/// conversation ends that session but not the agent process in the copy, so such an end does not count;
+/// the sessions one pane ran end together when its agent process really ends.
 struct SubagentActivity: Equatable {
     /// How the agents Drakkar runs name their subagents' copies (``AgentRegistry/subagentCopyNames``).
     let copyNames: [SubagentCopyNames]
-    /// Subagents that started or reported and have not stopped, by `agent_id`.
+    /// Subagents that started or reported and have not stopped, by subagent id.
     private(set) var running: Set<String> = []
-    /// Subagents that stopped, by `agent_id`.
+    /// Subagents that stopped, by subagent id.
     private(set) var stopped: Set<String> = []
     /// Subagents that got a copy but had not started when the turn that asked for them ended, by
     /// `agent_id`.
     private(set) var unstarted: Set<String> = []
-    /// Subagents whose `Agent` call returned at once (`async_launched`), by `agent_id`: queued in the
+    /// Subagents whose `Agent` call returned at once (`async_launched`), by subagent id: queued in the
     /// background, they may start any time later.
     private(set) var launched: Set<String> = []
-    /// Sessions whose `claude` ended and have not started again.
+    /// Sessions whose agent process ended and have not started again.
     private(set) var endedSessions: Set<String> = []
-    /// Panes whose `claude` Drakkar saw end, by agent id, until a `claude` starts there again: such a pane
+    /// Panes whose agent process Drakkar saw end, by agent id, until an agent process starts there again: such a pane
     /// still shows its session until it closes or reports its exit, but runs it no more.
     private(set) var endedPanes: Set<String> = []
-    /// Sessions each pane's `claude` ran since it started, by the pane's agent id: `/clear` and
+    /// Sessions each pane's agent process ran since it started, by the pane's agent id: clearing and
     /// `/resume` move it to a new session in the same process.
     private(set) var paneSessions: [String: Set<String>] = [:]
-    /// When Drakkar started: a copy made before was made by a `claude` of an earlier run.
+    /// When Drakkar started: a copy made before was made by an agent process of an earlier run.
     let launchedAt = Date()
-    /// Copies made before Drakkar started, by normalized path: no `claude` of this run made them, so an
+    /// Copies made before Drakkar started, by normalized path: no agent process of this run made them, so an
     /// unheard-of agent there is over, even when its session was resumed.
     private(set) var earlierCopies: Set<String> = []
     /// Workflow agents by the normalized path of the copy they started in.
     private(set) var workflowAgents: [String: String] = [:]
-    /// The `claude` that runs each running subagent, by `agent_id`; dropped when that `claude` ends.
+    /// The agent process that runs each running subagent, by subagent id; dropped when that agent process ends.
     private(set) var runners: [String: SubagentRunner] = [:]
-    /// The session of each subagent that started or reported, by `agent_id`.
+    /// The session of each subagent that started or reported, by subagent id.
     private(set) var agentSessions: [String: String] = [:]
-    /// The pane whose `claude` runs each subagent that started or reported, by `agent_id`: another `claude`
-    /// may run the same session (`claude -r` of it in a shell).
+    /// The pane whose agent process runs each subagent that started or reported, by subagent id: another agent process
+    /// may run the same session (the session resumed in a shell).
     private(set) var agentPanes: [String: String] = [:]
     /// Subagents some list of background work named in flight, by id: a later list of their session
     /// without them means they are over.
@@ -94,7 +94,7 @@ struct SubagentActivity: Equatable {
     }
 
     /// Takes the end of the main agent's turn: no subagent it waited on still runs, and one of the
-    /// session its list leaves out is over, though no `SubagentStop` said so (Esc, `/tasks`, a lost one).
+    /// session its list leaves out is over, though no subagent end said so (Esc, `/tasks`, a lost one).
     ///
     /// A workflow's agents may be missing from the list while they run, so while a workflow runs only
     /// subagents a list or a launch showed in the background count; a workflow agent never does.
@@ -151,7 +151,7 @@ struct SubagentActivity: Equatable {
     /// Returns the subagent of the copy with `marker` when the main agent's turn that `event` ends
     /// shows it never started: the call was declined, so it never will.
     ///
-    /// Only a Stop that lists the session's background subagents tells: a foreground subagent starts
+    /// Only an end of turn that lists the session's background subagents tells: a foreground subagent starts
     /// and stops within its turn, and a queued or running background one is in the list or launched.
     /// When unsure the copy is kept: removing it under a subagent about to start loses its folder. A
     /// workflow agent's copy names no agent and is left to its session.
@@ -169,14 +169,15 @@ struct SubagentActivity: Equatable {
         unstarted.formUnion(ids)
     }
 
-    /// Takes a session's start or end; `/clear` and `/resume` end it but the same claude goes on.
+    /// Takes a session's start or end; a cleared or resumed conversation ends it but the same agent process goes
+    /// on.
     private mutating func recordSession(_ event: AgentEvent) {
         let session = event.sessionID
         if event.startsSession {
             endedSessions.remove(session)
             if let pane = event.paneID { endedPanes.remove(pane) }
         } else if case .sessionEnded(let reason) = event.kind, !reason.agentGoesOn {
-            // The claude itself ended: so did every session it ran.
+            // The agent process itself ended: so did every session it ran.
             var sessions: Set<String> = [session]
             if let pane = event.paneID {
                 endedPanes.insert(pane)
@@ -189,16 +190,16 @@ struct SubagentActivity: Equatable {
         if let pane = event.paneID { paneSessions[pane, default: []].insert(session) }
     }
 
-    /// Notes that the pane `pane` starts a `claude` again, before its `SessionStart` says so.
+    /// Notes that the pane `pane` starts an agent process again, before its session start says so.
     ///
-    /// The subagents of its earlier `claude` stay stopped: they ended with it.
-    mutating func claudeStarts(inPane pane: String) {
+    /// The subagents of its earlier agent process stay stopped: they ended with it.
+    mutating func agentStarts(inPane pane: String) {
         endedPanes.remove(pane)
     }
 
-    /// Notes that the `claude` of the pane `pane`, last in `session`, ended without `SessionEnd`.
+    /// Notes that the agent process of the pane `pane`, last in `session`, ended without a session end.
     ///
-    /// The pane closed or its process died. Every session it ran is over, unless another pane's `claude`
+    /// The pane closed or its process died. Every session it ran is over, unless another pane's agent process
     /// runs it too.
     mutating func endPane(_ pane: String, session: String?) {
         endedPanes.insert(pane)
@@ -209,9 +210,9 @@ struct SubagentActivity: Equatable {
         stopAgents(ofPane: pane, sessions: sessions)
     }
 
-    /// Stops the subagents that the `claude` of the pane `pane` ran in `sessions`.
+    /// Stops the subagents that the agent process of the pane `pane` ran in `sessions`.
     ///
-    /// They ended with it, though no `SubagentStop` says so. Another `claude` in one of those sessions
+    /// They ended with it, though no subagent end says so. Another agent process in one of those sessions
     /// keeps its own.
     private mutating func stopAgents(ofPane pane: String?, sessions: Set<String>) {
         runners = runners.filter { !sessions.contains($0.value.session) || $0.value.pane != pane }
@@ -248,15 +249,14 @@ struct SubagentActivity: Equatable {
     ///
     /// A subagent's copy is free once its subagent stopped, never started in the turn that asked for it,
     /// or its session no pane runs; one made before Drakkar started, once this run has not heard of its
-    /// agent, live session or not. A `claude -w`
-    /// or EnterWorktree copy has only its session to go by, and a session can run before its
-    /// `SessionStart` reaches the pane or go on after `/clear` under another id; such a copy made this
-    /// run is free only once its session's `claude` ended.
+    /// agent, live session or not. A copy a session made for itself has only its session to go by, and a
+    /// session can run before its start reaches the pane or go on after a cleared conversation under another
+    /// id; such a copy made this run is free only once its session's agent process ended.
     ///
     /// - Parameters:
     ///   - marker: The copy's marker.
     ///   - path: The copy's folder.
-    ///   - liveSessions: Sessions of the `claude` processes running in Drakkar's panes.
+    ///   - liveSessions: Sessions of the agent processes running in Drakkar's panes.
     /// - Returns: False only when its agent cannot work there any more.
     func mayWork(in marker: DrakkarWorktreeMarker, at path: URL, liveSessions: Set<String>) -> Bool {
         let agent = agentID(of: marker, at: path)
@@ -275,15 +275,15 @@ struct SubagentActivity: Equatable {
         return !ofAgent && !earlier
     }
 
-    /// The `claude` that runs the agent the copy at `path` with `marker` was made for, while that agent
-    /// has not stopped and that `claude` has not ended.
+    /// The agent process that runs the agent the copy at `path` with `marker` was made for, while that agent
+    /// has not stopped and that agent process has not ended.
     ///
     /// Unlike ``mayWork(in:at:liveSessions:)``, an agent Drakkar has not heard of has none.
     func runner(in marker: DrakkarWorktreeMarker, at path: URL) -> SubagentRunner? {
         agentID(of: marker, at: path).flatMap(runner(of:))
     }
 
-    /// The `claude` that runs the workflow agent that started in the copy at `path`, while it runs it.
+    /// The agent process that runs the workflow agent that started in the copy at `path`, while it runs it.
     func workflowRunner(at path: URL) -> SubagentRunner? {
         workflowAgents[PathKey.normalized(path)].flatMap(runner(of:))
     }
@@ -294,16 +294,16 @@ struct SubagentActivity: Equatable {
 
     /// Returns whether a workflow agent started in the copy at `path` and has not stopped.
     ///
-    /// Such a copy may have no marker: Claude Code made it before Drakkar's hook was set up.
+    /// Such a copy may have no marker: the agent made it before Drakkar's hook was set up.
     func runsWorkflowAgent(at path: URL) -> Bool {
         workflowAgents[PathKey.normalized(path)].map(running.contains) ?? false
     }
 }
 
-/// The `claude` that runs a subagent, as its `SubagentStart` told.
+/// The agent process that runs a subagent, as its start told.
 struct SubagentRunner: Hashable {
     var session: String
-    /// The Drakkar pane of that `claude`; `nil` for one Drakkar does not run.
+    /// The Drakkar pane of that agent process; `nil` for one Drakkar does not run.
     var pane: String?
     /// True for a background `Agent` call's subagent, a workflow agent and a subagent a `background_tasks`
     /// list shows in flight, such as one `SendMessage` brought back: they work while the pane waits for a
@@ -319,21 +319,21 @@ struct CopyCommits: Hashable {
 }
 
 extension AppStore {
-    /// Returns whether the `claude` of `runner` still runs the subagent in a pane of Drakkar's.
+    /// Returns whether the agent process of `runner` still runs the subagent in a pane of Drakkar's.
     ///
-    /// Esc stops a subagent without `SubagentStop`, and a pane that exited or closed sends no
-    /// `SessionEnd`: so a subagent not in the background counts only while its pane works or waits.
+    /// Esc stops a subagent without a subagent end, and a pane that exited or closed sends no
+    /// session end: so a subagent not in the background counts only while its pane works or waits.
     func isAlive(_ runner: SubagentRunner) -> Bool {
         guard let id = runner.pane, let pane = place(ofAgent: id)?.pane, pane.kind.isAgent, pane.exit == nil
         else { return false }
         return runner.inBackground || pane.displayStatus.isBusy
     }
 
-    /// Sessions of the `claude` processes running in panes now.
+    /// Sessions of the agent processes running in panes now.
     ///
-    /// A pane whose `claude` Drakkar saw end runs none, though it shows its session until it closes or
+    /// A pane whose agent process Drakkar saw end runs none, though it shows its session until it closes or
     /// reports its exit.
-    var liveClaudeSessions: Set<String> {
+    var liveAgentSessions: Set<String> {
         var sessions = Set<String>()
         let ended = subagentActivity.endedPanes
         for project in projects {
@@ -391,17 +391,18 @@ extension AppStore {
 }
 
 extension AppStore {
-    /// Ends the sessions of the `claude` processes in `panes`, which close or exit without
-    /// `SessionEnd`, and checks the copies they may have freed.
+    /// Ends the sessions of the agent processes in `panes`, which close or exit without a
+    /// session end, and checks the copies they may have freed.
     ///
-    /// The checks run even when a `SessionEnd` ended them already: its checks may have found the exiting
-    /// `claude` still in its copy.
+    /// The checks run even when a session end ended them already: its checks may have found the exiting
+    /// agent process still in its copy.
     func endSubagentSessions(of panes: [PaneModel]) {
         let ending = panes.filter { $0.kind.isAgent }
         guard !ending.isEmpty else { return }
         let before = subagentActivity
         for pane in ending {
             subagentActivity.endPane(pane.agentID, session: pane.sessionID)
+            if let session = pane.sessionID { services.hookServer.forget(session: session) }
         }
         if subagentActivity != before { subagentRuns += 1 }
         for project in allStores {
@@ -409,15 +410,15 @@ extension AppStore {
         }
     }
 
-    /// Notes that `pane` starts a `claude` again before its `SessionStart` says so: a check meanwhile
+    /// Notes that `pane` starts an agent process again before its session start says so: a check meanwhile
     /// must find the session it shows live.
-    func claudeStarts(in pane: PaneModel) {
+    func agentStarts(in pane: PaneModel) {
         let before = subagentActivity
-        subagentActivity.claudeStarts(inPane: pane.agentID)
+        subagentActivity.agentStarts(inPane: pane.agentID)
         if subagentActivity != before { subagentRuns += 1 }
     }
 
-    /// Frees the copies of subagents a main agent's Stop shows never started
+    /// Frees the copies of subagents a main agent's end of turn shows never started
     /// (``SubagentActivity/unstartedAgent(of:endingTurn:)``); an empty one goes.
     ///
     /// The user's next prompt is no such end: it may come mid-turn, or while a background call is queued.
@@ -456,7 +457,7 @@ extension ProjectStore {
     /// started and has not stopped, or its session may still ask for it
     /// (``SubagentActivity/mayWork(in:at:liveSessions:)``); its row says `working` and Clean up leaves it.
     ///
-    /// The same rule as the automatic removal's: a subagent its `claude` still runs (Quit's
+    /// The same rule as the automatic removal's: a subagent its agent process still runs (Quit's
     /// ``AppStore/isAlive(_:)``) is always among these, so Clean up keeps every copy it kept before.
     package func runsAgent(_ copy: WorkspaceModel) -> Bool {
         guard let app else { return false }
@@ -464,7 +465,7 @@ extension ProjectStore {
         _ = app.subagentRuns
         let activity = app.subagentActivity
         guard let marker = subagentMarker(of: copy) else { return activity.runsWorkflowAgent(at: copy.path) }
-        return activity.mayWork(in: marker, at: copy.path, liveSessions: app.liveClaudeSessions)
+        return activity.mayWork(in: marker, at: copy.path, liveSessions: app.liveAgentSessions)
     }
 
     /// The state of an agent's copy as its row shows it: `working` while its agent works there, whatever
@@ -523,7 +524,7 @@ extension ProjectStore {
     /// branch is merged, and one with agent-file edits until they are carried.
     func scheduleSubagentCopyChecks(of copies: [WorkspaceModel]) {
         guard let app, !isClosed else { return }
-        let live = app.liveClaudeSessions
+        let live = app.liveAgentSessions
         let keys = copies.compactMap { copy -> String? in
             guard let marker = subagentMarker(of: copy), !isOtherDrakkars(marker),
                 !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: live)
@@ -590,7 +591,7 @@ extension ProjectStore {
     /// its own (``adoptRenamedBranch(of:marker:)``).
     ///
     /// What uses it is Drakkar's own: a live subagent, a Drakkar tab, a process of Drakkar's tabs inside.
-    /// Clean up also counts every process of the user and Claude's live locks there; this check, run on
+    /// Clean up also counts every process of the user and the agents' live locks there; this check, run on
     /// the hooks' events and refreshes, does not walk them.
     ///
     /// A project's copy in a subagent's copy of a workspace of several repositories goes only with the
@@ -611,7 +612,7 @@ extension ProjectStore {
         guard let app, copy.availability == .present, tabs(for: copy).isEmpty,
             let marker = subagentMarker(of: copy), !isOtherDrakkars(marker),
             let entry = inventoryEntry(of: copy), !holdsCopies(copy),
-            !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: app.liveClaudeSessions)
+            !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: app.liveAgentSessions)
         else {
             // Kept before git was asked: the next refresh tries again, as cheaply.
             copy.removalCheckedAt = nil
@@ -672,7 +673,7 @@ extension ProjectStore {
             guard tabs(for: copy).isEmpty, !holdsCopies(copy), subagentMarker(of: copy) == marker,
                 copy.branch == marker.branch,
                 status.branch == marker.branch,
-                !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: app.liveClaudeSessions)
+                !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: app.liveAgentSessions)
             else {
                 copy.removalCheckedAt = nil
                 return nil
@@ -694,7 +695,7 @@ extension ProjectStore {
         guard let app, agentWorktrees.values.joined().contains(where: { $0 === copy }) else { return false }
         return tabs(for: copy).isEmpty && !holdsCopies(copy) && subagentMarker(of: copy) == clean.marker
             && copy.branch == clean.marker.branch && (copy.busyReasons ?? []).isEmpty
-            && !app.subagentActivity.mayWork(in: clean.marker, at: copy.path, liveSessions: app.liveClaudeSessions)
+            && !app.subagentActivity.mayWork(in: clean.marker, at: copy.path, liveSessions: app.liveAgentSessions)
     }
 
     /// Removes a copy ``cleanForRemoval(_:)`` found clean: `worktree remove` without `--force`, which still

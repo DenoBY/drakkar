@@ -265,7 +265,7 @@ extension FlowsPage {
         case .loads, nil:
             break
         case let other?:
-            when = pluginDetail(other)
+            when = pluginDetail(other, dialect: dialect)
         }
         let entries = status?.plugin.map { pluginEntries($0.contents, dialect: dialect) } ?? []
         return FlowTreeNode(

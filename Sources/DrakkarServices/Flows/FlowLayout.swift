@@ -62,13 +62,17 @@ struct FlowLayout {
     private(set) var problems: [Problem] = []
     /// Where each line's item is in `items`, by id.
     private var index: [String: Int] = [:]
+    /// The words no line name may start with.
+    private let reserved: [String]
 
     /// Reads where the lines of the flow folder `folder` are.
     ///
     /// - Parameters:
     ///   - folder: The flow's folder.
     ///   - sets: The set ids of its `flow.json`, in order.
-    init(folder: URL, sets: [String]) {
+    ///   - reserved: The words no line name may start with (``FlowSlug/isValid(_:reserved:)``).
+    init(folder: URL, sets: [String], reserved: [String]) {
+        self.reserved = reserved
         var setFolders: [String: URL] = [:]
         var others: [URL] = []
         for entry in Self.visibleItems(in: folder) where Self.isFolder(entry) {
@@ -76,7 +80,7 @@ struct FlowLayout {
             if Self.isSkillFolder(entry) {
                 // A SKILL.md put into a set's folder hides the set's lines in it; other files of a
                 // skill are no lines of the set.
-                let lines = sets.contains(name) ? Self.lineCount(in: entry, naming: name) : 0
+                let lines = sets.contains(name) ? Self.lineCount(in: entry, naming: name, reserved: reserved) : 0
                 if lines > 0 {
                     problems.append(
                         Problem(
@@ -95,7 +99,7 @@ struct FlowLayout {
         }
         add(in: folder, set: nil, flowFolder: folder)
         for other in others {
-            problems.append(Self.unknownFolder(other, sets: sets))
+            problems.append(Self.unknownFolder(other, sets: sets, reserved: reserved))
         }
         for set in sets {
             guard let setFolder = setFolders[set] else { continue }
@@ -104,9 +108,9 @@ struct FlowLayout {
     }
 
     /// The problem of a folder at the root that is neither a skill folder nor a set's.
-    private static func unknownFolder(_ folder: URL, sets: [String]) -> Problem {
+    private static func unknownFolder(_ folder: URL, sets: [String], reserved: [String]) -> Problem {
         let name = folder.lastPathComponent
-        let lines = lineCount(in: folder)
+        let lines = lineCount(in: folder, reserved: reserved)
         let message: String
         if let set = sets.first(where: { $0.lowercased() == name.lowercased() }) {
             // On a case-insensitive disk Planning/ is where planning/ would be; it is not read.
@@ -130,7 +134,7 @@ struct FlowLayout {
     /// reads as a line, never `SKILL.md`; with `set`, only those naming it.
     ///
     /// A note or a reference file that is no line is not counted, so no issue says one is hidden.
-    private static func lineCount(in folder: URL, naming set: String? = nil) -> Int {
+    private static func lineCount(in folder: URL, naming set: String? = nil, reserved: [String]) -> Int {
         visibleItems(in: folder).count { entry in
             let id: String
             let file: URL
@@ -143,8 +147,8 @@ struct FlowLayout {
                 id = entry.deletingPathExtension().lastPathComponent
                 file = entry
             }
-            guard FlowSlug.isValid(id), let data = try? Data(contentsOf: file),
-                let line = try? FlowFile.parseLine(data, id: id)
+            guard FlowSlug.isValid(id, reserved: reserved), let data = try? Data(contentsOf: file),
+                let line = try? FlowFile.parseLine(data, id: id, reserved: reserved)
             else { return false }
             return set.map { line.set == $0 } ?? true
         }
@@ -179,11 +183,12 @@ struct FlowLayout {
                 }
                 continue
             }
-            guard FlowSlug.isValid(name) else {
+            guard FlowSlug.isValid(name, reserved: reserved) else {
                 problems.append(
                     Problem(
                         path: prefix + name,
-                        message: "the folder name is not kebab-case; rename it to \(FlowSlug.make(from: name))"
+                        message:
+                            "the folder name is not kebab-case; rename it to \(FlowSlug.make(from: name, reserved: reserved))"
                     )
                 )
                 continue
@@ -192,8 +197,8 @@ struct FlowLayout {
         }
         for entry in entries where !Self.isFolder(entry) && entry.pathExtension == FlowFile.lineExtension {
             let id = entry.deletingPathExtension().lastPathComponent
-            guard FlowSlug.isValid(id) else {
-                let suggestion = FlowFile.fileName(of: FlowSlug.make(from: id))
+            guard FlowSlug.isValid(id, reserved: reserved) else {
+                let suggestion = FlowFile.fileName(of: FlowSlug.make(from: id, reserved: reserved))
                 problems.append(
                     Problem(
                         path: prefix + entry.lastPathComponent,

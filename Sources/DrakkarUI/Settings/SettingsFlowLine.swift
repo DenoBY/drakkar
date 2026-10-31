@@ -72,7 +72,8 @@ struct FlowPane: View {
         VStack(alignment: .leading) {
             if flow.lines.isEmpty, flow.sets.isEmpty {
                 Text(
-                    "Nothing here yet: the agent works as it does without Drakkar. Talk it through with ✻ Edit with claude, or use + Add or Import."
+                    "Nothing here yet: the agent works as it does without Drakkar. Talk it through with "
+                        + "\(FlowEditor.agent.mark) \(FlowEditor.buttonTitle(agent: FlowEditor.agent)), or use + Add or Import."
                 )
                 .font(fonts.field)
                 .foregroundStyle(Theme.Color.textMuted.color)
@@ -153,13 +154,13 @@ struct FlowPaneHead: View {
         let agent = FlowEditor.agent
         return FlowBorderedButton(isEnabled: enabled, action: action) {
             HStack(spacing: DesignTokens.Space.s6) {
-                Text(agent.mark).foregroundStyle((enabled ? Theme.Color.accent : Theme.Color.textDisabled).color)
+                Text(agent.mark).foregroundStyle((enabled ? agent.markColor : Theme.Color.textDisabled).color)
                 Text(FlowEditor.buttonTitle(agent: agent))
                     .foregroundStyle((enabled ? Theme.Color.textBody : Theme.Color.textDisabled).color)
             }
             .font(fonts.field)
         }
-        .help(enabled ? "Opens claude in a new tab with this item" : "Open a project first")
+        .help(enabled ? "Opens \(agent.name) in a new tab with this item" : "Open a project first")
         .fixedSize()
     }
 }

@@ -701,7 +701,7 @@ private struct FlowsPageHead: View {
                 log.error("Flow import failed: \(String(describing: error), privacy: .private)")
                 state.importNote = .init(
                     flow: slug,
-                    text: FlowsPage.importProblem(error, action: "add"),
+                    text: FlowsPage.importProblem(error, action: "add", dialect: flows.dialect),
                     isProblem: true
                 )
             }
@@ -728,7 +728,7 @@ private struct FlowsPageHead: View {
                 Self.log.error("Flow export failed: \(String(describing: error), privacy: .private)")
                 state.importNote = .init(
                     flow: slug,
-                    text: FlowsPage.importProblem(error, action: "export"),
+                    text: FlowsPage.importProblem(error, action: "export", dialect: flows.dialect),
                     isProblem: true
                 )
             }
@@ -758,7 +758,7 @@ private struct FlowsPageHead: View {
                 log.error("Set export failed: \(String(describing: error), privacy: .private)")
                 state.importNote = .init(
                     flow: slug,
-                    text: FlowsPage.importProblem(error, action: "export"),
+                    text: FlowsPage.importProblem(error, action: "export", dialect: flows.dialect),
                     isProblem: true
                 )
             }

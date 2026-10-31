@@ -138,7 +138,13 @@ struct FlowCheckRunnerTests {
             let body = try JSONSerialization.data(withJSONObject: input)
             let current = harness.store.flows.flow(forProject: project.project.root)?.line(line)
             let check = (written ?? current)?.checkFingerprint
-            let request = FlowCheckRequest(agentID: agent ?? self.agent, line: line, check: check, body: body)
+            let request = FlowCheckRequest(
+                agent: .claude,
+                agentID: agent ?? self.agent,
+                line: line,
+                check: check,
+                body: body
+            )
             guard let data = await harness.store.flowChecks.reply(to: request) else { return nil }
             return try JSONSerialization.jsonObject(with: data) as? [String: Any]
         }
@@ -268,7 +274,7 @@ struct FlowCheckRunnerTests {
         setup.runner.script(.exit(1, "denied"))
         #expect(try await setup.reply("no-commit", ["hook_event_name": "PreToolUse", "tool_name": "Edit"]) == nil)
         let body = try JSONSerialization.data(withJSONObject: ["hook_event_name": "PreToolUse", "tool_name": "Bash"])
-        let old = FlowCheckRequest(agentID: setup.agent, line: "no-commit", check: nil, body: body)
+        let old = FlowCheckRequest(agent: .claude, agentID: setup.agent, line: "no-commit", check: nil, body: body)
         #expect(await setup.harness.store.flowChecks.reply(to: old) == nil)
         #expect(setup.runner.requests.withLock { $0.isEmpty })
     }
@@ -505,6 +511,7 @@ struct FlowCheckRunnerTests {
             let body = try JSONSerialization.data(withJSONObject: input)
             return await harness.store.flowChecks.reply(
                 to: FlowCheckRequest(
+                    agent: .claude,
                     agentID: pane.agentID,
                     line: "plan",
                     check: plan.checkFingerprint,

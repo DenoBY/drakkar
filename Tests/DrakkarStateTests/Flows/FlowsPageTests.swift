@@ -67,7 +67,11 @@ struct FlowsPageTests {
         )
         let full = [FlowVersionAuthor?](repeating: nil, count: 20)
         #expect(FlowsPage.historyNotes(full).last == .some(nil))
-        let copy = FlowsPage.duplicate(check, in: Flow(slug: "f", name: "F", lines: [check]))
+        let copy = FlowsPage.duplicate(
+            check,
+            in: Flow(slug: "f", name: "F", lines: [check]),
+            reserved: flowDialect.reservedNames
+        )
         #expect(copy.id == "run-swift-test-copy")
         #expect(copy.title == "Run swift test copy")
         #expect(copy.kind == check.kind)
@@ -153,14 +157,21 @@ struct FlowsPageTests {
         let flow = Flow(slug: "f", name: "F", lines: [FlowLine(id: "release-notes", title: "", kind: .rule(text: ""))])
         var skill = FlowsPage.blank(.skill, id: FlowsPage.draftID)
         skill.title = "Release notes"
-        let named = FlowsPage.named(skill, addition: .skill, in: flow)
+        let named = FlowsPage.named(skill, addition: .skill, in: flow, reserved: flowDialect.reservedNames)
         #expect(named.id == "release-notes-2")
         #expect(named.kind == .skill(FlowSkill(name: "release-notes-2", when: "", body: "")))
         #expect(
-            FlowsPage.named(FlowsPage.blank(.rawHook, id: FlowsPage.draftID), addition: .rawHook, in: flow).id == "hook"
+            FlowsPage.named(
+                FlowsPage.blank(.rawHook, id: FlowsPage.draftID),
+                addition: .rawHook,
+                in: flow,
+                reserved: flowDialect.reservedNames
+            ).id == "hook"
         )
         let hook = FlowsPage.blank(.rawHook, id: "hook")
-        #expect((try? FlowFile.parseLine(FlowFile.serialize(hook), id: "hook")) == hook)
+        #expect(
+            (try? FlowFile.parseLine(FlowFile.serialize(hook), id: "hook", reserved: flowDialect.reservedNames)) == hook
+        )
     }
 
     @Test("The files left out of a skill folder are found in the folder of its set")
@@ -305,7 +316,7 @@ struct FlowsPageTests {
     @Test("A new set is written once named, its id from the name; New set… moves its line in on that save")
     func newSet() throws {
         let flow = Flow(slug: "work", name: "Work", sets: [FlowSet(id: "planning", name: "Planning")])
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.addSet(to: "work", moving: "tests")
         #expect(page.openSet == FlowsPage.draftID)
 
@@ -332,7 +343,7 @@ struct FlowsPageTests {
 
     @Test("+ Add to a set opens a new line already in it")
     func addToSet() throws {
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.add(.skill, to: "work", set: "planning")
         #expect(page.draft?.line.set == "planning")
         #expect(page.selection == .line(FlowsPage.draftID))
@@ -349,7 +360,7 @@ struct FlowsPageTests {
         let harness = Harness(flowStore: flowStore)
         _ = await harness.open()
         let flows = harness.store.flows
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.add(.rule, to: "work")
         #expect(page.openLine == FlowsPage.draftID)
 
@@ -371,7 +382,7 @@ struct FlowsPageTests {
     @Test("A new line closed before a save is named on the late save; a deleted line's late save is dropped")
     func lateSaves() throws {
         let flow = Flow(slug: "work", name: "Work", lines: [FlowLine(id: "rule", title: "", kind: .rule(text: ""))])
-        let page = FlowsPageState()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.add(.role, to: "work")
         var role = FlowsPage.blank(.role, id: FlowsPage.draftID)
         role.title = "Reviewer"

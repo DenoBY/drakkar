@@ -42,6 +42,8 @@ struct MCPResponder: Sendable {
     let tools: MCPToolSource
     /// Drakkar's version for `serverInfo`.
     let serverVersion: String
+    /// The agents whose files the tools list before the store is ready.
+    let agents: AgentRegistry
 
     /// The whole HTTP response to `request`.
     func response(to request: HTTPRequest) async -> Data {
@@ -70,8 +72,8 @@ struct MCPResponder: Sendable {
             // Before the store is ready the agent still learns the tools; calls say to wait.
             let list =
                 await handler?.tools()
-                ?? DrakkarMCPTools.definitions(branchTypes: BranchName.defaultTypes, agents: AgentAdapters.registry)
-                + FlowMCPTools.definitions() + WorkspaceSettingsMCPTools.definitions(agents: AgentAdapters.registry)
+                ?? DrakkarMCPTools.definitions(branchTypes: BranchName.defaultTypes, agents: agents)
+                + FlowMCPTools.definitions() + WorkspaceSettingsMCPTools.definitions(agents: agents)
             return HTTPStatus.ok.response(json: MCPProtocol.toolsResponse(id: id, tools: list))
         case .callTool(let id, let name, let arguments):
             let result: MCPToolResult

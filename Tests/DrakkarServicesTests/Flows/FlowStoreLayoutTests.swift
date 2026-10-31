@@ -152,16 +152,29 @@ private enum Example {
         let folder = fixture.url("default")
         var lines: [FlowLine] = []
         for id in ["derzi-osnovnoj-kontekst-cistym", "deli-nezavisimuu-rabotu", "plan-gate"] {
-            lines.append(try FlowFile.parseLine(Data(contentsOf: fixture.url("default/\(id).md")), id: id))
+            lines.append(
+                try FlowFile.parseLine(
+                    Data(contentsOf: fixture.url("default/\(id).md")),
+                    id: id,
+                    reserved: ClaudeFlowDialect.reservedNames
+                )
+            )
         }
-        var skill = try FlowFile.parseLine(Data(contentsOf: fixture.url("default/plan/SKILL.md")), id: "plan")
+        var skill = try FlowFile.parseLine(
+            Data(contentsOf: fixture.url("default/plan/SKILL.md")),
+            id: "plan",
+            reserved: ClaudeFlowDialect.reservedNames
+        )
         if case .skill(var kind) = skill.kind {
             kind.files = try FlowSkillFolder.read(folder.appending(path: "plan")).files
             kind.isFolder = true
             skill.kind = .skill(kind)
         }
         lines.append(skill)
-        let manifest = try FlowFile.parseManifest(Data(contentsOf: fixture.url("default/flow.json")))
+        let manifest = try FlowFile.parseManifest(
+            Data(contentsOf: fixture.url("default/flow.json")),
+            reserved: ClaudeFlowDialect.reservedNames
+        )
         return Flow(slug: "default", manifest: manifest, lines: lines)
     }
 
@@ -327,7 +340,7 @@ struct FlowStoreLayoutTests {
         #expect(snapshot.isAwaitingApproval("gate", in: "default"))
         #expect(fixture.exists("default/planning/gate.md") && !fixture.exists("default/gate.md"))
 
-        let skill = try FlowFile.parseLine(Example.plan, id: "plan")
+        let skill = try FlowFile.parseLine(Example.plan, id: "plan", reserved: ClaudeFlowDialect.reservedNames)
         try await store.saveLine(skill, in: "default", approvedByUser: true)
         try fixture.write("## Plan\n", "default/planning/plan/template.md")
         var outside = skill
@@ -354,7 +367,11 @@ struct FlowStoreLayoutTests {
 
         let versions = await store.history(of: "gate", in: "default")
         #expect(versions.map(\.text) == [FlowFile.serialize(first)])
-        let restored = try FlowFile.parseLine(try #require(versions.first).text, id: "gate")
+        let restored = try FlowFile.parseLine(
+            try #require(versions.first).text,
+            id: "gate",
+            reserved: ClaudeFlowDialect.reservedNames
+        )
         try await store.saveLine(restored, in: "default", approvedByUser: false)
         let snapshot = await store.load()
         #expect(fixture.text("default/planning/gate.md") == FlowFile.serialize(first))
@@ -363,7 +380,11 @@ struct FlowStoreLayoutTests {
         #expect(snapshot.awaitingApproval.isEmpty)
         #expect(await store.history(of: "gate", in: "default").count == 2)
 
-        try await store.saveLine(FlowFile.parseLine(Example.plan, id: "plan"), in: "default", approvedByUser: true)
+        try await store.saveLine(
+            FlowFile.parseLine(Example.plan, id: "plan", reserved: ClaudeFlowDialect.reservedNames),
+            in: "default",
+            approvedByUser: true
+        )
         try await store.deleteLine("plan", in: "default")
         try await store.deleteLine("gate", in: "default")
         #expect(!fixture.exists("default/planning"))
@@ -381,7 +402,11 @@ struct FlowStoreLayoutTests {
             try await store.saveSet(FlowSet(id: set, name: set.capitalized), in: "default", changedBy: nil)
         }
         try await store.saveLine(command("gate", set: "planning"), in: "default", approvedByUser: true)
-        try await store.saveLine(FlowFile.parseLine(Example.plan, id: "plan"), in: "default", approvedByUser: true)
+        try await store.saveLine(
+            FlowFile.parseLine(Example.plan, id: "plan", reserved: ClaudeFlowDialect.reservedNames),
+            in: "default",
+            approvedByUser: true
+        )
         try await store.saveLine(command("lint", set: "review"), in: "default", approvedByUser: true)
         let copy = try await store.duplicateFlow("default", named: "Copy", avoiding: [])
         #expect(fixture.exists("\(copy)/planning/gate.md") && fixture.exists("\(copy)/planning/plan/SKILL.md"))
@@ -445,7 +470,7 @@ struct FlowStoreLayoutTests {
         let store = fixture.store()
         try await store.saveSet(FlowSet(id: "plan", name: "Plan"), in: "default", changedBy: nil)
         try await store.saveLine(command("gate", set: "plan"), in: "default", approvedByUser: true)
-        var skill = try FlowFile.parseLine(Example.plan, id: "plan")
+        var skill = try FlowFile.parseLine(Example.plan, id: "plan", reserved: ClaudeFlowDialect.reservedNames)
         skill.set = nil
         await #expect(throws: FlowStoreError.self) {
             try await store.saveLine(skill, in: "default", approvedByUser: true)
@@ -551,7 +576,7 @@ struct FlowStoreLayoutTests {
         // Neither a line of the set nor a line at all: not counted.
         try fixture.write(FlowFile.serialize(command("free")), "default/planning/free.md")
         try fixture.write("# Reference\n", "default/planning/reference.md")
-        var skill = try FlowFile.parseLine(Example.plan, id: "planning")
+        var skill = try FlowFile.parseLine(Example.plan, id: "planning", reserved: ClaudeFlowDialect.reservedNames)
         skill.set = nil
         try fixture.write(FlowFile.serialize(skill), "default/planning/SKILL.md")
         let snapshot = await fixture.store().load()
@@ -597,7 +622,7 @@ struct FlowStoreLayoutTests {
         let store = fixture.store()
         let stream = await store.snapshots()
         try await store.saveSet(FlowSet(id: "planning", name: "Planning"), in: "default", changedBy: nil)
-        var skill = try FlowFile.parseLine(Example.plan, id: "plan")
+        var skill = try FlowFile.parseLine(Example.plan, id: "plan", reserved: ClaudeFlowDialect.reservedNames)
         if case .skill(var kind) = skill.kind {
             kind.body = "Log: !`git log`"
             skill.kind = .skill(kind)
@@ -627,7 +652,7 @@ struct FlowStoreLayoutTests {
     func noLinesNoClaims() async throws {
         let fixture = try LayoutFixture()
         try fixture.writeManifest(FlowManifest(name: "Default", sets: [FlowSet(id: "review", name: "Review")]))
-        var skill = try FlowFile.parseLine(Example.plan, id: "review")
+        var skill = try FlowFile.parseLine(Example.plan, id: "review", reserved: ClaudeFlowDialect.reservedNames)
         skill.set = nil
         try fixture.write(FlowFile.serialize(skill), "default/review/SKILL.md")
         try fixture.write("# Reference\n", "default/review/reference.md")
@@ -781,7 +806,7 @@ struct FlowStoreLayoutTests {
         let fixture = try LayoutFixture()
         let sets = [FlowSet(id: "plan", name: "Plan"), FlowSet(id: "other", name: "Other")]
         try fixture.writeManifest(FlowManifest(name: "Default", lines: ["plan", "gate"], sets: sets))
-        var skill = try FlowFile.parseLine(Example.plan, id: "plan")
+        var skill = try FlowFile.parseLine(Example.plan, id: "plan", reserved: ClaudeFlowDialect.reservedNames)
         skill.set = nil
         try fixture.write(FlowFile.serialize(skill), "default/other/plan/SKILL.md")
         try fixture.write(FlowFile.serialize(command("gate", set: "plan")), "default/gate.md")

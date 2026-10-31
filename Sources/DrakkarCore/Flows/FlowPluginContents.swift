@@ -2,7 +2,7 @@ import Foundation
 
 /// What a plugin imported into a flow holds, as Settings › Flows lists it and asks Allow for.
 ///
-/// Skills, agents and commands only add text claude reads. Hooks, `bin/` programs and MCP or LSP
+/// Skills, agents and commands only add text the agent reads. Hooks, `bin/` programs and MCP or LSP
 /// servers run on this Mac, so a plugin with any of them waits for the user's Allow before Drakkar
 /// links it into a project.
 package struct FlowPluginContents: Sendable, Hashable {
@@ -91,7 +91,7 @@ package struct FlowPluginContents: Sendable, Hashable {
     /// Header keys that run or allow something by themselves.
     private static let runningHeaderKeys: Set<String> = ["allowed-tools", "hooks", "mcpServers", "permissionMode"]
 
-    /// Header keys of skills, commands and agents that only describe the file or what claude may do
+    /// Header keys of skills, commands and agents that only describe the file or what the agent may do
     /// when it asks as usual; any other key, a new one included, asks Allow.
     private static let quietHeaderKeys: Set<String> = [
         "name", "description", "when_to_use", "argument-hint", "arguments", "disable-model-invocation",
@@ -150,8 +150,8 @@ package struct FlowPluginContents: Sendable, Hashable {
         return nil
     }
 
-    /// The short note of its line, such as `4 skills, 1 agent, hooks`.
-    package var detail: String {
+    /// Returns the short note of its line, such as `4 skills, 1 agent, hooks`, for the plugin of `agent`.
+    package func detail(agent: AgentKind) -> String {
         var parts: [String] = []
         if !skills.isEmpty { parts.append(Self.count(skills.count, "skill")) }
         if !agents.isEmpty { parts.append(Self.count(agents.count, "agent")) }
@@ -160,7 +160,7 @@ package struct FlowPluginContents: Sendable, Hashable {
         if servers.contains(where: { $0.kind == .lsp }) { parts.append("LSP") }
         if !binFiles.isEmpty { parts.append("bin") }
         if !runningFiles.isEmpty { parts.append("runs commands") }
-        return parts.isEmpty ? "nothing claude loads" : parts.joined(separator: ", ")
+        return parts.isEmpty ? "nothing \(agent.name) loads" : parts.joined(separator: ", ")
     }
 
     /// What runs, one item per line, for the Allow question: hook events with their commands, `bin/`
@@ -201,7 +201,7 @@ package struct FlowPluginItem: Sendable, Hashable {
     ///
     /// - Parameters:
     ///   - text: The file's text.
-    ///   - fallback: The name claude uses when the header has none: the skill's folder, the
+    ///   - fallback: The name the agent uses when the header has none: the skill's folder, the
     ///     command's or agent's file without `.md`.
     package init(markdown text: String, fallback: String) {
         let (header, _) = Frontmatter.split(text)
@@ -347,11 +347,13 @@ package enum FlowPluginError: Error, Sendable, Hashable {
     case exportExists(String)
     case writeFailed(String)
 
-    /// The sentence the page shows.
-    package var message: String {
+    // One sentence per case keeps the texts side by side.
+    // swiftlint:disable cyclomatic_complexity
+    /// Returns the sentence the page shows, in the words of `dialect`, the agent's whose plugins these are.
+    package func message(dialect: any FlowDialect) -> String {
         switch self {
-        case .noManifest: "No .claude-plugin/plugin.json in that folder."
-        case .badManifest(let reason): "Not a Claude plugin: \(reason)."
+        case .noManifest: "No \(dialect.pluginManifest) in that folder."
+        case .badManifest(let reason): "Not a \(dialect.pluginKind): \(reason)."
         case .reservedName(let name): "A plugin named “\(name)” can’t load next to the flow’s own drakkar plugin."
         case .nameTaken(let name, let source): "A plugin named “\(name)” is imported already, from \(source)."
         case .nameClash(let name): "Another plugin in this flow is named “\(name)”."
@@ -370,4 +372,5 @@ package enum FlowPluginError: Error, Sendable, Hashable {
         case .writeFailed(let reason): "Couldn’t write it: \(reason)"
         }
     }
+    // swiftlint:enable cyclomatic_complexity
 }

@@ -11,6 +11,10 @@ private final class Translator {
     func translate(_ event: ClaudeHookEvent) -> AgentEvent? {
         translator.translate(event)
     }
+
+    func forget(session: String) {
+        translator.forget(session: session)
+    }
 }
 
 @Suite("Claude hooks as agent events")
@@ -124,6 +128,48 @@ struct ClaudeHookTranslatorTests {
         #expect(
             try translator.translate(Self.stop([Self.shell("b2")], session: "s2"))?.work?.tasks["b2"]?.owner == "a2"
         )
+    }
+
+    @Test("A session forgotten, or started anew by a new process, drops its tasks' owners, monitors and wakes")
+    func forgottenSession() throws {
+        let translator = Translator()
+        _ = try translator.translate(Self.backgroundShell("b1", by: "a1"))
+        _ = try translator.translate(
+            Self.hook("PostToolUse", #""tool_name":"Monitor","tool_response":{"taskId":"m1"}"#)
+        )
+        _ = try translator.translate(Self.backgroundShell("b2"))
+        _ = try translator.translate(Self.backgroundShell("b3", by: "a3", session: "s2"))
+        translator.forget(session: "s1")
+        let work = try #require(translator.translate(Self.stop([Self.shell("b1"), Self.shell("m1")]))?.work)
+        #expect(work.tasks["b1"]?.owner == nil)
+        #expect(work.tasks["m1"]?.kind == .shell)
+        #expect(!work.wakeExpected)
+        #expect(
+            try translator.translate(Self.stop([Self.shell("b3")], session: "s2"))?.work?.tasks["b3"]?.owner == "a3"
+        )
+
+        _ = try translator.translate(Self.backgroundShell("b4", by: "a4"))
+        _ = try translator.translate(Self.backgroundShell("b5"))
+        _ = try translator.translate(Self.hook("SessionStart", #""source":"compact""#))
+        let compacted = try #require(translator.translate(Self.stop([Self.shell("b4")]))?.work)
+        #expect(compacted.tasks["b4"]?.owner == "a4")
+        #expect(compacted.wakeExpected)
+
+        _ = try translator.translate(Self.backgroundShell("b6", by: "a6"))
+        _ = try translator.translate(Self.backgroundShell("b7"))
+        _ = try translator.translate(Self.hook("SessionStart", #""source":"resume""#))
+        let resumed = try #require(translator.translate(Self.stop([Self.shell("b6")]))?.work)
+        #expect(resumed.tasks["b6"]?.owner == nil)
+        #expect(!resumed.wakeExpected)
+    }
+
+    @Test("Only the answer of a subagent's call makes the tasks that subagent started the agent's own")
+    func otherToolKeepsOwners() throws {
+        let translator = Translator()
+        _ = try translator.translate(Self.backgroundShell("b1", by: "a1"))
+        let other = #""tool_name":"Bash","tool_response":{"status":"completed","agentId":"a1"}"#
+        _ = try translator.translate(Self.hook("PostToolUse", other))
+        #expect(try translator.translate(Self.stop([Self.shell("b1")]))?.work?.tasks["b1"]?.owner == "a1")
     }
 
     @Test("The Monitor tool's task, listed as a shell, is a monitor")

@@ -37,9 +37,15 @@ package struct SessionVariables: Sendable, Hashable {
 package enum SessionEnvironment {
     /// Removes a foreign agent session's and a workspace's variables from `environment`.
     ///
+    /// - Parameters:
+    ///   - environment: The environment to clean.
+    ///   - sessions: The variables of each agent's sessions.
     /// - Returns: `environment` without the variables of a foreign agent session and of a workspace.
-    package static func cleaned(_ environment: [String: String]) -> [String: String] {
-        environment.filter { !isForeign($0.key) }
+    package static func cleaned(
+        _ environment: [String: String],
+        sessions: [SessionVariables] = AgentAdapters.sessionVariables
+    ) -> [String: String] {
+        environment.filter { !isForeign($0.key, sessions: sessions) }
     }
 
     /// The running app's environment, cleaned.
@@ -49,13 +55,15 @@ package enum SessionEnvironment {
 
     /// Unsets the session and workspace variables in this process, so terminals libghostty
     /// spawns do not inherit them: libghostty only adds a pane's variables, it cannot remove one.
-    package static func scrubProcess() {
-        for name in ProcessInfo.processInfo.environment.keys where isForeign(name) {
+    ///
+    /// - Parameter sessions: The variables of each agent's sessions.
+    package static func scrubProcess(sessions: [SessionVariables] = AgentAdapters.sessionVariables) {
+        for name in ProcessInfo.processInfo.environment.keys where isForeign(name, sessions: sessions) {
             unsetenv(name)
         }
     }
 
-    private static func isForeign(_ name: String) -> Bool {
-        WorkspaceEnvironment.isWorkspaceVariable(name) || AgentAdapters.sessionVariables.contains { $0.contains(name) }
+    private static func isForeign(_ name: String, sessions: [SessionVariables]) -> Bool {
+        WorkspaceEnvironment.isWorkspaceVariable(name) || sessions.contains { $0.contains(name) }
     }
 }

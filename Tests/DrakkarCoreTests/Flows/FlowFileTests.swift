@@ -303,7 +303,7 @@ struct FlowFileTests {
     @Test("Each kind of line file reads as its line and writes back to the same text", arguments: fixtures.indices)
     func roundTrip(index: Int) throws {
         let fixture = fixtures[index]
-        let line = try FlowFile.parseLine(fixture.text, id: fixture.id)
+        let line = try FlowFile.parseLine(fixture.text, id: fixture.id, reserved: reservedFlowNames)
         #expect(line == fixture.line)
         #expect(FlowFile.serialize(fixture.line) == fixture.text + "\n")
     }
@@ -311,11 +311,11 @@ struct FlowFileTests {
     @Test("Missing optional keys take their defaults; quotes, CRLF and blank header lines are read")
     func defaults() throws {
         let text = "---\r\nkind: role\r\n\r\ncall-it-for: \"  Anything  \"\r\n---\r\n\r\n\r\nDo it.\r\n\r\n"
-        let line = try FlowFile.parseLine(text, id: "helper")
+        let line = try FlowFile.parseLine(text, id: "helper", reserved: reservedFlowNames)
         #expect(line.title == "helper")
         #expect(line.enabled)
         #expect(line.kind == .role(FlowRole(callItFor: "  Anything  ", instructions: "Do it.")))
-        #expect(try FlowFile.parseLine(FlowFile.serialize(line), id: "helper") == line)
+        #expect(try FlowFile.parseLine(FlowFile.serialize(line), id: "helper", reserved: reservedFlowNames) == line)
     }
 
     @Test("Line breaks in a single-line field become spaces when written")
@@ -323,7 +323,7 @@ struct FlowFileTests {
         let line = FlowLine(id: "a", title: "Two\nlines", kind: .rule(text: ""))
         let text = FlowFile.serialize(line)
         #expect(text == "---\nkind: rule\ntitle: Two lines\nenabled: true\n---\n")
-        #expect(try FlowFile.parseLine(text, id: "a").title == "Two lines")
+        #expect(try FlowFile.parseLine(text, id: "a", reserved: reservedFlowNames).title == "Two lines")
     }
 
     @Test(
@@ -371,7 +371,7 @@ struct FlowFileTests {
     )
     func brokenLine(text: String, message: String) {
         #expect {
-            try FlowFile.parseLine(text, id: "reviewer")
+            try FlowFile.parseLine(text, id: "reviewer", reserved: reservedFlowNames)
         } throws: { error in
             (error as? FlowFileError)?.description == message
         }
@@ -380,7 +380,7 @@ struct FlowFileTests {
     @Test("A line file that is not UTF-8 is an error")
     func notText() {
         #expect(throws: FlowFileError(file: "a.md", problem: .notText)) {
-            try FlowFile.parseLine(Data([0xFF, 0xFE, 0xFD]), id: "a")
+            try FlowFile.parseLine(Data([0xFF, 0xFE, 0xFD]), id: "a", reserved: reservedFlowNames)
         }
     }
 
@@ -392,8 +392,11 @@ struct FlowFileTests {
             String(bytes: data, encoding: .utf8)
                 == "{\n  \"lines\" : [\n    \"reviewer\",\n    \"tests-pass\"\n  ],\n  \"name\" : \"Default\"\n}\n"
         )
-        #expect(try FlowFile.parseManifest(data) == manifest)
-        #expect(try FlowFile.parseManifest(Data(#"{"name": "Work", "future": 1}"#.utf8)) == FlowManifest(name: "Work"))
+        #expect(try FlowFile.parseManifest(data, reserved: reservedFlowNames) == manifest)
+        #expect(
+            try FlowFile.parseManifest(Data(#"{"name": "Work", "future": 1}"#.utf8), reserved: reservedFlowNames)
+                == FlowManifest(name: "Work")
+        )
     }
 
     @Test(
@@ -407,7 +410,7 @@ struct FlowFileTests {
     )
     func brokenManifest(json: String, message: String) {
         #expect {
-            try FlowFile.parseManifest(Data(json.utf8))
+            try FlowFile.parseManifest(Data(json.utf8), reserved: reservedFlowNames)
         } throws: { error in
             (error as? FlowFileError)?.description == message
         }
@@ -418,7 +421,7 @@ struct FlowFileTests {
         let line = FlowLine(id: "a", title: "A", enabled: false, set: "review", kind: .rule(text: "Text."))
         let text = FlowFile.serialize(line)
         #expect(text == "---\nkind: rule\ntitle: A\nenabled: false\nset: review\n---\n\nText.\n")
-        #expect(try FlowFile.parseLine(text, id: "a") == line)
+        #expect(try FlowFile.parseLine(text, id: "a", reserved: reservedFlowNames) == line)
         var outside = line
         outside.set = nil
         #expect(!FlowFile.serialize(outside).contains("set:"))
@@ -437,10 +440,17 @@ struct FlowFileTests {
         #expect(
             text == "---\nkind: rule\ntitle: A\nenabled: true\nset: review\nabout: Keeps replies short\n---\n\nText.\n"
         )
-        #expect(try FlowFile.parseLine(text, id: "a") == line)
-        let plugin = try FlowFile.parseLine("---\nkind: plugin\nplugin: x\nabout: Team rules\n---\n", id: "x")
+        #expect(try FlowFile.parseLine(text, id: "a", reserved: reservedFlowNames) == line)
+        let plugin = try FlowFile.parseLine(
+            "---\nkind: plugin\nplugin: x\nabout: Team rules\n---\n",
+            id: "x",
+            reserved: reservedFlowNames
+        )
         #expect(plugin.about == "Team rules")
-        #expect(try FlowFile.parseLine("---\nkind: rule\nabout: \"\"\n---\nText.\n", id: "a").about.isEmpty)
+        #expect(
+            try FlowFile.parseLine("---\nkind: rule\nabout: \"\"\n---\nText.\n", id: "a", reserved: reservedFlowNames)
+                .about.isEmpty
+        )
         var none = line
         none.about = ""
         #expect(!FlowFile.serialize(none).contains("about"))
@@ -481,11 +491,15 @@ struct FlowFileTests {
 
             """
         #expect(String(bytes: data, encoding: .utf8) == expected)
-        #expect(try FlowFile.parseManifest(data) == manifest)
+        #expect(try FlowFile.parseManifest(data, reserved: reservedFlowNames) == manifest)
         let plain = FlowManifest(name: "Default", lines: ["reviewer"])
         #expect(!(String(bytes: FlowFile.serialize(plain), encoding: .utf8) ?? "").contains("sets"))
         let defaults = #"{"name": "W", "sets": [{"id": "a", "name": "A"}]}"#
-        #expect(try FlowFile.parseManifest(Data(defaults.utf8)).sets == [FlowSet(id: "a", name: "A")])
+        #expect(
+            try FlowFile.parseManifest(Data(defaults.utf8), reserved: reservedFlowNames).sets == [
+                FlowSet(id: "a", name: "A")
+            ]
+        )
     }
 
     @Test("A set flow.json cannot read is left out and reported; the first of two with one id is kept")
@@ -504,7 +518,7 @@ struct FlowFileTests {
             ]}
             """
         var skipped: [FlowFileError] = []
-        let manifest = try FlowFile.parseManifest(Data(json.utf8), skipped: &skipped)
+        let manifest = try FlowFile.parseManifest(Data(json.utf8), skipped: &skipped, reserved: reservedFlowNames)
         #expect(manifest.sets == [FlowSet(id: "ok", name: "Ok"), FlowSet(id: "off", name: "Off", enabled: false)])
         #expect(
             skipped.map(\.description) == [
@@ -518,7 +532,7 @@ struct FlowFileTests {
             ]
         )
         #expect(throws: FlowFileError(file: "flow.json", problem: .invalidManifest(#""sets" is not a list of sets"#))) {
-            try FlowFile.parseManifest(Data(#"{"name": "W", "sets": {}}"#.utf8))
+            try FlowFile.parseManifest(Data(#"{"name": "W", "sets": {}}"#.utf8), reserved: reservedFlowNames)
         }
     }
 

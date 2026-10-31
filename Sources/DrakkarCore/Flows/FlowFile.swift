@@ -89,13 +89,14 @@ package enum FlowFile {
     /// - Parameters:
     ///   - data: The file's bytes.
     ///   - id: The file name without `.md`.
+    ///   - reserved: The words no name in it may start with (``FlowSlug/isValid(_:reserved:)``).
     /// - Returns: The line, with `id` as its id.
     /// - Throws: `FlowFileError` naming the file and the problem.
-    package static func parseLine(_ data: Data, id: String) throws(FlowFileError) -> FlowLine {
+    package static func parseLine(_ data: Data, id: String, reserved: [String]) throws(FlowFileError) -> FlowLine {
         guard let text = String(data: data, encoding: .utf8) else {
             throw FlowFileError(file: fileName(of: id), problem: .notText)
         }
-        return try parseLine(text, id: id)
+        return try parseLine(text, id: id, reserved: reserved)
     }
 
     /// Reads the text of a line file.
@@ -103,12 +104,13 @@ package enum FlowFile {
     /// - Parameters:
     ///   - text: The file's text.
     ///   - id: The file name without `.md`.
+    ///   - reserved: The words no name in it may start with (``FlowSlug/isValid(_:reserved:)``).
     /// - Returns: The line, with `id` as its id.
     /// - Throws: `FlowFileError` naming the file and the problem.
-    package static func parseLine(_ text: String, id: String) throws(FlowFileError) -> FlowLine {
+    package static func parseLine(_ text: String, id: String, reserved: [String]) throws(FlowFileError) -> FlowLine {
         let file = fileName(of: id)
         let (pairs, body) = try split(text, file: file)
-        var header = try Header(file: file, pairs: pairs)
+        var header = try Header(file: file, pairs: pairs, reserved: reserved)
         let kindName = try header.required("kind")
         let title = header.optional("title") ?? id
         let enabled = try header.bool("enabled", default: true)
@@ -172,10 +174,14 @@ package enum FlowFile {
     /// Keys other than `name`, `lines` and `sets` are ignored; a missing `lines` is an empty order, a
     /// missing `sets` no sets.
     ///
+    /// - Parameters:
+    ///   - data: The file's bytes.
+    ///   - reserved: The words no set id may start with (``FlowSlug/isValid(_:reserved:)``).
+    /// - Returns: The manifest.
     /// - Throws: `FlowFileError` when the file is not a JSON object with a string `name`.
-    package static func parseManifest(_ data: Data) throws(FlowFileError) -> FlowManifest {
+    package static func parseManifest(_ data: Data, reserved: [String]) throws(FlowFileError) -> FlowManifest {
         var skipped: [FlowFileError] = []
-        return try parseManifest(data, skipped: &skipped)
+        return try parseManifest(data, skipped: &skipped, reserved: reserved)
     }
 
     /// Reads `flow.json`, leaving out the sets that cannot be read.
@@ -184,12 +190,14 @@ package enum FlowFile {
     ///   - data: The file's bytes.
     ///   - skipped: Gets one error per set left out: without `id` or `name`, with a bad id, or with an
     ///     id listed before (the first one is kept).
+    ///   - reserved: The words no set id may start with (``FlowSlug/isValid(_:reserved:)``).
     /// - Returns: The manifest with the sets that read.
     /// - Throws: `FlowFileError` when the file is not a JSON object with a string `name`, or its
     ///   `lines` or `sets` is not a list.
     package static func parseManifest(
         _ data: Data,
-        skipped: inout [FlowFileError]
+        skipped: inout [FlowFileError],
+        reserved: [String]
     ) throws(FlowFileError) -> FlowManifest {
         let object: Any
         do {
@@ -209,7 +217,7 @@ package enum FlowFile {
             guard let list = records as? [Any] else { throw manifestError("\"sets\" is not a list of sets") }
             for (index, record) in list.enumerated() {
                 do throws(FlowFileError) {
-                    let set = try parseSet(record, number: index + 1)
+                    let set = try parseSet(record, number: index + 1, reserved: reserved)
                     guard !sets.contains(where: { $0.id == set.id }) else {
                         throw setError("set \"\(set.id)\" is listed twice; the first one is used")
                     }
@@ -248,10 +256,12 @@ package enum FlowFile {
     }
 
     /// One entry of `sets`; `number` counts from 1 and names an entry without an id.
-    private static func parseSet(_ record: Any, number: Int) throws(FlowFileError) -> FlowSet {
+    private static func parseSet(_ record: Any, number: Int, reserved: [String]) throws(FlowFileError) -> FlowSet {
         guard let fields = record as? [String: Any] else { throw setError("set \(number) is not a JSON object") }
         guard let id = fields["id"] as? String else { throw setError("set \(number) has no \"id\"") }
-        guard FlowSlug.isValid(id) else { throw setError("set id \"\(id)\" is not kebab-case, like my-set") }
+        guard FlowSlug.isValid(id, reserved: reserved) else {
+            throw setError("set id \"\(id)\" is not kebab-case, like my-set")
+        }
         guard let name = fields["name"] as? String,
             !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { throw setError("set \"\(id)\" has no \"name\"") }
@@ -512,12 +522,15 @@ package enum FlowFile {
     /// Header values of one file, tracking which keys the kind used.
     private struct Header {
         let file: String
+        /// The words no name in the file may start with.
+        let reserved: [String]
         private var values: [String: String] = [:]
         private var order: [String] = []
         private var used: Set<String> = []
 
-        init(file: String, pairs: [(String, String)]) throws(FlowFileError) {
+        init(file: String, pairs: [(String, String)], reserved: [String]) throws(FlowFileError) {
             self.file = file
+            self.reserved = reserved
             for (key, value) in pairs {
                 guard values[key] == nil else { throw FlowFileError(file: file, problem: .duplicateKey(key)) }
                 values[key] = value
@@ -575,7 +588,7 @@ package enum FlowFile {
             } else {
                 value = try required(key)
             }
-            guard FlowSlug.isValid(value) else {
+            guard FlowSlug.isValid(value, reserved: reserved) else {
                 throw FlowFileError(file: file, problem: .invalidName(key: key, value: value))
             }
             return value
@@ -584,7 +597,7 @@ package enum FlowFile {
         /// A kebab-case name the file may leave out.
         mutating func optionalName(_ key: String) throws(FlowFileError) -> String? {
             guard let value = optional(key) else { return nil }
-            guard FlowSlug.isValid(value) else {
+            guard FlowSlug.isValid(value, reserved: reserved) else {
                 throw FlowFileError(file: file, problem: .invalidName(key: key, value: value))
             }
             return value

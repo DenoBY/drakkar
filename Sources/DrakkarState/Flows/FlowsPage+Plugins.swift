@@ -118,9 +118,9 @@ extension FlowsPage {
     }
 
     /// The note right of a plugin line: what it holds, or why it does not load.
-    package static func pluginDetail(_ status: FlowPluginStatus) -> String {
+    package static func pluginDetail(_ status: FlowPluginStatus, dialect: any FlowDialect) -> String {
         switch status {
-        case .loads(let plugin): plugin.contents.detail
+        case .loads(let plugin): plugin.contents.detail(agent: dialect.agent)
         case .waitingForAllow: "updated · waiting for Allow"
         case .clash(let name): "not loaded: another plugin is named \(name)"
         case .notLoaded(let unreadable):
@@ -134,15 +134,15 @@ extension FlowsPage {
 
     /// The full error behind a line whose copy can't be read, for the tooltip of its note; `nil`
     /// for any other line.
-    package static func pluginProblem(_ status: FlowPluginStatus) -> String? {
+    package static func pluginProblem(_ status: FlowPluginStatus, dialect: any FlowDialect) -> String? {
         guard case .notLoaded(let unreadable) = status else { return nil }
-        return unreadable.message
+        return unreadable.message(dialect: dialect)
     }
 
     /// What a plugin block holds, in the words of a set's summary: `4 skills · 1 role · 1 hook`,
     /// then the servers and programs it starts; or why it does not load.
-    package static func pluginSummary(_ status: FlowPluginStatus) -> String {
-        guard let plugin = status.plugin else { return pluginDetail(status) }
+    package static func pluginSummary(_ status: FlowPluginStatus, dialect: any FlowDialect) -> String {
+        guard let plugin = status.plugin else { return pluginDetail(status, dialect: dialect) }
         let contents = plugin.contents
         var parts: [String] = []
         let counted = summary(
@@ -156,6 +156,24 @@ extension FlowsPage {
         return parts.isEmpty ? "nothing the agent loads" : parts.joined(separator: " · ")
     }
 
+    /// Returns the words of the agent of `dialect` the search of Settings finds the flow list by: its Export
+    /// and its home folder.
+    package static func listSearchWords(dialect: any FlowDialect) -> [String] {
+        ["Export as \(dialect.pluginKind)", dialect.homeFolder]
+    }
+
+    /// Returns the words of the agent of `dialect` the search of Settings finds the lines by.
+    ///
+    /// They are the editor's button and the group titles of the page before the tree, so a search people
+    /// learned still finds it.
+    package static func lineSearchWords(dialect: any FlowDialect) -> [String] {
+        let agent = dialect.agent.name
+        return [
+            FlowEditor.buttonTitle(agent: dialect.agent), "ask \(agent)", "When \(agent) sees it fits",
+            "\(agent) hands work to", "When \(agent) uses a tool", "Before \(agent) says done",
+        ]
+    }
+
     /// The tag after a plugin block's name: `plugin · git`, `plugin · folder`, or `plugin` when this
     /// Mac has no record of it.
     package static func pluginTag(_ status: FlowPluginStatus?) -> String {
@@ -167,8 +185,8 @@ extension FlowsPage {
     }
 
     /// A failed import, update, Allow or export in words.
-    package static func importProblem(_ error: any Error, action: String) -> String {
-        if let error = error as? FlowPluginError { return error.message }
+    package static func importProblem(_ error: any Error, action: String, dialect: any FlowDialect) -> String {
+        if let error = error as? FlowPluginError { return error.message(dialect: dialect) }
         return FlowsPage.problem(error, action: action, line: "", flowsFolder: nil).text
     }
 
@@ -178,7 +196,8 @@ extension FlowsPage {
     package static func pluginLine(
         for stage: FlowPluginStage,
         in flow: Flow,
-        imported: [ImportedFlowPlugin]
+        imported: [ImportedFlowPlugin],
+        reserved: [String]
     ) throws(FlowPluginError) -> FlowLine? {
         let bySlug = Dictionary(imported.map { ($0.slug, $0) }, uniquingKeysWith: { first, _ in first })
         for line in flow.lines {
@@ -187,15 +206,20 @@ extension FlowsPage {
             let name = bySlug[slug]?.contents.name.lowercased() ?? slug
             if name == stage.contents.name.lowercased() { throw .nameClash(stage.contents.name) }
         }
-        let id = FlowSlug.make(from: stage.slug, taken: Set(flow.lines.map(\.id)), fallback: "plugin")
+        let id = FlowSlug.make(
+            from: stage.slug,
+            taken: Set(flow.lines.map(\.id)),
+            fallback: "plugin",
+            reserved: reserved
+        )
         return FlowLine(id: id, title: stage.contents.name, kind: .plugin(name: stage.slug))
     }
 
     /// The lines `items` of the agent's home folder become in `flow`, with ids not yet taken there.
-    package static func lines(from items: [AgentHomeItem], in flow: Flow) -> [FlowLine] {
+    package static func lines(from items: [AgentHomeItem], in flow: Flow, reserved: [String]) -> [FlowLine] {
         var taken = Set(flow.lines.map(\.id))
         return items.map { item in
-            let id = FlowSlug.make(from: item.line.id, taken: taken, fallback: "line")
+            let id = FlowSlug.make(from: item.line.id, taken: taken, fallback: "line", reserved: reserved)
             taken.insert(id)
             return renamed(item.line, to: id)
         }

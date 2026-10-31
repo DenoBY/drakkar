@@ -22,6 +22,12 @@ package protocol AgentAdapter: Sendable {
     /// - Throws: When what the sessions need could not be written.
     func launcher(for endpoint: HookEndpoint, environment: [String: String]) throws -> any AgentLauncher
 
+    /// How the agent runs flows: its check calls and replies, and its words for Settings › Flows.
+    var flowDialect: any FlowDialect { get }
+
+    /// How soon the agent follows up its own events.
+    var timings: AgentTimings { get }
+
     /// Reads the command of the user's own status line from the agent's settings.
     ///
     /// - Returns: The command, `nil` when there is none or the agent has no status line.
@@ -36,10 +42,20 @@ extension AgentAdapter {
 /// The agent adapters of a launch, by kind.
 package struct AgentAdapterSet: Sendable {
     private let adapters: [AgentKind: any AgentAdapter]
+    /// The adapter of ``AgentKind/defaultAgent``, which speaks for agents where no kind is known, such as
+    /// on Settings › Flows.
+    package let defaultAgent: any AgentAdapter
 
     /// Makes the set; a later adapter of the same kind replaces an earlier one.
+    ///
+    /// - Precondition: `adapters` holds the adapter of ``AgentKind/defaultAgent``.
     package init(_ adapters: [any AgentAdapter]) {
-        self.adapters = Dictionary(adapters.map { ($0.kind, $0) }) { _, later in later }
+        let byKind = Dictionary(adapters.map { ($0.kind, $0) }) { _, later in later }
+        guard let defaultAgent = byKind[.defaultAgent] else {
+            preconditionFailure("Drakkar runs no agents without the default agent's adapter")
+        }
+        self.adapters = byKind
+        self.defaultAgent = defaultAgent
     }
 
     /// The adapter of an agent, `nil` for a kind none runs.
@@ -50,6 +66,19 @@ package struct AgentAdapterSet: Sendable {
     /// Every adapter, in the order of ``AgentKind/agents``.
     package var all: [any AgentAdapter] {
         AgentKind.agents.compactMap { adapters[$0] }
+    }
+
+    /// How soon the agent of `kind` follows up its own events; the default agent's pace for a kind no
+    /// adapter runs.
+    package func timings(of kind: AgentKind) -> AgentTimings {
+        (adapters[kind] ?? defaultAgent).timings
+    }
+
+    /// The words every agent reserves for the skills and agents of its plugins, which no flow name may
+    /// start with: a flow is built into each agent's plugin.
+    package var reservedFlowNames: [String] {
+        var seen = Set<String>()
+        return all.flatMap(\.flowDialect.reservedNames).filter { seen.insert($0).inserted }
     }
 }
 

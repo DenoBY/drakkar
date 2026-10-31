@@ -18,8 +18,8 @@ import os
 /// A command runs as a script of `/bin/sh` from a private temporary file, byte for byte as the user
 /// wrote it and never spliced into another command line, in the pane's workspace folder, with the
 /// call's body on stdin and without `DRAKKAR_TOKEN`; an after-tool check gets the edited file in
-/// `$FILE`. It is stopped at the line's time limit. The agent's `FlowDialect` reads the call and
-/// writes the reply.
+/// `$FILE`. It is stopped at the line's time limit. The `FlowDialect` of the agent that posted the call reads it
+/// and writes the reply.
 final class FlowCheckRunner {
     weak var app: AppStore?
 
@@ -47,9 +47,10 @@ final class FlowCheckRunner {
     /// - Returns: The reply body, `nil` for an empty reply: the line does not apply, may not run, or
     ///   has nothing to say.
     func reply(to request: FlowCheckRequest) async -> Data? {
-        guard let dialect = app?.flows.dialect, let input = dialect.checkInput(from: request.body),
-            let target = target(of: request)
-        else { return nil }
+        guard let target = target(of: request), let input = target.dialect.checkInput(from: request.body) else {
+            return nil
+        }
+        let dialect = target.dialect
         let verdict = await decide(target, input: input, body: request.body, dialect: dialect)
         // Re-check after await: the line may have been turned off or changed while its command ran.
         guard let current = self.target(of: request), current.line == target.line else { return nil }
@@ -65,19 +66,23 @@ final class FlowCheckRunner {
         let folder: URL
         /// The folder and the folders its agent reads beside it (`--add-dir`).
         let folders: [URL]
+        /// How the agent that posted the call runs flows.
+        let dialect: any FlowDialect
     }
 
     private func target(of request: FlowCheckRequest) -> Target? {
         guard let app, let agentID = request.agentID, let place = app.place(ofAgent: agentID),
             let flow = app.flows.flow(forProject: place.project.project.root),
             let line = app.flows.runnableLine(request.line, inFlow: flow.slug),
-            let check = request.check, line.checkFingerprint == check
+            let check = request.check, line.checkFingerprint == check,
+            let dialect = app.services.adapters[request.agent]?.flowDialect
         else { return nil }
         let folder = place.tab.workspacePath
         return Target(
             line: line,
             folder: folder,
-            folders: [folder] + place.project.additionalDirectories(of: place.tab)
+            folders: [folder] + place.project.additionalDirectories(of: place.tab),
+            dialect: dialect
         )
     }
 

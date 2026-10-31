@@ -43,7 +43,7 @@ struct FlowsPagePluginTests {
         #expect(statuses["c"] == .clash(name: "drakkar"))
         #expect(statuses["d"] == .waitingForAllow(imported[3]))
         #expect(statuses["e"] == .missing)
-        #expect(statuses["d"].map(FlowsPage.pluginDetail) == "updated · waiting for Allow")
+        #expect(statuses["d"].map { FlowsPage.pluginDetail($0, dialect: flowDialect) } == "updated · waiting for Allow")
         #expect(
             FlowsPage.pluginLinks(of: flow, imported: imported, ownPlugin: "drakkar") == [
                 FlowPluginLink(name: "one", folder: URL(filePath: "/imported/one@new")),
@@ -83,16 +83,27 @@ struct FlowsPagePluginTests {
         #expect(statuses["c"] == .missing)
         // Nothing of an unreadable plugin loads, so its name is free for the next line.
         #expect(statuses["d"] == .loads(imported[0]))
-        #expect(statuses["a"].map(FlowsPage.pluginSummary) == "not loaded: plugin.json can’t be read")
-        #expect(statuses["b"].map(FlowsPage.pluginSummary) == "not loaded: its copy is missing")
         #expect(
-            statuses["a"].flatMap(FlowsPage.pluginProblem)
+            statuses["a"].map { FlowsPage.pluginSummary($0, dialect: flowDialect) }
+                == "not loaded: plugin.json can’t be read"
+        )
+        #expect(
+            statuses["b"].map { FlowsPage.pluginSummary($0, dialect: flowDialect) } == "not loaded: its copy is missing"
+        )
+        #expect(
+            statuses["a"].flatMap { FlowsPage.pluginProblem($0, dialect: flowDialect) }
                 == "Not a Claude plugin: plugin.json: unexpected end of file around line 1, column 9."
         )
-        #expect(statuses["b"].flatMap(FlowsPage.pluginProblem) == "Its copy ~/imported/tokens@abc is missing.")
+        #expect(
+            statuses["b"].flatMap { FlowsPage.pluginProblem($0, dialect: flowDialect) }
+                == "Its copy ~/imported/tokens@abc is missing."
+        )
         let noManifest = UnreadableFlowPlugin(slug: "x", source: .folder("/p/x"), problem: .manifest(.noManifest))
-        #expect(FlowsPage.pluginProblem(.notLoaded(noManifest)) == "Its copy has no .claude-plugin/plugin.json.")
-        #expect(statuses["c"].flatMap(FlowsPage.pluginProblem) == nil)
+        #expect(
+            FlowsPage.pluginProblem(.notLoaded(noManifest), dialect: flowDialect)
+                == "Its copy has no .claude-plugin/plugin.json."
+        )
+        #expect(statuses["c"].flatMap { FlowsPage.pluginProblem($0, dialect: flowDialect) } == nil)
         #expect(FlowsPage.pluginTag(statuses["a"]) == "plugin · git")
         #expect(FlowsPage.pluginTag(statuses["b"]) == "plugin · folder")
         #expect(FlowsPage.pluginTag(statuses["c"]) == "plugin")
@@ -113,14 +124,21 @@ struct FlowsPagePluginTests {
             allowKey: nil
         )
         let empty = Flow(slug: "f", name: "F", lines: [FlowLine(id: "one", title: "x", kind: .rule(text: "x"))])
-        let line = try #require(try FlowsPage.pluginLine(for: stage, in: empty, imported: []))
+        let line = try #require(
+            try FlowsPage.pluginLine(for: stage, in: empty, imported: [], reserved: flowDialect.reservedNames)
+        )
         #expect(line.id == "one-2")
         #expect(line.kind == .plugin(name: "one"))
         let has = Flow(slug: "f", name: "F", lines: [Self.line("p", "one")])
-        #expect(try FlowsPage.pluginLine(for: stage, in: has, imported: []) == nil)
+        #expect(try FlowsPage.pluginLine(for: stage, in: has, imported: [], reserved: flowDialect.reservedNames) == nil)
         let clash = Flow(slug: "f", name: "F", lines: [Self.line("p", "other")])
         #expect(throws: FlowPluginError.nameClash("One")) {
-            try FlowsPage.pluginLine(for: stage, in: clash, imported: [Self.plugin("other", name: "one")])
+            try FlowsPage.pluginLine(
+                for: stage,
+                in: clash,
+                imported: [Self.plugin("other", name: "one")],
+                reserved: flowDialect.reservedNames
+            )
         }
     }
 
@@ -131,7 +149,7 @@ struct FlowsPagePluginTests {
             ClaudeHomeItems.command(file: "reviewer.md", text: "Run."),
         ]
         let flow = Flow(slug: "f", name: "F", lines: [FlowLine(id: "reviewer", title: "R", kind: .rule(text: "x"))])
-        let lines = FlowsPage.lines(from: items, in: flow)
+        let lines = FlowsPage.lines(from: items, in: flow, reserved: flowDialect.reservedNames)
         #expect(lines.map(\.id) == ["reviewer-2", "reviewer-3"])
         guard case .skill(let skill) = lines[1].kind else {
             Issue.record("Not a skill")
@@ -156,9 +174,9 @@ struct FlowsPagePluginTests {
             isAllowed: true,
             loadedFolder: URL(filePath: "/tmp/team")
         )
-        #expect(FlowsPage.pluginSummary(.loads(git)) == "2 skills · 1 role · 1 hook")
-        #expect(FlowsPage.pluginSummary(.waitingForAllow(git)) == "2 skills · 1 role · 1 hook")
-        #expect(FlowsPage.pluginSummary(.missing) == "not imported on this Mac")
+        #expect(FlowsPage.pluginSummary(.loads(git), dialect: flowDialect) == "2 skills · 1 role · 1 hook")
+        #expect(FlowsPage.pluginSummary(.waitingForAllow(git), dialect: flowDialect) == "2 skills · 1 role · 1 hook")
+        #expect(FlowsPage.pluginSummary(.missing, dialect: flowDialect) == "not imported on this Mac")
         #expect(FlowsPage.pluginTag(.loads(git)) == "plugin · git")
         #expect(FlowsPage.pluginTag(.missing) == "plugin")
         let entries = FlowsPage.pluginEntries(contents, dialect: flowDialect)

@@ -96,12 +96,13 @@ extension FlowsPage {
 
     /// A copy of `line` for Duplicate: `<title> copy`, with a file name not taken in `flow`, in the
     /// same set.
-    package static func duplicate(_ line: FlowLine, in flow: Flow) -> FlowLine {
+    package static func duplicate(_ line: FlowLine, in flow: Flow, reserved: [String]) -> FlowLine {
         let title = line.title.isEmpty ? "" : line.title + " copy"
         let id = FlowSlug.make(
             from: title.isEmpty ? line.id + " copy" : title,
             taken: Set(flow.lines.map(\.id)),
-            fallback: line.id
+            fallback: line.id,
+            reserved: reserved
         )
         var copy = renamed(line, to: id)
         copy.title = title

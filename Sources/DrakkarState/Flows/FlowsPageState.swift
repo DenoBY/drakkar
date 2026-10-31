@@ -173,7 +173,12 @@ package final class FlowsPageState {
     /// above them stay expanded until the user collapses one.
     var revealed: Set<ShownRow> = []
 
-    package init() {}
+    /// The words no name of a new line or set may start with (``FlowsStore/reservedNames``).
+    @ObservationIgnored private let reservedNames: [String]
+
+    package init(reservedNames: [String]) {
+        self.reservedNames = reservedNames
+    }
 
     /// The selected line by id, a new one included, also when one of its files is selected.
     package var openLine: String? { selection?.line }
@@ -329,7 +334,12 @@ package final class FlowsPageState {
             return set
         }
         guard !set.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        set.id = FlowSlug.make(from: set.name, taken: Set(flow.sets.map(\.id)), fallback: "set")
+        set.id = FlowSlug.make(
+            from: set.name,
+            taken: Set(flow.sets.map(\.id)),
+            fallback: "set",
+            reserved: reservedNames
+        )
         return set
     }
 
@@ -365,6 +375,6 @@ package final class FlowsPageState {
 
     private func named(_ line: FlowLine, as draft: Draft, in flow: Flow) -> FlowLine {
         guard draft.line.id == FlowsPage.draftID else { return FlowsPage.renamed(line, to: draft.line.id) }
-        return FlowsPage.named(line, addition: draft.addition, in: flow)
+        return FlowsPage.named(line, addition: draft.addition, in: flow, reserved: reservedNames)
     }
 }

@@ -36,7 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Before libghostty spawns anything: terminals inherit this process environment.
-        SessionEnvironment.scrubProcess()
+        SessionEnvironment.scrubProcess(sessions: AgentAdapters.sessionVariables)
         let folder = Self.supportFolder()
         let harness = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS"]
         // A harness keeps its state in scratch folders and may run beside the user's Drakkar.
@@ -523,7 +523,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             flowStore: FileFlowStore(folder: folder, watcher: watcher, trash: environment.flowTrash),
             flowPlugins: FlowPluginWriter(folder: folder),
             flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeHome.root),
-            flowDialect: ClaudeFlowDialect(),
             asksFirstWorkspaceSetup: true,
             workspaceRuns: WorkspaceRunLog(folder: folder),
             supportFolder: folder.url,

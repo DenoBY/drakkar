@@ -293,7 +293,12 @@ final class FakeFlowStore: FlowStore, Sendable {
     }
 
     func createFlow(named name: String, avoiding reserved: Set<String>) async throws(FlowStoreError) -> String {
-        let slug = FlowSlug.make(from: name, taken: reserved, fallback: "flow")
+        let slug = FlowSlug.make(
+            from: name,
+            taken: reserved,
+            fallback: "flow",
+            reserved: AgentAdapters.reservedFlowNames
+        )
         replace(state.withLock { $0.flows } + [Flow(slug: slug, name: name)])
         return slug
     }
@@ -306,7 +311,12 @@ final class FakeFlowStore: FlowStore, Sendable {
         async throws(FlowStoreError) -> String
     {
         guard var copy = state.withLock({ $0.flow(flow) }) else { throw .noSuchFlow(flow) }
-        copy.slug = FlowSlug.make(from: name, taken: reserved, fallback: "flow")
+        copy.slug = FlowSlug.make(
+            from: name,
+            taken: reserved,
+            fallback: "flow",
+            reserved: AgentAdapters.reservedFlowNames
+        )
         copy.name = name
         replace(state.withLock { $0.flows } + [copy])
         return copy.slug

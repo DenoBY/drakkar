@@ -45,6 +45,14 @@ package struct ClaudeHookTranslator: Sendable {
         }
     }
 
+    /// Forgets what it keeps of `session`, whose process is gone without its `SessionEnd`, such as one of a
+    /// pane that closed or was killed.
+    package mutating func forget(session: String) {
+        owners.forget(session: session)
+        monitors = monitors.filter { $0.value != session }
+        startedInTurn[session] = nil
+    }
+
     /// Takes the task `event` says was started, and who started it.
     private mutating func note(_ event: ClaudeHookEvent) {
         if let monitor = event.monitorTaskID { monitors[monitor] = event.sessionID }
@@ -60,14 +68,18 @@ package struct ClaudeHookTranslator: Sendable {
         let session = event.sessionID
         switch event.name {
         case .sessionEnd:
-            owners.forget(session: session)
-            monitors = monitors.filter { $0.value != session }
-            startedInTurn[session] = nil
+            forget(session: session)
+        case .sessionStart
+        where event.subagentID == nil && [.startup, .resume].contains(Self.startReason(event.source)):
+            // A new process runs the session: the tasks of an earlier one ended with it.
+            forget(session: session)
         case .userPromptSubmit where event.subagentID == nil && !event.isInjectedPrompt:
             startedInTurn[session] = nil
         case .stop where event.subagentID == nil, .stopFailure where event.subagentID == nil:
             startedInTurn[session] = nil
-        case .postToolUse where event.subagentID == nil && event.toolStatus == "completed":
+        case .postToolUse
+        where event.subagentID == nil && event.toolStatus == "completed"
+            && Self.subagentTools.contains(event.toolName ?? ""):
             // The `Agent` call returned its subagent's answer: what it started is the session's own now.
             if let agent = event.toolAgentID { owners.forget(agent: agent) }
         default:

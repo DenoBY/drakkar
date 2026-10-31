@@ -48,7 +48,9 @@ package final class SettingsModel {
         didSet { followSearch() }
     }
     /// The rows that match `query`; every row without a search.
-    private(set) var results = SettingsCatalog.entries
+    private(set) var results: [SettingsEntry]
+    /// Every searchable row.
+    @ObservationIgnored private let catalog: [SettingsEntry]
     /// Text in the search field over the shortcuts.
     var keymapQuery = ""
     /// The dropdown that is open, by row id.
@@ -89,7 +91,7 @@ package final class SettingsModel {
     /// The `flows/` folder, for Reveal in Finder on Settings › Flows.
     @ObservationIgnored package var flowsFolder: URL?
     /// What Settings › Flows shows: the flow, the open line, the dialogs.
-    package let flowsPage = FlowsPageState()
+    package let flowsPage: FlowsPageState
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "lsp")
     private static let knownShells = [
@@ -106,6 +108,9 @@ package final class SettingsModel {
     ///   - settingsPath: The settings file, shown at the bottom.
     package init(app: AppStore, updates: UpdateChecker, languages: LanguageServersStore, settingsPath: String) {
         self.app = app
+        flowsPage = FlowsPageState(reservedNames: app.flows.reservedNames)
+        catalog = SettingsCatalog.entries(flows: app.flows.dialect)
+        results = catalog
         self.updates = updates
         self.languages = languages
         self.settingsPath = settingsPath
@@ -233,7 +238,7 @@ package final class SettingsModel {
 
     /// Finds the rows for the new query and shows a page with matches when the one shown has none.
     private func followSearch() {
-        results = SettingsCatalog.matches(query)
+        results = SettingsCatalog.matches(query, in: catalog)
         let shown = SettingsCatalog.page(for: results, current: page)
         if shown != page { show(shown) }
     }

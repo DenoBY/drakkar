@@ -377,6 +377,8 @@ package actor FileFlowStore: FlowStore {
     private var approvals: FlowApprovals?
     /// What `flow-activity.json` holds, as last written.
     private var activity: FlowActivity?
+    /// The words no flow, line or set name may start with: those the agents reserve in their plugins.
+    private let reservedNames: [String]
 
     /// Creates a store; nothing is read until the first `load()`.
     ///
@@ -386,12 +388,15 @@ package actor FileFlowStore: FlowStore {
     ///   - now: The clock that names history files; replaced in tests.
     ///   - trash: Moves a deleted file of a skill folder to the Trash, ``systemTrash`` in the app; a
     ///     fake in tests; `nil` refuses to delete one.
+    ///   - reservedNames: The words no flow, line or set name may start with.
     package init(
         folder: AppSupportFolder,
         watcher: any FileWatcher,
         now: @escaping @Sendable () -> Date = Date.init,
-        trash: FlowTrash? = nil
+        trash: FlowTrash? = nil,
+        reservedNames: [String] = AgentAdapters.reservedFlowNames
     ) {
+        self.reservedNames = reservedNames
         self.folder = folder
         root = folder.url.appending(path: Self.folderName, directoryHint: .isDirectory)
         historyRoot = folder.url.appending(path: Self.historyFolderName, directoryHint: .isDirectory)
@@ -486,7 +491,7 @@ package actor FileFlowStore: FlowStore {
         var issues: [FlowIssue] = []
         for folder in visibleItems(in: root) where isDirectory(folder) {
             let slug = folder.lastPathComponent
-            guard FlowSlug.isValid(slug) else {
+            guard FlowSlug.isValid(slug, reserved: reservedNames) else {
                 issues.append(FlowIssue(file: slug, message: "the folder name is not kebab-case, like my-flow"))
                 continue
             }
@@ -550,7 +555,7 @@ package actor FileFlowStore: FlowStore {
         } catch {
             issues.append(FlowIssue(file: "\(slug)/\(error.file)", message: error.message))
         }
-        let layout = FlowLayout(folder: folder, sets: manifest.sets.map(\.id))
+        let layout = FlowLayout(folder: folder, sets: manifest.sets.map(\.id), reserved: reservedNames)
         issues += layout.problems.map {
             FlowIssue(file: "\(slug)/\($0.path)", message: $0.message, isSkippedFile: $0.isSkipped)
         }
@@ -615,7 +620,7 @@ package actor FileFlowStore: FlowStore {
     /// The skill in the folder `folder`: its `SKILL.md` and the files next to it, with the paths left
     /// out of it, such as `notes.md (a symlink)`.
     private func readSkillFolder(_ folder: URL, id: String) throws(FlowFileError) -> (FlowLine, [String]) {
-        var line = try FlowFile.parseLine(try readLine(skillFile(in: folder)), id: id)
+        var line = try FlowFile.parseLine(try readLine(skillFile(in: folder)), id: id, reserved: reservedNames)
         guard case .skill(var skill) = line.kind else {
             throw FlowFileError(
                 file: "\(id)/\(FlowFile.skillFileName)",
@@ -641,7 +646,7 @@ package actor FileFlowStore: FlowStore {
         } catch {
             throw FlowFileError(file: FlowFile.manifestName, problem: .unreadable(error.localizedDescription))
         }
-        return try FlowFile.parseManifest(data, skipped: &skipped)
+        return try FlowFile.parseManifest(data, skipped: &skipped, reserved: reservedNames)
     }
 
     /// The manifest a change to `flow` starts from, read from disk just before the change.
@@ -676,7 +681,7 @@ package actor FileFlowStore: FlowStore {
         approvedByUser: Bool,
         changedBy author: FlowChange?
     ) throws(FlowStoreError) {
-        guard FlowSlug.isValid(line.id) else { throw .invalidLineID(line.id) }
+        guard FlowSlug.isValid(line.id, reserved: reservedNames) else { throw .invalidLineID(line.id) }
         let current = try existingFlow(flow)
         var manifest = try manifestForChange(current)
         var after = known[flow] ?? current
@@ -776,7 +781,8 @@ package actor FileFlowStore: FlowStore {
             case .skill: true
             default: false
             }
-        if let existing = FlowLayout(folder: root, sets: manifest.sets.map(\.id)).item(line.id) {
+        if let existing = FlowLayout(folder: root, sets: manifest.sets.map(\.id), reserved: reservedNames).item(line.id)
+        {
             guard isSkill || !existing.isSkillFolder else {
                 throw .writeFailed(
                     path: existing.url.path(percentEncoded: false),
@@ -870,7 +876,7 @@ package actor FileFlowStore: FlowStore {
         moved: () -> Void = {}
     ) {
         guard !ids.isEmpty else { return }
-        let layout = FlowLayout(folder: flowFolder(flow), sets: manifest.sets.map(\.id))
+        let layout = FlowLayout(folder: flowFolder(flow), sets: manifest.sets.map(\.id), reserved: reservedNames)
         let names = rootNames(of: flow)
         for id in ids {
             guard let line = after.line(id), let item = layout.item(id) else { continue }
@@ -994,7 +1000,7 @@ package actor FileFlowStore: FlowStore {
     private func removeLine(_ id: String, in flow: String, manifest: FlowManifest) throws(FlowStoreError)
         -> FlowRemovedLine
     {
-        let layout = FlowLayout(folder: flowFolder(flow), sets: manifest.sets.map(\.id))
+        let layout = FlowLayout(folder: flowFolder(flow), sets: manifest.sets.map(\.id), reserved: reservedNames)
         guard let item = layout.item(id), let old = try? Data(contentsOf: item.file) else {
             throw .noSuchLine(flow: flow, line: id)
         }
@@ -1027,7 +1033,7 @@ package actor FileFlowStore: FlowStore {
 
     /// The line in the line file `data`, a skill in it marked as kept in one file.
     private func readLineFile(_ data: Data, id: String) throws(FlowFileError) -> FlowLine {
-        var line = try FlowFile.parseLine(data, id: id)
+        var line = try FlowFile.parseLine(data, id: id, reserved: reservedNames)
         if case .skill(var skill) = line.kind {
             skill.isFolder = false
             line.kind = .skill(skill)
@@ -1056,7 +1062,7 @@ package actor FileFlowStore: FlowStore {
         let id = removed.id
         let current = try existingFlow(flow)
         var manifest = try manifestForChange(current)
-        let layout = FlowLayout(folder: flowFolder(flow), sets: manifest.sets.map(\.id))
+        let layout = FlowLayout(folder: flowFolder(flow), sets: manifest.sets.map(\.id), reserved: reservedNames)
         guard !manifest.lines.contains(id), layout.item(id) == nil, current.line(id) == nil else {
             throw .changedSince(flow: flow, line: id)
         }
@@ -1341,7 +1347,9 @@ package actor FileFlowStore: FlowStore {
     private func skillChange(of shown: FlowLine, in flow: String) throws(FlowStoreError) -> SkillChange {
         guard case .skill = shown.kind else { throw .noSuchLine(flow: flow, line: shown.id) }
         let manifest = try manifestForChange(try existingFlow(flow))
-        guard let item = FlowLayout(folder: flowFolder(flow), sets: manifest.sets.map(\.id)).item(shown.id),
+        guard
+            let item = FlowLayout(folder: flowFolder(flow), sets: manifest.sets.map(\.id), reserved: reservedNames)
+                .item(shown.id),
             item.isSkillFolder
         else { throw .noSuchLine(flow: flow, line: shown.id) }
         let before: FlowLine
@@ -1449,7 +1457,7 @@ package actor FileFlowStore: FlowStore {
     // MARK: - Sets
 
     package func saveSet(_ set: FlowSet, in flow: String, changedBy author: FlowChange?) throws(FlowStoreError) {
-        guard FlowSlug.isValid(set.id) else { throw .invalidLineID(set.id) }
+        guard FlowSlug.isValid(set.id, reserved: reservedNames) else { throw .invalidLineID(set.id) }
         var stored = set
         stored.name = try validName(set.name)
         let current = try existingFlow(flow)
@@ -1575,7 +1583,8 @@ package actor FileFlowStore: FlowStore {
         var left = manifest
         left.sets.removeAll { $0.id == removal.id }
         var leftovers: [(FlowLayout.Item, String?)] = []
-        for item in FlowLayout(folder: root, sets: manifest.sets.map(\.id)).items where item.folder == removal.id {
+        for item in FlowLayout(folder: root, sets: manifest.sets.map(\.id), reserved: reservedNames).items
+        where item.folder == removal.id {
             let isMember = removal.members.contains(item.id)
             if isMember, !removal.keepLines {
                 try refuseInsideLink(item)
@@ -1596,7 +1605,12 @@ package actor FileFlowStore: FlowStore {
 
     package func createFlow(named name: String, avoiding reserved: Set<String>) throws(FlowStoreError) -> String {
         let name = try validName(name)
-        let slug = FlowSlug.make(from: name, taken: takenSlugs().union(reserved), fallback: "flow")
+        let slug = FlowSlug.make(
+            from: name,
+            taken: takenSlugs().union(reserved),
+            fallback: "flow",
+            reserved: reservedNames
+        )
         try writeManifest(FlowManifest(name: name), flow: slug)
         known[slug] = Flow(slug: slug, name: name)
         refresh()
@@ -1616,7 +1630,12 @@ package actor FileFlowStore: FlowStore {
     {
         let source = try existingFlow(flow)
         let name = try validName(name)
-        let slug = FlowSlug.make(from: name, taken: takenSlugs().union(reserved), fallback: "flow")
+        let slug = FlowSlug.make(
+            from: name,
+            taken: takenSlugs().union(reserved),
+            fallback: "flow",
+            reserved: reservedNames
+        )
         let approvals = loadedApprovals()
         var manifest = source.manifest
         manifest.name = name

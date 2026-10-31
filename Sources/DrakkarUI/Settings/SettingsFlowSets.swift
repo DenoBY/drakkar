@@ -139,10 +139,10 @@ struct FlowPluginPane: View {
                     captionColor: waitingPlugin != nil ? Theme.Color.statusWaiting : Theme.Color.statusError
                 ) {
                     // Without a copy to read, the summary is why, in red, with no line under it.
-                    Text(status.map(FlowsPage.pluginSummary) ?? "")
+                    Text(status.map { FlowsPage.pluginSummary($0, dialect: model.app.flows.dialect) } ?? "")
                         .font(fonts.field)
                         .foregroundStyle((status?.plugin == nil ? Theme.Color.statusError : Theme.Color.textBody).color)
-                        .help(status.flatMap(FlowsPage.pluginProblem) ?? "")
+                        .help(status.flatMap { FlowsPage.pluginProblem($0, dialect: model.app.flows.dialect) } ?? "")
                 }
                 if let copy = status?.plugin?.loadedFolder ?? status?.plugin?.currentFolder {
                     FlowPropertyRow(label: "Copy", caption: nil) {
@@ -210,7 +210,8 @@ struct FlowPluginPane: View {
             switch status {
             case .waitingForAllow(let plugin):
                 plugin.loadedFolder == nil ? "waits for Allow" : "updated · waits for Allow"
-            case .clash, .notLoaded, .missing: status.map(FlowsPage.pluginDetail)
+            case .clash, .notLoaded, .missing:
+                status.map { FlowsPage.pluginDetail($0, dialect: model.app.flows.dialect) }
             case .loads, nil: nil
             }
         return text.map(FlowCaption.words)

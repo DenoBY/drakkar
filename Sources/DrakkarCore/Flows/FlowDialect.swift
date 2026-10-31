@@ -29,8 +29,14 @@ package protocol FlowDialect: Sendable {
     /// The longest Always rules block a starting session gets.
     var rulesLimit: Int { get }
 
+    /// Words the agent keeps for its own skills and agents: no name in its plugins is one or starts with
+    /// `<word>-`.
+    var reservedNames: [String] { get }
+
     // MARK: - Words
 
+    /// The agent that speaks this dialect.
+    var agent: AgentKind { get }
     /// The agent's program as people know it, such as the name of its CLI product.
     var product: String { get }
     /// What its plugins are called in menus.

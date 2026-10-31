@@ -41,7 +41,7 @@ struct FlowToolArgumentsTests {
             "kind": "tool-check", "title": "Lint", "timing": "after", "tools": "Edit, Write", "action": "command",
             "text": "swiftlint", "time-limit": 30, "enabled": false, "about": "Lints each edited file",
         ])
-        let line = try check.line(id: "lint", replacing: nil)
+        let line = try check.line(id: "lint", replacing: nil, reserved: reservedFlowNames)
         #expect(!line.enabled && line.title == "Lint")
         #expect(
             line.kind
@@ -55,26 +55,39 @@ struct FlowToolArgumentsTests {
                 )
         )
         #expect(throws: FlowToolArgumentError("`text` is required for a new line.")) {
-            try parsed(["kind": "rule", "title": "Empty"]).line(id: "empty", replacing: nil)
+            try parsed(["kind": "rule", "title": "Empty"]).line(
+                id: "empty",
+                replacing: nil,
+                reserved: reservedFlowNames
+            )
         }
         #expect(throws: FlowToolArgumentError("bad.md: unknown model \"opuss\"")) {
             try parsed(["kind": "role", "call-it-for": "x", "model": "opuss", "text": "Do"]).line(
                 id: "bad",
-                replacing: nil
+                replacing: nil,
+                reserved: reservedFlowNames
             )
         }
     }
 
     @Test("An update keeps the fields not given; a new kind starts over; a finish check leaving hand-to drops its role")
     func update() throws {
-        let opus = try parsed(["id": "reviewer", "model": "opus"]).line(id: "reviewer", replacing: Self.reviewer)
+        let opus = try parsed(["id": "reviewer", "model": "opus"]).line(
+            id: "reviewer",
+            replacing: Self.reviewer,
+            reserved: reservedFlowNames
+        )
         #expect(
             opus.kind
                 == .role(FlowRole(callItFor: "Reviewing the diff", instructions: "List real problems.", model: .opus))
         )
         #expect(opus.title == "Reviewer")
 
-        let rule = try parsed(["kind": "rule", "text": "Be brief."]).line(id: "reviewer", replacing: Self.reviewer)
+        let rule = try parsed(["kind": "rule", "text": "Be brief."]).line(
+            id: "reviewer",
+            replacing: Self.reviewer,
+            reserved: reservedFlowNames
+        )
         #expect(rule.kind == .rule(text: "Be brief.") && rule.title == "Reviewer")
 
         let handTo = FlowLine(
@@ -83,7 +96,7 @@ struct FlowToolArgumentsTests {
             kind: .finishCheck(FlowFinishCheck(action: .handTo(role: "reviewer", message: "Check it.")))
         )
         let command = try parsed(["action": "command", "text": "swift test", "about": "Runs the tests"])
-            .line(id: "review", replacing: handTo)
+            .line(id: "review", replacing: handTo, reserved: reservedFlowNames)
         #expect(command.kind == .finishCheck(FlowFinishCheck(action: .command("swift test"))))
     }
 
@@ -91,17 +104,18 @@ struct FlowToolArgumentsTests {
     func lineAbout() throws {
         let rule = try parsed(["kind": "rule", "text": "Plan.", "about": "Plans first"]).line(
             id: "plan",
-            replacing: nil
+            replacing: nil,
+            reserved: reservedFlowNames
         )
         #expect(rule.about == "Plans first")
         #expect(FlowFile.serialize(rule).contains("\nabout: Plans first\n"))
         let skill = try parsed(["kind": "skill", "when": "Before work", "text": "Plan."])
-            .line(id: "plan", replacing: rule)
+            .line(id: "plan", replacing: rule, reserved: reservedFlowNames)
         #expect(skill.about == "Plans first")
         let done = try parsed(["kind": "role-done", "role": "reviewer", "text": "swift build"])
-            .line(id: "plan", replacing: rule)
+            .line(id: "plan", replacing: rule, reserved: reservedFlowNames)
         #expect(done.about == "Plans first")
-        let cleared = try parsed(["about": ""]).line(id: "plan", replacing: rule)
+        let cleared = try parsed(["about": ""]).line(id: "plan", replacing: rule, reserved: reservedFlowNames)
         #expect(cleared.about.isEmpty)
         #expect(!FlowFile.serialize(cleared).contains("about"))
     }
@@ -112,18 +126,30 @@ struct FlowToolArgumentsTests {
             "`about` is required for a line that runs a command or a check: one line on what it does."
         )
         #expect(throws: required) {
-            try parsed(["kind": "message-command", "text": "date"]).line(id: "date", replacing: nil)
+            try parsed(["kind": "message-command", "text": "date"]).line(
+                id: "date",
+                replacing: nil,
+                reserved: reservedFlowNames
+            )
         }
         #expect(throws: required) {
-            try parsed(["kind": "message-command", "text": "date", "about": "   "]).line(id: "date", replacing: nil)
+            try parsed(["kind": "message-command", "text": "date", "about": "   "]).line(
+                id: "date",
+                replacing: nil,
+                reserved: reservedFlowNames
+            )
         }
         let date = try parsed(["kind": "message-command", "text": "date", "about": "Adds the date"])
-            .line(id: "date", replacing: nil)
+            .line(id: "date", replacing: nil, reserved: reservedFlowNames)
         #expect(date.about == "Adds the date")
 
         let rule = FlowLine(id: "plan", title: "Plan", kind: .rule(text: "Plan."))
         #expect(throws: required) {
-            try parsed(["kind": "message-command", "text": "date"]).line(id: "plan", replacing: rule)
+            try parsed(["kind": "message-command", "text": "date"]).line(
+                id: "plan",
+                replacing: rule,
+                reserved: reservedFlowNames
+            )
         }
         let reminder = FlowLine(
             id: "nudge",
@@ -131,12 +157,22 @@ struct FlowToolArgumentsTests {
             kind: .finishCheck(FlowFinishCheck(action: .reminder("Run the tests.")))
         )
         #expect(throws: required) {
-            try parsed(["action": "command", "text": "swift test"]).line(id: "nudge", replacing: reminder)
+            try parsed(["action": "command", "text": "swift test"]).line(
+                id: "nudge",
+                replacing: reminder,
+                reserved: reservedFlowNames
+            )
         }
         let old = FlowLine(id: "date", title: "Date", kind: .messageCommand(FlowCommand(command: "date")))
-        let edited = try parsed(["text": "date -u"]).line(id: "date", replacing: old)
+        let edited = try parsed(["text": "date -u"]).line(id: "date", replacing: old, reserved: reservedFlowNames)
         #expect(edited.kind == .messageCommand(FlowCommand(command: "date -u")))
-        #expect(try parsed(["kind": "rule", "text": "Be brief."]).line(id: "brief", replacing: nil).about.isEmpty)
+        #expect(
+            try parsed(["kind": "rule", "text": "Be brief."]).line(
+                id: "brief",
+                replacing: nil,
+                reserved: reservedFlowNames
+            ).about.isEmpty
+        )
     }
 
     @Test("A line's set: kept on a new kind, dropped for role-done, \"\" takes the line out")
@@ -144,14 +180,20 @@ struct FlowToolArgumentsTests {
         var rule = FlowLine(id: "plan", title: "Plan", kind: .rule(text: "Plan."))
         rule.set = "planning"
         let skill = try parsed(["kind": "skill", "when": "Before work", "text": "Plan."])
-            .line(id: "plan", replacing: rule)
+            .line(id: "plan", replacing: rule, reserved: reservedFlowNames)
         #expect(skill.set == "planning")
         let done = try parsed(["kind": "role-done", "role": "reviewer", "text": "swift build", "about": "Builds"])
-            .line(id: "plan", replacing: rule)
+            .line(id: "plan", replacing: rule, reserved: reservedFlowNames)
         #expect(done.set == nil)
-        #expect(try parsed(["set": ""]).line(id: "plan", replacing: rule).set == nil)
-        #expect(try parsed(["set": "review"]).line(id: "plan", replacing: rule).set == "review")
-        let added = try parsed(["kind": "rule", "text": "Plan.", "set": "planning"]).line(id: "new", replacing: nil)
+        #expect(try parsed(["set": ""]).line(id: "plan", replacing: rule, reserved: reservedFlowNames).set == nil)
+        #expect(
+            try parsed(["set": "review"]).line(id: "plan", replacing: rule, reserved: reservedFlowNames).set == "review"
+        )
+        let added = try parsed(["kind": "rule", "text": "Plan.", "set": "planning"]).line(
+            id: "new",
+            replacing: nil,
+            reserved: reservedFlowNames
+        )
         #expect(added.set == "planning")
     }
 

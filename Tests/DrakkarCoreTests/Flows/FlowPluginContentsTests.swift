@@ -75,6 +75,6 @@ struct FlowPluginContentsTests {
         #expect(FlowPluginItem(markdown: "Tabs.", fallback: "style") == FlowPluginItem(name: "style"))
         let counted = FlowPluginContents(name: "x", skills: 2, agents: 1)
         #expect(counted.skills.map(\.name) == ["skill-1", "skill-2"])
-        #expect(counted.detail == "2 skills, 1 agent")
+        #expect(counted.detail(agent: .claude) == "2 skills, 1 agent")
     }
 }

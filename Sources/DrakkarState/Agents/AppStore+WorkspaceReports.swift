@@ -13,7 +13,7 @@ struct WorkspaceReportEntry {
     /// Whether the agent that created the workspace got the report.
     enum Delivery: Equatable {
         case pending
-        /// On its way to the agent's `Stop` hook in the answer `id`; pending again if it never goes out.
+        /// On its way to the agent's end of turn in the answer `id`; pending again if it never goes out.
         case sending(id: UUID)
         /// Woken with it, told at the start of a session, or shown it by `workspace_status` or `list_workspaces`.
         case delivered
@@ -27,9 +27,9 @@ struct WorkspaceReportEntry {
 struct BusyChild {
     /// When its work began.
     let since: Date
-    /// The end of its claude's last turn that was reported while its background work went on.
+    /// The end of its agent's last turn that was reported while its background work went on.
     var reported: Date?
-    /// True once its claude worked in it, past its start: going idle without a turn then means the user
+    /// True once its agent worked in it, past its start: going idle without a turn then means the user
     /// interrupted it.
     var worked = false
 
@@ -42,7 +42,7 @@ struct BusyChild {
     }
 }
 
-/// The `Stop` hook of an agent waiting for reports of the workspaces it created.
+/// The end of turn of an agent waiting for reports of the workspaces it created.
 struct ReportWait {
     let id: UUID
     let continuation: CheckedContinuation<WorkspaceReportAnswer?, Never>
@@ -52,14 +52,14 @@ extension AppStore {
     /// Makes the report of each child whose work just ended, then answers the waits that it decides.
     ///
     /// Its work ended when it held its agent, or would if that agent's pane were open, and holds no more; a
-    /// child that waits for the user still holds. A child whose claude ended its turn but waits for its
-    /// background work reports that turn and still holds: the work wakes its claude, and the agent waits for
+    /// child that waits for the user still holds. A child whose agent ended its turn but waits for its
+    /// background work reports that turn and still holds: the work wakes its agent, and the agent waits for
     /// the report of the next turn. Only its first such pause in one work wakes the agent.
     ///
     /// - Parameters:
     ///   - children: Every child an agent created.
     ///   - holds: Each agent's children by its pane's id, as just counted.
-    /// - Returns: The keys of the children whose claude just ended its work in failure, an exit included.
+    /// - Returns: The keys of the children whose agent just ended its work in failure, an exit included.
     @discardableResult
     func takeReports(of children: [WorkspaceHolds.ChildState], holds: [UUID: WorkspaceHolds.Agent]) -> Set<String> {
         var present: Set<String> = []
@@ -85,7 +85,7 @@ extension AppStore {
                 continue
             }
             guard let report = report(of: child, busy: busy) else {
-                // Its claude went idle without a turn: its Stop may still come, after the registry said idle.
+                // Its agent went idle without a turn: its end of turn may still come, after the registry said idle.
                 if !child.agents.isEmpty { busyChildren[child.key] = busy }
                 continue
             }
@@ -116,11 +116,11 @@ extension AppStore {
     /// The start of the key of a report whose workspace is gone.
     private static let goneKeyPrefix = "gone:"
 
-    /// The report of `child`, still busy, whose claude ended a turn not reported yet and waits for its
+    /// The report of `child`, still busy, whose agent ended a turn not reported yet and waits for its
     /// background work, which then counts as reported; `nil` otherwise.
     private func interimReport(of child: WorkspaceHolds.ChildState, busy: inout BusyChild) -> WorkspaceReport? {
         let statuses = child.agents.map(\.ownDisplayStatus)
-        // Waiting for nothing listed, its claude is woken within a moment: no pause to report.
+        // Waiting for nothing listed, its agent is woken within a moment: no pause to report.
         guard !child.isPreparing, statuses.contains(where: { $0.isWaiting && $0 != .waiting(agents: 0) }),
             statuses.allSatisfy({ $0.isWaiting || !$0.isBusy }), let end = busy.newTurnEnd(of: child.agents)
         else { return nil }
@@ -128,7 +128,7 @@ extension AppStore {
         return WorkspaceReport(workspace: child.name, outcome: .waiting, text: end.message)
     }
 
-    /// The report of `child`, whose work `busy` just ended; `nil` when its claude went idle without ending a
+    /// The report of `child`, whose work `busy` just ended; `nil` when its agent went idle without ending a
     /// turn or working, such as a restored one.
     private func report(of child: WorkspaceHolds.ChildState, busy: BusyChild) -> WorkspaceReport? {
         if child.setupFailed, let path = child.workspace?.path,
@@ -140,11 +140,11 @@ extension AppStore {
                 text: AgentWorkspaceBroker.lastLines(of: failure.output)
             )
         }
-        // Its tabs were closed with their claude stopped.
+        // Its tabs were closed with their agent stopped.
         guard !child.agents.isEmpty else {
             return WorkspaceReport(workspace: child.name, outcome: .error, text: Self.stoppedNote)
         }
-        // The end of this work only, not reported yet: a claude that quit without a Stop has an older one.
+        // The end of this work only, not reported yet: an agent that quit without ending its turn has an older one.
         let end = busy.newTurnEnd(of: child.agents)
         let failed = child.failed || child.agents.contains { $0.ownDisplayStatus.isFailure }
         // Esc: idle mid-work with no turn's end. Continued, it holds its agent again and reports anew.
@@ -157,10 +157,10 @@ extension AppStore {
         return WorkspaceReport(workspace: child.name, outcome: failed ? .error : .done, text: text)
     }
 
-    /// The report of a child whose claude was stopped before it finished.
+    /// The report of a child whose agent was stopped before it finished.
     static let stoppedNote = "Its agent was stopped before it finished."
 
-    /// Waits for reports of the workspaces the agent in the pane `agentID` created, for its `Stop` hook.
+    /// Waits for reports of the workspaces the agent in the pane `agentID` created, for its end of turn.
     ///
     /// Answers at once with the reports not given to it yet, or with nothing when it has no workspace; else
     /// once a report is in, its last workspace is gone, its next turn starts or its pane closes, up to the
@@ -189,7 +189,7 @@ extension AppStore {
         }
     }
 
-    /// True while the `Stop` hook of the agent in `pane` waits for reports of the workspaces it created.
+    /// True while the end of turn of the agent in `pane` waits for reports of the workspaces it created.
     package func waitsForReports(_ pane: PaneModel) -> Bool {
         reportWaits[pane.id] != nil
     }
@@ -231,7 +231,7 @@ extension AppStore {
     /// - Parameters:
     ///   - pane: The agent.
     ///   - session: The session `pane` starts on, which its model may not show yet.
-    ///   - agents: The open claude panes, when the caller has them.
+    ///   - agents: The open agent panes, when the caller has them.
     /// - Returns: Their keys, oldest first.
     private func pendingReports(for pane: PaneModel, startingOn session: String? = nil, among agents: [PaneModel]?)
         -> [String]
@@ -253,7 +253,7 @@ extension AppStore {
         return WorkspaceReport.message(keys.compactMap { workspaceReports[$0]?.report })
     }
 
-    /// Hands the reports still pending for the agent in `pane` to its `Stop` hook, which wakes it with them.
+    /// Hands the reports still pending for the agent in `pane` to its end of turn, which wakes it with them.
     ///
     /// They count as given once the answer is written (``settleReports(_:sent:of:)``). Until the wake turns the
     /// agent working, its workspaces' release does not make it done (``PaneModel/awaitedReportWake``).
@@ -265,7 +265,7 @@ extension AppStore {
         let id = UUID()
         for key in keys { workspaceReports[key]?.delivery = .sending(id: id) }
         pane.awaitedReportWake = id
-        // The answer ends the wait: the wake, or the next `Stop`, opens another.
+        // The answer ends the wait: the wake, or the next end of turn, opens another.
         pane.reportWakeOpen = false
         let paneID = pane.id
         return WorkspaceReportAnswer(text: text) { [weak self] sent in
@@ -274,9 +274,9 @@ extension AppStore {
     }
 
     /// Settles the answer `id` to the agent in the pane `paneID`: its reports are given once it went out,
-    /// and pending again when it did not, for the agent's next `Stop` or session start.
+    /// and pending again when it did not, for the agent's next end of turn or session start.
     ///
-    /// The agent sent its reports waits for the wake for ``agentWakeGrace``; one it never got, or a wake that
+    /// The agent sent its reports waits for the wake for its ``wakeGrace(of:)``; one it never got, or a wake that
     /// does not come, leaves it to its workspaces' release.
     func settleReports(_ id: UUID, sent: Bool, of paneID: UUID) {
         for (key, entry) in workspaceReports where entry.delivery == .sending(id: id) {
@@ -286,8 +286,9 @@ extension AppStore {
             endAwaitedWake(id, of: paneID)
             return
         }
+        let kind = openAgents.first { $0.id == paneID }?.kind ?? .defaultAgent
+        let grace = wakeGrace(of: kind)
         Task { [weak self] in
-            guard let grace = self?.agentWakeGrace else { return }
             try? await Task.sleep(for: grace)
             self?.endAwaitedWake(id, of: paneID)
         }
@@ -318,7 +319,7 @@ extension AppStore {
         return takeReports(for: pane, startingOn: session)
     }
 
-    /// The claude panes of all open projects that are not retired.
+    /// The agent panes of all open projects that are not retired.
     private var openAgents: [PaneModel] {
         projects.flatMap(\.tabs).flatMap(\.orderedPanes).filter { $0.kind.isAgent && $0.retirement == nil }
     }

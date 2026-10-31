@@ -430,7 +430,8 @@ final class WorkspaceSettingsToolBroker {
         let refused = PlainRootCopies.refusedLines(
             of: settings,
             root: folder.project.root,
-            projects: projects.map(\.path)
+            projects: projects.map(\.path),
+            agents: folder.services.agents
         )
         .filter { copied.contains($0) || arguments.synced.contains($0) }
         guard !refused.isEmpty else { return nil }

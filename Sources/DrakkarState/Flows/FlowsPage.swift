@@ -234,8 +234,15 @@ package enum FlowsPage {
     /// The new line `draft` with its file name: made from its title, unique in `flow`.
     ///
     /// A skill's name follows the file name, so its folder in the plugin is unique too.
-    package static func named(_ draft: FlowLine, addition: FlowAddition, in flow: Flow) -> FlowLine {
-        let id = FlowSlug.make(from: draft.title, taken: Set(flow.lines.map(\.id)), fallback: addition.fallbackID)
+    package static func named(_ draft: FlowLine, addition: FlowAddition, in flow: Flow, reserved: [String])
+        -> FlowLine
+    {
+        let id = FlowSlug.make(
+            from: draft.title,
+            taken: Set(flow.lines.map(\.id)),
+            fallback: addition.fallbackID,
+            reserved: reserved
+        )
         return renamed(draft, to: id)
     }
 
@@ -334,9 +341,9 @@ package enum FlowsPage {
     }
 
     /// The History entry of an earlier text of line `id`.
-    static func entry(_ version: FlowLineVersion, id: String) -> FlowHistoryEntry {
+    static func entry(_ version: FlowLineVersion, id: String, reserved: [String]) -> FlowHistoryEntry {
         FlowHistoryEntry(
-            line: try? FlowFile.parseLine(version.text, id: id),
+            line: try? FlowFile.parseLine(version.text, id: id, reserved: reserved),
             date: stampFormat.date(from: version.stamp),
             changedBy: version.changedBy
         )

@@ -11,18 +11,22 @@ extension AppStore {
     ///
     /// - Parameters:
     ///   - agentID: The pane.
+    ///   - agent: The agent whose session starts, which may be one typed in a shell pane.
     ///   - event: The start of a session or of a subagent.
     ///   - session: The session that starts, from the event.
     ///   - reason: Why the session starts, from the event.
     /// - Returns: `nil` when there is nothing to add.
     func sessionStartContext(
         forAgent agentID: String,
+        agent: AgentKind = .defaultAgent,
         event: AgentContextMoment,
         session: String? = nil,
         reason: SessionStartReason? = nil
     ) async -> String? {
         guard event == .sessionStart, let place = place(ofAgent: agentID) else { return nil }
-        let rules = flows.rulesContext(forProject: place.project.project.root)
+        let rules = services.adapters[agent].flatMap { adapter in
+            flows.rulesContext(forProject: place.project.project.root, limit: adapter.flowDialect.rulesLimit)
+        }
         let reports = session.flatMap { missedReports(for: place.pane, session: $0, reason: reason) }
         let parts = [groupSessionContext(place), rules, reports].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: "\n\n")

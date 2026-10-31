@@ -65,13 +65,14 @@ package struct UnreadableFlowPlugin: Sendable, Hashable, Identifiable {
         self.problem = problem
     }
 
-    /// The full error, for the tooltip of its line.
-    package var message: String {
+    /// Returns the full error, for the tooltip of its line, in the words of `dialect`, the agent's whose plugin it
+    /// is.
+    package func message(dialect: any FlowDialect) -> String {
         switch problem {
         case .copyMissing(let path): "Its copy \(path) is missing."
         // The import question's text speaks of "that folder", which a plugin line has none of.
-        case .manifest(.noManifest): "Its copy has no .claude-plugin/plugin.json."
-        case .manifest(let error): error.message
+        case .manifest(.noManifest): "Its copy has no \(dialect.pluginManifest)."
+        case .manifest(let error): error.message(dialect: dialect)
         }
     }
 }

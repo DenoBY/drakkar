@@ -41,18 +41,19 @@ package struct PlainRootCopies: Sendable, Hashable {
     ///   - settings: The root's workspace settings.
     ///   - root: The folder of several repositories.
     ///   - entries: The names on its first level a workspace links unless it takes them
-    ///     (``RootFileLinks/linkedNames(root:leaving:)``).
-    init(settings: ProjectWorkspaceSettings, root: URL, entries: [String]) {
+    ///     (``RootFileLinks/linkedNames(root:leaving:agents:)``).
+    ///   - agents: The agents whose files are never linked and never carried.
+    init(settings: ProjectWorkspaceSettings, root: URL, entries: [String], agents: AgentRegistry) {
         let synced = settings.syncedRoots.map(WorkspaceCopyList.normalizedPath).filter(WorkspaceCopyList.namesOnePath)
         let syncedTops = Set(synced.filter { !$0.contains("/") })
         let patterns = settings.copy.compactMap(Pattern.init)
         let firstLevel = patterns.filter { !$0.path.contains("/") }
         copied = entries.filter { !syncedTops.contains($0) && Self.copies($0, of: root, by: firstLevel) }
-        let wholes = Set(copied).union(syncedTops).union(RootFileLinks.ownNames)
+        let wholes = Set(copied).union(syncedTops).union(RootFileLinks.ownNames(agents: agents))
         for pattern in patterns where pattern.path.contains("/") && !pattern.negated {
             let top = Self.top(of: pattern.path)
             if syncedTops.contains(top) {
-                if Self.neverCarried(pattern.path, in: root) { copiedInside.append(pattern.path) }
+                if Self.neverCarried(pattern.path, in: root, agents: agents) { copiedInside.append(pattern.path) }
             } else if !wholes.contains(top) {
                 refused.append(pattern.line)
             }
@@ -68,10 +69,16 @@ package struct PlainRootCopies: Sendable, Hashable {
     ///   - settings: The folder's workspace settings with the copy list to check.
     ///   - root: The folder of several repositories, without git.
     ///   - projects: The folder's projects, never linked.
+    ///   - agents: The agents whose files are never linked.
     /// - Returns: The refused lines, as the list has them; none when the folder cannot be read.
-    package static func refusedLines(of settings: ProjectWorkspaceSettings, root: URL, projects: [URL]) -> [String] {
-        let entries = (try? RootFileLinks.linkedNames(root: root, leaving: projects)) ?? []
-        return PlainRootCopies(settings: settings, root: root, entries: entries).refused
+    package static func refusedLines(
+        of settings: ProjectWorkspaceSettings,
+        root: URL,
+        projects: [URL],
+        agents: AgentRegistry
+    ) -> [String] {
+        let entries = (try? RootFileLinks.linkedNames(root: root, leaving: projects, agents: agents)) ?? []
+        return PlainRootCopies(settings: settings, root: root, entries: entries, agents: agents).refused
     }
 
     /// True when the last of `patterns` that matches the entry `name` of `root` copies it, as in gitignore.
@@ -86,9 +93,9 @@ package struct PlainRootCopies: Sendable, Hashable {
     }
 
     /// True when `path` of `root` is there and is one no sync carries, such as `.claude/settings.local.json`.
-    private static func neverCarried(_ path: String, in root: URL) -> Bool {
+    private static func neverCarried(_ path: String, in root: URL, agents: AgentRegistry) -> Bool {
         var info = stat()
-        return AgentAdapters.registry.fileSets.contains { $0.neverCarried.contains(path) }
+        return agents.fileSets.contains { $0.neverCarried.contains(path) }
             && lstat(root.appending(path: path).path(percentEncoded: false), &info) == 0
     }
 

@@ -119,7 +119,7 @@ package final class AppStore {
     package internal(set) var postponedLanguageServers: Set<String> = []
     /// The flows, which project follows which, and the plugins built from them.
     package let flows: FlowsStore
-    /// Runs the checks of the flows when claude's hooks post them.
+    /// Runs the checks of the flows when the agents' hooks post them.
     @ObservationIgnored let flowChecks: FlowCheckRunner
 
     @ObservationIgnored let services: StoreServices
@@ -163,12 +163,11 @@ package final class AppStore {
     @ObservationIgnored var reservedWorkspaceNames: Set<String> = []
     /// How many names of ``reservedWorkspaceNames`` were given back.
     @ObservationIgnored var releasedWorkspaceNames = 0
-    /// How long an agent whose last background subagent stopped, or whose end of turn was sent the reports
-    /// of its workspaces, has to take them up before its turn counts as over.
-    @ObservationIgnored package var agentWakeGrace: Duration
-    /// How long an agent launched with its prompt may start after its session started before that prompt is
-    /// submitted.
-    @ObservationIgnored var promptGrace: Duration
+    /// Replaces every agent's ``AgentTimings/wakeGrace`` when set, for tests and scenarios that need
+    /// another pace; `nil` keeps each agent's own (``wakeGrace(of:)``).
+    @ObservationIgnored package var agentWakeGrace: Duration?
+    /// Replaces every agent's ``AgentTimings/promptGrace`` when set, for tests; `nil` keeps each agent's own.
+    @ObservationIgnored var promptGrace: Duration?
     /// How often the background shells of an agent that waits for them are checked for servers.
     @ObservationIgnored var serverProbeInterval = Duration.seconds(3)
     /// How long after its first check a background shell may still turn out a server: servers bind within
@@ -190,7 +189,7 @@ package final class AppStore {
     @ObservationIgnored var workspaceReports: [String: WorkspaceReportEntry] = [:]
     /// The workspaces an agent created whose work goes on, by their keys in ``WorkspaceHolds``.
     @ObservationIgnored var busyChildren: [String: BusyChild] = [:]
-    /// The `Stop` hooks waiting for reports of the workspaces their agent created, by the agent's pane.
+    /// The ends of turns waiting for reports of the workspaces their agent created, by the agent's pane.
     @ObservationIgnored var reportWaits: [UUID: ReportWait] = [:]
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
@@ -200,20 +199,31 @@ package final class AppStore {
     package init(services: StoreServices) {
         self.services = services
         subagentActivity = SubagentActivity(copyNames: services.agents.subagentCopyNames)
-        agentWakeGrace = services.hookServer.timings.wakeGrace
-        promptGrace = services.hookServer.timings.promptGrace
         sleepKeeper = SleepKeeper(sleepGuard: services.sleepGuard)
         trash = TrashKeeper(services: services)
         flows = FlowsStore(
             store: services.flowStore,
             plugins: services.flowPlugins,
             imports: services.flowImports,
-            dialect: services.flowDialect
+            dialect: services.adapters.defaultAgent.flowDialect,
+            reservedNames: services.adapters.reservedFlowNames
         )
         flowChecks = FlowCheckRunner(git: services.git, commands: services.flowCommands)
         flows.app = self
         flowChecks.app = self
         trash.onPurge = { [weak self] result in self?.notePurge(result) }
+    }
+
+    /// How long the agent of `kind` whose last background subagent stopped, or whose end of turn was sent the
+    /// reports of its workspaces, has to take them up before its turn counts as over.
+    func wakeGrace(of kind: AgentKind) -> Duration {
+        agentWakeGrace ?? services.adapters.timings(of: kind).wakeGrace
+    }
+
+    /// How long the agent of `kind` launched with its prompt may start after its session started before that
+    /// prompt is submitted.
+    func promptGrace(of kind: AgentKind) -> Duration {
+        promptGrace ?? services.adapters.timings(of: kind).promptGrace
     }
 
     /// All open projects, window by window.
@@ -266,6 +276,7 @@ package final class AppStore {
             if case .sessionStarted(let started, _) = event.kind { reason = started }
             return await self?.sessionStartContext(
                 forAgent: agentID,
+                agent: event.agent,
                 event: moment,
                 session: event.sessionID,
                 reason: reason
@@ -714,7 +725,7 @@ package final class AppStore {
         )
     }
 
-    /// Follows the status Claude Code writes to its session registry, for what the hooks never tell.
+    /// Follows the status the agents write to their session registry, for what their events never tell.
     private func listenForRegistry() {
         let updates = services.sessions.liveSessionUpdates()
         tasks.append(
@@ -739,7 +750,7 @@ package final class AppStore {
                         continue
                     }
                     let before = pane.displayStatus
-                    // A starting pane may share its session with a claude outside Drakkar for a moment.
+                    // A starting pane may share its session with an agent outside Drakkar for a moment.
                     if !pane.isStarting, pane.exit == nil { pane.processID = entries[0].pid }
                     pane.adopt(entries[0])
                     if pane.status == .idle, before.isBusy { settleIdle(of: pane) }
@@ -750,13 +761,13 @@ package final class AppStore {
     }
 
     /// Keeps the agent in `pane`, made idle by the registry, holding the agent that created its workspace for
-    /// ``agentWakeGrace``, unless a hook event comes first: the registry may tell of the end of a turn before
-    /// its `Stop` does.
+    /// its ``wakeGrace(of:)``, unless an agent event comes first: the registry may tell of the end of a turn
+    /// before the agent does.
     private func settleIdle(of pane: PaneModel) {
         let id = UUID()
         pane.idleSettle = id
-        Task { [weak self] in
-            guard let grace = self?.agentWakeGrace else { return }
+        let grace = wakeGrace(of: pane.kind)
+        Task {
             try? await Task.sleep(for: grace)
             if pane.idleSettle == id { pane.idleSettle = nil }
         }
@@ -809,7 +820,7 @@ package final class AppStore {
             pane.childFailedInTurn = false
             pane.answersUserWhileHeld = event.isUserPrompt && pane.holdingWorkspaces > 0
         }
-        // Its turn goes on or another starts: the next Stop waits again.
+        // Its turn goes on or another starts: the next end of turn waits again.
         if event.isPrompt {
             if !event.isUserPrompt, pane.awaitedReportWake != nil { pane.wokenByReports = true }
             if event.isUserPrompt { pane.wokenByReports = false }
@@ -829,14 +840,15 @@ package final class AppStore {
     }
 
     /// Ends the start of an agent launched with its prompt when the prompt is not submitted within
-    /// ``promptGrace`` of its `SessionStart`, such as one stopped at a question in its terminal: it shows
+    /// ``promptGrace(of:)`` of its session start, such as one stopped at a question in its terminal: it shows
     /// idle and holds the agent that created its workspace no more.
     private func awaitPrompt(of pane: PaneModel) {
         let agentID = pane.agentID
         let generation = pane.generation
+        let grace = promptGrace(of: pane.kind)
         Task { [weak self] in
             guard let self else { return }
-            try? await Task.sleep(for: promptGrace)
+            try? await Task.sleep(for: grace)
             // Re-check after the wait: the prompt may have come, the pane relaunched or closed.
             guard let place = place(ofAgent: agentID), place.pane.generation == generation,
                 place.pane.startsWithPrompt
@@ -850,10 +862,10 @@ package final class AppStore {
 
     /// Deletes a workspace its own agent merged with `delete` once that agent's turn is over.
     ///
-    /// The turn is over at Stop or StopFailure with no background subagent or other task it waits for
-    /// running, and after a Stop once no workspace it created holds it; the user's new prompt or the end of
-    /// the session first means the turn ended otherwise. Claude Code's prompt that wakes the agent with a background task's
-    /// result continues the turn. A turn that a failed child made an error (``endTurn(of:)``) drops the
+    /// The turn is over when it ended or failed with no background subagent or other task it waits for
+    /// running, and after an ended turn once no workspace it created holds it; the user's new prompt or the end
+    /// of the session first means the turn ended otherwise. The prompt that wakes the agent with a background
+    /// task's result continues the turn. A turn that a failed child made an error (``endTurn(of:)``) drops the
     /// deletion instead.
     private func followDeferredDelete(
         _ event: AgentEvent,
@@ -867,7 +879,7 @@ package final class AppStore {
         switch event.kind {
         case .turnEnded where pane.subagents.hasWork, .turnFailed where pane.subagents.hasWork:
             // Deleting the workspace would end them: the last subagent's end ends the turn
-            // (``awaitWake(of:)``), or the agent's next Stop after it takes up their results.
+            // (``awaitWake(of:)``), or the agent's next end of turn after it takes up their results.
             break
         case .turnEnded where pane.holdingWorkspaces > 0:
             // The agent waits for the workspaces it created: the last one's release ends the turn
@@ -883,16 +895,17 @@ package final class AppStore {
     }
 
     /// Ends the turn of an agent whose last background subagent stopped, unless the agent takes up the
-    /// result within ``agentWakeGrace``: Claude Code wakes it with an injected prompt, and its next
-    /// Stop ends the turn instead, with the one "Finished" — or "Failed" when a workspace it created failed
+    /// result within its ``wakeGrace(of:)``: the agent is woken with a prompt of its own, and its next end of
+    /// turn ends it instead, with the one "Finished" — or "Failed" when a workspace it created failed
     /// meanwhile (``endTurn(of:)``).
     private func awaitWake(of pane: PaneModel) {
         let agentID = pane.agentID
         // Every later status of the pane's hooks has a later date: this wait is over then.
         let since = pane.hookStatusDate
+        let grace = wakeGrace(of: pane.kind)
         Task { [weak self] in
             guard let self else { return }
-            try? await Task.sleep(for: agentWakeGrace)
+            try? await Task.sleep(for: grace)
             // Re-check after the wait: the agent may work again, the tab may have closed.
             guard let place = place(ofAgent: agentID), place.pane.status == .waiting(agents: 0),
                 place.pane.hookStatusDate == since
@@ -1085,7 +1098,7 @@ package final class AppStore {
         }
     }
 
-    /// A `StopFailure` error class in words: `rate_limit` → `rate limit`; `nil` for `unknown`.
+    /// The error class of a failed turn in words: `rate_limit` → `rate limit`; `nil` for `unknown`.
     package static func failureReason(_ error: String) -> String? {
         let words = error.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
         return words.isEmpty || words == "unknown" ? nil : words

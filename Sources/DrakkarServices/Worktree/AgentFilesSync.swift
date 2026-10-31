@@ -154,6 +154,8 @@ package struct AgentFilesSync: AgentFilesSyncing {
     static let lockTries = 20
 
     private let git: any GitClient
+    /// The agents whose files a record names.
+    private let agents: AgentRegistry
     /// One carry or check at a time in this Drakkar (the same FIFO gate `git worktree add` uses).
     private let gate = WorktreeAddGate()
     private let memory = Memory()
@@ -175,8 +177,14 @@ package struct AgentFilesSync: AgentFilesSyncing {
         var mergedTip: String?
     }
 
-    package init(git: any GitClient) {
+    /// Creates the sync.
+    ///
+    /// - Parameters:
+    ///   - git: Runs the git commands.
+    ///   - agents: The agents whose files a record names.
+    package init(git: any GitClient, agents: AgentRegistry = AgentAdapters.registry) {
         self.git = git
+        self.agents = agents
     }
 
     // MARK: - Reading
@@ -201,7 +209,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 }
                 return .notSynced
             }
-            let set = Self.fileSet(of: record)
+            let set = Self.fileSet(of: record, agents: agents)
             let base = URL(filePath: record.base, directoryHint: .isDirectory)
             let roots = record.roots
             let folders: [(side: AgentFileUnreadable.Side, folder: URL)] = [
@@ -249,7 +257,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 guard !Self.hasRecordFile(in: store) else { throw .failed("its synced files record could not be read") }
                 return nil
             }
-            let set = Self.fileSet(of: record)
+            let set = Self.fileSet(of: record, agents: agents)
             do throws(AgentFileTree.Failure) {
                 let snapshot = try AgentFileTree.scan(Self.snapshot(in: store), roots: record.roots, set: set)
                 let copied = try AgentFileTree.scan(copy, roots: record.roots, set: set)
@@ -262,7 +270,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
 
     package func versions(of path: String, copy: URL) async -> AgentFileVersions? {
         guard let store = try? await storeFolder(of: copy), let record = Self.readRecord(in: store),
-            Self.fileSet(of: record).carries(path)
+            Self.fileSet(of: record, agents: agents).carries(path)
         else { return nil }
         let base = URL(filePath: record.base, directoryHint: .isDirectory)
         return AgentFileVersions(
@@ -624,7 +632,8 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 copy: copy,
                 base: base.folder,
                 store: store,
-                record: record
+                record: record,
+                agents: agents
             )
             let carry = try await settle([conflict.path], choice: choice, in: pass, record: &record)
             try Self.writeRecord(record, in: store)
@@ -645,7 +654,8 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 copy: copy,
                 base: base.folder,
                 store: store,
-                record: record
+                record: record,
+                agents: agents
             )
             let carry = try await settle(paths, choice: .joinIntoCopy, in: pass, record: &record)
             try Self.writeRecord(record, in: store)
@@ -661,7 +671,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
             var record = try Self.recordToCarry(in: store)
             try await takeOver(&record, of: copy, base: base, store: store)
             guard Self.samePlace(record.base, base.folder) else { throw .elsewhere(base: record.base) }
-            let set = Self.fileSet(of: record)
+            let set = Self.fileSet(of: record, agents: agents)
             let write = try await withLock(of: copy) { () async throws(AgentFilesError) -> MergeWrite in
                 Self.writeForMerge(resolutions, set: set, copy: copy, base: base.folder, store: store)
             }
@@ -826,7 +836,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         let roots = record.roots
         var current = record
         let carry = try await withLock(of: copy) { () async throws(AgentFilesError) -> AgentFilesCarry in
-            var pass = Pass(direction: direction, copy: copy, base: base, store: store, record: current)
+            var pass = Pass(direction: direction, copy: copy, base: base, store: store, record: current, agents: agents)
             if let paths {
                 try await pass.run(paths: paths, roots: roots, git: git)
             } else {
@@ -966,8 +976,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
 
     /// The files a copy syncs: the roots its record took, whatever the project's list says now, with what
     /// its agent never carries.
-    static func fileSet(of record: AgentFilesRecord) -> AgentFileSet {
-        let agents = AgentAdapters.registry
+    static func fileSet(of record: AgentFilesRecord, agents: AgentRegistry) -> AgentFileSet {
         // A record of an agent this build lacks keeps to the default agent's rules of what never goes.
         let set = agents.fileSet(agent: record.agent) ?? agents[.defaultAgent]?.files
         return (set ?? AgentFileSet(agent: record.agent, reader: record.agent, roots: [], neverCarried: []))
@@ -1023,13 +1032,20 @@ private struct Pass {
     /// settles conflicts, which leaves the record's as they are.
     private(set) var skipped: [String]?
 
-    init(direction: AgentFilesDirection, copy: URL, base: URL, store: URL, record: AgentFilesRecord) {
+    init(
+        direction: AgentFilesDirection,
+        copy: URL,
+        base: URL,
+        store: URL,
+        record: AgentFilesRecord,
+        agents: AgentRegistry
+    ) {
         self.direction = direction
         self.copy = copy
         (source, target) = direction == .toBase ? (copy, base) : (base, copy)
         snapshot = AgentFilesSync.snapshot(in: store)
         staging = store.appending(path: "staging", directoryHint: .isDirectory)
-        set = AgentFilesSync.fileSet(of: record)
+        set = AgentFilesSync.fileSet(of: record, agents: agents)
         marked = Set(record.marked)
     }
 

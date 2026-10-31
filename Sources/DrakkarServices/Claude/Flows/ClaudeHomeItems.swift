@@ -39,7 +39,11 @@ package enum ClaudeHomeItems {
         return AgentHomeItem(
             kind: .agent,
             path: "agents/\(file)",
-            line: FlowLine(id: FlowSlug.make(from: name, fallback: "role"), title: name, kind: .role(role)),
+            line: FlowLine(
+                id: FlowSlug.make(from: name, fallback: "role", reserved: ClaudeFlowDialect.reservedNames),
+                title: name,
+                kind: .role(role)
+            ),
             dropped: dropped
         )
     }
@@ -86,7 +90,7 @@ package enum ClaudeHomeItems {
     }
 
     private static func skillLine(name: String, when: String?, body: String) -> FlowLine {
-        let id = FlowSlug.make(from: name, fallback: "skill")
+        let id = FlowSlug.make(from: name, fallback: "skill", reserved: ClaudeFlowDialect.reservedNames)
         // A skill needs its "when"; without a description the name says the most.
         let when = Frontmatter.oneLine(when ?? "").isEmpty ? name : Frontmatter.oneLine(when ?? "")
         return FlowLine(id: id, title: id, kind: .skill(FlowSkill(name: id, when: when, body: body)))

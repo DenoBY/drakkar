@@ -139,9 +139,10 @@ final class FlowToolBroker {
                 "Plugin lines are changed only by the user, in Settings › Flows: ask the user to do it there."
             )
         }
+        let reserved = flows?.reservedNames ?? []
         let id: String
         if let given = parsed.id {
-            guard FlowSlug.isValid(given) else {
+            guard FlowSlug.isValid(given, reserved: reserved) else {
                 throw FlowToolArgumentError("`id` must be kebab-case, such as run-tests.")
             }
             id = given
@@ -149,14 +150,19 @@ final class FlowToolBroker {
             guard let title = parsed.fields["title"], !title.trimmingCharacters(in: .whitespaces).isEmpty else {
                 throw FlowToolArgumentError("`title` is required for a new line: its id comes from it.")
             }
-            id = FlowSlug.make(from: title, taken: Set(flow.lines.map(\.id)), fallback: parsed.fields["kind"] ?? "line")
+            id = FlowSlug.make(
+                from: title,
+                taken: Set(flow.lines.map(\.id)),
+                fallback: parsed.fields["kind"] ?? "line",
+                reserved: reserved
+            )
         }
         if let set = parsed.fields["set"], !set.isEmpty, flow.set(set) == nil {
             throw FlowToolArgumentError(
                 "Flow \(flow.slug) has no set \(set); flow_get lists its sets, flow_set_save creates one."
             )
         }
-        let line = try parsed.line(id: id, replacing: existing)
+        let line = try parsed.line(id: id, replacing: existing, reserved: reserved)
         guard line != existing else {
             return MCPToolResult(
                 text: AgentWorkspaceBroker.text(of: [
@@ -269,7 +275,7 @@ final class FlowToolBroker {
         }
         let flow = try resolve(parsed.flow, for: caller)
         let existing = parsed.set.flatMap(flow.set(_:))
-        let set = try Self.set(parsed, existing: existing, in: flow)
+        let set = try Self.set(parsed, existing: existing, in: flow, reserved: flows?.reservedNames ?? [])
         guard set != existing else {
             return MCPToolResult(
                 text: AgentWorkspaceBroker.text(of: [
@@ -305,10 +311,10 @@ final class FlowToolBroker {
     }
 
     /// The set `parsed` asks for: `existing` changed, or a new set, on unless it says otherwise.
-    private static func set(_ parsed: FlowSetArguments, existing: FlowSet?, in flow: Flow)
+    private static func set(_ parsed: FlowSetArguments, existing: FlowSet?, in flow: Flow, reserved: [String])
         throws(FlowToolArgumentError) -> FlowSet
     {
-        if let id = parsed.set, !FlowSlug.isValid(id) {
+        if let id = parsed.set, !FlowSlug.isValid(id, reserved: reserved) {
             throw FlowToolArgumentError("`set` must be kebab-case, such as planning.")
         }
         guard var set = existing else {
@@ -319,7 +325,7 @@ final class FlowToolBroker {
             }
             // Ids lines already name count as taken, so a made-up id does not wake lines up.
             let taken = Set(flow.sets.map(\.id) + flow.lines.compactMap(\.set))
-            let id = parsed.set ?? FlowSlug.make(from: name, taken: taken, fallback: "set")
+            let id = parsed.set ?? FlowSlug.make(from: name, taken: taken, fallback: "set", reserved: reserved)
             return FlowSet(id: id, name: name, about: parsed.about ?? "", enabled: parsed.enabled ?? true)
         }
         // Turning a set on makes all its lines work at once; the user does that, seeing them.

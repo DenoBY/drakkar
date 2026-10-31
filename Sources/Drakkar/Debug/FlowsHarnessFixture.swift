@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarServices
 import DrakkarState
 import Foundation
 
@@ -170,7 +171,9 @@ enum FlowsHarnessFixture {
             let parsed = Flow(
                 slug: flow.slug,
                 manifest: manifest,
-                lines: flow.lines.compactMap { try? FlowFile.parseLine($0.1, id: $0.0) }
+                lines: flow.lines.compactMap {
+                    try? FlowFile.parseLine($0.1, id: $0.0, reserved: AgentAdapters.reservedFlowNames)
+                }
             )
             for (id, text) in flow.lines {
                 let set = parsed.line(id).flatMap(parsed.setOf)

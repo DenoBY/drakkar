@@ -123,7 +123,7 @@ extension ProjectStore {
             notice = .failure(title: "Not resumed", detail: "\(pane.kind.name) was not found.")
             return
         }
-        guard await oldClaudeEnded(pane) else {
+        guard await oldAgentEnded(pane) else {
             notice = .failure(title: "Not resumed", detail: "Its \(pane.kind.name) has not ended yet. Try again.")
             return
         }
@@ -145,9 +145,9 @@ extension ProjectStore {
         app?.scheduleSave()
     }
 
-    /// Waits, at most ``retiredExitWait``, until the pane's old claude has ended; true when it has or
+    /// Waits, at most ``retiredExitWait``, until the pane's old agent has ended; true when it has or
     /// never ran.
-    private func oldClaudeEnded(_ pane: PaneModel) async -> Bool {
+    private func oldAgentEnded(_ pane: PaneModel) async -> Bool {
         let deadline = ContinuousClock.now + Self.retiredExitWait
         // The terminal reports the end through `paneExited`; nothing else announces it.
         while pane.command != nil, pane.exit == nil {

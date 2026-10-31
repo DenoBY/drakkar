@@ -126,7 +126,7 @@ enum Scenarios {
         "Sources/DrakkarUI/Tabs/TerminalPool.swift",
         "Sources/DrakkarState/AppStore.swift",
         "Sources/DrakkarState/StoreServices.swift",
-        "Sources/DrakkarState/SandboxHomes.swift",
+        "Sources/DrakkarServices/Claude/SandboxHomes.swift",
         "Sources/DrakkarState/App/AppStore+HookServer.swift",
         "Sources/DrakkarState/App/SleepKeeper.swift",
         "Sources/DrakkarState/App/SettingsEchoes.swift",

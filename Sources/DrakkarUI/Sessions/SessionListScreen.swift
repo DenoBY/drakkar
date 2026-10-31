@@ -197,7 +197,7 @@ private final class EmptyResult: NSView {
             icon.lineWidth = Icon.sessions.strokeWidth
             title.stringValue = "No sessions yet"
             hint.attributedStringValue = Self.wrapped(
-                "Sessions of claude in this project show up here."
+                "Sessions of \(AgentKind.defaultAgent.name) in this project show up here."
             )
             clear.isHidden = true
             needsLayout = true

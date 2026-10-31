@@ -160,11 +160,10 @@ enum WorktreeGroupPath {
 /// guard refuses it. The agent files and `.drakkar/` are not linked, nor what the copy list of a root without
 /// git takes (``PlainRootCopies``): each workspace takes its own copy.
 package enum RootFileLinks {
-    /// Names never linked: git's folder, Finder's file, the agents' files and Drakkar's folder.
-    static var ownNames: Set<String> {
+    /// Names never linked: git's folder, Finder's file, the files of `agents` and Drakkar's folder.
+    static func ownNames(agents: AgentRegistry) -> Set<String> {
         Set(
-            [".git", ".DS_Store", DrakkarFolder.name, PlainWorkspaceNotes.name]
-                + AgentAdapters.registry.fileSets.flatMap(\.roots)
+            [".git", ".DS_Store", DrakkarFolder.name, PlainWorkspaceNotes.name] + agents.fileSets.flatMap(\.roots)
         )
     }
 
@@ -200,13 +199,15 @@ package enum RootFileLinks {
     /// - Parameters:
     ///   - root: The folder of several repositories.
     ///   - leaving: Folders never linked: every project of the root and the workspace location.
+    ///   - agents: The agents whose files are never linked.
     /// - Returns: The names, without git's folder, the agents' files and Drakkar's folder.
     /// - Throws: The error of reading `root`.
-    static func linkedNames(root: URL, leaving: [URL]) throws -> [String] {
+    static func linkedNames(root: URL, leaving: [URL], agents: AgentRegistry) throws -> [String] {
+        let own = ownNames(agents: agents)
         let names = try FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false))
         let left = leaving.map(WorktreeGroupPath.key)
         return names.sorted().filter { name in
-            guard !ownNames.contains(name) else { return false }
+            guard !own.contains(name) else { return false }
             let sourceKey = WorktreeGroupPath.key(root.appending(path: name))
             // A project, the location or a folder holding it: never reached through a link.
             return !left.contains { $0 == sourceKey || $0.hasPrefix(sourceKey) }

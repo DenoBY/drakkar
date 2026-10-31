@@ -52,7 +52,7 @@ package struct GitWorktreeManager: WorktreeManager {
         self.shell = shell
         self.home = home
         markers = WorktreeMarkerStore(git: git)
-        copier = WorkspaceCopier(runner: runner)
+        copier = WorkspaceCopier(runner: runner, agents: agents)
     }
 
     package func layout(for project: URL, settings: Settings) async throws -> WorktreeLayout {
@@ -315,8 +315,8 @@ package struct GitWorktreeManager: WorktreeManager {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             // A root repository's copy list is its window's: only its agent files come along.
             if PlainWorkspaceNotes.folder(of: root) != nil {
-                let entries = try RootFileLinks.linkedNames(root: root, leaving: leaving)
-                copies = PlainRootCopies(settings: settings, root: root, entries: entries)
+                let entries = try RootFileLinks.linkedNames(root: root, leaving: leaving, agents: agents)
+                copies = PlainRootCopies(settings: settings, root: root, entries: entries, agents: agents)
             }
         } catch {
             return [FailedCopy(path: root.path(percentEncoded: false), reason: error.localizedDescription)]

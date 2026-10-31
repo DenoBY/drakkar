@@ -120,8 +120,12 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
     /// How long counting the sizes of ``notCopied(in:copy:)`` may take in all.
     private let sizeBudget: Duration
 
-    package init(runner: any ProcessRunner, sizeBudget: Duration = .seconds(2)) {
-        copier = WorkspaceCopier(runner: runner)
+    package init(
+        runner: any ProcessRunner,
+        sizeBudget: Duration = .seconds(2),
+        agents: AgentRegistry = AgentAdapters.registry
+    ) {
+        copier = WorkspaceCopier(runner: runner, agents: agents)
         self.runner = runner
         git = CLIGitClient(runner: runner)
         self.sizeBudget = sizeBudget

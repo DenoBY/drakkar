@@ -27,7 +27,7 @@ struct ClaudePluginManifestTests {
             kind: .mcp
         )
         #expect(servers == [FlowPluginServer(kind: .mcp, name: "db", launch: "db --ro")])
-        #expect(FlowPluginContents(name: "x", skills: 1).detail == "1 skill")
+        #expect(FlowPluginContents(name: "x", skills: 1).detail(agent: .claude) == "1 skill")
         #expect(throws: FlowPluginError.badManifest("plugin.json has no name")) {
             try FlowPluginContents.name(fromManifest: Data("{}".utf8))
         }
