@@ -515,7 +515,7 @@ struct WorkspaceWaitTests {
             creator.project.workspaces.first { creator.project.tabs(for: $0).contains { $0.panes[form.id] != nil } }
         )
         // A relaunch with the session still open in a terminal: the resume forks it.
-        creator.harness.sessions.live.withLock { $0 = [LiveSession(pid: 99, sessionID: "s1")] }
+        creator.harness.sessions.live.withLock { $0 = [AgentPresence(pid: 99, sessionID: "s1")] }
         creator.project.close(creator.tab, answer: .stop)
         creator.project.reopenClosedTab()
         let resumed = try #require(creator.project.activeTab?.agentPane)

@@ -23,7 +23,7 @@ package struct PromptOutline: Sendable, Hashable {
         var current: (text: String, date: Date?)?
         for item in items {
             if case .prompt(let typed, let date, _) = item {
-                let text = typed.isEmpty ? TranscriptText.pastedTitle : typed
+                let text = typed.isEmpty ? TranscriptPhrase.pastedText : typed
                 if let current { outlines.append(turn.outline(text: current.text, date: current.date)) }
                 current = (text, date)
                 turn = Turn()
@@ -68,12 +68,12 @@ package struct PromptOutline: Sendable, Hashable {
 
         private mutating func add(_ call: ToolCall) {
             tools += 1
-            switch call.name {
-            case "ExitPlanMode":
+            switch call.role {
+            case .plan:
                 hasPlan = true
-            case "Write" where call.state == .succeeded:
+            case .fileWrite where call.state == .succeeded:
                 files.insert(call.argument)
-            case "Bash" where call.state == .succeeded && Self.isCommit(call.argument):
+            case .shell where call.state == .succeeded && Self.isCommit(call.argument):
                 commits += 1
             default:
                 break
@@ -87,8 +87,8 @@ package struct PromptOutline: Sendable, Hashable {
 
         func outline(text: String, date: Date?) -> PromptOutline {
             var parts: [String] = []
-            if !files.isEmpty { parts.append(TranscriptText.plural(files.count, "file")) }
-            if commits > 0 { parts.append(TranscriptText.plural(commits, "commit")) }
+            if !files.isEmpty { parts.append(TranscriptPhrase.plural(files.count, "file")) }
+            if commits > 0 { parts.append(TranscriptPhrase.plural(commits, "commit")) }
             if isInterrupted {
                 // What was done before Esc still counts; what was on the way to it does not.
                 return PromptOutline(
@@ -105,7 +105,7 @@ package struct PromptOutline: Sendable, Hashable {
                 } else if answers > 0 {
                     parts.append("answer")
                 } else if tools > 0 {
-                    parts.append(TranscriptText.plural(tools, "tool call"))
+                    parts.append(TranscriptPhrase.plural(tools, "tool call"))
                 } else if !hasError {
                     parts.append("no answer")
                 }

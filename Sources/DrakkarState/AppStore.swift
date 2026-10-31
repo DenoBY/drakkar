@@ -715,9 +715,9 @@ package final class AppStore {
         )
     }
 
-    /// Updates the agents in panes from the running Claude Code processes; a session that two
-    /// processes run says nothing about either.
-    func adoptRegistry(_ live: [LiveSession]) {
+    /// Updates the agents in panes from the running agent processes; a session that two processes
+    /// run says nothing about either.
+    func adoptRegistry(_ live: [AgentPresence]) {
         let bySession = Dictionary(grouping: live, by: \.sessionID)
         // A pid gone from the registry can come back as another process.
         stoppedAgentPIDs.formIntersection(live.map(\.pid))

@@ -7,15 +7,15 @@ import os
 /// The Sessions mode of one project: the list with its filters, and the session being read.
 ///
 /// Sessions come from ``SessionStore`` for the project root and its workspaces; whether they run
-/// comes from the project's panes and Claude Code's registry of processes. The store follows the
+/// comes from the project's panes and the agent's running processes. The store follows the
 /// files on disk only between ``resume()`` and ``pause()``, while the mode is on screen.
 @MainActor
 @Observable
 package final class SessionsStore {
     /// Every session of the project's folders, newest first.
     package private(set) var summaries: [SessionSummary] = []
-    /// Running Claude Code processes.
-    package private(set) var liveSessions: [LiveSession] = []
+    /// Running agent processes.
+    package private(set) var liveSessions: [AgentPresence] = []
     /// False until the first list arrived.
     package private(set) var isLoaded = false
     package var filter = SessionFilter() {
@@ -27,12 +27,16 @@ package final class SessionsStore {
             }
         }
     }
-    /// Ids of the sessions starred in this project; kept with the app state, not in Claude Code's files.
+    /// Ids of the sessions starred in this project; kept with the app state, not in the agent's files.
     package private(set) var favourites: Set<String> = []
     /// The selected row; its actions show on it.
     package private(set) var selectedID: String?
     /// The row whose title is a rename field.
     package private(set) var renamingID: String?
+    /// The note under the rename field on where else the new title shows.
+    package var renameNote: String {
+        services.sessions.renameNote
+    }
     /// The session open on the Session screen; `nil` shows the list.
     package private(set) var viewer: SessionViewer?
     /// The list as the filters leave it, worked out off the main actor while the mode is on
@@ -253,11 +257,11 @@ package final class SessionsStore {
     ///
     /// A session missing from a list is no proof by itself: the folders of another scope, as after
     /// a move of the workspaces' location, do not hold it. An empty list is none either: an
-    /// unreadable `~/.claude` lists nothing, and would erase every star.
+    /// unreadable folder of the agent lists nothing, and would erase every star.
     ///
-    /// A star whose transcript went while Drakkar was closed, as Claude Code's `cleanupPeriodDays`
-    /// deletes old ones, is never listed and so stays saved. It shows nowhere: stars and their count
-    /// come from the listed sessions.
+    /// A star whose transcript went while Drakkar was closed, as an agent deletes old ones on its own,
+    /// is never listed and so stays saved. It shows nowhere: stars and their count come from the
+    /// listed sessions.
     private func pruneFavourites(gone before: [SessionSummary], keeping list: [SessionSummary]) {
         guard !favourites.isEmpty, !list.isEmpty else { return }
         let gone = Set(before.map(\.id)).subtracting(list.map(\.id))
@@ -283,7 +287,7 @@ package final class SessionsStore {
         }
     }
 
-    /// Continues a session in a new tab (`claude --resume`).
+    /// Continues a session in a new tab.
     package func continueSession(_ row: SessionRow) {
         guard row.continueProblem == nil else { return }
         project.reopen(row.summary, as: .continuing)
@@ -306,7 +310,7 @@ package final class SessionsStore {
         renamingID = nil
     }
 
-    /// Renames a session as `/rename` does: a `custom-title` record appended to its transcript.
+    /// Renames a session the way the agent's own rename does (``SessionStore/rename(_:to:)``).
     package func rename(_ id: String, to title: String) async {
         renamingID = nil
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -360,7 +364,7 @@ package final class SessionsStore {
     }
 }
 
-/// One session read on the Session screen; a live one grows as Claude Code writes.
+/// One session read on the Session screen; a live one grows as the agent writes.
 @MainActor
 @Observable
 package final class SessionViewer {

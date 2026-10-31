@@ -641,7 +641,7 @@ struct QuitCopiesTests {
         start(harness, "a4", in: pane)
         // Esc sends no hook; the registry says the claude is idle.
         harness.store.adoptRegistry([
-            LiveSession(pid: 7, sessionID: "s1", status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
+            AgentPresence(pid: 7, sessionID: "s1", status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
         ])
         #expect(!pane.displayStatus.isBusy)
         #expect(harness.store.workingCopies.isEmpty)

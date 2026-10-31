@@ -87,7 +87,7 @@ package nonisolated enum SessionLiveness: Sendable, Hashable {
     case ended
     /// In a pane of a Drakkar tab: Go to tab opens it.
     case inTab(tabID: UUID, paneID: UUID, status: AgentStatus)
-    /// In a `claude` Drakkar did not start, such as in another terminal.
+    /// In an agent Drakkar did not start, such as in another terminal.
     case elsewhere(status: AgentStatus)
 
     /// True while a process runs the session.
@@ -191,7 +191,7 @@ package nonisolated struct SessionListing: Sendable, Hashable {
     ///   - calendar: Calendar and time zone of the headings.
     package init(rows: [SessionRow], filter: SessionFilter, now: Date, calendar: Calendar) {
         let sorted = rows.sorted { $0.summary.updatedAt > $1.summary.updatedAt }
-        let pool = sorted.filter { filter.showsSDK || !$0.summary.isSDK }
+        let pool = sorted.filter { filter.showsSDK || !$0.summary.isHeadless }
         let query = filter.query.lowercased()
         let listed = pool.filter { row in
             let matchesText =
@@ -217,7 +217,7 @@ package nonisolated struct SessionListing: Sendable, Hashable {
         }
         groups = SessionDay.allCases.compactMap { day in byDay[day].map { SessionGroup(day: day, rows: $0) } }
         searched = pool.count
-        let interactive = sorted.filter { !$0.summary.isSDK }
+        let interactive = sorted.filter { !$0.summary.isHeadless }
         total = interactive.count
         live = interactive.filter(\.liveness.isLive).count
         sdk = sorted.count - interactive.count

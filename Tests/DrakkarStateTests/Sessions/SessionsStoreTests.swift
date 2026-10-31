@@ -9,12 +9,16 @@ import Testing
 /// Sessions on disk for the store tests: summaries, transcripts, the registry, renames.
 final class ListedSessions: SessionStore, Sendable {
     let summaries = Mutex<[SessionSummary]>([])
-    let live = Mutex<[LiveSession]>([])
+    let live = Mutex<[AgentPresence]>([])
     let items = Mutex<[TranscriptItem]>([])
     let renames = Mutex<[String]>([])
     let requestedFolders = Mutex<[[URL]]>([])
     /// Runs inside the next rename, before it returns, as other work would while the file is written.
     let duringRename = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
+
+    let renameNote = "The agent shows it too"
+
+    func copyFolders(inProject root: URL) -> [URL] { [] }
 
     func sessions(in scope: SessionScope) async -> [SessionSummary] { summaries.withLock { $0 } }
 
@@ -42,9 +46,9 @@ final class ListedSessions: SessionStore, Sendable {
         return AsyncThrowingStream { $0.yield(current) }
     }
 
-    func liveSessions() async -> [LiveSession] { live.withLock { $0 } }
+    func liveSessions() async -> [AgentPresence] { live.withLock { $0 } }
 
-    func liveSessionUpdates() -> AsyncStream<[LiveSession]> {
+    func liveSessionUpdates() -> AsyncStream<[AgentPresence]> {
         let current = live.withLock { $0 }
         return AsyncStream { $0.yield(current) }
     }
@@ -124,7 +128,7 @@ private func summary(
     in cwd: URL = URL(filePath: "/p/"),
     branch: String? = "main",
     hoursAgo: Double = 1,
-    entrypoint: String = "cli"
+    isHeadless: Bool = false
 ) -> SessionSummary {
     SessionSummary(
         id: id,
@@ -135,7 +139,7 @@ private func summary(
         messageCount: 4,
         startedAt: nil,
         updatedAt: now.addingTimeInterval(-hoursAgo * 3600),
-        entrypoint: entrypoint,
+        isHeadless: isHeadless,
         transcript: URL(filePath: "/t/\(id).jsonl")
     )
 }
@@ -164,7 +168,7 @@ struct SessionListingTests {
             row(summary("today", hoursAgo: 1)),
             row(summary("yesterday", hoursAgo: 25)),
             row(summary("week", hoursAgo: 24 * 4)),
-            row(summary("tool", hoursAgo: 2, entrypoint: "sdk-cli")),
+            row(summary("tool", hoursAgo: 2, isHeadless: true)),
             row(summary("live", hoursAgo: 0.1), live: true),
         ]
         let listing = SessionListing(rows: rows, filter: SessionFilter(), now: now, calendar: utc)
@@ -186,7 +190,7 @@ struct SessionListingTests {
                 place: .workspace(name: "ws-1", path: URL(filePath: "/w")),
                 live: true
             ),
-            row(summary("d", title: "Tool", branch: "main", hoursAgo: 2, entrypoint: "sdk-cli")),
+            row(summary("d", title: "Tool", branch: "main", hoursAgo: 2, isHeadless: true)),
         ]
         func ids(_ filter: SessionFilter) -> [String] {
             SessionListing(rows: rows, filter: filter, now: now, calendar: utc).rows.map(\.id)
@@ -209,7 +213,7 @@ struct SessionListingTests {
             row(summary("a", title: "Pin the Ghostty commit", branch: "main", hoursAgo: 1), favourite: true),
             row(summary("b", title: "Ring buffer", branch: "ring", hoursAgo: 30), favourite: true),
             row(summary("c", title: "Ghostty resize", branch: "main", hoursAgo: 2)),
-            row(summary("d", title: "Tool", branch: "main", entrypoint: "sdk-cli"), favourite: true),
+            row(summary("d", title: "Tool", branch: "main", isHeadless: true), favourite: true),
         ]
         func listing(_ filter: SessionFilter) -> SessionListing {
             SessionListing(rows: rows, filter: filter, now: now, calendar: utc)
@@ -247,7 +251,7 @@ struct SessionListingTests {
             row(summary("b", branch: "ring-buffer", hoursAgo: 1)),
             row(summary("c", branch: "main", hoursAgo: 2)),
             row(summary("d", branch: nil, hoursAgo: 3)),
-            row(summary("tool", branch: "docs", hoursAgo: 0.5, entrypoint: "sdk-cli")),
+            row(summary("tool", branch: "docs", hoursAgo: 0.5, isHeadless: true)),
         ]
         func branches(_ filter: SessionFilter) -> [SessionBranchCount] {
             SessionListing(rows: rows, filter: filter, now: now, calendar: utc).branches
@@ -356,7 +360,7 @@ struct SessionsStoreTests {
             return
         }
         #expect((tabID, paneID) == (tab.id, pane.id))
-        let other = LiveSession(pid: 1, sessionID: "x", status: .waiting)
+        let other = AgentPresence(pid: 1, sessionID: "x", status: .waiting)
         #expect(project.liveness(of: "x", live: [other]) == .elsewhere(status: .needsYou))
         #expect(project.liveness(of: "y", live: [other]) == .ended)
     }
@@ -428,7 +432,7 @@ struct SessionsStoreTests {
     func countWithoutSDK() async {
         let harness = SessionsHarness()
         harness.sessions.summaries.withLock {
-            $0 = [summary("a", in: harness.folder("")), summary("tool", in: harness.folder(""), entrypoint: "sdk-cli")]
+            $0 = [summary("a", in: harness.folder("")), summary("tool", in: harness.folder(""), isHeadless: true)]
         }
         let project = await harness.open()
         #expect(await eventually { project.sessionCount == 1 })

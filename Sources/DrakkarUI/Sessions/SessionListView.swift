@@ -18,6 +18,8 @@ struct SessionRowActions {
     var toggleFavourite: (SessionRow) -> Void
     /// The name of the main checkout, where a session of a removed workspace continues.
     var mainName: () -> String
+    /// The note under the rename field on where else the new title shows.
+    var renameNote: () -> String
 }
 
 /// The scrolling list of sessions by day: headings and rows drawn, buttons only on the selected row.
@@ -273,7 +275,7 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         box.field.delegate = self
         renameBox = box
         addSubview(box)
-        renameNote.stringValue = "Claude Code shows it too (/rename)"
+        renameNote.stringValue = actions.renameNote()
         addSubview(renameNote)
         let save = SessionButton("Rename ↵", look: .accent, padding: SessionListMetrics.actionPadding) { [weak self] in
             self?.commitRename()
@@ -526,13 +528,13 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         let isShown = row.isFavourite || isSelected || row.id == hoveredID
         guard isShown, !(isSelected && renamingID == row.id) else { return nil }
         let columns = columns(in: rowRect(top: top), actionsWidth: isSelected ? overlayWidth : 0)
-        let tag = row.summary.isSDK ? sdkTag(isSelected: isSelected) : nil
+        let tag = row.summary.isHeadless ? sdkTag(isSelected: isSelected) : nil
         return titleLayout(of: row, in: columns.title, tag: tag).star
     }
 
     private func drawTitle(_ row: SessionRow, in rect: NSRect, isSelected: Bool) {
         typealias Dims = SessionListMetrics
-        let tag = row.summary.isSDK ? sdkTag(isSelected: isSelected) : nil
+        let tag = row.summary.isHeadless ? sdkTag(isSelected: isSelected) : nil
         let layout = titleLayout(of: row, in: rect, tag: tag)
         let isHovered = row.id == hoveredID
         if row.isFavourite || isSelected || isHovered {

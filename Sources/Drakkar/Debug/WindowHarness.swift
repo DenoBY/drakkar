@@ -1936,6 +1936,9 @@ private final class DemoWorkspaceFiles: WorkspaceFileTools {
 private struct DemoSessions: SessionStore {
     /// The folder whose sessions the row menu states list; `nil` lists none.
     var rowMenuFolder: URL?
+    let renameNote = "Claude Code shows it too (/rename)"
+
+    func copyFolders(inProject root: URL) -> [URL] { [] }
 
     /// Recent sessions for the row menu states, seven of them from two hours to six days old.
     func sessions(in scope: SessionScope) async -> [SessionSummary] {
@@ -1956,7 +1959,7 @@ private struct DemoSessions: SessionStore {
                 messageCount: messages[index],
                 startedAt: nil,
                 updatedAt: Date().addingTimeInterval(-hoursAgo[index] * 3600 - 300),
-                entrypoint: "cli",
+                isHeadless: false,
                 transcript: URL(filePath: "/")
             )
         }
@@ -1974,7 +1977,7 @@ private struct DemoSessions: SessionStore {
                     messageCount: 1,
                     startedAt: nil,
                     updatedAt: Date(),
-                    entrypoint: nil,
+                    isHeadless: false,
                     transcript: URL(filePath: "/")
                 )
             }
@@ -1988,8 +1991,8 @@ private struct DemoSessions: SessionStore {
     func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
         AsyncThrowingStream { _ in }
     }
-    func liveSessions() async -> [LiveSession] { [] }
-    func liveSessionUpdates() -> AsyncStream<[LiveSession]> { AsyncStream { _ in } }
+    func liveSessions() async -> [AgentPresence] { [] }
+    func liveSessionUpdates() -> AsyncStream<[AgentPresence]> { AsyncStream { _ in } }
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
     func hasTranscript(ofSession sessionID: String) async -> Bool { false }
 }

@@ -2,10 +2,28 @@ import DrakkarCore
 import Foundation
 import Testing
 
+@testable import DrakkarServices
+
 private typealias Fixture = TranscriptFixtures
 
 private func parse(_ records: [[String: Any]]) -> [TranscriptItem] {
     TranscriptParser.parse(Fixture.jsonl(records))
+}
+
+/// A call with its result, named and grouped as the parser does it.
+private func parsed(
+    id: String,
+    name: String,
+    argument: String,
+    output: String = "",
+    summary: String? = nil,
+    state: ToolCall.State
+) -> ToolCall {
+    var call = ToolNames.call(id: id, name: name, argument: argument)
+    call.output = output
+    call.summary = summary
+    call.state = state
+    return call
 }
 
 private func calls(_ items: [TranscriptItem]) -> [ToolCall] {
@@ -54,14 +72,14 @@ struct TranscriptParserTests {
             .answer(markdown: "Let me find the test first."),
             .exploration(
                 Exploration(calls: [
-                    ToolCall(
+                    parsed(
                         id: "toolu_grep",
                         name: "Grep",
                         argument: "def solar_noon",
                         output: "sundial/core.py:36:def solar_noon(longitude: float) -> float:",
                         state: .succeeded
                     ),
-                    ToolCall(
+                    parsed(
                         id: "toolu_read",
                         name: "Read",
                         argument: "/Users/dev/Projects/sundial/sundial/core.py",
@@ -73,7 +91,7 @@ struct TranscriptParserTests {
             ),
             .edit(edit),
             .toolCall(
-                ToolCall(
+                parsed(
                     id: "toolu_test",
                     name: "Bash",
                     argument: "python -m pytest tests/test_core.py -q",
@@ -84,7 +102,7 @@ struct TranscriptParserTests {
             .answer(markdown: "One test still fails: `test_noon` expects a float."),
             .prompt(text: "File an issue for it", date: date("2026-10-12T14:04:00.000Z")),
             .toolCall(
-                ToolCall(
+                parsed(
                     id: "toolu_mcp",
                     name: "mcp__github__create_issue",
                     argument: "dev/sundial",
@@ -314,7 +332,6 @@ struct TranscriptParserTests {
             ]
         )
         #expect(edit.path == "/p/b.txt")
-        #expect(edit.tool == "Write")
         #expect(edit.displayName == "Write")
         #expect(!edit.createsFile)
         #expect((edit.additions, edit.deletions) == (1, 1))
@@ -345,7 +362,7 @@ struct TranscriptParserTests {
         ])
         #expect(
             calls(items) == [
-                ToolCall(
+                parsed(
                     id: "t1",
                     name: "Edit",
                     argument: "/p/a.txt",
@@ -688,7 +705,7 @@ struct ToolCallTests {
         ]
     )
     func displayNames(name: String, expected: String) {
-        #expect(ToolCall(id: "t", name: name, argument: "").displayName == expected)
+        #expect(ToolNames.call(id: "t", name: name, argument: "").displayName == expected)
     }
 
     @Test(
@@ -733,7 +750,7 @@ struct ToolCallTests {
         ]
     )
     func bashCategories(command: String, expected: ToolCategory) {
-        #expect(ToolCall(id: "t", name: "Bash", argument: command).category == expected)
+        #expect(ToolNames.call(id: "t", name: "Bash", argument: command).category == expected)
     }
 
     @Test("Unknown tools show their most telling input")

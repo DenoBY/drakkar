@@ -254,6 +254,9 @@ final class SessionsHarness {
 /// The made-up sessions, in the harness project; every one reads as the same sample conversation.
 private struct BoardSessions: SessionStore {
     let root: URL
+    let renameNote = "Claude Code shows it too (/rename)"
+
+    func copyFolders(inProject root: URL) -> [URL] { [] }
     /// The sample conversation, moved into `root`.
     let items: [TranscriptItem]
 
@@ -270,7 +273,7 @@ private struct BoardSessions: SessionStore {
         var branch: String
         var workspace = false
         var messages: Int
-        var live: LiveSession.Status?
+        var live: AgentPresence.Status?
         var sdk = false
     }
 
@@ -448,7 +451,7 @@ private struct BoardSessions: SessionStore {
                 messageCount: session.messages,
                 startedAt: updated.addingTimeInterval(-78 * 60),
                 updatedAt: updated,
-                entrypoint: session.sdk ? "sdk-cli" : "cli",
+                isHeadless: session.sdk,
                 transcript: URL(filePath: "/dev/null")
             )
         }
@@ -468,16 +471,16 @@ private struct BoardSessions: SessionStore {
         return AsyncThrowingStream { $0.yield(items) }
     }
 
-    func liveSessions() async -> [LiveSession] { live }
+    func liveSessions() async -> [AgentPresence] { live }
 
-    func liveSessionUpdates() -> AsyncStream<[LiveSession]> {
+    func liveSessionUpdates() -> AsyncStream<[AgentPresence]> {
         let current = live
         return AsyncStream { $0.yield(current) }
     }
 
-    private var live: [LiveSession] {
+    private var live: [AgentPresence] {
         Self.board.compactMap { session in
-            session.live.map { LiveSession(pid: 1, sessionID: session.id, status: $0) }
+            session.live.map { AgentPresence(pid: 1, sessionID: session.id, status: $0) }
         }
     }
 

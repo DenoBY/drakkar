@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarServices
 import Foundation
 import Testing
 
@@ -86,7 +87,8 @@ struct SessionsBenchmarks {
         select: { _ in },
         open: { _ in },
         toggleFavourite: { _ in },
-        mainName: { "main" }
+        mainName: { "main" },
+        renameNote: { "" }
     )
 
     /// Writes `count` two-message sessions of the project's root to the sandbox's `projects` folder.

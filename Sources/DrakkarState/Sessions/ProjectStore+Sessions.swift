@@ -4,9 +4,9 @@ import Foundation
 
 /// How a session is taken up again in a new tab.
 package enum SessionReopen: Sendable, Hashable {
-    /// `claude --resume`: the same conversation goes on.
+    /// The same conversation goes on.
     case continuing
-    /// `claude --resume --fork-session`: a new conversation starts from it; the original stays.
+    /// A new conversation starts from it; the original stays.
     case fork
 }
 
@@ -18,8 +18,8 @@ extension ProjectStore {
     }
 
     /// The folders that hold the project's copies: its folder under the workspace root and the root's
-    /// `links` folder, the in-repository workspaces folder, and the copies Claude Code makes in the
-    /// main checkout, which belong to the project.
+    /// `links` folder, the in-repository workspaces folder, and the folders where the agent makes its
+    /// own copies in the main checkout, which belong to the project.
     var copyFolders: [URL] {
         var folders: [URL] = []
         if let layout = worktreeLayout, let root = layout.root {
@@ -30,7 +30,7 @@ extension ProjectStore {
             worktreeLayout?.legacyFolder
             ?? app?.settings.inRepositoryWorktreesFolder ?? Settings.oldDefaultWorktreesFolder
         folders.append(project.root.appending(path: legacy, directoryHint: .isDirectory))
-        folders.append(project.root.appending(path: ".claude/worktrees", directoryHint: .isDirectory))
+        folders += services.sessions.copyFolders(inProject: project.root)
         return folders
     }
 
@@ -40,15 +40,15 @@ extension ProjectStore {
         return places.place(of: session.cwd)
     }
 
-    /// Tells whether a session runs now: in one of the project's panes, or in a `claude` elsewhere.
+    /// Tells whether a session runs now: in one of the project's panes, or in an agent elsewhere.
     ///
     /// - Parameters:
     ///   - sessionID: The session.
-    ///   - live: Running Claude Code processes from the registry.
-    /// - Returns: The pane that runs it first, then the registry; `.ended` when neither does.
-    package func liveness(of sessionID: String, live: [LiveSession]) -> SessionLiveness {
+    ///   - live: Running agent processes.
+    /// - Returns: The pane that runs it first, then the processes; `.ended` when neither does.
+    package func liveness(of sessionID: String, live: [AgentPresence]) -> SessionLiveness {
         for tab in tabs {
-            for pane in tab.orderedPanes where pane.kind == .claude && pane.sessionID == sessionID {
+            for pane in tab.orderedPanes where pane.kind.isAgent && pane.sessionID == sessionID {
                 guard pane.exit == nil, pane.command != nil || pane.isStarting else { continue }
                 return .inTab(tabID: tab.id, paneID: pane.id, status: pane.displayStatus)
             }
@@ -58,7 +58,7 @@ extension ProjectStore {
             switch process.status {
             case .busy: .working
             case .waiting: .needsYou
-            case .idle, .other: .idle
+            case .idle, .unknown: .idle
             }
         return .elsewhere(status: status)
     }
@@ -80,7 +80,7 @@ extension ProjectStore {
             case .continuing: .resume(sessionID: session.id)
             case .fork: .fork(sessionID: session.id, newSessionID: UUID())
             }
-        // Claude Code finds a session by the folder it was started in, so the pane starts there;
+        // The agent finds a session by the folder it was started in, so the pane starts there;
         // the copy's own folder only when that one is gone.
         func folder(or fallback: URL) -> URL {
             services.files.kind(of: session.cwd) == .folder ? session.cwd : fallback

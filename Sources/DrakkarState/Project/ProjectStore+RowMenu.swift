@@ -55,20 +55,20 @@ extension ProjectStore {
     /// - Parameters:
     ///   - workspace: The row's copy.
     ///   - sessions: Every session of ``sessionScope``.
-    ///   - live: Running Claude Code processes; their sessions cannot be continued here.
+    ///   - live: Running agent processes; their sessions cannot be continued here.
     ///   - now: The current time, for the notes.
     ///   - calendar: Calendar of the notes' dates.
     /// - Returns: The menu: CONTINUE, its count for All N sessions… and the filter it sets.
     func rowMenu(
         for workspace: WorkspaceModel,
         sessions: [SessionSummary],
-        live: [LiveSession],
+        live: [AgentPresence],
         now: Date,
         calendar: Calendar = .current
     ) -> RowMenu {
         var places = SessionPlaces(project: self)
         let busy = Set(tabs.flatMap(\.orderedPanes).compactMap(\.sessionID)).union(live.map(\.sessionID))
-        let interactive = sessions.filter { !$0.isSDK }
+        let interactive = sessions.filter { !$0.isHeadless }
         let own =
             interactive
             .filter { !busy.contains($0.id) && Self.place(places.place(of: $0.cwd), is: workspace) }

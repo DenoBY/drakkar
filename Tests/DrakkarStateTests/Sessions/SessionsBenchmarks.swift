@@ -52,7 +52,7 @@ struct SessionsBenchmarks {
                     messageCount: 10,
                     startedAt: nil,
                     updatedAt: now.addingTimeInterval(-Double(index) * 1800),
-                    entrypoint: "cli",
+                    isHeadless: false,
                     transcript: URL(filePath: "/t/\(index).jsonl")
                 )
             }

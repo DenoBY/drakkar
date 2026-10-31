@@ -12,7 +12,7 @@ import os
 package struct SessionIndexFile: Sendable {
     package static let fileName = "session-index.json"
     /// Structure of the file; raise it when the stored fields change.
-    static let version = 2
+    static let version = 3
 
     package var url: URL
     /// The build of the app that writes and reads the file, such as its version and the date of its executable.
@@ -117,7 +117,7 @@ extension SessionIndexFile {
         var messageCount: Int
         var startedAt: Date?
         var updatedAt: Date
-        var entrypoint: String?
+        var headless: Bool
     }
 
     /// Reads the index; a missing or unreadable file, or one of another format or build, gives an empty one.
@@ -165,7 +165,7 @@ extension SessionIndexFile {
                     messageCount: saved.messageCount,
                     startedAt: saved.startedAt,
                     updatedAt: saved.updatedAt,
-                    entrypoint: saved.entrypoint,
+                    isHeadless: saved.headless,
                     transcript: url
                 )
             }
@@ -201,7 +201,7 @@ extension SessionIndexFile {
                         messageCount: summary.messageCount,
                         startedAt: summary.startedAt,
                         updatedAt: summary.updatedAt,
-                        entrypoint: summary.entrypoint
+                        headless: summary.isHeadless
                     )
                 }
             )

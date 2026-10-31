@@ -1,3 +1,4 @@
+import DrakkarCore
 import Foundation
 
 /// Parses a Claude Code session `.jsonl` into the blocks of its transcript.
@@ -158,6 +159,8 @@ private struct TranscriptBuilder: Sendable {
     private var agentCalls: [String: String] = [:]
     /// Reports shown before their task notification: call id → index in `items`.
     private var reported: [String: Int] = [:]
+    /// What task-list calls do to the list, by index of the call in `items`.
+    private var taskEffects: [Int: TaskListEffect] = [:]
 
     /// System records Claude Code prints in the transcript: a fallback model, a usage limit wait.
     private static let noticeSubtypes: Set<String> = ["informational", "model_refusal_fallback"]
@@ -203,7 +206,7 @@ private struct TranscriptBuilder: Sendable {
                 touchedTasks = nil
             }
         }
-        for item in items {
+        for (index, item) in items.enumerated() {
             // A failed call stays visible: red output is what people open a transcript for.
             if case .toolCall(let call) = item, call.state != .failed, call.state != .rejected {
                 if call.category.isExploration {
@@ -211,7 +214,7 @@ private struct TranscriptBuilder: Sendable {
                     exploration.append(call)
                     continue
                 }
-                if let effect = call.taskEffect {
+                if let effect = taskEffects[index] {
                     if !exploration.isEmpty { closeGroups() }
                     touchedTasks = (touchedTasks ?? []).union(taskList.apply(effect))
                     continue
@@ -317,9 +320,8 @@ private struct TranscriptBuilder: Sendable {
     // MARK: - Tool calls
 
     private mutating func addToolUse(_ block: ContentBlock) {
-        let name = block.name ?? ""
-        var call = ToolCall(id: block.id ?? "", name: name, argument: block.argument)
-        call.taskEffect = block.taskEffect
+        let call = ToolNames.call(id: block.id ?? "", name: block.name ?? "", argument: block.argument)
+        taskEffects[items.count] = block.taskEffect
         if let id = block.id {
             pending[id] = items.count
             calls[id] = call
@@ -355,8 +357,12 @@ private struct TranscriptBuilder: Sendable {
                     .joined(separator: "\n")
             }
         }
+        if call.name == ToolNames.askUserQuestion, call.state == .rejected {
+            // The common header would claim the user answered.
+            call.displayName = ToolNames.rejectedQuestions
+        }
         readAgentResult(of: &call, result: result)
-        call.taskEffect = call.taskEffect?.completed(by: result)
+        taskEffects[index] = taskEffects[index]?.completed(by: result)
         call.summary = ToolNames.resultSummary(name: call.name, result: result)
         calls[id] = call
 
@@ -367,7 +373,7 @@ private struct TranscriptBuilder: Sendable {
             items[index] = .edit(
                 FileEdit(
                     id: id,
-                    tool: call.name,
+                    displayName: ToolNames.displayName(call.name),
                     path: result?.filePath ?? call.argument,
                     hunks: patch.hunks,
                     additions: patch.additions,
@@ -384,7 +390,7 @@ private struct TranscriptBuilder: Sendable {
             items[index] = .edit(
                 FileEdit(
                     id: id,
-                    tool: call.name,
+                    displayName: ToolNames.displayName(call.name),
                     path: path,
                     hunks: patch.hunks,
                     additions: patch.additions,
@@ -394,7 +400,7 @@ private struct TranscriptBuilder: Sendable {
             return
         }
         if call.state == .succeeded, call.name == "Write", let written {
-            call.summary = "Wrote \(TranscriptText.plural(EditPatch.lines(of: written).count, "line"))"
+            call.summary = "Wrote \(TranscriptPhrase.plural(EditPatch.lines(of: written).count, "line"))"
         }
         items[index] = .toolCall(call)
     }
@@ -471,6 +477,18 @@ private struct TranscriptBuilder: Sendable {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !output.isEmpty, output != "(no content)" else { continue }
             items.append(.notice(text: output, isError: isError))
+        }
+    }
+}
+
+extension BackgroundTask.Status {
+    /// The status of a `<task-notification>`; an empty one is a task that completed.
+    init(_ raw: String) {
+        switch raw {
+        case "completed", "": self = .completed
+        case "failed": self = .failed
+        case "stopped": self = .stopped
+        default: self = .other(raw)
         }
     }
 }

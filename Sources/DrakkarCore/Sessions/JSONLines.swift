@@ -63,8 +63,8 @@ package struct JSONLineSplitter: Sendable {
     }
 }
 
-/// A JSON value of any shape, for fields whose type varies between Claude Code versions.
-enum JSONValue: Sendable, Hashable, Decodable {
+/// A JSON value of any shape, for fields whose type varies between versions of the writer.
+package enum JSONValue: Sendable, Hashable, Decodable {
     case string(String)
     case number(Double)
     case bool(Bool)
@@ -72,7 +72,7 @@ enum JSONValue: Sendable, Hashable, Decodable {
     case object([String: JSONValue])
     case null
 
-    init(from decoder: any Decoder) throws {
+    package init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
         if container.decodeNil() {
             self = .null
@@ -89,12 +89,13 @@ enum JSONValue: Sendable, Hashable, Decodable {
         }
     }
 
-    var string: String? {
+    /// The value when it is a string.
+    package var string: String? {
         if case .string(let value) = self { value } else { nil }
     }
 
     /// The value as text: strings as is, numbers and booleans printed, other shapes `nil`.
-    var text: String? {
+    package var text: String? {
         switch self {
         case .string(let value): value
         case .number(let value): Int(exactly: value).map(String.init) ?? String(value)
@@ -105,19 +106,19 @@ enum JSONValue: Sendable, Hashable, Decodable {
 }
 
 /// Coding key for any field name, so records can be read field by field.
-struct AnyKey: CodingKey {
-    var stringValue: String
-    var intValue: Int? { nil }
+package struct AnyKey: CodingKey {
+    package var stringValue: String
+    package var intValue: Int? { nil }
 
-    init(_ string: String) {
+    package init(_ string: String) {
         stringValue = string
     }
 
-    init(stringValue: String) {
+    package init(stringValue: String) {
         self.stringValue = stringValue
     }
 
-    init?(intValue: Int) {
+    package init?(intValue: Int) {
         nil
     }
 }
@@ -126,14 +127,14 @@ extension KeyedDecodingContainer where Key == AnyKey {
     /// The field decoded as `type`, or `nil` when it is missing or has another shape.
     ///
     /// The JSONL format is unstable, so a field of an unexpected type drops that field, not the record.
-    func lenient<T: Decodable>(_ type: T.Type, _ key: String) -> T? {
+    package func lenient<T: Decodable>(_ type: T.Type, _ key: String) -> T? {
         (try? decodeIfPresent(type, forKey: AnyKey(key))) ?? nil
     }
 }
 
 extension JSONDecoder {
     /// Decodes `type`, `nil` when the data is not valid JSON of that shape.
-    static func decodeLine<T: Decodable>(_ type: T.Type, from line: Data) -> T? {
+    package static func decodeLine<T: Decodable>(_ type: T.Type, from line: Data) -> T? {
         // A bad line is skipped: one broken record must not fail the whole transcript.
         try? JSONDecoder().decode(type, from: line)
     }

@@ -377,7 +377,7 @@ struct WorkspaceReportsTests {
         // Esc in the child's tab: the registry makes it idle, and no Stop follows.
         let session = try #require(child.pane.sessionID)
         creator.store.adoptRegistry([
-            LiveSession(pid: 4321, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
+            AgentPresence(pid: 4321, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
         ])
         #expect(
             creator.sent(await wait.value)
@@ -405,7 +405,7 @@ struct WorkspaceReportsTests {
         // Esc: the registry makes the creator idle mid-turn, with no Stop and so no hook waiting.
         let session = try #require(creator.pane.sessionID)
         creator.store.adoptRegistry([
-            LiveSession(pid: 4321, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
+            AgentPresence(pid: 4321, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
         ])
         #expect(creator.pane.displayStatus == .idle)
 
@@ -552,7 +552,7 @@ struct WorkspaceReportsTests {
         let wait = await creator.waitForReports()
         let session = try #require(child.pane.sessionID)
         creator.store.adoptRegistry([
-            LiveSession(pid: 4321, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
+            AgentPresence(pid: 4321, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
         ])
         #expect(child.pane.status == .idle)
         // The count of the idle child, before its Stop.

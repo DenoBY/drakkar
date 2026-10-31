@@ -29,6 +29,7 @@ final class SessionListScreen: Panel {
             open: { [weak store] row in store?.open(row) },
             toggleFavourite: { [weak store] row in store?.toggleFavourite(row.id) },
             mainName: { [weak store] in store?.project.mainName ?? "" },
+            renameNote: { [weak store] in store?.renameNote ?? "" },
         )
         list = SessionListView(actions: actions)
         empty = EmptyResult()

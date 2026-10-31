@@ -21,12 +21,12 @@ struct CopyFoldersTests {
         #expect(files.hiddenPaths(of: harness.workspacePath("ws-1")).isEmpty)
     }
 
-    @Test("Sessions scope: the project's folder under the root, links, the legacy folder and Claude's copies")
+    @Test("Sessions scope: the project's folder under the root, links, the legacy folder and the agent's copies")
     func sessionScope() async {
         let harness = Harness(repository: FakeRepository())
         let project = await harness.open()
         let legacy = harness.root.appending(path: ".worktrees", directoryHint: .isDirectory)
-        let agents = harness.root.appending(path: ".claude/worktrees", directoryHint: .isDirectory)
+        let agents = harness.root.appending(path: ".agent/worktrees", directoryHint: .isDirectory)
         #expect(project.sessionScope.workspacesFolders == [legacy, agents])
 
         let root = URL(filePath: "/tmp/drakkar-worktrees", directoryHint: .isDirectory)

@@ -2,6 +2,8 @@ import DrakkarCore
 import Foundation
 import Testing
 
+@testable import DrakkarServices
+
 private typealias Fixture = TranscriptFixtures
 
 private let transcript = URL(
@@ -35,8 +37,7 @@ struct SessionSummaryTests {
         #expect(session.cwd.path == "/Users/dev/Projects/sundial")
         #expect(session.branch == "fix-noon")
         #expect(session.messageCount == 18)
-        #expect(session.entrypoint == "cli")
-        #expect(!session.isSDK)
+        #expect(!session.isHeadless)
         #expect(session.startedAt == date("2026-10-12T14:02:00.000Z"))
         #expect(session.updatedAt == date("2026-10-12T14:04:11.000Z"))
     }
@@ -142,14 +143,14 @@ struct SessionSummaryTests {
     }
 
     @Test(
-        "SDK sessions are recognised by their entrypoint",
+        "SDK and print-mode sessions are headless by their entrypoint",
         arguments: [
             ("sdk-cli", true), ("sdk-ts", true), ("cli", false), ("claude-desktop", false),
         ]
     )
-    func sdkEntrypoint(entrypoint: String, isSDK: Bool) {
+    func headlessEntrypoint(entrypoint: String, isHeadless: Bool) {
         let data = Fixture.jsonl([Fixture.user("u1", "Summarize the diff", extra: ["entrypoint": entrypoint])])
-        #expect(summary(data)?.isSDK == isSDK)
+        #expect(summary(data)?.isHeadless == isHeadless)
     }
 
     @Test("Without timestamps the file date is the last update")

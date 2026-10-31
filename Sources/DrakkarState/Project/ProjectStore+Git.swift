@@ -358,7 +358,7 @@ extension ProjectStore {
         sessionsTask = Task { [weak self] in
             for await sessions in updates {
                 guard let self else { return }
-                let count = sessions.count { !$0.isSDK }
+                let count = sessions.count { !$0.isHeadless }
                 if self.sessionCount != count { self.sessionCount = count }
             }
         }

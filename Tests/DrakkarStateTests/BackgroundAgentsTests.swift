@@ -383,7 +383,7 @@ struct BackgroundAgentsTests {
         #expect(pane.status == .needsYou)
         // Allowed: the registry says busy before any hook of the subagent.
         agent.harness.store.adoptRegistry([
-            LiveSession(pid: 7, sessionID: "s1", status: .busy, statusUpdatedAt: Date().addingTimeInterval(1))
+            AgentPresence(pid: 7, sessionID: "s1", status: .busy, statusUpdatedAt: Date().addingTimeInterval(1))
         ])
         #expect(pane.status == .working)
         #expect(pane.subagents.asking == nil)
@@ -395,7 +395,7 @@ struct BackgroundAgentsTests {
         try agent.post(Real.subagentStart("f2"))
         try agent.post(Real.permission(by: "f2"))
         agent.harness.store.adoptRegistry([
-            LiveSession(pid: 7, sessionID: "s1", status: .idle, statusUpdatedAt: Date().addingTimeInterval(2))
+            AgentPresence(pid: 7, sessionID: "s1", status: .idle, statusUpdatedAt: Date().addingTimeInterval(2))
         ])
         #expect(pane.status == .idle)
         #expect(pane.subagents.asking == nil)
@@ -409,7 +409,7 @@ struct BackgroundAgentsTests {
         try agent.post(Real.stop(running: ["a1"]))
         try agent.post(Real.permission(by: "a1"))
         agent.harness.store.adoptRegistry([
-            LiveSession(pid: 7, sessionID: "s1", status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
+            AgentPresence(pid: 7, sessionID: "s1", status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
         ])
         #expect(agent.pane.status == .needsYou)
         try agent.post(Real.toolDone(by: "a1"))

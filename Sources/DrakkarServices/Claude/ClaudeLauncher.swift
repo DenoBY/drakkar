@@ -22,17 +22,17 @@ package enum ClaudeStart: Sendable, Hashable {
     ///   - sessions: Summaries from `SessionStore.sessions(in:)`.
     ///   - live: Running processes from `SessionStore.liveSessions()`.
     ///   - open: Session ids of Drakkar's own panes, running or not.
-    /// - Returns: `.resume` of that session, `nil` when there is none. SDK sessions are skipped.
+    /// - Returns: `.resume` of that session, `nil` when there is none. Headless sessions are skipped.
     package static func latestResumable(
         in directory: URL,
         sessions: [SessionSummary],
-        live: [LiveSession],
+        live: [AgentPresence],
         open: Set<String>
     ) -> ClaudeStart? {
         let paths = Set([ClaudeHome.plainPath(of: directory), ClaudeHome.realPath(of: directory)])
         let busy = open.union(live.map(\.sessionID))
         let candidates = sessions.filter { session in
-            !session.isSDK && !busy.contains(session.id)
+            !session.isHeadless && !busy.contains(session.id)
                 && !paths.isDisjoint(with: [
                     ClaudeHome.plainPath(of: session.cwd), ClaudeHome.realPath(of: session.cwd),
                 ])

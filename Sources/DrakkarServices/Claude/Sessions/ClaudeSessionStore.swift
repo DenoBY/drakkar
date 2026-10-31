@@ -2,84 +2,6 @@ import DrakkarCore
 import Foundation
 import os
 
-/// The folders whose Claude Code sessions a project lists.
-package struct SessionScope: Sendable, Hashable {
-    /// A project root and its worktrees.
-    package var directories: [URL]
-    /// Folders that hold the project's copies.
-    ///
-    /// Such as `~/.drakkar/worktrees/<repoKey>`, `<root>/.worktrees` and `<root>/.claude/worktrees`;
-    /// sessions of copies removed from them are listed too. Empty lists `directories` only.
-    package var workspacesFolders: [URL]
-
-    package init(directories: [URL], workspacesFolders: [URL] = []) {
-        self.directories = directories
-        self.workspacesFolders = workspacesFolders
-    }
-}
-
-/// Claude Code sessions on disk: transcripts, the registry of running processes, renames.
-package protocol SessionStore: Sendable {
-    /// Lists the sessions that ran in a project.
-    ///
-    /// - Parameter scope: A project root, its worktrees and the folder of its workspaces.
-    /// - Returns: Summaries newest first; transcripts that say nothing about their folder are left out.
-    func sessions(in scope: SessionScope) async -> [SessionSummary]
-
-    /// Streams the summaries of `scope` now and after every change to their transcripts.
-    ///
-    /// The stream ends when the iteration ends.
-    func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]>
-
-    /// Reads and parses a whole transcript.
-    ///
-    /// - Throws: `SessionStoreError.readFailed`.
-    func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem]
-
-    /// Streams the transcript of a live session: the whole of it first, then again after every append.
-    ///
-    /// The stream fails with `FileWatchError` when the file does not exist yet (a new session
-    /// writes it on the first prompt), and ends when the file is deleted or the iteration ends.
-    func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error>
-
-    /// Running Claude Code processes; registry files of dead processes are left out.
-    func liveSessions() async -> [LiveSession]
-
-    /// Streams the running processes now and after every change to the registry.
-    ///
-    /// A process that dies without removing its file shows up as gone at the next change.
-    func liveSessionUpdates() -> AsyncStream<[LiveSession]>
-
-    /// Renames a session the way `/rename` does: appends a `custom-title` record to its transcript.
-    ///
-    /// - Throws: `SessionStoreError.emptyTitle`, or `.writeFailed`.
-    func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError)
-
-    /// Tells whether the transcript of a session is anywhere among the agent's sessions, whatever folder
-    /// it ran in: `--resume` finds it in any of them. Reads only.
-    func hasTranscript(ofSession sessionID: String) async -> Bool
-
-    /// Writes what the store keeps between launches now, not after its usual pause; called before quitting.
-    func saveIndex() async
-}
-
-extension SessionStore {
-    package func saveIndex() async {}
-
-    /// Lists the sessions that ran in `directories`, without those of removed workspaces.
-    package func sessions(in directories: [URL]) async -> [SessionSummary] {
-        await sessions(in: SessionScope(directories: directories))
-    }
-}
-
-/// A session file Drakkar could not read or write.
-package enum SessionStoreError: Error, Sendable, Hashable {
-    /// The title has nothing but whitespace.
-    case emptyTitle
-    case readFailed(path: String, reason: String)
-    case writeFailed(path: String, reason: String)
-}
-
 /// `SessionStore` on the files of Claude Code in `ClaudeHome`.
 ///
 /// Summaries are cached by file size and modification date. A transcript that only grew is not
@@ -143,6 +65,11 @@ package actor ClaudeSessionStore: SessionStore {
     }
 
     // MARK: - Index
+
+    package nonisolated func copyFolders(inProject root: URL) -> [URL] {
+        // `--worktree` sessions and isolated subagents run in copies here.
+        [root.appending(path: ".claude/worktrees", directoryHint: .isDirectory)]
+    }
 
     package func sessions(in scope: SessionScope) async -> [SessionSummary] {
         var summaries: [SessionSummary] = []
@@ -610,7 +537,13 @@ package actor ClaudeSessionStore: SessionStore {
     // MARK: - Live registry
 
     @concurrent
-    package nonisolated func liveSessions() async -> [LiveSession] {
+    package nonisolated func liveSessions() async -> [AgentPresence] {
+        await registry().map(\.presence)
+    }
+
+    /// The running processes from their registry files `~/.claude/sessions/<pid>.json`, newest first.
+    @concurrent
+    private nonisolated func registry() async -> [LiveSession] {
         let files: [URL]
         do {
             files = try FileManager.default.contentsOfDirectory(at: home.sessions, includingPropertiesForKeys: nil)
@@ -630,7 +563,7 @@ package actor ClaudeSessionStore: SessionStore {
         .sorted { ($0.startedAt ?? .distantPast) > ($1.startedAt ?? .distantPast) }
     }
 
-    package nonisolated func liveSessionUpdates() -> AsyncStream<[LiveSession]> {
+    package nonisolated func liveSessionUpdates() -> AsyncStream<[AgentPresence]> {
         let folder = home.sessions
         let watcher = self.watcher
         return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
@@ -711,6 +644,8 @@ package actor ClaudeSessionStore: SessionStore {
     }
 
     // MARK: - Rename
+
+    package nonisolated let renameNote = "Claude Code shows it too (/rename)"
 
     package nonisolated func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {
         guard let record = CustomTitleRecord.line(title: title, sessionID: session.id) else { throw .emptyTitle }

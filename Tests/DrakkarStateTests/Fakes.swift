@@ -765,7 +765,13 @@ struct FakeHookServer: HookServer {
 
 final class FakeSessions: SessionStore, Sendable {
     /// What the registry lists.
-    let live = Mutex<[LiveSession]>([])
+    let live = Mutex<[AgentPresence]>([])
+
+    let renameNote = "The agent shows it too"
+
+    func copyFolders(inProject root: URL) -> [URL] {
+        [root.appending(path: ".agent/worktrees", directoryHint: .isDirectory)]
+    }
 
     func sessions(in scope: SessionScope) async -> [SessionSummary] { [] }
     func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> { AsyncStream { _ in } }
@@ -773,8 +779,8 @@ final class FakeSessions: SessionStore, Sendable {
     func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
         AsyncThrowingStream { _ in }
     }
-    func liveSessions() async -> [LiveSession] { live.withLock { $0 } }
-    func liveSessionUpdates() -> AsyncStream<[LiveSession]> { AsyncStream { _ in } }
+    func liveSessions() async -> [AgentPresence] { live.withLock { $0 } }
+    func liveSessionUpdates() -> AsyncStream<[AgentPresence]> { AsyncStream { _ in } }
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
 
     /// Sessions whose transcript is nowhere; every other one has one.

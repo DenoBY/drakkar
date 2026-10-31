@@ -2,6 +2,8 @@ import DrakkarCore
 import Foundation
 import Testing
 
+@testable import DrakkarServices
+
 @Suite("Project folder names")
 struct ProjectFolderNameTests {
     // Expected values come from Claude Code's own function, run in Node.

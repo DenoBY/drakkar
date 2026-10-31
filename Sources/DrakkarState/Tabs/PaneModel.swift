@@ -304,7 +304,7 @@ package final class PaneModel: Identifiable {
         kind.isAgent ? claudeStatus?.context?.percent : nil
     }
 
-    /// Takes the status Claude Code keeps in its registry where the hooks say nothing: Esc sends no
+    /// Takes the status the agent reports for its process where the hooks say nothing: Esc sends no
     /// `Stop`, and an answered permission prompt no event until the tool is done.
     ///
     /// Only a working agent or one that asks changes, and only to a status that changed after its last
@@ -312,8 +312,8 @@ package final class PaneModel: Identifiable {
     /// subagents, nor while one of those asks: the loop is idle then. A subagent that asks while the
     /// loop works is answered (busy) or refused with Esc (idle) as the agent's own question is.
     ///
-    /// - Parameter live: The registry entry of the pane's session.
-    func adopt(_ live: LiveSession) {
+    /// - Parameter live: The running process of the pane's session.
+    func adopt(_ live: AgentPresence) {
         guard kind.isAgent, exit == nil, !isStarting, status == .working || status == .needsYou,
             subagents.asking == nil || subagents.statusUnderAsk == .working, live.sessionID == sessionID,
             let changed = live.statusUpdatedAt, let hook = hookStatusDate, changed > hook
@@ -323,7 +323,7 @@ package final class PaneModel: Identifiable {
             case .busy: .working
             case .waiting: .needsYou
             case .idle: .idle
-            case .other: nil
+            case .unknown: nil
             }
         guard let reported, reported != status else { return }
         if subagents.asking != nil {

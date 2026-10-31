@@ -1,3 +1,4 @@
+import DrakkarCore
 import Foundation
 
 /// How tool calls are named, summarised and grouped in the transcript, following Claude Code.
@@ -80,6 +81,31 @@ enum ToolNames {
 
     static func category(name: String, argument: String) -> ToolCategory {
         name == "Bash" ? bashCategory(argument) : categories[name] ?? .command
+    }
+
+    private static let roles: [String: ToolCall.Role] = [
+        askUserQuestion: .question,
+        "ExitPlanMode": .plan,
+        // `Launching skill: x` repeats the header.
+        "Skill": .hiddenOutput,
+        "Bash": .shell,
+        "Write": .fileWrite,
+    ]
+
+    static func role(name: String) -> ToolCall.Role {
+        roles[name] ?? .other
+    }
+
+    /// A call to `name` without its result yet, named and grouped as Claude Code shows it.
+    static func call(id: String, name: String, argument: String) -> ToolCall {
+        ToolCall(
+            id: id,
+            name: name,
+            argument: argument,
+            displayName: displayName(name),
+            category: category(name: name, argument: argument),
+            role: role(name: name)
+        )
     }
 
     /// Programs that only shape what a search or a listing piped into them prints.
@@ -252,7 +278,7 @@ enum ToolNames {
         }
         var parts: [String] = []
         if let uses = result.totalToolUseCount {
-            parts.append(TranscriptText.plural(uses, "tool use"))
+            parts.append(TranscriptPhrase.plural(uses, "tool use"))
         }
         if let tokens = result.totalTokens {
             parts.append("\(formatTokens(tokens)) tokens")
@@ -273,7 +299,7 @@ enum ToolNames {
         if result.resultType == "image" {
             return "Read image"
         }
-        return result.numLines.map { "Read \(TranscriptText.plural($0, "line"))" }
+        return result.numLines.map { "Read \(TranscriptPhrase.plural($0, "line"))" }
     }
 
     static func formatTokens(_ count: Int) -> String {

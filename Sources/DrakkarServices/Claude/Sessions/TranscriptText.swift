@@ -1,6 +1,7 @@
+import DrakkarCore
 import Foundation
 
-/// Text cleanup shared by the transcript parser and the session summary.
+/// Text cleanup of Claude Code transcripts, shared by the transcript parser and the session summary.
 enum TranscriptText {
     /// Removes ANSI escape sequences and control characters except tab and newline.
     ///
@@ -69,7 +70,7 @@ enum TranscriptText {
     static func userDisplay(_ text: String) -> String {
         let shown = typedDisplay(text)
         guard shown.isEmpty else { return shown }
-        return splitPastes(text).pastes.isEmpty ? "" : pastedTitle
+        return splitPastes(text).pastes.isEmpty ? "" : TranscriptPhrase.pastedText
     }
 
     /// ``userDisplay(_:)`` without the pastes: empty when the user typed nothing but pasted.
@@ -95,9 +96,6 @@ enum TranscriptText {
         }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
-
-    /// The prompt text when the user typed nothing but pasted.
-    static let pastedTitle = "Pasted text"
 
     /// Splits `<pasted_content id="…">…</pasted_content id="…">` blocks out of a prompt.
     ///
@@ -192,10 +190,5 @@ enum TranscriptText {
             searchStart = open.lowerBound
         }
         return text
-    }
-
-    /// `"1 line"`, `"3 lines"`.
-    static func plural(_ count: Int, _ singular: String, _ plural: String? = nil) -> String {
-        "\(count) \(count == 1 ? singular : plural ?? singular + "s")"
     }
 }

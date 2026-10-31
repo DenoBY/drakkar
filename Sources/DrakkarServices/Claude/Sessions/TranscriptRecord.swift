@@ -1,3 +1,4 @@
+import DrakkarCore
 import Foundation
 
 /// One line of a session `.jsonl`, reduced to the fields Drakkar reads.

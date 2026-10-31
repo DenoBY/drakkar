@@ -1,9 +1,10 @@
+import DrakkarCore
 import Foundation
 
 /// A running Claude Code process from its registry file `~/.claude/sessions/<pid>.json`.
 ///
 /// Claude Code keeps one file per live process. A file can outlive its process after a crash, so
-/// `SessionStore` in DrakkarServices checks that `pid` is still alive before trusting it.
+/// `ClaudeSessionStore` checks that `pid` is still alive before trusting it.
 package struct LiveSession: Sendable, Hashable {
     /// What the process is doing, as Claude Code reports it.
     package enum Status: Sendable, Hashable {
@@ -168,6 +169,20 @@ package struct LiveSession: Sendable, Hashable {
             statusUpdatedAt = file.lenient(Double.self, "statusUpdatedAt")
             procStart = file.lenient(String.self, "procStart")
         }
+    }
+}
+
+extension LiveSession {
+    /// The process as the general code sees it.
+    var presence: AgentPresence {
+        let status: AgentPresence.Status =
+            switch status {
+            case .idle: .idle
+            case .busy: .busy
+            case .waiting: .waiting
+            case .other: .unknown
+            }
+        return AgentPresence(pid: pid, sessionID: sessionID, status: status, statusUpdatedAt: statusUpdatedAt)
     }
 }
 

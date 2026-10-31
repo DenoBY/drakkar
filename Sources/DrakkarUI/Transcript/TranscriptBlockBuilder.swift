@@ -15,7 +15,7 @@ nonisolated struct TranscriptBlockBuilder {
     static let pasteLines = 200
     /// A multi-line command shows this many lines in the call header, then `…`.
     static let argumentLines = 2
-    /// What Claude Code prints for Esc during a turn.
+    /// The line of a turn the user stopped.
     static let interruption = "Interrupted by user"
 
     /// Paths inside it are shown relative to it.
@@ -51,7 +51,7 @@ nonisolated struct TranscriptBlockBuilder {
     private func notice(_ item: TranscriptItem) -> [TranscriptLine] {
         switch item {
         case .interruption:
-            // Claude Code prints an interruption in red though it is no error; so does the transcript.
+            // Red though it is no error, as the agent's own terminal shows it.
             return [output([run(Self.interruption, .error)], gap: .none)]
         case .notice(let text, let isError):
             // Local command output can run over lines (`/copy`); one run would draw them as one.
@@ -148,8 +148,8 @@ nonisolated struct TranscriptBlockBuilder {
         switch call.state {
         case .pending:
             break
-        case .rejected where call.name == "AskUserQuestion":
-            // The header says it: `User rejected Claude's questions`.
+        case .rejected where call.role == .question:
+            // The header says it.
             break
         case .rejected:
             lines.append(output([run("Rejected by user", .error)]))
@@ -169,7 +169,7 @@ nonisolated struct TranscriptBlockBuilder {
             case .failed, .rejected: .error
             }
         let name = run(call.displayName, .primary, bold: true)
-        if call.name == "AskUserQuestion" || call.name == "ExitPlanMode" || call.argument.isEmpty {
+        if call.role == .question || call.role == .plan || call.argument.isEmpty {
             return [TranscriptLine([name], level: 1, gutter: .dot(ink), gap: .item)]
         }
         var rows = displayPath(call.argument).split(separator: "\n", omittingEmptySubsequences: false)
@@ -195,11 +195,11 @@ nonisolated struct TranscriptBlockBuilder {
     }
 
     private func succeededOutput(_ call: ToolCall) -> [TranscriptLine] {
-        if call.name == "ExitPlanMode" {
-            return plan(call.argument)
+        switch call.role {
+        case .plan: return plan(call.argument)
+        case .hiddenOutput: return []
+        case .question, .shell, .fileWrite, .other: break
         }
-        // `Launching skill: x` repeats the header.
-        if call.name == "Skill" { return [] }
         if let summary = call.summary {
             // Claude Code hides the output behind its summary (`Read 402 lines`); the summary unfolds it.
             let hasBody = call.output.utf8.contains { $0 > 0x20 }

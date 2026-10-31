@@ -177,8 +177,7 @@ struct ClaudeLauncherTests {
         #expect(plain.environment["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"] == nil)
     }
 
-    private func summary(_ id: String, cwd: String, updated: TimeInterval, entrypoint: String = "cli") -> SessionSummary
-    {
+    private func summary(_ id: String, cwd: String, updated: TimeInterval, isHeadless: Bool = false) -> SessionSummary {
         SessionSummary(
             id: id,
             cwd: URL(filePath: cwd, directoryHint: .isDirectory),
@@ -188,7 +187,7 @@ struct ClaudeLauncherTests {
             messageCount: 1,
             startedAt: nil,
             updatedAt: Date(timeIntervalSince1970: updated),
-            entrypoint: entrypoint,
+            isHeadless: isHeadless,
             transcript: URL(filePath: "/c/\(id).jsonl")
         )
     }
@@ -199,11 +198,11 @@ struct ClaudeLauncherTests {
             summary("old", cwd: "/Users/dev/Projects/sundial", updated: 100),
             summary("live", cwd: "/Users/dev/Projects/sundial", updated: 400),
             summary("open", cwd: "/Users/dev/Projects/sundial", updated: 300),
-            summary("sdk", cwd: "/Users/dev/Projects/sundial", updated: 500, entrypoint: "sdk-cli"),
+            summary("sdk", cwd: "/Users/dev/Projects/sundial", updated: 500, isHeadless: true),
             summary("newer", cwd: "/Users/dev/Projects/sundial", updated: 200),
             summary("elsewhere", cwd: "/Users/dev/Projects/other", updated: 900),
         ]
-        let live = [LiveSession(pid: 10, sessionID: "live")]
+        let live = [AgentPresence(pid: 10, sessionID: "live")]
         let start = ClaudeStart.latestResumable(in: directory, sessions: sessions, live: live, open: ["open"])
         #expect(start == .resume(sessionID: "newer"))
         #expect(

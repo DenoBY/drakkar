@@ -12,7 +12,7 @@ private func session(
     in cwd: URL,
     branch: String? = "worktree-ws-1",
     hoursAgo: Double,
-    entrypoint: String = "cli"
+    isHeadless: Bool = false
 ) -> SessionSummary {
     SessionSummary(
         id: id,
@@ -23,7 +23,7 @@ private func session(
         messageCount: 14,
         startedAt: nil,
         updatedAt: now.addingTimeInterval(-hoursAgo * 3600),
-        entrypoint: entrypoint,
+        isHeadless: isHeadless,
         transcript: URL(filePath: "/t/\(id).jsonl")
     )
 }
@@ -51,14 +51,14 @@ struct RowMenuTests {
         harness.sessions.summaries.withLock {
             $0 =
                 (1...7).map { session("s\($0)", in: folder, hoursAgo: Double($0) * 2) } + [
-                    session("sdk", in: folder, hoursAgo: 0.1, entrypoint: "sdk-cli"),
+                    session("sdk", in: folder, hoursAgo: 0.1, isHeadless: true),
                     session("live", in: folder, hoursAgo: 0.2),
                     session("main", in: harness.folder(""), branch: "main", hoursAgo: 0.3),
                     session("elsewhere", in: harness.folder(""), hoursAgo: 0.4),
                 ]
         }
         harness.sessions.live.withLock {
-            $0 = [LiveSession(pid: 1, sessionID: "live", cwd: folder, status: .busy, startedAt: now)]
+            $0 = [AgentPresence(pid: 1, sessionID: "live", status: .busy)]
         }
         let project = await harness.open()
         let workspace = try #require(project.workspaces.first)
@@ -158,7 +158,7 @@ struct RowMenuTests {
             $0 = [
                 session("a", in: folder, hoursAgo: 1),
                 session("b", in: folder, hoursAgo: 2),
-                session("sdk", in: folder, hoursAgo: 0.5, entrypoint: "sdk-cli"),
+                session("sdk", in: folder, hoursAgo: 0.5, isHeadless: true),
             ]
         }
         let project = await harness.open()

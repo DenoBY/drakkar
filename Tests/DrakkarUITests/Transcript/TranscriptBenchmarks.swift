@@ -86,14 +86,16 @@ struct TranscriptBenchmarks {
                             name: "Grep",
                             argument: "coupon",
                             output: "app/Order.php",
-                            state: .succeeded
+                            state: .succeeded,
+                            category: .search
                         ),
                         ToolCall(
                             id: "r\(index)",
                             name: "Read",
                             argument: "app/Order.php",
                             output: "",
-                            state: .succeeded
+                            state: .succeeded,
+                            category: .read
                         ),
                     ])
                 )

@@ -27,6 +27,8 @@ private final class GatedSessions: SessionStore, Sendable {
         return await inner.sessions(in: scope)
     }
 
+    var renameNote: String { inner.renameNote }
+    func copyFolders(inProject root: URL) -> [URL] { inner.copyFolders(inProject: root) }
     func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> { inner.sessionUpdates(in: scope) }
     func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] {
         try await inner.transcript(at: file)
@@ -34,8 +36,8 @@ private final class GatedSessions: SessionStore, Sendable {
     func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
         inner.followTranscript(at: file)
     }
-    func liveSessions() async -> [LiveSession] { await inner.liveSessions() }
-    func liveSessionUpdates() -> AsyncStream<[LiveSession]> { inner.liveSessionUpdates() }
+    func liveSessions() async -> [AgentPresence] { await inner.liveSessions() }
+    func liveSessionUpdates() -> AsyncStream<[AgentPresence]> { inner.liveSessionUpdates() }
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {
         try await inner.rename(session, to: title)
     }

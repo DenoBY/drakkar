@@ -2,8 +2,12 @@ import DrakkarCore
 import Foundation
 import Testing
 
-private func call(_ name: String, _ argument: String, state: ToolCall.State = .succeeded) -> TranscriptItem {
-    .toolCall(ToolCall(id: UUID().uuidString, name: name, argument: argument, state: state))
+private func call(
+    _ role: ToolCall.Role,
+    _ argument: String,
+    state: ToolCall.State = .succeeded
+) -> TranscriptItem {
+    .toolCall(ToolCall(id: UUID().uuidString, name: "tool", argument: argument, state: state, role: role))
 }
 
 private func edit(_ path: String) -> TranscriptItem {
@@ -17,19 +21,19 @@ struct PromptOutlineTests {
         let date = Date(timeIntervalSince1970: 1_800_000_000)
         let outline = PromptOutline.outline(of: [
             .prompt(text: "Plan it", date: date),
-            call("ExitPlanMode", "# Plan"),
+            call(.plan, "# Plan"),
             .prompt(text: "Go", date: nil),
             edit("/p/a.py"),
             edit("/p/a.py"),
-            call("Write", "/p/b.py"),
-            call("Bash", "pytest -q"),
+            call(.fileWrite, "/p/b.py"),
+            call(.shell, "pytest -q"),
             .prompt(text: "Why?", date: nil),
             .answer(markdown: "Because."),
             .prompt(text: "Add a test", date: nil),
-            call("Write", "/p/t.py", state: .pending),
+            call(.fileWrite, "/p/t.py", state: .pending),
             .interruption,
             .prompt(text: "Commit it", date: nil),
-            call("Bash", "git add -A && git -c core.quotepath=off commit -m x"),
+            call(.shell, "git add -A && git -c core.quotepath=off commit -m x"),
             .prompt(text: "Look around", date: nil),
             .exploration(Exploration(calls: [ToolCall(id: "r", name: "Read", argument: "/p/a.py")])),
             .notice(text: "API Error: overloaded", isError: true),
@@ -51,8 +55,8 @@ struct PromptOutlineTests {
     func commitDetection() {
         let outline = PromptOutline.outline(of: [
             .prompt(text: "Commit", date: nil),
-            call("Bash", "git commit -m x", state: .failed),
-            call("Bash", "echo 'git committed'"),
+            call(.shell, "git commit -m x", state: .failed),
+            call(.shell, "echo 'git committed'"),
         ])
         #expect(outline.first?.result == "2 tool calls")
     }

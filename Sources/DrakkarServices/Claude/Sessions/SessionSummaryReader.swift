@@ -1,6 +1,7 @@
+import DrakkarCore
 import Foundation
 
-/// Reads the summary of a session from the start and the end of its transcript.
+/// Reads the summary of a Claude Code session from the start and the end of its transcript.
 ///
 /// Indexing hundreds of sessions must not parse whole files that run to tens of megabytes. The
 /// first prompt, cwd and start time are near the start; Claude Code re-appends the titles near
@@ -60,9 +61,15 @@ package enum SessionSummaryReader {
             messageCount: messageCount,
             startedAt: headRecords.lazy.compactMap { TranscriptDate.parse($0.timestamp) }.first,
             updatedAt: records.reversed().lazy.compactMap { TranscriptDate.parse($0.timestamp) }.first ?? modifiedAt,
-            entrypoint: records.lazy.compactMap(\.entrypoint).first,
+            isHeadless: isHeadless(entrypoint: records.lazy.compactMap(\.entrypoint).first),
             transcript: transcript
         )
+    }
+
+    /// True for `sdk-cli`, `sdk-ts` and other entry points of the SDK and `claude -p`; `cli` and
+    /// `claude-desktop` are not, and neither are old transcripts without one.
+    private static func isHeadless(entrypoint: String?) -> Bool {
+        entrypoint?.hasPrefix("sdk") ?? false
     }
 
     private static func decode(_ line: Data) -> TranscriptRecord? {

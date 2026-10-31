@@ -955,14 +955,17 @@ struct HarnessHookServer: HookServer {
 }
 
 struct HarnessSessions: SessionStore {
+    let renameNote = "Claude Code shows it too (/rename)"
+
+    func copyFolders(inProject root: URL) -> [URL] { [] }
     func sessions(in scope: SessionScope) async -> [SessionSummary] { [] }
     func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> { AsyncStream { _ in } }
     func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { [] }
     func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
         AsyncThrowingStream { _ in }
     }
-    func liveSessions() async -> [LiveSession] { [] }
-    func liveSessionUpdates() -> AsyncStream<[LiveSession]> { AsyncStream { _ in } }
+    func liveSessions() async -> [AgentPresence] { [] }
+    func liveSessionUpdates() -> AsyncStream<[AgentPresence]> { AsyncStream { _ in } }
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
     func hasTranscript(ofSession sessionID: String) async -> Bool { false }
 }

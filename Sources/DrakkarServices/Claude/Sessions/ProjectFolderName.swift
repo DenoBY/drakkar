@@ -1,3 +1,4 @@
+import DrakkarCore
 import Foundation
 
 /// Names of project folders in `~/.claude/projects`.

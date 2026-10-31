@@ -19,7 +19,8 @@ struct SessionListViewTests {
         select: { _ in },
         open: { _ in },
         toggleFavourite: { _ in },
-        mainName: { "main" }
+        mainName: { "main" },
+        renameNote: { "" }
     )
 
     private func groups(_ count: Int) -> [SessionGroup] {
@@ -34,7 +35,7 @@ struct SessionListViewTests {
                     messageCount: 4,
                     startedAt: nil,
                     updatedAt: .now,
-                    entrypoint: "cli",
+                    isHeadless: false,
                     transcript: URL(filePath: "/t/s\(index).jsonl")
                 ),
                 place: .main,
