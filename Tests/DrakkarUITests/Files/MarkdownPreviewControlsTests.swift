@@ -49,19 +49,23 @@ struct MarkdownPreviewControlsTests {
         withExtendedLifetime(window) {}
     }
 
-    @Test("At a fractional width the page covers the whole preview, so no strip of the web view shows at its edge")
-    func pageCoversFractionalWidth() async {
+    @Test("Off whole points of the window the web view grows to them, so no strip of its own background shows")
+    func webViewOnWholePoints() throws {
         let window = OffscreenWindow(size: NSSize(width: 600, height: 400))
         let host = FlippedView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
         window.contentView = host
         let preview = MarkdownPreviewView(directory: "", flush: Theme.Color.surfaceChrome) { _ in nil }
-        preview.frame = NSRect(x: 20.25, y: 10, width: 466.5, height: 300.5)
         host.addSubview(preview)
-        preview.show(MarkdownHTML.render("Text", at: MarkdownLocation(path: "task.md")), split: false, line: nil)
+        preview.frame = NSRect(x: 17.23, y: 20.4, width: 466.5, height: 300.3)
         preview.layoutSubtreeIfNeeded()
-        #expect(await eventually { preview.isLoaded })
-        let size = await preview.evaluate("return [window.innerWidth, window.innerHeight]", [:]) as? [Double]
-        #expect((size?[0] ?? 0) >= 466.5)
-        #expect((size?[1] ?? 0) >= 300.5)
+        let web = try #require(preview.subviews.first)
+        let shown = web.convert(web.bounds, to: nil)
+        #expect(shown == shown.integral)
+        #expect(shown.contains(preview.convert(preview.bounds, to: nil)))
+        preview.setFrameOrigin(NSPoint(x: 30.6, y: 12.7))
+        preview.layoutSubtreeIfNeeded()
+        let moved = web.convert(web.bounds, to: nil)
+        #expect(moved == moved.integral)
+        #expect(moved.contains(preview.convert(preview.bounds, to: nil)))
     }
 }

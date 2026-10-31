@@ -113,11 +113,38 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
 
     override func layout() {
         super.layout()
-        // The page covers whole points only: at a fractional width, as a scaled interface lays out, the rest of the
-        // web view shows its own light background as a line along the right edge. The page reaches past instead,
-        // under the fraction of a point beyond the preview.
-        webView.frame = NSRect(x: 0, y: 0, width: bounds.width.rounded(.up), height: bounds.height.rounded(.up))
+        webView.frame = Self.wholePoints(bounds, of: self)
         controlsMoved()
+    }
+
+    // The whole points depend on where the preview sits in the window, not only on its size.
+    override func setFrameOrigin(_ newOrigin: NSPoint) {
+        super.setFrameOrigin(newOrigin)
+        needsLayout = true
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        needsLayout = true
+    }
+
+    /// `rect` grown to whole points of the window, back in `view`'s coordinates.
+    ///
+    /// The page covers only whole points from a whole point: off them, as a scaled interface lays out, a strip of
+    /// the web view's own background shows as a line along an edge. The page reaches under the fraction of a point
+    /// round the preview instead.
+    static func wholePoints(_ rect: NSRect, of view: NSView) -> NSRect {
+        guard view.window != nil else { return rect }
+        let inWindow = view.convert(rect, to: nil)
+        let minX = inWindow.minX.rounded(.down)
+        let minY = inWindow.minY.rounded(.down)
+        let whole = NSRect(
+            x: minX,
+            y: minY,
+            width: inWindow.maxX.rounded(.up) - minX,
+            height: inWindow.maxY.rounded(.up) - minY
+        )
+        return view.convert(whole, from: nil)
     }
 
     // MARK: - Controls on top
