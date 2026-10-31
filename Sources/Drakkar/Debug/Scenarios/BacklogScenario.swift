@@ -35,7 +35,7 @@ enum BacklogScenario {
             + "#1 is selected with its card without a click, Esc in the list keeps both; "
             + "the agent in main lists the backlog tools and adds #2 with backlog_add at the top of Todo, no task "
             + "count under the list; Filter Export hides #1, selects #2 and shows 1 of 2, Esc clears it and the "
-            + "count; Start "
+            + "count; ⌘⌫ on the selected #2 selects #1 below it, Undo brings #2 back; Start "
             + "agent on #1 asks Set up workspaces for shop?, Nothing to set up makes fix/git-log-keeps and puts #1 "
             + "in progress, the window stays in Backlog; the row menu's Start agent in new workspace takes #2 to "
             + "feature/export-orders-csv; Merge into main from Review puts #1 in Done with the merge commit; Delete "
@@ -215,6 +215,7 @@ enum BacklogScenario {
         await s.shot("agent-added", of: window)
 
         try await filterHidesSelected(backlog: backlog, window: window, s: s)
+        try await deleteSelected(backlog: backlog, window: window, s: s)
     }
 
     /// Filter Export hides the selected #1: #2 is selected, `1 of 2` shows; Esc in Filter clears it.
@@ -248,6 +249,33 @@ enum BacklogScenario {
             try requireSelected(2, title: featureTitle, in: window, s: s)
             try s.check(counts(in: window, s: s).isEmpty, "no N of M", got: counts(in: window, s: s).joined())
             try ScenarioCheckFailure.requireEqual(backlog.tasks.count, 2, "the tasks")
+        }
+    }
+
+    /// ⌘⌫ on the selected #2 selects #1, the row below, with its card; Undo brings #2 back, #1 stays selected.
+    private static func deleteSelected(backlog: BacklogStore, window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Click the #2 row") {
+            try s.user.press(try row(2, in: window, s: s))
+        } expect: {
+            try requireSelected(2, title: featureTitle, in: window, s: s)
+            try s.check(listHasKeys(in: window, s: s), "the list has the keys", got: s.ui.focus(in: window))
+        }
+
+        try await s.step("Press ⌘⌫ (Delete)") {
+            try s.user.press("\u{7f}", .command, in: window)
+        } expect: {
+            try s.check(backlog.task(2) == nil, "#2 deleted", got: "still there")
+            try requireSelected(1, title: bugTitle, in: window, s: s)
+            _ = try s.ui.label("Task deleted", in: window)
+            _ = try s.ui.button("Undo", in: window)
+        }
+
+        try await s.step("Click Undo") {
+            try s.user.press(try s.ui.button("Undo", in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(backlog.tasks.map(\.number), [2, 1], "the tasks")
+            _ = try row(2, in: window, s: s)
+            try requireSelected(1, title: bugTitle, in: window, s: s)
         }
     }
 

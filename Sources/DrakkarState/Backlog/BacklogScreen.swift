@@ -46,6 +46,8 @@ package final class BacklogScreen {
     package var editing: Int?
     /// The groups that show only their heading while the status filter is All; Done starts folded.
     package var folded: Set<BacklogStatus> = [.done]
+    /// The task selected before the filters showed nothing; selected again once they show it.
+    @ObservationIgnored private var hiddenSelection: Int?
 
     /// Creates the look of a project's backlog: every task, Done folded; ``keepSelection(in:)`` picks the task.
     package init() {}
@@ -164,7 +166,8 @@ package final class BacklogScreen {
     /// Keeps a task selected while the filters show any: the selected one while they show it, else the first.
     ///
     /// A folded group keeps its selected task. The task being edited or over the whole area stays selected while
-    /// it exists, even hidden by a filter: a new card would end the edit. With nothing to show, nothing is selected.
+    /// it exists, even hidden by a filter: a new card would end the edit. While the filters show nothing, nothing
+    /// is selected, and the task selected before comes back with them.
     package func keepSelection(in tasks: [BacklogTask]) {
         let next = selection(in: tasks)
         if selected != next { selected = next }
@@ -175,7 +178,13 @@ package final class BacklogScreen {
             return selected
         }
         let shown = visible(tasks)
-        if let selected, shown.contains(where: { $0.number == selected }) { return selected }
+        if shown.isEmpty {
+            if let selected { hiddenSelection = selected }
+            return nil
+        }
+        let held = selected ?? hiddenSelection
+        hiddenSelection = nil
+        if let held, shown.contains(where: { $0.number == held }) { return held }
         let shownGroups = groups(tasks)
         let rows = shownGroups.filter { !$0.isFolded }.flatMap(\.tasks)
         return (rows.first ?? shownGroups.flatMap(\.tasks).first)?.number

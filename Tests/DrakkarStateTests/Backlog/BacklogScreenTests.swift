@@ -131,13 +131,16 @@ struct BacklogScreenTests {
         #expect(screen.selection(afterDeleting: 31, in: Self.tasks) == 18)
     }
 
-    @Test("Nothing shown selects nothing; only folded Done shown selects its top row")
+    @Test("Nothing shown selects nothing until the task comes back; only folded Done shown selects its top row")
     func emptyAndFolded() {
         let screen = BacklogScreen()
-        screen.selected = 31
+        screen.selected = 26
         screen.query = "nothing like it"
         screen.keepSelection(in: Self.tasks)
         #expect(screen.selected == nil)
+        screen.query = ""
+        screen.keepSelection(in: Self.tasks)
+        #expect(screen.selected == 26)
         let done = { (number: Int, minutes: Double) in
             BacklogTask(
                 number: number,
