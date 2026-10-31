@@ -32,6 +32,7 @@ enum Scenarios {
         ("files-editor", FilesEditorScenario.scenario),
         ("files-wide-line", FilesWideLineScenario.scenario),
         ("files-image-viewer", FilesImageViewerScenario.scenario),
+        ("files-compare", FilesCompareScenario.scenario),
         ("sessions", SessionsScenario.scenario),
         ("settings", SettingsScenario.scenario),
         ("agent-copies", AgentCopiesScenario.scenario),
