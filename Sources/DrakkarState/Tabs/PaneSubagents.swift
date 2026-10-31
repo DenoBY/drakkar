@@ -106,10 +106,14 @@ struct PaneSubagents: Equatable {
 
     /// Takes the tasks whose deadline is not after `now` as over, as a list without them would.
     ///
+    /// The agent wakes with the end of a task of its own, as with one that ended in its turn; a subagent's
+    /// task wakes that subagent, which may be over, so nothing wakes the agent for it.
+    ///
     /// - Returns: The ids of the tasks it took as over.
     mutating func expire(at now: Date) -> Set<String> {
         let over = Set(deadlines.filter { $0.value <= now }.keys)
         guard !over.isEmpty else { return [] }
+        if over.contains(where: isOwnTask) { wakeExpected = true }
         tasks = tasks.filter { !over.contains($0.key) }
         commands = commands.filter { !over.contains($0.key) }
         taskOwners = taskOwners.filter { !over.contains($0.key) }
@@ -362,7 +366,7 @@ extension PaneModel {
     }
 
     /// Takes the background tasks whose deadline is not after `now` as over: an agent whose turn is over and
-    /// that waited only for them is done, or waits to wake when a task it started in its turn ended.
+    /// that waited only for them is done, or waits to wake when one of them was its own.
     ///
     /// - Returns: The ids of the tasks it took as over.
     func expireTasks(at now: Date) -> Set<String> {

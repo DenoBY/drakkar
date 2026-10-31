@@ -39,7 +39,7 @@ package struct ClaudeHookTranslator: Sendable {
 
     /// How long past its time limit a task still counts as running: Claude Code stops it, and wakes the agent
     /// with the notice, within seconds; that wake, when it comes, ends the wait the usual way.
-    static let deadlineMargin = Duration.seconds(10)
+    package static let deadlineMargin = Duration.seconds(10)
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
 

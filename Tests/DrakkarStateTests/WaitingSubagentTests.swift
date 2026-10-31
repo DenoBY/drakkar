@@ -69,7 +69,9 @@ struct WaitingSubagentTests {
         try await Task.sleep(for: .milliseconds(150))
         #expect(agent.pane.statusWord == "waiting · 1 agent")
         #expect(agent.posted.isEmpty)
-        #expect(agent.harness.serverProbe.asked.withLock { $0.contains(4242) })
+        // The check runs in a task of its own, late under load.
+        #expect(await eventually { agent.harness.serverProbe.asked.withLock { $0.contains(4242) } })
+        #expect(agent.pane.statusWord == "waiting · 1 agent")
         #expect(agent.pane.subagents.servers.isEmpty)
 
         // The shell is done: Claude Code starts the subagent again, it reports, the agent ends its turn.
@@ -125,6 +127,8 @@ struct WaitingSubagentTests {
     func subagentMonitorDeadline() async throws {
         let agent = try await agent()
         let clock = TaskClock()
+        // Nothing wakes the agent for a subagent's task: it is done at once, not past a wake grace.
+        agent.harness.store.agentWakeGrace = .seconds(60)
         agent.harness.store.now = { clock.date }
         agent.harness.store.taskDeadlineCheckInterval = .milliseconds(20)
         let monitor = Hook.shell("m1", "tail -f app.log")

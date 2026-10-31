@@ -166,6 +166,31 @@ struct BackgroundTasksTests {
         #expect(!agent.harness.store.isAnyAgentWorking)
     }
 
+    @Test(
+        "The agent's own monitor past its deadline waits for the wake; woken, its Stop ends the turn with one Finished"
+    )
+    func monitorDeadlineWakes() async throws {
+        let agent = try await agent()
+        agent.harness.store.agentWakeGrace = .seconds(60)
+        let clock = agent.moveTime()
+        try agent.post(Payload.prompt())
+        try agent.post(Payload.monitor("m1", timeoutMs: 600_000), at: clock.date)
+        try agent.post(Payload.stop(Payload.shells(["m1"])))
+        #expect(agent.pane.statusWord == "waiting · 1 monitor")
+
+        clock.date += 700
+        #expect(await eventually { agent.pane.status == .waiting(agents: 0) })
+        #expect(agent.posted.isEmpty)
+        // Claude Code wakes the agent with the monitor's end.
+        try agent.post(Payload.wakeUp("m1"))
+        #expect(agent.pane.status == .working)
+        try agent.post(Payload.stop("[]"))
+        #expect(agent.pane.status == .done)
+        #expect(await eventually { agent.posted == ["Finished"] })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(agent.posted == ["Finished"])
+    }
+
     @Test("A task with no time limit waits as before however long it runs; one with a limit waits for the rest")
     func noDeadlineWaits() async throws {
         let agent = try await agent()
