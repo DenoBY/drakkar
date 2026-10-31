@@ -149,7 +149,12 @@ struct HookServerTests {
 
     @Test("Connections over the limit are closed at once; slots free up when connections end")
     func connectionCap() async throws {
-        let server = LocalHookServer(token: "t0k", maxConnections: 2)
+        // Idle clients must outlive a slow run: the request timeout would close them first.
+        let server = LocalHookServer(
+            token: "t0k",
+            maxConnections: 2,
+            timing: HookServerTiming(requestTimeout: .seconds(600))
+        )
         let endpoint = try await server.start()
         let port = try #require(endpoint.url.port)
         let idle = try [RawClient(port: port), RawClient(port: port)]
