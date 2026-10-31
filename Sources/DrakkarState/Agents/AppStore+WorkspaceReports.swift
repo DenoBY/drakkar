@@ -311,10 +311,10 @@ extension AppStore {
         return entry.report
     }
 
-    /// The report text for a session starting in `pane` on `session` with `source`: the reports it missed
+    /// The report text for a session starting in `pane` on `session` for `reason`: the reports it missed
     /// while it was not waiting, such as after a crash, a `/clear` or a compaction; `nil` for none.
-    func missedReports(for pane: PaneModel, session: String, source: String?) -> String? {
-        guard ["resume", "clear", "compact"].contains(source) else { return nil }
+    func missedReports(for pane: PaneModel, session: String, reason: SessionStartReason?) -> String? {
+        guard let reason, [.resume, .clear, .compact].contains(reason) else { return nil }
         return takeReports(for: pane, startingOn: session)
     }
 

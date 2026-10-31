@@ -8,7 +8,7 @@ import Testing
 
 /// A hook server the test makes lose its port; Restart listening takes a new port and token.
 final class LosingHookServer: HookServer, Sendable {
-    let events = AsyncStream<HookEvent> { _ in }
+    let events = AsyncStream<AgentEvent> { _ in }
     let outages: AsyncStream<Void>
     private let outageSink: AsyncStream<Void>.Continuation
     let unexpandedMCPHeaders: AsyncStream<Void>

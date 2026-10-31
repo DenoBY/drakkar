@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarServices
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -42,11 +43,15 @@ enum QuitBusyScenario {
         try await s.prepare("The user gives both claudes a task; the second asks to run Bash") {
             for pane in claudes {
                 s.app.store.handle(
-                    HookEvent(name: .userPromptSubmit, sessionID: pane.sessionID ?? "session", agentID: pane.agentID)
+                    ClaudeHookEvent(
+                        name: .userPromptSubmit,
+                        sessionID: pane.sessionID ?? "session",
+                        agentID: pane.agentID
+                    )
                 )
             }
             s.app.store.handle(
-                HookEvent(
+                ClaudeHookEvent(
                     name: .permissionRequest,
                     sessionID: claudes[1].sessionID ?? "session",
                     agentID: claudes[1].agentID,

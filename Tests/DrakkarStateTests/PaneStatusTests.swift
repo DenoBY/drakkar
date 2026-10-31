@@ -17,8 +17,8 @@ struct PaneStatusTests {
     ) async -> PaneModel? {
         let tab = project.newTab(.claude)
         guard let pane = tab.agentPane, await eventually({ pane.command != nil }) else { return nil }
-        harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s", agentID: pane.agentID))
-        harness.store.handle(HookEvent(name: event, sessionID: "s", agentID: pane.agentID, toolName: tool))
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: event, sessionID: "s", agentID: pane.agentID, toolName: tool))
         return pane
     }
 
@@ -85,7 +85,7 @@ struct PaneStatusTests {
         let pane = try #require(await agent(harness, in: project))
         project.paneExited(pane, code: 0)
         harness.store.handle(
-            HookEvent(name: .permissionRequest, sessionID: "s", agentID: pane.agentID, toolName: "Bash")
+            ClaudeHookEvent(name: .permissionRequest, sessionID: "s", agentID: pane.agentID, toolName: "Bash")
         )
         #expect(pane.status == .exited(code: 0))
     }
@@ -208,7 +208,7 @@ struct TabCloseStatusTests {
         let tab = project.newTab(.shell)
         let agent = try #require(project.split(.sideBySide, kind: .claude, in: tab))
         #expect(await eventually { agent.command != nil })
-        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s", agentID: agent.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: agent.agentID))
         project.requestCloseFocusedPane(.prompt)
         #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id], paneID: agent.id)))
         project.answerClose(.cancel)
@@ -229,9 +229,9 @@ struct TabCloseStatusTests {
         let first = try #require(tab.agentPane)
         let second = try #require(project.split(.sideBySide, kind: .claude, in: tab))
         #expect(await eventually { first.command != nil && second.command != nil })
-        harness.store.handle(HookEvent(name: .stop, sessionID: "a", agentID: first.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: "a", agentID: first.agentID))
         harness.store.handle(
-            HookEvent(name: .permissionRequest, sessionID: "b", agentID: second.agentID, toolName: "Bash")
+            ClaudeHookEvent(name: .permissionRequest, sessionID: "b", agentID: second.agentID, toolName: "Bash")
         )
         #expect(tab.statusPane === second)
         #expect(project.note(for: workspace) == "needs you")

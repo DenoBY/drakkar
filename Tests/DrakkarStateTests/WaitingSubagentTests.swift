@@ -24,7 +24,7 @@ struct WaitingSubagentTests {
 
         /// Sends a hook input as Claude Code writes it.
         func post(_ json: String) throws {
-            harness.store.handle(try HookEvent(json: Data(json.utf8), agentID: pane.agentID))
+            harness.store.handle(try ClaudeHookEvent(json: Data(json.utf8), agentID: pane.agentID))
         }
 
         /// The bodies of the notifications posted so far.
@@ -38,7 +38,7 @@ struct WaitingSubagentTests {
         let project = await harness.open()
         let tab = project.newTab(.claude)
         let pane = try #require(tab.agentPane)
-        harness.store.handle(HookEvent(name: .sessionStart, sessionID: Self.session, agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: Self.session, agentID: pane.agentID))
         project.newTab(.shell)
         harness.store.isActive = false
         return Agent(harness: harness, project: project, tab: tab, pane: pane)
@@ -169,7 +169,13 @@ struct WaitingSubagentTests {
         )
         let path = URL(filePath: "/tmp/shop-agents/agent-a1", directoryHint: .isDirectory)
         var activity = SubagentActivity()
-        let record = { (json: String) in activity.record(try HookEvent(json: Data(json.utf8), agentID: "pane-1")) }
+        var translator = ClaudeHookTranslator()
+        let record = { (json: String) in
+            guard let event = translator.translate(try ClaudeHookEvent(json: Data(json.utf8), agentID: "pane-1")) else {
+                return
+            }
+            activity.record(event)
+        }
         let mayWork = { activity.mayWork(in: marker, at: path, liveSessions: [Self.session]) }
         let shell = Hook.shell("b1", "Scripts/check.sh")
 
@@ -195,19 +201,6 @@ struct WaitingSubagentTests {
         try record(Hook.subagentStop("a1", tasks: "[\(Hook.subagent("a1"))]"))
         try record(Hook.stop("[]"))
         #expect(!mayWork())
-    }
-
-    @Test("The end of a pane's claude forgets which tasks its subagents started; another pane's are kept")
-    func paneEndForgetsTaskOwners() throws {
-        var activity = SubagentActivity()
-        for (pane, agent) in [("pane-1", "a1"), ("pane-2", "a2")] {
-            activity.record(try HookEvent(json: Data(Hook.subagentStart(agent).utf8), agentID: pane))
-            let shell = Hook.backgroundShell(by: agent, id: "b-\(agent)", command: "make")
-            activity.record(try HookEvent(json: Data(shell.utf8), agentID: pane))
-        }
-        activity.endPane("pane-1", session: Self.session)
-        #expect(!activity.taskOwners.isSubagents("b-a1"))
-        #expect(activity.taskOwners.isSubagents("b-a2"))
     }
 }
 

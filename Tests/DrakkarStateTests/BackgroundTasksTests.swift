@@ -20,7 +20,7 @@ struct BackgroundTasksTests {
 
         /// Sends a hook input as Claude Code writes it.
         func post(_ json: String) throws {
-            harness.store.handle(try HookEvent(json: Data(json.utf8), agentID: pane.agentID))
+            harness.store.handle(try ClaudeHookEvent(json: Data(json.utf8), agentID: pane.agentID))
         }
 
         /// The bodies of the notifications posted so far.
@@ -35,7 +35,7 @@ struct BackgroundTasksTests {
         let project = await harness.open()
         let tab = project.newTab(.claude)
         let pane = try #require(tab.agentPane)
-        harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
         project.newTab(.shell)
         harness.store.isActive = false
         return Agent(harness: harness, project: project, tab: tab, pane: pane)
@@ -53,12 +53,12 @@ struct BackgroundTasksTests {
             {"id":"a1","type":"subagent","status":"running","description":"Docs","agent_type":"general-purpose"},
             {"id":"s9","type":"subagent","status":"running","description":"main","agent_type":"main-session"}]
             """
-        let stop = try HookEvent(json: Data(Payload.stop(tasks).utf8))
+        let stop = try ClaudeHookEvent(json: Data(Payload.stop(tasks).utf8))
         #expect(stop.backgroundAgents == ["a1"])
         #expect(stop.backgroundTasks == ["b1": .shell, "m1": .monitor, "w1": .workflow, "t1": .other])
         #expect(stop.backgroundCommands == ["b1": "Scripts/check.sh"])
-        #expect(try HookEvent(json: Data(Payload.stop("[]").utf8)).backgroundTasks == [:])
-        #expect(try HookEvent(json: Data(Payload.stop(nil).utf8)).backgroundTasks == nil)
+        #expect(try ClaudeHookEvent(json: Data(Payload.stop("[]").utf8)).backgroundTasks == [:])
+        #expect(try ClaudeHookEvent(json: Data(Payload.stop(nil).utf8)).backgroundTasks == nil)
     }
 
     @Test("A Stop with a running shell waits for it, busy and with no notice; its wake-up ends with one Finished")
@@ -148,7 +148,7 @@ struct BackgroundTasksTests {
             [{"id":"s1","type":"monitor","status":"running","description":"live updates for artifact canvas (running)"},
             {"id":"s2","type":"monitor","status":"running","description":"presence on artifact canvas"}]
             """
-        #expect(try HookEvent(json: Data(Payload.stop(watches).utf8)).backgroundTasks == [:])
+        #expect(try ClaudeHookEvent(json: Data(Payload.stop(watches).utf8)).backgroundTasks == [:])
 
         let agent = try await agent()
         try agent.post(Payload.prompt())
@@ -166,7 +166,7 @@ struct BackgroundTasksTests {
             {"id":"s2","type":"monitor","status":"running","description":"deploy events"},
             {"id":"b1","type":"shell","status":"running","description":"checks","command":"make"}]
             """
-        let stop = try HookEvent(json: Data(Payload.stop(tasks).utf8))
+        let stop = try ClaudeHookEvent(json: Data(Payload.stop(tasks).utf8))
         #expect(stop.backgroundTasks == ["m1": .monitor, "s2": .monitor, "b1": .shell])
     }
 

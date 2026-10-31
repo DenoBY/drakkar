@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarServices
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -98,7 +99,7 @@ enum TabRowsScenario {
         }
 
         try await s.prepare("The second claude asks for a copy, and a copy nobody in Drakkar asked for appears") {
-            s.app.store.handle(HookEvent(name: .sessionStart, sessionID: session, agentID: second.agentID))
+            s.app.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: second.agentID))
             try await makeCopy(owned, of: repo, pane: second.agentID, session: session, s: s)
             try await makeCopy(unowned, of: repo, pane: nil, session: UUID().uuidString.lowercased(), s: s)
             await project.refreshGit()

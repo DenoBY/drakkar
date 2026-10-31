@@ -259,22 +259,22 @@ package final class PaneModel: Identifiable {
         return PaneState(kind: saved, directory: directory, sessionID: session, lastActivity: lastActivity)
     }
 
-    /// Lets an event of a `claude` typed in the shell turn the pane into an agent pane until the
-    /// session ends.
+    /// Lets an event of an agent typed in the shell turn the pane into an agent pane until the session
+    /// ends.
     ///
     /// - Returns: False when the event must not be applied: a shell pane got the end or a late
     ///   event of a session that is over, or the agent in the shell just ended.
-    func admit(_ event: HookEvent) -> Bool {
+    func admit(_ event: AgentEvent) -> Bool {
         if kind == .shell {
-            guard event.name != .sessionEnd, event.sessionID != endedShellSession else { return false }
-            kind = .claude
+            guard !event.endsSession, event.sessionID != endedShellSession else { return false }
+            kind = event.agent
             isInShell = true
             status = .idle
             sessionID = event.sessionID
             return true
         }
-        // `/clear` and `/resume` end one session and start another in the same claude.
-        guard isInShell, event.name == .sessionEnd, event.reason != "clear", event.reason != "resume" else {
+        // `/clear` and `/resume` end one session and start another in the same agent.
+        guard isInShell, case .sessionEnded(let reason) = event.kind, !reason.agentGoesOn else {
             return true
         }
         endedShellSession = event.sessionID

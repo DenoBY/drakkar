@@ -51,7 +51,7 @@ struct SubagentCopiesTests {
         tasks: [String: BackgroundTaskKind]? = nil
     ) {
         fixture.disk.app.handle(
-            HookEvent(
+            ClaudeHookEvent(
                 name: name,
                 sessionID: session,
                 agentID: fixture.agent,
@@ -538,7 +538,7 @@ struct SubagentCopiesTests {
         await fixture.project.refreshGit()
         // The main agent's call returned at once; the subagent has not started yet.
         fixture.disk.app.handle(
-            HookEvent(
+            ClaudeHookEvent(
                 name: .postToolUse,
                 sessionID: Self.session,
                 agentID: fixture.agent,
@@ -589,7 +589,7 @@ struct SubagentCopiesTests {
         )
         let activity = SubagentActivity()
         let stop = { (session: String) in
-            HookEvent(name: .stop, sessionID: session, agentID: "pane-1", backgroundAgents: [])
+            ClaudeHookEvent(name: .stop, sessionID: session, agentID: "pane-1", backgroundAgents: [])
         }
         #expect(activity.unstartedAgent(of: marker, endingTurn: stop(Self.session)) == nil)
         #expect(activity.unstartedAgent(of: marker, endingTurn: stop("other-session")) == "a17")
@@ -1063,20 +1063,26 @@ struct SubagentCopiesTests {
     func stopListSparesOthers() {
         let other = "0b7a9f1e-0000-4bee-8000-000000000001"
         let start = { (id: String, session: String) in
-            HookEvent(name: .subagentStart, sessionID: session, agentID: "pane-1", subagentID: id)
+            ClaudeHookEvent(name: .subagentStart, sessionID: session, agentID: "pane-1", subagentID: id)
         }
         var activity = SubagentActivity()
         activity.record(start("a25", Self.session))
         activity.record(start("a26", other))
         activity.record(
-            HookEvent(name: .stop, sessionID: other, agentID: "pane-1", backgroundAgents: [], backgroundTasks: [:])
+            ClaudeHookEvent(
+                name: .stop,
+                sessionID: other,
+                agentID: "pane-1",
+                backgroundAgents: [],
+                backgroundTasks: [:]
+            )
         )
         #expect(activity.running == ["a25"])
 
         // A workflow's agents may be missing from the list while they run.
         activity.record(start("a27", Self.session))
         activity.record(
-            HookEvent(
+            ClaudeHookEvent(
                 name: .stop,
                 sessionID: Self.session,
                 agentID: "pane-1",
@@ -1087,7 +1093,7 @@ struct SubagentCopiesTests {
         #expect(activity.running == ["a25"])
         activity.record(start("a28", Self.session))
         activity.record(
-            HookEvent(
+            ClaudeHookEvent(
                 name: .stop,
                 sessionID: Self.session,
                 agentID: "pane-1",
@@ -1107,8 +1113,8 @@ struct SubagentCopiesTests {
             _ subagent: String?,
             _ agents: Set<String>?,
             _ tasks: [String: BackgroundTaskKind]?
-        ) -> HookEvent {
-            HookEvent(
+        ) -> ClaudeHookEvent {
+            ClaudeHookEvent(
                 name: name,
                 sessionID: Self.session,
                 agentID: "pane-1",
@@ -1118,7 +1124,7 @@ struct SubagentCopiesTests {
             )
         }
         let launch = { (id: String) in
-            HookEvent(
+            ClaudeHookEvent(
                 name: .postToolUse,
                 sessionID: Self.session,
                 agentID: "pane-1",
@@ -1189,7 +1195,7 @@ struct SubagentCopiesTests {
         #expect(await eventuallyOnDisk { reopened.refreshTask == nil && !reopened.subagentCopies().isEmpty })
         // The restored tab resumes the session that asked for the copy.
         let pane = try #require(reopened.tabs.first?.orderedPanes.first)
-        fixture.disk.app.handle(HookEvent(name: .sessionStart, sessionID: Self.session, agentID: pane.agentID))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: Self.session, agentID: pane.agentID))
         #expect(fixture.disk.app.liveClaudeSessions.contains(Self.session))
         let model = try #require(reopened.subagentCopies().first?.copy)
         #expect(reopened.copyState(of: model) != .working)
@@ -1208,7 +1214,7 @@ struct SubagentCopiesTests {
         let tab = fixture.project.addTab(in: fixture.project.main.path, kind: .shell, start: nil)
         let pane = try #require(tab.orderedPanes.first)
         let session = "6c2b8e1d-0000-4a5b-9c8d-000000000004"
-        fixture.disk.app.handle(HookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
         let died = try await makeCopy(fixture, name: "died", session: session, tab: tab)
         await fixture.project.refreshGit()
         #expect(await settled(fixture))
@@ -1247,13 +1253,13 @@ struct SubagentCopiesTests {
         let pane = try #require(tab.agentPane)
         #expect(await eventuallyOnDisk { pane.command != nil })
         let session = try #require(pane.sessionID)
-        fixture.disk.app.handle(HookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
         let entered = try await makeCopy(fixture, name: "own", session: session, tab: tab)
         await fixture.project.refreshGit()
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: entered)))
         fixture.disk.app.handle(
-            HookEvent(name: .sessionEnd, sessionID: session, agentID: pane.agentID, reason: "prompt_input_exit")
+            ClaudeHookEvent(name: .sessionEnd, sessionID: session, agentID: pane.agentID, reason: "prompt_input_exit")
         )
         #expect(pane.exit == nil)
         #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: entered)) })
@@ -1266,13 +1272,13 @@ struct SubagentCopiesTests {
         let pane = try #require(tab.agentPane)
         #expect(await eventuallyOnDisk { pane.command != nil })
         let session = try #require(pane.sessionID)
-        fixture.disk.app.handle(HookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
         let entered = try await makeCopy(fixture, name: "exiting", session: session, tab: tab)
         await fixture.project.refreshGit()
         // What keeps it at SessionEnd, as the exiting claude still in it would.
         try fixture.disk.write("notes.txt", "wip\n", in: URL(filePath: entered))
         fixture.disk.app.handle(
-            HookEvent(name: .sessionEnd, sessionID: session, agentID: pane.agentID, reason: "prompt_input_exit")
+            ClaudeHookEvent(name: .sessionEnd, sessionID: session, agentID: pane.agentID, reason: "prompt_input_exit")
         )
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: entered)))
@@ -1288,8 +1294,8 @@ struct SubagentCopiesTests {
         let pane = try #require(tab.agentPane)
         #expect(await eventuallyOnDisk { pane.command != nil })
         let session = try #require(pane.sessionID)
-        fixture.disk.app.handle(HookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
-        fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: session, agentID: pane.agentID))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: session, agentID: pane.agentID))
         let entered = try await makeCopy(fixture, name: "again", session: session, tab: tab)
         await fixture.project.refreshGit()
         // Uncommitted work keeps it when its claude dies.
@@ -1324,16 +1330,20 @@ struct SubagentCopiesTests {
         var activity = SubagentActivity()
         // `claude -r` of the session in a second pane, which does not fork it.
         for pane in ["pane-1", "pane-2"] {
-            activity.record(HookEvent(name: .sessionStart, sessionID: Self.session, agentID: pane))
+            activity.record(ClaudeHookEvent(name: .sessionStart, sessionID: Self.session, agentID: pane))
         }
-        activity.record(HookEvent(name: .subagentStart, sessionID: Self.session, agentID: "pane-1", subagentID: "a60"))
-        activity.record(HookEvent(name: .subagentStart, sessionID: Self.session, agentID: "pane-2", subagentID: "a61"))
+        activity.record(
+            ClaudeHookEvent(name: .subagentStart, sessionID: Self.session, agentID: "pane-1", subagentID: "a60")
+        )
+        activity.record(
+            ClaudeHookEvent(name: .subagentStart, sessionID: Self.session, agentID: "pane-2", subagentID: "a61")
+        )
         activity.endPane("pane-1", session: Self.session)
         #expect(activity.running == ["a61"])
         #expect(activity.mayWork(in: marker, at: path, liveSessions: [Self.session]))
 
         activity.record(
-            HookEvent(name: .sessionEnd, sessionID: Self.session, agentID: "pane-2", reason: "prompt_input_exit")
+            ClaudeHookEvent(name: .sessionEnd, sessionID: Self.session, agentID: "pane-2", reason: "prompt_input_exit")
         )
         #expect(activity.running.isEmpty)
         #expect(!activity.mayWork(in: marker, at: path, liveSessions: []))
@@ -1348,7 +1358,7 @@ struct SubagentCopiesTests {
         #expect(await eventuallyOnDisk { pane.command != nil })
         // `claude -r` of the shell's session in Drakkar's own pane.
         fixture.disk.app.handle(
-            HookEvent(name: .sessionStart, sessionID: Self.session, agentID: pane.agentID, source: "resume")
+            ClaudeHookEvent(name: .sessionStart, sessionID: Self.session, agentID: pane.agentID, source: "resume")
         )
         send(fixture, .subagentStart, subagent: "a63")
         let running = try await makeCopy(fixture, name: "agent-a63")

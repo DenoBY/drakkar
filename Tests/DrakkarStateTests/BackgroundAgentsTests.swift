@@ -18,7 +18,7 @@ struct BackgroundAgentsTests {
 
         func send(_ name: HookEvent.Name, subagent: String? = nil, tool: String? = nil, source: String? = nil) {
             harness.store.handle(
-                HookEvent(
+                ClaudeHookEvent(
                     name: name,
                     sessionID: "s1",
                     agentID: pane.agentID,
@@ -31,7 +31,7 @@ struct BackgroundAgentsTests {
 
         /// Sends a hook input as Claude Code writes it.
         func post(_ json: String) throws {
-            harness.store.handle(try HookEvent(json: Data(json.utf8), agentID: pane.agentID))
+            harness.store.handle(try ClaudeHookEvent(json: Data(json.utf8), agentID: pane.agentID))
         }
 
         /// The bodies of the notifications posted so far.
@@ -44,7 +44,7 @@ struct BackgroundAgentsTests {
         let project = await harness.open()
         let tab = project.newTab(.claude)
         let pane = try #require(tab.agentPane)
-        harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
         project.newTab(.shell)
         harness.store.isActive = false
         return Agent(harness: harness, project: project, tab: tab, pane: pane)
@@ -191,7 +191,7 @@ struct BackgroundAgentsTests {
         #expect(agent.pane.status == .working)
         // Its call returned the answer; the SubagentStop got lost.
         agent.harness.store.handle(
-            HookEvent(
+            ClaudeHookEvent(
                 name: .postToolUse,
                 sessionID: "s1",
                 agentID: agent.pane.agentID,
@@ -238,18 +238,20 @@ struct BackgroundAgentsTests {
 
     @Test("A prompt Claude Code injects is told from the user's")
     func injectedPrompt() throws {
-        func prompt(_ source: String?) throws -> HookEvent {
+        func prompt(_ source: String?) throws -> ClaudeHookEvent {
             var fields = #"{"hook_event_name":"UserPromptSubmit","session_id":"s1","prompt":"x""#
             if let source { fields += #","source":"\#(source)""# }
-            return try HookEvent(json: Data((fields + "}").utf8))
+            return try ClaudeHookEvent(json: Data((fields + "}").utf8))
         }
         #expect(try prompt("system").isInjectedPrompt)
         #expect(try !prompt("user").isInjectedPrompt)
         #expect(try !prompt("sdk").isInjectedPrompt)
         #expect(try !prompt(nil).isInjectedPrompt)
         // Claude Code 2.1.303 sends no source: its wake-up is the task-notification XML.
-        #expect(try HookEvent(json: Data(Real.wakeUp("a1").utf8)).isInjectedPrompt)
-        #expect(try !HookEvent(json: Data(Real.prompt("Check <task-notification> handling").utf8)).isInjectedPrompt)
+        #expect(try ClaudeHookEvent(json: Data(Real.wakeUp("a1").utf8)).isInjectedPrompt)
+        #expect(
+            try !ClaudeHookEvent(json: Data(Real.prompt("Check <task-notification> handling").utf8)).isInjectedPrompt
+        )
     }
 
     // MARK: - Hook inputs as Claude Code 2.1.303 sends them
@@ -264,11 +266,11 @@ struct BackgroundAgentsTests {
             {"id":"s9","type":"subagent","status":"running","description":"main","agent_type":"main-session"},
             "odd"]
             """
-        let stop = try HookEvent(json: Data(Real.stop(tasks: tasks).utf8))
+        let stop = try ClaudeHookEvent(json: Data(Real.stop(tasks: tasks).utf8))
         #expect(stop.backgroundAgents == ["a1", "a2"])
-        let none = try HookEvent(json: Data(Real.stop(tasks: "[]").utf8))
+        let none = try ClaudeHookEvent(json: Data(Real.stop(tasks: "[]").utf8))
         #expect(none.backgroundAgents == [])
-        let older = try HookEvent(json: Data(Real.stop(tasks: nil).utf8))
+        let older = try ClaudeHookEvent(json: Data(Real.stop(tasks: nil).utf8))
         #expect(older.backgroundAgents == nil)
     }
 
@@ -278,7 +280,7 @@ struct BackgroundAgentsTests {
             #"{"id":"a9","type":"subagent","status":"running","description":"reviewer@main","agent_type":"reviewer"}"#
         let subagent =
             #"{"id":"a1","type":"subagent","status":"running","description":"Write tests","agent_type":"general-purpose"}"#
-        let both = try HookEvent(json: Data(Real.stop(tasks: "[\(observer),\(subagent)]").utf8))
+        let both = try ClaudeHookEvent(json: Data(Real.stop(tasks: "[\(observer),\(subagent)]").utf8))
         #expect(both.backgroundAgents == ["a1"])
 
         let agent = try await agent()

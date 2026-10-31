@@ -43,7 +43,7 @@ struct CopyOwnerTests {
 
     private func start(_ session: String, in tab: TabModel, _ fixture: Fixture) throws {
         let pane = try fixture.pane(of: tab)
-        fixture.disk.app.handle(HookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
     }
 
     /// Runs the hook as Claude Code does for `session`, from the pane `pane` when it names one, commits

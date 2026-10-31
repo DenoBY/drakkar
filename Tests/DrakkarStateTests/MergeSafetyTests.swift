@@ -53,7 +53,7 @@ struct MergeSafetyTests {
         let fixture = try await fixture()
         let head = try await fixture.disk.git("rev-parse", "HEAD", in: fixture.workspace.path)
         await fixture.review.beginMerge(fixture.workspace)
-        fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.agent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.agent))
         await fixture.review.runMerge(.rebase, deleteAfter: false)
         #expect(
             fixture.review.notice

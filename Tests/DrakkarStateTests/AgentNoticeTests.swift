@@ -20,19 +20,19 @@ struct AgentNoticeTests {
         let project = await harness.open()
         let tab = project.newTab(.claude)
         guard let pane = tab.agentPane else { return nil }
-        harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
         project.newTab(.shell)
         return HiddenAgent(project: project, tab: tab, pane: pane)
     }
 
     private func askPermission(_ harness: Harness, _ pane: PaneModel) {
         harness.store.handle(
-            HookEvent(
+            ClaudeHookEvent(
                 name: .permissionRequest,
                 sessionID: "s1",
                 agentID: pane.agentID,
                 toolName: "Bash",
-                toolInput: HookEvent.ToolInput(command: "npm test")
+                toolInput: ClaudeHookEvent.ToolInput(command: "npm test")
             )
         )
     }
@@ -118,8 +118,8 @@ struct AgentNoticeTests {
         #expect(harness.store.notices.isEmpty)
 
         project.activate(shell)
-        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID))
-        harness.store.handle(HookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
         let notice = try #require(harness.store.notices.first)
         #expect(notice.body == "Finished")
         project.mode = .review
@@ -158,7 +158,7 @@ struct AgentNoticeTests {
         project.newTab(.shell)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
-        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "kept", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "kept", agentID: pane.agentID))
         let state = harness.store.snapshot()
 
         let again = Harness()
@@ -175,17 +175,19 @@ struct AgentNoticeTests {
         restored.activate(try #require(restored.tabs.first { $0.agentPane == nil }))
         again.store.isActive = false
 
-        again.store.handle(HookEvent(name: .sessionStart, sessionID: "kept", agentID: agent.agentID, source: "resume"))
-        again.store.handle(HookEvent(name: .stop, sessionID: "kept", agentID: agent.agentID))
         again.store.handle(
-            HookEvent(name: .permissionRequest, sessionID: "kept", agentID: agent.agentID, toolName: "Bash")
+            ClaudeHookEvent(name: .sessionStart, sessionID: "kept", agentID: agent.agentID, source: "resume")
+        )
+        again.store.handle(ClaudeHookEvent(name: .stop, sessionID: "kept", agentID: agent.agentID))
+        again.store.handle(
+            ClaudeHookEvent(name: .permissionRequest, sessionID: "kept", agentID: agent.agentID, toolName: "Bash")
         )
         #expect(agent.status == .needsYou)
         try await Task.sleep(for: .milliseconds(50))
         #expect(again.notifier.posted.withLock { $0.isEmpty })
 
-        again.store.handle(HookEvent(name: .postToolUse, sessionID: "kept", agentID: agent.agentID))
-        again.store.handle(HookEvent(name: .stop, sessionID: "kept", agentID: agent.agentID))
+        again.store.handle(ClaudeHookEvent(name: .postToolUse, sessionID: "kept", agentID: agent.agentID))
+        again.store.handle(ClaudeHookEvent(name: .stop, sessionID: "kept", agentID: agent.agentID))
         #expect(await eventually { again.notifier.posted.withLock { $0.map(\.body) } == ["Finished"] })
     }
 }

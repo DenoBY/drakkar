@@ -37,14 +37,14 @@ struct ShellAgentTests {
         let setup = try await shellPane()
         let (store, pane) = (setup.harness.store, setup.pane)
         store.isActive = false
-        store.handle(HookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID, source: "startup"))
+        store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID, source: "startup"))
         #expect(pane.kind == .claude)
         #expect(pane.isInShell)
         #expect(setup.tab.primaryKind == .claude)
         #expect(pane.sessionID == "s1")
         #expect(pane.persistedState.kind == .shell)
         store.handle(
-            HookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID, sessionTitle: "Fix login")
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID, sessionTitle: "Fix login")
         )
         #expect(setup.project.counts.working == 1)
         #expect(pane.sessionTitle == "Fix login")
@@ -52,23 +52,25 @@ struct ShellAgentTests {
             pane.persistedState
                 == PaneState(kind: .claude, directory: pane.directory, sessionID: "s1", lastActivity: pane.lastActivity)
         )
-        store.handle(HookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
+        store.handle(ClaudeHookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
         #expect(await eventually { setup.harness.notifier.posted.withLock { $0.count } == 1 })
 
         // /clear ends one session and starts the next in the same claude.
-        store.handle(HookEvent(name: .sessionEnd, sessionID: "s1", agentID: pane.agentID, reason: "clear"))
-        store.handle(HookEvent(name: .sessionStart, sessionID: "s2", agentID: pane.agentID, source: "clear"))
+        store.handle(ClaudeHookEvent(name: .sessionEnd, sessionID: "s1", agentID: pane.agentID, reason: "clear"))
+        store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s2", agentID: pane.agentID, source: "clear"))
         #expect(pane.kind == .claude)
         #expect(pane.sessionID == "s2")
 
-        store.handle(HookEvent(name: .sessionEnd, sessionID: "s2", agentID: pane.agentID, reason: "prompt_input_exit"))
+        store.handle(
+            ClaudeHookEvent(name: .sessionEnd, sessionID: "s2", agentID: pane.agentID, reason: "prompt_input_exit")
+        )
         #expect(pane.kind == .shell)
         #expect(!pane.isInShell)
         #expect(pane.sessionID == nil)
         #expect(pane.status == .idle)
         #expect(pane.persistedState.kind == .shell)
         // A late event of the ended session does not bring the agent back.
-        store.handle(HookEvent(name: .stop, sessionID: "s2", agentID: pane.agentID))
+        store.handle(ClaudeHookEvent(name: .stop, sessionID: "s2", agentID: pane.agentID))
         #expect(pane.kind == .shell)
     }
 
@@ -78,14 +80,14 @@ struct ShellAgentTests {
         let (store, project, pane) = (setup.harness.store, setup.project, setup.pane)
         project.commandFinished(in: pane)
         #expect(pane.kind == .shell)
-        store.handle(HookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
         #expect(pane.kind == .claude)
         project.commandFinished(in: pane)
         #expect(pane.kind == .shell)
         #expect(pane.exit == nil)
 
         // The shell exiting while claude ran in it closes the pane as for any shell.
-        store.handle(HookEvent(name: .sessionStart, sessionID: "s3", agentID: pane.agentID))
+        store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s3", agentID: pane.agentID))
         project.paneExited(pane, code: 0)
         #expect(pane.exit == nil)
         project.paneRequestedClose(pane)
@@ -96,11 +98,11 @@ struct ShellAgentTests {
     func lateEventAfterCommandFinished() async throws {
         let setup = try await shellPane()
         let (store, project, pane) = (setup.harness.store, setup.project, setup.pane)
-        store.handle(HookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
         project.commandFinished(in: pane)
-        store.handle(HookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
+        store.handle(ClaudeHookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
         #expect(pane.kind == .shell)
-        store.handle(HookEvent(name: .sessionStart, sessionID: "s2", agentID: pane.agentID))
+        store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s2", agentID: pane.agentID))
         #expect(pane.kind == .claude)
     }
 }

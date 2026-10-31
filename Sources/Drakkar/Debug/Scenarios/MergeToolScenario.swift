@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarServices
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -94,7 +95,7 @@ enum MergeToolScenario {
         await s.shot("during-turn", of: window)
 
         try await s.prepare("claude finishes its turn (Stop)") {
-            s.app.store.handle(HookEvent(name: .stop, sessionID: "merge-tool", agentID: pane.agentID))
+            s.app.store.handle(ClaudeHookEvent(name: .stop, sessionID: "merge-tool", agentID: pane.agentID))
         }
 
         var tab: TabModel?

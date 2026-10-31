@@ -2,21 +2,21 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
-/// What a pane's hooks told about the background work of its agent: which subagents and other tasks run,
-/// and which subagent asks the user.
+/// What a pane's agent events told about the background work of its agent: which subagents and other tasks
+/// run, and which subagent asks the user.
 ///
 /// A subagent's own events do not change the pane's status, except a question or a permission prompt:
-/// the agent's turn ends with its own `Stop`, and while background subagents, shells, monitors or
+/// the agent's turn ends with its own end of turn, and while background subagents, shells, monitors or
 /// workflows still run the pane waits for them (`waiting · 2 agents · 1 shell`) instead of being done.
 ///
-/// The `background_tasks` list of `Stop` and `SubagentStop` is the truth about which run; `SubagentStart`
-/// and `SubagentStop` keep the set where an event has no list, and a lost `SubagentStop` (a subagent
-/// stopped from `/tasks`, one that failed) is corrected by the next list. No hook tells of a task's end:
-/// Claude Code wakes the agent with its result, and the next `Stop`'s list no longer has it.
+/// The ``BackgroundWork`` the end of a turn or of a subagent lists is the truth about which run; the start
+/// and end of subagents keep the set where an event has no list, and a lost end (a subagent stopped from
+/// `/tasks`, one that failed) is corrected by the next list. No event tells of a task's end: the agent
+/// wakes with its result, and the next list no longer has it.
 ///
-/// A subagent that ends its turn while a shell or monitor it started runs waits for it out of the list and
-/// starts again once it is done: it counts as a running agent, and its task is not counted on its own. A
-/// server it started is found like the agent's own and holds neither.
+/// A subagent that waits for a shell or monitor it started (``RunningTask/owner``) counts as a running
+/// agent, and its task is not counted on its own. A server it started is found like the agent's own and
+/// holds neither.
 ///
 /// A shell that serves (listens on a TCP port, such as `npm run dev`) never ends on its own: it is not
 /// waited for once found. A server binds within seconds of its start, so a shell that has not within
@@ -24,18 +24,16 @@ import Foundation
 /// ``AppStore/serverSettle`` with its processes quiet: a server waits for requests, while a test run that
 /// listens on a port of its own for a while keeps working and ends.
 struct PaneSubagents: Equatable {
-    /// Subagents that started (`SubagentStart`) or asked and have not stopped, by `agent_id`.
+    /// Subagents that started or asked and have not stopped, by id.
     private(set) var running: Set<String> = []
     /// The other background tasks of the last list, by id.
     private(set) var tasks: [String: BackgroundTaskKind] = [:]
     /// The commands of the shells of the last list, by id.
     private(set) var commands: [String: String] = [:]
-    /// Tasks the agent started with `Monitor`, which the list calls shells.
-    private(set) var monitors: Set<String> = []
     /// Shells found to serve.
     private(set) var servers: Set<String> = []
-    /// The subagent that started each task, when its hooks told.
-    private(set) var owners = BackgroundTaskOwners()
+    /// The subagent that started each task of the last list, by task id, when the agent told.
+    private(set) var taskOwners: [String: String] = [:]
     /// When each shell was first checked for a server.
     private(set) var probeStarts: [String: ContinuousClock.Instant] = [:]
     /// When each shell that listens on a port of its own was first found to with its processes quiet, in
@@ -49,10 +47,8 @@ struct PaneSubagents: Equatable {
     var statusUnderAsk: AgentStatus?
     /// What the agent itself asked under that question, while it was asking too.
     var askUnder: AgentAsk?
-    /// The background tasks the agent itself started since its last `Stop`, by id.
-    private(set) var startedInTurn: Set<String> = []
-    /// True from a `Stop` whose list misses a task started in its turn until the agent's next prompt: that
-    /// task ended in the turn, and Claude Code wakes the agent with its result right after.
+    /// True from an end of turn whose list misses a task started in its turn until the agent's next prompt:
+    /// that task ended in the turn, and the agent wakes with its result right after.
     private(set) var wakeExpected = false
 
     mutating func start(_ id: String) {
@@ -70,32 +66,22 @@ struct PaneSubagents: Equatable {
         if let stopping { running.remove(stopping) }
     }
 
-    /// Takes the session's other background tasks in flight that `event` lists, if it does, as the ones
-    /// that run, with the commands of its shells.
-    mutating func take(tasksOf event: HookEvent) {
-        guard let list = event.backgroundTasks else { return }
-        tasks = list
-        commands = event.backgroundCommands ?? [:]
-        monitors.formIntersection(list.keys)
+    /// Takes the session's other background tasks in flight that `work` lists as the ones that run, with
+    /// the commands of its shells and who started each.
+    mutating func take(tasksOf work: BackgroundWork) {
+        let list = work.tasks
+        tasks = list.mapValues(\.kind)
+        commands = list.compactMapValues(\.command)
+        taskOwners = list.compactMapValues(\.owner)
         servers.formIntersection(list.keys)
         probeStarts = probeStarts.filter { list[$0.key] != nil }
         listeningSince = listeningSince.filter { list[$0.key] != nil }
         processorTimes = processorTimes.filter { list[$0.key] != nil }
-        owners.take(event)
     }
 
-    /// Notes the task an event says the agent or one of its subagents started.
-    mutating func noteStartedTask(of event: HookEvent) {
-        owners.note(event)
-        // A subagent's task wakes that subagent, not the agent.
-        if event.subagentID == nil, let task = event.startedTaskID { startedInTurn.insert(task) }
-    }
-
-    /// Takes the end of the agent's turn whose `Stop` lists `running`, the background tasks that still run;
-    /// `nil` when it has no list.
-    mutating func endTurn(running: Set<String>?) {
-        wakeExpected = running.map { !startedInTurn.isSubset(of: $0) } ?? false
-        startedInTurn = []
+    /// Takes the end of the agent's turn; `wakeExpected` tells that a task it started in the turn ended.
+    mutating func endTurn(wakeExpected: Bool) {
+        self.wakeExpected = wakeExpected
     }
 
     /// Takes Claude Code's prompt that woke the agent: the wake it was expecting came.
@@ -105,12 +91,7 @@ struct PaneSubagents: Equatable {
 
     /// Forgets which tasks subagent `id` started: it is over, so a task of it still listed is the agent's.
     mutating func forgetTasks(of id: String) {
-        owners.forget(agent: id)
-    }
-
-    /// Notes that task `id` is a monitor.
-    mutating func noteMonitor(_ id: String) {
-        monitors.insert(id)
+        taskOwners = taskOwners.filter { $0.value != id }
     }
 
     /// Notes that the shells `ids` are checked for servers at `now`; the first check of each counts.
@@ -154,11 +135,9 @@ struct PaneSubagents: Equatable {
     }
 
     /// The background work as the user's prompt leaves it: nothing runs until the next list says so;
-    /// which tasks are monitors, which serve, since when each is checked and who started it is kept for it.
+    /// which tasks serve and since when each is checked is kept for it.
     func forgettingWork() -> PaneSubagents {
         var fresh = PaneSubagents()
-        fresh.monitors = monitors
-        fresh.owners = owners
         fresh.servers = servers
         fresh.probeStarts = probeStarts
         fresh.listeningSince = listeningSince
@@ -168,7 +147,7 @@ struct PaneSubagents: Equatable {
 
     /// Subagents that run or wait for a running task they started that does not serve.
     var workingAgents: Set<String> {
-        running.union(owners.agents(of: tasks.keys.filter { !servers.contains($0) }))
+        running.union(tasks.keys.filter { !servers.contains($0) }.compactMap { taskOwners[$0] })
     }
 
     /// True while background subagents or other tasks of the agent run that it waits for.
@@ -180,24 +159,20 @@ struct PaneSubagents: Equatable {
     /// as its subagent.
     var taskCounts: BackgroundTaskCounts {
         BackgroundTaskCounts(
-            tasks.compactMap { id, kind in
-                guard isOwnTask(id) else { return nil }
-                return monitors.contains(id) ? .monitor : kind
-            }
+            tasks.compactMap { id, kind in isOwnTask(id) ? kind : nil }
         )
     }
 
     /// Whether the agent waits for task `id` itself: no subagent started it and it does not serve.
     private func isOwnTask(_ id: String) -> Bool {
-        !servers.contains(id) && !owners.isSubagents(id)
+        !servers.contains(id) && taskOwners[id] == nil
     }
 
     /// The commands of the running shells to check for servers at `now`, by id: not found to serve, and
-    /// first checked less than `window` ago, not yet, or found to listen; monitors are left out, a subagent's
-    /// shells are not.
+    /// first checked less than `window` ago, not yet, or found to listen; a subagent's shells are among them.
     func shellsToProbe(at now: ContinuousClock.Instant, within window: Duration) -> [String: String] {
         commands.filter { id, _ in
-            tasks[id] == .shell && !monitors.contains(id) && !servers.contains(id)
+            tasks[id] == .shell && !servers.contains(id)
                 && (probeStarts[id].map { now - $0 < window } ?? true || listeningSince[id] != nil)
         }
     }
@@ -250,19 +225,17 @@ struct ProcessorReading: Equatable {
 }
 
 extension PaneModel {
-    /// Takes the status one of the agent's hook events or one of its subagents' says, and `ask`, what
-    /// the event asks of the user.
-    func applyStatus(of event: HookEvent, ask: AgentAsk?) {
-        if let monitor = event.monitorTaskID { subagents.noteMonitor(monitor) }
-        subagents.noteStartedTask(of: event)
+    /// Takes the status one of the agent's events or one of its subagents' says, and `ask`, what the event
+    /// asks of the user.
+    func applyStatus(of event: AgentEvent, ask: AgentAsk?) {
         if let id = event.subagentID {
             applySubagentStatus(of: event, id: id, ask: ask)
             return
         }
         let wasAsked = subagents.asking != nil
         noteSubagents(inOwn: event)
-        guard let reported = event.agentStatus else {
-            if event.name == .sessionEnd, wasAsked || status.isWaiting { setStatus(.idle, at: event) }
+        guard let reported = event.status else {
+            if event.endsSession, wasAsked || status.isWaiting { setStatus(.idle, at: event) }
             return
         }
         let own = subagents.resting(reported)
@@ -278,28 +251,29 @@ extension PaneModel {
     }
 
     /// Takes what an event of the agent itself tells about its subagents and its turn.
-    private func noteSubagents(inOwn event: HookEvent) {
-        switch event.name {
-        case .userPromptSubmit where !event.isInjectedPrompt:
-            // The user's prompt: a lost `SubagentStop` or a task's end must not keep the pane waiting;
-            // the next `Stop`'s list tells which still run. Claude Code's prompt that wakes the agent with
-            // a background task's result continues the work.
+    private func noteSubagents(inOwn event: AgentEvent) {
+        switch event.kind {
+        case .promptSubmitted(by: .user, _):
+            // The user's prompt: a lost end of a subagent or a task's end must not keep the pane waiting;
+            // the next list tells which still run. The agent's own prompt that wakes it with a background
+            // task's result continues the work.
             subagents = subagents.forgettingWork()
-        case .userPromptSubmit:
+        case .promptSubmitted:
             subagents.woke()
-        case .sessionEnd:
+        case .sessionEnded:
             subagents = PaneSubagents()
-        case .postToolUse where event.toolStatus == "completed":
-            // The `Agent` call returned its subagent's answer, even when its `SubagentStop` got lost.
-            if let id = event.toolAgentID {
+        case .helperLaunched(let launch) where launch.run == .finished:
+            // The call returned its subagent's answer, even when the subagent's end got lost.
+            if let id = launch.subagent {
                 subagents.stop(id)
                 subagents.forgetTasks(of: id)
             }
-        case .stop, .stopFailure:
-            if let list = event.backgroundAgents { subagents.take(list) }
-            subagents.take(tasksOf: event)
-            // A failed turn wakes nobody.
-            subagents.endTurn(running: event.name == .stop ? event.backgroundTasks.map { Set($0.keys) } : nil)
+        case .turnEnded(_, let work), .turnFailed(_, _, _, let work):
+            if let work {
+                subagents.take(work.agents)
+                subagents.take(tasksOf: work)
+            }
+            subagents.endTurn(wakeExpected: work?.wakeExpected ?? false)
             // A turn ends only once a foreground subagent's question is over: one still up is a
             // background subagent's.
             if let asker = subagents.asking, !subagents.running.contains(asker) { _ = subagents.endAsk() }
@@ -310,23 +284,25 @@ extension PaneModel {
 
     /// Takes an event of subagent `id`: its start and stop count, a question makes the pane need the
     /// user, the asker's next event takes that back.
-    private func applySubagentStatus(of event: HookEvent, id: String, ask: AgentAsk?) {
-        switch event.name {
-        case .subagentStart:
+    private func applySubagentStatus(of event: AgentEvent, id: String, ask: AgentAsk?) {
+        switch event.kind {
+        case .subagentStarted:
             subagents.start(id)
-        case .subagentStop:
+        case .subagentEnded(let work, _):
             subagents.stop(id)
-            if let list = event.backgroundAgents { subagents.take(list, stopping: id) }
-            subagents.take(tasksOf: event)
-        case .stopFailure:
-            // An API error ended it; no `SubagentStop` follows.
+            if let work {
+                subagents.take(work.agents, stopping: id)
+                subagents.take(tasksOf: work)
+            }
+        case .turnFailed:
+            // An API error ended it; no end of the subagent follows.
             subagents.stop(id)
         default:
             break
         }
-        if event.agentStatus == .needsYou {
+        if case .needsUser(let activity, _) = event.kind {
             subagents.ask(id, over: status, asking: self.ask)
-            statusDetail = event.toolName
+            statusDetail = activity
             setStatus(.needsYou, at: event)
             self.ask = ask
             return
@@ -366,7 +342,7 @@ extension PaneModel {
         lastActivity = Date()
     }
 
-    private func setStatus(_ new: AgentStatus, at event: HookEvent) {
+    private func setStatus(_ new: AgentStatus, at event: AgentEvent) {
         status = new
         hookStatusDate = event.receivedAt ?? Date()
         lastActivity = hookStatusDate

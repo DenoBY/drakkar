@@ -64,7 +64,7 @@ enum MergeSafetyScenario {
         }
         try await s.prepare("The user gives claude a task (UserPromptSubmit)") {
             s.app.store.handle(
-                HookEvent(name: .userPromptSubmit, sessionID: pane.sessionID ?? "work", agentID: pane.agentID)
+                ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.sessionID ?? "work", agentID: pane.agentID)
             )
         }
 
@@ -80,7 +80,7 @@ enum MergeSafetyScenario {
         try await rebaseRefused(working, repo: repo, main: main, window: window, s: s)
 
         try await s.prepare("claude ends its turn (Stop) and leaves an edit of \(file) uncommitted") {
-            s.app.store.handle(HookEvent(name: .stop, sessionID: pane.sessionID ?? "work", agentID: pane.agentID))
+            s.app.store.handle(ClaudeHookEvent(name: .stop, sessionID: pane.sessionID ?? "work", agentID: pane.agentID))
             try s.disk.write(draft, to: file, in: workspace.path)
         }
         try await s.step("Look at the workspace: its claude idle, \(file) changed", within: .seconds(30)) {

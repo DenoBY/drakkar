@@ -4,26 +4,26 @@ import Foundation
 extension AppStore {
     /// Returns the context a session or subagent starting in the pane `agentID` gets.
     ///
-    /// A session (`SessionStart`) gets the Always rules of its project's flow and, in a workspace of a folder
-    /// of several repositories, its projects. The rules stay out of subagents (`SubagentStart`): a role has
-    /// its own instructions. A session resumed, cleared or compacted also gets the reports of the workspaces
-    /// its agent created that it has not had yet (``missedReports(for:session:source:)``).
+    /// A session gets the Always rules of its project's flow and, in a workspace of a folder of several
+    /// repositories, its projects. The rules stay out of subagents: a role has its own instructions. A
+    /// session resumed, cleared or compacted also gets the reports of the workspaces its agent created that it
+    /// has not had yet (``missedReports(for:session:reason:)``).
     ///
     /// - Parameters:
     ///   - agentID: The pane.
-    ///   - event: `.sessionStart` or `.subagentStart`.
+    ///   - event: The start of a session or of a subagent.
     ///   - session: The session that starts, from the event.
-    ///   - source: Why the session starts, from the event.
+    ///   - reason: Why the session starts, from the event.
     /// - Returns: `nil` when there is nothing to add.
     func sessionStartContext(
         forAgent agentID: String,
-        event: HookEvent.Name,
+        event: AgentContextMoment,
         session: String? = nil,
-        source: String? = nil
+        reason: SessionStartReason? = nil
     ) async -> String? {
         guard event == .sessionStart, let place = place(ofAgent: agentID) else { return nil }
         let rules = flows.rulesContext(forProject: place.project.project.root)
-        let reports = session.flatMap { missedReports(for: place.pane, session: $0, source: source) }
+        let reports = session.flatMap { missedReports(for: place.pane, session: $0, reason: reason) }
         let parts = [groupSessionContext(place), rules, reports].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
     }

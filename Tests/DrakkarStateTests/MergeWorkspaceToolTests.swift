@@ -133,7 +133,7 @@ struct MergeWorkspaceToolTests {
     func mergedAndDeleted() async throws {
         let fixture = try await fixture()
         // A claude typed in the workspace's shell: its first event makes the pane an agent's.
-        fixture.disk.app.handle(HookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
         let shell = fixture.project.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
         let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
         #expect(!result.isError, "\(result.text)")
@@ -221,7 +221,7 @@ struct MergeWorkspaceToolTests {
     @Test("A workspace whose agent is working is not merged when the main checkout's agent asks")
     func refusedWhileItsAgentWorks() async throws {
         let fixture = try await fixture()
-        fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
         let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
         #expect(result.isError)
         #expect(result.text == "Not merged: \(fixture.workspace.name)'s agent is still working.")
@@ -234,8 +234,8 @@ struct MergeWorkspaceToolTests {
         let second = try #require(
             fixture.project.addTab(in: fixture.workspace.path, kind: .shell, start: nil).orderedPanes.first
         )
-        fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: "own", agentID: fixture.ownAgent))
-        fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: "second", agentID: second.agentID))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "own", agentID: fixture.ownAgent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "second", agentID: second.agentID))
         let result = await merge(fixture, [:], by: fixture.ownAgent)
         #expect(result.text == "Not merged: \(fixture.workspace.name)'s agent is still working.")
         #expect(read("work.txt", in: fixture.repo) == nil)
@@ -245,7 +245,7 @@ struct MergeWorkspaceToolTests {
     /// agent pane once it works and holds the workspace's agent.
     private func workingChild(_ fixture: Fixture) async throws -> PaneModel {
         let app = fixture.disk.app
-        app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
+        app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
         let earlier = Set(fixture.project.workspaces.map(\.path))
         let made = await fixture.broker.call(
             tool: DrakkarMCPTools.createWorkspaces,
@@ -256,7 +256,7 @@ struct MergeWorkspaceToolTests {
         #expect(await eventuallyOnDisk { fixture.project.creatingWorkspaces.isEmpty })
         let child = try #require(fixture.project.workspaces.first { !earlier.contains($0.path) })
         let pane = try #require(fixture.project.tabs(for: child).first?.agentPane)
-        app.handle(HookEvent(name: .userPromptSubmit, sessionID: "form", agentID: pane.agentID))
+        app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "form", agentID: pane.agentID))
         let own = try #require(app.place(ofAgent: fixture.ownAgent)?.pane)
         #expect(await eventuallyOnDisk { own.holdingWorkspaces == 1 })
         return pane
@@ -266,7 +266,7 @@ struct MergeWorkspaceToolTests {
     func refusedWhileItsAgentWaitsForWorkspaces() async throws {
         let fixture = try await fixture()
         _ = try await workingChild(fixture)
-        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
         let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
         #expect(result.isError)
         #expect(result.text == "Not merged: \(fixture.workspace.name)'s agent is waiting for 1 workspace.")
@@ -289,11 +289,11 @@ struct MergeWorkspaceToolTests {
             ([subagent, shell], "\(name)'s agent is still working."),
         ]
         for (tasks, reason) in cases {
-            app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
+            app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
             let stop =
                 #"{"hook_event_name":"Stop","session_id":"ws","stop_hook_active":false,"#
                 + #""background_tasks":[\#(tasks.joined(separator: ","))]}"#
-            app.handle(try HookEvent(json: Data(stop.utf8), agentID: fixture.ownAgent))
+            app.handle(try ClaudeHookEvent(json: Data(stop.utf8), agentID: fixture.ownAgent))
             let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
             #expect(result.isError)
             #expect(result.text == "Not merged: \(reason)")
@@ -303,7 +303,7 @@ struct MergeWorkspaceToolTests {
 
         // The shell is done: woken by its result, the agent ends its turn with nothing in flight.
         let done = #"{"hook_event_name":"Stop","session_id":"ws","stop_hook_active":false,"background_tasks":[]}"#
-        app.handle(try HookEvent(json: Data(done.utf8), agentID: fixture.ownAgent))
+        app.handle(try ClaudeHookEvent(json: Data(done.utf8), agentID: fixture.ownAgent))
         let merged = await merge(fixture, ["workspace": .string(fixture.name)])
         #expect(!merged.isError, "\(merged.text)")
     }
@@ -314,7 +314,7 @@ struct MergeWorkspaceToolTests {
         let agent = fixture.ownAgent
         let app = fixture.disk.app
         func post(_ json: String) throws {
-            app.handle(try HookEvent(json: Data(json.utf8), agentID: agent))
+            app.handle(try ClaudeHookEvent(json: Data(json.utf8), agentID: agent))
         }
         let session = #""session_id":"ws","cwd":"/tmp/ws""#
         let running = #"[{"id":"b1","type":"shell","status":"running","description":"checks","command":"make"}]"#
@@ -340,13 +340,13 @@ struct MergeWorkspaceToolTests {
         let child = try await workingChild(fixture)
         let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
         #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
-        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
         // Longer than the turn's settle: the deletion would have run by now.
         try await Task.sleep(for: ReviewStore.turnSettle + .milliseconds(500))
         #expect(fixture.disk.exists(fixture.workspace.path))
         #expect(fixture.review.deferredDeletes[fixture.ownAgent] != nil)
 
-        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "form", agentID: child.agentID))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "form", agentID: child.agentID))
         #expect(await eventuallyOnDisk { !fixture.disk.exists(fixture.workspace.path) })
     }
 
@@ -356,9 +356,9 @@ struct MergeWorkspaceToolTests {
         let child = try await workingChild(fixture)
         let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
         #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
-        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
         fixture.disk.app.handle(
-            HookEvent(name: .stopFailure, sessionID: "form", agentID: child.agentID, error: "rate_limit")
+            ClaudeHookEvent(name: .stopFailure, sessionID: "form", agentID: child.agentID, error: "rate_limit")
         )
         let own = try #require(fixture.disk.app.place(ofAgent: fixture.ownAgent)?.pane)
         #expect(await eventuallyOnDisk { own.displayStatus == .error })
@@ -381,16 +381,16 @@ struct MergeWorkspaceToolTests {
         let app = fixture.disk.app
         app.agentWakeGrace = .milliseconds(50)
         let child = try await workingChild(fixture)
-        app.handle(HookEvent(name: .subagentStart, sessionID: "ws", agentID: fixture.ownAgent, subagentID: "a1"))
+        app.handle(ClaudeHookEvent(name: .subagentStart, sessionID: "ws", agentID: fixture.ownAgent, subagentID: "a1"))
         let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
         #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
-        app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
-        app.handle(HookEvent(name: .stopFailure, sessionID: "form", agentID: child.agentID, error: "rate_limit"))
+        app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        app.handle(ClaudeHookEvent(name: .stopFailure, sessionID: "form", agentID: child.agentID, error: "rate_limit"))
         let own = try #require(app.place(ofAgent: fixture.ownAgent)?.pane)
         #expect(await eventuallyOnDisk { own.statusWord == "waiting · 1 agent" })
         #expect(fixture.review.deferredDeletes[fixture.ownAgent] != nil)
 
-        app.handle(HookEvent(name: .subagentStop, sessionID: "ws", agentID: fixture.ownAgent, subagentID: "a1"))
+        app.handle(ClaudeHookEvent(name: .subagentStop, sessionID: "ws", agentID: fixture.ownAgent, subagentID: "a1"))
         #expect(await eventuallyOnDisk { own.displayStatus == .error })
         #expect(await eventuallyOnDisk { fixture.review.deferredDeletes[fixture.ownAgent] == nil })
         // Longer than the turn's settle: a deletion would have run by now.
@@ -408,7 +408,7 @@ struct MergeWorkspaceToolTests {
         let otherTab = project.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
         project.activate(tab)
         let split = try #require(project.openShellOnTheRight())
-        fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
         let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
         #expect(!result.isError, "\(result.text)")
         #expect(
@@ -421,7 +421,7 @@ struct MergeWorkspaceToolTests {
             return
         }
 
-        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
         #expect(await eventuallyOnDisk { !fixture.disk.exists(fixture.workspace.path) })
         let review = fixture.review
         // The deletion ends with its refresh, which takes the row away.
@@ -456,7 +456,7 @@ struct MergeWorkspaceToolTests {
         let app = fixture.disk.app
         // As Claude Code 2.1.303 sends them: prompts without `source`, stops with `background_tasks`.
         func post(_ json: String) throws {
-            app.handle(try HookEvent(json: Data(json.utf8), agentID: agent))
+            app.handle(try ClaudeHookEvent(json: Data(json.utf8), agentID: agent))
         }
         let session = #""session_id":"ws","cwd":"/tmp/ws""#
         let running = #"[{"id":"a1","type":"subagent","status":"running","description":"Docs"}]"#
@@ -488,7 +488,7 @@ struct MergeWorkspaceToolTests {
         let agent = fixture.ownAgent
         let app = fixture.disk.app
         func post(_ json: String) throws {
-            app.handle(try HookEvent(json: Data(json.utf8), agentID: agent))
+            app.handle(try ClaudeHookEvent(json: Data(json.utf8), agentID: agent))
         }
         let session = #""session_id":"ws","cwd":"/tmp/ws""#
         let running = #"[{"id":"a1","type":"subagent","status":"running","description":"Docs"}]"#
@@ -511,7 +511,7 @@ struct MergeWorkspaceToolTests {
         let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
         #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
         try fixture.disk.write("late.txt", "late\n", in: fixture.workspace.path)
-        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
         let review = fixture.review
         let kept = await eventuallyOnDisk {
             if case .failure(let title, _)? = review.notice { return title.hasSuffix("kept") }
@@ -534,13 +534,13 @@ struct MergeWorkspaceToolTests {
         let result = await merge(fixture, ["delete": true], by: agent)
         #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
         // Esc, then a new prompt: that turn never sent Stop.
-        fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: agent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: agent))
         guard case .failure(let title, _)? = fixture.review.notice else {
             Issue.record("expected the kept notice, got \(String(describing: fixture.review.notice))")
             return
         }
         #expect(title == "Merged; \(fixture.workspace.name) kept")
-        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: agent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: agent))
         _ = await eventuallyOnDisk { !fixture.review.isRunning }
         #expect(fixture.disk.exists(fixture.workspace.path))
 
@@ -550,8 +550,8 @@ struct MergeWorkspaceToolTests {
         await refresh(fixture.project)
         let again = await merge(fixture, ["delete": true], by: agent)
         #expect(again.text.contains("Deleted when this turn ends."), "\(again.text)")
-        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: agent))
-        fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: agent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: agent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: agent))
         _ = await eventuallyOnDisk { !fixture.review.isRunning }
         #expect(fixture.disk.exists(fixture.workspace.path))
         #expect(fixture.project.tabs(for: fixture.workspace).first?.retirement == nil)
@@ -563,7 +563,7 @@ struct MergeWorkspaceToolTests {
         let agent = fixture.ownAgent
         _ = await merge(fixture, ["delete": true], by: agent)
         let added = fixture.project.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
-        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: agent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: agent))
         let review = fixture.review
         #expect(await eventuallyOnDisk { review.deferredDeletes.isEmpty && !review.isRunning })
         guard case .failure(let title, let detail)? = review.notice else {
@@ -581,7 +581,7 @@ struct MergeWorkspaceToolTests {
         await refresh(fixture.project)
         _ = await merge(fixture, ["delete": true], by: agent)
         await review.beginDelete(fixture.workspace)
-        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: agent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: agent))
         #expect(await eventuallyOnDisk { review.deferredDeletes.isEmpty && !review.isRunning })
         guard case .failure(_, let reason)? = review.notice else { return }
         #expect(reason == "It is open in Review's Delete dialog.")
@@ -594,7 +594,7 @@ struct MergeWorkspaceToolTests {
         let project = fixture.project
         let tab = try #require(project.tabs(for: fixture.workspace).first)
         _ = await merge(fixture, ["delete": true], by: fixture.ownAgent)
-        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
         #expect(await eventuallyOnDisk { !fixture.disk.exists(fixture.workspace.path) })
         #expect(tab.retirement != nil)
         #expect(project.split(.sideBySide, kind: .shell, in: tab) == nil)
@@ -617,7 +617,7 @@ struct MergeWorkspaceToolTests {
     func retiredPaneHasNoTools() async throws {
         let fixture = try await fixture()
         _ = await merge(fixture, ["delete": true], by: fixture.ownAgent)
-        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
         #expect(await eventuallyOnDisk { !fixture.disk.exists(fixture.workspace.path) })
         let list = await fixture.broker.call(
             tool: DrakkarMCPTools.listWorkspaces,
@@ -921,7 +921,7 @@ struct MergeWorkspaceToolTests {
         await refresh(fixture.project)
         let childTab = try #require(fixture.project.tabs(for: child).first)
         let childAgent = try #require(childTab.agentPane)
-        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "child", agentID: childAgent.agentID))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "child", agentID: childAgent.agentID))
         let childName = fixture.project.toolName(of: child)
 
         let result = await merge(fixture, ["workspace": .string(childName), "delete": true], by: fixture.ownAgent)
@@ -962,7 +962,7 @@ struct MergeWorkspaceToolTests {
         try await fixture.disk.commitAll("form", in: child.path)
         await refresh(fixture.project)
         let childAgent = try #require(fixture.project.tabs(for: child).first?.agentPane)
-        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "child", agentID: childAgent.agentID))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "child", agentID: childAgent.agentID))
 
         let result = await merge(
             fixture,

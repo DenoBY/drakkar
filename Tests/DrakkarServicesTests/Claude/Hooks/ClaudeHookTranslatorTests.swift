@@ -1,0 +1,162 @@
+import DrakkarCore
+import Foundation
+import Testing
+
+@testable import DrakkarServices
+
+/// One translator for a whole test, as the hook server keeps one.
+private final class Translator {
+    private var translator = ClaudeHookTranslator()
+
+    func translate(_ event: ClaudeHookEvent) -> AgentEvent? {
+        translator.translate(event)
+    }
+}
+
+@Suite("Claude hooks as agent events")
+struct ClaudeHookTranslatorTests {
+    private static func hook(_ name: String, session: String = "s1", _ fields: String = "") throws -> ClaudeHookEvent {
+        let extra = fields.isEmpty ? "" : ",\(fields)"
+        let json = #"{"hook_event_name":"\#(name)","session_id":"\#(session)","cwd":"/tmp/repo"\#(extra)}"#
+        return try ClaudeHookEvent(json: Data(json.utf8), agentID: "pane-1")
+    }
+
+    /// The `PostToolUse` of a `Bash` call run in the background as task `id`, by subagent `agent` or the agent.
+    private static func backgroundShell(_ id: String, by agent: String? = nil, session: String = "s1") throws
+        -> ClaudeHookEvent
+    {
+        let owner = agent.map { #""agent_id":"\#($0)","# } ?? ""
+        return try hook(
+            "PostToolUse",
+            session: session,
+            owner + #""tool_name":"Bash","tool_response":{"backgroundTaskId":"\#(id)"}"#
+        )
+    }
+
+    private static func shell(_ id: String) -> String {
+        #"{"id":"\#(id)","type":"shell","status":"running","command":"make"}"#
+    }
+
+    private static func stop(_ tasks: [String], session: String = "s1") throws -> ClaudeHookEvent {
+        try hook("Stop", session: session, #""background_tasks":[\#(tasks.joined(separator: ","))]"#)
+    }
+
+    @Test("Every hook Drakkar follows comes out as its agent event, with the pane, session and subagent")
+    func kinds() throws {
+        let translator = Translator()
+        func kind(_ name: String, _ fields: String = "") throws -> AgentEvent.Kind? {
+            try translator.translate(Self.hook(name, fields))?.kind
+        }
+        #expect(
+            try kind("SessionStart", #""source":"compact","session_title":"Fix""#)
+                == .sessionStarted(reason: .compact, title: "Fix")
+        )
+        #expect(try kind("SessionStart", #""source":"other""#) == .sessionStarted(reason: .startup, title: nil))
+        #expect(try kind("SessionEnd", #""reason":"clear""#) == .sessionEnded(reason: .clear))
+        #expect(try kind("SessionEnd", #""reason":"logout""#) == .sessionEnded(reason: .exit))
+        #expect(try kind("UserPromptSubmit", #""prompt":"Hi""#) == .promptSubmitted(by: .user, title: nil))
+        #expect(
+            try kind("UserPromptSubmit", #""prompt":"<task-notification>x""#) == .promptSubmitted(by: .wake, title: nil)
+        )
+        #expect(try kind("PreToolUse", #""tool_name":"Bash""#) == .working(activity: "Bash"))
+        #expect(try kind("PostToolUse", #""tool_name":"Bash""#) == .working(activity: nil))
+        #expect(
+            try kind("PermissionRequest", #""tool_name":"Read""#)
+                == .needsUser(activity: "Read", ask: AgentAsk.Draft(verb: .use, subject: .text("Read")))
+        )
+        #expect(try kind("Elicitation") == .needsUser(activity: nil, ask: nil))
+        #expect(
+            try kind("StopFailure", #""error":"rate_limit","error_details":"429""#)
+                == .turnFailed(error: "rate_limit", details: "429", lastMessage: nil, work: nil)
+        )
+        #expect(try kind("Notification") == nil)
+        let launched = #""tool_name":"Agent","tool_response":{"status":"async_launched","agentId":"a1"}"#
+        #expect(try kind("PostToolUse", launched) == .helperLaunched(HelperLaunch(subagent: "a1", run: .background)))
+
+        let event = try #require(translator.translate(Self.hook("SubagentStart", #""agent_id":"a1""#)))
+        #expect(event.kind == .subagentStarted)
+        #expect(event.agent == .claude)
+        #expect(event.paneID == "pane-1")
+        #expect(event.subagentID == "a1")
+        #expect(event.cwd == URL(filePath: "/tmp/repo", directoryHint: .isDirectory))
+    }
+
+    @Test("A subagent's end in a folder named for its copy may be in its copy")
+    func subagentInCopy() throws {
+        let translator = Translator()
+        let inCopy = try ClaudeHookEvent(
+            json: Data(
+                #"{"hook_event_name":"SubagentStop","session_id":"s1","agent_id":"a1","cwd":"/w/agent-a1/src"}"#.utf8
+            )
+        )
+        let elsewhere = try ClaudeHookEvent(
+            json: Data(#"{"hook_event_name":"SubagentStop","session_id":"s1","agent_id":"a1","cwd":"/w/repo"}"#.utf8)
+        )
+        #expect(translator.translate(inCopy)?.kind == .subagentEnded(work: nil, maybeInCopy: true))
+        #expect(translator.translate(elsewhere)?.kind == .subagentEnded(work: nil, maybeInCopy: false))
+    }
+
+    @Test("A listed task a subagent started names it; once its call returned the answer, the task is the agent's")
+    func taskOwners() throws {
+        let translator = Translator()
+        _ = try translator.translate(Self.backgroundShell("b1", by: "a1"))
+        let work = try #require(translator.translate(Self.stop([Self.shell("b1")]))?.work)
+        #expect(work.tasks == ["b1": RunningTask(kind: .shell, command: "make", owner: "a1")])
+        #expect(work.agentsInFlight == ["a1"])
+
+        let answered = #""tool_name":"Agent","tool_response":{"status":"completed","agentId":"a1"}"#
+        #expect(
+            try translator.translate(Self.hook("PostToolUse", answered))?.kind
+                == .helperLaunched(HelperLaunch(subagent: "a1", run: .finished))
+        )
+        let after = try #require(translator.translate(Self.stop([Self.shell("b1")]))?.work)
+        #expect(after.tasks["b1"]?.owner == nil)
+        #expect(after.agentsInFlight.isEmpty)
+    }
+
+    @Test("A session's end forgets which tasks its subagents started; another session's are kept")
+    func sessionEndForgetsOwners() throws {
+        let translator = Translator()
+        _ = try translator.translate(Self.backgroundShell("b1", by: "a1", session: "s1"))
+        _ = try translator.translate(Self.backgroundShell("b2", by: "a2", session: "s2"))
+        _ = try translator.translate(Self.hook("SessionEnd", session: "s1", #""reason":"prompt_input_exit""#))
+        #expect(try translator.translate(Self.stop([Self.shell("b1")], session: "s1"))?.work?.tasks["b1"]?.owner == nil)
+        #expect(
+            try translator.translate(Self.stop([Self.shell("b2")], session: "s2"))?.work?.tasks["b2"]?.owner == "a2"
+        )
+    }
+
+    @Test("The Monitor tool's task, listed as a shell, is a monitor")
+    func monitor() throws {
+        let translator = Translator()
+        _ = try translator.translate(
+            Self.hook("PostToolUse", #""tool_name":"Monitor","tool_response":{"taskId":"m1"}"#)
+        )
+        let work = try #require(translator.translate(Self.stop([Self.shell("m1"), Self.shell("b1")]))?.work)
+        #expect(work.tasks["m1"]?.kind == .monitor)
+        #expect(work.tasks["b1"]?.kind == .shell)
+    }
+
+    @Test("A task the agent started in its turn and missing from its Stop's list wakes it; a failed turn wakes nobody")
+    func wakeExpected() throws {
+        let translator = Translator()
+        _ = try translator.translate(Self.backgroundShell("b1"))
+        #expect(try translator.translate(Self.stop([Self.shell("b1")]))?.work?.wakeExpected == false)
+        _ = try translator.translate(Self.backgroundShell("b2"))
+        #expect(try translator.translate(Self.stop([]))?.work?.wakeExpected == true)
+        // The next turn started nothing.
+        #expect(try translator.translate(Self.stop([]))?.work?.wakeExpected == false)
+
+        _ = try translator.translate(Self.backgroundShell("b3"))
+        _ = try translator.translate(Self.hook("UserPromptSubmit", #""prompt":"Go on""#))
+        #expect(try translator.translate(Self.stop([]))?.work?.wakeExpected == false)
+
+        _ = try translator.translate(Self.backgroundShell("b4"))
+        let failed = try Self.hook("StopFailure", #""error":"overloaded","background_tasks":[]"#)
+        #expect(translator.translate(failed)?.work?.wakeExpected == false)
+        #expect(try translator.translate(Self.stop([]))?.work?.wakeExpected == false)
+        // A subagent's task wakes that subagent, not the agent.
+        _ = try translator.translate(Self.backgroundShell("b5", by: "a1"))
+        #expect(try translator.translate(Self.stop([]))?.work?.wakeExpected == false)
+    }
+}

@@ -103,10 +103,10 @@ enum AgentCopiesScenario {
         let pane = try s.found(claude, "the claude pane")
         try await s.prepare("That claude runs the subagent of \(name): SessionStart, a prompt, SubagentStart") {
             for event in [HookEvent.Name.sessionStart, .userPromptSubmit] {
-                s.app.store.handle(HookEvent(name: event, sessionID: session, agentID: pane.agentID))
+                s.app.store.handle(ClaudeHookEvent(name: event, sessionID: session, agentID: pane.agentID))
             }
             s.app.store.handle(
-                HookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: agentID)
+                ClaudeHookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: agentID)
             )
         }
         try await s.step("Look at ⑂ 1 agent worktree while the subagent runs") {
@@ -122,7 +122,7 @@ enum AgentCopiesScenario {
         }
         try await s.prepare("The subagent stops (SubagentStop)") {
             s.app.store.handle(
-                HookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: agentID)
+                ClaudeHookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: agentID)
             )
         }
         try await s.step("Look at ⑂ 1 agent worktree once the subagent stopped") {
@@ -341,7 +341,7 @@ enum AgentCopiesScenario {
             try s.disk.write("# Shop\n", to: "CLAUDE.md", in: repo)
             try s.disk.write("Build it.\n", to: skill, in: repo)
             s.app.store.handle(
-                HookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: "a19")
+                ClaudeHookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: "a19")
             )
             let copy = try await makeHookCopy(name, of: repo, agentID: pane.agentID, s: s)
             try s.disk.write("# Shop\n\nRun the tests.\n", to: "CLAUDE.md", in: copy)
@@ -367,7 +367,7 @@ enum AgentCopiesScenario {
 
         try await s.prepare("The subagent stops (SubagentStop)") {
             s.app.store.handle(
-                HookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: "a19")
+                ClaudeHookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: "a19")
             )
         }
 
@@ -412,7 +412,7 @@ enum AgentCopiesScenario {
 
         try await s.prepare("The main agent's turn ends: Stop with no background subagent in flight") {
             s.app.store.handle(
-                HookEvent(name: .stop, sessionID: session, agentID: pane.agentID, backgroundAgents: [])
+                ClaudeHookEvent(name: .stop, sessionID: session, agentID: pane.agentID, backgroundAgents: [])
             )
         }
 
@@ -444,13 +444,13 @@ enum AgentCopiesScenario {
             "Subagent a22 leaves a sleep running in its copy \(strayName), then stops (SubagentStop)"
         ) {
             s.app.store.handle(
-                HookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: "a22")
+                ClaudeHookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: "a22")
             )
             let copy = try await makeHookCopy(strayName, of: repo, agentID: pane.agentID, s: s)
             let stray = try await startStray(in: copy, s: s)
             await project.refreshGit()
             s.app.store.handle(
-                HookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: "a22")
+                ClaudeHookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: "a22")
             )
             return (copy, stray)
         }
@@ -550,7 +550,7 @@ enum AgentCopiesScenario {
         let (tab, pane) = try s.found(opened, "the new claude tab")
 
         let copy = try await s.prepare("That claude starts and runs claude -w \(ownCopyName): worktree-create") {
-            s.app.store.handle(HookEvent(name: .sessionStart, sessionID: ownSession, agentID: pane.agentID))
+            s.app.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: ownSession, agentID: pane.agentID))
             let copy = try await makeHookCopy(ownCopyName, of: repo, agentID: pane.agentID, session: ownSession, s: s)
             await project.refreshGit()
             return copy
@@ -597,13 +597,13 @@ enum AgentCopiesScenario {
         let branch = "mine-\(mergedName)"
         let copy = try await s.prepare("Subagent a21 commits in its copy, on \(branch)") {
             s.app.store.handle(
-                HookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: "a21")
+                ClaudeHookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: "a21")
             )
             let copy = try await makeHookCopy(mergedName, of: repo, agentID: pane.agentID, s: s)
             _ = try await s.disk.git(["switch", "--quiet", "-c", branch], in: copy)
             try await s.disk.commit("Add the invoice", writing: ["invoice.txt": "invoice\n"], in: copy)
             s.app.store.handle(
-                HookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: "a21")
+                ClaudeHookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: "a21")
             )
             await project.refreshGit()
             return copy
@@ -644,12 +644,12 @@ enum AgentCopiesScenario {
     ) async throws {
         let copy = try await s.prepare("Subagent a22 commits in its copy and stops") {
             s.app.store.handle(
-                HookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: "a22")
+                ClaudeHookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: "a22")
             )
             let copy = try await makeHookCopy(goneName, of: repo, agentID: pane.agentID, s: s)
             try await s.disk.commit("Add the receipt", writing: ["receipt.txt": "receipt\n"], in: copy)
             s.app.store.handle(
-                HookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: "a22")
+                ClaudeHookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: "a22")
             )
             await project.refreshGit()
             return copy
@@ -693,13 +693,13 @@ enum AgentCopiesScenario {
     ) async throws {
         let copy = try await s.prepare("Subagent a23 renames its branch to \(renamedBranch), commits and stops") {
             s.app.store.handle(
-                HookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: "a23")
+                ClaudeHookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: "a23")
             )
             let copy = try await makeHookCopy(renamedName, of: repo, agentID: pane.agentID, s: s)
             _ = try await s.disk.git(["branch", "-m", renamedBranch], in: copy)
             try await s.disk.commit("Add the totals", writing: ["totals.txt": "totals\n"], in: copy)
             s.app.store.handle(
-                HookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: "a23")
+                ClaudeHookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: "a23")
             )
             await project.refreshGit()
             return copy

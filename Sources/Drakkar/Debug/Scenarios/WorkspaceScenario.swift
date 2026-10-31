@@ -266,7 +266,7 @@ enum WorkspaceScenario {
         let claudeHome = ClaudeHome(root: s.root.home.appending(path: "claude", directoryHint: .isDirectory))
         let session = try s.found(pane.sessionID, "the session of the workspace's claude")
         try await s.prepare("The claude of \(name) answered: its turn is over and its transcript is on disk") {
-            s.app.store.handle(HookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
+            s.app.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
             try writeTranscript(session, cwd: made.path, in: claudeHome)
         }
 
@@ -413,7 +413,7 @@ enum WorkspaceScenario {
             try s.check(s.disk.exists(workspace.path), "\(name) still there", got: "gone")
         }
         try await s.prepare("The agent of \(name) has started; its task is not submitted yet") {
-            s.app.store.handle(HookEvent(name: .sessionStart, sessionID: name, agentID: agent.agentID))
+            s.app.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: name, agentID: agent.agentID))
         }
         try await s.step("claude calls delete_workspace again: its agent still starts", within: .seconds(30)) {
             s.user.type(call, in: window)
@@ -428,8 +428,8 @@ enum WorkspaceScenario {
             try s.check(s.disk.exists(workspace.path), "\(name) still there", got: "gone")
         }
         try await s.prepare("The agent of \(name) has done its task") {
-            s.app.store.handle(HookEvent(name: .userPromptSubmit, sessionID: name, agentID: agent.agentID))
-            s.app.store.handle(HookEvent(name: .stop, sessionID: name, agentID: agent.agentID))
+            s.app.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: name, agentID: agent.agentID))
+            s.app.store.handle(ClaudeHookEvent(name: .stop, sessionID: name, agentID: agent.agentID))
         }
         try await s.step("claude calls delete_workspace once more", within: .seconds(30)) {
             s.user.type(call, in: window)

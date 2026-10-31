@@ -82,7 +82,7 @@ struct FlowCheckServerTests {
         // A real hook after it is the first event: the check never reached the stream.
         _ = try await post(endpoint.url, token: "t0k")
         var events = server.events.makeAsyncIterator()
-        #expect(await events.next()?.name == .stop)
+        #expect(await events.next()?.endsTurn == true)
         await server.stop()
     }
 

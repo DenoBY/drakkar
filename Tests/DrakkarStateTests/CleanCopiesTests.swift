@@ -135,7 +135,7 @@ struct CleanCopiesTests {
         let tab = project.addTab(in: project.main.path, kind: .claude, start: nil)
         let agent = try #require(tab.orderedPanes.first).agentID
         func send(_ name: HookEvent.Name, subagent: String? = nil) {
-            disk.app.handle(HookEvent(name: name, sessionID: Self.session, agentID: agent, subagentID: subagent))
+            disk.app.handle(ClaudeHookEvent(name: name, sessionID: Self.session, agentID: agent, subagentID: subagent))
         }
         send(.sessionStart)
         send(.userPromptSubmit)
@@ -464,7 +464,9 @@ struct CleanCopiesTests {
         let tab = project.addTab(in: project.main.path, kind: .shell, start: nil)
         let agent = try #require(tab.orderedPanes.first).agentID
         func send(_ name: HookEvent.Name) {
-            disk.app.handle(HookEvent(name: name, sessionID: Self.session, agentID: agent, subagentID: "w2", cwd: copy))
+            disk.app.handle(
+                ClaudeHookEvent(name: name, sessionID: Self.session, agentID: agent, subagentID: "w2", cwd: copy)
+            )
         }
         send(.subagentStart)
         await project.refreshGit()
@@ -492,7 +494,7 @@ struct CleanCopiesTests {
         let tab = project.addTab(in: project.main.path, kind: .shell, start: nil)
         let agent = try #require(tab.orderedPanes.first).agentID
         disk.app.handle(
-            HookEvent(name: .subagentStart, sessionID: Self.session, agentID: agent, subagentID: "w1", cwd: copy)
+            ClaudeHookEvent(name: .subagentStart, sessionID: Self.session, agentID: agent, subagentID: "w1", cwd: copy)
         )
         await project.refreshGit()
 

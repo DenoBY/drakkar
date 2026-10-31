@@ -31,7 +31,7 @@ struct WorkspaceWaitTests {
         ) {
             let agentID = (pane ?? self.pane).agentID
             store.handle(
-                HookEvent(
+                ClaudeHookEvent(
                     name: name,
                     sessionID: session,
                     agentID: agentID,
@@ -55,7 +55,7 @@ struct WorkspaceWaitTests {
         }
 
         func sendSubagent(_ name: HookEvent.Name, _ id: String) {
-            store.handle(HookEvent(name: name, sessionID: "s1", agentID: pane.agentID, subagentID: id))
+            store.handle(ClaudeHookEvent(name: name, sessionID: "s1", agentID: pane.agentID, subagentID: id))
         }
     }
 
@@ -65,7 +65,7 @@ struct WorkspaceWaitTests {
         let tab = project.newTab(.claude)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
-        harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
         project.newTab(.shell)
         harness.store.isActive = false
         let creator = Creator(harness: harness, project: project, tab: tab, pane: pane)
@@ -270,7 +270,7 @@ struct WorkspaceWaitTests {
         let child = try await child(of: creator)
         creator.pane.processID = 4242
         creator.store.handle(
-            HookEvent(
+            ClaudeHookEvent(
                 name: .stop,
                 sessionID: "s1",
                 agentID: creator.pane.agentID,
@@ -308,7 +308,7 @@ struct WorkspaceWaitTests {
         _ = try await child(of: creator, name: "search")
         #expect(await eventually { creator.pane.holdingWorkspaces == 2 })
         creator.store.handle(
-            HookEvent(name: .subagentStart, sessionID: "s1", agentID: creator.pane.agentID, subagentID: "a1")
+            ClaudeHookEvent(name: .subagentStart, sessionID: "s1", agentID: creator.pane.agentID, subagentID: "a1")
         )
         creator.send(.stop)
         #expect(creator.pane.statusWord == "waiting · 1 agent · 2 workspaces")
@@ -369,7 +369,7 @@ struct WorkspaceWaitTests {
 
         child.processID = 4242
         creator.store.handle(
-            HookEvent(
+            ClaudeHookEvent(
                 name: .stop,
                 sessionID: "child-form",
                 agentID: child.agentID,
@@ -384,7 +384,7 @@ struct WorkspaceWaitTests {
         #expect(creator.pane.statusWord == "waiting · 1 workspace")
 
         creator.store.handle(
-            HookEvent(
+            ClaudeHookEvent(
                 name: .stop,
                 sessionID: "child-form",
                 agentID: child.agentID,

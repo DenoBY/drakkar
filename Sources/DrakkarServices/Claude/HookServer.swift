@@ -4,9 +4,9 @@ import Network
 import Synchronization
 import os
 
-/// Text added to Claude's context when a session or a subagent starts in the pane `agentID`; `nil`
-/// adds nothing. `event` is a `SessionStart` or `SubagentStart`.
-package typealias SessionContextProvider = @Sendable (_ agentID: String, _ event: HookEvent) async -> String?
+/// Text added to the agent's context when a session or a subagent starts in the pane `agentID`; `nil`
+/// adds nothing. `event` is the start of a session or a subagent (``AgentEvent/contextMoment``).
+package typealias SessionContextProvider = @Sendable (_ agentID: String, _ event: AgentEvent) async -> String?
 
 /// Waits for reports of the workspaces the agent in the pane `agentID` created and returns the answer that
 /// wakes it with them; `nil` when there are none to wait for, or the wait ended without one.
@@ -81,8 +81,11 @@ package typealias AgentCopyFilesProvider = @Sendable (AgentCopyRequest) async ->
 
 /// Receives Claude Code hook events from the agents Drakkar started.
 package protocol HookServer: Sendable {
-    /// Events in arrival order; one consumer.
-    var events: AsyncStream<HookEvent> { get }
+    /// The agents' events, translated from their hooks, in arrival order; one consumer.
+    var events: AsyncStream<AgentEvent> { get }
+
+    /// How soon the agents follow up their own events.
+    var timings: AgentTimings { get }
 
     /// Yields each time the listener failed and its port could not be had back: agents no longer
     /// reach Drakkar until ``listenAgain()`` binds a new port and the hook settings are written
@@ -147,6 +150,9 @@ package protocol HookServer: Sendable {
 }
 
 extension HookServer {
+    /// Claude Code's pace.
+    package var timings: AgentTimings { .claude }
+
     /// A server that never loses its listener, such as a fake in a harness.
     package var outages: AsyncStream<Void> { AsyncStream { _ in } }
 
@@ -204,8 +210,9 @@ package enum HookServerError: Error, Sendable, Hashable {
 package actor LocalHookServer: HookServer {
     private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
 
-    package nonisolated let events: AsyncStream<HookEvent>
-    private let continuation: AsyncStream<HookEvent>.Continuation
+    package nonisolated let events: AsyncStream<AgentEvent>
+    private let continuation: AsyncStream<AgentEvent>.Continuation
+    private let feed: AgentEventFeed
     package nonisolated let outages: AsyncStream<Void>
     private let outageSink: AsyncStream<Void>.Continuation
     package nonisolated let unexpandedMCPHeaders: AsyncStream<Void>
@@ -253,7 +260,8 @@ package actor LocalHookServer: HookServer {
         slots = ConnectionSlots(limit: maxConnections)
         longSlots = ConnectionSlots(limit: maxLongRequests)
         reportSlots = ConnectionSlots(limit: maxReportWaits)
-        (events, continuation) = AsyncStream.makeStream(of: HookEvent.self, bufferingPolicy: .bufferingNewest(1024))
+        (events, continuation) = AsyncStream.makeStream(of: AgentEvent.self, bufferingPolicy: .bufferingNewest(1024))
+        feed = AgentEventFeed(continuation: continuation)
         (outages, outageSink) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         (unexpandedMCPHeaders, unexpandedSink) = AsyncStream.makeStream(
             of: Void.self,
@@ -330,7 +338,7 @@ package actor LocalHookServer: HookServer {
         }
         let handler = RequestHandler(
             token: token,
-            continuation: continuation,
+            feed: feed,
             unexpandedMCPHeaders: unexpandedSink,
             contexts: contexts,
             editScopes: editScopes,
@@ -528,7 +536,7 @@ struct RequestHandler: Sendable {
     private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
 
     let token: String
-    let continuation: AsyncStream<HookEvent>.Continuation
+    let feed: AgentEventFeed
     let unexpandedMCPHeaders: AsyncStream<Void>.Continuation
     let contexts: SessionContextSource
     let editScopes: EditScopeSource
@@ -551,7 +559,7 @@ struct RequestHandler: Sendable {
         case reports(agentID: String, deadline: Duration)
         /// A session or subagent started in the pane `agentID` (`event` is a `SessionStart` or
         /// `SubagentStart`); the reply may carry context for it.
-        case sessionStart(agentID: String, event: HookEvent)
+        case sessionStart(agentID: String, event: AgentEvent)
         /// A file-editing tool is about to run in the pane `agentID`; the reply may refuse it.
         case editGuard(agentID: String, body: Data)
         /// An MCP message; ``MCPResponder`` answers it, which may take as long as creating worktrees.
@@ -621,10 +629,10 @@ struct RequestHandler: Sendable {
             return .statusLine(agentID: agent, status: status)
         }
         do {
-            var event = try HookEvent(json: request.body, agentID: agent)
+            var event = try ClaudeHookEvent(json: request.body, agentID: agent)
             event.receivedAt = Date()
-            continuation.yield(event)
-            return reply(to: event, body: request.body)
+            let translated = feed.publish(event)
+            return reply(to: event, translated: translated, body: request.body)
         } catch {
             Self.log.error("Unreadable hook event: \(String(describing: error), privacy: .public)")
             return .status(.badRequest)
@@ -633,11 +641,12 @@ struct RequestHandler: Sendable {
 
     /// The reply to a published hook event: context for a starting session, a check of a file edit,
     /// an empty reply for the rest.
-    private func reply(to event: HookEvent, body: Data) -> Reply {
+    private func reply(to event: ClaudeHookEvent, translated: AgentEvent?, body: Data) -> Reply {
         guard let agent = event.agentID else { return .status(.ok) }
         switch event.name {
         case .sessionStart where contexts.isSet, .subagentStart where contexts.isSet:
-            return .sessionStart(agentID: agent, event: event)
+            guard let translated else { return .status(.ok) }
+            return .sessionStart(agentID: agent, event: translated)
         case .preToolUse where editScopes.isSet && EditGuard.checks(event):
             return .editGuard(agentID: agent, body: body)
         default:
@@ -682,11 +691,11 @@ struct RequestHandler: Sendable {
 
     /// The reply to a `SessionStart` or `SubagentStart` in the pane `agentID`: the context as the
     /// hook's JSON output, or an empty reply when there is none.
-    func sessionStartResponse(agentID: String, event: HookEvent) async -> Data {
+    func sessionStartResponse(agentID: String, event: AgentEvent) async -> Data {
         guard let context = await contexts.context(for: agentID, event: event), !context.isEmpty else {
             return HTTPStatus.ok.response
         }
-        let name = event.name == .subagentStart ? "SubagentStart" : "SessionStart"
+        let name = event.contextMoment == .subagentStart ? "SubagentStart" : "SessionStart"
         return HTTPStatus.ok.response(json: Self.sessionStartOutput(context, hookEventName: name))
     }
 
@@ -797,6 +806,26 @@ struct LongAnswer: Sendable {
     }
 }
 
+/// Translates the hook events of every connection in the order they are read and publishes them.
+final class AgentEventFeed: Sendable {
+    private let translator = Mutex(ClaudeHookTranslator())
+    private let continuation: AsyncStream<AgentEvent>.Continuation
+
+    init(continuation: AsyncStream<AgentEvent>.Continuation) {
+        self.continuation = continuation
+    }
+
+    /// Publishes the agent event `event` tells, if any, and returns it.
+    func publish(_ event: ClaudeHookEvent) -> AgentEvent? {
+        // Yields under the lock: the stream keeps the order of the translation.
+        translator.withLock { translator in
+            let translated = translator.translate(event)
+            if let translated { continuation.yield(translated) }
+            return translated
+        }
+    }
+}
+
 /// The provider of session context, set once the app store is ready and read by every connection.
 final class SessionContextSource: Sendable {
     private let provider = Mutex<SessionContextProvider?>(nil)
@@ -809,7 +838,7 @@ final class SessionContextSource: Sendable {
         provider.withLock { $0 != nil }
     }
 
-    func context(for agentID: String, event: HookEvent) async -> String? {
+    func context(for agentID: String, event: AgentEvent) async -> String? {
         guard let provider = provider.withLock({ $0 }) else { return nil }
         return await provider(agentID, event)
     }

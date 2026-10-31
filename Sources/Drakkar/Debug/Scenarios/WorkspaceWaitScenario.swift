@@ -545,7 +545,7 @@ enum WorkspaceWaitScenario {
         s: ScenarioContext
     ) {
         s.app.store.handle(
-            HookEvent(
+            ClaudeHookEvent(
                 name: name,
                 sessionID: session ?? pane.sessionID ?? "session",
                 agentID: pane.agentID,

@@ -51,7 +51,7 @@ package enum HookSettings {
     /// Header carrying `DRAKKAR_AGENT_ID`.
     package static let agentHeader = "X-Drakkar-Agent"
 
-    /// Events sent over HTTP: everything `HookEvent.agentStatus` reads, plus `SessionEnd` and
+    /// Events sent over HTTP: everything `ClaudeHookEvent.agentStatus` reads, plus `SessionEnd` and
     /// `SubagentStop`, after which Drakkar removes a subagent's clean copy.
     ///
     /// `Notification` is left out on purpose: it arrives 6–60 s late and would undo newer events.

@@ -754,7 +754,7 @@ final class FakeLocator: ClaudeLocator, Sendable {
 }
 
 struct FakeHookServer: HookServer {
-    var events: AsyncStream<HookEvent> { AsyncStream { _ in } }
+    var events: AsyncStream<AgentEvent> { AsyncStream { _ in } }
 
     func start() async throws(HookServerError) -> HookEndpoint {
         HookEndpoint(url: URL(filePath: "/hook"), token: "t")

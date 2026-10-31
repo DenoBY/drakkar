@@ -31,7 +31,7 @@ struct WorkspaceReportsTests {
             to pane: PaneModel? = nil
         ) {
             store.handle(
-                HookEvent(
+                ClaudeHookEvent(
                     name: name,
                     sessionID: session,
                     agentID: (pane ?? self.pane).agentID,
@@ -68,7 +68,7 @@ struct WorkspaceReportsTests {
         let tab = project.newTab(.claude)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
-        harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
         harness.store.isActive = false
         let creator = Creator(harness: harness, project: project, tab: tab, pane: pane)
         creator.send(.userPromptSubmit, source: "user")
@@ -491,7 +491,7 @@ struct WorkspaceReportsTests {
         creator.send(.stop)
         let wait = await creator.waitForReports()
         creator.store.handle(
-            HookEvent(
+            ClaudeHookEvent(
                 name: .postToolUse,
                 sessionID: "child-form",
                 agentID: child.pane.agentID,
@@ -516,7 +516,7 @@ struct WorkspaceReportsTests {
         creator.send(.stop)
         let wait = await creator.waitForReports()
         creator.store.handle(
-            HookEvent(
+            ClaudeHookEvent(
                 name: .postToolUse,
                 sessionID: "child-form",
                 agentID: child.pane.agentID,
@@ -703,7 +703,7 @@ struct WorkspaceReportsTests {
             forAgent: creator.pane.agentID,
             event: .sessionStart,
             session: "s3",
-            source: "clear"
+            reason: .clear
         )
         #expect(context == report("Workspace \(search.name) finished:\nSearch works."))
         #expect(await eventually { creator.store.workspaceReports.values.allSatisfy { $0.delivered } })
@@ -723,14 +723,14 @@ struct WorkspaceReportsTests {
             forAgent: resumed.agentID,
             event: .sessionStart,
             session: "s9",
-            source: "startup"
+            reason: .startup
         )
         #expect(startup == nil)
         let context = await creator.store.sessionStartContext(
             forAgent: resumed.agentID,
             event: .sessionStart,
             session: "s1",
-            source: "resume"
+            reason: .resume
         )
         #expect(context == report("Workspace \(child.name) finished:\nForm built."))
         // Given once.
@@ -738,7 +738,7 @@ struct WorkspaceReportsTests {
             forAgent: resumed.agentID,
             event: .sessionStart,
             session: "s1",
-            source: "compact"
+            reason: .compact
         )
         #expect(again == nil)
     }
@@ -939,7 +939,7 @@ struct WorkspaceReportsTests {
             forAgent: creator.pane.agentID,
             event: .sessionStart,
             session: "s1",
-            source: "resume"
+            reason: .resume
         )
         #expect(context == report("Workspace \(child.name) finished:\nForm built."))
     }

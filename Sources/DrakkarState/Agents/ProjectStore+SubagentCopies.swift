@@ -50,39 +50,35 @@ struct SubagentActivity: Equatable {
     /// The pane whose `claude` runs each subagent that started or reported, by `agent_id`: another `claude`
     /// may run the same session (`claude -r` of it in a shell).
     private(set) var agentPanes: [String: String] = [:]
-    /// Subagents some `background_tasks` list named in flight, by `agent_id`: a later list of their
-    /// session without them means they are over.
+    /// Subagents some list of background work named in flight, by id: a later list of their session
+    /// without them means they are over.
     private(set) var listed: Set<String> = []
-    /// The subagent that started each background task, when its hooks told.
-    private(set) var taskOwners = BackgroundTaskOwners()
 
-    /// Takes what one hook event says.
-    mutating func record(_ event: HookEvent) {
-        taskOwners.note(event)
-        switch event.name {
-        case .subagentStart:
+    /// Takes what one agent event says.
+    mutating func record(_ event: AgentEvent) {
+        switch event.kind {
+        case .subagentStarted:
             if let id = event.subagentID {
                 running.insert(id)
                 stopped.remove(id)
                 unstarted.remove(id)
-                runners[id] = SubagentRunner(session: event.sessionID, pane: event.agentID)
+                runners[id] = SubagentRunner(session: event.sessionID, pane: event.paneID)
                 agentSessions[id] = event.sessionID
-                agentPanes[id] = event.agentID
+                agentPanes[id] = event.paneID
                 claimWorkflowCopy(at: event.cwd, for: id)
             }
-        case .subagentStop:
-            listed.formUnion(event.backgroundAgents ?? [])
+        case .subagentEnded(let work, _):
+            listed.formUnion(work?.agents ?? [])
             // A subagent that waits for its own background subagent or shell stops and starts again once
             // that one is done; the list still has it or its task in flight meanwhile.
-            if let id = event.subagentID, inFlight(of: event)?.contains(id) != true { stop(id) }
-            taskOwners.take(event)
-        case .sessionStart, .sessionEnd:
+            if let id = event.subagentID, work?.agentsInFlight.contains(id) != true { stop(id) }
+        case .sessionStarted, .sessionEnded:
             recordSession(event)
-        case .postToolUse where event.toolAgentID != nil:
-            recordAgentCall(event)
-        case .stop where event.subagentID == nil, .stopFailure where event.subagentID == nil:
+        case .helperLaunched(let launch) where launch.subagent != nil:
+            recordAgentCall(event, launch)
+        case .turnEnded where event.subagentID == nil, .turnFailed where event.subagentID == nil:
             endTurn(event)
-        case .userPromptSubmit where event.subagentID == nil:
+        case .promptSubmitted where event.subagentID == nil:
             // Esc ended the main agent's turn and a new one starts: no subagent it waited on still runs.
             runners = runners.filter { $0.value.inBackground || $0.value.session != event.sessionID }
         default:
@@ -95,15 +91,14 @@ struct SubagentActivity: Equatable {
     ///
     /// A workflow's agents may be missing from the list while they run, so while a workflow runs only
     /// subagents a list or a launch showed in the background count; a workflow agent never does.
-    private mutating func endTurn(_ event: HookEvent) {
-        let inFlight = inFlight(of: event)
+    private mutating func endTurn(_ event: AgentEvent) {
+        let inFlight = event.work?.agentsInFlight
         // One `SendMessage` brought back runs in the background too.
         for id in inFlight ?? [] { runners[id]?.inBackground = true }
         runners = runners.filter { $0.value.inBackground || $0.value.session != event.sessionID }
-        taskOwners.take(event)
         guard let inFlight else { return }
         listed.formUnion(inFlight)
-        let workflowRuns = event.backgroundTasks?.values.contains(.workflow) ?? true
+        let workflowRuns = event.work?.tasks.values.contains { $0.kind == .workflow } ?? true
         let workflow = Set(workflowAgents.values)
         let over = running.filter { id in
             agentSessions[id] == event.sessionID && !inFlight.contains(id) && !workflow.contains(id)
@@ -112,36 +107,28 @@ struct SubagentActivity: Equatable {
         over.forEach { stop($0) }
     }
 
-    /// The subagents the list of `event` shows in flight: listed themselves, or waiting out of the list for
-    /// a listed task they started; `nil` when the event has no list.
-    private func inFlight(of event: HookEvent) -> Set<String>? {
-        guard let agents = event.backgroundAgents else { return nil }
-        return agents.union(taskOwners.agents(of: event.backgroundTasks?.keys.map(\.self) ?? []))
-    }
-
     /// Takes an event a subagent fired as a sign that it runs.
-    private mutating func noteActivity(_ event: HookEvent) {
+    private mutating func noteActivity(_ event: AgentEvent) {
         // A late event of a stopped subagent must not bring it back.
         guard let id = event.subagentID, !stopped.contains(id) else { return }
         running.insert(id)
         unstarted.remove(id)
-        if runners[id] == nil { runners[id] = SubagentRunner(session: event.sessionID, pane: event.agentID) }
+        if runners[id] == nil { runners[id] = SubagentRunner(session: event.sessionID, pane: event.paneID) }
         if agentSessions[id] == nil { agentSessions[id] = event.sessionID }
-        if agentPanes[id] == nil { agentPanes[id] = event.agentID }
+        if agentPanes[id] == nil { agentPanes[id] = event.paneID }
     }
 
-    /// Takes the `PostToolUse` of an `Agent` call.
-    private mutating func recordAgentCall(_ event: HookEvent) {
-        guard let id = event.toolAgentID else { return }
-        if event.toolStatus == "completed" {
-            // The call returned its subagent's answer: the subagent is done, even when its
-            // `SubagentStop` got lost.
+    /// Takes the return of a call that ran a subagent.
+    private mutating func recordAgentCall(_ event: AgentEvent, _ launch: HelperLaunch) {
+        guard let id = launch.subagent else { return }
+        if launch.run == .finished {
+            // The call returned its subagent's answer: the subagent is done, even when its end got lost.
             stop(id)
             return
         }
         noteActivity(event)
         // The call returned at once: its subagent goes on while the pane waits for a prompt.
-        if event.toolStatus == "async_launched" {
+        if launch.run == .background {
             launched.insert(id)
             runners[id]?.inBackground = true
         }
@@ -161,9 +148,9 @@ struct SubagentActivity: Equatable {
     /// and stops within its turn, and a queued or running background one is in the list or launched.
     /// When unsure the copy is kept: removing it under a subagent about to start loses its folder. A
     /// workflow agent's copy names no agent and is left to its session.
-    func unstartedAgent(of marker: DrakkarWorktreeMarker, endingTurn event: HookEvent) -> String? {
-        guard event.name == .stop || event.name == .stopFailure, event.subagentID == nil,
-            let inFlight = event.backgroundAgents, marker.sessionID == event.sessionID,
+    func unstartedAgent(of marker: DrakkarWorktreeMarker, endingTurn event: AgentEvent) -> String? {
+        guard event.endsTurn, event.subagentID == nil,
+            let inFlight = event.work?.agents, marker.sessionID == event.sessionID,
             let id = SubagentCopy.agentID(name: marker.agentName), !inFlight.contains(id), !launched.contains(id),
             !running.contains(id), !stopped.contains(id)
         else { return nil }
@@ -176,23 +163,23 @@ struct SubagentActivity: Equatable {
     }
 
     /// Takes a session's start or end; `/clear` and `/resume` end it but the same claude goes on.
-    private mutating func recordSession(_ event: HookEvent) {
+    private mutating func recordSession(_ event: AgentEvent) {
         let session = event.sessionID
-        if event.name == .sessionStart {
+        if event.startsSession {
             endedSessions.remove(session)
-            if let pane = event.agentID { endedPanes.remove(pane) }
-        } else if event.reason != "clear", event.reason != "resume" {
+            if let pane = event.paneID { endedPanes.remove(pane) }
+        } else if case .sessionEnded(let reason) = event.kind, !reason.agentGoesOn {
             // The claude itself ended: so did every session it ran.
             var sessions: Set<String> = [session]
-            if let pane = event.agentID {
+            if let pane = event.paneID {
                 endedPanes.insert(pane)
                 if let ran = paneSessions.removeValue(forKey: pane), ran.contains(session) { sessions.formUnion(ran) }
             }
             endedSessions.formUnion(sessions)
-            stopAgents(ofPane: event.agentID, sessions: sessions)
+            stopAgents(ofPane: event.paneID, sessions: sessions)
             return
         }
-        if let pane = event.agentID { paneSessions[pane, default: []].insert(session) }
+        if let pane = event.paneID { paneSessions[pane, default: []].insert(session) }
     }
 
     /// Notes that the pane `pane` starts a `claude` again, before its `SessionStart` says so.
@@ -226,8 +213,6 @@ struct SubagentActivity: Equatable {
             return agentPanes[id] == pane
         }
         over.forEach { stop($0) }
-        let panes = agentPanes
-        taskOwners.forget { agent, session in sessions.contains(session) && panes[agent] == pane }
     }
 
     /// Ties a workflow agent's copy at `cwd` to the subagent `id` that started there, unless one did first.
@@ -353,13 +338,13 @@ extension AppStore {
         return sessions
     }
 
-    /// Follows subagents through one hook event and checks the copies it may have freed: those of the
-    /// subagents it stopped, the one an `Agent` call names in its `PostToolUse`, every one after
-    /// `SessionEnd`, those of subagents a later Stop shows never started.
+    /// Follows subagents through one agent event and checks the copies it may have freed: those of the
+    /// subagents it stopped, the one a returned call names, every one after the end of a session, those of
+    /// subagents a later end of turn shows never started.
     ///
-    /// A copy an `Agent` call or a `SubagentStop` in it names that no project lists yet is found by the
+    /// A copy a returned call or a subagent's end in it names that no project lists yet is found by the
     /// refresh this asks for, whose counts check it.
-    func followSubagentCopies(_ event: HookEvent) {
+    func followSubagentCopies(_ event: AgentEvent) {
         let before = subagentActivity
         subagentActivity.record(event)
         if subagentActivity != before { subagentRuns += 1 }
@@ -367,16 +352,20 @@ extension AppStore {
         let activity = subagentActivity
         let ended = activity.stopped.subtracting(before.stopped)
         let matches: (WorkspaceModel, DrakkarWorktreeMarker) -> Bool
-        switch event.name {
-        case .postToolUse where event.toolName == "Agent" || event.toolName == "Task":
-            guard let path = event.toolWorktreePath else { return }
+        // A copy the event names that no project lists yet is worth a refresh.
+        var namesCopy = false
+        switch event.kind {
+        case .helperLaunched(let launch):
+            guard let path = launch.copy else { return }
             let key = PathKey.normalized(path)
             matches = { copy, _ in PathKey.normalized(copy.path) == key }
-        case .sessionEnd:
+            namesCopy = true
+        case .sessionEnded:
             matches = { _, _ in true }
         default:
             guard !ended.isEmpty else { return }
             matches = { copy, marker in activity.agentID(of: marker, at: copy.path).map(ended.contains) ?? false }
+            if case .subagentEnded(_, let maybeInCopy) = event.kind { namesCopy = maybeInCopy }
         }
         var found = false
         for project in allStores {
@@ -384,12 +373,8 @@ extension AppStore {
             found = found || !copies.isEmpty
             project.scheduleSubagentCopyChecks(of: copies)
         }
-        // Most subagents run without a copy: only a named one is worth a refresh. A background `Agent`
-        // call's `PostToolUse` names none (Claude Code 2.1.302), but its subagent's `SubagentStop` runs in it,
-        // or in a folder inside it. A wrong guess costs one refresh.
-        let stoppedInCopy =
-            event.name == .subagentStop && event.subagentID.map { SubagentCopy.mayBeCopy(event.cwd, of: $0) } == true
-        if !found, event.toolWorktreePath != nil || stoppedInCopy, let agentID = event.agentID,
+        // Most subagents run without a copy: only a named one is worth a refresh. A wrong guess costs one.
+        if !found, namesCopy, let agentID = event.paneID,
             let project = place(ofAgent: agentID)?.project
         {
             // A copy of a workspace of several repositories is one per project: their stores list them.
@@ -429,9 +414,9 @@ extension AppStore {
     /// (``SubagentActivity/unstartedAgent(of:endingTurn:)``); an empty one goes.
     ///
     /// The user's next prompt is no such end: it may come mid-turn, or while a background call is queued.
-    private func freeUnstartedCopies(after event: HookEvent) {
+    private func freeUnstartedCopies(after event: AgentEvent) {
         // Most events end no turn: no need to walk the copies.
-        guard event.backgroundAgents != nil, event.subagentID == nil else { return }
+        guard event.work != nil, event.subagentID == nil else { return }
         for project in allStores {
             let unstarted = project.subagentCopies().compactMap { copy, marker in
                 subagentActivity.unstartedAgent(of: marker, endingTurn: event).map { (copy: copy, agent: $0) }

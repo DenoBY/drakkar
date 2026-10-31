@@ -1,0 +1,181 @@
+import DrakkarCore
+import Foundation
+
+extension AgentTimings {
+    /// Claude Code wakes an agent with the result of its background work, or with the reports its async
+    /// `Stop` hook got, within a second, and submits the prompt it was launched with within a second of
+    /// `SessionStart`.
+    package static let claude = AgentTimings(wakeGrace: .seconds(3), promptGrace: .seconds(30))
+}
+
+/// Turns Claude Code's hook events into ``AgentEvent``s, in the order they came.
+///
+/// It keeps what one hook event alone does not tell:
+/// - `background_tasks` lists a subagent's shells and monitors as its session's, with no owner. A subagent
+///   that ends its turn while one of its own runs drops out of the list (Claude Code marks it `completed`)
+///   and starts again with the same `agent_id` once that task is done. Only the subagent's own `PostToolUse`
+///   of the call that started the task names it, so the translator gives each listed task its owner.
+/// - The list calls the task of the `Monitor` tool a shell; its `PostToolUse` tells it is a monitor.
+/// - A task the agent started in its turn (`backgroundTaskId`, a monitor's `taskId`) and missing from the
+///   list of the `Stop` that ends the turn ended in it: Claude Code wakes the agent with its result.
+package struct ClaudeHookTranslator: Sendable {
+    private var owners = BackgroundTaskOwners()
+    /// The session of each task the `Monitor` tool started, by task id.
+    private var monitors: [String: String] = [:]
+    /// The background tasks the agent itself started since its last `Stop` or prompt, by session.
+    private var startedInTurn: [String: Set<String>] = [:]
+
+    package init() {}
+
+    /// Returns the agent event `event` tells, `nil` for one Drakkar does not follow.
+    package mutating func translate(_ event: ClaudeHookEvent) -> AgentEvent? {
+        note(event)
+        let kind = kind(of: event)
+        forget(after: event)
+        return kind.map {
+            AgentEvent(
+                agent: .claude,
+                paneID: event.agentID,
+                sessionID: event.sessionID,
+                subagentID: event.subagentID,
+                receivedAt: event.receivedAt,
+                cwd: event.cwd,
+                kind: $0
+            )
+        }
+    }
+
+    /// Takes the task `event` says was started, and who started it.
+    private mutating func note(_ event: ClaudeHookEvent) {
+        if let monitor = event.monitorTaskID { monitors[monitor] = event.sessionID }
+        owners.note(event)
+        // A subagent's task wakes that subagent, not the agent.
+        if event.subagentID == nil, let task = event.startedTaskID {
+            startedInTurn[event.sessionID, default: []].insert(task)
+        }
+    }
+
+    /// Forgets what `event` ends: the session, the turn, a subagent's tasks.
+    private mutating func forget(after event: ClaudeHookEvent) {
+        let session = event.sessionID
+        switch event.name {
+        case .sessionEnd:
+            owners.forget(session: session)
+            monitors = monitors.filter { $0.value != session }
+            startedInTurn[session] = nil
+        case .userPromptSubmit where event.subagentID == nil && !event.isInjectedPrompt:
+            startedInTurn[session] = nil
+        case .stop where event.subagentID == nil, .stopFailure where event.subagentID == nil:
+            startedInTurn[session] = nil
+        case .postToolUse where event.subagentID == nil && event.toolStatus == "completed":
+            // The `Agent` call returned its subagent's answer: what it started is the session's own now.
+            if let agent = event.toolAgentID { owners.forget(agent: agent) }
+        default:
+            break
+        }
+    }
+
+    private mutating func kind(of event: ClaudeHookEvent) -> AgentEvent.Kind? {
+        let main = event.subagentID == nil
+        switch event.name {
+        case .sessionStart:
+            return .sessionStarted(reason: Self.startReason(event.source), title: event.sessionTitle)
+        case .sessionEnd:
+            return .sessionEnded(reason: Self.endReason(event.reason))
+        case .userPromptSubmit:
+            return .promptSubmitted(by: event.isInjectedPrompt ? .wake : .user, title: event.sessionTitle)
+        case .preToolUse, .permissionRequest, .elicitation, .postToolUse, .postToolUseFailure, .elicitationResult:
+            return Self.toolKind(of: event)
+        case .stop:
+            return .turnEnded(lastMessage: event.lastAssistantMessage, work: main ? work(of: event) : nil)
+        case .stopFailure:
+            return .turnFailed(
+                error: event.error,
+                details: event.errorDetails,
+                lastMessage: event.lastAssistantMessage,
+                work: main ? work(of: event) : nil
+            )
+        case .subagentStart:
+            return .subagentStarted
+        case .subagentStop:
+            // A background `Agent` call's `PostToolUse` names no copy (Claude Code 2.1.302), but its subagent
+            // stops in it, or in a folder inside it.
+            let inCopy = event.subagentID.map { SubagentCopy.mayBeCopy(event.cwd, of: $0) } ?? false
+            return .subagentEnded(work: work(of: event), maybeInCopy: inCopy)
+        case .notification, .other:
+            return nil
+        }
+    }
+
+    /// The kind of an event around a tool call or an MCP server's question.
+    private static func toolKind(of event: ClaudeHookEvent) -> AgentEvent.Kind {
+        if event.agentStatus == .needsYou { return .needsUser(activity: event.toolName, ask: event.ask) }
+        switch event.name {
+        case .preToolUse:
+            return .working(activity: event.toolName)
+        case .postToolUse where subagentTools.contains(event.toolName ?? ""):
+            let run = Self.run(event.toolStatus)
+            return .helperLaunched(HelperLaunch(subagent: event.toolAgentID, copy: event.toolWorktreePath, run: run))
+        default:
+            return .working(activity: nil)
+        }
+    }
+
+    /// The tools whose call runs a subagent.
+    private static let subagentTools: Set<String> = ["Agent", "Task"]
+
+    /// Takes the list of `event` as the truth about which tasks of its session run.
+    ///
+    /// - Returns: The background work the list shows, each task with its kind and owner; `nil` when the
+    ///   event has no list.
+    private mutating func work(of event: ClaudeHookEvent) -> BackgroundWork? {
+        guard event.backgroundAgents != nil || event.backgroundTasks != nil else { return nil }
+        let listed = event.backgroundTasks ?? [:]
+        let session = event.sessionID
+        owners.take(running: Set(listed.keys), session: session)
+        monitors = monitors.filter { $0.value != session || listed[$0.key] != nil }
+        let tasks = listed.reduce(into: [String: RunningTask]()) { tasks, entry in
+            let (id, kind) = entry
+            tasks[id] = RunningTask(
+                kind: monitors[id] != nil ? .monitor : kind,
+                command: event.backgroundCommands?[id],
+                owner: owners.agent(of: id)
+            )
+        }
+        // A failed turn wakes nobody.
+        let wakes = event.name == .stop && event.subagentID == nil && event.backgroundTasks != nil
+        let started = wakes ? startedInTurn[session] ?? [] : []
+        return BackgroundWork(
+            agents: event.backgroundAgents ?? [],
+            tasks: tasks,
+            wakeExpected: !started.isSubset(of: listed.keys)
+        )
+    }
+
+    private static func startReason(_ source: String?) -> SessionStartReason {
+        switch source {
+        case "resume": .resume
+        case "clear": .clear
+        case "compact": .compact
+        case "fork": .fork
+        default: .startup
+        }
+    }
+
+    private static func endReason(_ reason: String?) -> SessionEndReason {
+        switch reason {
+        case "clear": .clear
+        case "resume": .resume
+        default: .exit
+        }
+    }
+
+    /// How a subagent runs once its `Agent` call returned with `status`.
+    private static func run(_ status: String?) -> HelperLaunch.Run {
+        switch status {
+        case "completed": .finished
+        case "async_launched": .background
+        default: .other
+        }
+    }
+}

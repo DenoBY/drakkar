@@ -11,17 +11,17 @@ final class RecordingHookServer: HookServer {
     let server = LocalHookServer()
     /// Every event delivered so far.
     final class Log: Sendable {
-        let events = Mutex<[HookEvent]>([])
+        let events = Mutex<[AgentEvent]>([])
         /// Every event delivered so far with the time it arrived.
-        let arrivals = Mutex<[(event: HookEvent, at: Date)]>([])
+        let arrivals = Mutex<[(event: AgentEvent, at: Date)]>([])
     }
 
     let received = Log()
-    let events: AsyncStream<HookEvent>
+    let events: AsyncStream<AgentEvent>
     private let forwarding: Task<Void, Never>
 
     init() {
-        let (stream, continuation) = AsyncStream.makeStream(of: HookEvent.self)
+        let (stream, continuation) = AsyncStream.makeStream(of: AgentEvent.self)
         events = stream
         let source = server.events
         let received = received
@@ -73,6 +73,25 @@ final class RecordingHookServer: HookServer {
 
     func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) async {
         await server.provideWorkspaceReports(provider)
+    }
+}
+
+extension AgentEvent {
+    /// The hook the event came from, as the reports print it; a tool's start and end are both `PreToolUse`,
+    /// except the return of a subagent's call.
+    fileprivate var name: HookEvent.Name {
+        switch kind {
+        case .sessionStarted: .sessionStart
+        case .sessionEnded: .sessionEnd
+        case .promptSubmitted: .userPromptSubmit
+        case .working: .preToolUse
+        case .needsUser: .permissionRequest
+        case .helperLaunched: .postToolUse
+        case .turnEnded: .stop
+        case .turnFailed: .stopFailure
+        case .subagentStarted: .subagentStart
+        case .subagentEnded: .subagentStop
+        }
     }
 }
 
@@ -866,7 +885,7 @@ struct LiveClaudeTests {
         let childAgent = try #require(fixture.project.tabs(for: child).first?.agentPane)
         let creator = try #require(app.place(ofAgent: fixture.agent)?.pane)
         // Cart's agent works on its task: it holds the creator.
-        app.handle(HookEvent(name: .userPromptSubmit, sessionID: "child-session", agentID: childAgent.agentID))
+        app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "child-session", agentID: childAgent.agentID))
 
         // Streamed input keeps claude running between turns, as a pane's claude does: Claude Code runs an
         // asyncRewake hook in the background only then.
@@ -921,7 +940,7 @@ struct LiveClaudeTests {
             waiting = app.waitsForReports(creator)
             if !waiting { try await Task.sleep(for: .milliseconds(100)) }
         }
-        let events = fixture.hooks.received.events.withLock { $0.map { "\($0.name.rawName)@\($0.agentID ?? "-")" } }
+        let events = fixture.hooks.received.events.withLock { $0.map { "\($0.name.rawName)@\($0.paneID ?? "-")" } }
         LiveClaude.report(
             "21: creator \(creator.kind) \(creator.displayStatus) held by \(creator.holdingWorkspaces); cart's agent "
                 + "\(childAgent.displayStatus); events \(events)"
@@ -934,7 +953,7 @@ struct LiveClaudeTests {
         }
         defer { deadline.cancel() }
         app.handle(
-            HookEvent(
+            ClaudeHookEvent(
                 name: .stop,
                 sessionID: "child-session",
                 agentID: childAgent.agentID,
@@ -1296,12 +1315,13 @@ struct LiveClaudeTests {
             switch event.name {
             case .subagentStart, .subagentStop, .sessionEnd, .stop:
                 break
-            case .postToolUse where event.toolName == "Agent":
+            case .postToolUse:
                 break
             default:
                 return nil
             }
-            let who = event.subagentID ?? event.toolAgentID ?? event.toolStatus ?? ""
+            var who = event.subagentID ?? ""
+            if case .helperLaunched(let launch) = event.kind { who = launch.subagent ?? "\(launch.run)" }
             return String(format: "%.1fs %@ %@", arrival.at.timeIntervalSince(started), "\(event.name)", who)
         }
         LiveClaude.report("12: hook timeline \(timeline)")
@@ -1422,8 +1442,6 @@ struct LiveClaudeTests {
             let event = arrival.event
             switch event.name {
             case .subagentStart, .subagentStop, .sessionEnd, .stop:
-                break
-            case .postToolUse where event.toolName == "Workflow":
                 break
             default:
                 return nil

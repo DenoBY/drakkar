@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarServices
 import Foundation
 import Testing
 
@@ -12,7 +13,7 @@ struct SleepKeeperTests {
         let project = await harness.open()
         harness.store.sleepKeeper.releaseDelay = .milliseconds(100)
         let pane = try #require(project.newTab(.claude).agentPane)
-        harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s", agentID: pane.agentID))
         return pane
     }
 
@@ -21,9 +22,9 @@ struct SleepKeeperTests {
         let harness = Harness()
         let pane = try await idleAgent(harness)
         #expect(await eventually { !harness.sleepGuard.isHeld })
-        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
         #expect(await eventually { harness.sleepGuard.isHeld })
-        harness.store.handle(HookEvent(name: .stop, sessionID: "s", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: "s", agentID: pane.agentID))
         // Still held right after: a gap between tool calls must not let the Mac sleep.
         #expect(harness.sleepGuard.isHeld)
         #expect(await eventually { !harness.sleepGuard.isHeld })
@@ -34,11 +35,11 @@ struct SleepKeeperTests {
         let harness = Harness()
         let pane = try await idleAgent(harness)
         harness.store.sleepKeeper.releaseDelay = .seconds(60)
-        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
         #expect(await eventually { harness.sleepGuard.isHeld })
-        harness.store.handle(HookEvent(name: .stop, sessionID: "s", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: "s", agentID: pane.agentID))
         try? await Task.sleep(for: .milliseconds(50))
-        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
         try? await Task.sleep(for: .milliseconds(50))
         #expect(harness.sleepGuard.isHeld)
         #expect(harness.sleepGuard.holds == 1)
@@ -49,7 +50,7 @@ struct SleepKeeperTests {
         let harness = Harness()
         let pane = try await idleAgent(harness)
         harness.store.sleepKeeper.releaseDelay = .seconds(60)
-        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
         #expect(await eventually { harness.sleepGuard.isHeld })
         var off = harness.store.settings
         off.keepAwakeWhileWorking = false

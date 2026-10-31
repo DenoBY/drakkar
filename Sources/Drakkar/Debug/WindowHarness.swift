@@ -234,7 +234,7 @@ final class WindowHarness {
             let name = project.workspace(of: tab).folderName
             let session = pane.sessionID ?? UUID().uuidString
             func send(_ event: HookEvent.Name, tool: String? = nil) {
-                store.handle(HookEvent(name: event, sessionID: session, agentID: pane.agentID, toolName: tool))
+                store.handle(ClaudeHookEvent(name: event, sessionID: session, agentID: pane.agentID, toolName: tool))
             }
             send(.sessionStart)
             send(.userPromptSubmit)
@@ -1283,7 +1283,7 @@ final class WindowHarness {
             guard let pane = tab.agentPane else { continue }
             let session = pane.sessionID ?? UUID().uuidString
             func send(_ event: HookEvent.Name, tool: String? = nil) {
-                store.handle(HookEvent(name: event, sessionID: session, agentID: pane.agentID, toolName: tool))
+                store.handle(ClaudeHookEvent(name: event, sessionID: session, agentID: pane.agentID, toolName: tool))
             }
             send(.sessionStart)
             send(.userPromptSubmit)
@@ -1873,7 +1873,7 @@ private actor DemoLocator: ClaudeLocator {
 private actor DemoHookServer: HookServer {
     private var tools: (any MCPToolHandler)?
 
-    nonisolated var events: AsyncStream<HookEvent> { AsyncStream { _ in } }
+    nonisolated var events: AsyncStream<AgentEvent> { AsyncStream { _ in } }
 
     func start() async throws(HookServerError) -> HookEndpoint {
         HookEndpoint(url: URL(string: "http://127.0.0.1:9/hook") ?? URL(filePath: "/"), token: "demo")

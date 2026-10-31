@@ -2,13 +2,15 @@ import DrakkarCore
 import Foundation
 import Testing
 
+@testable import DrakkarServices
+
 private let root = "/Users/dev/Projects/sundial"
 private let home = "/Users/dev"
 
 private func ask(_ tool: String, _ input: String? = nil) throws -> AgentAsk? {
     let toolInput = input.map { #","tool_input":\#($0)"# } ?? ""
     let json = #"{"session_id":"s","hook_event_name":"PermissionRequest","tool_name":"\#(tool)"\#(toolInput)}"#
-    return try HookEvent(json: Data(json.utf8)).ask(root: root, home: home)
+    return try ClaudeHookEvent(json: Data(json.utf8)).ask?.ask(root: root, home: home)
 }
 
 @Suite("What an agent asks")
@@ -20,15 +22,17 @@ struct AgentAskTests {
              "tool_input":{"questions":[{"question":"Which database?","header":"DB","options":[]},7,{"header":"x"},
              {"question":"Run it now?"}],"command":"ls","notebook_path":"/n.ipynb","url":"https://a.b","query":"q"}}
             """#
-        let input = try #require(try HookEvent(json: Data(json.utf8)).toolInput)
+        let input = try #require(try ClaudeHookEvent(json: Data(json.utf8)).toolInput)
         #expect(input.questions == ["Which database?", "Run it now?"])
         #expect(input.command == "ls")
         #expect(input.filePath == "/n.ipynb")
         #expect(input.url == "https://a.b")
         #expect(input.query == "q")
-        let odd = try HookEvent(json: Data(#"{"session_id":"s","hook_event_name":"PreToolUse","tool_input":"x"}"#.utf8))
+        let odd = try ClaudeHookEvent(
+            json: Data(#"{"session_id":"s","hook_event_name":"PreToolUse","tool_input":"x"}"#.utf8)
+        )
         #expect(odd.toolInput == nil)
-        #expect(odd.ask(root: root, home: home) == nil)
+        #expect(odd.ask?.ask(root: root, home: home) == nil)
     }
 
     @Test("A question: the first one, and how many more")
@@ -106,7 +110,7 @@ struct AgentAskTests {
         #expect(mcp.isCode)
         #expect(try ask("NotebookRead")?.line == "Asks to use · NotebookRead")
         #expect(try ask("Bash")?.line == "Asks to use · Bash")
-        let none = try HookEvent(json: Data(#"{"session_id":"s","hook_event_name":"Elicitation"}"#.utf8))
-        #expect(none.ask(root: root, home: home) == nil)
+        let none = try ClaudeHookEvent(json: Data(#"{"session_id":"s","hook_event_name":"Elicitation"}"#.utf8))
+        #expect(none.ask?.ask(root: root, home: home) == nil)
     }
 }

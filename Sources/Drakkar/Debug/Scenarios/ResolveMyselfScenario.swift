@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarServices
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -94,7 +95,7 @@ enum ResolveMyselfScenario {
             s: s
         )
         try await s.prepare("claude in \(workspace.name) starts and waits (SessionStart)") {
-            s.app.store.handle(HookEvent(name: .sessionStart, sessionID: "resolve", agentID: pane.agentID))
+            s.app.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "resolve", agentID: pane.agentID))
         }
         let main = try await s.prepare("claude commits both files in \(workspace.name); main changes the same lines") {
             try await s.disk.commit(

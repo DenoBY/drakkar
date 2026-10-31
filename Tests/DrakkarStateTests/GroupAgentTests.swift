@@ -51,7 +51,7 @@ struct GroupAgentTests {
 
     func send(_ fixture: Fixture, _ name: HookEvent.Name, subagent: String? = nil, cwd: URL? = nil) {
         fixture.disk.app.handle(
-            HookEvent(name: name, sessionID: Self.session, agentID: fixture.agent, subagentID: subagent, cwd: cwd)
+            ClaudeHookEvent(name: name, sessionID: Self.session, agentID: fixture.agent, subagentID: subagent, cwd: cwd)
         )
     }
 
@@ -236,7 +236,13 @@ struct GroupAgentTests {
             step: { _ in
                 await MainActor.run {
                     app.handle(
-                        HookEvent(name: .subagentStart, sessionID: session, agentID: agent, subagentID: "g4", cwd: nil)
+                        ClaudeHookEvent(
+                            name: .subagentStart,
+                            sessionID: session,
+                            agentID: agent,
+                            subagentID: "g4",
+                            cwd: nil
+                        )
                     )
                 }
             }

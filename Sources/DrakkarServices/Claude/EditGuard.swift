@@ -43,7 +43,7 @@ enum EditGuard {
     }
 
     /// True for a `PreToolUse` of a tool the guard checks.
-    static func checks(_ event: HookEvent) -> Bool {
+    static func checks(_ event: ClaudeHookEvent) -> Bool {
         guard event.name == .preToolUse, let tool = event.toolName else { return false }
         return pathKeys[tool] != nil
     }

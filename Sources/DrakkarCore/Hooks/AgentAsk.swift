@@ -58,65 +58,45 @@ package struct AgentAsk: Sendable, Hashable {
     }
 }
 
-extension HookEvent {
-    /// Tells what the agent asks the user with this event's tool.
-    ///
-    /// A tool Drakkar does not know, or one whose input lacks what it would show, is `Asks to use`
-    /// with the tool's name.
-    ///
-    /// - Parameters:
-    ///   - root: The workspace's folder: a path in it is shown from it, and `cd <root> &&` before a
-    ///     command is left out.
-    ///   - home: The home folder's path: a path in it starts with `~`.
-    /// - Returns: The verb and its subject; `nil` for an event without a tool.
-    package func ask(root: String, home: String) -> AgentAsk? {
-        guard let tool = toolName, !tool.isEmpty else { return nil }
-        return Self.ask(tool, toolInput ?? ToolInput(), root: root, home: home)
-            ?? AgentAsk(verb: .use, subject: Self.toolTitle(tool))
+extension AgentAsk {
+    /// What an ask is about before it is shown for a workspace: a path or a command is still whole.
+    package enum Subject: Sendable, Hashable {
+        /// A question, address, query or tool, shown as it is.
+        case text(String)
+        /// A file's absolute or relative path.
+        case path(String)
+        /// A shell command, which may run several lines.
+        case command(String)
     }
 
-    /// Tools that ask about one file, by name.
-    private static let fileVerbs: [String: AgentAsk.Verb] = [
-        "Edit": .edit, "MultiEdit": .edit, "NotebookEdit": .edit, "Write": .write, "Read": .read,
-    ]
+    /// An ask as the agent's adapter reads it from the agent's event, before it is shown for a workspace.
+    package struct Draft: Sendable, Hashable {
+        package var verb: Verb
+        package var subject: Subject
+        package var moreQuestions: Int
 
-    /// What `tool` asks with `input`; `nil` for a tool Drakkar does not know or an input without
-    /// what it would show.
-    private static func ask(_ tool: String, _ input: ToolInput, root: String, home: String) -> AgentAsk? {
-        if let verb = fileVerbs[tool] {
-            return input.filePath.flatMap(nonEmpty).map {
-                AgentAsk(verb: verb, subject: shownPath($0, root: root, home: home))
-            }
+        package init(verb: Verb, subject: Subject, moreQuestions: Int = 0) {
+            self.verb = verb
+            self.subject = subject
+            self.moreQuestions = moreQuestions
         }
-        switch tool {
-        case "AskUserQuestion":
-            let questions = input.questions.compactMap(nonEmpty)
-            return questions.first.map { AgentAsk(verb: .answer, subject: $0, moreQuestions: questions.count - 1) }
-        case "ExitPlanMode":
-            return AgentAsk(verb: .answer, subject: "Approve the plan?")
-        case "Bash":
-            return input.command.flatMap { shownCommand($0, root: root) }.map { AgentAsk(verb: .run, subject: $0) }
-        case "WebFetch":
-            return input.url.flatMap(nonEmpty).map {
-                AgentAsk(verb: .fetch, subject: $0.hasPrefix("https://") ? String($0.dropFirst(8)) : $0)
-            }
-        case "WebSearch":
-            return input.query.flatMap(nonEmpty).map { AgentAsk(verb: .search, subject: $0) }
-        default:
-            return nil
-        }
-    }
 
-    /// `drakkar › create_workspaces` for an MCP tool's `mcp__drakkar__create_workspaces`; other tools
-    /// by name.
-    static func toolTitle(_ tool: String) -> String {
-        let prefix = "mcp__"
-        guard tool.hasPrefix(prefix), let split = tool.dropFirst(prefix.count).firstRange(of: "__") else {
-            return tool
+        /// The ask as the workspace at `root` shows it.
+        ///
+        /// - Parameters:
+        ///   - root: The workspace's folder: a path in it is shown from it, and `cd <root> &&` before a
+        ///     command is left out.
+        ///   - home: The home folder's path: a path in it starts with `~`.
+        /// - Returns: The verb and its subject on one line.
+        package func ask(root: String, home: String) -> AgentAsk {
+            let shown =
+                switch subject {
+                case .text(let text): text
+                case .path(let path): AgentAsk.shownPath(path, root: root, home: home)
+                case .command(let command): AgentAsk.shownCommand(command, root: root) ?? command
+                }
+            return AgentAsk(verb: verb, subject: shown, moreQuestions: moreQuestions)
         }
-        let name = tool[split.upperBound...]
-        let server = tool[tool.index(tool.startIndex, offsetBy: prefix.count)..<split.lowerBound]
-        return server.isEmpty || name.isEmpty ? tool : "\(server) › \(name)"
     }
 
     /// The folders macOS links into `/private`.
@@ -124,7 +104,7 @@ extension HookEvent {
 
     /// The first line of `command` that runs something, without `cd <root> &&` and variables set
     /// before it; the first line with text when every line only sets variables, `nil` when there is none.
-    static func shownCommand(_ command: String, root: String) -> String? {
+    package static func shownCommand(_ command: String, root: String) -> String? {
         let lines = command.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
         guard let first = lines.first(where: { !$0.isEmpty }) else { return nil }
         for line in lines where !line.isEmpty {
@@ -205,7 +185,7 @@ extension HookEvent {
     ///
     /// Read from the text alone: `..` and `.` are taken out, and `/private` before the folders macOS
     /// links into it, as `root` and `home` come without it.
-    static func shownPath(_ path: String, root: String, home: String) -> String {
+    package static func shownPath(_ path: String, root: String, home: String) -> String {
         guard path.hasPrefix("/") else { return path }
         var standard = URL(filePath: path).standardized.path(percentEncoded: false)
         if privateLinks.contains(where: { standard.hasPrefix($0) }) { standard.removeFirst("/private".count) }
@@ -214,9 +194,4 @@ extension HookEvent {
         if standard.hasPrefix(home + "/") { return "~" + standard.dropFirst(home.count) }
         return standard
     }
-}
-
-/// `text`, `nil` when it is empty or only whitespace.
-private func nonEmpty(_ text: String) -> String? {
-    text.allSatisfy(\.isWhitespace) ? nil : text
 }

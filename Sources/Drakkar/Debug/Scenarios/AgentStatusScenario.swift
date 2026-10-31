@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarServices
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -94,7 +95,7 @@ enum AgentStatusScenario {
                 .preToolUse,
                 subagent: "a2",
                 tool: "AskUserQuestion",
-                input: HookEvent.ToolInput(questions: questions),
+                input: ClaudeHookEvent.ToolInput(questions: questions),
                 from: agent,
                 s: s
             )
@@ -277,7 +278,7 @@ enum AgentStatusScenario {
             send(
                 .permissionRequest,
                 tool: "Bash",
-                input: HookEvent.ToolInput(command: "cd \(folder) && swift test"),
+                input: ClaudeHookEvent.ToolInput(command: "cd \(folder) && swift test"),
                 from: claudes[1],
                 s: s
             )
@@ -455,7 +456,7 @@ enum AgentStatusScenario {
         _ name: HookEvent.Name,
         subagent: String? = nil,
         tool: String? = nil,
-        input: HookEvent.ToolInput? = nil,
+        input: ClaudeHookEvent.ToolInput? = nil,
         error: String? = nil,
         running: Set<String>? = nil,
         tasks: [String: BackgroundTaskKind]? = nil,
@@ -466,7 +467,7 @@ enum AgentStatusScenario {
         s: ScenarioContext
     ) {
         s.app.store.handle(
-            HookEvent(
+            ClaudeHookEvent(
                 name: name,
                 sessionID: pane.sessionID ?? "session",
                 agentID: pane.agentID,

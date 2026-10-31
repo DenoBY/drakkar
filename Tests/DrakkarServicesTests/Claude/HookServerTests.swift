@@ -45,11 +45,12 @@ struct HookServerTests {
 
         var events = server.events.makeAsyncIterator()
         let event = try #require(await events.next())
-        #expect(event.name == .permissionRequest)
+        #expect(event.agent == .claude)
         #expect(event.sessionID == "s-1")
-        #expect(event.agentID == "pane-1")
-        #expect(event.toolName == "Bash")
-        #expect(event.agentStatus == .needsYou)
+        #expect(event.paneID == "pane-1")
+        #expect(event.kind == .needsUser(activity: "Bash", ask: AgentAsk.Draft(verb: .run, subject: .command("ls"))))
+        #expect(event.status == .needsYou)
+        #expect(event.receivedAt != nil)
         await server.stop()
     }
 
@@ -76,7 +77,7 @@ struct HookServerTests {
         var events = server.events.makeAsyncIterator()
         let event = try #require(await events.next())
         // Only the last request got through; an empty header means no pane.
-        #expect(event.agentID == nil)
+        #expect(event.paneID == nil)
         await server.stop()
     }
 
@@ -197,7 +198,7 @@ struct HookServerTests {
         // A real hook after it is the first event: the copy never reached the stream.
         _ = try await post(self.body, to: endpoint, token: "t0k")
         var events = server.events.makeAsyncIterator()
-        #expect(await events.next()?.name == .permissionRequest)
+        #expect(await events.next()?.status == .needsYou)
         await server.stop()
     }
 
@@ -281,9 +282,8 @@ struct HookServerTests {
         #expect(result.succeeded)
         #expect(result.stdout.isEmpty)
         let event = try #require(await nextEvent(of: server))
-        #expect(event.name == .sessionStart)
-        #expect(event.agentID == "pane-2")
-        #expect(event.source == "resume")
+        #expect(event.kind == .sessionStarted(reason: .resume, title: nil))
+        #expect(event.paneID == "pane-2")
         await server.stop()
     }
 
@@ -303,7 +303,7 @@ struct HookServerTests {
         let json = try #require(try JSONSerialization.jsonObject(with: reply) as? [String: Any])
         let output = try #require(json["hookSpecificOutput"] as? [String: String])
         #expect(output == ["hookEventName": "SessionStart", "additionalContext": "This workspace holds api and web."])
-        #expect(await nextEvent(of: server)?.name == .sessionStart)
+        #expect(await nextEvent(of: server)?.startsSession == true)
 
         #expect(try await post(start, to: endpoint, token: "t0k", agent: "plain").1.isEmpty)
         #expect(try await post(body, to: endpoint, token: "t0k", agent: "group").1.isEmpty)
@@ -332,7 +332,7 @@ struct HookServerTests {
         let json = try #require(try JSONSerialization.jsonObject(with: reply) as? [String: Any])
         let output = try #require(json["hookSpecificOutput"] as? [String: String])
         #expect(output["permissionDecision"] == "deny")
-        #expect(await nextEvent(of: server)?.name == .preToolUse)
+        #expect(await nextEvent(of: server)?.kind == .working(activity: "Edit"))
 
         #expect(try await post(edit("Sources/a.swift"), to: endpoint, token: "t0k", agent: "in-workspace").1.isEmpty)
         #expect(try await post(outside, to: endpoint, token: "t0k", agent: "main-agent").1.isEmpty)
@@ -347,7 +347,7 @@ struct HookServerTests {
         let endpoint = try await server.start()
         await server.provideSessionContext { agentID, event in
             guard agentID == "group" else { return nil }
-            return event.name == .subagentStart ? "ctx" : "session ctx"
+            return event.contextMoment == .subagentStart ? "ctx" : "session ctx"
         }
         for source in ["startup", "resume", "clear", "compact"] {
             let body = Data(#"{"hook_event_name":"SessionStart","session_id":"s-1","source":"\#(source)"}"#.utf8)
@@ -377,8 +377,8 @@ struct HookServerTests {
     }
 
     /// The next event, `nil` when none arrives within `limit`.
-    private func nextEvent(of server: LocalHookServer, within limit: Duration = .seconds(5)) async -> HookEvent? {
-        await withTaskGroup(of: HookEvent?.self) { group in
+    private func nextEvent(of server: LocalHookServer, within limit: Duration = .seconds(5)) async -> AgentEvent? {
+        await withTaskGroup(of: AgentEvent?.self) { group in
             group.addTask {
                 var events = server.events.makeAsyncIterator()
                 return await events.next()

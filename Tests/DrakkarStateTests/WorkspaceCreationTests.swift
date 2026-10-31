@@ -600,13 +600,15 @@ struct QuitCopiesTests {
         guard let pane = project.newTab(.claude).agentPane, await eventually({ pane.command != nil }) else {
             return nil
         }
-        harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
-        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID))
         return (project, pane)
     }
 
     private func start(_ harness: Harness, _ id: String, in pane: PaneModel) {
-        harness.store.handle(HookEvent(name: .subagentStart, sessionID: "s1", agentID: pane.agentID, subagentID: id))
+        harness.store.handle(
+            ClaudeHookEvent(name: .subagentStart, sessionID: "s1", agentID: pane.agentID, subagentID: id)
+        )
     }
 
     @Test("A copy whose subagent runs counts at once, and not after the subagent stops")
@@ -619,7 +621,9 @@ struct QuitCopiesTests {
         #expect(harness.store.workingCopies.map(\.name) == ["agent-a1"])
         #expect(harness.store.shouldConfirmQuit)
 
-        harness.store.handle(HookEvent(name: .subagentStop, sessionID: "s1", agentID: pane.agentID, subagentID: "a1"))
+        harness.store.handle(
+            ClaudeHookEvent(name: .subagentStop, sessionID: "s1", agentID: pane.agentID, subagentID: "a1")
+        )
         #expect(harness.store.workingCopies.isEmpty)
     }
 
@@ -635,7 +639,9 @@ struct QuitCopiesTests {
         let other = Harness()
         let (_, second) = try #require(await subagentCopy(other, id: "a3"))
         start(other, "a3", in: second)
-        other.store.handle(HookEvent(name: .sessionEnd, sessionID: "s1", agentID: second.agentID, reason: "other"))
+        other.store.handle(
+            ClaudeHookEvent(name: .sessionEnd, sessionID: "s1", agentID: second.agentID, reason: "other")
+        )
         #expect(other.store.workingCopies.isEmpty)
     }
 
@@ -651,12 +657,12 @@ struct QuitCopiesTests {
         #expect(!pane.displayStatus.isBusy)
         #expect(harness.store.workingCopies.isEmpty)
         // The next prompt ends what Esc left running.
-        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID))
         #expect(harness.store.workingCopies.isEmpty)
 
         start(harness, "a4", in: pane)
         harness.store.handle(
-            HookEvent(
+            ClaudeHookEvent(
                 name: .postToolUse,
                 sessionID: "s1",
                 agentID: pane.agentID,
@@ -665,7 +671,7 @@ struct QuitCopiesTests {
                 toolStatus: "async_launched"
             )
         )
-        harness.store.handle(HookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
         #expect(pane.displayStatus == .waiting(agents: 1))
         #expect(harness.store.workingCopies.map(\.name) == ["agent-a4"])
     }
@@ -681,7 +687,9 @@ struct QuitCopiesTests {
         start(harness, "a6", in: pane)
         #expect(harness.store.subagentRuns > runs)
         #expect(project.copyState(of: copy) == .working)
-        harness.store.handle(HookEvent(name: .subagentStop, sessionID: "s1", agentID: pane.agentID, subagentID: "a6"))
+        harness.store.handle(
+            ClaudeHookEvent(name: .subagentStop, sessionID: "s1", agentID: pane.agentID, subagentID: "a6")
+        )
         #expect(project.copyState(of: copy) != .working)
 
         let other = Harness()
@@ -690,7 +698,7 @@ struct QuitCopiesTests {
         start(other, "a7", in: secondPane)
         #expect(second.copyState(of: secondCopy) == .working)
         // Esc sends no SubagentStop: the subagent may still work there, so the copy stays out of Clean up.
-        other.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: secondPane.agentID))
+        other.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: secondPane.agentID))
         #expect(second.copyState(of: secondCopy) == .working)
     }
 
@@ -700,7 +708,7 @@ struct QuitCopiesTests {
         let (project, pane) = try #require(await subagentCopy(harness, id: "a8"))
         let copy = try #require(project.agentWorktrees(of: project.main).first)
         harness.store.handle(
-            HookEvent(
+            ClaudeHookEvent(
                 name: .postToolUse,
                 sessionID: "s1",
                 agentID: pane.agentID,
@@ -711,7 +719,7 @@ struct QuitCopiesTests {
         )
         start(harness, "a8", in: pane)
         // The main agent's turn ends; the subagent goes on in the background.
-        harness.store.handle(HookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
         #expect(project.copyState(of: copy) == .working)
     }
 

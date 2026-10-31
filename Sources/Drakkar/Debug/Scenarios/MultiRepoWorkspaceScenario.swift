@@ -316,7 +316,7 @@ enum MultiRepoWorkspaceScenario {
             "claude starts subagent \(subagent) with isolation: worktree: Claude Code runs worktree-create"
         ) {
             s.app.store.handle(
-                HookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: subagent)
+                ClaudeHookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: subagent)
             )
             let copy = try await runCreateHook(for: pane, in: group.folder, session: session, s: s)
             for store in project.members + [project] { await store.refreshGit() }
@@ -341,7 +341,7 @@ enum MultiRepoWorkspaceScenario {
 
         try await s.prepare("The subagent stops (SubagentStop)") {
             s.app.store.handle(
-                HookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: subagent)
+                ClaudeHookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: subagent)
             )
         }
         try await s.step("Look at the sidebar once \(subagent) stopped", within: .seconds(40)) {

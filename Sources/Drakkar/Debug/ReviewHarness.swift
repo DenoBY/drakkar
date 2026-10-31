@@ -637,7 +637,7 @@ final class ReviewHarness {
             let title = name == "fix-reattach" ? "Fix reattach after ssh drop" : nil
             func send(_ event: HookEvent.Name, tool: String? = nil) {
                 store.handle(
-                    HookEvent(
+                    ClaudeHookEvent(
                         name: event,
                         sessionID: session,
                         agentID: pane.agentID,
@@ -941,7 +941,7 @@ struct HarnessLocator: ClaudeLocator {
 }
 
 struct HarnessHookServer: HookServer {
-    var events: AsyncStream<HookEvent> { AsyncStream { _ in } }
+    var events: AsyncStream<AgentEvent> { AsyncStream { _ in } }
 
     func start() async throws(HookServerError) -> HookEndpoint {
         HookEndpoint(url: URL(string: "http://127.0.0.1:9/hook") ?? URL(filePath: "/"), token: "demo")

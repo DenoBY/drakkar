@@ -105,14 +105,14 @@ struct UnseenRingTests {
         harness.store.keyWindowID = harness.store.window(of: project)?.id
         for (index, tab) in [first, second].enumerated() {
             let pane = try #require(tab.agentPane)
-            harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s\(index)", agentID: pane.agentID))
+            harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s\(index)", agentID: pane.agentID))
         }
         return Agents(project: project, first: first, second: second, shell: shell)
     }
 
     private func send(_ harness: Harness, _ name: HookEvent.Name, to pane: PaneModel, error: String? = nil) {
         harness.store.handle(
-            HookEvent(name: name, sessionID: pane.sessionID ?? "s", agentID: pane.agentID, error: error)
+            ClaudeHookEvent(name: name, sessionID: pane.sessionID ?? "s", agentID: pane.agentID, error: error)
         )
     }
 
@@ -251,7 +251,7 @@ struct UnseenRingTests {
         let project = await harness.open()
         let tab = project.newTab(.claude)
         let pane = try #require(tab.agentPane)
-        harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s", agentID: pane.agentID))
         // The window is not key: the user does not see the tab in front.
         harness.store.keyWindowID = nil
         finish(harness, pane)
@@ -275,7 +275,12 @@ struct UnseenRingTests {
         project.rename(agents.first, to: "Fix login redirect")
         let pane = try agents.pane(agents.second)
         harness.store.handle(
-            HookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID, sessionTitle: "Token refresh")
+            ClaudeHookEvent(
+                name: .userPromptSubmit,
+                sessionID: "s1",
+                agentID: pane.agentID,
+                sessionTitle: "Token refresh"
+            )
         )
         #expect(project.noticeTitle(of: agents.second) == "\(place) · Token refresh")
         send(harness, .stop, to: pane)

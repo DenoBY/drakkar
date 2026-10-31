@@ -2,10 +2,12 @@ import DrakkarCore
 import Foundation
 import Testing
 
-private func event(_ name: String, _ fields: String = "") throws -> HookEvent {
+@testable import DrakkarServices
+
+private func event(_ name: String, _ fields: String = "") throws -> ClaudeHookEvent {
     let extra = fields.isEmpty ? "" : ",\(fields)"
     let json = #"{"session_id":"abc","transcript_path":"/t.jsonl","cwd":"/p","hook_event_name":"\#(name)"\#(extra)}"#
-    return try HookEvent(json: Data(json.utf8))
+    return try ClaudeHookEvent(json: Data(json.utf8))
 }
 
 @Suite("Hook events")
@@ -18,7 +20,7 @@ struct HookEventTests {
              "effort":{"level":"high"},"hook_event_name":"PreToolUse","tool_name":"Bash",
              "tool_input":{"command":"npm test","timeout":120000},"tool_use_id":"toolu_01"}
             """#
-        let event = try HookEvent(json: Data(json.utf8), agentID: "pane-7")
+        let event = try ClaudeHookEvent(json: Data(json.utf8), agentID: "pane-7")
         #expect(event.name == .preToolUse)
         #expect(event.sessionID == "5f0c2a8e")
         #expect(event.agentID == "pane-7")
@@ -165,13 +167,13 @@ struct HookEventTests {
 
     @Test("Input that is not JSON or lacks the event name or session id is rejected")
     func invalidInput() {
-        #expect(throws: HookEventError.invalidJSON) { try HookEvent(json: Data("not json".utf8)) }
-        #expect(throws: HookEventError.invalidJSON) { try HookEvent(json: Data("[1]".utf8)) }
+        #expect(throws: HookEventError.invalidJSON) { try ClaudeHookEvent(json: Data("not json".utf8)) }
+        #expect(throws: HookEventError.invalidJSON) { try ClaudeHookEvent(json: Data("[1]".utf8)) }
         #expect(throws: HookEventError.missingField("hook_event_name")) {
-            try HookEvent(json: Data(#"{"session_id":"abc"}"#.utf8))
+            try ClaudeHookEvent(json: Data(#"{"session_id":"abc"}"#.utf8))
         }
         #expect(throws: HookEventError.missingField("session_id")) {
-            try HookEvent(json: Data(#"{"hook_event_name":"Stop","session_id":""}"#.utf8))
+            try ClaudeHookEvent(json: Data(#"{"hook_event_name":"Stop","session_id":""}"#.utf8))
         }
     }
 }

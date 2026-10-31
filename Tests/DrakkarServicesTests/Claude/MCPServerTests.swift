@@ -101,7 +101,7 @@ struct MCPServerTests {
         let hook = #"{"hook_event_name":"Stop","session_id":"s-1","cwd":"/tmp/x"}"#
         #expect(try await post(hook, to: endpoint.url).status == 200)
         var events = server.events.makeAsyncIterator()
-        #expect(await events.next()?.name == .stop)
+        #expect(await events.next()?.endsTurn == true)
         await server.stop()
     }
 

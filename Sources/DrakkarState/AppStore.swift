@@ -163,13 +163,12 @@ package final class AppStore {
     @ObservationIgnored var reservedWorkspaceNames: Set<String> = []
     /// How many names of ``reservedWorkspaceNames`` were given back.
     @ObservationIgnored var releasedWorkspaceNames = 0
-    /// How long an agent whose last background subagent stopped, or whose `Stop` hook was sent the reports
-    /// of its workspaces, has to take them up before its turn counts as over; Claude Code wakes it within a
-    /// second.
-    @ObservationIgnored package var agentWakeGrace = Duration.seconds(3)
-    /// How long an agent launched with its prompt may start after its `SessionStart` before that prompt is
-    /// submitted; Claude Code submits it within a second.
-    @ObservationIgnored var promptGrace = Duration.seconds(30)
+    /// How long an agent whose last background subagent stopped, or whose end of turn was sent the reports
+    /// of its workspaces, has to take them up before its turn counts as over.
+    @ObservationIgnored package var agentWakeGrace: Duration
+    /// How long an agent launched with its prompt may start after its session started before that prompt is
+    /// submitted.
+    @ObservationIgnored var promptGrace: Duration
     /// How often the background shells of an agent that waits for them are checked for servers.
     @ObservationIgnored var serverProbeInterval = Duration.seconds(3)
     /// How long after its first check a background shell may still turn out a server: servers bind within
@@ -200,6 +199,8 @@ package final class AppStore {
     /// Creates the store; nothing runs until ``start(launchDirectory:)``.
     package init(services: StoreServices) {
         self.services = services
+        agentWakeGrace = services.hookServer.timings.wakeGrace
+        promptGrace = services.hookServer.timings.promptGrace
         sleepKeeper = SleepKeeper(sleepGuard: services.sleepGuard)
         trash = TrashKeeper(services: services)
         flows = FlowsStore(
@@ -259,11 +260,14 @@ package final class AppStore {
         }
         await flows.start()
         await services.hookServer.provideSessionContext { [weak self] agentID, event in
-            await self?.sessionStartContext(
+            guard let moment = event.contextMoment else { return nil }
+            var reason: SessionStartReason?
+            if case .sessionStarted(let started, _) = event.kind { reason = started }
+            return await self?.sessionStartContext(
                 forAgent: agentID,
-                event: event.name,
+                event: moment,
                 session: event.sessionID,
-                source: event.source
+                reason: reason
             )
         }
         await services.hookServer.provideEditScopes { [weak self] agentID in
@@ -765,9 +769,9 @@ package final class AppStore {
         endSubagentSessions(of: panes.filter { $0.exit == nil })
     }
 
-    /// Applies a hook event to the pane whose agent sent it.
-    package func handle(_ event: HookEvent) {
-        guard let agentID = event.agentID, let place = place(ofAgent: agentID) else { return }
+    /// Applies an agent's event to the pane whose agent sent it.
+    package func handle(_ event: AgentEvent) {
+        guard let agentID = event.paneID, let place = place(ofAgent: agentID) else { return }
         let project = place.project
         let tab = place.tab
         let pane = place.pane
@@ -782,8 +786,8 @@ package final class AppStore {
         let turnFailed = before.isBusy && endTurn(of: pane)
         if let sessionBefore, pane.sessionID != sessionBefore { followSession(of: pane, from: sessionBefore) }
         // An agent's child that stopped working may be merged into its parent already.
-        if event.name == .stop { project.scheduleMergeChecks(after: [project.workspace(of: tab)]) }
-        if event.subagentID == nil, [.stop, .stopFailure].contains(event.name), !isVisible(tab, in: project) {
+        if case .turnEnded = event.kind { project.scheduleMergeChecks(after: [project.workspace(of: tab)]) }
+        if event.subagentID == nil, event.endsTurn, !isVisible(tab, in: project) {
             pane.answeredSinceSeen = true
         }
         followDeferredDelete(event, of: pane, in: project, turnFailed: turnFailed)
@@ -792,32 +796,32 @@ package final class AppStore {
         if wasInShell != pane.isInShell { scheduleSave() }
         statusChanged(of: pane, in: tab, of: project, from: before)
         if pane.status == .waiting(agents: 0), statusBefore != pane.status { awaitWake(of: pane) }
-        if event.name == .sessionStart, pane.startsWithPrompt { awaitPrompt(of: pane) }
+        if event.startsSession, pane.startsWithPrompt { awaitPrompt(of: pane) }
     }
 
     /// Keeps what the reports of the workspaces the agent in `pane` created know of its turn, after its own
     /// `event`.
-    private func followTurn(_ event: HookEvent, of pane: PaneModel) {
-        if event.name == .sessionEnd || (event.name == .userPromptSubmit && !event.isInjectedPrompt) {
+    private func followTurn(_ event: AgentEvent, of pane: PaneModel) {
+        if event.endsSession || event.isUserPrompt {
             // Another turn: what failed in the last one is not its news.
             pane.childFailedInTurn = false
-            pane.answersUserWhileHeld = event.name == .userPromptSubmit && pane.holdingWorkspaces > 0
+            pane.answersUserWhileHeld = event.isUserPrompt && pane.holdingWorkspaces > 0
         }
         // Its turn goes on or another starts: the next Stop waits again.
-        if event.name == .userPromptSubmit {
-            if event.isInjectedPrompt, pane.awaitedReportWake != nil { pane.wokenByReports = true }
-            if !event.isInjectedPrompt { pane.wokenByReports = false }
+        if event.isPrompt {
+            if !event.isUserPrompt, pane.awaitedReportWake != nil { pane.wokenByReports = true }
+            if event.isUserPrompt { pane.wokenByReports = false }
             endReportWait(of: pane.id)
             // Woken with the reports it was sent, or given another prompt.
             pane.awaitedReportWake = nil
         }
         guard pane.exit == nil else { return }
         pane.reportWakeLapsed = false
-        switch event.name {
-        // Its async `Stop` hook asks for the reports next, unless they are on their way already.
-        case .stop: pane.reportWakeOpen = pane.awaitedReportWake == nil
-        // `/clear` ends the session but not the hook that waits.
-        case .userPromptSubmit, .stopFailure, .sessionEnd: pane.reportWakeOpen = reportWaits[pane.id] != nil
+        switch event.kind {
+        // Its end of turn asks for the reports next, unless they are on their way already.
+        case .turnEnded: pane.reportWakeOpen = pane.awaitedReportWake == nil
+        // `/clear` ends the session but not the wait for the reports.
+        case .promptSubmitted, .turnFailed, .sessionEnded: pane.reportWakeOpen = reportWaits[pane.id] != nil
         default: break
         }
     }
@@ -850,7 +854,7 @@ package final class AppStore {
     /// result continues the turn. A turn that a failed child made an error (``endTurn(of:)``) drops the
     /// deletion instead.
     private func followDeferredDelete(
-        _ event: HookEvent,
+        _ event: AgentEvent,
         of pane: PaneModel,
         in project: ProjectStore,
         turnFailed: Bool
@@ -858,18 +862,18 @@ package final class AppStore {
         let agentID = pane.agentID
         guard event.subagentID == nil, let review = project.review, review.deferredDeletes[agentID] != nil
         else { return }
-        switch event.name {
-        case .stop where pane.subagents.hasWork, .stopFailure where pane.subagents.hasWork:
+        switch event.kind {
+        case .turnEnded where pane.subagents.hasWork, .turnFailed where pane.subagents.hasWork:
             // Deleting the workspace would end them: the last subagent's end ends the turn
             // (``awaitWake(of:)``), or the agent's next Stop after it takes up their results.
             break
-        case .stop where pane.holdingWorkspaces > 0:
+        case .turnEnded where pane.holdingWorkspaces > 0:
             // The agent waits for the workspaces it created: the last one's release ends the turn
             // (``watchWorkspaceHolds()``).
             break
-        case .stop, .stopFailure:
+        case .turnEnded, .turnFailed:
             endDeferredDelete(of: pane, in: project, turnFailed: turnFailed)
-        case .userPromptSubmit where !event.isInjectedPrompt, .sessionEnd:
+        case .promptSubmitted(by: .user, _), .sessionEnded:
             review.dropDeferredDelete(of: agentID)
         default:
             break
@@ -1359,36 +1363,46 @@ extension PaneModel {
     /// The home folder, where paths an agent asks about start with `~`.
     private static let home = PathKey.normalized(FileManager.default.homeDirectoryForCurrentUser)
 
-    /// Updates status, session, title and what the agent asks from one of its hook events.
-    func apply(_ event: HookEvent) {
-        // A hook event says what the registry's idle only guessed.
+    /// Updates status, session, title and what the agent asks from one of its events.
+    func apply(_ event: AgentEvent) {
+        // An event says what the registry's idle only guessed.
         idleSettle = nil
-        // Idle between its SessionStart and its prompt, a workspace's agent would release the agent that
+        // Idle between its session's start and its prompt, a workspace's agent would release the agent that
         // created the workspace for a moment, and that agent's wait for the report would end with nothing.
-        if event.name != .sessionStart || !startsWithPrompt {
+        if !event.startsSession || !startsWithPrompt {
             isStarting = false
             startsWithPrompt = false
         }
-        let asks = event.agentStatus == .needsYou
-        applyStatus(of: event, ask: asks ? event.ask(root: PathKey.normalized(directory), home: Self.home) : nil)
+        var ask: AgentAsk?
+        if case .needsUser(_, let draft) = event.kind {
+            ask = draft?.ask(root: PathKey.normalized(directory), home: Self.home)
+        }
+        applyStatus(of: event, ask: ask)
         // What a subagent runs is not the agent's; its question set its own detail.
         if event.subagentID != nil { return }
-        switch event.name {
-        case .sessionStart:
+        applyOwn(event)
+        if let title = event.sessionTitle, !title.isEmpty { sessionTitle = title }
+    }
+
+    /// Takes the session, what the agent runs and how its turn ended from one of its own events.
+    private func applyOwn(_ event: AgentEvent) {
+        switch event.kind {
+        case .sessionStarted(let reason, _):
             sessionID = event.sessionID
-            if event.source == "resume" || event.source == "compact" { hasTranscript = true }
-        case .userPromptSubmit:
+            if reason == .resume || reason == .compact { hasTranscript = true }
+        case .promptSubmitted:
             hasTranscript = true
             sessionID = event.sessionID
-        case .permissionRequest, .preToolUse:
-            statusDetail = event.toolName
-        case .stop, .stopFailure:
-            statusDetail = event.error
-            let failure = event.name == .stopFailure ? event.errorDetails ?? event.error : nil
-            lastTurnEnd = TurnEnd(message: event.lastAssistantMessage, failure: failure, date: Date())
+        case .working(let activity?), .needsUser(let activity?, _):
+            statusDetail = activity
+        case .turnEnded(let message, _):
+            statusDetail = nil
+            lastTurnEnd = TurnEnd(message: message, failure: nil, date: Date())
+        case .turnFailed(let error, let details, let message, _):
+            statusDetail = error
+            lastTurnEnd = TurnEnd(message: message, failure: details ?? error, date: Date())
         default:
             break
         }
-        if let title = event.sessionTitle, !title.isEmpty { sessionTitle = title }
     }
 }

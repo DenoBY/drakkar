@@ -90,7 +90,7 @@ struct DeleteWorkspaceToolTests {
     func deletesMerged() async throws {
         let fixture = try await fixture(commit: true, merged: true)
         // A claude typed in the workspace's shell, idle: its first event makes the pane an agent's.
-        fixture.disk.app.handle(HookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
         let shell = fixture.project.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
         let result = await deleteByName(fixture)
         #expect(!result.isError, "\(result.text)")
@@ -112,8 +112,8 @@ struct DeleteWorkspaceToolTests {
     @Test("A workspace without commits of its own goes too, its idle claude and a claude it runs no hindrance")
     func deletesWithoutCommits() async throws {
         let fixture = try await fixture()
-        fixture.disk.app.handle(HookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
-        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
         // Claude Code as installed, run by a tab of this Drakkar: its child, so no one else's program.
         let claude = try await fixture.disk.startInstalledClaude(in: fixture.workspace.path)
         defer { claude.terminate() }
@@ -127,13 +127,13 @@ struct DeleteWorkspaceToolTests {
         let fixture = try await fixture()
         let tab = try #require(fixture.project.tabs(for: fixture.workspace).first)
         let app = fixture.disk.app
-        app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
+        app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
         let result = await delete(fixture, [:], by: fixture.ownAgent)
         #expect(!result.isError, "\(result.text)")
         #expect(result.text == "\(fixture.name) is deleted with its branch when this turn ends.")
         #expect(fixture.disk.exists(fixture.workspace.path))
 
-        app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
         #expect(await eventuallyOnDisk { !fixture.disk.exists(fixture.workspace.path) })
         #expect(await eventuallyOnDisk { !fixture.review.isRunning })
         let pane = try #require(tab.orderedPanes.first)
@@ -146,12 +146,12 @@ struct DeleteWorkspaceToolTests {
     func ownKeptAfterTurn() async throws {
         let fixture = try await fixture()
         let app = fixture.disk.app
-        app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
+        app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
         let result = await delete(fixture, [:], by: fixture.ownAgent)
         #expect(!result.isError, "\(result.text)")
         try fixture.disk.write("late.txt", "late\n", in: fixture.workspace.path)
         try await fixture.disk.commitAll("late", in: fixture.workspace.path)
-        app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
         #expect(await eventuallyOnDisk { fixture.review.notice != nil && !fixture.review.isRunning })
         #expect(fixture.disk.exists(fixture.workspace.path))
         #expect(
@@ -182,10 +182,10 @@ struct DeleteWorkspaceToolTests {
     func busyAgentRefused() async throws {
         let fixture = try await fixture()
         let app = fixture.disk.app
-        app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
+        app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
         expectRefused(await deleteByName(fixture), fixture, "\(fixture.workspace.name)'s agent is still working.")
         app.handle(
-            HookEvent(name: .permissionRequest, sessionID: "ws", agentID: fixture.ownAgent, toolName: "Bash")
+            ClaudeHookEvent(name: .permissionRequest, sessionID: "ws", agentID: fixture.ownAgent, toolName: "Bash")
         )
         expectRefused(await deleteByName(fixture), fixture, "\(fixture.workspace.name)'s agent is still working.")
     }
@@ -271,7 +271,7 @@ struct DeleteWorkspaceToolTests {
         #expect(await eventuallyOnDisk { fixture.project.creatingWorkspaces.isEmpty })
         let child = try #require(fixture.project.children(of: fixture.workspace).first)
         let childAgent = try #require(fixture.project.tabs(for: child).first?.agentPane)
-        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "child", agentID: childAgent.agentID))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "child", agentID: childAgent.agentID))
         let childName = fixture.project.toolName(of: child)
         let result = await delete(fixture, ["workspace": .string(childName)], by: fixture.ownAgent)
         #expect(result.text == "Deleted \(childName) \(Self.deleted)")
@@ -308,7 +308,8 @@ struct DeleteWorkspaceToolTests {
         let app = fixture.disk.app
         let agent = fixture.ownAgent
         fixture.disk.leftBehind.afterStop.withLock { hook in
-            hook = { @MainActor in app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: agent)) }
+            hook = { @MainActor in app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: agent))
+            }
         }
         let result = await deleteByName(fixture)
         #expect(result.isError)

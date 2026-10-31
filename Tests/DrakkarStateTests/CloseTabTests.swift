@@ -20,7 +20,7 @@ struct CloseTabTests {
     private func makeBusy(_ tab: TabModel, harness: Harness, session: String) async throws {
         let agent = try #require(tab.agentPane)
         #expect(await eventually { agent.command != nil })
-        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: session, agentID: agent.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: session, agentID: agent.agentID))
         #expect(tab.isBusy)
     }
 
@@ -256,7 +256,7 @@ struct CloseTabTests {
         let shell = try #require(project.split(.sideBySide, kind: .shell, in: agent))
         let claude = try #require(agent.agentPane)
         #expect(await eventually { claude.command != nil })
-        harness.store.handle(HookEvent(name: .stop, sessionID: "s", agentID: claude.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: "s", agentID: claude.agentID))
         #expect(!agent.isBusy)
         let foregrounds: [UUID: PaneForeground] = [
             try #require(npm.focusedPane).id: .program(pid: 1), shell.id: .program(pid: 2),

@@ -86,7 +86,7 @@ struct AgentWorkspaceToolsTests {
 
     private func stopAgent(of child: WorkspaceModel, in fixture: Fixture) throws {
         let pane = try #require(fixture.project.tabs(for: child).first?.agentPane)
-        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "child", agentID: pane.agentID))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "child", agentID: pane.agentID))
     }
 
     // MARK: - create_workspaces
@@ -588,7 +588,7 @@ struct AgentWorkspaceToolsTests {
         let tab = try #require(project.tabs(for: child).first)
         let first = try #require(tab.agentPane)
         let second = try #require(project.split(.sideBySide, kind: .claude, in: tab))
-        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "second", agentID: second.agentID))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "second", agentID: second.agentID))
         try await commitAndMerge(child, into: fixture)
         try stopAgent(of: child, in: fixture)
         #expect(await eventuallyOnDisk { first.retirement != nil && second.retirement != nil })
@@ -720,7 +720,7 @@ struct AgentWorkspaceToolsTests {
             let json =
                 #"{"hook_event_name":"Stop","session_id":"child","stop_hook_active":false,"#
                 + #""background_tasks":\#(tasks)}"#
-            fixture.disk.app.handle(try HookEvent(json: Data(json.utf8), agentID: pane.agentID))
+            fixture.disk.app.handle(try ClaudeHookEvent(json: Data(json.utf8), agentID: pane.agentID))
         }
         try stop(shell)
         #expect(pane.statusWord == "waiting · 1 shell")

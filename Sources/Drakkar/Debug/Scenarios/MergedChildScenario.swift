@@ -183,7 +183,7 @@ enum MergedChildScenario {
         }
 
         try await s.prepare("\(name)'s claude ends its turn (Stop)") {
-            s.app.store.handle(HookEvent(name: .stop, sessionID: agent.sessionID ?? name, agentID: agent.agentID))
+            s.app.store.handle(ClaudeHookEvent(name: .stop, sessionID: agent.sessionID ?? name, agentID: agent.agentID))
         }
         // Drakkar checks a merged child once its agent stops: kept a while past that check, it stays.
         var keptSince: ContinuousClock.Instant?

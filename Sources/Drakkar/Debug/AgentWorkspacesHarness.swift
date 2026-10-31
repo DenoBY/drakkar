@@ -162,7 +162,7 @@ final class AgentWorkspacesHarness {
             guard let pane = tab.agentPane else { continue }
             let session = pane.sessionID ?? UUID().uuidString
             for name in [HookEvent.Name.sessionStart, .userPromptSubmit] {
-                store.handle(HookEvent(name: name, sessionID: session, agentID: pane.agentID))
+                store.handle(ClaudeHookEvent(name: name, sessionID: session, agentID: pane.agentID))
             }
         }
     }
