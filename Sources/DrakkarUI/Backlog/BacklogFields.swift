@@ -45,6 +45,8 @@ package final class SpellingField: Surface, NSTextFieldDelegate {
             attributes: [.foregroundColor: Theme.Color.textMuted.nsColor, .font: font]
         )
         field.delegate = self
+        // The border turns accent as the field takes the keyboard, not with the first key typed.
+        (field.cell as? SpellingFieldCell)?.editor.onFocus = { [weak self] focused in self?.isEditing = focused }
         addSubview(field)
     }
 
@@ -121,7 +123,7 @@ package final class SpellingField: Surface, NSTextFieldDelegate {
 /// The cell of a ``SpellingField``: its own field editor, which checks spelling as the user types, so the
 /// window's shared editor keeps its settings for the other fields.
 private final class SpellingFieldCell: NSTextFieldCell {
-    private lazy var editor: NSTextView = {
+    lazy var editor: BacklogTextView = {
         let editor = BacklogTextView()
         editor.isFieldEditor = true
         editor.isContinuousSpellCheckingEnabled = true
