@@ -39,6 +39,8 @@ package struct StoreServices: Sendable {
     package var flowPlugins: (any FlowPlugins)?
     /// Imports plugins, agents and skills into flows and exports flows; `nil` offers neither.
     package var flowImports: (any FlowPluginImports)?
+    /// Keeps the projects' backlogs between launches; `nil` keeps them only while Drakkar runs.
+    package var backlog: (any BacklogStorage)?
     /// Runs the commands of flow checks.
     package var flowCommands: any ProcessRunner
     /// Reads the command line of the program running in a pane, for "Close the pane?".
@@ -83,6 +85,7 @@ package struct StoreServices: Sendable {
         flowStore: (any FlowStore)? = nil,
         flowPlugins: (any FlowPlugins)? = nil,
         flowImports: (any FlowPluginImports)? = nil,
+        backlog: (any BacklogStorage)? = nil,
         flowCommands: any ProcessRunner = SystemProcessRunner(),
         commandLines: any ProcessCommandLines = SystemProcessCommandLines(),
         leftBehind: (any LeftBehindProcesses)? = nil,
@@ -116,6 +119,7 @@ package struct StoreServices: Sendable {
         self.flowStore = flowStore
         self.flowPlugins = flowPlugins
         self.flowImports = flowImports
+        self.backlog = backlog
         self.flowCommands = flowCommands
         self.commandLines = commandLines
         self.leftBehind = leftBehind ?? SystemLeftBehindProcesses(commandLines: commandLines)

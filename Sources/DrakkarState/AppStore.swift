@@ -153,6 +153,8 @@ package final class AppStore {
     ///
     /// The composition root sets it.
     @ObservationIgnored package weak var reviews: ReviewCenter?
+    /// The backlogs of the project roots, by normalized root (``backlog(for:)``).
+    @ObservationIgnored var backlogs: [String: BacklogStore] = [:]
     /// Counts the changes of ``subagentActivity``: the copies' rows read it with this, so a subagent's
     /// start, stop or ended session shows.
     var subagentRuns = 0
@@ -322,7 +324,7 @@ package final class AppStore {
         scheduleSave()
     }
 
-    /// Stops background work and saves the state and the review notes, before the app quits.
+    /// Stops background work and saves the state, the review notes and the backlogs, before the app quits.
     package func shutdown() async {
         tasks.forEach { $0.cancel() }
         fetchTask?.cancel()
@@ -332,6 +334,7 @@ package final class AppStore {
         flows.stop()
         await save()
         await reviews?.saveNotes()
+        await saveBacklogs()
         await services.sessions.saveIndex()
     }
 

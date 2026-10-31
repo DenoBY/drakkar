@@ -1,0 +1,27 @@
+import DrakkarCore
+import Foundation
+
+extension AppStore {
+    /// Returns the backlog of the store's root, created and read on first use; one per root.
+    ///
+    /// - Returns: `nil` for a hidden member of a folder of several repositories: the folder's own store
+    ///   holds the one backlog of the folder.
+    package func backlog(for store: ProjectStore) -> BacklogStore? {
+        guard store.owner == nil else { return nil }
+        let root = store.project.root
+        let key = PathKey.normalized(root)
+        if let backlog = backlogs[key] { return backlog }
+        let backlog = BacklogStore(root: key, storage: services.backlog)
+        backlog.isListed = { [weak self] path in
+            self?.project(at: root)?.workspaces.contains { PathKey.normalized($0.path) == path } ?? false
+        }
+        backlogs[key] = backlog
+        backlog.startLoading()
+        return backlog
+    }
+
+    /// Writes the backlogs waiting to be kept for the next launch, before the app quits.
+    func saveBacklogs() async {
+        await services.backlog?.flush()
+    }
+}

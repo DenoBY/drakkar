@@ -914,6 +914,7 @@ struct Harness {
     ///   - workspaceFiles: Tells what new workspaces miss; git on the disk by default.
     ///   - asksFirstWorkspaceSetup: Whether the first New workspace asks "Set up workspaces for …?".
     ///   - probe: Finds servers among background shells instead of ``serverProbe``, such as the real one.
+    ///   - backlog: Keeps the backlogs; none by default, so they live only in memory.
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
@@ -928,7 +929,8 @@ struct Harness {
         },
         workspaceFiles: (any WorkspaceFileTools)? = nil,
         asksFirstWorkspaceSetup: Bool = false,
-        probe: (any ServerProbe)? = nil
+        probe: (any ServerProbe)? = nil,
+        backlog: (any BacklogStorage)? = nil
     ) {
         self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         files.add(self.root, .folder)
@@ -956,6 +958,7 @@ struct Harness {
                 dropWorktreeEntry: { try entries.drop($0) },
                 flowStore: flowStore,
                 flowPlugins: flowPlugins,
+                backlog: backlog,
                 flowCommands: flowCommands,
                 commandLines: commandLines,
                 serverProbe: probe ?? serverProbe,
