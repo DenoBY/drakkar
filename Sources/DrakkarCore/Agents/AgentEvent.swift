@@ -231,11 +231,15 @@ package struct RunningTask: Sendable, Hashable {
     ///
     /// Such a subagent waits for the task out of ``BackgroundWork/agents`` and goes on once it is done.
     package var owner: String?
+    /// When the task is over at the latest, even with no event that tells: the agent stops a task with a time
+    /// limit once it is up. `nil` for a task with no limit, or when the agent did not tell.
+    package var deadline: Date?
 
-    package init(kind: BackgroundTaskKind, command: String? = nil, owner: String? = nil) {
+    package init(kind: BackgroundTaskKind, command: String? = nil, owner: String? = nil, deadline: Date? = nil) {
         self.kind = kind
         self.command = command
         self.owner = owner
+        self.deadline = deadline
     }
 }
 

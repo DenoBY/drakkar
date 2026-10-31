@@ -183,6 +183,45 @@ struct ClaudeHookTranslatorTests {
         #expect(work.tasks["b1"]?.kind == .shell)
     }
 
+    @Test("A Monitor call's time limit comes from the timeout Claude Code took, else the one asked for, capped")
+    func monitorTimeLimit() throws {
+        func limit(_ input: String, _ response: String) throws -> Duration? {
+            let fields = #""tool_name":"Monitor","tool_input":{\#(input)},"tool_response":{\#(response)}"#
+            return try Self.hook("PostToolUse", fields).startedTaskTimeLimit
+        }
+        #expect(try limit(#""timeout_ms":3600000"#, #""taskId":"m1","timeoutMs":1800000"#) == .seconds(1800))
+        #expect(try limit(#""timeout_ms":600000"#, #""taskId":"m1""#) == .seconds(600))
+        #expect(try limit(#""timeout_ms":3600000"#, #""taskId":"m1""#) == .seconds(1800))
+        // A persistent monitor runs until it is stopped.
+        #expect(try limit(#""persistent":true"#, #""taskId":"m1","timeoutMs":0,"persistent":true"#) == nil)
+        #expect(try limit(#""command":"tail -f app.log""#, #""taskId":"m1""#) == nil)
+        // A background shell has no time limit.
+        let shell = #""tool_name":"Bash","tool_input":{"timeout_ms":60000},"tool_response":{"backgroundTaskId":"b1"}"#
+        #expect(try Self.hook("PostToolUse", shell).startedTaskTimeLimit == nil)
+    }
+
+    @Test("A listed task with a time limit has its deadline a margin past it; one dropped from the list has none")
+    func taskDeadline() throws {
+        let translator = Translator()
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        var monitor = try Self.hook(
+            "PostToolUse",
+            #""agent_id":"a1","tool_name":"Monitor","tool_input":{"timeout_ms":1800000},"#
+                + #""tool_response":{"taskId":"m1","timeoutMs":1800000,"persistent":false}"#
+        )
+        monitor.receivedAt = start
+        _ = translator.translate(monitor)
+        _ = try translator.translate(Self.backgroundShell("b1"))
+        let work = try #require(translator.translate(Self.stop([Self.shell("m1"), Self.shell("b1")]))?.work)
+        let deadline = start + 1800 + ClaudeHookTranslator.deadlineMargin.timeInterval
+        #expect(work.tasks["m1"] == RunningTask(kind: .monitor, command: "make", owner: "a1", deadline: deadline))
+        #expect(work.tasks["b1"]?.deadline == nil)
+
+        _ = try translator.translate(Self.stop([]))
+        // The same id listed again is not the monitor that had the limit.
+        #expect(try translator.translate(Self.stop([Self.shell("m1")]))?.work?.tasks["m1"]?.deadline == nil)
+    }
+
     @Test("A task the agent started in its turn and missing from its Stop's list wakes it; a failed turn wakes nobody")
     func wakeExpected() throws {
         let translator = Translator()

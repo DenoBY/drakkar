@@ -22,9 +22,11 @@ struct WaitingSubagentTests {
         let tab: TabModel
         let pane: PaneModel
 
-        /// Sends a hook input as Claude Code writes it.
-        func post(_ json: String) throws {
-            harness.store.handle(try ClaudeHookEvent(json: Data(json.utf8), agentID: pane.agentID))
+        /// Sends a hook input as Claude Code writes it, as the hook server read it at `date` when given.
+        func post(_ json: String, at date: Date? = nil) throws {
+            var event = try ClaudeHookEvent(json: Data(json.utf8), agentID: pane.agentID)
+            event.receivedAt = date
+            harness.store.handle(event)
         }
 
         /// The bodies of the notifications posted so far.
@@ -117,6 +119,33 @@ struct WaitingSubagentTests {
         try await Task.sleep(for: .milliseconds(150))
         #expect(agent.pane.statusWord == "waiting · 1 agent")
         #expect(agent.harness.serverProbe.asked.withLock { $0.isEmpty })
+    }
+
+    @Test("A subagent's monitor with a time limit holds waiting · 1 agent until its deadline, then done with Finished")
+    func subagentMonitorDeadline() async throws {
+        let agent = try await agent()
+        let clock = TaskClock()
+        agent.harness.store.now = { clock.date }
+        agent.harness.store.taskDeadlineCheckInterval = .milliseconds(20)
+        let monitor = Hook.shell("m1", "tail -f app.log")
+        try agent.post(Hook.prompt())
+        try agent.post(Hook.launched("a1"))
+        try agent.post(Hook.subagentStart("a1"))
+        let started = Hook.monitor(by: "a1", id: "m1", command: "tail -f app.log", timeoutMs: 1_800_000)
+        try agent.post(started, at: clock.date)
+        // It reports and ends its turn; nothing wakes it once its monitor is stopped.
+        try agent.post(Hook.subagentStop("a1", tasks: "[\(Hook.subagent("a1")),\(monitor)]"))
+        try agent.post(Hook.wakeUp("a1"))
+        try agent.post(Hook.stop("[\(monitor)]"))
+        #expect(agent.pane.statusWord == "waiting · 1 agent")
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(agent.pane.statusWord == "waiting · 1 agent")
+        #expect(agent.posted.isEmpty)
+
+        clock.date += 1900
+        #expect(await eventually { agent.pane.status == .done })
+        #expect(await eventually { agent.posted == ["Finished"] })
+        #expect(agent.pane.subagents.tasks.isEmpty)
     }
 
     @Test("Once its Agent call returned, a subagent's shell still running is the agent's: waiting · 1 shell")
@@ -231,11 +260,14 @@ private enum Hook {
             + #""noOutputExpected":false,"backgroundTaskId":"\#(id)"},"tool_use_id":"toolu_2"}"#
     }
 
-    /// The `PostToolUse` of subagent `agent` for a `Monitor` call that follows `command` as task `id`.
-    static func monitor(by agent: String, id: String, command: String) -> String {
-        #"{"hook_event_name":"PostToolUse",\#(common),"agent_id":"\#(agent)","agent_type":"general-purpose","#
-            + #""tool_name":"Monitor","tool_input":{"command":"\#(command)","description":"log"},"#
-            + #""tool_response":{"taskId":"\#(id)","timeoutMs":0,"persistent":true},"tool_use_id":"toolu_3"}"#
+    /// The `PostToolUse` of subagent `agent` for a `Monitor` call that follows `command` as task `id`, until
+    /// `timeoutMs` is up or, without it, until stopped.
+    static func monitor(by agent: String, id: String, command: String, timeoutMs: Int? = nil) -> String {
+        let limit = timeoutMs.map { #""timeoutMs":\#($0),"persistent":false"# } ?? #""timeoutMs":0,"persistent":true"#
+        let asked = timeoutMs.map { #","timeout_ms":\#($0)"# } ?? ""
+        return #"{"hook_event_name":"PostToolUse",\#(common),"agent_id":"\#(agent)","agent_type":"general-purpose","#
+            + #""tool_name":"Monitor","tool_input":{"command":"\#(command)","description":"log"\#(asked)},"#
+            + #""tool_response":{"taskId":"\#(id)",\#(limit)},"tool_use_id":"toolu_3"}"#
     }
 
     /// The main agent's `PostToolUse` of the `Agent` call that returned the answer of subagent `id`.

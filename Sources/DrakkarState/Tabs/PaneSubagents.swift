@@ -12,7 +12,8 @@ import Foundation
 /// The ``BackgroundWork`` the end of a turn or of a subagent lists is the truth about which run; the start
 /// and end of subagents keep the set where an event has no list, and a lost end (a subagent stopped from
 /// `/tasks`, one that failed) is corrected by the next list. No event tells of a task's end: the agent
-/// wakes with its result, and the next list no longer has it.
+/// wakes with its result, and the next list no longer has it; a task with a ``RunningTask/deadline`` is
+/// over once it passes, even when nothing wakes.
 ///
 /// A subagent that waits for a shell or monitor it started (``RunningTask/owner``) counts as a running
 /// agent, and its task is not counted on its own. A server it started is found like the agent's own and
@@ -34,6 +35,8 @@ struct PaneSubagents: Equatable {
     private(set) var servers: Set<String> = []
     /// The subagent that started each task of the last list, by task id, when the agent told.
     private(set) var taskOwners: [String: String] = [:]
+    /// When each task of the last list with a time limit is over at the latest, by task id.
+    private(set) var deadlines: [String: Date] = [:]
     /// When each shell was first checked for a server.
     private(set) var probeStarts: [String: ContinuousClock.Instant] = [:]
     /// When each shell that listens on a port of its own was first found to with its processes quiet, in
@@ -73,6 +76,7 @@ struct PaneSubagents: Equatable {
         tasks = list.mapValues(\.kind)
         commands = list.compactMapValues(\.command)
         taskOwners = list.compactMapValues(\.owner)
+        deadlines = list.compactMapValues(\.deadline)
         servers.formIntersection(list.keys)
         probeStarts = probeStarts.filter { list[$0.key] != nil }
         listeningSince = listeningSince.filter { list[$0.key] != nil }
@@ -93,6 +97,28 @@ struct PaneSubagents: Equatable {
     /// Forgets which tasks subagent `id` started: it is over, so a task of it still listed is the agent's.
     mutating func forgetTasks(of id: String) {
         taskOwners = taskOwners.filter { $0.value != id }
+    }
+
+    /// The earliest deadline of the tasks the agent or its subagents wait for; `nil` when none has one.
+    var nextDeadline: Date? {
+        deadlines.filter { !servers.contains($0.key) }.values.min()
+    }
+
+    /// Takes the tasks whose deadline is not after `now` as over, as a list without them would.
+    ///
+    /// - Returns: The ids of the tasks it took as over.
+    mutating func expire(at now: Date) -> Set<String> {
+        let over = Set(deadlines.filter { $0.value <= now }.keys)
+        guard !over.isEmpty else { return [] }
+        tasks = tasks.filter { !over.contains($0.key) }
+        commands = commands.filter { !over.contains($0.key) }
+        taskOwners = taskOwners.filter { !over.contains($0.key) }
+        deadlines = deadlines.filter { !over.contains($0.key) }
+        servers.subtract(over)
+        probeStarts = probeStarts.filter { !over.contains($0.key) }
+        listeningSince = listeningSince.filter { !over.contains($0.key) }
+        processorTimes = processorTimes.filter { !over.contains($0.key) }
+        return over
     }
 
     /// Notes that the shells `ids` are checked for servers at `now`; the first check of each counts.
@@ -333,6 +359,25 @@ extension PaneModel {
             status = rested
             lastActivity = Date()
         }
+    }
+
+    /// Takes the background tasks whose deadline is not after `now` as over: an agent whose turn is over and
+    /// that waited only for them is done, or waits to wake when a task it started in its turn ended.
+    ///
+    /// - Returns: The ids of the tasks it took as over.
+    func expireTasks(at now: Date) -> Set<String> {
+        let over = subagents.expire(at: now)
+        guard !over.isEmpty else { return [] }
+        if let under = subagents.statusUnderAsk {
+            subagents.statusUnderAsk = subagents.resting(under)
+        } else if status.isWaiting {
+            let rested = subagents.resting(.done)
+            if rested != status {
+                status = rested
+                lastActivity = Date()
+            }
+        }
+        return over
     }
 
     /// The agent's last background subagent stopped and the agent did not take up its result: the

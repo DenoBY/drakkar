@@ -43,6 +43,9 @@ package struct ClaudeHookEvent: Sendable, Hashable {
     /// The background task a tool call started: `tool_response.backgroundTaskId` of a `Bash` call run in
     /// the background, `taskId` of a `Monitor` call.
     package var startedTaskID: String?
+    /// How long that task may run before Claude Code stops it: the time limit of a `Monitor` call; `nil` for
+    /// a task with none, such as a background `Bash` call or a persistent monitor.
+    package var startedTaskTimeLimit: Duration?
     /// `tool_response.status`: `completed` once an `Agent` call's subagent finished; a background
     /// one is still running when its call returns.
     package var toolStatus: String?
@@ -58,6 +61,8 @@ package struct ClaudeHookEvent: Sendable, Hashable {
     package var backgroundTasks: [String: BackgroundTaskKind]?
     /// The commands of the running shells of that list, by id; `nil` when the event has none.
     package var backgroundCommands: [String: String]?
+    /// Every entry of that list, running or not, as the log shows it; `nil` when the event has none.
+    package var backgroundEntries: [BackgroundTaskEntry]?
 
     package init(
         name: Name,
@@ -81,10 +86,12 @@ package struct ClaudeHookEvent: Sendable, Hashable {
         toolWorktreePath: URL? = nil,
         toolAgentID: String? = nil,
         startedTaskID: String? = nil,
+        startedTaskTimeLimit: Duration? = nil,
         toolStatus: String? = nil,
         backgroundAgents: Set<String>? = nil,
         backgroundTasks: [String: BackgroundTaskKind]? = nil,
-        backgroundCommands: [String: String]? = nil
+        backgroundCommands: [String: String]? = nil,
+        backgroundEntries: [BackgroundTaskEntry]? = nil
     ) {
         self.name = name
         self.sessionID = sessionID
@@ -107,10 +114,12 @@ package struct ClaudeHookEvent: Sendable, Hashable {
         self.toolWorktreePath = toolWorktreePath
         self.toolAgentID = toolAgentID
         self.startedTaskID = startedTaskID
+        self.startedTaskTimeLimit = startedTaskTimeLimit
         self.toolStatus = toolStatus
         self.backgroundAgents = backgroundAgents
         self.backgroundTasks = backgroundTasks
         self.backgroundCommands = backgroundCommands
+        self.backgroundEntries = backgroundEntries
     }
 
     /// Decodes the JSON a hook receives on stdin or as an HTTP body.
@@ -125,6 +134,7 @@ package struct ClaudeHookEvent: Sendable, Hashable {
         guard let raw = JSONDecoder.decodeLine(Raw.self, from: data) else { throw .invalidJSON }
         guard let name = raw.string("hook_event_name"), !name.isEmpty else { throw .missingField("hook_event_name") }
         guard let sessionID = raw.string("session_id"), !sessionID.isEmpty else { throw .missingField("session_id") }
+        let isMonitor = raw.string("tool_name") == "Monitor"
         self.init(
             name: Name(name),
             sessionID: sessionID,
@@ -146,12 +156,13 @@ package struct ClaudeHookEvent: Sendable, Hashable {
             mcpServerName: raw.string("mcp_server_name"),
             toolWorktreePath: raw.response["worktreePath"].flatMap { URL(absolutePath: $0, isDirectory: true) },
             toolAgentID: raw.response["agentId"],
-            startedTaskID: raw.response["backgroundTaskId"]
-                ?? (raw.string("tool_name") == "Monitor" ? raw.response["taskId"] : nil),
+            startedTaskID: raw.response["backgroundTaskId"] ?? (isMonitor ? raw.response["taskId"] : nil),
+            startedTaskTimeLimit: isMonitor ? raw.monitorTimeLimit : nil,
             toolStatus: raw.response["status"],
             backgroundAgents: raw.backgroundAgents,
             backgroundTasks: raw.backgroundTasks,
-            backgroundCommands: raw.backgroundCommands
+            backgroundCommands: raw.backgroundCommands,
+            backgroundEntries: raw.backgroundEntries
         )
     }
 
@@ -210,6 +221,17 @@ package struct ClaudeHookEvent: Sendable, Hashable {
         var backgroundTasks: [String: BackgroundTaskKind]?
         /// The commands of the running shells among them, by id; `nil` when the list is absent.
         var backgroundCommands: [String: String]?
+        /// Every entry of `background_tasks`; `nil` when it is absent.
+        var backgroundEntries: [BackgroundTaskEntry]?
+        /// `timeout_ms` and `persistent` of `tool_input`, as a `Monitor` call asks.
+        private var askedTimeoutMs: Double?
+        private var askedPersistent: Bool?
+        /// `timeoutMs` and `persistent` of `tool_response`, as Claude Code took a `Monitor` call.
+        private var timeoutMs: Double?
+        private var persistent: Bool?
+
+        /// The longest a monitor runs, whatever `timeout_ms` asks.
+        private static let monitorTimeoutCapMs = 1_800_000.0
 
         init(from decoder: any Decoder) throws {
             let input = try decoder.container(keyedBy: AnyKey.self)
@@ -220,6 +242,8 @@ package struct ClaudeHookEvent: Sendable, Hashable {
             }
             if let toolInput = try? input.nestedContainer(keyedBy: AnyKey.self, forKey: AnyKey("tool_input")) {
                 self.input = ToolInput(toolInput)
+                askedTimeoutMs = toolInput.lenient(Double.self, "timeout_ms")
+                askedPersistent = toolInput.lenient(Bool.self, "persistent")
             }
             // A `tool_response` of another shape, such as a string, only costs these fields.
             if let output = try? input.nestedContainer(keyedBy: AnyKey.self, forKey: AnyKey("tool_response")) {
@@ -228,10 +252,22 @@ package struct ClaudeHookEvent: Sendable, Hashable {
                         response[key.stringValue] = value
                     }
                 }
+                timeoutMs = output.lenient(Double.self, "timeoutMs")
+                persistent = output.lenient(Bool.self, "persistent")
             }
             if var tasks = try? input.nestedUnkeyedContainer(forKey: AnyKey("background_tasks")) {
                 readBackgroundTasks(&tasks)
             }
+        }
+
+        /// How long a `Monitor` call's task runs before Claude Code stops it: the `timeoutMs` Claude Code took,
+        /// else the `timeout_ms` asked for, capped as Claude Code caps it; `nil` for a persistent monitor or
+        /// when neither tells.
+        var monitorTimeLimit: Duration? {
+            guard persistent != true, askedPersistent != true,
+                let ms = timeoutMs ?? askedTimeoutMs.map({ min($0, Self.monitorTimeoutCapMs) }), ms > 0
+            else { return nil }
+            return .milliseconds(ms)
         }
 
         /// Takes the running subagents and other tasks of the `background_tasks` list.
@@ -239,12 +275,21 @@ package struct ClaudeHookEvent: Sendable, Hashable {
             var agents: Set<String> = []
             var others: [String: BackgroundTaskKind] = [:]
             var commands: [String: String] = [:]
+            var entries: [BackgroundTaskEntry] = []
             while !tasks.isAtEnd {
                 guard let task = try? tasks.nestedContainer(keyedBy: AnyKey.self) else {
                     // Skips an entry of another shape.
                     _ = try? tasks.decode(Skipped.self)
                     continue
                 }
+                entries.append(
+                    BackgroundTaskEntry(
+                        id: task.lenient(String.self, "id"),
+                        type: task.lenient(String.self, "type"),
+                        status: task.lenient(String.self, "status"),
+                        description: task.lenient(String.self, "description")
+                    )
+                )
                 if let id = Self.runningSubagent(task) {
                     agents.insert(id)
                 } else if let id = task.lenient(String.self, "id"), let kind = Self.runningTask(task) {
@@ -255,6 +300,7 @@ package struct ClaudeHookEvent: Sendable, Hashable {
             backgroundAgents = agents
             backgroundTasks = others
             backgroundCommands = commands
+            backgroundEntries = entries
         }
 
         /// The id of a task entry that is a subagent still running or about to; shells, monitors,
@@ -326,6 +372,23 @@ package struct ClaudeHookEvent: Sendable, Hashable {
 }
 
 extension ClaudeHookEvent {
+    /// An entry of `background_tasks` as listed, for the log; its command is not kept.
+    package struct BackgroundTaskEntry: Sendable, Hashable {
+        package var id: String?
+        /// `type`, such as `shell`, `monitor` or `subagent`.
+        package var type: String?
+        /// `status`, such as `running` or `completed`.
+        package var status: String?
+        package var description: String?
+
+        package init(id: String?, type: String?, status: String?, description: String?) {
+            self.id = id
+            self.type = type
+            self.status = status
+            self.description = description
+        }
+    }
+
     /// The fields of `tool_input` that tell what a tool is asked to do; the rest are not read.
     package struct ToolInput: Sendable, Hashable {
         /// The `question` of each of `questions`, as `AskUserQuestion` asks them.

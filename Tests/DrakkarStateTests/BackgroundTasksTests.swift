@@ -18,9 +18,19 @@ struct BackgroundTasksTests {
         let tab: TabModel
         let pane: PaneModel
 
-        /// Sends a hook input as Claude Code writes it.
-        func post(_ json: String) throws {
-            harness.store.handle(try ClaudeHookEvent(json: Data(json.utf8), agentID: pane.agentID))
+        /// Sends a hook input as Claude Code writes it, as the hook server read it at `date` when given.
+        func post(_ json: String, at date: Date? = nil) throws {
+            var event = try ClaudeHookEvent(json: Data(json.utf8), agentID: pane.agentID)
+            event.receivedAt = date
+            harness.store.handle(event)
+        }
+
+        /// Gives the store's deadlines of background tasks a clock the test moves on, checked every 20 ms.
+        func moveTime() -> TaskClock {
+            let clock = TaskClock()
+            harness.store.now = { clock.date }
+            harness.store.taskDeadlineCheckInterval = .milliseconds(20)
+            return clock
         }
 
         /// The bodies of the notifications posted so far.
@@ -131,6 +141,67 @@ struct BackgroundTasksTests {
         #expect(agent.pane.status == .working)
         try agent.post(Payload.stop(Payload.shells(["m1"])))
         #expect(agent.pane.statusWord == "waiting · 1 monitor")
+    }
+
+    @Test("The agent's monitor with a time limit holds it until its deadline: then done with one Finished")
+    func monitorDeadline() async throws {
+        let agent = try await agent()
+        let clock = agent.moveTime()
+        try agent.post(Payload.prompt())
+        try agent.post(Payload.monitor("m1", timeoutMs: 600_000), at: clock.date)
+        try agent.post(Payload.stop(Payload.shells(["m1"])))
+        #expect(agent.pane.statusWord == "waiting · 1 monitor")
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(agent.pane.statusWord == "waiting · 1 monitor")
+
+        // Its limit is up, but Claude Code may still be waking the agent with its notice.
+        clock.date += 601
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(agent.pane.statusWord == "waiting · 1 monitor")
+        #expect(agent.posted.isEmpty)
+
+        clock.date += 60
+        #expect(await eventually { agent.pane.status == .done })
+        #expect(await eventually { agent.posted == ["Finished"] })
+        #expect(!agent.harness.store.isAnyAgentWorking)
+    }
+
+    @Test("A task with no time limit waits as before however long it runs; one with a limit waits for the rest")
+    func noDeadlineWaits() async throws {
+        let agent = try await agent()
+        let clock = agent.moveTime()
+        try agent.post(Payload.prompt())
+        try agent.post(Payload.monitor("m1", timeoutMs: 600_000), at: clock.date)
+        try agent.post(Payload.monitor("m2", timeoutMs: nil), at: clock.date)
+        try agent.post(Payload.stop(Payload.shells(["m1", "m2", "b1"])))
+        #expect(agent.pane.statusWord == "waiting · 1 shell · 2 monitors")
+
+        clock.date += 3600
+        #expect(await eventually { agent.pane.statusWord == "waiting · 1 shell · 1 monitor" })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(agent.pane.statusWord == "waiting · 1 shell · 1 monitor")
+        #expect(agent.posted.isEmpty)
+    }
+
+    @Test("A Stop before the deadline goes as before: the wake ends the turn, and the deadline adds no notice")
+    func stopBeforeDeadline() async throws {
+        let agent = try await agent()
+        let clock = agent.moveTime()
+        try agent.post(Payload.prompt())
+        try agent.post(Payload.monitor("m1", timeoutMs: 600_000), at: clock.date)
+        try agent.post(Payload.stop(Payload.shells(["m1"])))
+        try agent.post(Payload.wakeUp("m1"))
+        try agent.post(Payload.stop(Payload.shells(["m1"])))
+        #expect(agent.pane.statusWord == "waiting · 1 monitor")
+        try agent.post(Payload.wakeUp("m1"))
+        try agent.post(Payload.stop("[]"))
+        #expect(agent.pane.status == .done)
+        #expect(await eventually { agent.posted == ["Finished"] })
+
+        clock.date += 3600
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(agent.pane.status == .done)
+        #expect(agent.posted == ["Finished"])
     }
 
     @Test("Claude Code's own housekeeping in the list is not waited for: the agent is done")
@@ -419,6 +490,16 @@ private enum Payload {
         return String(bytes: try JSONSerialization.data(withJSONObject: [entry]), encoding: .utf8) ?? "[]"
     }
 
+    /// The agent's `PostToolUse` of a `Monitor` call that follows a log as task `id`, persistent without
+    /// `timeoutMs`.
+    static func monitor(_ id: String, timeoutMs: Int?) -> String {
+        let limit = timeoutMs.map { #""timeoutMs":\#($0),"persistent":false"# } ?? #""timeoutMs":0,"persistent":true"#
+        let asked = timeoutMs.map { #""timeout_ms":\#($0)"# } ?? #""persistent":true"#
+        return #"{"hook_event_name":"PostToolUse",\#(common),"tool_name":"Monitor","#
+            + #""tool_input":{"command":"tail -f app.log","description":"app log",\#(asked)},"#
+            + #""tool_response":{"taskId":"\#(id)",\#(limit)}}"#
+    }
+
     /// A `Stop` whose `background_tasks` is `tasks`, or has none.
     static func stop(_ tasks: String?) -> String {
         let list = tasks.map { #","background_tasks":\#($0),"session_crons":[]"# } ?? ""
@@ -440,4 +521,10 @@ private enum Payload {
             + #"</task-notification>"#
         return prompt(xml)
     }
+}
+
+/// The time the store's deadlines of background tasks go by, moved on by the test.
+@MainActor
+final class TaskClock {
+    var date = Date()
 }

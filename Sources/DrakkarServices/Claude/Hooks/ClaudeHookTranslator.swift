@@ -1,5 +1,6 @@
 import DrakkarCore
 import Foundation
+import os
 
 extension AgentTimings {
     /// Claude Code wakes an agent with the result of its background work, or with the reports its async
@@ -18,12 +19,29 @@ extension AgentTimings {
 /// - The list calls the task of the `Monitor` tool a shell; its `PostToolUse` tells it is a monitor.
 /// - A task the agent started in its turn (`backgroundTaskId`, a monitor's `taskId`) and missing from the
 ///   list of the `Stop` that ends the turn ended in it: Claude Code wakes the agent with its result.
+/// - A monitor is stopped once its time limit is up, and no hook tells of it: a monitor of a subagent that
+///   is over wakes nobody, so no later list drops it. Its `PostToolUse` tells the limit, and the translator
+///   gives the listed task its deadline.
 package struct ClaudeHookTranslator: Sendable {
+    /// When a task with a time limit is over at the latest, and its session.
+    private struct Deadline: Sendable {
+        let session: String
+        let at: Date
+    }
+
     private var owners = BackgroundTaskOwners()
     /// The session of each task the `Monitor` tool started, by task id.
     private var monitors: [String: String] = [:]
+    /// The deadline of each task with a time limit, by task id.
+    private var deadlines: [String: Deadline] = [:]
     /// The background tasks the agent itself started since its last `Stop` or prompt, by session.
     private var startedInTurn: [String: Set<String>] = [:]
+
+    /// How long past its time limit a task still counts as running: Claude Code stops it, and wakes the agent
+    /// with the notice, within seconds; that wake, when it comes, ends the wait the usual way.
+    static let deadlineMargin = Duration.seconds(10)
+
+    private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
 
     package init() {}
 
@@ -50,12 +68,18 @@ package struct ClaudeHookTranslator: Sendable {
     package mutating func forget(session: String) {
         owners.forget(session: session)
         monitors = monitors.filter { $0.value != session }
+        deadlines = deadlines.filter { $0.value.session != session }
         startedInTurn[session] = nil
     }
 
     /// Takes the task `event` says was started, and who started it.
     private mutating func note(_ event: ClaudeHookEvent) {
         if let monitor = event.monitorTaskID { monitors[monitor] = event.sessionID }
+        if let task = event.startedTaskID, let limit = event.startedTaskTimeLimit {
+            // The call returned after its task started, so the limit is up before this deadline.
+            let start = event.receivedAt ?? Date()
+            deadlines[task] = Deadline(session: event.sessionID, at: start + (limit + Self.deadlineMargin).timeInterval)
+        }
         owners.note(event)
         // A subagent's task wakes that subagent, not the agent.
         if event.subagentID == nil, let task = event.startedTaskID {
@@ -146,14 +170,17 @@ package struct ClaudeHookTranslator: Sendable {
         let session = event.sessionID
         owners.take(running: Set(listed.keys), session: session)
         monitors = monitors.filter { $0.value != session || listed[$0.key] != nil }
+        deadlines = deadlines.filter { $0.value.session != session || listed[$0.key] != nil }
         let tasks = listed.reduce(into: [String: RunningTask]()) { tasks, entry in
             let (id, kind) = entry
             tasks[id] = RunningTask(
                 kind: monitors[id] != nil ? .monitor : kind,
                 command: event.backgroundCommands?[id],
-                owner: owners.agent(of: id)
+                owner: owners.agent(of: id),
+                deadline: deadlines[id]?.at
             )
         }
+        log(event, tasks: tasks)
         // A failed turn wakes nobody.
         let wakes = event.name == .stop && event.subagentID == nil && event.backgroundTasks != nil
         let started = wakes ? startedInTurn[session] ?? [] : []
@@ -161,6 +188,30 @@ package struct ClaudeHookTranslator: Sendable {
             agents: event.backgroundAgents ?? [],
             tasks: tasks,
             wakeExpected: !started.isSubset(of: listed.keys)
+        )
+    }
+
+    /// Logs the `background_tasks` list of `event`: each entry's type, id, status and description, with the
+    /// owner and deadline of a running task; commands are never logged.
+    private func log(_ event: ClaudeHookEvent, tasks: [String: RunningTask]) {
+        let entries = (event.backgroundEntries ?? []).map { entry in
+            let id = entry.id ?? "?"
+            let task = tasks[id]
+            let owner = task?.owner.map { " owner \($0)" } ?? ""
+            let deadline = task?.deadline.map { " until \($0.formatted(.iso8601))" } ?? ""
+            return (
+                "\(entry.type ?? "?") \(id) \(entry.status ?? "?")\(owner)\(deadline)",
+                entry.description ?? ""
+            )
+        }
+        let listed = entries.map(\.0).joined(separator: "; ")
+        let descriptions = entries.map(\.1).joined(separator: "; ")
+        let source = event.subagentID.map { "subagent \($0)" } ?? "agent"
+        Self.log.info(
+            """
+            \(event.name.rawName, privacy: .public) of \(source, privacy: .public) lists \
+            [\(listed, privacy: .public)], described [\(descriptions, privacy: .private)]
+            """
         )
     }
 

@@ -186,6 +186,13 @@ package final class AppStore {
     @ObservationIgnored var busyProcessCheckInterval = Duration.seconds(5)
     /// The agent panes whose background shells are being checked for servers.
     @ObservationIgnored var serverProbedPanes: Set<UUID> = []
+    /// The current time for the deadlines of background tasks; tests move it on instead of waiting.
+    @ObservationIgnored var now: () -> Date = { Date() }
+    /// The longest wait between checks of the deadlines of an agent's background tasks: the wall clock the
+    /// deadlines go by can jump, such as after the Mac slept.
+    @ObservationIgnored var taskDeadlineCheckInterval = Duration.seconds(60)
+    /// The agent panes whose background tasks' deadlines are being watched.
+    @ObservationIgnored var deadlineWatchedPanes: Set<UUID> = []
     /// The last report of each workspace an agent created whose work ended or paused, by its key in
     /// ``WorkspaceHolds``; in memory only.
     @ObservationIgnored var workspaceReports: [String: WorkspaceReportEntry] = [:]
@@ -811,6 +818,7 @@ package final class AppStore {
         followDeferredDelete(event, of: pane, in: project, turnFailed: turnFailed)
         followSubagentCopies(event)
         watchServerShells(of: pane)
+        watchTaskDeadlines(of: pane)
         if wasInShell != pane.isInShell { scheduleSave() }
         statusChanged(of: pane, in: tab, of: project, from: before)
         if pane.status == .waiting(agents: 0), statusBefore != pane.status { awaitWake(of: pane) }
@@ -903,7 +911,7 @@ package final class AppStore {
     /// result within its ``wakeGrace(of:)``: the agent is woken with a prompt of its own, and its next end of
     /// turn ends it instead, with the one "Finished" — or "Failed" when a workspace it created failed
     /// meanwhile (``endTurn(of:)``).
-    private func awaitWake(of pane: PaneModel) {
+    func awaitWake(of pane: PaneModel) {
         let agentID = pane.agentID
         // Every later status of the pane's hooks has a later date: this wait is over then.
         let since = pane.hookStatusDate
