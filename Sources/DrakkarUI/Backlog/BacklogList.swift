@@ -483,7 +483,6 @@ final class BacklogRowView: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        number.alignment = .right
         time.alignment = .right
         title.lineBreakMode = .byTruncatingTail
         placeLabel.lineBreakMode = .byTruncatingTail
