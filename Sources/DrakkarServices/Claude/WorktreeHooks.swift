@@ -121,7 +121,7 @@ package enum WorktreeHooks {
         esac
         # The Drakkar that wrote this script: its support folder holds the hooks folder.
         instance=$(cd "$(dirname "$0")/.." 2>/dev/null && pwd -P) || instance=
-        pane=${\#(ClaudeEnvironment.agentID)-}
+        pane=${\#(DrakkarEnvironment.agentID)-}
         case $pane in
           *[!A-Za-z0-9-]*) pane= ;;
         esac
@@ -259,13 +259,13 @@ package enum WorktreeHooks {
         # its 202 at its deadline, which comes after the links, and past curl's own: Drakkar may still be
         # linking.
         copy_workspace_files() {
-          [ -n "${\#(ClaudeEnvironment.hookURL)-}" ] || return 1
+          [ -n "${\#(DrakkarEnvironment.hookURL)-}" ] || return 1
           if [ -n "$reuse" ]; then reused=true; else reused=false; fi
           printf '{"copy":%s,"reused":%s}' "$(json "$path")" "$reused" \
             | curl -s -f --connect-timeout 1 -m \#(copyTimeout) -X POST \
               -H 'Content-Type: application/json' -K /dev/fd/3 --data-binary @- \
-              "${\#(ClaudeEnvironment.hookURL)%/*}\#(Route.copy.rawValue)" >/dev/null 2>&1 3<<DRAKKAR_HEADERS
-        header = "\#(HookHeader.token): ${\#(ClaudeEnvironment.token)-}"
+              "${\#(DrakkarEnvironment.hookURL)%/*}\#(Route.copy.rawValue)" >/dev/null 2>&1 3<<DRAKKAR_HEADERS
+        header = "\#(HookHeader.token): ${\#(DrakkarEnvironment.token)-}"
         header = "\#(HookHeader.agent): $pane"
         DRAKKAR_HEADERS
           status=$?

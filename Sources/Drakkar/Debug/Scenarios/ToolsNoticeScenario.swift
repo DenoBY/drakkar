@@ -75,8 +75,8 @@ enum ToolsNoticeScenario {
     /// Drakkar writes: the token header is `${DRAKKAR_TOKEN}` as it stands in the settings.
     private static func callWithUnfilledToken(as pane: PaneModel, s: ScenarioContext) async throws {
         let environment = try s.found(pane.command?.environment, "the claude pane's environment")
-        let url = try s.found(environment[ClaudeEnvironment.hookURL].flatMap { URL(string: $0) }, "the hook URL")
-        let token = try s.found(environment[ClaudeEnvironment.token], "the token")
+        let url = try s.found(environment[DrakkarEnvironment.hookURL].flatMap { URL(string: $0) }, "the hook URL")
+        let token = try s.found(environment[DrakkarEnvironment.token], "the token")
         var request = URLRequest(url: HookEndpoint(url: url, token: token).mcpURL)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

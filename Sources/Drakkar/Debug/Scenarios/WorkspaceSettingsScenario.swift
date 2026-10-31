@@ -596,8 +596,8 @@ enum WorkspaceSettingsScenario {
         s: ScenarioContext
     ) async throws -> String {
         let environment = try s.found(pane.command?.environment, "the claude pane's environment")
-        let url = try s.found(environment[ClaudeEnvironment.hookURL].flatMap { URL(string: $0) }, "the hook URL")
-        let token = try s.found(environment[ClaudeEnvironment.token], "the token")
+        let url = try s.found(environment[DrakkarEnvironment.hookURL].flatMap { URL(string: $0) }, "the hook URL")
+        let token = try s.found(environment[DrakkarEnvironment.token], "the token")
         var request = URLRequest(url: HookEndpoint(url: url, token: token).mcpURL)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

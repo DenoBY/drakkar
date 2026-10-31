@@ -889,7 +889,7 @@ enum AgentCopiesScenario {
             "hook_event_name": "WorktreeCreate", "name": name,
         ])
         var environment = [WorkspaceEnvironment.agentWorktrees: WorkspaceEnvironment.path(of: agents)]
-        if let agentID { environment[ClaudeEnvironment.agentID] = agentID }
+        if let agentID { environment[DrakkarEnvironment.agentID] = agentID }
         let result = try await SystemProcessRunner().run(
             ProcessRequest(
                 executable: WorktreeHooks.paths(in: support).create.path(percentEncoded: false),

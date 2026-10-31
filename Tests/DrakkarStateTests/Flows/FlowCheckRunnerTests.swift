@@ -182,7 +182,7 @@ struct FlowCheckRunnerTests {
         #expect(request.arguments.isEmpty)
         #expect(request.script == "swift test")
         #expect(request.currentDirectory == setup.project.main.path)
-        #expect(request.removedEnvironment == [ClaudeEnvironment.token])
+        #expect(request.removedEnvironment == [DrakkarEnvironment.token])
         #expect(request.environment["FILE"] == nil)
         #expect(request.timeout == FlowLine.defaultTimeLimit)
         let stdin = try JSONSerialization.jsonObject(with: request.input ?? Data()) as? [String: Any]

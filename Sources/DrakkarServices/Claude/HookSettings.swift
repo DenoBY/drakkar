@@ -109,11 +109,11 @@ package enum HookSettings {
     /// The headers reach curl as a config on descriptor 3, written by a POSIX `sh` here-document,
     /// so the token never shows in the argument list `ps` prints. Stdin stays the hook input.
     static let sessionStartCommand = [
-        #"[ -n "${\#(ClaudeEnvironment.hookURL)}" ] || exit 0"#,
+        #"[ -n "${\#(DrakkarEnvironment.hookURL)}" ] || exit 0"#,
         #"curl -s -f -m 2 -X POST -H 'Content-Type: application/json' -K /dev/fd/3"#
-            + #" --data-binary @- "${\#(ClaudeEnvironment.hookURL)}" 2>/dev/null 3<<DRAKKAR_HEADERS"#,
-        #"header = "\#(HookHeader.token): ${\#(ClaudeEnvironment.token)}""#,
-        #"header = "\#(HookHeader.agent): ${\#(ClaudeEnvironment.agentID)}""#,
+            + #" --data-binary @- "${\#(DrakkarEnvironment.hookURL)}" 2>/dev/null 3<<DRAKKAR_HEADERS"#,
+        #"header = "\#(HookHeader.token): ${\#(DrakkarEnvironment.token)}""#,
+        #"header = "\#(HookHeader.agent): ${\#(DrakkarEnvironment.agentID)}""#,
         "DRAKKAR_HEADERS",
         "exit 0",
     ].joined(separator: "\n")
@@ -126,11 +126,11 @@ package enum HookSettings {
     /// No reports, a failed request or a dropped connection exit 0 silently; the reports wait for the
     /// next `Stop`. Headers go as in ``sessionStartCommand``.
     static let reportsCommand = [
-        #"[ -n "${\#(ClaudeEnvironment.hookURL)}" ] || exit 0"#,
+        #"[ -n "${\#(DrakkarEnvironment.hookURL)}" ] || exit 0"#,
         #"reports=$(curl -s -f -m \#(reportWaitSeconds + 30) -X POST -H 'Content-Type: application/json' -K /dev/fd/3"#
-            + #" --data-binary @- "${\#(ClaudeEnvironment.hookURL)%/hook}/reports" 2>/dev/null 3<<DRAKKAR_HEADERS"#,
-        #"header = "\#(HookHeader.token): ${\#(ClaudeEnvironment.token)}""#,
-        #"header = "\#(HookHeader.agent): ${\#(ClaudeEnvironment.agentID)}""#,
+            + #" --data-binary @- "${\#(DrakkarEnvironment.hookURL)%/hook}/reports" 2>/dev/null 3<<DRAKKAR_HEADERS"#,
+        #"header = "\#(HookHeader.token): ${\#(DrakkarEnvironment.token)}""#,
+        #"header = "\#(HookHeader.agent): ${\#(DrakkarEnvironment.agentID)}""#,
         "DRAKKAR_HEADERS",
         ") || exit 0",
         #"[ -n "$reports" ] || exit 0"#,
@@ -215,12 +215,12 @@ package enum HookSettings {
                 try container.encode(url, forKey: .url)
                 try container.encode(
                     [
-                        HookHeader.token: "${\(ClaudeEnvironment.token)}",
-                        HookHeader.agent: "${\(ClaudeEnvironment.agentID)}",
+                        HookHeader.token: "${\(DrakkarEnvironment.token)}",
+                        HookHeader.agent: "${\(DrakkarEnvironment.agentID)}",
                     ],
                     forKey: .headers
                 )
-                try container.encode([ClaudeEnvironment.token, ClaudeEnvironment.agentID], forKey: .allowedEnvVars)
+                try container.encode([DrakkarEnvironment.token, DrakkarEnvironment.agentID], forKey: .allowedEnvVars)
                 try container.encode(timeout, forKey: .timeout)
             case .command(let command, let timeout):
                 try container.encode("command", forKey: .type)
@@ -237,14 +237,8 @@ package enum HookSettings {
     }
 }
 
-/// Environment variables Drakkar sets for `claude` in a pane.
-package enum ClaudeEnvironment {
-    /// Id of the pane; comes back in hook requests so events reach the right tab.
-    package static let agentID = "DRAKKAR_AGENT_ID"
-    /// Secret of the running Drakkar; requests without it are refused.
-    package static let token = DrakkarEnvironment.token
-    /// URL of the hook server, for the `SessionStart` command hook.
-    package static let hookURL = "DRAKKAR_HOOK_URL"
+/// Claude Code's own environment variables Drakkar sets for `claude` in a pane, besides ``DrakkarEnvironment``.
+enum ClaudeEnvironment {
     /// Makes `claude` read the `CLAUDE.md` of the folders added with `--add-dir`, which it skips by default.
     static let additionalDirectoriesClaudeMD = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"
 }

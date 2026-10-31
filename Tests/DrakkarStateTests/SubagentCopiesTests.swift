@@ -1523,7 +1523,7 @@ struct SubagentCopiesTests {
         let pane = try #require(tab.orderedPanes.first)
         let session = "9a8b7c6d-0000-4e5f-8a9b-000000000006"
         var environment = fixture.project.workspaceEnvironment(of: tab)
-        environment[ClaudeEnvironment.agentID] = pane.agentID
+        environment[DrakkarEnvironment.agentID] = pane.agentID
         let second = try await makeCopy(fixture, name: "again", session: session, environment: environment)
         #expect(PathKey.normalized(URL(filePath: first)) == PathKey.normalized(URL(filePath: second)))
         await fixture.project.refreshGit()

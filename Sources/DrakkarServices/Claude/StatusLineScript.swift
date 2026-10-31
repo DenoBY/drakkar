@@ -66,11 +66,11 @@ package enum StatusLineScript {
         esac
 
         post() {
-          [ -n "${\#(ClaudeEnvironment.hookURL)-}" ] || return 1
+          [ -n "${\#(DrakkarEnvironment.hookURL)-}" ] || return 1
           printf '%s' "$input" | curl -s -f --connect-timeout 1 -m \#(seconds) -X POST -H 'Content-Type: application/json' \
-            -K /dev/fd/3 --data-binary @- "${\#(ClaudeEnvironment.hookURL)%/*}\#(Route.statusLine.rawValue)" 2>/dev/null 3<<DRAKKAR_HEADERS
-        header = "\#(HookHeader.token): ${\#(ClaudeEnvironment.token)-}"
-        header = "\#(HookHeader.agent): ${\#(ClaudeEnvironment.agentID)-}"
+            -K /dev/fd/3 --data-binary @- "${\#(DrakkarEnvironment.hookURL)%/*}\#(Route.statusLine.rawValue)" 2>/dev/null 3<<DRAKKAR_HEADERS
+        header = "\#(HookHeader.token): ${\#(DrakkarEnvironment.token)-}"
+        header = "\#(HookHeader.agent): ${\#(DrakkarEnvironment.agentID)-}"
         DRAKKAR_HEADERS
         }
 

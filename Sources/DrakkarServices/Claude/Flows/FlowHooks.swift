@@ -116,10 +116,10 @@ package enum FlowHooks {
             "type": "http",
             "url": endpoint.flowURL(line: line.id, check: line.checkFingerprint ?? "", limit: limit).absoluteString,
             "headers": [
-                HookHeader.token: "${\(ClaudeEnvironment.token)}",
-                HookHeader.agent: "${\(ClaudeEnvironment.agentID)}",
+                HookHeader.token: "${\(DrakkarEnvironment.token)}",
+                HookHeader.agent: "${\(DrakkarEnvironment.agentID)}",
             ],
-            "allowedEnvVars": [ClaudeEnvironment.token, ClaudeEnvironment.agentID],
+            "allowedEnvVars": [DrakkarEnvironment.token, DrakkarEnvironment.agentID],
             "timeout": limit.components.seconds + timeoutMargin,
         ]
     }

@@ -31,7 +31,7 @@ enum WorkspaceWaitScenario {
             "Sources/DrakkarState/Agents/AppStore+WorkspaceReports.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+List.swift",
             "Sources/DrakkarServices/Claude/HookSettings.swift",
-            "Sources/DrakkarServices/Claude/HookServer.swift",
+            "Sources/DrakkarServices/HookServer/HookServer.swift",
             "Sources/DrakkarUI/Dialogs/ProjectDialogs.swift",
             "Sources/DrakkarUI/Components/StatusDot.swift",
             "Scripts/fake-claude.sh",

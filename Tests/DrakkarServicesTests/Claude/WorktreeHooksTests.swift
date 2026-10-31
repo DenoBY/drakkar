@@ -78,11 +78,11 @@ struct WorktreeHooksTests {
                 environment[WorkspaceEnvironment.group] = plainPath(group)
             }
             if let pane {
-                environment[ClaudeEnvironment.agentID] = pane
+                environment[DrakkarEnvironment.agentID] = pane
             }
             if let hook {
-                environment[ClaudeEnvironment.hookURL] = hook.url.absoluteString
-                environment[ClaudeEnvironment.token] = hook.token
+                environment[DrakkarEnvironment.hookURL] = hook.url.absoluteString
+                environment[DrakkarEnvironment.token] = hook.token
             }
             return try await runner.run(
                 ProcessRequest(

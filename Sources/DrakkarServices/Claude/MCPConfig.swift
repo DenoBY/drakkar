@@ -22,8 +22,8 @@ package enum MCPConfig {
             type: "http",
             url: endpoint.mcpURL.absoluteString,
             headers: [
-                HookHeader.token: "${\(ClaudeEnvironment.token)}",
-                HookHeader.agent: "${\(ClaudeEnvironment.agentID)}",
+                HookHeader.token: "${\(DrakkarEnvironment.token)}",
+                HookHeader.agent: "${\(DrakkarEnvironment.agentID)}",
                 HookHeader.agentKind: AgentKind.claude.rawValue,
             ]
         )

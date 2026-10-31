@@ -114,9 +114,9 @@ package struct ClaudeLauncher: AgentLauncher {
         // `--mcp-config` takes several values too; `--settings` after it ends the list.
         let mcpArguments = mcpConfigFile.map { [Self.mcpConfigOption, $0.path(percentEncoded: false)] } ?? []
         var environment = [
-            ClaudeEnvironment.agentID: agentID,
-            ClaudeEnvironment.token: endpoint.token,
-            ClaudeEnvironment.hookURL: endpoint.url.absoluteString,
+            DrakkarEnvironment.agentID: agentID,
+            DrakkarEnvironment.token: endpoint.token,
+            DrakkarEnvironment.hookURL: endpoint.url.absoluteString,
             // Claude Code sends http hooks through HTTPS_PROXY when it is set, even to loopback;
             // the proxy refuses 127.0.0.1 and every hook fails (seen with Claude Code 2.1.296).
             "NO_PROXY": noProxy,

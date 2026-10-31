@@ -71,9 +71,9 @@ struct AgentCopyFilesTests {
             "hook_event_name": "WorktreeCreate", "name": name,
         ])
         var environment = fixture.project.workspaceEnvironment(of: fixture.tab)
-        environment[ClaudeEnvironment.hookURL] = fixture.endpoint.url.absoluteString
-        environment[ClaudeEnvironment.token] = fixture.endpoint.token
-        environment[ClaudeEnvironment.agentID] = agentID
+        environment[DrakkarEnvironment.hookURL] = fixture.endpoint.url.absoluteString
+        environment[DrakkarEnvironment.token] = fixture.endpoint.token
+        environment[DrakkarEnvironment.agentID] = agentID
         let result = try await fixture.disk.runner.run(
             ProcessRequest(
                 executable: scripts.create.path(percentEncoded: false),

@@ -86,7 +86,7 @@ struct HookServerNoticeTests {
 
     /// The hook URL a started claude got.
     private func hookURL(of pane: PaneModel) -> String? {
-        pane.command?.environment[ClaudeEnvironment.hookURL]
+        pane.command?.environment[DrakkarEnvironment.hookURL]
     }
 
     /// Opens the project, loses the port and waits for the notice.

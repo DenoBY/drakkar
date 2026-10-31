@@ -10,7 +10,7 @@ package struct ClaudeShim: Sendable, Hashable {
     /// session its marker: the shim would take every run for a nested one and skip the hooks.
     package static let command = ShellCommand(
         name: "claude",
-        emptiedVariables: [ClaudeEnvironment.agentID, insideClaude]
+        emptiedVariables: [DrakkarEnvironment.agentID, insideClaude]
     )
     /// Set by Claude Code for the commands it runs, such as its Bash tool's shells.
     static let insideClaude = "CLAUDECODE"
@@ -100,10 +100,10 @@ package struct ClaudeShim: Sendable, Hashable {
             fi
             export \(shell.visitedShims)="$shims"
             if [ -n "${\(Self.insideClaude)-}" ]; then
-              unset \(ClaudeEnvironment.agentID) \(ClaudeEnvironment.token) \(ClaudeEnvironment.hookURL)
+              unset \(DrakkarEnvironment.agentID) \(DrakkarEnvironment.token) \(DrakkarEnvironment.hookURL)
               exec "$real" "$@"
             fi
-            if [ -z "${\(shell.paneID)-}" ] || [ -n "${\(ClaudeEnvironment.agentID)-}" ]; then
+            if [ -z "${\(shell.paneID)-}" ] || [ -n "${\(DrakkarEnvironment.agentID)-}" ]; then
               exec "$real" "$@"
             fi
             add_dirs=${\(shell.addDirsVariable)-}
@@ -114,9 +114,9 @@ package struct ClaudeShim: Sendable, Hashable {
                 \(addDir) | \(addDir)=*) add_dirs= ;;
               esac
             done
-            export \(ClaudeEnvironment.agentID)="$\(shell.paneID)"
-            export \(ClaudeEnvironment.token)=\(quote(endpoint.token))
-            export \(ClaudeEnvironment.hookURL)=\(quote(endpoint.url.absoluteString))
+            export \(DrakkarEnvironment.agentID)="$\(shell.paneID)"
+            export \(DrakkarEnvironment.token)=\(quote(endpoint.token))
+            export \(DrakkarEnvironment.hookURL)=\(quote(endpoint.url.absoluteString))
             # Claude Code sends http hooks through HTTPS_PROXY unless loopback is excepted.
             no_proxy_hosts=${NO_PROXY:-${no_proxy-}}
             no_proxy_hosts=${no_proxy_hosts:+$no_proxy_hosts,}\(loopback)

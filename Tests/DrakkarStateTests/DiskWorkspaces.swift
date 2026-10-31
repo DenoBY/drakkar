@@ -470,7 +470,7 @@ final class DiskWorkspaces {
             "sh", folder.path(percentEncoded: false), copy.path(percentEncoded: false),
         ]
         var environment = ProcessInfo.processInfo.environment
-        environment[ClaudeEnvironment.token] = token
+        environment[DrakkarEnvironment.token] = token
         shell.environment = environment
         let output = Pipe()
         shell.standardOutput = output

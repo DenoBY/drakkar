@@ -269,9 +269,9 @@ struct LiveClaudeTests {
             + ["--settings", fixture.settingsFile.path(percentEncoded: false)]
             + model + extra + ["--no-session-persistence", "--output-format", "stream-json", "--verbose", "-p", prompt]
         var variables = [
-            ClaudeEnvironment.agentID: agent,
-            ClaudeEnvironment.token: fixture.endpoint.token,
-            ClaudeEnvironment.hookURL: fixture.endpoint.url.absoluteString,
+            DrakkarEnvironment.agentID: agent,
+            DrakkarEnvironment.token: fixture.endpoint.token,
+            DrakkarEnvironment.hookURL: fixture.endpoint.url.absoluteString,
             "NO_PROXY": "127.0.0.1,localhost",
             "no_proxy": "127.0.0.1,localhost",
             "CLAUDECODE": "",
@@ -901,9 +901,9 @@ struct LiveClaudeTests {
             + ["--no-session-persistence", "--input-format", "stream-json", "--output-format", "stream-json"]
             + ["--verbose", "-p"]
         process.environment = TestEnvironment.inherited.merging([
-            ClaudeEnvironment.agentID: fixture.agent,
-            ClaudeEnvironment.token: fixture.endpoint.token,
-            ClaudeEnvironment.hookURL: fixture.endpoint.url.absoluteString,
+            DrakkarEnvironment.agentID: fixture.agent,
+            DrakkarEnvironment.token: fixture.endpoint.token,
+            DrakkarEnvironment.hookURL: fixture.endpoint.url.absoluteString,
             "NO_PROXY": "127.0.0.1,localhost",
             "no_proxy": "127.0.0.1,localhost",
             "CLAUDECODE": "",

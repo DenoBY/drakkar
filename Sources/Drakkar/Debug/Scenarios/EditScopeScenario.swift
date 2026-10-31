@@ -19,8 +19,9 @@ enum EditScopeScenario {
         block: .mcp,
         covers: ScenarioPaths(
             "Sources/DrakkarState/Agents/AppStore+EditScope.swift",
-            "Sources/DrakkarServices/Claude/EditGuard.swift",
-            "Sources/DrakkarServices/Claude/HookServer.swift",
+            "Sources/DrakkarServices/Claude/Hooks/EditGuard.swift",
+            "Sources/DrakkarServices/HookServer/EditScopeCheck.swift",
+            "Sources/DrakkarServices/HookServer/HookServer.swift",
             "Sources/DrakkarCore/Worktrees/AgentEditScope.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:

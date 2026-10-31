@@ -55,7 +55,7 @@ struct CopyOwnerTests {
         pane: PaneModel?
     ) async throws -> WorkspaceModel {
         var environment = fixture.project.workspaceEnvironment(of: fixture.first)
-        if let pane { environment[ClaudeEnvironment.agentID] = pane.agentID }
+        if let pane { environment[DrakkarEnvironment.agentID] = pane.agentID }
         let input = try JSONSerialization.data(withJSONObject: [
             "session_id": session, "cwd": fixture.disk.repo().path(percentEncoded: false),
             "hook_event_name": "WorktreeCreate", "name": name,
