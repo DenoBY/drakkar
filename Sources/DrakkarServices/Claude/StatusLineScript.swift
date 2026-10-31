@@ -18,8 +18,6 @@ import Foundation
 package enum StatusLineScript {
     /// Name of the script in the hooks folder.
     static let fileName = "statusline"
-    /// Set while the user's command runs, so a user's line that is this proxy cannot call itself.
-    static let nestedVariable = "DRAKKAR_STATUS_LINE_NESTED"
 
     /// The script inside `folder`.
     package static func path(in folder: AppSupportFolder) -> URL {
@@ -54,7 +52,7 @@ package enum StatusLineScript {
         #!/bin/sh
         # Drakkar's statusLine for claude, written on every launch: Settings > Agents > STATUS LINE picks
         # what it prints, read on every update.
-        [ -z "${\#(nestedVariable)-}" ] || exit 0
+        [ -z "${\#(DrakkarEnvironment.statusLineNested)-}" ] || exit 0
         input=$(cat)
         here=$(dirname "$0")
         own=$(/usr/bin/plutil -extract statusLine.command raw -o - \
@@ -77,8 +75,8 @@ package enum StatusLineScript {
         case $mode in
           mine)
             post >/dev/null 2>&1 &
-            \#(nestedVariable)=1
-            export \#(nestedVariable)
+            \#(DrakkarEnvironment.statusLineNested)=1
+            export \#(DrakkarEnvironment.statusLineNested)
             printf '%s\n' "$input" | /bin/sh -c "$own"
             ;;
           off)

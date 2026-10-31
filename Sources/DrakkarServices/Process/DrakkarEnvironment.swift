@@ -7,4 +7,7 @@ package enum DrakkarEnvironment {
     package static let agentID = "DRAKKAR_AGENT_ID"
     /// URL of the hook server the agent's hooks post to.
     package static let hookURL = "DRAKKAR_HOOK_URL"
+    /// Set while a status line proxy runs the user's own command, so a user's line that is the proxy
+    /// cannot call itself.
+    package static let statusLineNested = "DRAKKAR_STATUS_LINE_NESTED"
 }
