@@ -86,7 +86,12 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
         let state: BacklogEmptyView.State? =
             tasks.isEmpty ? .noTasks : (visible.isEmpty ? .noMatch : nil)
         empty.show(state)
+        let wasHidden = scroll.isHidden
         scroll.isHidden = state != nil
+        // A dialog closed over the empty list leaves the keyboard to the window; the list takes it with its rows.
+        if wasHidden, !scroll.isHidden, window?.firstResponder === window, !isHiddenOrHasHiddenAncestor {
+            focusList()
+        }
         let selected = controller.task(screen.selected)
         taskView.isHidden = selected == nil
         cardEdge.isHidden = selected == nil

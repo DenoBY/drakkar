@@ -32,7 +32,7 @@ enum BacklogScenario {
         ).adding(Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "Backlog ⌘5: empty, ⇧⌘B adds #1 bug with ⌘↵ add · Esc cancel, ↵ in the title moves to the description; "
-            + "#1 is selected with its card without a click, Esc in the list keeps both; "
+            + "#1 is selected with its card and the list has the keys without a click, Esc in the list keeps both; "
             + "the agent in main lists the backlog tools and adds #2 with backlog_add at the top of Todo, no task "
             + "count under the list; Filter Export hides #1, selects #2 and shows 1 of 2, Esc clears it and the "
             + "count; ⌘⌫ on the selected #2 selects #1 below it, Undo brings #2 back; Start "
@@ -120,19 +120,13 @@ enum BacklogScenario {
             try ScenarioCheckFailure.requireEqual(task.status, .todo, "the status of #1")
             // The only task is selected without a click, its card beside the list.
             try requireSelected(1, title: bugTitle, in: window, s: s)
+            // The list hidden under the empty backlog takes the keyboard back with its row, no click needed;
+            // without it, Esc below would go elsewhere and prove nothing.
+            try s.check(listHasKeys(in: window, s: s), "the list with the keyboard", got: s.ui.focus(in: window))
             // No filter: no `N of M`.
             try s.check(counts(in: window, s: s).isEmpty, "no N of M", got: counts(in: window, s: s).joined())
         }
         await s.shot("added", of: window)
-
-        // The list was hidden while the backlog was empty, so the dialog leaves the keyboard to the window.
-        try await s.step("Click the #1 row") {
-            try s.user.press(try row(1, in: window, s: s))
-        } expect: {
-            try requireSelected(1, title: bugTitle, in: window, s: s)
-            // Without the keys in the list, Esc below would go elsewhere and prove nothing.
-            try s.check(listHasKeys(in: window, s: s), "the list with the keyboard", got: s.ui.focus(in: window))
-        }
 
         try await s.step("Press Esc in the list") {
             s.user.pressInFocus("\u{1b}", [], in: window)
