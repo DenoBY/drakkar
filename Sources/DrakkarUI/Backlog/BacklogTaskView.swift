@@ -278,7 +278,7 @@ class BacklogTaskView: Panel, MarkdownPreviewOwner {
         beginEdit(focus: .description)
     }
 
-    /// Esc outside the edit: the card closes, the task over the whole area goes back to the list.
+    /// Esc outside the edit: the card gives the keys to the list, the task over the whole area goes back to it.
     func escape() {}
 
     // MARK: - Layout helpers

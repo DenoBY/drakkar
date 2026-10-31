@@ -9,8 +9,9 @@ import DrakkarUI
 /// backlog-edit (#31's title and description edited in the card), backlog-full-edit (the same over the whole
 /// area), backlog-progress (#18 in fix-reattach), backlog-main (#28 taken by the agent in main, Done open),
 /// backlog-menu (the right-click menu of #26), backlog-dialog (Add to Backlog over Workspaces),
-/// backlog-empty (no tasks) and multi-backlog (the folder
-/// of several repositories, #34's `+3` beside the card).
+/// backlog-empty (no tasks), multi-backlog (the folder of several repositories, #34's `+3` beside the card)
+/// and multi-backlog-filter (the folder's Done and bug filters, nothing shown: `0 of 11`, chore pale at 0,
+/// Done and bug lit at 0).
 @MainActor
 enum BacklogHarness {
     /// The saved backlogs of the demo projects for `state`; `nil` for a state without the backlog.
@@ -40,6 +41,8 @@ enum BacklogHarness {
         }
         project.show(.backlog)
         let look = looks[state] ?? Look(selected: nil)
+        screen.status = look.status
+        screen.label = look.label
         screen.selected = look.selected
         screen.opened = look.opened ? look.selected : nil
         screen.editing = look.edits ? look.selected : nil
@@ -53,12 +56,15 @@ enum BacklogHarness {
 
     /// How a state shows the backlog.
     private struct Look {
+        /// The task selected, or `nil` for the first row, as on entering the Backlog.
         var selected: Int?
         var opened = false
         var edits = false
         var unfolds = false
         var menu = false
         var cardWidth: Double?
+        var status: BacklogStatus?
+        var label: BacklogLabel?
     }
 
     private static let looks: [String: Look] = [
@@ -71,6 +77,7 @@ enum BacklogHarness {
         "backlog-main": Look(selected: 28, unfolds: true),
         "backlog-menu": Look(selected: 26, menu: true),
         "multi-backlog": Look(selected: 34),
+        "multi-backlog-filter": Look(selected: nil, status: .done, label: .bug),
     ]
 
     /// Puts the tasks in progress where they are worked on: the demo workspaces, the agent's tab in main.

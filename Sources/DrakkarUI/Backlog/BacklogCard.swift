@@ -2,17 +2,15 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The card of the selected task beside the list: `#31`, Status, Label, ✎ and ×; the projects; the title
-/// and the description; Start agent, or where the task is worked on; when it was added.
+/// The card of the selected task beside the list: `#31`, Status, Label and ✎; the projects; the title
+/// and the description; Start agent, or where the task is worked on.
 ///
 /// While the task is edited, Cancel and Save take the header's right part and nothing shows under the
 /// description's field.
 final class BacklogCard: BacklogTaskView {
     private let editButton = ChromeButton(icon: .pencil, style: .toolbar)
-    private let closeButton = ChromeButton(icon: .close, style: .toolbar)
     private let projectsCaption = TextLabel("Projects", style: DesignTokens.Text.small, color: Theme.Color.textBody)
     private let placeBlock: BacklogPlaceBlock
-    private let added = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
 
     init(controller: BacklogController) {
         placeBlock = BacklogPlaceBlock(controller: controller)
@@ -27,11 +25,7 @@ final class BacklogCard: BacklogTaskView {
         editButton.toolTip = "Edit"
         editButton.setAccessibilityLabel("Edit")
         editButton.onPress = { [weak self] in self?.beginEdit() }
-        closeButton.iconSize = 12
-        closeButton.toolTip = "Close (Esc)"
-        closeButton.setAccessibilityLabel("Close")
-        closeButton.onPress = { [weak self] in self?.escape() }
-        [editButton, closeButton, projectsCaption, placeBlock, added].forEach(addSubview)
+        [editButton, projectsCaption, placeBlock].forEach(addSubview)
         setAccessibilityLabel("Task")
         startRendering()
     }
@@ -42,27 +36,25 @@ final class BacklogCard: BacklogTaskView {
         super.render()
         guard let task else { return }
         let editing = isEditing
-        let header: [NSView] = [statusSelect, labelSelect, editButton, closeButton]
+        let header: [NSView] = [statusSelect, labelSelect, editButton]
         header.forEach { $0.isHidden = editing }
         projectsCaption.isHidden = !projects.isShown
         placeBlock.show(task, compact: false)
         placeBlock.isHidden = editing || task.status == .todo
         startButton.isHidden = startButton.isHidden || editing
-        if task.status == .done || editing {
-            added.isHidden = true
-        } else {
-            added.isHidden = false
-            added.stringValue = "Added \(BacklogDates.ago(task.createdAt, now: Date(), calendar: .current))"
-        }
     }
 
     override var labelPlacement: PopupMenu.Placement { .belowTrailing }
 
     override func escape() {
-        controller.select(nil)
+        focusList()
     }
 
     override func afterEdit() {
+        focusList()
+    }
+
+    private func focusList() {
         // The list keeps the keys while the card is read.
         guard let list = superview as? BacklogListScreen else { return }
         list.focusList()
@@ -85,14 +77,8 @@ final class BacklogCard: BacklogTaskView {
             }
         } else {
             let icon = Dims.headerIcon
-            closeButton.frame = NSRect(x: left + width - icon, y: y + (header - icon) / 2, width: icon, height: icon)
-            editButton.frame = NSRect(
-                x: closeButton.frame.minX - Dims.headerGap - icon,
-                y: y + (header - icon) / 2,
-                width: icon,
-                height: icon
-            )
-            // The selects take what ✎ and × leave; a narrow card shortens the label's value.
+            editButton.frame = NSRect(x: left + width - icon, y: y + (header - icon) / 2, width: icon, height: icon)
+            // The selects take what ✎ leaves; a narrow card shortens the label's value.
             var x = numberLabel.frame.maxX + Dims.headerGap
             let end = editButton.frame.minX - Dims.headerGap
             let selects = [statusSelect, labelSelect]
@@ -116,11 +102,6 @@ final class BacklogCard: BacklogTaskView {
             y += height + Dims.cardGap
         }
         var bottom = bounds.height - Dims.cardBottom
-        if !added.isHidden {
-            let height = added.fittingSize.height
-            added.frame = NSRect(x: left, y: bottom - height, width: width, height: height)
-            bottom -= height + Dims.cardGap
-        }
         if !placeBlock.isHidden {
             let height = placeBlock.height(forWidth: width)
             placeBlock.frame = NSRect(x: left, y: bottom - height, width: width, height: height)

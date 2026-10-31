@@ -56,10 +56,14 @@ final class BacklogSidebar: NSView {
         let counts = screen.counts(tasks, projects: projects)
         let statuses: [BacklogStatus?] = [nil] + BacklogStatus.allCases
         for (row, status) in zip(statusRows, statuses) {
-            row.show(isSelected: screen.status == status, count: status.map { counts.byStatus[$0] ?? 0 } ?? counts.all)
+            row.show(
+                isSelected: screen.status == status,
+                count: status.map { counts.byStatus[$0] ?? 0 } ?? counts.all,
+                mutesZero: true
+            )
         }
         for (row, label) in zip(labelRows, BacklogLabel.allCases) {
-            row.show(isSelected: screen.label == label, count: counts.byLabel[label] ?? 0)
+            row.show(isSelected: screen.label == label, count: counts.byLabel[label] ?? 0, mutesZero: true)
         }
         if projectRows.map(\.title) != projects {
             projectRows.forEach { $0.removeFromSuperview() }
@@ -74,7 +78,7 @@ final class BacklogSidebar: NSView {
             }
         }
         for (row, name) in zip(projectRows, projects) {
-            row.show(isSelected: screen.project == name, count: counts.byProject[name] ?? 0)
+            row.show(isSelected: screen.project == name, count: counts.byProject[name] ?? 0, mutesZero: false)
         }
         let hasTasks = !tasks.isEmpty
         labelsLabel.isHidden = !hasTasks
@@ -111,16 +115,15 @@ private final class FilterRow: Surface {
     let title: String
     private let name: TextLabel?
     private let chip: BacklogChip?
+    private let chipColor: RGBA?
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private var isSelected = false
-    private var isHovered = false {
-        didSet { updateBackground() }
-    }
 
     init(title: String) {
         self.title = title
         name = TextLabel(title, font: Typography.row, color: Theme.Color.textBody)
         chip = nil
+        chipColor = nil
         super.init(cornerRadius: DesignTokens.Radius.sm)
         setUp()
     }
@@ -129,6 +132,7 @@ private final class FilterRow: Surface {
         title = text
         name = nil
         chip = BacklogChip(text, color: color)
+        chipColor = color
         super.init(cornerRadius: DesignTokens.Radius.sm)
         setUp()
     }
@@ -137,6 +141,7 @@ private final class FilterRow: Surface {
         title = text
         name = TextLabel(text, font: BacklogType.number, color: Theme.Color.textBody)
         chip = nil
+        chipColor = nil
         super.init(cornerRadius: DesignTokens.Radius.sm)
         setUp()
     }
@@ -152,18 +157,17 @@ private final class FilterRow: Surface {
         [name, chip, count].compactMap(\.self).forEach(addSubview)
     }
 
-    func show(isSelected: Bool, count value: Int) {
+    /// Shows the choice lit while it is the filter; with `mutesZero`, a choice nothing falls under is pale
+    /// unless it is the filter.
+    func show(isSelected: Bool, count value: Int, mutesZero: Bool) {
         self.isSelected = isSelected
+        let isMuted = mutesZero && value == 0 && !isSelected
         count.stringValue = "\(value)"
         count.color = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
-        name?.color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
-        updateBackground()
+        name?.color = isSelected ? Theme.Color.textPrimary : (isMuted ? Theme.Color.textMuted : Theme.Color.textBody)
+        if let chip, let chipColor { chip.show(title, color: isMuted ? Theme.Color.textMuted : chipColor) }
+        background = isSelected ? Theme.Color.surfaceSelected : nil
         needsLayout = true
-    }
-
-    private func updateBackground() {
-        background =
-            isSelected ? Theme.Color.surfaceSelected : (isHovered ? Theme.Color.surfaceSelected : nil)
     }
 
     override func layout() {
@@ -183,22 +187,6 @@ private final class FilterRow: Surface {
             )
         }
     }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.filter { $0.owner === self && $0.options.contains(.mouseEnteredAndExited) }
-            .forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-        )
-    }
-
-    override func mouseEntered(with event: NSEvent) { isHovered = true }
-    override func mouseExited(with event: NSEvent) { isHovered = false }
 
     override func mouseDown(with event: NSEvent) {
         onPick?()

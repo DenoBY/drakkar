@@ -1086,11 +1086,11 @@ final class WindowHarness {
         }
     }
 
-    /// The folder's backlog (multi-backlog), or its Workspace settings in the other states.
+    /// The folder's backlog (multi-backlog, multi-backlog-filter), or its Workspace settings in the other states.
     private func showMultiRepoState(_ ivroshe: ProjectStore, controller: ProjectWindowController, window: NSWindow)
         async
     {
-        if state == "multi-backlog" {
+        if state.hasPrefix("multi-backlog") {
             await BacklogHarness.show(state, project: ivroshe, mode: backlog, window: window)
         } else {
             await showMultiRepoSettings(ivroshe, in: controller)

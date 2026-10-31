@@ -94,7 +94,7 @@ enum BacklogMenus {
     }
 
     /// Move to › and the Status select: Todo, In progress (only through Start agent or an agent), Done; the
-    /// current one lit with ✓.
+    /// current one ticked, with no fill: the ✓ is enough.
     static func statusEntries(for task: BacklogTask, controller: BacklogController) -> [MenuEntry] {
         let number = task.number
         return BacklogStatus.allCases.map { status in
@@ -103,7 +103,6 @@ enum BacklogMenus {
                 controller?.move(number, to: status)
             }
             item.tick = task.status == status
-            item.isSelected = task.status == status
             if status == .inProgress, task.status != .inProgress {
                 item.isEnabled = false
                 item.note = "Start agent"
@@ -113,7 +112,7 @@ enum BacklogMenus {
         }
     }
 
-    /// Label › and the Label select: the four labels in their colours and No label; the current one lit with ✓.
+    /// Label › and the Label select: the four labels in their colours and No label; the current one ✓ only.
     static func labelEntries(for task: BacklogTask, controller: BacklogController) -> [MenuEntry] {
         let number = task.number
         let choices: [BacklogLabel?] = BacklogLabel.allCases + [nil]
@@ -126,7 +125,6 @@ enum BacklogMenus {
                 item.titleColor = label.color
             }
             item.tick = task.label == label
-            item.isSelected = task.label == label
             return .item(item)
         }
     }
