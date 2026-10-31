@@ -42,7 +42,17 @@ package struct MarkdownLocation: Sendable, Hashable {
 /// ``SyntaxHighlighter`` with `sx-*` classes the stylesheet maps to the `syntax-*` tokens.
 package enum MarkdownHTML {
     /// Renders `text`, a file at `location`.
-    package static func render(_ text: String, at location: MarkdownLocation) -> MarkdownPage {
+    ///
+    /// - Parameters:
+    ///   - text: The Markdown source.
+    ///   - location: Where the file lives in its copy.
+    ///   - options: What to link besides the links the text writes; none for a file of Files.
+    /// - Returns: The page.
+    package static func render(
+        _ text: String,
+        at location: MarkdownLocation,
+        options: MarkdownLinkOptions = []
+    ) -> MarkdownPage {
         let lineCount = text.reduce(into: 1) { count, character in
             if character == "\n" || character == "\r\n" { count += 1 }
         }
@@ -50,7 +60,7 @@ package enum MarkdownHTML {
             return MarkdownPage(html: "", lineCount: lineCount, isEmpty: true)
         }
         let document = Document(parsing: text, options: [.disableSmartOpts])
-        var writer = MarkdownHTMLWriter(location: location)
+        var writer = MarkdownHTMLWriter(location: location, options: options)
         writer.blocks(of: document)
         return MarkdownPage(html: writer.html, lineCount: lineCount, isEmpty: false)
     }
@@ -89,13 +99,15 @@ package enum MarkdownHTML {
 /// The renderer's walk over the parsed document.
 private struct MarkdownHTMLWriter {
     let location: MarkdownLocation
+    let options: MarkdownLinkOptions
     var html = ""
     private var slugs: [String: Int] = [:]
     private var columnAlignments: [Table.ColumnAlignment?] = []
     private var existingFiles: Set<String>?
 
-    init(location: MarkdownLocation) {
+    init(location: MarkdownLocation, options: MarkdownLinkOptions) {
         self.location = location
+        self.options = options
     }
 
     // MARK: - Blocks
@@ -261,7 +273,7 @@ private struct MarkdownHTMLWriter {
         case let text as Markdown.Text:
             html += MarkdownHTML.escape(text.string)
         case let code as InlineCode:
-            html += "<code>\(MarkdownHTML.escape(code.code))</code>"
+            inlineCode(code.code)
         case let link as Link:
             self.link(link)
         case let image as Image:
@@ -287,10 +299,25 @@ private struct MarkdownHTMLWriter {
         }
     }
 
+    /// Inline code; a file the code names is a link to it with ``MarkdownLinkOptions/fileLines``.
+    private mutating func inlineCode(_ code: String) {
+        let escaped = MarkdownHTML.escape(code)
+        guard options.contains(.fileLines), let reference = FileReference(code) else {
+            html += "<code>\(escaped)</code>"
+            return
+        }
+        var attributes = " class=\"md-path\" href=\"\(escaped)\""
+        if let hint = linkHint(.fileLine(reference)) {
+            attributes += " title=\"\(MarkdownHTML.escape(hint))\""
+        }
+        html += "<a\(attributes)><code>\(escaped)</code></a>"
+    }
+
     private mutating func link(_ link: Link) {
         let destination = link.destination ?? ""
         var attributes = " href=\"\(MarkdownHTML.escape(destination))\""
-        if let hint = linkHint(MarkdownLinkTarget.resolve(destination, from: location.directory)) {
+        let target = MarkdownLinkTarget.resolve(destination, from: location.directory, options: options)
+        if let hint = linkHint(target) {
             attributes += " title=\"\(MarkdownHTML.escape(hint))\""
         }
         html += "<a\(attributes)>"
@@ -305,6 +332,9 @@ private struct MarkdownHTMLWriter {
             return url.absoluteString + " · opens in your browser"
         case .file(let path, _):
             return exists(path) ? "Opens \(path) in the editor" : "\(path) · not found"
+        case .fileLine(let reference):
+            guard exists(reference.path) else { return "\(reference.path) · not found" }
+            return "Opens \(reference.path)\(reference.line.map { " at line \($0)" } ?? "") in Files"
         case .anchor, .blocked:
             return nil
         }
@@ -354,7 +384,7 @@ private struct MarkdownHTMLWriter {
             html += "<img\(attributes)>"
         case .external:
             html += Self.missingImage(alt: alt, path: source, reason: "not loaded")
-        case .anchor, .blocked:
+        case .anchor, .fileLine, .blocked:
             html += Self.missingImage(alt: alt, path: source, reason: "not found")
         }
     }

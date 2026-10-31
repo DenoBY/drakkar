@@ -25,6 +25,8 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
     weak var owner: (any MarkdownPreviewOwner)?
     private let webView: PreviewWebView
     private let directory: String
+    /// The links the page was rendered with besides those its text writes; a click reads them the same way.
+    private let links: MarkdownLinkOptions
     private let base: URL
     private(set) var isLoaded = false
     private var isSplit = true
@@ -41,10 +43,16 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
     ///
     /// - Parameters:
     ///   - directory: Folder of the file in the copy: empty, or ending with `/`.
+    ///   - links: The ``MarkdownHTML/render(_:at:options:)`` options of the pages it shows.
     ///   - read: Reads a file of the copy by its path from the root, as a URL writes it; `nil`
     ///     for one outside the copy.
-    init(directory: String, read: @escaping @MainActor (String) async -> Data?) {
+    init(
+        directory: String,
+        links: MarkdownLinkOptions = [],
+        read: @escaping @MainActor (String) async -> Data?
+    ) {
         self.directory = directory
+        self.links = links
         base = MarkdownPreviewScript.fileURL(directory)
         let configuration = WKWebViewConfiguration()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
@@ -271,7 +279,7 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
             NSPasteboard.general.setString(text, forType: .string)
         case "link":
             guard let href = message["href"] as? String else { return }
-            owner?.previewOpens(MarkdownLinkTarget.resolve(href, from: directory))
+            owner?.previewOpens(MarkdownLinkTarget.resolve(href, from: directory, options: links))
         default:
             break
         }

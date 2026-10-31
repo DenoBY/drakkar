@@ -129,6 +129,7 @@ package enum MarkdownStylesheet {
             code { font-family: \(mono); font-size: \(Metrics.inlineCodeSize)px; padding: \(Metrics.inlineCodePadding);
               border-radius: \(Int(DesignTokens.Radius.xs))px; background: \(Color.surfaceChrome.css);
               color: \(Color.textBody.css); }
+            .md-path code { color: inherit; }
             .md-code { position: relative; }
             .md-copy { position: absolute; top: \(Metrics.copyInset)px; right: \(Metrics.copyInset)px;
               display: flex; align-items: center; justify-content: center; width: \(Metrics.copyWidth)px;

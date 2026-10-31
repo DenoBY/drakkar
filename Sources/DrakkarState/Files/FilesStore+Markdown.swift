@@ -100,4 +100,22 @@ extension FilesStore {
         open(path, in: document.copy)
         return true
     }
+
+    /// Opens the file a file-line link names, at its line, in the first of `copies` that has it.
+    ///
+    /// - Parameters:
+    ///   - reference: The path from a copy's root and the line, as ``MarkdownLinkOptions/fileLines`` links it.
+    ///   - copies: Roots of the copies to look in, in order, such as a task's workspace and then the main
+    ///     checkout; each one of this project.
+    /// - Returns: False when none of them has the file: nothing opens.
+    package func open(_ reference: FileReference, inFirstOf copies: [URL]) async -> Bool {
+        for copy in copies {
+            let file = copy.appending(path: reference.path, directoryHint: .notDirectory)
+            guard (try? await filesServices.files.size(of: file)) != nil else { continue }
+            // Re-check after await: the project may have closed meanwhile.
+            guard project != nil else { return false }
+            return open(url: file, at: reference.line.map { .line($0, column: 0, length: 0) })
+        }
+        return false
+    }
 }

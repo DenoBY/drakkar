@@ -90,8 +90,8 @@ package final class WindowHooks {
     package var branchActions: ((ProjectStore, BranchRef) -> PopupMenu)?
     /// The Git log panel at the bottom of the work area (⌘9), in every mode; `nil` leaves the slot empty.
     package var gitLogPanel: ((ProjectStore) -> NSView)?
-    /// Opens the Git log panel, filtered to a branch when one is given.
-    package var showGitLog: ((ProjectStore, String?) -> Void)?
+    /// Opens the Git log panel, filtered to a branch or on a commit when one is given.
+    package var showGitLog: ((ProjectStore, GitLogFocus?) -> Void)?
 
     // MARK: - Modes and tabs (U6, U7)
 
@@ -109,6 +109,9 @@ package final class WindowHooks {
     package var openFile: ((ProjectStore) -> Void)?
     /// Opens an absolute file URL in an editor tab of the Files mode, at a one-based line when given.
     package var openFileInEditor: ((ProjectStore, URL, Int?) -> Void)?
+    /// Opens the file a file-line link names, at its line, in the first of the copies (their roots) that has
+    /// it; false when none has it, for the caller to say "File not found".
+    package var openFileReference: ((ProjectStore, FileReference, [URL]) async -> Bool)?
     /// Runs before a window closes with its projects, such as to save editor tabs; `false` keeps it open.
     package var beforeClose: (([ProjectStore]) async -> Bool)?
     /// Find in files ⇧⌘F.

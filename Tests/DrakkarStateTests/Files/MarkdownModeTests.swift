@@ -101,4 +101,18 @@ struct MarkdownModeTests {
         #expect(!store.openMarkdownLink(to: "docs/missing.md", from: readme))
         #expect(store.tabs.count == count)
     }
+
+    @Test("A file-line link opens its file at the line in the first copy that has it; a missing file opens nothing")
+    func fileLineLinks() async {
+        let (store, project) = await makeStore()
+        let gone = project.main.path.deletingLastPathComponent().appending(path: "gone-workspace")
+        let reference = FileReference(path: "docs/decisions.md", line: 3)
+        #expect(await store.open(reference, inFirstOf: [gone, project.main.path]))
+        #expect(store.active?.path == "docs/decisions.md")
+        #expect(store.active?.copy == project.main.path)
+        #expect(store.active?.reveal?.place == .line(3, column: 0, length: 0))
+        let count = store.tabs.count
+        #expect(!(await store.open(FileReference(path: "docs/missing.md", line: 1), inFirstOf: [project.main.path])))
+        #expect(store.tabs.count == count)
+    }
 }

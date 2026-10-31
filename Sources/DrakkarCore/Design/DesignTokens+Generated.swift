@@ -59,6 +59,14 @@ extension DesignTokens {
         package static let statusRemote = RGBA(hex: 0xB08FC2)
         /// Ring (1.5px, no fill) around an idle dot. 3.2:1 on surface-chrome: meets the 3:1 for graphics.
         package static let statusIdle = RGBA(hex: 0x7A8087)
+        /// Backlog task label bug: mono text of the label chip (border-control border, no fill). 5.0:1 on surface-terminal, 4.5:1 on surface-chrome.
+        package static let labelBug = RGBA(hex: 0xDA8274)
+        /// Backlog task label feature: mono text of the label chip. 5.8:1 on surface-terminal, 5.2:1 on surface-chrome.
+        package static let labelFeature = RGBA(hex: 0x66B2AD)
+        /// Backlog task label idea: mono text of the label chip. 5.3:1 on surface-terminal, 4.8:1 on surface-chrome.
+        package static let labelIdea = RGBA(hex: 0xC28EBA)
+        /// Backlog task label chore: mono text of the label chip. 5.9:1 on surface-terminal, 5.3:1 on surface-chrome.
+        package static let labelChore = RGBA(hex: 0xBEA574)
         /// Border of a permission prompt box inside a pane.
         package static let promptBorder = RGBA(hex: 0xBE9117)
         /// Fill of a permission prompt box.

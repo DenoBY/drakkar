@@ -356,7 +356,8 @@ extension EditorPane: MarkdownPreviewOwner {
             store.openMarkdownLink(to: path, from: document)
         case .anchor(let anchor):
             preview?.scroll(toAnchor: anchor)
-        case .blocked:
+        case .fileLine, .blocked:
+            // Files renders without file-line links: a path with a line is plain code here.
             break
         }
     }

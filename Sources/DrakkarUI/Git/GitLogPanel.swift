@@ -86,6 +86,8 @@ final class GitLogPanel: FlippedView {
     private var loop: ObservationLoop?
     private var sizeLoop: ObservationLoop?
     private var gitSignature: String?
+    /// The store's ``GitLogStore/revealCount`` last scrolled to.
+    private var shownReveal = 0
     /// The bar of a merge or rebase stopped in the main checkout, under the panel's header.
     private let operationBar = OperationBar()
     /// The log column's own background under the filters and the rows; the whole panel's while it is empty.
@@ -345,6 +347,11 @@ final class GitLogPanel: FlippedView {
             selected: store.selected,
             showsProject: isMultiRepo
         )
+        if shownReveal != store.revealCount {
+            shownReveal = store.revealCount
+            // After layout: the table takes the height of the commits read back first.
+            DispatchQueue.main.async { [weak self] in self?.table.revealSelection() }
+        }
         noMatch.isHidden = !hasCommits || !store.commits.isEmpty || store.isLoading
         noMatchText.stringValue = filters.isActive ? "No commits match these filters" : (store.error ?? "No commits")
         clearFilters.isHidden = !filters.isActive
