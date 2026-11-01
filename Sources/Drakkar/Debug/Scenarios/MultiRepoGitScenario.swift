@@ -30,8 +30,7 @@ enum MultiRepoGitScenario {
             "Sources/DrakkarUI/Git/GitViews.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
             "Sources/DrakkarUI/Components/SubmenuPanel.swift",
-            "Sources/DrakkarUI/Components/NoticeView.swift",
-        ),
+        ).adding(Scenarios.notices),
         summary:
             "A folder of api, infra and web, each with an origin: the button reads main; ⌥⌘T pulls web's new "
             + "commit and the notice says Updated 1 of 3 projects with a line per project; New branch in all "

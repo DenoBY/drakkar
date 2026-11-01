@@ -30,10 +30,9 @@ enum MergeToolScenario {
             "Sources/DrakkarState/Agents/ProjectStore+ParentHold.swift",
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
             "Sources/DrakkarState/Project/ProjectStore+RetiredTabs.swift",
-            "Sources/DrakkarUI/Components/NoticeView.swift",
             "Sources/DrakkarState/Agents/DrakkarTools.swift",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario.swift",
-        ).adding(Scenarios.tabs, Scenarios.newWorkspace),
+        ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "claude in a workspace asks workspace_status by name, is refused a taken name by create_workspaces, "
             + "calls merge_workspace with delete: a merge commit on main, the merged notice "
@@ -82,8 +81,11 @@ enum MergeToolScenario {
             let parents = try await s.disk.git(["rev-list", "--parents", "-n", "1", "HEAD"], in: repo)
             try s.check(parents.split(separator: " ").count == 3, "a merge commit on main", got: parents)
             try s.check(workspace.isMerged, "the workspace marked merged", got: "not merged")
-            _ = try s.ui.label("Merged \(name) into main", in: window)
-            _ = try s.ui.label("1 commit, 1 file · deleted when claude’s turn ends", in: window)
+            _ = try s.notice(
+                "Merged \(name) into main",
+                saying: "shop · 1 commit, 1 file · deleted when claude’s turn ends",
+                in: window
+            )
             let answer = try s.ui.screen(of: pane)
             try s.check(
                 answer.contains("Merged \(name) into main: 1 commit, 1 file. Deleted when this turn ends."),

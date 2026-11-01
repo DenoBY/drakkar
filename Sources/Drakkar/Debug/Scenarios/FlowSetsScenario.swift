@@ -23,6 +23,9 @@ enum FlowSetsScenario {
     static let skill = "notes"
     static let skillFile = "template.md"
     static let typed = "Shipped:"
+    /// The titles of the Undo notices in the Settings window's stack.
+    static let setDeleted = "Deleted the set “\(setName)”; its lines stay"
+    static let fileDeleted = "Deleted \(skillFile)"
 
     static let scenario = Scenario(
         block: .settings,
@@ -46,7 +49,7 @@ enum FlowSetsScenario {
             "Sources/DrakkarState/Flows/",
             "Sources/DrakkarServices/Flows/FlowStore.swift",
             "Sources/DrakkarUI/Welcome/",
-        ),
+        ).adding(Scenarios.notices),
         summary: "Settings › Flows: Allow a check, move it into the set Review, delete the set and Undo; "
             + "edit a skill's file, delete it and Undo; files move, the Allow stays"
     ) { s in
@@ -158,16 +161,13 @@ enum FlowSetsScenario {
                 approval,
                 "the approval of the line the set left"
             )
-            try s.check(
-                s.ui.showsText("Deleted the set “\(setName)”; its lines stay", in: settings),
-                "the Undo notice",
-                got: s.ui.buttonSummary(in: settings)
-            )
+            _ = try s.notice(setDeleted, saying: "Settings › Flows", in: settings)
         }
         await s.shot("set-deleted", of: settings)
 
         try await s.step("Click Undo") {
-            try s.user.press(try s.ui.accessibleButton("Undo", in: settings))
+            let notice = try s.notice(setDeleted, in: settings)
+            try s.user.press(try s.ui.button("Undo", in: settings, inside: notice))
         } expect: {
             let flow = try strictFlow(flows)
             try ScenarioCheckFailure.requireEqual(flow.sets.map(\.id), [setID], "the sets")
@@ -181,7 +181,7 @@ enum FlowSetsScenario {
                 "the approval after Undo"
             )
             try s.check(!flows.isAwaitingApproval(check, in: slug), "\(checkTitle) still allowed", got: "waiting again")
-            try s.check(s.ui.accessibleButtons("Undo", in: settings).isEmpty, "the notice gone", got: "still there")
+            try s.check((try? s.notice(setDeleted, in: settings)) == nil, "the notice gone", got: "still there")
         }
 
         try await editAndDeleteFile(s, settings: settings, folder: folder)
@@ -274,17 +274,14 @@ enum FlowSetsScenario {
                 "\(skillFile) in the scenario's Trash",
                 got: trashed.joined(separator: ", ")
             )
-            try s.check(
-                s.ui.showsText("Deleted \(skillFile)", in: settings),
-                "the Undo notice",
-                got: s.ui.buttonSummary(in: settings)
-            )
+            _ = try s.notice(fileDeleted, saying: "Settings › Flows · Moved to the Trash.", in: settings)
             try s.check(s.ui.accessibleButtons(skillFile, in: settings).isEmpty, "no tab \(skillFile)", got: "a tab")
         }
         await s.shot("file-deleted", of: settings)
 
         try await s.step("Click Undo") {
-            try s.user.press(try s.ui.accessibleButton("Undo", in: settings))
+            let notice = try s.notice(fileDeleted, in: settings)
+            try s.user.press(try s.ui.button("Undo", in: settings, inside: notice))
         } expect: {
             let text = try String(contentsOf: file, encoding: .utf8)
             try s.check(text.hasPrefix(typed), "\(skillFile) back as it was edited", got: text)
@@ -300,15 +297,12 @@ enum FlowSetsScenario {
             try s.user.press("\u{7f}", [], in: settings)
         } expect: {
             try requireNoFile(file, s: s)
-            try s.check(
-                s.ui.showsText("Deleted \(skillFile)", in: settings),
-                "the Undo notice",
-                got: s.ui.buttonSummary(in: settings)
-            )
+            _ = try s.notice(fileDeleted, in: settings)
         }
 
         try await s.step("Click Undo") {
-            try s.user.press(try s.ui.accessibleButton("Undo", in: settings))
+            let notice = try s.notice(fileDeleted, in: settings)
+            try s.user.press(try s.ui.button("Undo", in: settings, inside: notice))
         } expect: {
             try requireFile(file, s: s)
         }

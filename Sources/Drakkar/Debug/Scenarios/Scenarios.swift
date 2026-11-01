@@ -67,6 +67,7 @@ enum Scenarios {
         ("backlog", BacklogScenario.scenario),
         ("backlog-notices", BacklogNoticesScenario.scenario),
         ("mode-rail", ModeRailScenario.scenario),
+        ("notifications", NotificationsScenario.scenario),
     ])
 
     /// Code every scenario goes through: a change here runs them all on `--changed`.
@@ -177,12 +178,25 @@ enum Scenarios {
         "Sources/DrakkarUI/Components/Dialog.swift",
     ]
 
-    /// The notices and rings of agents that finished or wait.
-    static let agentNotices = [
+    /// The notice center, the stack of a window, what its notices show and the sounds they play.
+    ///
+    /// Copied posts there too; no scenario copies, as the pasteboard is the user's.
+    static let notices = [
+        "Sources/DrakkarState/Notices/",
+        "Sources/Drakkar/NotificationSoundPlayer.swift",
+        "Sources/DrakkarUI/Notices/",
         "Sources/DrakkarUI/Components/NoticeView.swift",
-        "Sources/DrakkarState/App/AppStore+Unseen.swift",
-        "Sources/DrakkarState/Project/ProjectStore+Unseen.swift",
+        "Sources/DrakkarUI/Components/NoticeFace.swift",
+        "Sources/DrakkarUI/Components/CopyNotice.swift",
+        "Sources/Drakkar/Debug/Scenarios/ScenarioNotices.swift",
     ]
+
+    /// The notices and rings of agents that finished or wait.
+    static let agentNotices =
+        notices + [
+            "Sources/DrakkarState/App/AppStore+Unseen.swift",
+            "Sources/DrakkarState/Project/ProjectStore+Unseen.swift",
+        ]
 
     /// The value of `DRAKKAR_SCENARIO` that prints ``listing`` instead of running a scenario.
     static let listRequest = "--list"
@@ -214,7 +228,8 @@ enum Scenarios {
     /// (`DRAKKAR_SCENARIO=--list` or `--changed`) rather than for a run.
     ///
     /// The plan needs the repository root as the current folder: a covered path that is not there fails
-    /// it, since a renamed file would silently stop running its scenarios.
+    /// it, since a renamed file would silently stop running its scenarios; a changed file that is not there
+    /// was deleted, and is not app code left to cover.
     ///
     /// - Returns: The exit status, or nil when the environment asks for a run.
     static func answerRequest(environment: [String: String] = ProcessInfo.processInfo.environment) -> Int32? {
@@ -232,7 +247,9 @@ enum Scenarios {
         }
         let input = String(bytes: FileHandle.standardInput.readDataToEndOfFile(), encoding: .utf8) ?? ""
         let scenarios = catalog.names.compactMap { name in catalog[name].map { (name: name, paths: $0.covers) } }
-        let plan = ScenarioPlan(changed: input.components(separatedBy: "\n"), scenarios: scenarios, shared: shared)
+        let changed = input.components(separatedBy: "\n").filter { !$0.isEmpty }
+        let gone = Set(changed.filter { !FileManager.default.fileExists(atPath: $0) })
+        let plan = ScenarioPlan(changed: changed, scenarios: scenarios, shared: shared, gone: gone)
         ScenarioOutput.line(plan.lines.joined(separator: "\n"))
         return 0
     }
@@ -345,10 +362,47 @@ extension ScenarioContext {
             sequence(first: title as NSView, next: \.superview).first { $0 is NoticeView },
             "the notice of “\(title.stringValue)”"
         )
-        return try found(
+        return try noticeCloseButton(of: notice)
+    }
+
+    /// The × of `notice`.
+    func noticeCloseButton(of notice: NSView) throws -> ChromeButton {
+        try found(
             UIProbe.subtree(notice).compactMap { $0 as? ChromeButton }.first { $0.toolTip == "Dismiss" },
             "the × of the notice"
         )
+    }
+
+    /// True when a notice on screen in `window` tells `text`: alone, or after the place it comes from.
+    func noticeTells(_ text: String, in window: NSWindow) -> Bool {
+        ui.views(in: window).compactMap { $0 as? NoticeView }.contains { notice in
+            UIProbe.subtree(notice).compactMap { ($0 as? NSTextField)?.stringValue }.contains {
+                $0 == text || $0.hasSuffix(" · " + text)
+            }
+        }
+    }
+
+    /// The notice on screen in `window` titled `title` whose line under the title, when given, reads `text`.
+    ///
+    /// That line is the place and what it tells, `backend · main · tab 2 · rate limit`. A notice fading out
+    /// does not count.
+    func notice(_ title: String, saying text: String? = nil, in window: NSWindow) throws -> NoticeView {
+        let shown = ui.views(in: window).compactMap { $0 as? NoticeView }.filter { !$0.isLeaving }
+        let texts = { (notice: NoticeView) in
+            UIProbe.subtree(notice).compactMap { ($0 as? NSTextField)?.stringValue }.filter { !$0.isEmpty }
+        }
+        let match = shown.first { notice in
+            let words = texts(notice)
+            return words.contains(title) && (text.map(words.contains) ?? true)
+        }
+        guard let match else {
+            let described = shown.map { "“\(texts($0).joined(separator: " | "))”" }
+            throw ScenarioCheckFailure(
+                expected: "a notice “\(title)”" + (text.map { " saying “\($0)”" } ?? ""),
+                actual: described.isEmpty ? "no notice" : "notices: \(described.joined(separator: ", "))"
+            )
+        }
+        return match
     }
 
     /// Fails unless the terminal of `pane` has the keyboard in `window`.

@@ -18,9 +18,8 @@ enum ToolsNoticeScenario {
     static let scenario = Scenario(
         block: .mcp,
         covers: ScenarioPaths(
-            "Sources/DrakkarUI/Components/NoticeView.swift",
             "Sources/DrakkarState/Agents/DrakkarTools.swift",
-        ).adding(Scenarios.tabs),
+        ).adding(Scenarios.notices, Scenarios.tabs),
         summary:
             "An MCP request with the header ${DRAKKAR_TOKEN} unfilled shows claude can’t use Drakkar’s tools, "
             + "This Claude Code…; × closes it, and a second such request shows nothing that launch"
@@ -44,13 +43,12 @@ enum ToolsNoticeScenario {
         }
         try await s.step("Look at the notice") {
         } expect: {
-            let notice = try s.ui.label(title, in: window)
-            _ = try s.ui.label(detail, in: window, inside: notice.superview)
+            _ = try s.notice(title, saying: detail, in: window)
         }
         await s.shot("tools-unreachable", of: window)
 
         try await s.step("Click × on the notice") {
-            try s.user.press(try s.noticeCloseButton(of: try s.ui.label(title, in: window)))
+            try s.user.press(try s.noticeCloseButton(of: try s.notice(title, in: window)))
         } expect: {
             try s.check(s.ui.labels(title, in: window).isEmpty, "the notice gone", got: "still on screen")
             try s.check(s.app.store.hookNotice == nil, "no hook server notice", got: "one left")

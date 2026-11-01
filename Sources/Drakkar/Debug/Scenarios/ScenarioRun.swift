@@ -52,6 +52,8 @@ final class ScenarioRun {
     let takesShots: Bool
     private let recorder: ScenarioRecorder
     private var finished = false
+    /// Hears the app going behind other apps, see ``keepCountedInFront(_:)``.
+    private var resignObserver: (any NSObjectProtocol)?
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
 
     private init(
@@ -108,6 +110,7 @@ final class ScenarioRun {
     /// Runs the scenario on the launched app, then ends the process.
     func perform(on app: ScenarioApp) async {
         watchTheClock()
+        keepCountedInFront(app)
         let context = ScenarioContext(app: app, root: root, takesShots: takesShots, recorder: recorder)
         var handedBack = false
         do {
@@ -134,6 +137,21 @@ final class ScenarioRun {
             recorder.failRun(step: recorder.runningStep ?? "scenario", message: ScenarioOutput.describe(error))
         }
         end()
+    }
+
+    /// Keeps the app counted as the one in front, as every scenario expects: macOS may make a run active for a
+    /// moment, as when the app in front quits, and going behind again would send its notices to the history
+    /// instead of the window.
+    private func keepCountedInFront(_ app: ScenarioApp) {
+        let store = app.store
+        resignObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            // After the app delegate, which hears the same notification and counts the app behind.
+            Task { @MainActor in store.isActive = true }
+        }
     }
 
     /// Fails the run past ``timeLimit``; a main thread that does not answer then gets the process ended

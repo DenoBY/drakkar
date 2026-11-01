@@ -273,10 +273,9 @@ final class AppScreensHarness {
         }
     }
 
-    /// Notices with links in the Welcome window's stack, which stay while the harness runs: short and long
-    /// texts.
+    /// Notices in the Welcome window's stack, held as under the pointer so they stay while the harness runs:
+    /// short and long texts, with and without links.
     private func showNotices(in window: NSWindow?) {
-        let center = store.noticeCenter
         let source = NoticeSource(projectName: "drakkar", tabTitle: "main")
         let notices: [NoticeContent] = [
             .languageServer(
@@ -285,40 +284,52 @@ final class AppScreensHarness {
                     message: "sourcekit-lsp not installed — it ships with Xcode: xcode-select --install"
                 )
             ),
+            .gitAction(
+                GitActionReport(
+                    title: "Updated main · your changes stay in stash 4f9e2c1",
+                    detail: "They conflict with the update: the clashing files have conflict markers.",
+                    keptStash: "4f9e2c1a7b3d5e6f8091a2b3c4d5e6f708192a3b"
+                )
+            ),
             .message(
                 NoticeMessage(
                     .done,
                     title: "Updated main: 3 commits, 5 files",
-                    detail: "Rebased onto origin/main · your 2 commits moved on top, stash kept"
+                    detail: "Rebased onto origin/main · your 2 commits moved on top"
                 )
             ),
-            .project(.gitInitialized(branch: "main")),
         ]
-        for content in notices {
-            center.post(content, category: nil, from: source, in: .welcome, lifetime: .whileRunning)
-        }
+        showHeld(notices, from: source)
     }
 
     /// The flow notices claude's flow tools raise, in the Welcome window's stack.
+    ///
+    /// A check waiting for Allow, a change and a follow-up; no agent made them, so there is no change to
+    /// revert and no Undo.
     private func showFlowNotices(in window: NSWindow?) {
-        let center = store.noticeCenter
         let source = NoticeSource(projectName: "drakkar", tabTitle: "fix-reattach", agent: .claude)
+        let check = FlowLine(
+            id: "tests",
+            title: "swift test",
+            kind: .finishCheck(FlowFinishCheck(condition: .filesChanged, action: .command("swift test")))
+        )
         let notices = [
             FlowNotice(
                 windowID: UUID(),
                 agent: .claude,
-                title: "claude changed a role · Reviewer",
-                detail: "claude in drakkar · main",
+                title: "claude added a check · swift test",
+                detail: "claude in drakkar · fix-reattach",
                 flow: "strict-review",
-                change: UUID()
+                line: check.id,
+                allowing: check
             ),
             FlowNotice(
                 windowID: UUID(),
                 agent: .claude,
-                title: "claude created a flow · Docs only",
-                detail: "claude in drakkar · main",
-                flow: "docs-only",
-                change: UUID()
+                title: "claude changed a role · Reviewer",
+                detail: "claude in drakkar · fix-reattach",
+                flow: "strict-review",
+                line: "reviewer"
             ),
             FlowNotice(
                 windowID: UUID(),
@@ -329,9 +340,18 @@ final class AppScreensHarness {
                 isProblem: true
             ),
         ]
-        for notice in notices {
-            center.post(.flow([notice]), category: nil, from: source, in: .welcome, lifetime: .whileRunning)
+        showHeld(notices.map { .flow([$0]) }, from: source)
+    }
+
+    /// Posts `notices` to the Welcome window's stack as the app in front, oldest first, and holds the stack
+    /// as the pointer over it does, so none of them leaves.
+    private func showHeld(_ notices: [NoticeContent], from source: NoticeSource) {
+        store.isActive = true
+        let center = store.noticeCenter
+        for content in notices {
+            center.post(content, category: nil, from: source, in: .welcome)
         }
+        center.hold(.welcome)
     }
 
     /// The Swift set of Strict review off, and its swift format line too.
@@ -410,6 +430,8 @@ final class AppScreensHarness {
         if state == "settings-flows-undo" {
             Task { [store] in
                 try? await page.delete(shot.selection, in: "strict-review", flows: store.flows)
+                // Held as under the pointer: its Undo notice stays for the picture.
+                store.noticeCenter.hold(.settings)
             }
         }
     }

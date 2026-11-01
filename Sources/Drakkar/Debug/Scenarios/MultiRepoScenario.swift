@@ -39,7 +39,6 @@ enum MultiRepoScenario {
             "Sources/DrakkarUI/Dialogs/NewGroupWorkspaceDialog.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
             "Sources/DrakkarUI/Components/SubmenuPanel.swift",
-            "Sources/DrakkarUI/Components/NoticeView.swift",
             "Sources/DrakkarState/Review/ReviewStore.swift",
             "Sources/DrakkarState/Review/ReviewStore+Projects.swift",
             "Sources/DrakkarState/Review/ReviewTypes.swift",
@@ -62,7 +61,7 @@ enum MultiRepoScenario {
             "Sources/DrakkarUI/Git/GitLogFilters.swift",
             "Sources/DrakkarUI/Git/GitLogTable.swift",
             "Scripts/fake-claude.sh",
-        ).adding(Scenarios.tabs, Scenarios.newWorkspace),
+        ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "A folder without git holding api, web and infra: YOUR FOLDER reads 3 projects; ⌘N checks api and web, "
             + "Create workspace makes a folder of their worktrees and links to the root's files with claude in it; "

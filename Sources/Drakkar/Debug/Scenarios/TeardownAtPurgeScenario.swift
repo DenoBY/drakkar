@@ -9,9 +9,10 @@ import Foundation
 ///
 /// The project's teardown runs when the trash is purged, not at Delete: Delete says only `ws-1 deleted`
 /// with Undo; once Undo is over the teardown runs in the trashed folder, under the workspace's own folder
-/// name, and fails. `ws-1 · teardown failed` stays with Run teardown again, Show full output and Erase
+/// name, and fails. `ws-1 · teardown failed` comes with Run teardown again, Show full output and Erase
 /// anyway, and Workspace settings lists the entry under Teardown failed with the same actions on a right
-/// click. Run teardown again shows `running teardown` and fails again; Erase anyway erases the folder.
+/// click. Run teardown again there shows `running teardown` and fails again; Erase anyway on the new notice
+/// erases the folder.
 ///
 /// Undo lasts a few seconds here instead of two minutes, so the purge comes within a step.
 enum TeardownAtPurgeScenario {
@@ -25,19 +26,19 @@ enum TeardownAtPurgeScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarState/App/AppStore+FailedTeardowns.swift",
             "Sources/DrakkarUI/Window/ProjectWindowController.swift",
-            "Sources/DrakkarUI/Components/NoticeView.swift",
+            "Sources/DrakkarUI/Window/FailedTeardownOutput.swift",
             "Sources/DrakkarUI/Components/StatusDot.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsView.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsForm.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsSheet.swift",
             "Sources/DrakkarUI/WorkspaceSettings/SettingsRowParts.swift",
             "Sources/DrakkarUI/WorkspaceSettings/RunSetupDialog.swift",
-        ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
+        ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "Delete a workspace whose teardown fails: ws-1 deleted with Undo; after Undo the teardown runs in the "
-            + "trashed ws-1 and ws-1 · teardown failed stays with Run teardown again, Show full output and Erase "
+            + "trashed ws-1 and ws-1 · teardown failed comes with Run teardown again, Show full output and Erase "
             + "anyway; Workspace settings lists it under Teardown failed with the same menu; Run teardown again "
-            + "shows running teardown and fails again; Erase anyway erases the folder"
+            + "there shows running teardown and fails again; Erase anyway on that notice erases the folder"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -113,7 +114,8 @@ enum TeardownAtPurgeScenario {
         await s.shot("teardown-failed", of: window)
 
         try await s.step("Click Show full output") {
-            try s.user.press(try s.ui.button("Show full output", in: window))
+            let notice = try s.notice("\(name) · teardown failed", in: window)
+            try s.user.press(try s.ui.button("Show full output", in: window, inside: notice))
         } expect: {
             let dialog = try s.ui.requireDialog("Teardown output", in: window)
             // The teardown ran in the trashed folder, which kept the workspace's folder name.
@@ -131,7 +133,7 @@ enum TeardownAtPurgeScenario {
             try s.user.press(try s.ui.button("Close", in: window, inside: dialog))
         } expect: {
             try s.check(s.ui.dialog("Teardown output", in: window) == nil, "the output closed", got: "open")
-            try requireFailedNotice(name, in: window, s: s)
+            try s.check(project.app?.failedTeardowns(of: repo).count == 1, "the entry listed", got: "none")
         }
 
         try await s.step("Open Workspace settings") {
@@ -169,20 +171,30 @@ enum TeardownAtPurgeScenario {
         } expect: {
             _ = try s.ui.requireDialog("Teardown output", in: window)
         }
-        try await s.step("Close the output and the sheet") {
+        try await s.step("Close the output") {
             let dialog = try s.ui.requireDialog("Teardown output", in: window)
             try s.user.press(try s.ui.button("Close", in: window, inside: dialog))
-            try s.user.press(try s.ui.accessibleButton("Cancel", in: window))
         } expect: {
-            try s.check(!s.ui.showsText("Teardown failed", in: window), "the sheet closed", got: "open")
+            try s.check(s.ui.dialog("Teardown output", in: window) == nil, "the output closed", got: "open")
+            let row = try failedRow(name, in: window, s: s)
+            try s.check(UIProbe.isOnScreen(row), "the \(name) row laid out", got: "not yet")
         }
-
-        try await s.step("Click Run teardown again") {
-            try s.user.press(try s.ui.button("Run teardown again", in: window))
+        try await s.step("Right-click the \(name) row of Teardown failed again") {
+            try s.user.rightClick(try failedRow(name, in: window, s: s))
+        } expect: {
+            _ = try s.ui.menuItem("Run teardown again", in: window)
+        }
+        try await s.step("Click Run teardown again in the menu") {
+            try s.user.press(try s.ui.menuItem("Run teardown again", in: window))
         } expect: {
             _ = try s.ui.label("\(name) · running teardown", in: window)
         }
         await s.shot("running", of: window)
+        try await s.step("Close the sheet") {
+            try s.user.press(try s.ui.accessibleButton("Cancel", in: window))
+        } expect: {
+            try s.check(!s.ui.showsText("Teardown failed", in: window), "the sheet closed", got: "open")
+        }
         try await s.step("Wait for the teardown: it fails again", within: .seconds(30)) {
         } expect: {
             try requireFailedNotice(name, in: window, s: s)
@@ -190,29 +202,33 @@ enum TeardownAtPurgeScenario {
         }
 
         try await s.step("Click Erase anyway", within: .seconds(30)) {
-            try s.user.press(try s.ui.button("Erase anyway", in: window))
+            let notice = try s.notice("\(name) · teardown failed", in: window)
+            try s.user.press(try s.ui.button("Erase anyway", in: window, inside: notice))
         } expect: {
-            _ = try s.ui.label("\(name) erased", in: window)
-            _ = try s.ui.label("Teardown did not finish; what it cleans up is still there.", in: window)
+            _ = try s.notice(
+                "\(name) erased",
+                saying: "shop · Teardown did not finish; what it cleans up is still there.",
+                in: window
+            )
             try s.check(!s.disk.exists(folder), "the trashed folder erased", got: "still there")
             try s.check(project.app?.failedTeardowns(of: repo).isEmpty == true, "nothing listed", got: "still listed")
         }
         await s.shot("erased", of: window)
     }
 
-    /// `ws-1 · teardown failed` with why, the last line printed, and its three links.
+    /// `ws-1 · teardown failed` with the project, why, the last line printed, and its three links.
     private static func requireFailedNotice(_ name: String, in window: NSWindow, s: ScenarioContext) throws {
-        _ = try s.ui.label("\(name) · teardown failed", in: window)
-        let detail = s.ui.views(in: window).compactMap { ($0 as? NSTextField)?.stringValue }.first {
-            $0.hasPrefix("Exited with code 1; the folder stays in the trash until teardown succeeds.")
+        let notice = try s.notice("\(name) · teardown failed", in: window)
+        let detail = UIProbe.subtree(notice).compactMap { ($0 as? NSTextField)?.stringValue }.first {
+            $0.hasPrefix("shop · Exited with code 1; the folder stays in the trash until teardown succeeds.")
         }
         try s.check(
             detail?.hasSuffix("is being accessed by other users") == true,
-            "why it failed and its last line",
+            "the project, why it failed and its last line",
             got: detail ?? "no such detail"
         )
         for link in ["Run teardown again", "Show full output", "Erase anyway"] {
-            _ = try s.ui.button(link, in: window)
+            _ = try s.ui.button(link, in: window, inside: notice)
         }
     }
 

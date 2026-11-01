@@ -31,7 +31,6 @@ enum WorkspaceSettingsScenario {
             "Sources/DrakkarUI/WorkspaceSettings/",
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
-            "Sources/DrakkarUI/Components/NoticeView.swift",
             "Sources/DrakkarState/Project/ProjectStore+WorkspaceSettings.swift",
             "Sources/DrakkarState/Project/ProjectStore+WorkspaceFile.swift",
             "Sources/DrakkarState/Project/WorkspaceSettingsDraft.swift",
@@ -46,7 +45,7 @@ enum WorkspaceSettingsScenario {
             "Sources/DrakkarServices/Worktree/ProjectWorkspaceSettings.swift",
             "Sources/DrakkarServices/Worktree/WorkspaceFileTools.swift",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario+Synced.swift",
-        ).adding(Scenarios.tabs, Scenarios.newWorkspace),
+        ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "⌘N asks Set up workspaces for shop? with Not copied yet: vendor; Set up… and Done make the workspace "
             + "with vendor/; Esc in Setup closes the sheet unsaved; Project writes .drakkar/workspace.json, "
@@ -57,7 +56,7 @@ enum WorkspaceSettingsScenario {
             + "This Mac keeps it out again; CLAUDE.md and .claude/ git ignores show sync with claude, docs/ "
             + "switched to sync stays so in state.json, × on CLAUDE.md and Done remember it removed, SUGGESTED "
             + "in Add file or folder brings it back as sync; a workspace's docs/ edit is carried to main on Merge "
-            + "with Synced files updated: 1; todo.txt the user syncs says Visible to git, agent.env claude syncs says "
+            + "with synced files updated: 1 in the merged notice; todo.txt the user syncs says Visible to git, agent.env claude syncs says "
             + "Waits for you: git sees it, the link Ignore on this Mac under todo.txt puts it in .git/info/exclude "
             + "and its warning goes; claude's next setup edited in Setup without Done shows the edit with Your edit: "
             + "Allow saves it in the box, and Allow saves the edit"
