@@ -848,13 +848,11 @@ private final class BranchButton: ChromeButton {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        // Bare on the title bar; filled only while its menu is open.
+        guard isOn else { return }
         let radius = DesignTokens.Radius.sm
-        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
-        (isOn ? Theme.Color.surfaceSelected : Theme.Color.surfaceChrome).nsColor.setFill()
-        shape.fill()
-        Theme.Color.borderControl.nsColor.setStroke()
-        shape.lineWidth = 1
-        shape.stroke()
+        Theme.Color.surfaceSelected.nsColor.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
     }
 
     override func layout() {
