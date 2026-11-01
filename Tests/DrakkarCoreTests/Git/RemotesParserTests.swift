@@ -21,6 +21,17 @@ struct RemotesParserTests {
         #expect(GitParser.upstream("garbage") == nil)
     }
 
+    @Test("ls-remote gives the commit of exactly the ref asked for, not of a longer name ending in it")
+    func remoteTip() {
+        let a = String(repeating: "a", count: 40)
+        let b = String(repeating: "b", count: 40)
+        let output = "\(a)\trefs/heads/x/feature/a\n\(b)\trefs/heads/feature/a\n"
+        #expect(GitParser.remoteTip(of: "refs/heads/feature/a", lsRemote: output) == b)
+        #expect(GitParser.remoteTip(of: "refs/heads/feature/a", lsRemote: "\(a)\trefs/heads/x/feature/a\n") == nil)
+        #expect(GitParser.remoteTip(of: "refs/heads/feature/a", lsRemote: "") == nil)
+        #expect(GitParser.remoteTip(of: "refs/heads/feature/a", lsRemote: "garbage\n") == nil)
+    }
+
     @Test("Remotes come one per line; origin is preferred, else the first")
     func remotes() {
         let remotes = GitParser.remotes("backup\norigin\n\n")

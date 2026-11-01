@@ -13,11 +13,6 @@ extension GitClient {
     /// No upstream: clients without a config, such as test fakes, track nothing.
     package func tracking(of name: String, in repository: URL) async throws -> BranchTracking? { nil }
 
-    /// Deletes without a lease: clients without a remote, such as test fakes, have no tip to compare.
-    package func deleteRemoteBranch(_ name: String, remote: String, at tip: String, in repository: URL) async throws {
-        try await deleteRemoteBranch(name, remote: remote, in: repository)
-    }
-
     /// Reads the remote-tracking branch as it is: clients without a network, such as test fakes, fetch nothing.
     package func fetchRemoteBranch(_ name: String, remote: String, in repository: URL) async throws -> String? {
         try await revision("refs/remotes/\(remote)/\(name)", in: repository)
@@ -96,15 +91,14 @@ extension CLIGitClient {
     package func fetchRemoteBranch(_ name: String, remote: String, in repository: URL) async throws -> String? {
         let ref = "refs/heads/\(name)"
         let tracking = "refs/remotes/\(remote)/\(name)"
-        // `--exit-code` exits with 2 when nothing matches; a pattern also matches longer names ending in it.
+        // `--exit-code` exits with 2 when nothing matches.
         let listed = try await git(
             ["ls-remote", "--exit-code", remote, ref],
             in: repository,
             timeout: Self.networkTimeout,
             accepting: [0, 2]
         )
-        let has = listed.stdoutText.split(whereSeparator: \.isNewline).contains { $0.hasSuffix("\t\(ref)") }
-        guard listed.succeeded, has else {
+        guard listed.succeeded, GitParser.remoteTip(of: ref, lsRemote: listed.stdoutText) != nil else {
             // As `fetch --prune` does: the remote-tracking branch of a branch the remote no longer has goes.
             try await git(["update-ref", "-d", tracking], in: repository)
             return nil

@@ -197,9 +197,8 @@ struct GitBranchRenameTests {
         withExtendedLifetime(fixture.disk) {}
     }
 
-    @Test("Commits pushed to the old branch keep it on origin; Retry deletes it once the branch has them")
-    func oldBranchAhead() async throws {
-        let fixture = try await fixture()
+    /// Pushes a commit to origin's `feature/a` from another clone, as a colleague would, and returns it.
+    private func pushTheirs(_ fixture: Fixture) async throws -> String {
         let disk = fixture.disk
         let theirs = disk.base.appending(path: "theirs", directoryHint: .isDirectory)
         try await disk.git("clone", "--quiet", fixture.remote.path(), theirs.path(), in: disk.base)
@@ -207,6 +206,14 @@ struct GitBranchRenameTests {
         try disk.write("theirs.txt", "theirs\n", in: theirs)
         try await disk.commitAll("theirs", in: theirs)
         try await disk.git("push", "--quiet", "origin", "feature/a", in: theirs)
+        return try await disk.git("rev-parse", "HEAD", in: theirs)
+    }
+
+    @Test("Commits pushed to the old branch keep it on origin; Retry pushes them under the new name, then deletes it")
+    func oldBranchAhead() async throws {
+        let fixture = try await fixture()
+        let disk = fixture.disk
+        let commit = try await pushTheirs(fixture)
 
         let result = try await fixture.log.renameBranch(Self.local("feature/a"), to: "feature/b", onOrigin: true)
         #expect(result.ends.map(\.origin) == [.oldAhead])
@@ -215,16 +222,58 @@ struct GitBranchRenameTests {
         #expect(try await fixture.branches(in: fixture.remote) == ["feature/a", "feature/b", "main"])
         let retry = try #require(result.retry)
 
-        await #expect(throws: BranchRenameError.self) { try await fixture.log.retryRenameOnOrigin(retry) }
-        #expect(try await fixture.branches(in: fixture.remote) == ["feature/a", "feature/b", "main"])
-
+        // Brought in here only: origin's feature/b does not have the commit yet.
         try await disk.git("switch", "--quiet", "feature/b", in: fixture.repo)
         try await disk.git("merge", "--quiet", "--ff-only", "origin/feature/a", in: fixture.repo)
         let again = try await fixture.log.retryRenameOnOrigin(retry)
         #expect(again.ends.map(\.origin) == [.renamed])
         #expect(again.retry == nil)
         #expect(try await fixture.branches(in: fixture.remote) == ["feature/b", "main"])
+        let contains = ["branch", "--format=%(refname:short)", "--contains", commit]
+        let holding = try await disk.git(contains, in: fixture.remote)
+        #expect(holding == "feature/b")
         withExtendedLifetime(disk) {}
+    }
+
+    @Test("Retry before the branch has the commits pushed to the old one refuses and does nothing on origin")
+    func retryWithoutTheirCommits() async throws {
+        let fixture = try await fixture()
+        let disk = fixture.disk
+        _ = try await pushTheirs(fixture)
+        let result = try await fixture.log.renameBranch(Self.local("feature/a"), to: "feature/b", onOrigin: true)
+        let retry = try #require(result.retry)
+        let pushed = try await disk.git("rev-parse", "feature/b", in: fixture.remote)
+        // A commit of its own, but not theirs.
+        try await disk.git("switch", "--quiet", "feature/b", in: fixture.repo)
+        try disk.write("ours.txt", "ours\n", in: fixture.repo)
+        try await disk.commitAll("ours", in: fixture.repo)
+
+        await #expect(throws: BranchRenameError.self) { try await fixture.log.retryRenameOnOrigin(retry) }
+        #expect(try await fixture.branches(in: fixture.remote) == ["feature/a", "feature/b", "main"])
+        #expect(try await disk.git("rev-parse", "feature/b", in: fixture.remote) == pushed)
+        withExtendedLifetime(disk) {}
+    }
+
+    @Test("A branch made from origin/main tracks it; origin's main is never renamed: no box, the upstream stays")
+    func tracksOriginMain() async throws {
+        let fixture = try await fixture()
+        try await fixture.disk.git("branch", "--quiet", "--track", "fix", "origin/main", in: fixture.repo)
+        await fixture.project.refreshGit()
+        await fixture.log.reload()
+        for defaultBranch in ["main", nil] {
+            fixture.project.defaultBranch = defaultBranch
+            let store = BranchRenameStore(log: fixture.log, key: Self.local("fix"))
+            await store.load()
+            #expect(!store.offersOrigin)
+            #expect(store.upstream == "origin/main")
+        }
+
+        let result = try await fixture.log.renameBranch(Self.local("fix"), to: "fix-2", onOrigin: true)
+        #expect(result.ends.map(\.origin) == [.kept(upstream: "origin/main")])
+        #expect(result.detail == "Was fix · here only; it still tracks origin/main")
+        #expect(try await fixture.branches(in: fixture.remote) == ["feature/a", "main"])
+        #expect(try await fixture.upstream(of: "fix-2") == "refs/heads/main")
+        withExtendedLifetime(fixture.disk) {}
     }
 
     @Test("No box for an upstream origin deleted or on another remote: the branch is renamed here only")

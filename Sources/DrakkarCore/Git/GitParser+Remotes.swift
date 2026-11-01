@@ -135,6 +135,23 @@ extension GitParser {
         return Date(timeIntervalSince1970: seconds)
     }
 
+    /// Parses `git ls-remote <remote> <ref>` for the commit the remote has `ref` at.
+    ///
+    /// Each line is `<commit>` and the ref's full name, a tab between. A pattern lists every ref whose name
+    /// ends in it, so only the line of exactly `ref` counts.
+    ///
+    /// - Parameters:
+    ///   - ref: The full ref name, `refs/heads/feature/a`.
+    ///   - output: The text git printed.
+    /// - Returns: The commit, `nil` when the remote has no `ref`.
+    package static func remoteTip(of ref: String, lsRemote output: String) -> String? {
+        for line in fields(output, separator: UInt8(ascii: "\n")) {
+            let parts = line.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
+            if parts.count == 2, parts[1] == ref, !parts[0].isEmpty { return String(parts[0]) }
+        }
+        return nil
+    }
+
     /// The remote to push a branch without an upstream to: `origin` when there is one, else the first.
     package static func defaultRemote(_ remotes: [String]) -> String? {
         remotes.contains("origin") ? "origin" : remotes.first

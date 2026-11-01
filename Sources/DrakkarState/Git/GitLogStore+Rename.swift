@@ -20,12 +20,14 @@ struct BranchRenameTarget {
     var places: [Place]
 }
 
-/// What origin has of a branch in one repository of a rename.
+/// What origin has of a branch in one repository of a rename: ``ProjectStore/originBranch(of:in:)``.
 struct BranchOriginFacts {
-    /// The branch on origin Rename on origin too renames: ``ProjectStore/originBranch(of:in:)``.
+    /// The branch on origin Rename on origin too renames.
     var branch: String?
     /// The branch's upstream as its config has it.
     var tracking: BranchTracking?
+    /// The upstream when it is origin's main branch, which stays the upstream: `origin/main`.
+    var keptMain: String?
 }
 
 /// Renaming a local branch of the Git log, and Retry of what origin refused: each project's branch in its own
@@ -43,8 +45,8 @@ extension GitLogStore {
     ///
     /// A branch checked out in a workspace is renamed there and its marker follows; one of a workspace of
     /// several repositories is renamed in every project, all or none. On origin the new name is pushed and
-    /// tracked, then the old one deleted while origin has it at the commit just fetched, and only when the
-    /// branch holds that commit: commits someone pushed there are never lost. The star and the Branch filter
+    /// tracked, then the old one deleted while origin has it at the commit just fetched, and only when origin's
+    /// new branch holds that commit: commits someone pushed there are never lost. The star and the Branch filter
     /// move to the new name.
     ///
     /// - Parameters:
@@ -82,13 +84,8 @@ extension GitLogStore {
         moveBranchFilter(from: old, to: newName, renamedIn: Set(target.places.map(\.project)))
         var ends: [BranchRenameEnd] = []
         for (place, fact) in zip(target.places, facts) {
-            var end = BranchRenameEnd(project: place.project, origin: .notOnOrigin, originBranch: fact.branch)
-            if let branch = fact.branch {
-                end.origin =
-                    onOrigin
-                    ? await renameOnOrigin(branch, to: newName, in: place)
-                    : .kept(upstream: "\(ProjectStore.originRemote)/\(branch)")
-            }
+            let origin = await originEnd(of: fact, renamingTo: newName, onOrigin: onOrigin, in: place)
+            var end = BranchRenameEnd(project: place.project, origin: origin, originBranch: fact.branch)
             end.tracking = await tracking(of: newName, in: place)
             ends.append(end)
         }
@@ -97,8 +94,8 @@ extension GitLogStore {
         return BranchRenameResult(oldName: old, newName: newName, ends: ends)
     }
 
-    /// Does again on origin what it refused in a rename: pushes the new name where it is not there yet, then
-    /// deletes the old one.
+    /// Does again on origin what it refused in a rename: pushes the new name, which carries what was brought
+    /// into the branch since, then deletes the old one once origin's new branch holds every commit of it.
     ///
     /// Nothing is done on origin unless every repository still has the branch under its new name, tracking what
     /// it did, and the branch holds every commit origin's old branch has.
@@ -120,10 +117,11 @@ extension GitLogStore {
         var ends: [BranchRenameEnd] = []
         for step in steps {
             var end = step.end
-            if !end.origin.isPushed, let failure = await pushNewName(new, in: step.place) {
+            // Pushed even when origin has the new name: commits brought in since are not there yet.
+            if let failure = await pushNewName(new, in: step.place, pushedBefore: end.origin.isPushed) {
                 end.origin = failure
-            } else if let branch = end.originBranch {
-                end.origin = await deleteOnOrigin(branch, at: step.seen, keeping: new, in: step.place)
+            } else {
+                end.origin = await deleteOnOrigin(step.branch, at: step.seen, keeping: new, in: step.place)
             }
             end.tracking = await tracking(of: new, in: step.place)
             ends.append(end)
@@ -140,6 +138,8 @@ extension GitLogStore {
     private struct RetryStep {
         var end: BranchRenameEnd
         var place: BranchRenameTarget.Place
+        /// origin's old branch.
+        var branch: String
         /// `nil` when origin no longer has the old branch.
         var seen: String?
     }
@@ -169,7 +169,7 @@ extension GitLogStore {
                 )
             }
             let place = BranchRenameTarget.Place(project: end.project, store: store, folder: folder)
-            return RetryStep(end: end, place: place, seen: seen)
+            return RetryStep(end: end, place: place, branch: branch, seen: seen)
         } catch let error as BranchRenameError {
             throw error
         } catch {
@@ -201,8 +201,7 @@ extension GitLogStore {
         var facts: [BranchOriginFacts] = []
         for place in target.places {
             do {
-                let read = try await place.store.originBranch(of: target.branch, in: place.folder)
-                facts.append(BranchOriginFacts(branch: read.branch, tracking: read.tracking))
+                facts.append(try await place.store.originBranch(of: target.branch, in: place.folder))
             } catch {
                 throw BranchRenameError(git: error, command: "git config")
             }
@@ -253,27 +252,46 @@ extension GitLogStore {
         }
     }
 
+    /// Does on origin what a rename to `name` asks of one repository: renames the branch there with Rename on
+    /// origin too, else leaves it, the upstream still.
+    private func originEnd(
+        of fact: BranchOriginFacts,
+        renamingTo name: String,
+        onOrigin: Bool,
+        in place: BranchRenameTarget.Place
+    ) async -> BranchRenameOrigin {
+        if let branch = fact.branch {
+            return onOrigin
+                ? await renameOnOrigin(branch, to: name, in: place)
+                : .kept(upstream: "\(ProjectStore.originRemote)/\(branch)")
+        }
+        return fact.keptMain.map { .kept(upstream: $0) } ?? .notOnOrigin
+    }
+
     /// Pushes `name` to origin under that name, tracks it there, then deletes origin's `branch`.
     private func renameOnOrigin(_ branch: String, to name: String, in place: BranchRenameTarget.Place) async
         -> BranchRenameOrigin
     {
-        if let failure = await pushNewName(name, in: place) { return failure }
-        let git = place.store.services.git
+        if let failure = await pushNewName(name, in: place, pushedBefore: false) { return failure }
         do {
+            let git = place.store.services.git
             let seen = try await git.fetchRemoteBranch(branch, remote: ProjectStore.originRemote, in: place.folder)
-            if let seen, !(try await git.isAncestor(seen, of: "refs/heads/\(name)", in: place.folder)) {
-                return .oldAhead
-            }
             return await deleteOnOrigin(branch, at: seen, keeping: name, in: place)
         } catch {
             return .failed(message: ProjectStore.message(of: error), pushed: true)
         }
     }
 
-    /// Pushes the local branch `name` to origin under its own name and makes it the upstream.
+    /// Pushes the local branch `name` to origin under its own name, never forced, and makes it the upstream.
     ///
+    /// - Parameters:
+    ///   - name: The local branch.
+    ///   - place: Its repository.
+    ///   - pushedBefore: True when origin has the name from an earlier push, which a refusal leaves there.
     /// - Returns: The failure when origin refused, `nil` once it has the branch.
-    private func pushNewName(_ name: String, in place: BranchRenameTarget.Place) async -> BranchRenameOrigin? {
+    private func pushNewName(_ name: String, in place: BranchRenameTarget.Place, pushedBefore: Bool) async
+        -> BranchRenameOrigin?
+    {
         do {
             try await place.store.services.git.push(
                 PushRequest(remote: ProjectStore.originRemote, branch: name, remoteBranch: name, setUpstream: true),
@@ -281,11 +299,14 @@ extension GitLogStore {
             )
             return nil
         } catch {
-            return .failed(message: ProjectStore.message(of: error), pushed: false)
+            return .failed(message: ProjectStore.message(of: error), pushed: pushedBefore)
         }
     }
 
-    /// Deletes origin's `branch` while origin has it at `seen`; a branch origin no longer has counts as gone.
+    /// Deletes origin's `branch` while origin has it at `seen`, once origin's `name` holds `seen`.
+    ///
+    /// origin's `name` is read from origin now: the local branch may hold commits it does not. A branch origin no
+    /// longer has counts as gone.
     private func deleteOnOrigin(
         _ branch: String,
         at seen: String?,
@@ -294,13 +315,12 @@ extension GitLogStore {
     ) async -> BranchRenameOrigin {
         // The new name on origin is the same branch: deleting it would undo the push.
         guard let seen, branch != name else { return .renamed }
+        let git = place.store.services.git
         do {
-            try await place.store.services.git.deleteRemoteBranch(
-                branch,
-                remote: ProjectStore.originRemote,
-                at: seen,
-                in: place.folder
-            )
+            guard let kept = try await git.fetchRemoteBranch(name, remote: ProjectStore.originRemote, in: place.folder)
+            else { return .failed(message: "origin no longer has \(name).", pushed: false) }
+            guard try await git.isAncestor(seen, of: kept, in: place.folder) else { return .oldAhead }
+            try await git.deleteRemoteBranch(branch, remote: ProjectStore.originRemote, at: seen, in: place.folder)
             return .renamed
         } catch {
             return .failed(message: ProjectStore.message(of: error), pushed: true)

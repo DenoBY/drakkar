@@ -517,6 +517,23 @@ struct SubagentCopiesTests {
         #expect(try await !branchExists(fixture, "drakkar/agent-a11"))
     }
 
+    @Test("A subagent's copy keeps its branch's name while the subagent may work there, without a tab of its own")
+    func copyBranchNotRenamedWhileWorking() async throws {
+        let fixture = try await fixture()
+        let path = try await makeCopy(fixture, name: "agent-a11")
+        await fixture.project.refreshGit()
+        let model = try #require(copy(fixture, at: path))
+        let branch = try #require(model.branch)
+        #expect(fixture.project.tabs(for: model).isEmpty)
+        let refusal = fixture.project.renameRefusal(ofBranch: branch)
+        #expect(refusal == .agent(workspace: model.name, needsYou: false))
+        #expect(refusal?.note == "agent is working")
+
+        send(fixture, .stop, background: [])
+        #expect(fixture.project.renameRefusal(ofBranch: branch) == nil)
+        #expect(await settled(fixture))
+    }
+
     @Test("A copy with work whose subagent never started stops working at the turn's Stop and stays")
     func unstartedCopyWithWorkStays() async throws {
         let fixture = try await fixture()

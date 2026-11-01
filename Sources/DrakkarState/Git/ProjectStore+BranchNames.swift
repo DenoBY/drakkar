@@ -85,7 +85,8 @@ extension ProjectStore {
     /// Returns why the branch checked out in `workspace`, a copy this store lists, must not be renamed now; `nil`
     /// when it may.
     ///
-    /// An agent working in the copy, or waiting for the user, would find its branch gone under it; another copy
+    /// An agent working in the copy, or waiting for the user, would find its branch gone under it: one in a tab,
+    /// or a subagent in its own copy (``runsAgent(_:)``). Another copy
     /// with the branch checked out would be left on a name that no longer exists. In a workspace of several
     /// repositories that holds for every project, and the refusal names the project. A member of a folder of
     /// several has no tabs: its agents run in the folder's, its main checkout's in the folder's main tabs.
@@ -97,6 +98,8 @@ extension ProjectStore {
         if !busy.isEmpty {
             return .agent(workspace: place.name, needsYou: busy.contains { $0.displayStatus == .needsYou })
         }
+        // A subagent's copy has no tabs of its own: its agent works there out of their sight.
+        if !workspace.isMain, runsAgent(workspace) { return .agent(workspace: workspace.name, needsYou: false) }
         if !workspace.isMain, workspaceGroup(of: workspace) != nil {
             for member in groupMembers(of: workspace) {
                 let store = member.store
@@ -240,21 +243,29 @@ extension ProjectStore {
         workspace.update(branch: name)
     }
 
-    /// Returns the branch on origin that Rename on origin too renames for the local branch `name`: its upstream's,
-    /// when it tracks a branch of origin that origin had at the last fetch; `nil` otherwise.
+    /// Reads what origin has of the local branch `name` for Rename on origin too: the branch there it renames,
+    /// its upstream's when it tracks a branch of origin that origin had at the last fetch.
+    ///
+    /// An upstream on origin's main branch is never renamed there, as deleting it would take the branch Merge
+    /// and new workspaces start from away from everyone: a branch made from `origin/main` tracks it.
     ///
     /// - Parameters:
     ///   - name: The local branch.
     ///   - folder: Any worktree of the repository.
-    /// - Returns: The branch's short name on origin and the upstream as its config has it.
+    /// - Returns: The facts; no branch on origin to rename when there is none or it is the main branch.
     /// - Throws: git's error reading the config or the refs.
-    func originBranch(of name: String, in folder: URL) async throws -> (branch: String?, tracking: BranchTracking?) {
+    func originBranch(of name: String, in folder: URL) async throws -> BranchOriginFacts {
         let git = services.git
-        guard let tracking = try await git.tracking(of: name, in: folder) else { return (nil, nil) }
+        guard let tracking = try await git.tracking(of: name, in: folder) else { return BranchOriginFacts() }
         let prefix = "refs/heads/"
-        guard tracking.remote == Self.originRemote, tracking.merge.hasPrefix(prefix) else { return (nil, tracking) }
+        guard tracking.remote == Self.originRemote, tracking.merge.hasPrefix(prefix) else {
+            return BranchOriginFacts(tracking: tracking)
+        }
         let branch = String(tracking.merge.dropFirst(prefix.count))
+        if isMainBranch(branch) {
+            return BranchOriginFacts(tracking: tracking, keptMain: "\(Self.originRemote)/\(branch)")
+        }
         let exists = try await git.remoteBranchExists(branch, remote: Self.originRemote, in: folder)
-        return (exists ? branch : nil, tracking)
+        return BranchOriginFacts(branch: exists ? branch : nil, tracking: tracking)
     }
 }
