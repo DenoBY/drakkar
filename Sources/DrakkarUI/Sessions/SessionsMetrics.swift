@@ -128,8 +128,12 @@ enum SessionScreenMetrics {
     static let iconButton: CGFloat = 26
     static let arrowIcon: CGFloat = 13
     static let closeIcon: CGFloat = 12
-    /// PROMPTS column: 272 wide, head 36 tall with `padding: 0 8px 0 14px`.
-    static let promptsWidth = Scale.length(272)
+    /// PROMPTS column: 340 wide by default, head 36 tall with `padding: 0 8px 0 14px`.
+    static let promptsWidth = Scale.length(340)
+    /// Widths the user may drag the PROMPTS column to.
+    static let promptsWidthRange: ClosedRange<CGFloat> = 240...560
+    /// Width a dragged PROMPTS column always leaves the conversation.
+    static let transcriptMinWidth: CGFloat = 400
     static let promptsHead = Scale.length(36)
     static let promptsHeadLeft = Scale.length(14)
     static let promptsHeadRight = Scale.length(8)

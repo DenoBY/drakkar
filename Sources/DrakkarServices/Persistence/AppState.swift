@@ -80,12 +80,15 @@ package struct PanelSizes: Sendable, Hashable, Codable {
     package var gitCommitFilesShare: Double?
     /// Width of the commits column of the Push dialog in points.
     package var pushCommitsWidth: Double?
+    /// Width of the PROMPTS column of the Session screen in points.
+    package var sessionPromptsWidth: Double?
     /// Sizes of the resizable dialogs by dialog, such as `commit`; a dialog not listed opens at its default size.
     package var dialogs: [String: DialogSize]
 
     // `reviewFilesWidth` of the Review tab's column is gone with the tab and ignored when read.
     private enum CodingKeys: String, CodingKey {
-        case sidebarWidth, gitLogHeight, gitTreeWidth, gitDetailsWidth, gitCommitFilesShare, pushCommitsWidth, dialogs
+        case sidebarWidth, gitLogHeight, gitTreeWidth, gitDetailsWidth, gitCommitFilesShare, pushCommitsWidth
+        case sessionPromptsWidth, dialogs
     }
 
     package init(
@@ -95,6 +98,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         gitDetailsWidth: Double? = nil,
         gitCommitFilesShare: Double? = nil,
         pushCommitsWidth: Double? = nil,
+        sessionPromptsWidth: Double? = nil,
         dialogs: [String: DialogSize] = [:]
     ) {
         self.sidebarWidth = sidebarWidth
@@ -103,6 +107,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         self.gitDetailsWidth = gitDetailsWidth
         self.gitCommitFilesShare = gitCommitFilesShare
         self.pushCommitsWidth = pushCommitsWidth
+        self.sessionPromptsWidth = sessionPromptsWidth
         self.dialogs = dialogs
     }
 
@@ -115,6 +120,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         gitDetailsWidth = try? container.decodeIfPresent(Double.self, forKey: .gitDetailsWidth)
         gitCommitFilesShare = try? container.decodeIfPresent(Double.self, forKey: .gitCommitFilesShare)
         pushCommitsWidth = try? container.decodeIfPresent(Double.self, forKey: .pushCommitsWidth)
+        sessionPromptsWidth = try? container.decodeIfPresent(Double.self, forKey: .sessionPromptsWidth)
         let dialogs = try? container.decodeIfPresent([String: ReadableSize].self, forKey: .dialogs)
         self.dialogs = (dialogs ?? nil)?.compactMapValues(\.size) ?? [:]
     }

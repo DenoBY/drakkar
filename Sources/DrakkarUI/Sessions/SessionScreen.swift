@@ -59,6 +59,14 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
     )
     private let transcript: TranscriptView
     private let prompts = PromptsColumn()
+    private let promptsEdge = DividerHandle(.horizontal)
+    /// Width of the PROMPTS column when the current drag of its edge began.
+    private var dragStartWidth: CGFloat = 0
+    /// Width the user dragged the PROMPTS column to, `nil` for the default; the layout keeps it in limits.
+    ///
+    /// Comes from the app state, and from the edge itself while it is dragged.
+    private var wantedPromptsWidth: Double?
+    private var sizeLoop: ObservationLoop?
     private var message: EmptyStateView?
     private var isFindOpen = false
     private var shownItems: [TranscriptItem]?
@@ -107,8 +115,34 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         prompts.onOpen = { [weak self] index in self?.goToPrompt(index) }
         prompts.onPrevious = { [weak self] in self?.stepPrompt(by: -1) }
         prompts.onNext = { [weak self] in self?.stepPrompt(by: 1) }
-        [transcript, prompts, pathBar, sessionBar, findBar].forEach(addSubview)
+        [transcript, prompts, promptsEdge, pathBar, sessionBar, findBar].forEach(addSubview)
+        setUpPromptsEdge()
         rendering = VisibleRendering(self) { [weak self] in self?.render() }
+        // Apart from `render`: the width changes alone, when a drag in any window ends.
+        sizeLoop = ObservationLoop { [weak self] in
+            guard let self else { return }
+            wantedPromptsWidth = store.project.app?.sessionPromptsWidth
+            needsLayout = true
+        }
+    }
+
+    private func setUpPromptsEdge() {
+        promptsEdge.onBegin = { [weak self] in
+            guard let self else { return }
+            dragStartWidth = prompts.frame.width
+        }
+        promptsEdge.onDrag = { [weak self] offset in
+            guard let self else { return }
+            let width = PanelLimits.sessionPromptsWidth(Double(dragStartWidth - offset), totalWidth: bounds.width)
+            wantedPromptsWidth = Double(width)
+            needsLayout = true
+        }
+        // Other windows and the saved state follow once, when the drag ends.
+        promptsEdge.onEnd = { [weak self] in
+            guard let self else { return }
+            store.project.app?.resizeSessionPrompts(to: wantedPromptsWidth)
+        }
+        promptsEdge.onReset = { [weak self] in self?.store.project.app?.resizeSessionPrompts(to: nil) }
     }
 
     /// Gives the conversation the keyboard.
@@ -394,7 +428,16 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
             top = findBar.frame.maxY
         }
         let height = max(0, bounds.height - top)
-        prompts.frame = NSRect(x: width - Dims.promptsWidth, y: top, width: Dims.promptsWidth, height: height)
+        let promptsWidth = PanelLimits.sessionPromptsWidth(wantedPromptsWidth, totalWidth: width)
+        prompts.frame = NSRect(x: width - promptsWidth, y: top, width: promptsWidth, height: height)
+        let thickness = Metrics.resizeHandleThickness
+        // Centred on the column's left divider, its first point.
+        promptsEdge.frame = NSRect(
+            x: prompts.frame.minX - (thickness - 1) / 2,
+            y: top,
+            width: thickness,
+            height: height
+        )
         transcript.frame = NSRect(x: 0, y: top, width: max(0, prompts.frame.minX), height: height)
         message?.frame = transcript.frame
         if opensAtLastPrompt, transcript.frame.width > 0, height > 0 {

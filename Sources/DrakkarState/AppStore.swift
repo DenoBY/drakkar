@@ -111,6 +111,9 @@ package final class AppStore {
     /// Width the user dragged the Push dialog's commits column to, the same in every project; `nil` for the
     /// default, which grows with the dialog.
     package internal(set) var pushCommitsWidth: Double?
+    /// Width the user dragged the Session screen's PROMPTS column to, the same in every window; `nil` for the
+    /// default.
+    package internal(set) var sessionPromptsWidth: Double?
     /// Sizes the user dragged resizable dialogs to, by dialog, the same in every project; a dialog not
     /// listed opens at its default size.
     package internal(set) var dialogSizes: [String: DialogSize] = [:]
@@ -576,6 +579,15 @@ package final class AppStore {
     package func resizePushCommits(to width: Double?) {
         guard pushCommitsWidth != width else { return }
         pushCommitsWidth = width
+        scheduleSave()
+    }
+
+    /// Keeps the width of the Session screen's PROMPTS column, for every window and the next launch.
+    ///
+    /// - Parameter width: Width in points, already within limits; `nil` goes back to the default.
+    package func resizeSessionPrompts(to width: Double?) {
+        guard sessionPromptsWidth != width else { return }
+        sessionPromptsWidth = width
         scheduleSave()
     }
 
@@ -1309,6 +1321,7 @@ package final class AppStore {
                 gitDetailsWidth: gitDetailsWidth,
                 gitCommitFilesShare: gitCommitFilesShare,
                 pushCommitsWidth: pushCommitsWidth,
+                sessionPromptsWidth: sessionPromptsWidth,
                 dialogs: dialogSizes
             ),
             workspaceGroups: workspaceGroups
@@ -1378,6 +1391,7 @@ package final class AppStore {
         gitDetailsWidth = state.panels.gitDetailsWidth
         gitCommitFilesShare = state.panels.gitCommitFilesShare
         pushCommitsWidth = state.panels.pushCommitsWidth
+        sessionPromptsWidth = state.panels.sessionPromptsWidth
         dialogSizes = state.panels.dialogs
         workspaceGroups = state.workspaceGroups
         // Tabs of a project removed from Welcome wait for Open folder only while its folder is

@@ -354,6 +354,34 @@ struct AppStateStoreTests {
         #expect(panels?.pushCommitsWidth == nil)
     }
 
+    @Test("The width of the Session screen's PROMPTS column survives a save and load; a file without it has none")
+    func sessionPromptsWidth() async throws {
+        let folder = try TempFolder()
+        let app = AppSupportFolder(url: folder.url)
+        var state = Self.state
+        state.panels = PanelSizes(sidebarWidth: 300, sessionPromptsWidth: 420)
+        try await FileAppStateStore(folder: app).save(state)
+        let loaded = try #require(try await FileAppStateStore(folder: app).load())
+        #expect(loaded.panels == PanelSizes(sidebarWidth: 300, sessionPromptsWidth: 420))
+
+        let older = try folder.write(
+            #"{"version": 3, "projects": [], "groups": [], "windows": [], "panels": {"sidebarWidth": 300}}"#,
+            to: "older.json"
+        )
+        let panels = try await FileAppStateStore(file: older).load()?.panels
+        #expect(panels == PanelSizes(sidebarWidth: 300))
+        #expect(panels?.sessionPromptsWidth == nil)
+
+        let unreadable = try folder.write(
+            #"""
+            {"version": 3, "projects": [], "groups": [], "windows": [],
+             "panels": {"sidebarWidth": 300, "sessionPromptsWidth": "wide"}}
+            """#,
+            to: "unreadable.json"
+        )
+        #expect(try await FileAppStateStore(file: unreadable).load()?.panels == PanelSizes(sidebarWidth: 300))
+    }
+
     @Test("Dragged dialog sizes survive a save and load")
     func dialogSizes() async throws {
         let folder = try TempFolder()

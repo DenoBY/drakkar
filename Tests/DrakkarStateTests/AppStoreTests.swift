@@ -488,6 +488,23 @@ struct ProjectStoreTests {
         #expect(again.store.snapshot().panels == PanelSizes(gitLogHeight: 200))
     }
 
+    @Test("The dragged width of the Session screen's PROMPTS column is saved, restored, and reset to the default")
+    func sessionPromptsWidth() async throws {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        harness.store.resizeSessionPrompts(to: 420)
+        let state = harness.store.snapshot()
+        #expect(state.panels == PanelSizes(sessionPromptsWidth: 420))
+
+        let again = Harness()
+        again.appState.saved.withLock { $0 = state }
+        await again.store.start(launchDirectory: nil)
+        #expect(again.store.sessionPromptsWidth == 420)
+
+        again.store.resizeSessionPrompts(to: nil)
+        #expect(again.store.snapshot().panels == PanelSizes())
+    }
+
     @Test("The share of a commit's files in the Git log details is saved, restored, and reset to the default")
     func commitFilesShare() async throws {
         let harness = Harness()

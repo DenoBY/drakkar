@@ -22,6 +22,25 @@ struct PanelLimitsTests {
         #expect(PanelLimits.sidebarWidth(300, totalWidth: 500) == 200)
     }
 
+    @Test("The Session screen's PROMPTS column is 340 wide until dragged")
+    func sessionPromptsDefault() {
+        #expect(PanelLimits.sessionPromptsWidth(nil, totalWidth: 1200) == 340)
+    }
+
+    @Test("A dragged PROMPTS column stays between 240 and 560")
+    func sessionPromptsRange() {
+        #expect(PanelLimits.sessionPromptsWidth(420, totalWidth: 1200) == 420)
+        #expect(PanelLimits.sessionPromptsWidth(100, totalWidth: 1200) == 240)
+        #expect(PanelLimits.sessionPromptsWidth(900, totalWidth: 1200) == 560)
+    }
+
+    @Test("The PROMPTS column leaves the conversation 400 wide, but never gets narrower than 240")
+    func sessionPromptsLeavesTranscript() {
+        #expect(PanelLimits.sessionPromptsWidth(560, totalWidth: 800) == 400)
+        #expect(PanelLimits.sessionPromptsWidth(nil, totalWidth: 700) == 300)
+        #expect(PanelLimits.sessionPromptsWidth(340, totalWidth: 500) == 240)
+    }
+
     @Test("The Git log keeps its default height, at most half the area, until dragged")
     func gitLogDefault() {
         #expect(PanelLimits.gitLogHeight(nil, areaHeight: 860) == 340)

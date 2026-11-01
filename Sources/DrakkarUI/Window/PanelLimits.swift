@@ -19,6 +19,20 @@ package enum PanelLimits {
         return max(range.lowerBound, min(width, widest))
     }
 
+    /// The width to lay the Session screen's PROMPTS column out at.
+    ///
+    /// - Parameters:
+    ///   - wanted: Width the user dragged to, `nil` for the default.
+    ///   - totalWidth: Width of the conversation and the column together.
+    /// - Returns: The width within `SessionScreenMetrics.promptsWidthRange`, leaving the conversation at
+    ///   least `SessionScreenMetrics.transcriptMinWidth` unless that would take the column under its narrowest.
+    package static func sessionPromptsWidth(_ wanted: Double?, totalWidth: CGFloat) -> CGFloat {
+        let range = SessionScreenMetrics.promptsWidthRange
+        let widest = min(range.upperBound, totalWidth - SessionScreenMetrics.transcriptMinWidth)
+        let width = wanted.map { CGFloat($0) } ?? SessionScreenMetrics.promptsWidth
+        return max(range.lowerBound, min(width, widest))
+    }
+
     /// The height to lay the Git log out at.
     ///
     /// - Parameters:

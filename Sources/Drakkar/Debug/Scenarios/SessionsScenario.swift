@@ -12,6 +12,8 @@ import Foundation
 /// does on a Mac: a drag, a double click, ⌘A; ⌘C and the selection's menu copy it, a click or Esc drops it. An
 /// edit shows its rows as Review does, folded to the rows from its first change; its code copies without numbers.
 /// Its long line scrolls sideways under its numbers and sign, which stay put; find brings a match back right of them.
+/// The PROMPTS column opens at its default width, keeps the width its left edge is dragged to in the next session
+/// opened, and a double click on the edge puts the default back.
 enum SessionsScenario {
     struct Session {
         let id: String
@@ -55,6 +57,10 @@ enum SessionsScenario {
     static let ratesWord = "RATES"
     /// How far the wheel scrolls the long line: well past the start of its code.
     static let scrollBy: CGFloat = 400
+    /// How far the left edge of the PROMPTS column is dragged to the left.
+    static let promptsDrag: CGFloat = 80
+    /// Width of the PROMPTS column until it is dragged, in a window wide enough for it.
+    static let promptsDefault = PanelLimits.sessionPromptsWidth(nil, totalWidth: .greatestFiniteMagnitude)
 
     /// The hunks of that edit: two, 16 unchanged lines apart.
     static let editHunks = [
@@ -116,7 +122,8 @@ enum SessionsScenario {
             + "‹ Sessions goes back; the filter narrows the list, Return opens the one left; "
             + "the transcript's text selects by drag, double click and ⌘A, and copies by ⌘C and its menu; "
             + "an edit shows Review's rows, folded from its first change, and unfolds with Unfold all; "
-            + "its long line scrolls sideways under numbers that stay put"
+            + "its long line scrolls sideways under numbers that stay put; the PROMPTS column keeps the width its "
+            + "edge is dragged to in the next session, a double click on the edge puts the default back"
     ) { s in
         let repo = try await s.prepare("Make shop and two Claude Code sessions of it in ~/.claude/projects") {
             let repo = try await s.disk.makeRepository("shop")
@@ -168,8 +175,31 @@ enum SessionsScenario {
             // The session's title heads its screen: the first prompt, as Claude Code names a session.
             _ = try s.ui.label(login.prompt, in: window)
             try s.check(s.ui.transcript(in: window) != nil, "the transcript on screen", got: s.ui.summary(of: window))
+            try ScenarioCheckFailure.requireEqual(
+                try promptsWidth(in: window, s: s),
+                promptsDefault,
+                "the width of the PROMPTS column"
+            )
         }
         await s.shot("login", of: window)
+
+        try await s.step("Drag the left edge of the PROMPTS column \(Int(promptsDrag)) to the left") {
+            try s.user.drag(
+                at: try promptsEdge(in: window, s: s),
+                by: NSSize(width: -promptsDrag, height: 0),
+                in: window
+            )
+        } expect: {
+            let width = try promptsWidth(in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(
+                width,
+                promptsDefault + promptsDrag,
+                "the width of the PROMPTS column"
+            )
+            let kept = s.app.store.sessionPromptsWidth
+            try ScenarioCheckFailure.requireEqual(kept, Double(width), "the width of the PROMPTS column kept")
+        }
+        await s.shot("prompts-dragged", of: window)
 
         try await s.step("Click ‹ Sessions") {
             try s.user.press(try s.ui.sessionButton("Back to sessions (Esc)", in: window))
@@ -195,6 +225,20 @@ enum SessionsScenario {
             // The session's title heads its screen: the first prompt, as Claude Code names a session.
             _ = try s.ui.label(cart.prompt, in: window)
             try s.check(s.ui.transcript(in: window) != nil, "the transcript on screen", got: s.ui.summary(of: window))
+            // A new screen for this session: the dragged width comes from the app, not from the last screen.
+            try ScenarioCheckFailure.requireEqual(
+                try promptsWidth(in: window, s: s),
+                promptsDefault + promptsDrag,
+                "the width of the PROMPTS column"
+            )
+        }
+
+        try await s.step("Double-click the left edge of the PROMPTS column") {
+            try s.user.doubleClick(at: try promptsEdge(in: window, s: s), in: window)
+        } expect: {
+            let width = try promptsWidth(in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(width, promptsDefault, "the width of the PROMPTS column")
+            try s.check(s.app.store.sessionPromptsWidth == nil, "no width of the PROMPTS column kept", got: "one kept")
         }
 
         try await s.step("Press ⌘F in the transcript and type “\(replyWords)”") {
@@ -446,6 +490,23 @@ enum SessionsScenario {
             "toolUseResult": ["filePath": file, "structuredPatch": hunks, "userModified": false, "replaceAll": false],
         ]
         return [call, result]
+    }
+
+    /// Width of the PROMPTS column: the session's screen right of the transcript.
+    private static func promptsWidth(in window: NSWindow, s: ScenarioContext) throws -> CGFloat {
+        let transcript = try s.found(s.ui.transcript(in: window), "the transcript")
+        let screen = try s.found(transcript.superview, "the session's screen")
+        return screen.bounds.width - transcript.frame.maxX
+    }
+
+    /// The middle of the left edge of the PROMPTS column, in the window.
+    private static func promptsEdge(in window: NSWindow, s: ScenarioContext) throws -> NSPoint {
+        let transcript = try s.found(s.ui.transcript(in: window), "the transcript")
+        let edge = try s.found(
+            transcript.superview?.subviews.compactMap { $0 as? DividerHandle }.first { !$0.isHidden },
+            "the left edge of the PROMPTS column"
+        )
+        return edge.convert(NSPoint(x: edge.bounds.midX, y: edge.bounds.midY), to: nil)
     }
 
     /// A record's time as Claude Code writes it: `2026-10-18T10:00:00.000Z`.
