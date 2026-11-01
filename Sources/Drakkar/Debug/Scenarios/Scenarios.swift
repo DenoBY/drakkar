@@ -183,7 +183,6 @@ enum Scenarios {
     /// Copied posts there too; no scenario copies, as the pasteboard is the user's.
     static let notices = [
         "Sources/DrakkarState/Notices/",
-        "Sources/Drakkar/NotificationSoundPlayer.swift",
         "Sources/DrakkarUI/Notices/",
         "Sources/DrakkarUI/Components/NoticeView.swift",
         "Sources/DrakkarUI/Components/NoticeFace.swift",
