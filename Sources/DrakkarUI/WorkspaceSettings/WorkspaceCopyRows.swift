@@ -130,16 +130,43 @@ extension WorkspaceSettingsForm {
             : "Stop syncing \(row.title): new workspaces won't get it unless it's in git"
     }
 
-    /// Under a synced line git neither tracks nor ignores: one an agent saved waits for the user, the user's
-    /// own does not reach new workspaces.
-    static func visibleToGitWarning(awaitsAllow: Bool) -> String {
-        awaitsAllow ? "Waits for you: git sees it" : "Visible to git: new workspaces don’t get it"
+    /// Says what is wrong under a line git sees (``WorkspaceCopyRow/isVisibleToGit``).
+    ///
+    /// One an agent saved waits for the user; the user's own synced line does not reach new workspaces, a
+    /// copied one shows there as uncommitted. A copied pattern counts the files git sees.
+    static func visibleToGitWarning(_ row: WorkspaceCopyRow) -> String {
+        guard row.mode == .copy, !WorkspaceCopyList.namesOnePath(row.pattern) else {
+            if row.awaitsAllow { return "Waits for you: git sees it" }
+            return row.mode == .sync
+                ? "Visible to git: new workspaces don’t get it" : "Visible to git: workspaces show it as uncommitted"
+        }
+        let files = row.visiblePaths.count == 1 ? "1 file" : "\(row.visiblePaths.count) files"
+        return row.awaitsAllow
+            ? "Waits for you: git sees \(files)" : "\(files) visible to git: uncommitted in workspaces"
     }
 
-    /// The link after ``visibleToGitWarning(awaitsAllow:)``.
+    /// The link after ``visibleToGitWarning(_:)``.
     static let ignoreTitle = "Ignore on this Mac"
     /// The tooltip of Ignore on this Mac.
     static let ignoreHint = "Adds it to .git/info/exclude on this Mac; nothing is committed"
+
+    /// The tooltip of Ignore on this Mac under `row`: a copied pattern names the files it hides, the first
+    /// ``ignoreHintNames`` of them.
+    static func ignoreHint(for row: WorkspaceCopyRow) -> String {
+        guard row.mode == .copy, !WorkspaceCopyList.namesOnePath(row.pattern), !row.visiblePaths.isEmpty else {
+            return ignoreHint
+        }
+        let paths = row.visiblePaths
+        let named = paths.prefix(ignoreHintNames)
+        let listed =
+            paths.count > named.count
+            ? named.joined(separator: ", ") + " and \(paths.count - named.count) more"
+            : named.dropLast().joined(separator: ", ") + (named.count > 1 ? " and " : "") + (named.last ?? "")
+        return "Adds \(listed) to .git/info/exclude on this Mac; nothing is committed"
+    }
+
+    /// How many files the tooltip of Ignore on this Mac names before `and 3 more`.
+    static let ignoreHintNames = 5
 
     /// The tooltip of a preset's tag: who reads the file.
     static func tagHint(_ preset: SyncPreset) -> String {
@@ -211,6 +238,7 @@ extension CopyRow {
         let match = disk.match(path)
         let normalized = WorkspaceCopyList.normalizedPath(path)
         let title = mode == .sync || preset != nil ? (match == .folder ? normalized + "/" : normalized) : path
+        let visiblePaths = mode == .copy ? disk.facts.visiblePaths(copyLine: path) : []
         return WorkspaceCopyRow(
             pattern: path,
             title: title,
@@ -219,8 +247,9 @@ extension CopyRow {
             preset: preset,
             meta: preset == nil ? WorkspaceSettingsForm.matchText(match) : "",
             canSync: disk.canSync(path),
-            isVisibleToGit: mode == .sync && disk.facts.isVisibleToGit(path),
-            awaitsAllow: mode == .sync && disk.facts.awaitsAllow(path)
+            isVisibleToGit: mode == .sync ? disk.facts.isVisibleToGit(path) : !visiblePaths.isEmpty,
+            awaitsAllow: mode == .sync ? disk.facts.awaitsAllow(path) : disk.facts.awaitsAllow(copyLine: path),
+            visiblePaths: visiblePaths
         )
     }
 }

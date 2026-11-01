@@ -146,7 +146,7 @@ struct WorkspaceSettingsCopyListTests {
         #expect(draft.rows == [Self.copied("notes/")])
     }
 
-    @Test("A synced root git neither tracks nor ignores shows with Ignore on this Mac; a copied one does not")
+    @Test("A synced root git neither tracks nor ignores shows with Ignore on this Mac; copied, by its own files")
     func visibleToGit() throws {
         var facts = Self.presets
         facts.presets[2] = PresetFacts(preset: facts.presets[2].preset, exists: true, isIgnored: false)
@@ -155,7 +155,7 @@ struct WorkspaceSettingsCopyListTests {
         #expect(rows.map(\.title) == ["CLAUDE.md", ".claude/", "CLAUDE.local.md", "notes/", "Vendor/", "one*"])
         #expect(rows.map(\.isVisibleToGit) == [false, false, true, true, false, false])
         #expect(rows[2].mode == .sync && !rows[2].canSync)
-        // Copied, the file comes to new workspaces anyway.
+        // Copied, the line is asked about by the files it brings, which git does not see here.
         let copied = Self.rows([Self.copied("CLAUDE.local.md")], facts: facts)
         #expect(copied.first { $0.title == "CLAUDE.local.md" }?.isVisibleToGit == false)
         // Ignored once Ignore on this Mac wrote it to info/exclude: a plain synced line.
@@ -163,12 +163,15 @@ struct WorkspaceSettingsCopyListTests {
         facts.visibleToGit = []
         let ignored = try #require(Self.rows([], facts: facts).first { $0.title == "CLAUDE.local.md" })
         #expect(!ignored.isVisibleToGit && ignored.canSync)
+        let notes = try #require(rows.first { $0.title == "notes/" })
         #expect(
-            WorkspaceSettingsForm.visibleToGitWarning(awaitsAllow: false)
-                == "Visible to git: new workspaces don\u{2019}t get it"
+            WorkspaceSettingsForm.visibleToGitWarning(notes) == "Visible to git: new workspaces don\u{2019}t get it"
         )
         #expect(WorkspaceSettingsForm.ignoreTitle == "Ignore on this Mac")
-        #expect(WorkspaceSettingsForm.ignoreHint == "Adds it to .git/info/exclude on this Mac; nothing is committed")
+        #expect(
+            WorkspaceSettingsForm.ignoreHint(for: notes)
+                == "Adds it to .git/info/exclude on this Mac; nothing is committed"
+        )
     }
 
     @Test("A synced line an agent saved while git sees it waits for the user; the user's own line does not")
@@ -181,10 +184,58 @@ struct WorkspaceSettingsCopyListTests {
         let notes = try #require(rows.first { $0.title == "notes/" })
         #expect(env.isVisibleToGit && env.awaitsAllow)
         #expect(notes.isVisibleToGit && !notes.awaitsAllow)
-        #expect(WorkspaceSettingsForm.visibleToGitWarning(awaitsAllow: true) == "Waits for you: git sees it")
-        // Copied, a marked line waits for nothing.
+        #expect(WorkspaceSettingsForm.visibleToGitWarning(env) == "Waits for you: git sees it")
+        // Copied, a synced line's mark makes it wait for nothing.
         let copied = Self.rows([Self.copied(".env")], facts: facts)
         #expect(copied.first { $0.title == ".env" }?.awaitsAllow == false)
+    }
+
+    @Test("A copied line git sees: one path or a pattern, the user's or an agent's, each in its own words")
+    func copiedVisibleToGit() throws {
+        var facts = Self.presets
+        facts.copyVisibleToGit = [
+            "notes/": ["notes/todo.md"], ".env.testing": [".env.testing"], ".env*": [".env.testing", ".env.local"],
+            "one*": ["one.txt"], "config/*.local.php": ["config/app.local.php"],
+        ]
+        facts.copyAwaitingAllow = [".env.testing", "config/*.local.php"]
+        let lines = ["notes/", ".env.testing", ".env*", "one*", "config/*.local.php", "Vendor/"].map(Self.copied)
+        let rows = Self.rows(lines, facts: facts)
+        func row(_ title: String) throws -> WorkspaceCopyRow { try #require(rows.first { $0.title == title }) }
+        func warning(_ title: String) throws -> String { WorkspaceSettingsForm.visibleToGitWarning(try row(title)) }
+        func hint(_ title: String) throws -> String { WorkspaceSettingsForm.ignoreHint(for: try row(title)) }
+
+        #expect(try row("Vendor/").isVisibleToGit == false)
+        #expect(try row(".env*").visiblePaths == [".env.testing", ".env.local"])
+        #expect(try row(".env.testing").awaitsAllow && !(try row(".env*").awaitsAllow))
+        #expect(try warning("notes/") == "Visible to git: workspaces show it as uncommitted")
+        #expect(try warning(".env.testing") == "Waits for you: git sees it")
+        #expect(try warning(".env*") == "2 files visible to git: uncommitted in workspaces")
+        #expect(try warning("one*") == "1 file visible to git: uncommitted in workspaces")
+        // A pattern inside a path is a pattern too.
+        #expect(try warning("config/*.local.php") == "Waits for you: git sees 1 file")
+        #expect(try hint("notes/") == WorkspaceSettingsForm.ignoreHint)
+        #expect(try hint(".env.testing") == WorkspaceSettingsForm.ignoreHint)
+        #expect(
+            try hint(".env*")
+                == "Adds .env.testing and .env.local to .git/info/exclude on this Mac; nothing is committed"
+        )
+        #expect(try hint("one*") == "Adds one.txt to .git/info/exclude on this Mac; nothing is committed")
+
+        facts.copyAwaitingAllow = [".env*"]
+        facts.copyVisibleToGit[".env*"] = (1...7).map { ".env.\($0)" }
+        let many = try #require(Self.rows([Self.copied(".env*")], facts: facts).first { $0.title == ".env*" })
+        #expect(WorkspaceSettingsForm.visibleToGitWarning(many) == "Waits for you: git sees 7 files")
+        #expect(
+            WorkspaceSettingsForm.ignoreHint(for: many)
+                == "Adds .env.1, .env.2, .env.3, .env.4, .env.5 and 2 more to .git/info/exclude on this Mac; "
+                + "nothing is committed"
+        )
+        facts.copyVisibleToGit[".env*"] = [".env.1", ".env.2", ".env.3"]
+        let three = try #require(Self.rows([Self.copied(".env*")], facts: facts).first { $0.title == ".env*" })
+        #expect(
+            WorkspaceSettingsForm.ignoreHint(for: three)
+                == "Adds .env.1, .env.2 and .env.3 to .git/info/exclude on this Mac; nothing is committed"
+        )
     }
 
     @Test("Switching a mode: a folder keeps its / when copied again; an implicit preset becomes a line")

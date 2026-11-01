@@ -8,8 +8,12 @@ import Foundation
 /// with `save_workspace_settings` and `project`, the user allows it from the notice, `try_workspace_setup`
 /// tries it in a trial workspace it deletes, and the claude of `refunds` runs it again with
 /// `run_workspace_setup` in api's folder of its workspace, the folder's own settings never; later it saves api's
-/// and web's settings with a synced line waiting, and Allow all on the folder's item allows both.
+/// and web's settings with a synced line waiting, and api's with a copied `.env.testing` git sees waiting too: a
+/// workspace made then has no `.env.testing`; Allow all on the folder's item allows both, and the next workspace
+/// gets it.
 extension MultiRepoMCPScenario {
+    /// The note beside Allow all.
+    private static let waitingNote = "Synced and copied files go to .git/info/exclude on this Mac."
     /// The head of the box over a setup the agent saved.
     private static let agentChangedSetup = "The agent changed the setup. It runs only after you allow it:"
     /// The notice create_workspaces left for api, never set up then.
@@ -17,6 +21,9 @@ extension MultiRepoMCPScenario {
     /// The projects whose settings the folder's claude saves last, each with a synced line waiting.
     private static let waitingProjects = ["api", "web"]
     private static let folderName = "ivroshe"
+    /// The copied line the folder's claude saves for api: a file git sees, waiting for Allow.
+    private static let copied = ".env.testing"
+    private static let copiedText = "TOKEN=test\n"
 
     static func settingsTools(
         project: ProjectStore,
@@ -163,30 +170,65 @@ extension MultiRepoMCPScenario {
         await s.shot("setup-run", of: window)
     }
 
-    /// The folder's claude saves a setup and a synced `.env` git sees for api and for web, each answered as
-    /// waiting; the folder's item of Workspace settings shows a box for each and marks both `waits` in the
-    /// list. api's Setup edited in its item without Done shows in its box as the user's edit, and Allow all
-    /// saves it, allows web's setup and keeps both `.env` out of git on this Mac.
+    /// Allow all on the folder's item allows what the agent saved for api and web, copied lines too.
+    ///
+    /// The folder's claude saves a setup and a synced `.env` git sees for api and for web, and a copied
+    /// `.env.testing` git sees for api, each answered as waiting; a workspace of api made then has no
+    /// `.env.testing`. The folder's item of Workspace settings shows a box for each, api's with `Copy` and
+    /// `.env.testing` under `Sync`, and marks both `waits` in the list. api's Setup edited in its item without
+    /// Done shows in its box as the user's edit, and Allow all saves it, allows web's setup and keeps both `.env`
+    /// and api's `.env.testing` out of git on this Mac; the next workspace of api gets `.env.testing`.
     static func allowAll(root: URL, project: ProjectStore, main: PaneModel, window: NSWindow, s: ScenarioContext)
         async throws
     {
         let head = "2 projects wait for you"
         let setups = ["api": "echo api > .ready", "web": "echo web > .ready"]
-        try await s.prepare("api and web each have a .env of their own that git neither ignores nor tracks") {
+        try await s.prepare(
+            "api and web each have a .env of their own, api a \(copied) too, that git neither ignores nor tracks"
+        ) {
             for name in waitingProjects {
                 try s.disk.write("TOKEN=\(name)\n", to: ".env", in: root.appending(path: name))
             }
+            try s.disk.write(copiedText, to: copied, in: root.appending(path: "api"))
         }
+        try await clickFolderRow(main: main, project: project, window: window, s: s)
+        // Alone first: with commands waiting too, the workspace made next would wait for the setup's approval.
+        try await s.step("claude asks save_workspace_settings for api's \(copied)", within: .seconds(30)) {
+            let json = #"{"copy":["\#(copied)"],"project":"api"}"#
+            s.user.type("mcp \(WorkspaceSettingsMCPTools.saveWorkspaceSettings) \(json)\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: main).replacingOccurrences(of: "\n", with: "")
+            let answer = screen.components(separatedBy: #"{"copy":["\#(copied)"],"project":"api"}"#).last ?? ""
+            try s.check(
+                answer.contains(
+                    #""mode":"copy","path":"\#(copied)","reason":"Git sees \#(copied), so the entry waits"#
+                ),
+                "\(copied) waiting in the answer",
+                got: s.tail(screen)
+            )
+            let settings = try member("api", of: project, s: s).workspaceSettings()
+            try ScenarioCheckFailure.requireEqual(settings.copy, [copied], "api's copied lines")
+            try ScenarioCheckFailure.requireEqual(settings.pendingCopy, [copied], "api's waiting copied lines")
+        }
+        let before = try await apiWorkspace("env-before", main: main, project: project, window: window, s: s)
+        try await s.step("Look at api in env-before") {
+        } expect: {
+            try s.check(
+                !s.disk.exists(before.appending(path: copied)),
+                "no \(copied) in api of env-before, waiting for Allow",
+                got: "copied"
+            )
+        }
+
         try await clickFolderRow(main: main, project: project, window: window, s: s)
         for name in waitingProjects {
             let setup = try s.found(setups[name], "the setup for \(name)")
-            try await s.step("claude asks save_workspace_settings for \(name)'s setup and .env", within: .seconds(30)) {
+            let copy: [Any] = [["path": ".env", "mode": "sync"]] + (name == "api" ? [copied] : [])
+            let lines = name == "api" ? ".env and \(copied)" : ".env"
+            let call = "claude asks save_workspace_settings for \(name)'s setup and \(lines)"
+            try await s.step(call, within: .seconds(30)) {
                 let arguments = try JSONSerialization.data(
-                    withJSONObject: [
-                        "project": name,
-                        "setup": setup,
-                        "copy": [["path": ".env", "mode": "sync"]],
-                    ],
+                    withJSONObject: ["project": name, "setup": setup, "copy": copy],
                     options: [.sortedKeys, .withoutEscapingSlashes]
                 )
                 let json = try s.found(String(bytes: arguments, encoding: .utf8), "the arguments as text")
@@ -206,6 +248,13 @@ extension MultiRepoMCPScenario {
                 try ScenarioCheckFailure.requireEqual(pending.commands.setup, setup, "\(name)'s waiting setup")
                 try ScenarioCheckFailure.requireEqual(settings.sync, [".env"], "\(name)'s synced lines")
                 try ScenarioCheckFailure.requireEqual(settings.pendingSync, [".env"], "\(name)'s waiting lines")
+                // Sent again, api's line still waits.
+                let waitingCopy = name == "api" ? [copied] : []
+                try ScenarioCheckFailure.requireEqual(
+                    settings.pendingCopy,
+                    waitingCopy,
+                    "\(name)'s waiting copied lines"
+                )
             }
         }
 
@@ -225,16 +274,25 @@ extension MultiRepoMCPScenario {
             try ScenarioCheckFailure.requireEqual(boxes.map(\.project), waitingProjects, "the boxes")
             for box in boxes {
                 try ScenarioCheckFailure.requireEqual(box.allows, 1, "the Allow buttons in the box of \(box.project)")
-                for text in [setups[box.project] ?? "", "Sync", ".env"] {
+                let copiedTexts = box.project == "api" ? ["Copy", copied] : []
+                for text in [setups[box.project] ?? "", "Sync", ".env"] + copiedTexts {
                     try s.check(
                         box.texts.contains(text),
                         "“\(text)” in the box of \(box.project)",
                         got: box.texts.joined(separator: " | ")
                     )
                 }
+                let texts = box.texts.joined(separator: " | ")
+                if box.project == "api" {
+                    // Copy and its file come after Sync and its line.
+                    let order = ["Sync", ".env", "Copy", copied].compactMap { box.texts.firstIndex(of: $0) }
+                    try s.check(order == order.sorted(), "Copy and \(copied) under Sync in the box of api", got: texts)
+                } else {
+                    try s.check(!box.texts.contains("Copy"), "no Copy in the box of \(box.project)", got: texts)
+                }
             }
             try s.check(
-                s.ui.showsText("Synced files go to .git/info/exclude on this Mac.", in: window),
+                s.ui.showsText(waitingNote, in: window),
                 "the note beside Allow all",
                 got: "none"
             )
@@ -266,12 +324,16 @@ extension MultiRepoMCPScenario {
                 try s.check(settings.pending == nil, "\(name)'s setup allowed", got: "still waiting")
                 try ScenarioCheckFailure.requireEqual(settings.setup, allowed[name], "\(name)'s setup")
                 try ScenarioCheckFailure.requireEqual(settings.pendingSync, [], "\(name)'s waiting lines")
+                try ScenarioCheckFailure.requireEqual(settings.pendingCopy, [], "\(name)'s waiting copied lines")
                 let exclude = try s.disk.read(".git/info/exclude", in: root.appending(path: name))
-                try s.check(
-                    exclude.split(separator: "\n").contains("/.env"),
-                    "/.env in \(name)'s .git/info/exclude",
-                    got: exclude
-                )
+                let hidden = name == "api" ? ["/.env", "/\(copied)"] : ["/.env"]
+                for line in hidden {
+                    try s.check(
+                        exclude.split(separator: "\n").contains(Substring(line)),
+                        "\(line) in \(name)'s .git/info/exclude",
+                        got: exclude
+                    )
+                }
             }
             try s.check(!s.ui.showsText(head, in: window), "the boxes gone", got: "still there")
             try s.check(
@@ -297,6 +359,48 @@ extension MultiRepoMCPScenario {
             let settings = try member("api", of: project, s: s).workspaceSettings()
             try ScenarioCheckFailure.requireEqual(settings.setup, edited, "api's setup Allow all saved")
         }
+
+        let after = try await apiWorkspace("env-after", main: main, project: project, window: window, s: s)
+        try await s.step("Look at api in env-after") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                try s.disk.read(copied, in: after),
+                copiedText,
+                "\(copied) in api of env-after, allowed"
+            )
+        }
+    }
+
+    /// The folder's claude makes the workspace `name` of api with `create_workspaces`.
+    ///
+    /// - Returns: api's folder of the new workspace.
+    private static func apiWorkspace(
+        _ name: String,
+        main: PaneModel,
+        project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws -> URL {
+        let known = Set(project.workspaces.map(\.path))
+        try await clickFolderRow(main: main, project: project, window: window, s: s)
+        var made: URL?
+        try await s.step("claude asks create_workspaces for \(name) in api", within: .seconds(40)) {
+            let task = #"{"tasks":[{"task":"Check the env","name":"\#(name)","type":"feature","projects":["api"]}]}"#
+            s.user.type("mcp \(DrakkarMCPTools.createWorkspaces) \(task)\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: main).replacingOccurrences(of: "\n", with: "")
+            try s.check(screen.contains(#""workspace":"\#(name)""#), "the answer naming \(name)", got: s.tail(screen))
+            let workspace = try s.found(
+                project.workspaces.first { !known.contains($0.path) && $0.groupID != nil },
+                "the workspace \(name)",
+                got: "\(project.workspaces.map(\.name))"
+            )
+            try s.check(!project.isPreparing(workspace), "\(name) made", got: "still being made; " + s.tail(screen))
+            let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(name)")
+            let api = group.members.first { $0.project.lastPathComponent == "api" }
+            made = try s.found(api?.worktree, "api in \(name)")
+        }
+        return try s.found(made, "api's folder of \(name)")
     }
 
     /// Opens the item of `name` from its box, types into its Setup without Done and goes back to the folder's
@@ -388,7 +492,7 @@ extension MultiRepoMCPScenario {
                 boxes.append(WaitingBox(project: element.name))
             } else if element.role == .button, element.name == "Allow all" || element.name == "Done" {
                 break
-            } else if element.role == .staticText, element.name.hasPrefix("Synced files go to") {
+            } else if element.role == .staticText, element.name == waitingNote {
                 break
             } else if element.role == .button, element.name == "Allow" {
                 boxes.indices.last.map { boxes[$0].allows += 1 }

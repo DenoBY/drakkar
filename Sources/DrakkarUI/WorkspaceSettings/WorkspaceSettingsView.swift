@@ -655,16 +655,17 @@ struct WorkspaceSettingsView: View {
         }
     }
 
-    /// `⚠ Waits for you: git sees it · Ignore on this Mac` under a synced line an agent saved,
-    /// `⚠ Visible to git: new workspaces don't get it · Ignore on this Mac` under the user's own; a link, not
-    /// a button, so nothing stands out of the row's columns.
+    /// `⚠ Waits for you: git sees it · Ignore on this Mac` under a line an agent saved,
+    /// `⚠ Visible to git: new workspaces don't get it · Ignore on this Mac` under the user's own synced one
+    /// (``WorkspaceSettingsForm/visibleToGitWarning(_:)``); a link, not a button, so nothing stands out of the
+    /// row's columns.
     private func visibleToGitLine(_ row: WorkspaceCopyRow) -> some View {
         let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
         let form = form
         return HStack(spacing: DesignTokens.Space.s6) {
             SettingsIcon(data: Icon.warning.pathData)
                 .icon(size: WorkspaceSettingsMetrics.visibleIcon, color: Theme.Color.statusWaiting.color)
-            Text(WorkspaceSettingsForm.visibleToGitWarning(awaitsAllow: row.awaitsAllow))
+            Text(WorkspaceSettingsForm.visibleToGitWarning(row))
                 .foregroundStyle(Theme.Color.statusWaiting.color)
                 .lineLimit(1)
             Text("·").foregroundStyle(Theme.Color.textMuted.color)
@@ -673,7 +674,7 @@ struct WorkspaceSettingsView: View {
             }
             .lineLimit(1)
             .fixedSize()
-            .help(WorkspaceSettingsForm.ignoreHint)
+            .help(WorkspaceSettingsForm.ignoreHint(for: row))
             Spacer(minLength: 0)
         }
         .font(font)

@@ -151,9 +151,10 @@ struct WorkspaceSettingsSelectionTests {
         )
         #expect(WorkspaceSettingsForm.waitingHead(2) == "2 projects wait for you")
         #expect(WorkspaceSettingsForm.waitingHead(1) == "1 project waits for you")
-        #expect(WorkspaceSettingsForm.waitingNote == "Synced files go to .git/info/exclude on this Mac.")
+        #expect(WorkspaceSettingsForm.waitingNote == "Synced and copied files go to .git/info/exclude on this Mac.")
         #expect(WorkspaceSettingsForm.removedCommandLine("Teardown") == "Teardown · removed")
         #expect(WorkspaceSettingsForm.syncCaption == "Sync")
+        #expect(WorkspaceSettingsForm.copyCaption == "Copy")
         #expect(WorkspaceSettingsForm.allowAllTitle == "Allow all")
     }
 
@@ -200,5 +201,44 @@ struct WorkspaceSettingsSelectionTests {
         #expect(selection.save())
         #expect(fixture.backend.workspaceConfigRevision == revision)
         #expect(app.preferences(for: fixture.backend.project.root).setupCommand == "make up --build")
+    }
+
+    @Test("A box shows the files git sees of a project's waiting copied lines under Copy; Allow hides them")
+    func waitingCopy() async throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let app = AppStore(services: fixture.folder.services)
+        for bench in fixture.benches { bench.store.app = app }
+        let bench = fixture.benches[1]
+        try bench.run(["init", "-q", "-b", "main"])
+        for name in [".env.testing", ".env.local"] {
+            FileManager.default.createFile(
+                atPath: bench.root.appending(path: name).path(percentEncoded: false),
+                contents: Data("KEY=1\n".utf8)
+            )
+        }
+        fixture.backend.updatePreferences { entry in
+            entry.copyPaths = [".env*", "/.env.testing"]
+            entry.pendingLines = [".env*", "/.env.testing"]
+        }
+        let selection = fixture.selection(showing: fixture.folder)
+        await selection.readWaits(of: 1)
+        let waits = try #require(selection.waitingProjects.first?.waits)
+        #expect(
+            waits.copy == [
+                CopyLinePaths(line: ".env*", paths: [".env.local", ".env.testing"]),
+                CopyLinePaths(line: "/.env.testing", paths: [".env.testing"]),
+            ]
+        )
+        #expect(waits.copiedPaths == [".env.local", ".env.testing"])
+        #expect(WorkspaceSettingsForm.waitingAllowTitle(waits) == "Ignore on this Mac")
+        #expect(selection.mark(of: 1) == "waits")
+
+        await selection.allowNow(selection.waitingProjects)
+        let exclude = try String(contentsOf: bench.root.appending(path: ".git/info/exclude"), encoding: .utf8)
+        let lines = exclude.split(separator: "\n").filter { $0.hasPrefix("/.env") }
+        #expect(lines == ["/.env.local", "/.env.testing"])
+        #expect(selection.waitingProjects.isEmpty)
+        #expect(app.preferences(for: fixture.backend.project.root).pendingLines.isEmpty)
     }
 }

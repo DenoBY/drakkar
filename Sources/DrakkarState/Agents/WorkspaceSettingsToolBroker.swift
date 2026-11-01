@@ -13,10 +13,11 @@ import Foundation
 /// as the file's always do; either way they wait for Allow in Workspace settings. The copy list applies
 /// at once, its copied and synced lines alike; a preset the agent does not name keeps its mode. A synced
 /// line git sees but does not track is saved and waits for Allow too, which keeps it out of git on this
-/// Mac (``ProjectPreferences/pendingSyncPaths``). One git tracks, a pattern or a path the project lacks is
-/// not saved, nor is `.drakkar/`, which Drakkar keeps out of git or not and brings itself; the answer
-/// names them. A folder without git has no commands of its own, its copy list takes only entries on its
-/// first level, and each one path there syncs at once. Each save is remembered for Undo and shown as a notice in
+/// Mac (``ProjectPreferences/pendingLines``), and so does a copied line that brings files git sees: until
+/// then new workspaces and agent copies do not get those. One git tracks, a pattern or a path the project
+/// lacks is not synced, nor is `.drakkar/` saved, which Drakkar keeps out of git or not and brings itself;
+/// the answer names them. A folder without git has no commands of its own, its copy list takes only entries
+/// on its first level, and each one path there syncs at once. Each save is remembered for Undo and shown as a notice in
 /// the window of the caller's pane, unless Workspace settings show that project and the change.
 ///
 /// `workspace_settings` reads the settings and the last runs and changes nothing; in a folder of several
@@ -58,9 +59,9 @@ final class WorkspaceSettingsToolBroker {
     private struct Saved {
         let undo: WorkspaceSettingsUndo?
         let note: String
-        /// The agent's synced lines that wait for the user's Allow after the save: not a line that was the
-        /// user's own synced line before it, which the save keeps unmarked.
-        let waiting: [String]
+        /// The agent's lines that wait for the user's Allow after the save: not a line that was the user's own
+        /// in that mode before it, which the save keeps unmarked unless git now sees more files of it.
+        let waiting: [CopyRow]
     }
 
     /// `.drakkar/workspace.json` as read before the save: what it holds, and its bytes, which the write
@@ -78,6 +79,18 @@ final class WorkspaceSettingsToolBroker {
         var waiting: [String] = []
         /// The lines not saved, each with why.
         var refused: [(path: String, reason: String)] = []
+    }
+
+    /// The lines of an agent's save git sees files of, which wait for the user's Allow unless already the
+    /// user's own and not ``widened``: the synced ones, normalized, and the copied ones as written with their
+    /// files.
+    private struct Waiting {
+        var rows: [CopyRow] = []
+        /// The files git sees of each copied line of ``rows``.
+        var files: [String: [String]] = [:]
+        /// The copied lines of ``rows`` git now sees more files of than before the save: such a line waits
+        /// even if it was the user's own, as when the agent drops `!.env.secret` beside `.env*`.
+        var widened: Set<String> = []
     }
 
     /// Runs workspace settings tool `tool` for the agent in pane `agentID`.
@@ -190,12 +203,24 @@ final class WorkspaceSettingsToolBroker {
         var arguments = arguments
         var dropped: [String] = []
         var synced = SyncedLines()
+        var waiting = Waiting()
         if case .set(let patterns) = arguments.copy {
             dropped = (patterns + arguments.synced).filter(WorkspaceConfig.namesDrakkarFolder)
             let candidates = arguments.synced.filter { !WorkspaceConfig.namesDrakkarFolder($0) }
             synced = await Self.sorted(candidates, app: app, for: caller)
-            arguments.copy = .set(patterns.filter { !WorkspaceConfig.namesDrakkarFolder($0) })
+            let copied = patterns.filter { !WorkspaceConfig.namesDrakkarFolder($0) }
+            arguments.copy = .set(copied)
             arguments.synced = synced.saved
+            let shown = await Self.visibleFiles(of: caller.project.workspaceSettings().copy, app: app, for: caller)
+            waiting.files = await Self.visibleFiles(of: copied, app: app, for: caller)
+            waiting.widened = Set(
+                copied.filter { line in
+                    !Set(waiting.files[line] ?? []).isSubset(of: shown[line] ?? [])
+                }
+            )
+            waiting.rows =
+                synced.waiting.map { CopyRow(path: WorkspaceCopyList.normalizedPath($0), mode: .sync) }
+                + copied.filter { waiting.files[$0] != nil }.map { CopyRow(path: $0, mode: .copy) }
         }
         let saved: Saved
         let folderNote: String?
@@ -205,7 +230,7 @@ final class WorkspaceSettingsToolBroker {
             if let bytes, let config = try? WorkspaceConfig.decode(bytes) {
                 saved = try await saveToFile(
                     arguments,
-                    waiting: synced.waiting,
+                    waiting: waiting,
                     file: ReadFile(config: config, bytes: bytes),
                     app: app,
                     for: caller
@@ -213,7 +238,7 @@ final class WorkspaceSettingsToolBroker {
                 let sharing = await caller.project.workspaceFileSharing()
                 folderNote = Self.fileFolderNote(await caller.project.drakkarFolder(), sharing: sharing)
             } else {
-                saved = saveOnThisMac(arguments, waiting: synced.waiting, app: app, for: caller)
+                saved = saveOnThisMac(arguments, waiting: waiting, app: app, for: caller)
                 let folder = await caller.project.keepDrakkarFolderOutOfGit()
                 folderNote = folder.isUntracked ? Self.carriedOnThisMac : nil
             }
@@ -224,11 +249,7 @@ final class WorkspaceSettingsToolBroker {
         var json: [String: LSPAny] = ["note": .string(note)]
         if !dropped.isEmpty { json["dropped"] = .array(dropped.map(LSPAny.string)) }
         if !saved.waiting.isEmpty {
-            json["waiting"] = .array(
-                saved.waiting.map { path in
-                    .object(["path": .string(path), "reason": .string(Self.waitingReason(path))])
-                }
-            )
+            json["waiting"] = .array(saved.waiting.map { Self.waitingEntry($0, files: waiting.files[$0.path] ?? []) })
         }
         if !synced.refused.isEmpty {
             json["not_synced"] = .array(
@@ -243,16 +264,21 @@ final class WorkspaceSettingsToolBroker {
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(json)))
     }
 
-    /// Saves in the preferences: each command the agent changed waits in
-    /// ``ProjectPreferences/pendingCommands``, beside the user's own, which stay as they are; the copy
-    /// list replaces the user's, presets it does not name aside, and the synced lines in `waiting`, but those
-    /// already the user's own, wait in ``ProjectPreferences/pendingSyncPaths``.
+    /// Saves the agent's settings in the preferences.
+    ///
+    /// Each command the agent changed waits in ``ProjectPreferences/pendingCommands``, beside the user's
+    /// own, which stay as they are; the copy list replaces the user's, presets it does not name aside, and
+    /// the lines of `waiting`, but those already the user's own and not widened, wait in
+    /// ``ProjectPreferences/pendingLines``.
+    /// Beside an agent's copy-list file, which
+    /// holds the copied lines new workspaces get, the copied ones do not.
     private func saveOnThisMac(
         _ arguments: WorkspaceSettingsArguments,
-        waiting: [String],
+        waiting: Waiting,
         app: AppStore,
         for caller: Caller
     ) -> Saved {
+        let widened = waiting.widened
         let before = app.preferences(for: caller.root)
         var after = before
         after.workspaceSetupAnswered = true
@@ -283,6 +309,10 @@ final class WorkspaceSettingsToolBroker {
                 ? after.pendingCommands?.without([command])
                 : .waiting(command, as: text, by: .agent(caller.agent), besides: after.pendingCommands)
         }
+        // Without the project file a repository's copy list is an agent's copy-list file's: `copyPaths` waits
+        // behind it.
+        let listFile = caller.project.workspaceSettings().copyListFile
+        let waiting = listFile == nil ? waiting.rows : waiting.rows.filter { $0.mode == .sync }
         if case .set(let copied) = arguments.copy {
             let agents = caller.project.services.agents
             let old = WorkspaceCopyList(
@@ -295,35 +325,30 @@ final class WorkspaceSettingsToolBroker {
             after.copyPaths = list.copied == agents.defaultCopy ? nil : list.copied
             after.syncPaths = list.synced
             after.removedPresets = list.removedPresets
-            after.pendingSyncPaths = Self.marks(
-                before.pendingSyncPaths,
-                synced: old.synced,
-                saved: list.synced,
-                waiting: waiting
-            )
+            after.pendingLines =
+                Self.marks(before.pendingLines, old: old, saved: list, waiting: waiting, widened: widened)
         }
         caller.project.updatePreferences { $0 = after }
         let previous = WorkspaceSettingsFields(before)
         let written = WorkspaceSettingsFields(after)
-        let marked = waiting.filter(after.pendingSyncPaths.contains)
+        let marked = waiting.filter { after.pendingLines.contains($0.path) }
         guard previous != written else { return Saved(undo: nil, note: Self.unchanged, waiting: marked) }
-        // Without the project file a repository's copy list is an agent's copy-list file's: `copyPaths` waits
-        // behind it.
-        let note =
-            caller.project.workspaceSettings().copyListFile.map(Self.savedBeside(copyListFile:)) ?? Self.savedOnThisMac
+        let note = listFile.map(Self.savedBeside(copyListFile:)) ?? Self.savedOnThisMac(waits: !marked.isEmpty)
         return Saved(undo: .preferences(previous: previous, written: written), note: note, waiting: marked)
     }
 
     /// Changes `.drakkar/workspace.json`, only while it holds the bytes of `file`; each changed command is
-    /// named as the agent's in the preferences until the user allows them, and so is each synced line in
-    /// `waiting` that was not already the user's own.
+    /// named as the agent's in the preferences until the user allows them, and so is each line in `waiting`
+    /// that was not already the user's own, or is widened.
     private func saveToFile(
         _ arguments: WorkspaceSettingsArguments,
-        waiting: [String],
+        waiting: Waiting,
         file: ReadFile,
         app: AppStore,
         for caller: Caller
     ) async throws -> Saved {
+        let widened = waiting.widened
+        let waiting = waiting.rows
         let config = file.config
         let bytes = file.bytes
         // A command the file already has, newline aside, stays as written: its approval still holds.
@@ -333,8 +358,8 @@ final class WorkspaceSettingsToolBroker {
         var copy = WorkspaceConfigChange<[String]>.unchanged
         var sync = WorkspaceConfigChange<[String]>.unchanged
         var removed = WorkspaceConfigChange<[String]>.unchanged
-        // The synced lines before and after, for the marks of those waiting for Allow.
-        var syncedLines: (old: [String], new: [String])?
+        // The lines before and after, for the marks of those waiting for Allow.
+        var lists: (old: WorkspaceCopyList, new: WorkspaceCopyList)?
         if case .set(let copied) = arguments.copy {
             let old = WorkspaceCopyList(
                 stored: config.copy ?? [],
@@ -343,7 +368,7 @@ final class WorkspaceSettingsToolBroker {
                 agents: caller.project.services.agents
             )
             let list = old.replacingLines(copied: copied, synced: arguments.synced)
-            syncedLines = (old.synced, list.synced)
+            lists = (old, list)
             if list.copied != config.copy { copy = .set(list.copied) }
             if list.synced != config.sync { sync = .set(list.synced) }
             if list.removedPresets != (config.removedPresets ?? []) {
@@ -353,8 +378,8 @@ final class WorkspaceSettingsToolBroker {
         if setup == .unchanged, teardown == .unchanged, fullSetup == .unchanged, copy == .unchanged,
             sync == .unchanged, removed == .unchanged
         {
-            let marks = app.preferences(for: caller.root).pendingSyncPaths
-            return Saved(undo: nil, note: Self.unchanged, waiting: waiting.filter(marks.contains))
+            let marks = app.preferences(for: caller.root).pendingLines
+            return Saved(undo: nil, note: Self.unchanged, waiting: waiting.filter { marks.contains($0.path) })
         }
         let written = try await WorkspaceFiles.replaceConfig(
             setup: setup,
@@ -370,10 +395,9 @@ final class WorkspaceSettingsToolBroker {
         let kept = app.preferences(for: caller.root)
         let pendingBefore = kept.pendingCommands
         var pendingWritten = pendingBefore
-        let pendingSyncWritten =
-            syncedLines.map { lines in
-                Self.marks(kept.pendingSyncPaths, synced: lines.old, saved: lines.new, waiting: waiting)
-            } ?? kept.pendingSyncPaths
+        let pendingLinesWritten =
+            lists.map { Self.marks(kept.pendingLines, old: $0.old, saved: $0.new, waiting: waiting, widened: widened) }
+            ?? kept.pendingLines
         for command in PendingWorkspaceCommands.Command.allCases {
             let change = command.pick(setup: setup, teardown: teardown, fullSetup: fullSetup)
             guard change != .unchanged else { continue }
@@ -389,20 +413,21 @@ final class WorkspaceSettingsToolBroker {
         }
         caller.project.updatePreferences { entry in
             entry.pendingCommands = pendingWritten
-            entry.pendingSyncPaths = pendingSyncWritten
+            entry.pendingLines = pendingLinesWritten
             entry.workspaceSetupAnswered = true
         }
+        let marked = waiting.filter { pendingLinesWritten.contains($0.path) }
         return Saved(
             undo: .file(
                 previous: bytes,
                 written: written,
                 pendingBefore: pendingBefore,
                 pendingWritten: pendingWritten,
-                pendingSyncBefore: kept.pendingSyncPaths,
-                pendingSyncWritten: pendingSyncWritten
+                pendingLinesBefore: kept.pendingLines,
+                pendingLinesWritten: pendingLinesWritten
             ),
-            note: Self.savedToFile,
-            waiting: waiting.filter(pendingSyncWritten.contains)
+            note: Self.savedToFile(waits: !marked.isEmpty),
+            waiting: marked
         )
     }
 
@@ -465,7 +490,7 @@ final class WorkspaceSettingsToolBroker {
     /// and untracked (waits for Allow), tracked, missing, or not to be synced at all.
     ///
     /// In a folder without git every line naming one path counts as ignored, as in
-    /// ``ProjectStore/copyListFacts(for:)``.
+    /// ``ProjectStore/copyListFacts(for:copied:)``.
     private static func sorted(_ paths: [String], app: AppStore, for caller: Caller) async -> SyncedLines {
         let files = app.services.workspaceFiles
         let single = paths.filter(WorkspaceCopyList.namesOnePath)
@@ -496,20 +521,44 @@ final class WorkspaceSettingsToolBroker {
         return lines
     }
 
-    /// The synced paths marked as waiting for Allow after an agent's save: those marked before that are
-    /// still synced, and those in `waiting`, except a line synced before without a mark, the user's own.
+    /// Returns the files git sees of each of the agent's copied lines `lines` in the main checkout
+    /// (``WorkspaceFileTools/visibleCopyPaths(_:in:)``); none in a folder without git, which has none.
+    ///
+    /// When git cannot tell, every line waits with no files named: copying checks again what git sees, so
+    /// a line that brings none holds nothing back, while one that does stays out until Allow.
+    private static func visibleFiles(of lines: [String], app: AppStore, for caller: Caller) async
+        -> [String: [String]]
+    {
+        guard !lines.isEmpty, caller.project.repository.isGit else { return [:] }
+        guard let visible = await app.services.workspaceFiles.visibleCopyPaths(lines, in: caller.root) else {
+            return Dictionary(lines.filter { !$0.isEmpty && !$0.hasPrefix("!") }.map { ($0, []) }) { first, _ in first }
+        }
+        return visible
+    }
+
+    /// The lines marked as waiting for Allow after an agent's save.
+    ///
+    /// Those marked before that are still lines in the same mode, and those in `waiting`, except a line
+    /// there before in that mode without a mark, the user's own, unless the save widened what git sees of it.
     ///
     /// - Parameters:
-    ///   - marked: ``ProjectPreferences/pendingSyncPaths`` before the save.
-    ///   - synced: The synced lines before the save.
-    ///   - saved: The synced lines the save leaves.
-    ///   - waiting: The agent's synced lines git sees but does not track.
-    /// - Returns: The marks, in the order of `saved`.
-    private static func marks(_ marked: [String], synced: [String], saved: [String], waiting: [String]) -> [String] {
-        let marked = Set(marked)
-        let own = Set(synced).subtracting(marked)
+    ///   - marked: ``ProjectPreferences/pendingLines`` before the save.
+    ///   - old: The copy list before the save.
+    ///   - saved: The copy list the save leaves.
+    ///   - waiting: The agent's lines git sees files of: synced ones normalized, copied ones as written.
+    ///   - widened: The copied lines of `waiting` git sees more files of than before the save.
+    /// - Returns: The marks, in the order of `saved`'s lines.
+    private static func marks(
+        _ marked: [String],
+        old: WorkspaceCopyList,
+        saved: WorkspaceCopyList,
+        waiting: [CopyRow],
+        widened: Set<String>
+    ) -> [String] {
+        let kept = Set(old.rows(marked: marked))
+        let own = Set(old.rows).subtracting(kept).filter { $0.mode == .sync || !widened.contains($0.path) }
         let waiting = Set(waiting).subtracting(own)
-        return saved.filter { marked.contains($0) || waiting.contains($0) }
+        return saved.rows.filter { kept.contains($0) || waiting.contains($0) }.map(\.path)
     }
 
     /// Why the synced line `path` was not saved: `missing` when the main checkout lacks it, `tracked` when
@@ -525,10 +574,37 @@ final class WorkspaceSettingsToolBroker {
         return "Add \(path) to .gitignore to sync it."
     }
 
+    /// One line of the answer's `waiting`: the line, and for a copied one its mode and the files git sees.
+    private static func waitingEntry(_ row: CopyRow, files: [String]) -> LSPAny {
+        switch row.mode {
+        case .sync:
+            return .object(["path": .string(row.path), "reason": .string(waitingReason(sync: row.path))])
+        case .copy:
+            return .object([
+                "path": .string(row.path),
+                "mode": .string(row.mode.rawValue),
+                "files": .array(files.map(LSPAny.string)),
+                "reason": .string(waitingReason(copyFiles: files)),
+            ])
+        }
+    }
+
     /// What happens to the synced line `path` the user has yet to allow.
-    private static func waitingReason(_ path: String) -> String {
+    private static func waitingReason(sync path: String) -> String {
         "Waits for the user's Allow in Workspace settings: then \(path) goes to .git/info/exclude on this Mac and "
             + "syncs."
+    }
+
+    /// What happens to the files `files` git sees of a copied line the user has yet to allow.
+    static func waitingReason(copyFiles files: [String]) -> String {
+        guard !files.isEmpty else {
+            return "Git could not tell which files of the entry it sees, so the entry waits for the user's Allow in "
+                + "Workspace settings. Until then new workspaces and agent copies do not get the files git sees of it."
+        }
+        let one = files.count == 1
+        return "Git sees \(WorkspaceTaskArguments.list(files)), so the entry waits for the user's Allow in Workspace "
+            + "settings: then \(one ? "it goes" : "they go") to .git/info/exclude on this Mac and \(one ? "is" : "are") "
+            + "copied into new workspaces. Until then new workspaces and agent copies do not get \(one ? "it" : "them")."
     }
 
     /// The command `change` leaves of `current`, both normalized.
@@ -548,15 +624,25 @@ final class WorkspaceSettingsToolBroker {
             ? .unchanged : change
     }
 
-    private static let savedOnThisMac =
-        "Saved on this Mac. The copy list applies now; the commands wait for the user's Allow."
+    /// The answer of a save on this Mac; `waits` when entries of the copy list wait for the user's Allow.
+    private static func savedOnThisMac(waits: Bool) -> String {
+        "Saved on this Mac. \(appliesNow(waits: waits))"
+    }
     private static func savedBeside(copyListFile file: String) -> String {
         "Saved on this Mac. The copy list is read from \(file); edit that file to change it. The commands wait for "
             + "the user's Allow."
     }
-    private static let savedToFile =
-        "Saved to \(WorkspaceConfig.relativePath). The copy list applies now; the commands wait for the "
-        + "user's Allow."
+    /// The answer of a save to the project's file; `waits` when entries of the copy list wait for the user's
+    /// Allow.
+    private static func savedToFile(waits: Bool) -> String {
+        "Saved to \(WorkspaceConfig.relativePath). \(appliesNow(waits: waits))"
+    }
+    private static func appliesNow(waits: Bool) -> String {
+        waits
+            ? "The copy list applies now, but for its entries in waiting; those and the commands wait for the user's "
+                + "Allow."
+            : "The copy list applies now; the commands wait for the user's Allow."
+    }
     private static let unchanged = "Nothing changed."
     private static let carriedOnThisMac =
         ".drakkar/ is kept out of git and copied into workspaces and agent copies by Drakkar."

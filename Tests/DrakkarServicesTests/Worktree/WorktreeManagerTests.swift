@@ -424,6 +424,43 @@ struct WorktreeManagerTests {
         #expect(project.repo.exists(".env", in: created.workspace.path))
     }
 
+    @Test("A copied line waiting for Allow brings only what git ignores until its files are kept out of git")
+    func markedCopyLine() async throws {
+        var project = try await project()
+        try project.repo.write(".gitignore", ".env.local\n")
+        try await project.repo.commitAll("ignore")
+        try project.repo.write(".env.testing", "TEST=1\n")
+        try project.repo.write(".env.local", "LOCAL=1\n")
+        try project.repo.write("vendor/lib.php", "lib\n")
+        project.preferences.copyPaths = [".env*", "vendor/"]
+        project.preferences.pendingLines = [".env*"]
+
+        let held = try await create(WorkspaceOptions(name: "held"), in: project)
+        #expect(!project.repo.exists(".env.testing", in: held.workspace.path))
+        #expect(project.repo.read(".env.local", in: held.workspace.path) == "LOCAL=1\n")
+        // A line of the user's own brings what git sees.
+        #expect(project.repo.read("vendor/lib.php", in: held.workspace.path) == "lib\n")
+        #expect(held.failedCopies.isEmpty)
+
+        let exclude = project.url.appending(path: ".git/info/exclude")
+        try await WorkspaceFiles.excludePath(".env.testing", excludeFile: exclude)
+        let allowed = try await create(WorkspaceOptions(name: "allowed"), in: project)
+        #expect(project.repo.read(".env.testing", in: allowed.workspace.path) == "TEST=1\n")
+    }
+
+    @Test("A mark on a copied line whose file went into .gitignore holds nothing back")
+    func markedCopyLineIgnored() async throws {
+        var project = try await project()
+        try project.repo.write(".gitignore", ".env.testing\n")
+        try await project.repo.commitAll("ignore")
+        try project.repo.write(".env.testing", "TEST=1\n")
+        project.preferences.copyPaths = [".env.testing"]
+        project.preferences.pendingLines = [".env.testing"]
+
+        let created = try await create(in: project)
+        #expect(project.repo.read(".env.testing", in: created.workspace.path) == "TEST=1\n")
+    }
+
     // MARK: - Setup
 
     @Test("Setup typed in Drakkar runs with the workspace name and number in its environment")

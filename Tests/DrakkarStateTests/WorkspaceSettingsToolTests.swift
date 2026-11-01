@@ -47,7 +47,9 @@ struct WorkspaceSettingsToolTests {
         "On this Mac the agent's commands wait for Allow beside the user's; the copy list applies; a notice offers Undo"
     )
     func thisMac() async throws {
-        let fixture = try await fixture(root: try projectFolder())
+        let root = try projectFolder()
+        try await git(["init", "-q"], in: root)
+        let fixture = try await fixture(root: root)
         fixture.project.updatePreferences { entry in
             entry.setupCommand = "make mine"
             entry.teardownCommand = "make down"
@@ -165,6 +167,7 @@ struct WorkspaceSettingsToolTests {
     func projectFile() async throws {
         let original = "{\n  \"setup\": \"make up\",\n  \"custom\": 1\n}\n"
         let root = try projectFolder(config: original)
+        try await git(["init", "-q"], in: root)
         let fixture = try await fixture(root: root)
         let result = await fixture.save(["setup": "npm ci", "copy": ["vendor/"]])
         #expect(!result.isError, "\(result.text)")
@@ -248,9 +251,108 @@ struct WorkspaceSettingsToolTests {
             ]
         )
         #expect(fixture.preferences.syncPaths == ["notes", ".env"])
-        #expect(fixture.preferences.pendingSyncPaths == [".env"])
+        #expect(fixture.preferences.pendingLines == [".env"])
         #expect(fixture.project.workspaceSettings().pendingSync == [".env"])
         #expect(await fixture.project.syncAwaitingAllow() == [".env"])
+    }
+
+    @Test("An agent's copied line that brings files git sees waits for Allow and is named so; the user's own does not")
+    func copiedLinesGitSees() async throws {
+        let root = try projectFolder()
+        try await git(["init", "-q"], in: root)
+        try write(".gitignore", ".env.local\n", in: root)
+        for path in [".env.example", ".env.testing", ".env.local", "own.txt"] { try write(path, "KEY=1\n", in: root) }
+        try await git(["add", ".gitignore", ".env.example"], in: root)
+        let fixture = try await fixture(root: root)
+        fixture.project.updatePreferences { $0.copyPaths = ["own.txt"] }
+        let result = await fixture.save(["copy": ["own.txt", ".env*", "vendor/"]])
+        #expect(!result.isError, "\(result.text)")
+        let answer = try json(result)
+        #expect(
+            answer["note"]?.stringValue
+                == "Saved on this Mac. The copy list applies now, but for its entries in waiting; those and the "
+                + "commands wait for the user's Allow."
+        )
+        let waits =
+            "Git sees .env.testing, so the entry waits for the user's Allow in Workspace settings: then it goes to "
+            + ".git/info/exclude on this Mac and is copied into new workspaces. Until then new workspaces and agent "
+            + "copies do not get it."
+        #expect(
+            answer["waiting"]
+                == [["path": ".env*", "mode": "copy", "files": [".env.testing"], "reason": .string(waits)]]
+        )
+        #expect(fixture.preferences.copyPaths == ["own.txt", ".env*", "vendor/"])
+        #expect(fixture.preferences.pendingLines == [".env*"])
+        #expect(fixture.project.workspaceSettings().pendingCopy == [".env*"])
+        #expect(await fixture.project.copyAwaitingAllow() == [CopyLinePaths(line: ".env*", paths: [".env.testing"])])
+
+        let read = await fixture.tools.call(
+            tool: WorkspaceSettingsMCPTools.workspaceSettings,
+            arguments: [:],
+            agentID: fixture.agent
+        )
+        let settings = try json(read)["settings"]
+        #expect(settings?["waiting_for_allow"]?["copy"] == [".env*"])
+        let entry = settings?["copy"]?.arrayValue?.first { $0["path"] == ".env*" }
+        #expect(entry?["note"] == .string(waits))
+        #expect(settings?["copy"]?.arrayValue?.first { $0["path"] == "own.txt" }?["note"] == nil)
+    }
+
+    @Test("A line of the user's own waits for Allow when the agent's save makes git see more files of it")
+    func widenedOwnLineWaits() async throws {
+        let root = try projectFolder()
+        try await git(["init", "-q"], in: root)
+        for path in [".env.testing", ".env.secret", "notes.txt"] { try write(path, "KEY=1\n", in: root) }
+        let fixture = try await fixture(root: root)
+        fixture.project.updatePreferences { $0.copyPaths = [".env*", "!.env.secret", "notes.txt"] }
+        let result = await fixture.save(["copy": [".env*", "notes.txt"]])
+        #expect(!result.isError, "\(result.text)")
+        let waiting = try json(result)["waiting"]?.arrayValue ?? []
+        #expect(waiting.map { $0["path"] } == [".env*"], "\(result.text)")
+        #expect(waiting.first?["files"] == [".env.secret", ".env.testing"])
+        #expect(fixture.preferences.pendingLines == [".env*"])
+    }
+
+    @Test("When git cannot tell what it sees, the agent's copied lines wait for Allow rather than apply")
+    func copiedLinesWaitWhenGitFails() async throws {
+        let root = try projectFolder()
+        try await git(["init", "-q"], in: root)
+        try write("keys.txt", "KEY=1\n", in: root)
+        let fixture = try await fixture(root: root)
+        try write(".git/index", "not an index", in: root)
+        let result = await fixture.save(["copy": ["keys.txt", "!keys.old"]])
+        #expect(!result.isError, "\(result.text)")
+        let waiting = try json(result)["waiting"]?.arrayValue ?? []
+        #expect(waiting.map { $0["path"] } == ["keys.txt"], "\(result.text)")
+        #expect(waiting.first?["files"] == [])
+        #expect(fixture.preferences.pendingLines == ["keys.txt"])
+    }
+
+    @Test("Done in Workspace settings keeps the agent's copied line that waits, and its mark")
+    func doneKeepsWaitingCopiedLine() async throws {
+        let root = try projectFolder()
+        try await git(["init", "-q"], in: root)
+        try write(".env.testing", "KEY=1\n", in: root)
+        let fixture = try await fixture(root: root)
+        _ = await fixture.save(["copy": [".env.testing"]])
+        #expect(fixture.preferences.pendingLines == [".env.testing"])
+
+        let draft = WorkspaceSettingsDraft(fixture.project.workspaceSettings())
+        #expect(draft.list.copied == [".env.testing"])
+        #expect(
+            fixture.project.saveWorkspaceSettings(
+                setup: nil,
+                fullSetup: nil,
+                teardown: nil,
+                list: draft.list,
+                shown: draft.snapshot
+            )
+        )
+        #expect(fixture.preferences.copyPaths == [".env.testing"])
+        #expect(fixture.preferences.pendingLines == [".env.testing"])
+        #expect(
+            await fixture.project.copyAwaitingAllow() == [CopyLinePaths(line: ".env.testing", paths: [".env.testing"])]
+        )
     }
 
     @Test("When git cannot tell what it tracks, a synced path it does not ignore gets the reason it got before")
@@ -263,7 +365,7 @@ struct WorkspaceSettingsToolTests {
         let answer = try json(result)
         #expect(answer["waiting"] == nil)
         #expect(answer["not_synced"] == [["path": ".env", "reason": "Add .env to .gitignore to sync it."]])
-        #expect(fixture.preferences.syncPaths?.isEmpty != false && fixture.preferences.pendingSyncPaths.isEmpty)
+        #expect(fixture.preferences.syncPaths?.isEmpty != false && fixture.preferences.pendingLines.isEmpty)
     }
 
     @Test("Each save marks the synced lines that wait anew; a line the user synced before is never marked")
@@ -276,14 +378,17 @@ struct WorkspaceSettingsToolTests {
         let sync = { (path: String) -> LSPAny in ["path": .string(path), "mode": "sync"] }
         _ = await fixture.save(["copy": [sync("own.md"), sync(".env")]])
         #expect(fixture.preferences.syncPaths == ["own.md", ".env"])
-        #expect(fixture.preferences.pendingSyncPaths == [".env"])
+        #expect(fixture.preferences.pendingLines == [".env"])
 
         _ = await fixture.save(["copy": [sync(".local"), sync(".env")]])
-        #expect(fixture.preferences.pendingSyncPaths == [".local", ".env"])
+        #expect(fixture.preferences.pendingLines == [".local", ".env"])
 
+        // Turned copied, the agent's line git sees waits again, now as a copied one.
         _ = await fixture.save(["copy": [sync(".local"), ".env"]])
         #expect(fixture.preferences.syncPaths == [".local"])
-        #expect(fixture.preferences.pendingSyncPaths == [".local"])
+        #expect(fixture.preferences.pendingLines == [".local", ".env"])
+        #expect(fixture.project.workspaceSettings().pendingSync == [".local"])
+        #expect(fixture.project.workspaceSettings().pendingCopy == [".env"])
     }
 
     @Test("Undo takes the marks of the synced lines off, on this Mac and in the project's file")
@@ -295,11 +400,11 @@ struct WorkspaceSettingsToolTests {
             let fixture = try await fixture(root: root)
             _ = await fixture.save(["copy": [["path": ".env", "mode": "sync"]]])
             #expect(fixture.project.workspaceSettings().sync == [".env"])
-            #expect(fixture.preferences.pendingSyncPaths == [".env"])
+            #expect(fixture.preferences.pendingLines == [".env"])
 
             await fixture.app.undoWorkspaceSettings(try #require(fixture.app.workspaceNotices.first))
             #expect(fixture.project.workspaceSettings().sync.isEmpty)
-            #expect(fixture.preferences.pendingSyncPaths.isEmpty)
+            #expect(fixture.preferences.pendingLines.isEmpty)
             #expect(fixture.app.workspaceNotices.isEmpty)
         }
     }
@@ -320,7 +425,7 @@ struct WorkspaceSettingsToolTests {
                 + "and syncs."
             #expect(try json(result)["waiting"] == [["path": ".env", "reason": .string(waits)]])
             #expect(fixture.project.workspaceSettings().sync == ["own.md", ".env"])
-            #expect(fixture.preferences.pendingSyncPaths == [".env"])
+            #expect(fixture.preferences.pendingLines == [".env"])
 
             let again = await fixture.save(["copy": [sync("own.md")]])
             #expect(!again.isError, "\(again.text)")
@@ -337,14 +442,14 @@ struct WorkspaceSettingsToolTests {
             try write(".env", "text\n", in: root)
             let fixture = try await fixture(root: root)
             _ = await fixture.save(["setup": "npm ci", "copy": [["path": ".env", "mode": "sync"]]])
-            #expect(fixture.preferences.pendingSyncPaths == [".env"])
+            #expect(fixture.preferences.pendingLines == [".env"])
             #expect(await fixture.project.ignoreOnThisMac(".env"))
-            #expect(fixture.preferences.pendingSyncPaths.isEmpty)
+            #expect(fixture.preferences.pendingLines.isEmpty)
 
             await fixture.app.undoWorkspaceSettings(try #require(fixture.app.workspaceNotices.first))
             #expect(fixture.app.workspaceNotices.isEmpty)
             let saved = fixture.preferences
-            #expect(saved.pendingCommands == nil && saved.pendingSyncPaths.isEmpty)
+            #expect(saved.pendingCommands == nil && saved.pendingLines.isEmpty)
             #expect(fixture.project.workspaceSettings().sync.isEmpty)
             if let config {
                 let file = root.appending(path: WorkspaceConfig.relativePath)
@@ -651,13 +756,16 @@ struct WorkspaceSettingsToolTests {
         #expect(disk.app.workspaceNotices.count == 1)
     }
 
-    @Test("The folder's summary names a project's synced path that waits for Allow beside its commands")
+    @Test("The folder's summary names a project's synced and copied lines that wait for Allow beside its commands")
     func folderSummaryNamesWaitingSync() async throws {
         let folder = try await folderOnDisk()
         try folder.disk.write(".env", "text\n", in: folder.disk.repo("ivroshe/api"))
+        try folder.disk.write(".env.testing", "text\n", in: folder.disk.repo("ivroshe/api"))
         let saved = await folder.tools.call(
             tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
-            arguments: ["project": "api", "setup": "npm ci", "copy": [["path": ".env", "mode": "sync"]]],
+            arguments: [
+                "project": "api", "setup": "npm ci", "copy": [["path": ".env", "mode": "sync"], ".env.testing"],
+            ],
             agentID: folder.agent
         )
         #expect(!saved.isError, "\(saved.text)")
@@ -669,6 +777,7 @@ struct WorkspaceSettingsToolTests {
         let projects = try #require(try json(summary)["projects"]?.arrayValue)
         let api = try #require(projects.first { $0["project"] == "api" })
         #expect(api["waiting_for_allow"]?["sync"] == [".env"])
+        #expect(api["waiting_for_allow"]?["copy"] == [".env.testing"])
         #expect(api["waiting_for_allow"]?["commands"] == ["setup"])
         #expect(projects.first { $0["project"] == "web" }?["waiting_for_allow"] == nil)
     }

@@ -7,7 +7,7 @@ import Foundation
 
 /// Synced lines of the copy list: the presets a project keeps out of git, a folder switched to synced,
 /// a preset removed and added back from SUGGESTED, a synced folder's edit carried back on Merge, and lines git
-/// sees with Ignore on this Mac.
+/// sees with Ignore on this Mac, synced and copied.
 extension WorkspaceSettingsScenario {
     static let notes = "docs/notes.md"
     static let notesText = "# Notes\n- Ask before you migrate.\n"
@@ -295,6 +295,98 @@ extension WorkspaceSettingsScenario {
         }
     }
 
+    /// Copied lines of the user's own that git sees warn, and Ignore on this Mac hides only their files.
+    ///
+    /// A copied line of the user's own git sees says `Visible to git: workspaces show it as uncommitted`; the
+    /// default line `.env*`, shown once it finds a file, with `.env.example` tracked and `.env.testing` neither
+    /// tracked nor ignored, says
+    /// `1 file visible to git: uncommitted in workspaces` and its link names `.env.testing`. Ignore on this Mac
+    /// puts `/seed.sql`, then only `/.env.testing`, in `.git/info/exclude`: not the pattern, not the tracked file.
+    static func visibleToGitCopyRows(project: ProjectStore, repo: URL, window: NSWindow, s: ScenarioContext)
+        async throws
+    {
+        let seed = "seed.sql"
+        let pattern = ".env*"
+        let testing = ".env.testing"
+        let example = ".env.example"
+        let seedWarning = "Visible to git: workspaces show it as uncommitted"
+        let patternWarning = "1 file visible to git: uncommitted in workspaces"
+        try await s.prepare(
+            "shop tracks \(example) and has \(seed) and \(testing), neither ignored nor tracked; the user copies "
+                + "\(seed) (Add file or folder's open panel is beyond a scenario); \(pattern) is a line by default"
+        ) {
+            // Only the example is committed: agent.env still waits for the user, untracked.
+            try s.disk.write("TOKEN=\n", to: example, in: repo)
+            _ = try await s.disk.git(["add", example], in: repo)
+            _ = try await s.disk.git(["commit", "-q", "-m", "Describe the env"], in: repo)
+            try s.disk.write("TOKEN=test\n", to: testing, in: repo)
+            try s.disk.write("insert into carts values (1);\n", to: seed, in: repo)
+            let shown = project.workspaceSettings()
+            try s.check(shown.copy.contains(pattern), "\(pattern) in the copy list", got: "\(shown.copy)")
+            let saved = project.saveWorkspaceSettings(
+                setup: shown.setup,
+                teardown: shown.teardown,
+                copy: shown.copy + [seed],
+                sync: shown.sync,
+                removedPresets: shown.removedPresets,
+                shown: shown
+            )
+            try s.check(saved, "the copy list saved", got: "refused")
+        }
+
+        try await openSheet(window: window, s: s) {
+            for path in [seed, pattern] { try requireMode(.copy, of: try copyRow(path, in: window, s: s), path) }
+            try ScenarioCheckFailure.requireEqual(try warning(under: seed, in: window, s: s), seedWarning, seed)
+            let shown = try warning(under: pattern, in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(shown, patternWarning, pattern)
+            let link = try ignoreLink(under: pattern, in: window, s: s)
+            let hint = (link.object.accessibilityHelp?() ?? nil) ?? ""
+            try s.check(
+                hint.contains(testing) && !hint.contains(example),
+                "the link of \(pattern) naming \(testing) only",
+                got: hint
+            )
+        }
+        await s.shot("visible-to-git-copied", of: window)
+
+        try await s.step("Click Ignore on this Mac under \(seed)") {
+            try s.user.press(try ignoreLink(under: seed, in: window, s: s))
+        } expect: {
+            let exclude = try s.disk.read(".git/info/exclude", in: repo).split(separator: "\n")
+            let lines = exclude.joined(separator: " | ")
+            try s.check(exclude.contains("/\(seed)"), "/\(seed) in .git/info/exclude", got: lines)
+            try s.check(!s.ui.showsText(seedWarning, in: window), "no warning under \(seed)", got: "still there")
+            try requireMode(.copy, of: try copyRow(seed, in: window, s: s), seed)
+            let shown = try warning(under: pattern, in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(shown, patternWarning, pattern)
+        }
+
+        try await s.step("Click Ignore on this Mac under \(pattern)") {
+            try s.user.press(try ignoreLink(under: pattern, in: window, s: s))
+        } expect: {
+            let exclude = try s.disk.read(".git/info/exclude", in: repo).split(separator: "\n")
+            try s.check(
+                exclude.contains("/\(testing)"),
+                "/\(testing) in .git/info/exclude",
+                got: exclude.joined(separator: " | ")
+            )
+            for line in ["/\(example)", example, pattern, "/\(pattern)"] {
+                try s.check(!exclude.contains(Substring(line)), "no \(line) in .git/info/exclude", got: "there")
+            }
+            try s.check(!s.ui.showsText(patternWarning, in: window), "no warning under \(pattern)", got: "still there")
+            let status = try await s.disk.porcelainStatus(of: repo)
+            for path in [seed, testing] {
+                try s.check(!status.contains(path), "\(path) out of git status", got: status)
+            }
+        }
+
+        try await s.step("Click Done") {
+            try s.user.press(try s.ui.accessibleButton("Done", in: window))
+        } expect: {
+            try s.check(!s.ui.showsText("Only you see these settings.", in: window), "the sheet closed", got: "open")
+        }
+    }
+
     // MARK: - Helpers
 
     /// The warning under the copy line `path`: the first text after its ×.
@@ -302,6 +394,7 @@ extension WorkspaceSettingsScenario {
         let (elements, index) = try afterRow(path, in: window, s: s)
         guard let next = elements[index...].first(where: { $0.role == .staticText }),
             next.name.hasPrefix("Visible to git") || next.name.hasPrefix("Waits for you")
+                || next.name.contains("visible to git")
         else {
             throw ScenarioCheckFailure(expected: "a warning under \(path)", actual: s.ui.buttonSummary(in: window))
         }

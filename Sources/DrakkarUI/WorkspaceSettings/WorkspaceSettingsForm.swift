@@ -25,11 +25,15 @@ struct WorkspaceCopyRow: Identifiable, Hashable {
     var meta = ""
     /// True when the line may be synced: one path git ignores.
     var canSync = false
-    /// True for a synced line the main checkout has and git neither tracks nor ignores: new workspaces do
-    /// not get it, and the row offers Ignore on this Mac.
+    /// True for a line whose files the main checkout has and git neither tracks nor ignores.
+    ///
+    /// Synced, new workspaces do not get it; copied, they show it as uncommitted. The row offers Ignore on
+    /// this Mac.
     var isVisibleToGit = false
     /// True for a line ``isVisibleToGit`` an agent saved: it waits for the user's Allow.
     var awaitsAllow = false
+    /// The files of a copied line git sees, which Ignore on this Mac hides; empty for a synced line.
+    var visiblePaths: [String] = []
 
     var id: String { "\(kind.rawValue):\(pattern)" }
 
@@ -254,7 +258,7 @@ final class WorkspaceSettingsForm {
         factsReads += 1
         let read = factsReads
         let paths = draft.rows.map(\.path)
-        let facts = await project.copyListFacts(for: paths)
+        let facts = await project.copyListFacts(for: paths, copied: draft.list.copied)
         let agents = project.agents
         let found = await project.copyMatches(paths + agents.presets.map(\.path))
         // Re-check after await: a later read, for lines added meanwhile, has the last word.
@@ -291,12 +295,16 @@ final class WorkspaceSettingsForm {
         order?.removeAll { $0 == row.orderKey }
     }
 
-    /// Ignore on this Mac: adds a synced line git sees to the repository's `info/exclude`; the row turns
-    /// plain once the facts are read again.
+    /// Ignore on this Mac: adds a synced line git sees, or the files of a copied one the row shows, to the
+    /// repository's `info/exclude`; the row turns plain once the facts are read again.
     func ignoreOnThisMac(_ row: WorkspaceCopyRow) {
         guard let project, row.isVisibleToGit else { return }
         Task {
-            guard await project.ignoreOnThisMac(row.pattern) else { return }
+            switch row.mode {
+            case .sync: await project.ignoreOnThisMac(row.pattern)
+            case .copy: await project.ignoreOnThisMac(copyLine: row.pattern, paths: row.visiblePaths)
+            }
+            // Read even after a failure: a copied line may have hidden some of its files.
             await refreshFacts()
         }
     }
@@ -537,19 +545,21 @@ final class WorkspaceSettingsForm {
     }
 
     /// Allow of the project's box, here or on the folder's item: its commands as the box shows them
-    /// (``ProjectStore/allowWaitingSettings(commands:edited:sync:)``), and the synced lines `sync`.
+    /// (``ProjectStore/allowWaitingSettings(commands:edited:sync:copy:)``), the synced lines `sync` and the
+    /// copied lines `copy`.
     ///
     /// The edits Allow saved are no longer edits: Done does not save them again, Cancel keeps them.
     ///
     /// - Parameters:
     ///   - commands: The waiting commands the box showed; `nil` when it showed none.
     ///   - sync: The synced lines the box showed as waiting.
+    ///   - copy: The copied lines the box showed as waiting, with the files it showed.
     /// - Returns: False when the commands changed since they were shown or a line was not ignored.
     @discardableResult
-    func allow(commands: WorkspaceCommands?, sync: [String]) async -> Bool {
+    func allow(commands: WorkspaceCommands?, sync: [String], copy: [CopyLinePaths] = []) async -> Bool {
         guard let project else { return false }
         let edited = commands == nil ? [:] : editedWaitingCommands
-        let allowed = await project.allowWaitingSettings(commands: commands, edited: edited, sync: sync)
+        let allowed = await project.allowWaitingSettings(commands: commands, edited: edited, sync: sync, copy: copy)
         // Re-read after await: only an edit still as it was sent and now saved stops being one.
         if !edited.isEmpty { draft.allowSaved(edited, fresh: project.workspaceSettings()) }
         return allowed

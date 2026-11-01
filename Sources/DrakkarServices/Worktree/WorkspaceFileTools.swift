@@ -28,14 +28,25 @@ package struct AgentCopyFiles: Sendable, Hashable {
     package var patterns: [String]
     /// The paths the project syncs (``WorkspaceCopyList/syncedRoots``): linked to the parent's.
     package var synced: [String]
+    /// The copied lines an agent saved that wait for the user's Allow while git sees their files
+    /// (``ProjectWorkspaceSettings/markedCopyLines(_:)``): what the parent's git sees of them is not copied.
+    package var marked: [String]
     /// True when the hook reused a copy it made before: it gets the links only.
     package var reused: Bool
 
-    package init(copy: URL, project: URL, patterns: [String], synced: [String] = [], reused: Bool = false) {
+    package init(
+        copy: URL,
+        project: URL,
+        patterns: [String],
+        synced: [String] = [],
+        marked: [String] = [],
+        reused: Bool = false
+    ) {
         self.copy = copy
         self.project = project
         self.patterns = patterns
         self.synced = synced
+        self.marked = marked
         self.reused = reused
     }
 }
@@ -65,13 +76,27 @@ package protocol WorkspaceFileTools: Sendable {
     /// A folder with any tracked file counts as tracked. When git cannot tell, none is.
     func visibleToGit(_ paths: [String], in project: URL) async -> Set<String>
 
+    /// Returns the untracked files and folders of the main checkout each copied line brings into new
+    /// workspaces that git does not ignore: an agent may commit them there.
+    ///
+    /// A line's paths are those it matches that the whole list copies too, so a `!` line keeps its
+    /// paths out of the others', and a line without `/`, such as `.env`, finds `sub/.env` as well. A
+    /// folder matched whole is one path ending with `/`; a folder git tracks files in gives its own
+    /// untracked files. `!` lines have none.
+    ///
+    /// - Parameters:
+    ///   - lines: The copied lines of the copy list, in gitignore syntax.
+    ///   - project: Root of the main checkout.
+    /// - Returns: The paths, sorted, of each line that has any, by the line as given; `nil` when git cannot tell.
+    func visibleCopyPaths(_ lines: [String], in project: URL) async -> [String: [String]]?
+
     /// Returns those of `paths`, relative to the project, that git tracks there: such a path cannot be synced.
     ///
     /// A folder with any tracked file counts as tracked. `nil` when git cannot tell.
     func trackedPaths(_ paths: [String], in project: URL) async -> Set<String>?
 
     /// Adds `/<path>` to the repository's `info/exclude`, shared by all its worktrees, unless it is there;
-    /// nothing is committed.
+    /// nothing is committed. The line names only that path, whatever characters its name has.
     ///
     /// - Parameters:
     ///   - path: A path relative to the root, such as `CLAUDE.local.md`.
@@ -93,8 +118,8 @@ package protocol WorkspaceFileTools: Sendable {
     func drakkarFolder(in project: URL) async -> DrakkarFolderFiles
 
     /// Links `request.synced` of the workspace an agent's copy was made from into it (``AgentFileLinks``),
-    /// then, unless the copy is reused, copies the files `request.patterns` names from there, and that
-    /// workspace's `.drakkar/` when the copy has none.
+    /// then, unless the copy is reused, copies the files `request.patterns` names from there, but those of
+    /// `request.marked` that workspace's git sees, and that workspace's `.drakkar/` when the copy has none.
     ///
     /// A synced root not linked because git would see the link is cloned with the copied files instead:
     /// its edits then stay in the copy, but the agent has the files.
@@ -155,6 +180,22 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         } catch {
             Self.log.error("Cannot tell what git sees: \(String(describing: error), privacy: .private)")
             return []
+        }
+    }
+
+    @concurrent
+    package func visibleCopyPaths(_ lines: [String], in project: URL) async -> [String: [String]]? {
+        let lines = lines.filter { !$0.isEmpty }
+        guard !lines.isEmpty else { return [:] }
+        do {
+            let copied = try await copier.matchingUntracked(lines, in: project)
+            guard !copied.isEmpty else { return [:] }
+            return try await copier.visibleUntracked(lines, among: copied, in: project)
+        } catch {
+            Self.log.error(
+                "Cannot tell what git sees of the copy list: \(String(describing: error), privacy: .private)"
+            )
+            return nil
         }
     }
 
@@ -253,7 +294,14 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
             patterns.append("/\(DrakkarFolder.name)/")
         }
         let linked = request.synced.map(WorkspaceCopyList.normalizedPath).filter { !visible.contains($0) }
-        let result = await copier.copy(patterns, from: parent, to: request.copy, synced: linked, progress: nil)
+        let result = await copier.copy(
+            patterns,
+            from: parent,
+            to: request.copy,
+            synced: linked,
+            marked: request.marked,
+            progress: nil
+        )
         return CopiedFiles(copied: result.copied, failures: result.failures)
     }
 

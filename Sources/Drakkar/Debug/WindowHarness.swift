@@ -36,7 +36,7 @@ import Synchronization
 /// fullsetup-menu-stop (ring-buffer's while its full setup runs: Stop full setup), fullsetupfailed
 /// (ring-buffer's full setup exited with 1: the strip under its claude), synced (Workspace settings of a project that keeps `CLAUDE.md` and `.claude/` out
 /// of git, with a copied `Vendor/`), synced-docs (the same with `docs/` synced), synced-notignored (the same
-/// with `notes/`, which git does not ignore, copied), synced-add (both presets removed, the menu of Add file
+/// with `notes/`, which git sees, copied: Ignore on this Mac under it), synced-add (both presets removed, the menu of Add file
 /// or folder open), synced-project (the list in `.drakkar/workspace.json`, read-only), shareddb-dialog and shareddb-strip (a `.env` that names a database, no setup),
 /// rowmenu (docs-update's tab closed, its row clicked: sessions to continue) and rowmenu-main (the
 /// main checkout's tabs closed, its row clicked: no sessions), context (status line updates: ring-buffer's
@@ -76,8 +76,7 @@ final class WindowHarness {
             withSessions: state.hasPrefix("rowmenu"),
             realCommandLines: state == "closepane-live",
             asksFirstWorkspaceSetup: state == "setupquestion",
-            visibleToGit: state == "wssettings-visible"
-                ? ["CLAUDE.local.md"] : state.hasPrefix("multi-wssettings-waits") ? [".env", ".env.local"] : [],
+            visibleToGit: Self.visibleToGit(in: state),
             backlog: BacklogHarness.storage(for: state),
             losesHookServer: state == "notices-history"
         )
@@ -96,6 +95,16 @@ final class WindowHarness {
             gitFeature = nil
         }
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks, projectList: welcome)
+    }
+
+    /// The files git neither tracks nor ignores in `state`, until Ignore on this Mac.
+    private static func visibleToGit(in state: String) -> Set<String> {
+        switch state {
+        case "wssettings-visible": ["CLAUDE.local.md"]
+        case "synced-notignored": ["notes"]
+        case _ where state.hasPrefix("multi-wssettings-waits"): [".env", ".env.local", ".env.testing"]
+        default: []
+        }
     }
 
     func show() {
@@ -1185,7 +1194,8 @@ final class WindowHarness {
     ///
     /// multi-wssettings on the folder itself, as its menu opens them; multi-wssettings-api on api;
     /// multi-wssettings-list on api with the project list open. After claude saved commands and a synced
-    /// `.env` git sees in api and web: multi-wssettings-waits on the folder (two boxes),
+    /// `.env` git sees in api and web, and in web a copied `.env.testing` git sees too: multi-wssettings-waits
+    /// on the folder (two boxes),
     /// multi-wssettings-waits-list the same with the project list open, multi-wssettings-waits-api on api
     /// (`Waits for you: git sees it` under `.env`), multi-wssettings-waits-one on the folder with only web
     /// waiting.
@@ -1203,8 +1213,8 @@ final class WindowHarness {
     }
 
     /// claude's `save_workspace_settings` in api and web, as after Ask claude to set up all projects: new
-    /// commands and a synced file git neither tracks nor ignores, both waiting for the user; web alone in
-    /// multi-wssettings-waits-one.
+    /// commands and a synced file git neither tracks nor ignores, in web a copied one too, all waiting for
+    /// the user; web alone in multi-wssettings-waits-one.
     private func saveWaitingSettings(_ ivroshe: ProjectStore) async {
         let compose = "docker compose -p $DRAKKAR_WORKSPACE_KEY"
         let saves = [
@@ -1221,28 +1231,34 @@ final class WindowHarness {
                 project: "web",
                 file: ".env.local",
                 copied: "node_modules/",
+                visibleCopied: ".env.testing",
                 arguments: ["setup": "pnpm install --frozen-lockfile"]
             ),
         ]
         for save in saves where state != "multi-wssettings-waits-one" || save.project == "web" {
             let folder = path("\(DemoMultiRepo.rootName)/\(save.project)")
-            FileManager.default.createFile(
-                atPath: folder.appending(path: save.file).path(percentEncoded: false),
-                contents: Data("APP_KEY=\n".utf8)
-            )
+            for file in [save.file] + (save.visibleCopied.map { [$0] } ?? []) {
+                FileManager.default.createFile(
+                    atPath: folder.appending(path: file).path(percentEncoded: false),
+                    contents: Data("APP_KEY=\n".utf8)
+                )
+            }
             var arguments = save.arguments
             arguments["project"] = .string(save.project)
-            arguments["copy"] = .array([["path": .string(save.file), "mode": "sync"], .string(save.copied)])
+            let copied = ([save.copied] + (save.visibleCopied.map { [$0] } ?? [])).map { LSPAny.string($0) }
+            arguments["copy"] = .array([["path": .string(save.file), "mode": "sync"]] + copied)
             await callTool(WorkspaceSettingsMCPTools.saveWorkspaceSettings, arguments, from: ivroshe)
         }
         await settle()
     }
 
-    /// claude's save in a project of the folder: its commands, a synced file git sees and a copied line.
+    /// claude's save in a project of the folder: its commands, a synced file git sees, a copied line and
+    /// maybe a copied file git sees.
     private struct WaitingSave {
         var project: String
         var file: String
         var copied: String
+        var visibleCopied: String?
         var arguments: [String: LSPAny]
     }
 
@@ -1955,8 +1971,8 @@ private actor DemoHookServer: HookServer {
 }
 
 /// What the demo project's git would say about its files: the agent roots, `vendor/` and `docs/` on disk are
-/// ignored, except the roots git sees until Ignore on this Mac, and an ignored `vendor/` of 133 MB is not
-/// copied unless the copy list names it.
+/// ignored, except the roots git sees until Ignore on this Mac, which a copied line naming one finds too, and
+/// an ignored `vendor/` of 133 MB is not copied unless the copy list names it.
 private final class DemoWorkspaceFiles: WorkspaceFileTools {
     private let visible: Mutex<Set<String>>
 
@@ -1977,6 +1993,16 @@ private final class DemoWorkspaceFiles: WorkspaceFileTools {
     func visibleToGit(_ paths: [String], in project: URL) async -> Set<String> {
         let visible = visible.withLock { $0 }
         return Set(paths.filter { visible.contains($0) && Self.exists($0, in: project) })
+    }
+
+    func visibleCopyPaths(_ lines: [String], in project: URL) async -> [String: [String]]? {
+        let visible = visible.withLock { $0 }
+        var found: [String: [String]] = [:]
+        for line in lines {
+            let path = WorkspaceCopyList.normalizedPath(line)
+            if visible.contains(path), Self.exists(path, in: project) { found[line] = [path] }
+        }
+        return found
     }
 
     func trackedPaths(_ paths: [String], in project: URL) async -> Set<String>? { [] }

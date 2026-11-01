@@ -113,7 +113,7 @@ final class WorkspaceSettingsSelection {
 
     // MARK: - The list
 
-    /// `folder`, `setup` or `no setup` beside each entry, `waits` for a project with commands or synced lines
+    /// `folder`, `setup` or `no setup` beside each entry, `waits` for a project with commands or lines
     /// waiting for the user; a project shown so far by what its Setup holds now.
     func mark(of index: Int) -> String {
         switch choices[index].kind {
@@ -170,16 +170,17 @@ final class WorkspaceSettingsSelection {
         }
     }
 
-    /// Reads again what the project at `index` waits for: its commands, and its synced lines git still sees.
+    /// Reads again what the project at `index` waits for: its commands, and its lines git still sees.
     func readWaits(of index: Int) async {
         guard choices.indices.contains(index), case .project = choices[index].kind else { return }
         let store = choices[index].store
         let read = (waitReads[index] ?? 0) + 1
         waitReads[index] = read
         let sync = await store.syncAwaitingAllow()
+        let copy = await store.copyAwaitingAllow()
         // Re-check after await: a later read has the last word.
         guard waitReads[index] == read else { return }
-        show(ProjectWaits(commands: store.workspaceSettings().pending, sync: sync), of: index)
+        show(ProjectWaits(commands: store.workspaceSettings().pending, sync: sync, copy: copy), of: index)
     }
 
     /// Shows `waits` as what the project at `index` waits for; the folder itself waits for nothing.
@@ -188,7 +189,7 @@ final class WorkspaceSettingsSelection {
         self.waits[index] = waits.isEmpty ? nil : waits
     }
 
-    /// Allow of a project's box: its commands and synced lines, exactly as the box shows them.
+    /// Allow of a project's box: its commands and lines, exactly as the box shows them.
     func allow(_ project: WaitingProject) {
         Task { await allowNow([project]) }
     }
@@ -205,10 +206,15 @@ final class WorkspaceSettingsSelection {
     func allowNow(_ projects: [WaitingProject]) async {
         for project in projects where choices.indices.contains(project.index) {
             let commands = project.waits.commands?.commands
+            let waits = project.waits
             if let form = forms[project.index] {
-                await form.allow(commands: commands, sync: project.waits.sync)
+                await form.allow(commands: commands, sync: waits.sync, copy: waits.copy)
             } else {
-                await choices[project.index].store.allowWaitingSettings(commands: commands, sync: project.waits.sync)
+                await choices[project.index].store.allowWaitingSettings(
+                    commands: commands,
+                    sync: waits.sync,
+                    copy: waits.copy
+                )
             }
             await readWaits(of: project.index)
         }
@@ -222,14 +228,23 @@ final class WorkspaceSettingsSelection {
     }
 }
 
-/// What a project of the folder waits for the user: the commands it would run and its synced lines git sees.
+/// What a project of the folder waits for the user: the commands it would run and its lines git sees.
 struct ProjectWaits: Hashable {
     /// The commands waiting for Allow; `nil` for none.
     var commands: WorkspaceCommandsAwaitingAllow?
     /// The synced lines an agent saved that git still sees (``ProjectStore/syncAwaitingAllow()``).
     var sync: [String] = []
+    /// The copied lines an agent saved whose files git still sees, with those files
+    /// (``ProjectStore/copyAwaitingAllow()``).
+    var copy: [CopyLinePaths] = []
 
-    var isEmpty: Bool { commands == nil && sync.isEmpty }
+    var isEmpty: Bool { commands == nil && sync.isEmpty && copy.isEmpty }
+
+    /// The files of ``copy`` in its order, each once: two lines may find the same file.
+    var copiedPaths: [String] {
+        var seen = Set<String>()
+        return copy.flatMap(\.paths).filter { seen.insert($0).inserted }
+    }
 }
 
 /// A box on the folder's item: a project that waits for the user.

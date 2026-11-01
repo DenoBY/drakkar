@@ -41,6 +41,9 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     /// The synced lines an agent saved while git saw them, in the order of ``sync``: each waits for the
     /// user's Allow while git still sees it (``CopyListFacts/awaitsAllow(_:)``).
     package var pendingSync: [String] = []
+    /// The copied lines an agent saved while git saw files they name, as written, in the order of ``copy``:
+    /// each waits for the user's Allow while git still sees any (``CopyListFacts/awaitsAllow(copyLine:)``).
+    package var pendingCopy: [String] = []
     /// Every agent's presets of the copy list (``AgentRegistry/presets``).
     package var presets: [SyncPreset] = AgentAdapters.registry.presets
     /// The agents' copy-list files read when the project has no `.drakkar/workspace.json` list
@@ -159,11 +162,12 @@ extension ProjectStore {
             approvable: approvable,
             origin: settings.commandSource.origin
         )
-        let marked = Set(preferences.pendingSyncPaths)
         snapshot.presets = settings.presets
         snapshot.copyListFile = settings.copyListFile
         snapshot.copyListFiles = services.agents.copyListFiles
-        snapshot.pendingSync = settings.sync.filter(marked.contains)
+        let marked = snapshot.copyList.rows(marked: preferences.pendingLines)
+        snapshot.pendingSync = marked.filter { $0.mode == .sync }.map(\.path)
+        snapshot.pendingCopy = marked.filter { $0.mode == .copy }.map(\.path)
         switch settings.commandSource {
         case .repository(let commands):
             snapshot.source = .repoFile
@@ -306,18 +310,20 @@ extension ProjectStore {
                 entry[keyPath: Self.own(command)] = command.pick(setup: setup, teardown: teardown, fullSetup: fullSetup)
             }
             entry.copyPaths = copy == services.agents.defaultCopy ? nil : copy
-            if let sync {
-                let list = WorkspaceCopyList(
-                    copied: copy,
-                    synced: sync,
-                    removedPresets: removedPresets,
-                    presets: services.agents.presets
-                )
+            let list = WorkspaceCopyList(
+                copied: copy,
+                synced: sync ?? current.sync,
+                removedPresets: sync == nil ? current.removedPresets : removedPresets,
+                presets: services.agents.presets
+            )
+            if sync != nil {
                 entry.syncPaths = list.synced
                 entry.removedPresets = list.removedPresets
-                // A line removed or turned copied no longer waits for Allow.
-                entry.pendingSyncPaths.removeAll { !list.synced.contains($0) }
             }
+            // A mark stays only on a line still there in its mode: one removed or turned to the other mode is
+            // the user's own now.
+            let marked = Set(current.copyList.rows(marked: entry.pendingLines))
+            entry.pendingLines = list.rows.filter(marked.contains).map(\.path)
         }
         if typed.contains(.setup) { setupCommand = setup }
         workspaceConfigRevision += 1

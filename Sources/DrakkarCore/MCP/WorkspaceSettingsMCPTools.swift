@@ -7,8 +7,9 @@ import Foundation
 /// The caller is the agent of a Drakkar pane, whichever agent it is; the settings are those of that
 /// pane's project, or in a folder of several repositories those of the project `project` names.
 /// `save_workspace_settings` saves where the project keeps them now, on this Mac or in
-/// `.drakkar/workspace.json`. The copy list applies at once; the commands are kept apart from
-/// the user's own commands and do not run until the user allows them in Drakkar. `workspace_settings` and
+/// `.drakkar/workspace.json`. The copy list applies at once, but for entries whose files git sees, which wait
+/// for the user's Allow; the commands are kept apart from the user's own commands and do not run until the
+/// user allows them in Drakkar. `workspace_settings` and
 /// `workspace_setup_guide` change nothing; `run_workspace_setup` and `try_workspace_setup` run only a setup
 /// the user allowed.
 package enum WorkspaceSettingsMCPTools {
@@ -50,9 +51,9 @@ package enum WorkspaceSettingsMCPTools {
                     + "list of untracked files and folders new workspaces and agent copies get. Use only when "
                     + "the user asks you, the agent, to set up workspaces for this project, or Drakkar's workspace "
                     + "setup request does. Read workspace_setup_guide first. Saves where the project keeps its "
-                    + "workspace settings: on this Mac or in .drakkar/workspace.json. The copy list applies at once; "
-                    + "the commands wait for the user's Allow in Drakkar before they run. A field you leave out "
-                    + "stays as it is.",
+                    + "workspace settings: on this Mac or in .drakkar/workspace.json. The copy list applies at once, "
+                    + "but for entries whose files git sees, which wait for the user's Allow; the commands wait for "
+                    + "the user's Allow in Drakkar before they run. A field you leave out stays as it is.",
                 inputSchema: [
                     "type": "object",
                     "properties": [
@@ -101,7 +102,7 @@ package enum WorkspaceSettingsMCPTools {
                                     + "such as `.env*` or `vendor/`; an object gives the mode: {\"path\": \"notes/\", "
                                     + "\"mode\": \"sync\"} (or \"copy\"). \(presets) you leave out keep their mode. "
                                     + "A sync entry Drakkar cannot "
-                                    + "sync is not saved, one that waits for the user's Allow is, and the answer "
+                                    + "sync is not saved, an entry that waits for the user's Allow is, and the answer "
                                     + "names both. .drakkar/ is left out: Drakkar brings it itself."
                             ),
                         ],
@@ -114,7 +115,7 @@ package enum WorkspaceSettingsMCPTools {
                 description: "Read-only: this project's Drakkar workspace settings as Drakkar applies them (where "
                     + "they are stored, setup, full setup, teardown, the copy list with each entry's mode, \(presets) "
                     + "synced without an entry or removed, what Drakkar brings into workspaces itself, commands and "
-                    + "synced paths waiting for the user's Allow) and the last setup, full setup and teardown run of each workspace "
+                    + "copy entries waiting for the user's Allow) and the last setup, full setup and teardown run of each workspace "
                     + "(outcome, duration, the end of the output). In a folder of several repositories without "
                     + "project: the folder's own and each project's place in the folder, ports, whether it has a "
                     + "setup and its last runs. Use when the user "

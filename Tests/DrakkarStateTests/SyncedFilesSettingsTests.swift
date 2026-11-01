@@ -138,7 +138,7 @@ struct SyncedFilesSettingsTests {
         for path in [".env", "notes/todo.md", "docs/readme.md", "own.md"] { try write(path, "text\n", in: root) }
         project.updatePreferences { entry in
             entry.syncPaths = [".env", "notes", "docs", "own.md"]
-            entry.pendingSyncPaths = [".env", "notes", "docs", "gone"]
+            entry.pendingLines = [".env", "notes", "docs", "gone"]
         }
         let shown = project.workspaceSettings()
         #expect(shown.pendingSync == [".env", "notes", "docs"])
@@ -150,7 +150,7 @@ struct SyncedFilesSettingsTests {
         let revision = project.workspaceConfigRevision
         #expect(await project.ignoreOnThisMac(".env"))
         #expect(project.workspaceConfigRevision == revision + 1)
-        #expect(project.app?.preferences(for: root).pendingSyncPaths == ["notes", "docs", "gone"])
+        #expect(project.app?.preferences(for: root).pendingLines == ["notes", "docs", "gone"])
         #expect(await project.syncAwaitingAllow() == ["notes", "docs"])
 
         var draft = WorkspaceSettingsDraft(project.workspaceSettings())
@@ -165,7 +165,7 @@ struct SyncedFilesSettingsTests {
                 shown: draft.snapshot
             )
         )
-        #expect(project.app?.preferences(for: root).pendingSyncPaths.isEmpty == true)
+        #expect(project.app?.preferences(for: root).pendingLines.isEmpty == true)
         #expect(await project.syncAwaitingAllow().isEmpty)
     }
 
@@ -177,7 +177,7 @@ struct SyncedFilesSettingsTests {
         for path in [".env", "notes/todo.md"] { try write(path, "text\n", in: root) }
         project.updatePreferences { entry in
             entry.syncPaths = [".env"]
-            entry.pendingSyncPaths = [".env"]
+            entry.pendingLines = [".env"]
             entry.pendingCommands = PendingWorkspaceCommands(
                 by: .agent(.claude),
                 setup: "npm ci",
@@ -191,7 +191,7 @@ struct SyncedFilesSettingsTests {
         // The agent saves another synced path after the box showed.
         project.updatePreferences { entry in
             entry.syncPaths = [".env", "notes"]
-            entry.pendingSyncPaths = [".env", "notes"]
+            entry.pendingLines = [".env", "notes"]
         }
         let changed = WorkspaceCommands(setup: "make", teardown: nil, files: commands.files)
         #expect(await !project.allowWaitingSettings(commands: changed, sync: paths))
@@ -202,10 +202,116 @@ struct SyncedFilesSettingsTests {
         #expect(project.workspaceConfigRevision > revision)
         let saved = try #require(project.app?.preferences(for: root))
         #expect(saved.pendingCommands == nil && saved.setupCommand == "npm ci")
-        #expect(saved.pendingSyncPaths == ["notes"])
+        #expect(saved.pendingLines == ["notes"])
         #expect(await project.syncAwaitingAllow() == ["notes"])
         let exclude = try String(contentsOf: root.appending(path: ".git/info/exclude"), encoding: .utf8)
         #expect(exclude.contains("/.env") && !exclude.contains("/notes"))
+    }
+
+    @Test("A copied line an agent saved waits while git sees its files; Ignore on this Mac hides only those files")
+    func pendingCopyMarks() async throws {
+        let (project, harness) = try await project(gitignore: "")
+        defer { withExtendedLifetime(harness) {} }
+        let root = project.project.root
+        for path in [".env.example", ".env.testing"] { try write(path, "KEY=1\n", in: root) }
+        try await git(["add", ".gitignore", ".env.example"], in: root)
+        project.updatePreferences { entry in
+            entry.copyPaths = [".env*", "/.env.testing"]
+            // A mark names a copied line exactly as written: `.env.testing` is not `/.env.testing`.
+            entry.pendingLines = [".env*", ".env.testing"]
+        }
+        let shown = project.workspaceSettings()
+        #expect(shown.pendingCopy == [".env*"] && shown.pendingSync.isEmpty)
+        let facts = await project.copyListFacts(for: shown.copy, copied: shown.copy)
+        #expect(facts.copyVisibleToGit == [".env*": [".env.testing"], "/.env.testing": [".env.testing"]])
+        #expect(facts.awaitsAllow(copyLine: ".env*") && !facts.awaitsAllow(copyLine: "/.env.testing"))
+        #expect(!facts.awaitsAllow(".env*"))
+        #expect(await project.copyAwaitingAllow() == [CopyLinePaths(line: ".env*", paths: [".env.testing"])])
+
+        let revision = project.workspaceConfigRevision
+        #expect(await project.ignoreOnThisMac(copyLine: ".env*", paths: facts.visiblePaths(copyLine: ".env*")))
+        #expect(project.workspaceConfigRevision == revision + 1)
+        #expect(try excludedEnvLines(in: root) == ["/.env.testing"])
+        #expect(project.app?.preferences(for: root).pendingLines == [".env.testing"])
+        #expect(await project.copyAwaitingAllow().isEmpty)
+        #expect(await project.copyListFacts(for: shown.copy, copied: shown.copy).copyVisibleToGit.isEmpty)
+    }
+
+    @Test("A copied line without a slash hides the file it finds deeper in the project")
+    func copyAtAnyDepth() async throws {
+        let (project, harness) = try await project(gitignore: "")
+        defer { withExtendedLifetime(harness) {} }
+        let root = project.project.root
+        try write("sub/.env", "KEY=1\n", in: root)
+        let facts = await project.copyListFacts(for: [".env"], copied: [".env"])
+        #expect(facts.visiblePaths(copyLine: ".env") == ["sub/.env"])
+        #expect(await project.ignoreOnThisMac(copyLine: ".env", paths: facts.visiblePaths(copyLine: ".env")))
+        #expect(try excludedEnvLines(in: root) == ["/sub/.env"])
+    }
+
+    @Test("A ! line keeps its files out of a copied glob's: Ignore on this Mac leaves them to git")
+    func copyNegation() async throws {
+        let (project, harness) = try await project(gitignore: "")
+        defer { withExtendedLifetime(harness) {} }
+        let root = project.project.root
+        for path in [".env.testing", ".env.local"] { try write(path, "KEY=1\n", in: root) }
+        let facts = await project.copyListFacts(for: [".env*", "!.env.local"], copied: [".env*", "!.env.local"])
+        #expect(facts.copyVisibleToGit == [".env*": [".env.testing"]])
+        #expect(await project.ignoreOnThisMac(copyLine: ".env*", paths: facts.visiblePaths(copyLine: ".env*")))
+        #expect(try excludedEnvLines(in: root) == ["/.env.testing"])
+    }
+
+    @Test("Allow of the box hides the files it showed of a waiting copied line, not one found since")
+    func allowWaitingCopy() async throws {
+        let (project, harness) = try await project(gitignore: "")
+        defer { withExtendedLifetime(harness) {} }
+        let root = project.project.root
+        try write(".env.testing", "KEY=1\n", in: root)
+        project.updatePreferences { entry in
+            entry.copyPaths = [".env*", "notes/"]
+            entry.pendingLines = [".env*"]
+        }
+        let shown = await project.copyAwaitingAllow()
+        #expect(shown == [CopyLinePaths(line: ".env*", paths: [".env.testing"])])
+        try write(".env.staging", "KEY=2\n", in: root)
+        // A line the box did not show as waiting is not the box's to hide.
+        let notWaiting = CopyLinePaths(line: "notes/", paths: ["notes/"])
+        #expect(await project.allowWaitingSettings(commands: nil, sync: [], copy: shown + [notWaiting]))
+        #expect(try excludedEnvLines(in: root) == ["/.env.testing"])
+        let exclude = try String(contentsOf: root.appending(path: ".git/info/exclude"), encoding: .utf8)
+        #expect(!exclude.contains("/notes"))
+        #expect(project.app?.preferences(for: root).pendingLines.isEmpty == true)
+    }
+
+    @Test("Done keeps a mark only on a line still there in its mode: switched or removed, the line is the user's")
+    func marksAfterDone() async throws {
+        let (project, harness) = try await project(gitignore: "")
+        defer { withExtendedLifetime(harness) {} }
+        let root = project.project.root
+        project.updatePreferences { entry in
+            entry.syncPaths = ["notes", "docs"]
+            entry.copyPaths = [".env*", "keep.txt", "gone*"]
+            entry.pendingLines = ["notes", "docs", ".env*", "keep.txt", "gone*"]
+        }
+        var draft = WorkspaceSettingsDraft(project.workspaceSettings())
+        #expect(draft.snapshot.pendingSync == ["notes", "docs"])
+        #expect(draft.snapshot.pendingCopy == [".env*", "keep.txt", "gone*"])
+        // A synced line turned copied keeps its text, which a copied mark would name as written.
+        draft.setMode(.copy, of: "notes")
+        draft.setMode(.sync, of: "keep.txt")
+        draft.removeRow("gone*")
+        #expect(
+            project.saveWorkspaceSettings(
+                setup: nil,
+                fullSetup: nil,
+                teardown: nil,
+                list: draft.list,
+                shown: draft.snapshot
+            )
+        )
+        #expect(project.app?.preferences(for: root).pendingLines == ["docs", ".env*"])
+        let saved = project.workspaceSettings()
+        #expect(saved.pendingSync == ["docs"] && saved.pendingCopy == [".env*"])
     }
 
     @Test("Merge refuses a branch that adds a link at a synced line of the project")
@@ -226,6 +332,12 @@ struct SyncedFilesSettingsTests {
         #expect(refusal == .addsAgentFileLink(path: "docs/private", target: "main"))
         project.updatePreferences { $0.syncPaths = [] }
         #expect(try await review.agentLinkRefusal(merging: "linked", into: "main", in: root) == nil)
+    }
+
+    /// The lines of the repository's `info/exclude` that name env files; Drakkar writes others of its own.
+    private func excludedEnvLines(in root: URL) throws -> [String] {
+        try String(contentsOf: root.appending(path: ".git/info/exclude"), encoding: .utf8)
+            .split(separator: "\n").filter { !$0.hasPrefix("#") && $0.contains(".env") }.map(String.init)
     }
 
     private func write(_ path: String, _ text: String, in root: URL) throws {

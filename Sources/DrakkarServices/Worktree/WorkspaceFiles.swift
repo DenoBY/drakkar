@@ -101,21 +101,62 @@ package enum WorkspaceFiles {
     /// Adds `/<path>` to `info/exclude` unless that line is there: git then ignores the file or folder at
     /// `path` of the root in every worktree of the repository, and nothing is committed.
     ///
-    /// No `/` at the end, so the line also hides a link of that name. Same safety as
+    /// No `/` at the end, so the line also hides a link of that name. The name is written as it is
+    /// (``excludeLine(for:)``), so a file named `app/[slug]/x.local.ts` hides only itself. Same safety as
     /// ``setExcluded(_:excludeFile:)``.
     ///
     /// - Parameters:
     ///   - path: A path relative to the repository root, such as `CLAUDE.local.md`.
     ///   - excludeFile: The repository's `info/exclude`, which may not exist.
-    /// - Throws: `WorkspaceFilesError.readFailed` or `writeFailed`.
+    /// - Throws: `WorkspaceFilesError.writeFailed` for a path with a line break, which no line can name;
+    ///   `readFailed` or `writeFailed` as ``setExcluded(_:excludeFile:)``.
     @concurrent
     package static func excludePath(_ path: String, excludeFile: URL) async throws {
-        let line = "/" + path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        try await edit(excludeFile, line: line, present: true) { existing in
-            var pattern = Substring(existing)
-            while pattern.last == " " { pattern.removeLast() }
-            return pattern == line
+        guard !path.contains(where: \.isNewline) else {
+            throw WorkspaceFilesError.writeFailed(
+                path: excludeFile.path(percentEncoded: false),
+                reason: "a name with a line break cannot be written there"
+            )
         }
+        let line = excludeLine(for: path)
+        try await edit(excludeFile, line: line, present: true) { existing in
+            withoutTrailingSpaces(existing) == line
+        }
+    }
+
+    /// The line of `info/exclude` that names exactly the file or folder at `path` of the root: `/` in
+    /// front, and the characters git would read as a pattern (`\`, `*`, `?`, `[`), a leading `#` or `!`
+    /// and trailing spaces escaped with `\`.
+    static func excludeLine(for path: String) -> String {
+        let bare = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        var line = ""
+        for character in bare {
+            if "\\*?[".contains(character) || (line.isEmpty && "#!".contains(character)) { line.append("\\") }
+            line.append(character)
+        }
+        let trailing = line.reversed().prefix { $0 == " " }.count
+        if trailing > 0 { line = String(line.dropLast(trailing)) + String(repeating: "\\ ", count: trailing) }
+        return "/" + line
+    }
+
+    /// `line` without the trailing spaces git drops from a pattern: those after the last character that
+    /// is not a space, a character escaped with `\` included.
+    private static func withoutTrailingSpaces(_ line: String) -> String {
+        var firstTrailingSpace: String.Index?
+        var index = line.startIndex
+        while index < line.endIndex {
+            if line[index] == " " {
+                firstTrailingSpace = firstTrailingSpace ?? index
+            } else {
+                firstTrailingSpace = nil
+                if line[index] == "\\" {
+                    index = line.index(after: index)
+                    guard index < line.endIndex else { return line }
+                }
+            }
+            index = line.index(after: index)
+        }
+        return firstTrailingSpace.map { String(line[..<$0]) } ?? line
     }
 
     /// The line of `info/exclude` that keeps the `.drakkar.kept*` folders a teardown moves aside out of git.
