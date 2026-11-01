@@ -382,7 +382,7 @@ struct AgentFilesKeyboardTests {
         return list
     }
 
-    @Test("↓ on the last changed file passes over the SYNCED FILES row: nowhere while closed, into its files while open")
+    @Test("↓ on the last changed file passes over SYNCED FILES: nowhere while closed, into its files while open")
     func downIntoAgentFiles() throws {
         let closed = list(selected: "main.swift")
         #expect(closed.takeKeyboard())

@@ -161,6 +161,7 @@ extension ProjectStore {
     }
 
     /// The pane an agent works on a task in, in the main checkout; `nil` once it closed ("Session closed").
+    ///
     /// A pane restored on launch comes back under a new id, so it is found by its session then.
     package func backlogPane(of task: BacklogTask) -> PaneModel? {
         guard case .mainSession(let paneID, let sessionID)? = task.link else { return nil }
