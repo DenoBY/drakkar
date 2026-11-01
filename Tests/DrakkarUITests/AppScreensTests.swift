@@ -183,7 +183,7 @@ struct AppScreensTests {
         let fonts = SettingsCatalog.matches("font", in: Self.settings)
         #expect(SettingsCatalog.page(for: fonts, current: .general) == .appearance)
         let notify = SettingsCatalog.matches("notify", in: Self.settings)
-        #expect(SettingsCatalog.page(for: notify, current: .agents) == .agents)
+        #expect(SettingsCatalog.page(for: notify, current: .agents) == .notifications)
         #expect(SettingsCatalog.page(for: [], current: .terminal) == .terminal)
     }
 

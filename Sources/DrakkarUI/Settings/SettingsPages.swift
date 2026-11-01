@@ -235,6 +235,7 @@ struct SettingsPageView: View {
             case .appearance: appearance
             case .terminal: terminal
             case .agents: agents
+            case .notifications: NotificationsPage(model: model)
             case .flows: EmptyView()
             case .git: git
             case .languages: LanguagesPage(model: model)
@@ -261,6 +262,9 @@ struct SettingsPageView: View {
         switch model.page {
         case .agents:
             "Programs Drakkar starts in workspaces. Paths are found in your login shell PATH; choose another to override."
+        case .notifications:
+            "In window: the stack at the bottom right. macOS: a banner while Drakkar is in the background. The sound "
+                + "plays with either. Everything also stays in the history under the bell in the title bar until you quit."
         case .languages:
             "Completion, go to definition and errors in Files come from language servers. Drakkar looks for each on "
                 + "your login shell PATH, then in the Homebrew, npm, cargo and go folders, and never installs one by itself."
@@ -532,31 +536,6 @@ struct SettingsPageView: View {
                         .padding(.top, -DesignTokens.Space.s4)
                     }
                 }
-            }
-            SettingsGroup(title: "NOTIFICATIONS") {
-                switchRow(
-                    .notifyWait,
-                    text: "When an agent needs you",
-                    hint: "A permission prompt or a question.",
-                    value: settings.notifyWhenNeedsYou
-                ) { $0.notifyWhenNeedsYou = $1 }
-                switchRow(
-                    .notifyDone,
-                    text: "When an agent finishes",
-                    hint:
-                        "Both come only while Drakkar is in the background or the agent is in another window; in the window "
-                        + "you are looking at, the dot on the tab is enough. Click one to open its tab.",
-                    value: settings.notifyWhenFinished
-                ) { $0.notifyWhenFinished = $1 }
-                .padding(.top, -DesignTokens.Space.s4)
-                switchRow(
-                    .dock,
-                    text: "Count agents that need you on the Dock icon",
-                    value: settings.dockBadge
-                ) {
-                    $0.dockBadge = $1
-                }
-                .padding(.top, -DesignTokens.Space.s4)
             }
         }
     }

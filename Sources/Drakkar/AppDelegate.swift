@@ -29,6 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var openingRequests = 0
     /// Hooks later parts of the app fill; the menu and windows call through them.
     let hooks = WindowHooks()
+    /// Plays notification sounds, and the one picked in Settings › Notifications.
+    private let sounds = NotificationSoundPlayer()
     /// Commit, branch actions, the Git log and commit diffs.
     private let git = GitFeature(
         services: GitScreenServices(details: CLIGitClient(runner: SystemProcessRunner()), files: SystemFileReader())
@@ -181,6 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             coordinator?.installInTerminal(command)
         }
         screens.settingsModel.showInstallPane = { [weak coordinator] in coordinator?.showInstallPane() }
+        screens.settingsModel.playSound = { [sounds] in sounds.play($0) }
         screens.settingsModel.flowsFolder = folder.url.appending(
             path: FileFlowStore.folderName,
             directoryHint: .isDirectory

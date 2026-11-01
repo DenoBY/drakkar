@@ -12,7 +12,7 @@ import os
 /// Run with `DRAKKAR_HARNESS=app` and `DRAKKAR_HARNESS_STATE=<state>`: firstrun, firstrun-missing,
 /// welcome, rename, newgroup, renamegroup, search, notices, notices-flows (claude's flow changes),
 /// settings-<page> (general, appearance, terminal,
-/// agents, git, languages, keymap), settings-select, settings-recording, settings-search (the query in
+/// agents, notifications, git, languages, keymap), settings-select, settings-recording, settings-search (the query in
 /// `DRAKKAR_HARNESS_QUERY`, `font` without it),
 /// settings-statusline (Agents with the Drakkar status line chosen), settings-flows (Mine, the default);
 /// over Strict review: settings-flows-skill (its release-notes skill, SKILL.md open), -skill-file (its
