@@ -39,11 +39,6 @@ package final class BacklogStore {
 
     package var tasks: [BacklogTask] { backlog.tasks }
 
-    /// The number of tasks in Todo.
-    package var todoCount: Int {
-        backlog.tasks.count { $0.status == .todo }
-    }
-
     /// The task numbered `number`.
     package func task(_ number: Int) -> BacklogTask? {
         backlog.task(number)

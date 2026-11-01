@@ -1,0 +1,200 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// Sizes of the mode rail that do not follow Interface font size.
+private enum RailMetrics {
+    /// Icons are drawn shapes: they keep their size at every Interface font size.
+    static let icon: CGFloat = 16
+    /// The Workspaces dot sits this far from the button's top and right edges.
+    static let dotInset: CGFloat = 4
+    /// The dot is cut out of the icon by a ring of the button's own colour.
+    static let dotCutout: CGFloat = 2
+}
+
+/// The rail of mode buttons at the window's left edge: Workspaces, Sessions and Backlog at the top,
+/// Review and Files at the bottom.
+///
+/// It stays on screen in every mode, also while the side panel is hidden. A folder without repositories
+/// has no Review button.
+package final class ModeRail: Surface {
+    private weak var project: ProjectStore?
+    private let top: [RailButton]
+    private let bottom: [RailButton]
+    private var loop: ObservationLoop?
+
+    /// Creates the rail of `project`.
+    package init(project: ProjectStore) {
+        self.project = project
+        top = [
+            RailButton(.workspaces, name: "Workspaces", icon: .workspaces, command: "workspaces"),
+            RailButton(.sessions, name: "Sessions", icon: .sessions, command: "sessions"),
+            RailButton(.backlog, name: "Backlog", icon: .backlog, command: "backlog"),
+        ]
+        bottom = [
+            RailButton(.review, name: "Review", icon: .review, command: "reviewMode"),
+            RailButton(.files, name: "Files", icon: .folder, command: "files"),
+        ]
+        super.init(background: Theme.Color.surfaceSidebar)
+        dividers = [.right]
+        for button in top + bottom {
+            let mode = button.mode
+            button.onPick = { [weak project] in project?.pick(mode) }
+            addSubview(button)
+        }
+        loop = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    private func render() {
+        guard let project else { return }
+        let keymap = project.app?.settings.keymap ?? [:]
+        let panelShown = !project.isSidebarHidden
+        for button in top + bottom {
+            let current = project.mode == button.mode
+            button.selection = current ? (panelShown || !button.mode.hasPanel ? .on : .panelHidden) : .off
+            button.toolTip = Keymap.tip(button.name, command: button.command, in: keymap)
+        }
+        // The worst status of the project and the ring of an event not seen, as on the project tab, while
+        // the list of workspaces is not on screen: shown, its rows tell the same.
+        let listShown = project.mode == .workspaces && panelShown
+        let noDot = project.tabs.isEmpty || listShown
+        top.first?.show(dot: noDot ? .hidden : project.status.dotStyle, unseen: noDot ? nil : project.unseenEvent?.dotStyle)
+        bottom.first?.isHidden = !project.repository.hasRepositories
+        needsLayout = true
+    }
+
+    override package func layout() {
+        super.layout()
+        let side = DesignTokens.Size.railButton
+        let padding = Metrics.sidebarPadding
+        let gap = DesignTokens.Space.s4
+        let x = ((bounds.width - 1 - side) / 2).rounded()
+        var y = padding
+        for button in top {
+            button.frame = NSRect(x: x, y: y, width: side, height: side)
+            y += side + gap
+        }
+        y = bounds.height - padding - side
+        for button in bottom.reversed() where !button.isHidden {
+            button.frame = NSRect(x: x, y: y, width: side, height: side)
+            y -= side + gap
+        }
+    }
+}
+
+/// One mode button of the rail: the mode's icon on a soft square while it is the current mode.
+private final class RailButton: Surface {
+    enum Selection {
+        case off
+        /// The current mode, its panel on screen or a mode without one.
+        case on
+        /// The current mode with its panel hidden: a quieter square.
+        case panelHidden
+    }
+
+    let mode: WorkMode
+    let name: String
+    /// The Keymap command that shows the mode, whose shortcut the tooltip names.
+    let command: String
+    var onPick: (() -> Void)?
+    var selection = Selection.off {
+        didSet { if selection != oldValue { restyle() } }
+    }
+    private var hovering = false
+    private var hoverArea: NSTrackingArea?
+    private let icon: IconView
+    private let cutout = Surface()
+    private let dot = StatusDotView(diameter: Metrics.dotMedium)
+
+    init(_ mode: WorkMode, name: String, icon: Icon, command: String) {
+        self.mode = mode
+        self.name = name
+        self.command = command
+        self.icon = IconView(icon, size: RailMetrics.icon, color: Theme.Color.textBody)
+        super.init(cornerRadius: DesignTokens.Radius.sm)
+        showsPointingHand = true
+        let cutoutSide = Metrics.dotMedium + RailMetrics.dotCutout * 2
+        cutout.cornerRadius = cutoutSide / 2
+        cutout.isHidden = true
+        [self.icon, cutout, dot].forEach(addSubview)
+        restyle()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Shows the dot of `style`, ringed by `unseen` for an event not seen yet.
+    func show(dot style: DotStyle, unseen: DotStyle?) {
+        dot.style = style
+        dot.unseenRing = unseen
+        cutout.isHidden = style == .hidden
+    }
+
+    private func restyle() {
+        let fill: RGBA? =
+            switch selection {
+            case .on: Theme.Color.surfaceSelected
+            case .panelHidden: hovering ? Theme.Color.surfaceSelected : Theme.Color.surfaceSelectedInactive
+            case .off: hovering ? Theme.Color.surfaceSelected : nil
+            }
+        background = fill
+        cutout.background = fill ?? Theme.Color.surfaceSidebar
+        icon.color = selection == .off && !hovering ? Theme.Color.textBody : Theme.Color.textPrimary
+        setAccessibilitySelected(selection != .off)
+    }
+
+    override func layout() {
+        super.layout()
+        let side = RailMetrics.icon
+        icon.frame = NSRect(x: (bounds.width - side) / 2, y: (bounds.height - side) / 2, width: side, height: side)
+        let dotSide = Metrics.dotMedium
+        dot.frame = NSRect(
+            x: bounds.width - RailMetrics.dotInset - dotSide,
+            y: RailMetrics.dotInset,
+            width: dotSide,
+            height: dotSide
+        )
+        cutout.frame = dot.frame.insetBy(dx: -RailMetrics.dotCutout, dy: -RailMetrics.dotCutout)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self
+        )
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovering = true
+        restyle()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovering = false
+        restyle()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onPick?()
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityLabel() -> String? { name }
+    override func accessibilityPerformPress() -> Bool {
+        onPick?()
+        return true
+    }
+}

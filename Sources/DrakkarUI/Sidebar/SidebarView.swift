@@ -2,16 +2,10 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the sidebar's mode items and of the status bar, the same in every window.
+/// Sizes of the side panel's header and of the status bar, the same in every window.
 private enum SidebarMetrics {
-    /// Divider under the mode items: `margin: 8px 4px`.
-    static let dividerMargin = Scale.length(8)
-    static let dividerInset = Scale.length(4)
-    /// Mode item: `padding: 0 10px; gap: 10px`, icon 15, dot 7, count at least 16 wide.
-    static let itemPadding = Scale.length(10)
-    static let itemIcon: CGFloat = 15
-    static let itemGap = Scale.length(10)
-    static let countMinWidth = Scale.length(16)
+    /// Panel header: `padding-left: 10px`; the title is the mode's name.
+    static let headerPadding = Scale.length(10)
     /// Status bar: `gap: 18px; padding: 0 14px`.
     static let statusGap = Scale.length(18)
     static let statusPadding = Scale.length(14)
@@ -19,20 +13,23 @@ private enum SidebarMetrics {
     static let labelSlack: CGFloat = 4
 }
 
-/// The sidebar: mode items (Workspaces ⌘1, Sessions ⌘2, Review ⌘3, Files ⌘4, Backlog ⌘5) and the mode's content.
+/// The side panel right of the mode rail: a header with the mode's name and the mode's buttons, and the
+/// mode's content under it.
 ///
-/// A folder without git has no Review item.
+/// Only Workspaces, Review and Files have a panel (`WorkMode.hasPanel`); the window hides it in the others.
 package final class SidebarView: Surface {
     private weak var project: ProjectStore?
     private let hooks: WindowHooks
-    private let modeItems: [ModeItem]
-    private let divider = Surface(background: Theme.Color.borderDivider)
+    private let title = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
+    /// Buttons the mode's provider puts in the header, such as the tree buttons of Files.
+    private var actions: NSView?
     private let scroll = ChromeScrollView()
     private let workspaces: WorkspacesSidebar
     private var providedSidebars: [WorkMode: NSView] = [:]
+    private var providedActions: [WorkMode: NSView] = [:]
     private var loop: ObservationLoop?
 
-    /// Creates the sidebar of `project`; `onNewWorkspaceWithOptions` opens the New workspace form.
+    /// Creates the panel of `project`; `onNewWorkspaceWithOptions` opens the New workspace form.
     package init(
         project: ProjectStore,
         hooks: WindowHooks,
@@ -40,22 +37,10 @@ package final class SidebarView: Surface {
     ) {
         self.project = project
         self.hooks = hooks
-        modeItems = [
-            ModeItem(.workspaces, title: "Workspaces", icon: .workspaces, command: "workspaces"),
-            ModeItem(.sessions, title: "Sessions", icon: .sessions, command: "sessions"),
-            ModeItem(.review, title: "Review", icon: .review, command: "reviewMode"),
-            ModeItem(.files, title: "Files", icon: .folder, command: "files"),
-            ModeItem(.backlog, title: "Backlog", icon: .backlog, command: "backlog"),
-        ]
         workspaces = WorkspacesSidebar(project: project, hooks: hooks)
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.right]
         workspaces.onNewWorkspaceWithOptions = onNewWorkspaceWithOptions
-        for item in modeItems {
-            let mode = item.mode
-            item.onPick = { [weak project] in project?.show(mode) }
-            addSubview(item)
-        }
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -63,7 +48,7 @@ package final class SidebarView: Surface {
         // ends (counts, a copy's state) keep the sidebar's padding instead of running under it.
         scroll.tracksContentWidth = true
         scroll.documentView = workspaces
-        addSubview(divider)
+        addSubview(title)
         addSubview(scroll)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
@@ -75,40 +60,29 @@ package final class SidebarView: Surface {
 
     private func render() {
         guard let project else { return }
-        let keymap = project.app?.settings.keymap ?? [:]
-        for item in modeItems {
-            item.isSelected = project.mode == item.mode
-            item.toolTip = Keymap.tip(item.name, command: item.command, in: keymap)
-            switch item.mode {
-            case .workspaces:
-                // The worst status of the whole project and the ring of an event not seen, as on the project
-                // tab: from Sessions, Review or Files the agents' news shows here too. In Workspaces the rows
-                // below ring it, as the shown project's tab leaves it to them.
-                let status = project.status
-                item.show(
-                    dot: project.tabs.isEmpty ? .hidden : status.dotStyle,
-                    unseen: project.tabs.isEmpty || item.isSelected ? nil : project.unseenEvent?.dotStyle,
-                    count: countText(project.workspaces.count)
-                )
-            case .sessions:
-                item.show(dot: .hidden, unseen: nil, count: countText(project.sessionCount))
-            case .files, .review:
-                item.show(dot: .hidden, unseen: nil, count: "")
-            case .backlog:
-                // The tasks in Todo; the backlog has no agent of its own, so no dot.
-                item.show(dot: .hidden, unseen: nil, count: countText(project.rootBacklog?.todoCount ?? 0))
-            }
-        }
-        modeItems.first { $0.mode == .review }?.isHidden = !project.repository.hasRepositories
-        let content = sidebarContent(for: project.mode, project: project)
+        let mode = project.mode
+        title.stringValue = Self.title(of: mode)
+        let content = sidebarContent(for: mode, project: project)
         if scroll.documentView !== content { scroll.documentView = content }
         scroll.isHidden = content == nil
-        divider.isHidden = content == nil
+        let shownActions = content.flatMap { providedActions[mode] ?? headerActions(for: mode, content: $0) }
+        if actions !== shownActions {
+            actions?.removeFromSuperview()
+            if let shownActions { addSubview(shownActions) }
+            actions = shownActions
+        }
         needsLayout = true
     }
 
-    private func countText(_ count: Int) -> String {
-        count == 0 ? "" : "\(count)"
+    /// Returns the name of `mode` that heads its panel.
+    static func title(of mode: WorkMode) -> String {
+        switch mode {
+        case .workspaces: "Workspaces"
+        case .sessions: "Sessions"
+        case .review: "Review"
+        case .files: "Files"
+        case .backlog: "Backlog"
+        }
     }
 
     private func sidebarContent(for mode: WorkMode, project: ProjectStore) -> NSView? {
@@ -123,19 +97,26 @@ package final class SidebarView: Surface {
         }
     }
 
+    private func headerActions(for mode: WorkMode, content: NSView) -> NSView? {
+        let view = hooks.provider(for: mode)?.panelActions(of: content)
+        providedActions[mode] = view
+        return view
+    }
+
     override package func layout() {
         super.layout()
         let padding = Metrics.sidebarPadding
         let width = bounds.width - padding * 2
-        var y = padding
-        for item in modeItems where !item.isHidden {
-            item.frame = NSRect(x: padding, y: y, width: width, height: Metrics.modeRowHeight)
-            y += Metrics.modeRowHeight + DesignTokens.Space.s2
+        let headerHeight = DesignTokens.Size.panelHeader
+        var titleRight = padding + width
+        if let actions {
+            let actionsWidth = actions.fittingSize.width
+            actions.frame = NSRect(x: titleRight - actionsWidth, y: padding, width: actionsWidth, height: headerHeight)
+            titleRight -= actionsWidth
         }
-        typealias Dims = SidebarMetrics
-        y += Dims.dividerMargin - DesignTokens.Space.s2
-        divider.frame = NSRect(x: padding + Dims.dividerInset, y: y, width: width - Dims.dividerInset * 2, height: 1)
-        y += 1 + Dims.dividerMargin
+        let titleX = padding + SidebarMetrics.headerPadding
+        place(title, x: titleX, top: padding, height: headerHeight, width: max(0, titleRight - titleX))
+        let y = padding + headerHeight + DesignTokens.Space.s2
         scroll.frame = NSRect(x: padding, y: y, width: width, height: max(0, bounds.height - y - padding))
         if let document = scroll.documentView {
             let documentWidth = scroll.contentSize.width
@@ -149,77 +130,6 @@ package final class SidebarView: Surface {
                 size: NSSize(width: documentWidth, height: max(height, scroll.frame.height))
             )
         }
-    }
-}
-
-/// One mode item: icon, title, worst status dot, count.
-private final class ModeItem: Surface {
-    let mode: WorkMode
-    let name: String
-    /// The Keymap command that shows the mode, whose shortcut the tooltip names.
-    let command: String
-    var onPick: (() -> Void)?
-    var isSelected = false {
-        didSet {
-            background = isSelected ? Theme.Color.surfaceSelected : nil
-            title.color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
-            count.color = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
-        }
-    }
-    private let icon: IconView
-    private let title: TextLabel
-    private let dot = StatusDotView(diameter: Metrics.dotMedium)
-    private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-
-    init(_ mode: WorkMode, title: String, icon: Icon, command: String) {
-        self.mode = mode
-        self.name = title
-        self.command = command
-        self.icon = IconView(icon, size: SidebarMetrics.itemIcon, color: Theme.Color.textBody)
-        self.title = TextLabel(title, style: DesignTokens.Text.body, color: Theme.Color.textBody)
-        super.init(cornerRadius: DesignTokens.Radius.sm)
-        showsPointingHand = true
-        count.alignment = .right
-        [self.icon, self.title, dot, count].forEach(addSubview)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    /// Shows the dot of `style`, ringed by `unseen` for an event not seen yet, and the count.
-    func show(dot style: DotStyle, unseen: DotStyle?, count text: String) {
-        dot.style = style
-        dot.unseenRing = unseen
-        count.stringValue = text
-        needsLayout = true
-    }
-
-    override func layout() {
-        super.layout()
-        let height = bounds.height
-        icon.color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
-        typealias Dims = SidebarMetrics
-        let iconSize = Dims.itemIcon
-        icon.frame = NSRect(x: Dims.itemPadding, y: (height - iconSize) / 2, width: iconSize, height: iconSize)
-        // Without a count the dot takes its place at the right edge instead of leaving a gap.
-        let hasCount = !count.stringValue.isEmpty
-        let countWidth = hasCount ? max(Dims.countMinWidth, count.fittingWidth) : 0
-        place(count, x: bounds.width - Dims.itemPadding - countWidth, height: height, width: countWidth)
-        let dotSize = Metrics.dotMedium
-        dot.frame = NSRect(
-            x: bounds.width - Dims.itemPadding - countWidth - (hasCount ? Dims.itemGap : 0) - dotSize,
-            y: (height - dotSize) / 2,
-            width: dotSize,
-            height: dotSize
-        )
-        let titleX = Dims.itemPadding + iconSize + Dims.itemGap
-        place(title, x: titleX, height: height, width: dot.frame.minX - titleX - Dims.itemGap)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        onPick?()
     }
 }
 

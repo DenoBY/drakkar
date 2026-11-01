@@ -2,8 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The Files sidebar: the copy picker (only with workspaces, on its own row), `Project | Changes` with the
-/// tree buttons, and the tree of the copy.
+/// The Files sidebar: the copy picker (only with workspaces, on its own row), `Project | Changes`, and the
+/// tree of the copy; the tree buttons go in the panel's header (``treeControls``).
 package final class FilesSidebarView: FlippedView {
     private let store: FilesStore
     private let actions: FilesActions
@@ -17,6 +17,8 @@ package final class FilesSidebarView: FlippedView {
         compact: true
     )
     private let controls = TreeControls(locates: true, togglesExcluded: true)
+    /// The tree buttons: Select opened file, Expand all, Collapse all and the eye, for the panel's header.
+    var treeControls: NSView { controls }
     private let scroll = ChromeScrollView()
     private let table = TreeTableView()
     private var items: [TreeItem] = []
@@ -59,7 +61,7 @@ package final class FilesSidebarView: FlippedView {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.documentView = table
-        [copyButton, filter, controls, scroll].forEach(addSubview)
+        [copyButton, filter, scroll].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -227,13 +229,6 @@ package final class FilesSidebarView: FlippedView {
             y: top + (Dims.treeHeaderHeight - filterSize.height) / 2,
             width: filterSize.width,
             height: filterSize.height
-        )
-        let controlsWidth = controls.width
-        controls.frame = NSRect(
-            x: bounds.width - controlsWidth,
-            y: top,
-            width: controlsWidth,
-            height: Dims.treeHeaderHeight
         )
         top += Dims.treeHeaderHeight + Dims.treeHeaderGap
         scroll.frame = NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))

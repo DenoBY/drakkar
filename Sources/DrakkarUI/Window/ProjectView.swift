@@ -2,8 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Everything of one project below the title bar: sidebar, work area of the current mode with the
-/// Git log under it, status bar.
+/// Everything of one project below the title bar: mode rail, side panel of the current mode, its work
+/// area with the Git log under it, status bar.
 ///
 /// The Workspaces area stays alive in the other modes, hidden, so the project's terminals keep
 /// running and keep their size. The Git log belongs to the project, not to a mode: it stays open
@@ -11,6 +11,7 @@ import DrakkarState
 package final class ProjectView: FlippedView {
     package let project: ProjectStore
     private let hooks: WindowHooks
+    private let rail: ModeRail
     private let sidebar: SidebarView
     private let workspaces: WorkspacesArea
     private var provided: [WorkMode: NSView] = [:]
@@ -45,12 +46,14 @@ package final class ProjectView: FlippedView {
     ) {
         self.project = project
         self.hooks = hooks
+        rail = ModeRail(project: project)
         sidebar = SidebarView(project: project, hooks: hooks, onNewWorkspaceWithOptions: onNewWorkspaceWithOptions)
         workspaces = WorkspacesArea(project: project, pool: pool, hooks: hooks)
         statusBar = StatusBarView(project: project)
         super.init(frame: .zero)
         addSubview(workspaces)
         addSubview(sidebar)
+        addSubview(rail)
         addSubview(statusBar)
         addSubview(logEdge)
         addSubview(sidebarEdge)
@@ -60,7 +63,7 @@ package final class ProjectView: FlippedView {
         }
         sidebarEdge.onDrag = { [weak self] offset in
             guard let self else { return }
-            let width = PanelLimits.sidebarWidth(Double(dragStartWidth + offset), totalWidth: bounds.width)
+            let width = PanelLimits.sidebarWidth(Double(dragStartWidth + offset), totalWidth: panelsWidth)
             wantedSidebarWidth = Double(width)
             needsLayout = true
         }
@@ -107,6 +110,11 @@ package final class ProjectView: FlippedView {
     /// The Workspaces area, for menu commands on tabs and panes.
     package var workspacesArea: WorkspacesArea { workspaces }
 
+    /// Width right of the rail, which the side panel and the work area share.
+    private var panelsWidth: CGFloat {
+        bounds.width - DesignTokens.Size.rail
+    }
+
     /// Height of the work area and the Git log together: everything above the status bar.
     private var workHeight: CGFloat {
         bounds.height - Metrics.statusBarHeight
@@ -114,14 +122,15 @@ package final class ProjectView: FlippedView {
 
     private func render() {
         let mode = project.mode
-        sidebar.isHidden = project.isSidebarHidden
-        sidebarEdge.isHidden = project.isSidebarHidden
+        let panelShown = mode.hasPanel && !project.isSidebarHidden
+        sidebar.isHidden = !panelShown
+        sidebarEdge.isHidden = !panelShown
         workspaces.isHidden = mode != .workspaces
         if mode != .workspaces, provided[mode] == nil {
             let provider = hooks.provider(for: mode)
             let view =
                 provider?.makeWorkArea(for: project)
-                ?? EmptyStateView(title: Self.title(of: mode), message: "Not available yet.")
+                ?? EmptyStateView(title: SidebarView.title(of: mode), message: "Not available yet.")
             addSubview(view, positioned: .below, relativeTo: sidebar)
             provided[mode] = view
             if let bar = provider?.makeStatusBar(for: project) {
@@ -134,16 +143,6 @@ package final class ProjectView: FlippedView {
         statusBar.isHidden = providedBars[mode] != nil
         if mode == .workspaces { workspaces.focusActiveTab() }
         needsLayout = true
-    }
-
-    private static func title(of mode: WorkMode) -> String {
-        switch mode {
-        case .workspaces: "Workspaces"
-        case .sessions: "Sessions"
-        case .files: "Files"
-        case .review: "Review"
-        case .backlog: "Backlog"
-        }
     }
 
     private func updateGitLog() {
@@ -167,22 +166,24 @@ package final class ProjectView: FlippedView {
         statusBar.frame = NSRect(x: 0, y: bounds.height - barHeight, width: bounds.width, height: barHeight)
         for bar in providedBars.values { bar.frame = statusBar.frame }
         let height = workHeight
-        let width = PanelLimits.sidebarWidth(wantedSidebarWidth, totalWidth: bounds.width)
-        let sidebarWidth: CGFloat = sidebar.isHidden ? 0 : width
-        sidebar.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        let railWidth = DesignTokens.Size.rail
+        rail.frame = NSRect(x: 0, y: 0, width: railWidth, height: height)
+        let width = PanelLimits.sidebarWidth(wantedSidebarWidth, totalWidth: panelsWidth)
+        sidebar.frame = NSRect(x: railWidth, y: 0, width: width, height: height)
         let thickness = Metrics.resizeHandleThickness
-        sidebarEdge.frame = NSRect(x: width - (thickness + 1) / 2, y: 0, width: thickness, height: height)
-        let areaWidth = bounds.width - sidebarWidth
+        sidebarEdge.frame = NSRect(x: railWidth + width - (thickness + 1) / 2, y: 0, width: thickness, height: height)
+        let areaX = railWidth + (sidebar.isHidden ? 0 : width)
+        let areaWidth = bounds.width - areaX
         let logHeight: CGFloat = gitLog == nil ? 0 : PanelLimits.gitLogHeight(wantedLogHeight, areaHeight: height)
-        gitLog?.frame = NSRect(x: sidebarWidth, y: height - logHeight, width: areaWidth, height: logHeight)
+        gitLog?.frame = NSRect(x: areaX, y: height - logHeight, width: areaWidth, height: logHeight)
         // Centred on the panel's top divider, its first point.
         logEdge.frame = NSRect(
-            x: sidebarWidth,
+            x: areaX,
             y: height - logHeight - (thickness - 1) / 2,
             width: areaWidth,
             height: thickness
         )
-        let area = NSRect(x: sidebarWidth, y: 0, width: areaWidth, height: max(0, height - logHeight))
+        let area = NSRect(x: areaX, y: 0, width: areaWidth, height: max(0, height - logHeight))
         workspaces.frame = area
         for view in provided.values { view.frame = area }
     }

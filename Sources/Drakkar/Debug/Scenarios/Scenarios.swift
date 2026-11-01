@@ -119,6 +119,7 @@ enum Scenarios {
         "Sources/DrakkarUI/Window/ProjectView.swift",
         "Sources/DrakkarUI/Window/TitleBarView.swift",
         "Sources/DrakkarUI/Window/PanelLimits.swift",
+        "Sources/DrakkarUI/Sidebar/ModeRail.swift",
         "Sources/DrakkarUI/Sidebar/SidebarView.swift",
         "Sources/DrakkarUI/Workspaces/WorkspacesSidebar.swift",
         "Sources/DrakkarUI/Workspaces/WorkspaceRows.swift",

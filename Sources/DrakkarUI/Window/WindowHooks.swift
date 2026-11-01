@@ -5,9 +5,12 @@ import DrakkarState
 /// A work area another part of the app draws: the Sessions, Files, Review and Backlog modes.
 @MainActor
 package protocol WorkAreaProvider: AnyObject {
-    /// Content of the sidebar under the mode items; `nil` leaves it empty (as Sessions does).
+    /// Content of the side panel under its header; `nil` for a mode without a panel (Sessions, Backlog).
     func makeSidebar(for project: ProjectStore) -> NSView?
-    /// The whole work area right of the sidebar.
+    /// Buttons for the panel's header right of the mode's name, taken from `sidebar`, the view
+    /// ``makeSidebar(for:)`` made; `nil` for none.
+    func panelActions(of sidebar: NSView) -> NSView?
+    /// The whole work area right of the rail and the side panel.
     func makeWorkArea(for project: ProjectStore) -> NSView
     /// Status bar content for this mode, drawn instead of the project's; `nil` keeps the project's.
     ///
@@ -18,6 +21,8 @@ package protocol WorkAreaProvider: AnyObject {
 }
 
 extension WorkAreaProvider {
+    /// Puts no buttons in the panel's header.
+    package func panelActions(of sidebar: NSView) -> NSView? { nil }
     /// Keeps the project's status bar.
     package func makeStatusBar(for project: ProjectStore) -> NSView? { nil }
     /// Shows no particular copy.

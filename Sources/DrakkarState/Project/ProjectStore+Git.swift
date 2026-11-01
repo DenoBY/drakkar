@@ -338,7 +338,6 @@ extension ProjectStore {
             }
         }
         updateFolderWatches()
-        restartSessionCount()
     }
 
     /// Refreshes what a batch of events under the project folder can change; an empty batch stands for
@@ -349,20 +348,6 @@ extension ProjectStore {
             promoteSharedDatabaseStrips()
         }
         scheduleRefresh(for: events)
-    }
-
-    /// Counts the interactive sessions of the root and every workspace, removed ones too, again after
-    /// each change on disk; sdk sessions are hidden in the list by default, so they do not count.
-    func restartSessionCount() {
-        sessionsTask?.cancel()
-        let updates = services.sessions.sessionUpdates(in: sessionScope)
-        sessionsTask = Task { [weak self] in
-            for await sessions in updates {
-                guard let self else { return }
-                let count = sessions.count { !$0.isHeadless }
-                if self.sessionCount != count { self.sessionCount = count }
-            }
-        }
     }
 
     // MARK: - Actions

@@ -127,7 +127,6 @@ extension ProjectStore {
         let gone = workspaces.filter { !kept.contains(PathKey.normalized($0.path)) }
         workspaces = next
         for workspace in gone { forgetWorkspaceState(at: workspace.path) }
-        restartSessionCount()
         rebuildWorkspaceTree()
     }
 
