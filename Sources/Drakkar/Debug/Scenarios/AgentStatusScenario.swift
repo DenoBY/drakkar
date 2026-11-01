@@ -87,8 +87,9 @@ enum AgentStatusScenario {
             _ = try s.ui.label("waiting · 2 agents", in: window)
             _ = try s.ui.label("○ 1 waiting", in: window)
             let rings = s.ui.views(in: window).compactMap { $0 as? StatusDotView }.filter { $0.style == .workingRing }
-            // The tab in the strip, its row, the YOUR BRANCH row, the project tab and Workspaces.
-            try ScenarioCheckFailure.requireEqual(rings.count, 5, "blue rings")
+            // The tab in the strip, its row, the YOUR BRANCH row and the project tab; the rail's Workspaces has
+            // no dot while the list of workspaces is on screen.
+            try ScenarioCheckFailure.requireEqual(rings.count, 4, "blue rings")
             try s.check(s.app.store.notices.isEmpty, "no notice", got: "\(s.app.store.notices.map(\.body))")
             let unseen = project.unseenEvent(of: first)
             try s.check(unseen == nil, "no unseen event", got: "\(String(describing: unseen))")
@@ -165,7 +166,7 @@ enum AgentStatusScenario {
                 "the agent's status"
             )
             let rings = s.ui.views(in: window).compactMap { $0 as? StatusDotView }.filter { $0.style == .workingRing }
-            try ScenarioCheckFailure.requireEqual(rings.count, 5, "blue rings")
+            try ScenarioCheckFailure.requireEqual(rings.count, 4, "blue rings")
             let finished = s.ui.labels("Finished", in: window)
             try s.check(finished.isEmpty, "no Finished while the shell runs", got: "\(finished.count) notices")
             let unseen = project.unseenEvent(of: first)
