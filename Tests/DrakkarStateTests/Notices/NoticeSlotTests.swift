@@ -13,9 +13,11 @@ struct NoticeSlotTests {
     /// The token of the fake hook server: what this Drakkar's agents carry.
     private static let token = "t"
 
-    /// Gives the slots' sends of this turn time to reach the center.
-    private func settle() async {
-        try? await Task.sleep(for: .milliseconds(100))
+    /// Waits until the sends the slots of `project` and its Review scheduled have reached the center.
+    private func settle(_ project: ProjectStore, _ review: ReviewStore) async {
+        await review.noticeRelay.sending?.value
+        await project.noticeRelay.sending?.value
+        await project.carryRelay.sending?.value
     }
 
     /// Every Review notice the center took, in the stacks and the history.
@@ -56,7 +58,7 @@ struct NoticeSlotTests {
             review.notice = shown
             return told
         }
-        await settle()
+        await settle(project, review)
         #expect(told != earlier)
         #expect(reviewNotices(disk.app) == [earlier])
         #expect(review.notice == earlier)
@@ -74,7 +76,7 @@ struct NoticeSlotTests {
         await review.beginMerge(workspace)
         await review.runMerge(.mergeCommit, deleteAfter: true)
         #expect(!disk.exists(workspace.path))
-        await settle()
+        await settle(project, review)
         let shown = reviewNotices(disk.app)
         #expect(shown.count == 1, "\(shown)")
         guard case .merged(let name, _, _, _, true, _, let undo?, _, _)? = shown.first else {

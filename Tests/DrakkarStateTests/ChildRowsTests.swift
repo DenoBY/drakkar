@@ -68,19 +68,20 @@ struct WorkspacesCreatedNoticeTests {
     }
 
     @Test("Drakkar in the background: missed in the history; a macOS banner when its category asks for one")
-    func inBackground() async {
+    func inBackground() async throws {
         let opened = await open()
         let (harness, project, parent) = (opened.harness, opened.project, opened.parent)
         harness.store.isActive = false
         harness.store.notifyCreated(["form"], parent: parent, in: project)
         #expect(harness.store.notices.isEmpty)
         #expect(harness.store.noticeCenter.missedCount == 1)
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(harness.notifier.posted.withLock { $0.isEmpty })
 
+        // The banner of this notice is the first to come: the one before posted none.
         harness.store.noticeCenter.settings[.projectChanged].macOS = true
         harness.store.notifyCreated(["api"], parent: parent, in: project)
         #expect(await eventually { harness.notifier.posted.withLock { $0.count } == 1 })
-        #expect(harness.notifier.posted.withLock { $0.first?.category } == .projectChanged)
+        let banner = try #require(harness.notifier.posted.withLock { $0.first })
+        #expect(banner.category == .projectChanged)
+        #expect(banner.notice == harness.store.noticeCenter.history.first?.id)
     }
 }

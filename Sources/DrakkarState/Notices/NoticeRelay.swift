@@ -15,6 +15,8 @@ final class NoticeRelay<Value: Hashable> {
     /// The send waiting for the next turn, by number; `nil` when none waits.
     private var scheduled: Int?
     private var sends = 0
+    /// The task of the latest send scheduled for the next turn; awaiting it waits that turn out.
+    private(set) var sending: Task<Void, Never>?
     private var holds = 0
     /// What the slot held as the outermost hold began.
     private var heldFrom: Value?
@@ -65,7 +67,7 @@ final class NoticeRelay<Value: Hashable> {
         sends += 1
         let number = sends
         scheduled = number
-        Task { [weak self] in self?.fire(number) }
+        sending = Task { [weak self] in self?.fire(number) }
     }
 
     /// Sends the outcome waiting for its turn now.
