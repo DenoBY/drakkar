@@ -238,14 +238,7 @@ package struct Backlog: Sendable, Hashable {
             task.doneAt = nil
             task.commit = nil
         case .deleted(let path, let batch) where task.isWorked(in: path):
-            let workspace = task.link?.workspace
-            task.status = .todo
-            task.link = nil
-            if let batch, let workspace {
-                task.deletion = BacklogDeletion(batch: batch, workspace: workspace)
-            } else {
-                task.deletion = nil
-            }
+            task.unlink(deletedBy: batch)
         case .deletionUndone(let batch) where task.status == .todo && task.deletion?.batch == batch:
             task.status = .inProgress
             task.link = task.deletion.map { .workspace($0.workspace) }
@@ -261,10 +254,7 @@ package struct Backlog: Sendable, Hashable {
             task.doneAt = nil
             task.commit = nil
             task.deletion = nil
-        case .sessionMoved(let pane, let old, let new):
-            guard case .mainSession(let paneID, let session)? = task.link,
-                paneID == pane || (old != nil && session == old)
-            else { break }
+        case .sessionMoved(let pane, let old, let new) where task.followsSession(pane: pane, from: old):
             task.link = .mainSession(paneID: pane, sessionID: new)
         default:
             break

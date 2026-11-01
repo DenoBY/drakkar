@@ -142,4 +142,24 @@ package struct BacklogTask: Sendable, Hashable, Codable, Identifiable {
     func isWorked(in path: String) -> Bool {
         status == .inProgress && link?.workspace?.path == path
     }
+
+    /// Puts the task back to do after its workspace was deleted by the Delete of `batch`, keeping the
+    /// workspace for that Delete's Undo; a Forget (`nil`) keeps nothing.
+    mutating func unlink(deletedBy batch: UUID?) {
+        let workspace = link?.workspace
+        status = .todo
+        link = nil
+        if let batch, let workspace {
+            deletion = BacklogDeletion(batch: batch, workspace: workspace)
+        } else {
+            deletion = nil
+        }
+    }
+
+    /// True for a task linked to the main checkout's pane `pane`, or to session `old` when it is not `nil`:
+    /// it follows ``BacklogEvent/sessionMoved(pane:from:to:)``.
+    func followsSession(pane: UUID, from old: String?) -> Bool {
+        guard case .mainSession(let paneID, let session)? = link else { return false }
+        return paneID == pane || (old != nil && session == old)
+    }
 }
