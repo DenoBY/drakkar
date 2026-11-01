@@ -119,6 +119,8 @@ package enum NoticeContent: Sendable, Hashable {
     case branchesDeleted(BranchDeletionResult)
     /// An Undo of deleted branches that git partly refused.
     case branchesRestored(BranchRestoreResult)
+    /// A renamed local branch, and what origin took of the rename.
+    case branchRenamed(BranchRenameResult)
     /// Text went to the pasteboard; a later copy replaces it.
     case copied(title: String, detail: String)
     /// A program in a terminal asked for a notification (OSC 9 or 777).
@@ -157,6 +159,7 @@ package enum NoticeContent: Sendable, Hashable {
         case .gitAction(let report): report.showsCommits || report.keptStash != nil
         case .projectsReport(let report): report.lines.contains { $0.outcome != .unchanged }
         case .branchesDeleted(let result): result.undo != nil
+        case .branchRenamed(let result): result.retry != nil
         case .welcome, .branchesRestored, .copied, .message, .languageServer: false
         }
     }

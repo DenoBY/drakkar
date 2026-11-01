@@ -154,6 +154,29 @@ struct NoticeCenterTests {
         #expect(center.missedCount == 1)
     }
 
+    @Test("A renamed branch waits for no reaction; one origin refused waits for Retry and is missed without it")
+    func renamedBranchIsMissedOnlyWhenOriginRefused() {
+        let renamed = BranchRenameResult(
+            oldName: "feature/a",
+            newName: "feature/b",
+            ends: [BranchRenameEnd(project: nil, origin: .renamed, originBranch: "feature/a")]
+        )
+        var refused = renamed
+        refused.ends[0].origin = .failed(message: "Permission to drakkar.git denied.", pushed: false)
+        #expect(!NoticeContent.branchRenamed(renamed).awaitsReaction)
+        #expect(NoticeContent.branchRenamed(refused).awaitsReaction)
+        post(.branchRenamed(renamed), category: .gitReview)
+        advance(8.1)
+        #expect(stack.isEmpty)
+        #expect(center.history.first?.isMissed == false)
+        #expect(center.missedCount == 0)
+        post(.branchRenamed(refused), category: .gitReview)
+        advance(8.1)
+        #expect(stack.isEmpty)
+        #expect(center.history.first?.isMissed == true)
+        #expect(center.missedCount == 1)
+    }
+
     @Test("Copied runs out after three seconds and is never missed")
     func copiedIsNotMissed() {
         post(.copied(title: "Copied the path", detail: "a.swift"), category: nil)

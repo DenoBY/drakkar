@@ -59,6 +59,9 @@ package final class GitFeature {
         hooks.undoBranchDeletion = { [weak self] project, undo, notice in
             self?.undoBranchDeletion(undo, in: project, notice: notice)
         }
+        hooks.retryBranchRename = { [weak self] project, retry in
+            self?.retryBranchRename(retry, in: project)
+        }
         hooks.tabIcons[CommitDiffStore.tabKind] = .commit
         hooks.tabContent[CommitDiffStore.tabKind] = { [weak self] project, _ in
             guard let self else { return NSView() }

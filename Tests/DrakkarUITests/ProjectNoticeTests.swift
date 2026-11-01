@@ -197,6 +197,54 @@ struct NoticePresenterTests {
         if case .dot(.waiting) = face.mark {} else { Issue.record("expected the yellow dot, got \(face.mark)") }
     }
 
+    @Test("A renamed branch says its new name in the title and the old one with where it went in the text")
+    func renamedBranchWords() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let notice = try #require(fixture.post(.branchRenamed(Self.renamed(.renamed))))
+        let face = fixture.presenter.face(of: notice)
+        #expect(face.title == "Renamed to feature/b")
+        #expect(face.text == "Was feature/a · here and on origin")
+        #expect(face.alert == nil)
+        #expect(face.links.isEmpty)
+        if case .dot(.done) = face.mark {} else { Issue.record("expected the green dot, got \(face.mark)") }
+    }
+
+    @Test("A rename origin refused is yellow with git's answer and Retry on origin, from the stack and the history")
+    func renamedBranchRetry() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let hooks = WindowHooks()
+        var retried: [BranchRenameRetry] = []
+        hooks.retryBranchRename = { _, retry in retried.append(retry) }
+        let presenter = NoticePresenter(store: fixture.app, hooks: hooks, window: nil)
+        let result = Self.renamed(.failed(message: "Permission to drakkar.git denied.", pushed: false))
+        let notice = try #require(fixture.post(.branchRenamed(result)))
+        let face = presenter.face(of: notice)
+        #expect(face.title == "Renamed to feature/b here only")
+        #expect(face.text == "Was feature/a · origin still has feature/a")
+        #expect(face.alert == "Permission to drakkar.git denied.")
+        if case .dot(.waiting) = face.mark {} else { Issue.record("expected the yellow dot, got \(face.mark)") }
+        #expect(face.actions.map(\.title) == ["Retry on origin"])
+        try #require(face.actions.first).run()
+        #expect(retried == [result.retry])
+        let row = try #require(fixture.post(.branchRenamed(result), inStack: false))
+        let links = presenter.face(of: row, inHistory: true).links.compactMap { item -> String? in
+            guard case .link(let action, let left) = item else { return nil }
+            return "\(action.title) \(left ?? "")"
+        }
+        #expect(links.count == 1)
+        #expect(links.first?.wholeMatch(of: /Retry on origin [12]:\d\d/) != nil)
+    }
+
+    private static func renamed(_ origin: BranchRenameOrigin) -> BranchRenameResult {
+        BranchRenameResult(
+            oldName: "feature/a",
+            newName: "feature/b",
+            ends: [BranchRenameEnd(project: nil, origin: origin, originBranch: "feature/a")]
+        )
+    }
+
     private static func backlog(_ change: BacklogNotice.Change, root: URL) -> BacklogNotice {
         BacklogNotice(change: change, tabID: UUID(), projectRoot: root, place: "main", items: [], changedAt: .now)
     }

@@ -44,6 +44,7 @@ extension NoticeContent {
         case .branchesDeleted(let result):
             ("Deleted \(result.deleted.count == 1 ? "1 branch" : "\(result.deleted.count) branches")", nil)
         case .branchesRestored(let result): ("Branches not all restored", result.failureLines.joined(separator: "\n"))
+        case .branchRenamed(let result): (result.title, result.detail)
         case .copied(let title, let detail): (title, detail)
         case .terminal(let title, let body): (title, body)
         case .languageServer(.notInstalled(let name, let message)): ("\(name) is not installed", message)
