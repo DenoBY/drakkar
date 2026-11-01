@@ -58,7 +58,6 @@ package final class ReviewFileList: Surface {
         set {
             tree.onEnterDiff = newValue
             agentTree.onEnterDiff = newValue
-            agentHeader.onEnterDiff = newValue
         }
     }
     /// Keys the tree does not use, such as the diff's own keys; true when handled.
@@ -67,7 +66,6 @@ package final class ReviewFileList: Surface {
         set {
             tree.onOtherKey = newValue
             agentTree.onOtherKey = newValue
-            agentHeader.onOtherKey = newValue
         }
     }
     /// The UNVERSIONED group was opened or closed.
@@ -132,19 +130,14 @@ package final class ReviewFileList: Surface {
             setAgentFilesOpen(isOpen)
             onAgentFilesFold?(isOpen)
         }
+        // The row of SYNCED FILES takes no keyboard, as UNVERSIONED does not: arrows pass over it.
         tree.onPastEdge = { [weak self] edge in
-            guard let self, edge == .bottom, shows.agentFiles else { return }
-            agentHeader.takeFocus()
-        }
-        agentHeader.onLeave = { [weak self] edge in
-            guard let self else { return }
-            switch edge {
-            case .top: if shows.files { tree.takeFocus(at: .bottom) }
-            case .bottom: if agentFilesOpen { agentTree.takeFocus(at: .top) }
-            }
+            guard let self, edge == .bottom, shows.agentFiles, agentFilesOpen else { return }
+            agentTree.takeFocus(at: .top)
         }
         agentTree.onPastEdge = { [weak self] edge in
-            if edge == .top { self?.agentHeader.takeFocus() }
+            guard let self, edge == .top, shows.files else { return }
+            tree.takeFocus(at: .bottom)
         }
     }
 
