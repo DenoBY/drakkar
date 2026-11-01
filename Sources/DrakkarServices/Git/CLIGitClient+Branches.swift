@@ -12,6 +12,21 @@ extension GitClient {
 
     /// No upstream: clients without a config, such as test fakes, track nothing.
     package func tracking(of name: String, in repository: URL) async throws -> BranchTracking? { nil }
+
+    /// Deletes without a lease: clients without a remote, such as test fakes, have no tip to compare.
+    package func deleteRemoteBranch(_ name: String, remote: String, at tip: String, in repository: URL) async throws {
+        try await deleteRemoteBranch(name, remote: remote, in: repository)
+    }
+
+    /// Reads the remote-tracking branch as it is: clients without a network, such as test fakes, fetch nothing.
+    package func fetchRemoteBranch(_ name: String, remote: String, in repository: URL) async throws -> String? {
+        try await revision("refs/remotes/\(remote)/\(name)", in: repository)
+    }
+
+    /// Compares with the merge base: clients without a cheaper way, such as test fakes.
+    package func isAncestor(_ commit: String, of revision: String, in repository: URL) async throws -> Bool {
+        try await mergeBase(commit, revision, in: repository) == commit
+    }
 }
 
 extension CLIGitClient {
@@ -67,12 +82,49 @@ extension CLIGitClient {
 
     package func deleteRemoteBranch(_ name: String, remote: String, in repository: URL) async throws {
         // A full ref name: a tag of the same name must not be the one deleted.
-        let result = try await git(
-            ["push", "--porcelain", remote, "--delete", "refs/heads/\(name)"],
+        try await pushDeletion(["push", "--porcelain", remote, "--delete", "refs/heads/\(name)"], in: repository)
+    }
+
+    package func deleteRemoteBranch(_ name: String, remote: String, at tip: String, in repository: URL) async throws {
+        let ref = "refs/heads/\(name)"
+        try await pushDeletion(
+            ["push", "--porcelain", "--force-with-lease=\(ref):\(tip)", remote, "--delete", ref],
+            in: repository
+        )
+    }
+
+    package func fetchRemoteBranch(_ name: String, remote: String, in repository: URL) async throws -> String? {
+        let ref = "refs/heads/\(name)"
+        let tracking = "refs/remotes/\(remote)/\(name)"
+        // `--exit-code` exits with 2 when nothing matches; a pattern also matches longer names ending in it.
+        let listed = try await git(
+            ["ls-remote", "--exit-code", remote, ref],
             in: repository,
             timeout: Self.networkTimeout,
-            accepting: [0, 1]
+            accepting: [0, 2]
         )
+        let has = listed.stdoutText.split(whereSeparator: \.isNewline).contains { $0.hasSuffix("\t\(ref)") }
+        guard listed.succeeded, has else {
+            // As `fetch --prune` does: the remote-tracking branch of a branch the remote no longer has goes.
+            try await git(["update-ref", "-d", tracking], in: repository)
+            return nil
+        }
+        try await git(
+            ["fetch", "--quiet", "--no-write-fetch-head", "--no-tags", remote, "+\(ref):\(tracking)"],
+            in: repository,
+            timeout: Self.networkTimeout
+        )
+        return try await revision(tracking, in: repository)
+    }
+
+    package func isAncestor(_ commit: String, of revision: String, in repository: URL) async throws -> Bool {
+        // Exit status 1: not an ancestor.
+        try await git(["merge-base", "--is-ancestor", commit, revision], in: repository, accepting: [0, 1]).succeeded
+    }
+
+    /// Runs a `git push --porcelain` that deletes a remote branch and throws on the remote's refusal.
+    private func pushDeletion(_ arguments: [String], in repository: URL) async throws {
+        let result = try await git(arguments, in: repository, timeout: Self.networkTimeout, accepting: [0, 1])
         if let rejection = GitParser.pushRejection(result.stdoutText) {
             throw GitError.pushRejected(rejection)
         }

@@ -135,7 +135,7 @@ package final class GitLogStore {
     /// False before the repository's first commit.
     package internal(set) var hasCommits = true
     package internal(set) var error: String?
-    /// True while branches are deleted or brought back: another Delete or Undo meanwhile is ignored.
+    /// True while branches are deleted, brought back or renamed: another change of branches meanwhile is ignored.
     package internal(set) var isChangingBranches = false
 
     @ObservationIgnored let services: GitScreenServices

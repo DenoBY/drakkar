@@ -251,6 +251,27 @@ package protocol GitClient: Sendable {
     /// - Throws: `GitError.pushRejected` when the remote refuses, as for a protected branch; another `GitError`.
     func deleteRemoteBranch(_ name: String, remote: String, in repository: URL) async throws
 
+    /// Deletes the branch `name` on `remote` for everyone only while the remote has it at `tip`
+    /// (`--force-with-lease`), its remote-tracking branch with it.
+    ///
+    /// - Parameters:
+    ///   - name: The branch on the remote, a short name.
+    ///   - remote: The remote, such as `origin`.
+    ///   - tip: The commit the branch was seen at there: one pushed to since stays.
+    ///   - repository: Any worktree of the repository.
+    /// - Throws: `GitError.pushRejected(.staleLease)` when the branch moved on the remote, another
+    ///   `GitError.pushRejected` when the remote refuses; another `GitError`.
+    func deleteRemoteBranch(_ name: String, remote: String, at tip: String, in repository: URL) async throws
+
+    /// Fetches the branch `name` of `remote` into its remote-tracking branch and returns the commit it is at.
+    ///
+    /// - Returns: The commit; `nil` when the remote has no such branch, whose remote-tracking branch then goes.
+    /// - Throws: `GitError` when the remote cannot be reached.
+    func fetchRemoteBranch(_ name: String, remote: String, in repository: URL) async throws -> String?
+
+    /// Returns true when `commit` is in the history of `revision` (`merge-base --is-ancestor`).
+    func isAncestor(_ commit: String, of revision: String, in repository: URL) async throws -> Bool
+
     /// Returns the URL of a remote as configured (`git remote get-url`), `nil` when there is no such remote.
     func remoteURL(name: String, in repository: URL) async throws -> String?
 
