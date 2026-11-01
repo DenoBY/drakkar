@@ -24,7 +24,8 @@ enum BacklogNoticesScenario {
             "Sources/DrakkarUI/Backlog/BacklogMode.swift",
         ),
         summary:
-            "The agent in main adds #1 with backlog_add while its tab is in front: no notice; in Backlog ⌘5 it adds #2 "
+            "The agent in main adds #1 with backlog_add while its tab is in front: Task added · main · its title, closed "
+            + "with ×; in Backlog ⌘5 it adds #2 "
             + "and #3: one notice Tasks added: 2 · main · both titles, Show selects #3 with its card; backlog_update "
             + "puts #3 in Done: Task done · main · its title; backlog_delete of #2 and #1: one notice Tasks deleted: "
             + "2, the rows go, Undo brings both back in their places"
@@ -46,7 +47,13 @@ enum BacklogNoticesScenario {
             s.user.type("mcp \(BacklogMCPTools.backlogAdd) \(addition(firstTitle))\n", in: window)
         } expect: {
             try requireAnswer("Added task #1 to the top of Todo.", of: pane, s: s)
-            try s.check(s.ui.labels("Task added", in: window).isEmpty, "no notice", got: "Task added")
+            let notice = try notice("Task added", in: window, s: s)
+            _ = try s.ui.label("main · \(firstTitle)", in: window, inside: notice)
+        }
+        try await s.step("Click × on the notice") {
+            try s.user.press(try s.noticeCloseButton(of: try s.ui.label("Task added", in: window)))
+        } expect: {
+            try s.check(s.ui.labels("Task added", in: window).isEmpty, "the notice gone", got: "still there")
         }
 
         try await s.step("Press ⌘5 (Backlog)") {

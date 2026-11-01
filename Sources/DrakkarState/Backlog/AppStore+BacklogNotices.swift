@@ -10,8 +10,8 @@ extension AppStore {
     /// front, else in a macOS notification.
     ///
     /// A change of the same kind from the same tab joins the notice while it is on screen, or the notification
-    /// while a notice would still be: `Tasks added: 3`. An added or done task is not told while the user looks
-    /// at the agent's tab, which says it; a Delete always is, for its Undo.
+    /// while a notice would still be: `Tasks added: 3`. It is told even while the user looks at the agent's
+    /// tab: the agent's answer scrolls by, the notice says what changed in the backlog.
     ///
     /// - Parameters:
     ///   - change: What the agent did.
@@ -24,7 +24,7 @@ extension AppStore {
         by tab: TabModel,
         in project: ProjectStore
     ) {
-        guard !items.isEmpty, change == .deleted || !isVisible(tab, in: project) else { return }
+        guard !items.isEmpty else { return }
         let now = ContinuousClock.now
         var notice: BacklogNotice
         if let index = backlogNotices.firstIndex(where: {

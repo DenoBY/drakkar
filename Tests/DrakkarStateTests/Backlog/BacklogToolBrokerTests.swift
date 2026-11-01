@@ -310,7 +310,7 @@ struct BacklogToolBrokerTests {
         #expect(app.notices.first?.body == "main · Show the count")
     }
 
-    @Test("Added and done are not told while the user looks at the agent's tab; a Delete is, and stays")
+    @Test("Added and deleted are told while the user looks at the agent's tab, and a Delete stays")
     func watchedTab() async throws {
         let fixture = try await fixture()
         let app = fixture.disk.app
@@ -320,12 +320,12 @@ struct BacklogToolBrokerTests {
         app.keyWindowID = window.id
         #expect(app.isVisible(tab, in: fixture.project))
         await add(fixture)
-        #expect(app.notices.isEmpty)
+        #expect(app.notices.map(\.title) == ["Task added"])
         _ = await fixture.call(BacklogMCPTools.backlogDelete, ["number": 1])
-        #expect(app.notices.map(\.title) == ["Task deleted"])
+        #expect(app.notices.map(\.title) == ["Task deleted", "Task added"])
         app.keyWindowID = nil
         app.keyWindowID = window.id
-        #expect(app.notices.map(\.title) == ["Task deleted"])
+        #expect(app.notices.map(\.title).contains("Task deleted"))
     }
 
     @Test("Show opens the Backlog on the task; in the background a macOS notification tells, and joins")
