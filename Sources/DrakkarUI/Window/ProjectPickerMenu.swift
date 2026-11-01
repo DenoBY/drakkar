@@ -19,7 +19,7 @@ private enum PickerMetrics {
     static let tile = Scale.length(26)
     static let columnGap = Scale.length(10)
     static let groupedLeft = Scale.length(22)
-    /// The ✓ column at the right of every row.
+    /// The ✓ column at the left of every row, before the tile.
     static let checkColumn: CGFloat = 14
     /// `min-width` of the age of a recent project.
     static let whenMinWidth = Scale.length(22)
@@ -634,18 +634,16 @@ private final class PickerRowView: Surface, PickerHighlightable {
         let height = bounds.height
         let gap = Dims.columnGap
         var x = left
+        check?.frame = NSRect(
+            x: x,
+            y: (height - Dims.checkColumn) / 2,
+            width: Dims.checkColumn,
+            height: Dims.checkColumn
+        )
+        x += Dims.checkColumn + gap
         tile.frame = NSRect(x: x, y: (height - Dims.tile) / 2, width: Dims.tile, height: Dims.tile)
         x += Dims.tile + gap
         var right = bounds.width - DesignTokens.Space.s8
-        if let check {
-            check.frame = NSRect(
-                x: right - Dims.checkColumn,
-                y: (height - Dims.checkColumn) / 2,
-                width: Dims.checkColumn,
-                height: Dims.checkColumn
-            )
-        }
-        right -= Dims.checkColumn + gap
         if let dot {
             let side = Metrics.dotLarge
             dot.frame = NSRect(x: right - side, y: (height - side) / 2, width: side, height: side)

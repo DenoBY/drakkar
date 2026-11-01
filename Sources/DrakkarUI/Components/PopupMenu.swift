@@ -22,6 +22,9 @@ private enum MenuMetrics {
     static let disclosureGap = Scale.length(4)
     /// The `›` column of rows that lead further.
     static let moreColumn: CGFloat = 12
+    /// The ✓ column before the icon and title, as wide as the icon's: ticked rows and rows with an icon keep
+    /// their titles in one column.
+    static let tickColumn: CGFloat = iconColumn
     /// Room kept for the title when a note is long.
     static let titleReserve = Scale.length(40)
     /// Font size of group rows (Recent, Local, Remote).
@@ -74,7 +77,8 @@ package struct MenuItem {
     package var noteColor: RGBA = Theme.Color.textMuted
     /// A grey tag on the right, before the note: the agent, such as `claude`, of a synced file it reads.
     package var tag: String?
-    /// A ✓ column after the note: `true` shows the check, `false` keeps its room so notes line up.
+    /// A ✓ column before the icon and title: `true` shows the check, `false` keeps its room so titles line
+    /// up.
     package var tick: Bool?
     /// `›` at the far right: the row leads to more choices.
     package var showsMore = false
@@ -1144,7 +1148,13 @@ final class MenuRowView: Surface {
             item.showsMore
             ? TextLabel("›", style: DesignTokens.Text.body, color: disabled ?? Theme.Color.textMuted) : nil
         tick = item.tick.map {
-            TextLabel($0 ? "✓" : "", style: DesignTokens.Text.caption, color: disabled ?? Theme.Color.textBody)
+            let tick = TextLabel(
+                $0 ? "✓" : "",
+                style: DesignTokens.Text.caption,
+                color: disabled ?? Theme.Color.textBody
+            )
+            tick.alignment = .center
+            return tick
         }
         super.init(cornerRadius: DesignTokens.Radius.sm)
         toolTip = item.hint
@@ -1204,6 +1214,10 @@ final class MenuRowView: Surface {
         super.layout()
         let height = bounds.height
         var x = DesignTokens.Space.s8 + item.indent
+        if let tick {
+            place(tick, x: x, height: height, width: MenuMetrics.tickColumn)
+            x += MenuMetrics.tickColumn + DesignTokens.Space.s8
+        }
         if let disclosure {
             let side = MenuMetrics.iconColumn
             disclosure.frame = NSRect(x: x, y: (height - side) / 2, width: side, height: side)
@@ -1221,10 +1235,6 @@ final class MenuRowView: Surface {
         var right = bounds.width - DesignTokens.Space.s8
         if let more {
             place(more, x: right - MenuMetrics.moreColumn, height: height, width: MenuMetrics.moreColumn)
-            right -= MenuMetrics.moreColumn + DesignTokens.Space.s8
-        }
-        if let tick {
-            place(tick, x: right - MenuMetrics.moreColumn, height: height, width: MenuMetrics.moreColumn)
             right -= MenuMetrics.moreColumn + DesignTokens.Space.s8
         }
         if let note {

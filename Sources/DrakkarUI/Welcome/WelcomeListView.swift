@@ -218,10 +218,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
     private func moveMenu(_ row: WelcomeProjectRow) -> PopupMenu {
         var entries: [MenuEntry] = welcome.app.groupNames.map { name in
             var entry = item(name) { [weak self] in self?.welcome.app.moveKnownProject(row.root, toGroup: name) }
-            if row.group == name {
-                entry.glyph = "✓"
-                entry.iconColor = Theme.Color.accent
-            }
+            entry.tick = row.group == name
             return .item(entry)
         }
         if !entries.isEmpty { entries.append(.divider) }
