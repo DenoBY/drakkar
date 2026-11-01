@@ -44,7 +44,8 @@ package final class NoticeCenter {
         var window: NoticeWindow?
     }
 
-    @ObservationIgnored private let clock: NoticeClock
+    /// The time the timers go by; tests set a clock they move by hand.
+    @ObservationIgnored var clock: NoticeClock
     @ObservationIgnored private var timers: [UUID: Countdown] = [:]
     @ObservationIgnored private var held: Set<NoticeWindow> = []
     @ObservationIgnored private var running: [UUID: Running] = [:]
@@ -56,6 +57,9 @@ package final class NoticeCenter {
     package static let historyLimit = 200
     /// The least time a notice has left when the cursor leaves the stack.
     package static let leastAfterHold = Duration.seconds(2)
+    /// How soon after the last one a repeat that goes straight to the history joins its row: as long as the
+    /// stack would show it.
+    package static let repeatWindow = Duration.seconds(8)
 
     /// Creates a center whose timers go by `clock`.
     package init(clock: NoticeClock = .continuous) {
@@ -170,6 +174,10 @@ package final class NoticeCenter {
         }
         // Work that goes on shows nowhere else: its outcome comes with `finish`.
         guard notice.lifetime != .whileRunning else { return notice.id }
+        // A program that notifies in a loop gets one banner and one sound, not one each time.
+        if let index = recentRow(repeating: notice, at: now) {
+            return joinRow(at: index, with: notice, unanswered: !seen, at: now)
+        }
         if !isAppActive, shown.macOS, !seen { onEffect?(.banner(notice, sound: shown.sound)) }
         file(notice, unanswered: !seen, at: now)
         return notice.id
@@ -441,6 +449,34 @@ package final class NoticeCenter {
         row.countsAsMissed = row.isMissed && !isHistoryOpen
         history.insert(row, at: 0)
         if history.count > Self.historyLimit { history.removeLast(history.count - Self.historyLimit) }
+    }
+
+    /// The history row that a repeat `notice`, going straight to the history, joins: the newest of its
+    /// source and kind, updated within ``repeatWindow``; `nil` for none or a kind that never joins there.
+    private func recentRow(repeating notice: Notice, at now: ContinuousClock.Instant) -> Int? {
+        guard notice.content.joinsInHistory, let kind = notice.content.joinKind else { return nil }
+        guard
+            let index = history.firstIndex(where: {
+                $0.source.key == notice.source.key && $0.content.joinKind == kind
+            })
+        else { return nil }
+        let row = history[index]
+        return !row.isUndone && now - row.updatedAt < Self.repeatWindow ? index : nil
+    }
+
+    /// Joins `later` into the history row at `index` and moves the row to the top; missed when either went
+    /// unanswered.
+    ///
+    /// - Returns: The row's notice.
+    private func joinRow(at index: Int, with later: Notice, unanswered: Bool, at now: ContinuousClock.Instant) -> UUID {
+        var row = joined(history.remove(at: index), with: later, at: now)
+        row.leftAt = now
+        row.actionsUntil = [now + Notice.actionWindow, row.domainDeadline].compactMap(\.self).min()
+        let missed = unanswered && later.awaitsReaction
+        row.isMissed = row.isMissed || missed
+        row.countsAsMissed = row.countsAsMissed || (missed && !isHistoryOpen)
+        history.insert(row, at: 0)
+        return row.id
     }
 
     /// Takes Allow off every notice that offers it for `line`: a newer change of the line came, and Allow

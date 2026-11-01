@@ -194,6 +194,13 @@ package enum NoticeContent: Sendable, Hashable {
         }
     }
 
+    /// True when a repeat that goes straight to the history, in the background or with the stack off, joins
+    /// the row of the last one instead of a row, banner and sound of its own: a program in a terminal can
+    /// notify in a loop.
+    var joinsInHistory: Bool {
+        if case .terminal = self { true } else { false }
+    }
+
     /// What a later notice of the same thing replaces instead of joining, with no ×N; `nil` for none.
     var replacement: NoticeReplacement? {
         switch self {
