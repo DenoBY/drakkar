@@ -68,8 +68,8 @@ enum MergeSafetyScenario {
             )
         }
 
-        try await s.step("Press ⌘3 (Review of the workspace)", within: .seconds(30)) {
-            try s.user.press("3", .command, in: window)
+        try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
+            try s.user.press("4", .command, in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             // On once Review has read the commit the workspace is ahead with.

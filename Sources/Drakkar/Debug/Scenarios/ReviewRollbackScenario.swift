@@ -43,8 +43,8 @@ enum ReviewRollbackScenario {
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
 
-        try await s.step("Press ⌘3 (Review)") {
-            try s.user.press("3", .command, in: window)
+        try await s.step("Press ⌘4 (Review)") {
+            try s.user.press("4", .command, in: window)
         } expect: {
             try s.check(project.mode == .review, "the Review mode", got: "\(project.mode)")
             _ = try s.ui.changedFileRow(notes, in: window)

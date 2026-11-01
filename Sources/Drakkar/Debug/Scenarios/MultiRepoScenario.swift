@@ -591,8 +591,8 @@ enum MultiRepoScenario {
         }
         await s.shot("merged", of: window)
 
-        try await s.step("Press ⌘3 (Review)") {
-            try s.user.press("3", .command, in: window)
+        try await s.step("Press ⌘4 (Review)") {
+            try s.user.press("4", .command, in: window)
         } expect: {
             _ = try s.ui.label("merged · api → main, web → main", in: window)
             _ = try s.ui.label("Everything in \(workspace.name) is in main now.", in: window)

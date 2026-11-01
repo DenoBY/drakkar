@@ -69,8 +69,8 @@ enum MergeManyScenario {
         }
 
         let file = "src/file-01.txt"
-        try await s.step("Press ⌘3 (Review of the workspace)", within: .seconds(30)) {
-            try s.user.press("3", .command, in: window)
+        try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
+            try s.user.press("4", .command, in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             let merge = try s.ui.button("Merge into main…", in: window)

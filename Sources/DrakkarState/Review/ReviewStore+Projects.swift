@@ -219,7 +219,7 @@ extension ReviewStore {
             let keptForNotes = keptForNotes(of: workspace, found: found, agent: nil, unreadable: noted.unreadable)
             found += keptForNotes
             let anchored = await anchoredNotes(of: workspace, found: found, lines: lines, agent: nil)
-            // Re-check after await: the target picker or ⌘3 may have pointed the review elsewhere.
+            // Re-check after await: the target picker or ⌘4 may have pointed the review elsewhere.
             guard !Task.isCancelled, self.target === workspace else { return }
             projects = slices
             foundBase = soleProject?.foundBase

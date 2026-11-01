@@ -98,11 +98,11 @@ package final class WindowHooks {
 
     /// The Sessions mode (⌘2).
     package var sessions: (any WorkAreaProvider)?
-    /// The Files mode (⌘4).
+    /// The Files mode (⌘5).
     package var files: (any WorkAreaProvider)?
-    /// The Review mode (⌘3).
+    /// The Review mode (⌘4).
     package var reviewMode: (any WorkAreaProvider)?
-    /// The Backlog mode (⌘5).
+    /// The Backlog mode (⌘3).
     package var backlog: (any WorkAreaProvider)?
     /// Views of custom tabs by ``CustomTabContent/kind``, such as a commit diff or all sessions.
     package var tabContent: [String: (ProjectStore, TabModel) -> NSView] = [:]

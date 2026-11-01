@@ -5,7 +5,7 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The Backlog (⌘5) from the first task to Undo: ⇧⌘B adds a bug, the agent in main adds a feature through
+/// The Backlog (⌘3) from the first task to Undo: ⇧⌘B adds a bug, the agent in main adds a feature through
 /// `backlog_add`, Start agent takes each to a workspace of its own, a merge into main finishes one, and a
 /// Delete of the other's workspace sends it back to Todo until Undo brings it back in progress.
 ///
@@ -33,7 +33,7 @@ enum BacklogScenario {
             "Sources/DrakkarUI/Git/GitLogFilters.swift",
         ).adding(Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
-            "Backlog ⌘5: empty, ⇧⌘B adds #1 bug with ⌘↵ add · Esc cancel, ↵ in the title moves to the description; "
+            "Backlog ⌘3: empty, ⇧⌘B adds #1 bug with ⌘↵ add · Esc cancel, ↵ in the title moves to the description; "
             + "#1 is selected with its card and the list has the keys without a click, Esc in the list with no filter "
             + "keeps both; the agent in main lists the backlog tools and adds #2 with backlog_add at the top of Todo, "
             + "no task count under the list; Filter Export hides #1, selects #2 and shows 1 of 2, Esc in Filter "
@@ -52,8 +52,8 @@ enum BacklogScenario {
         let project = try s.ui.project(at: repo)
         let backlog = try s.found(project.rootBacklog, "the backlog of shop")
 
-        try await s.step("Press ⌘5 (Backlog)") {
-            try s.user.press("5", .command, in: window)
+        try await s.step("Press ⌘3 (Backlog)") {
+            try s.user.press("3", .command, in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
             try s.check(backlog.isLoaded, "the saved backlog read", got: "not yet")
@@ -188,8 +188,8 @@ enum BacklogScenario {
             try ScenarioCheckFailure.requireEqual(backlog.tasks.map(\.number), [2, 1], "the order of the tasks")
         }
 
-        try await s.step("Press ⌘5 (Backlog)") {
-            try s.user.press("5", .command, in: window)
+        try await s.step("Press ⌘3 (Backlog)") {
+            try s.user.press("3", .command, in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
             let feature = try row(2, in: window, s: s)
@@ -447,8 +447,8 @@ enum BacklogScenario {
             )
         }
 
-        try await s.step("Press ⌘3 (Review of \(workspace.name))", within: .seconds(30)) {
-            try s.user.press("3", .command, in: window)
+        try await s.step("Press ⌘4 (Review of \(workspace.name))", within: .seconds(30)) {
+            try s.user.press("4", .command, in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             let merge = try s.ui.button("Merge into main…", in: window)
@@ -475,8 +475,8 @@ enum BacklogScenario {
             try s.check(head.hasPrefix(commit) || commit.hasPrefix(head), "main's HEAD \(head)", got: commit)
         }
 
-        try await s.step("Press ⌘5 and unfold Done") {
-            try s.user.press("5", .command, in: window)
+        try await s.step("Press ⌘3 and unfold Done") {
+            try s.user.press("3", .command, in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
             // Done starts folded: its heading only.
@@ -554,8 +554,8 @@ enum BacklogScenario {
             try s.check(backlog.task(2)?.deletion == nil, "the Delete forgotten", got: "still remembered")
         }
 
-        try await s.step("Press ⌘5 (Backlog)") {
-            try s.user.press("5", .command, in: window)
+        try await s.step("Press ⌘3 (Backlog)") {
+            try s.user.press("3", .command, in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
             let label = try s.found(try row(2, in: window, s: s).accessibilityLabel(), "the label of #2's row")

@@ -504,12 +504,12 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         project?.pick(.sessions)
     }
 
-    /// Switches to the Files mode (⌘4); in it, shows or hides its panel.
+    /// Switches to the Files mode (⌘5); in it, shows or hides its panel.
     @objc package func showFiles(_ sender: Any?) {
         project?.pick(.files)
     }
 
-    /// Switches to the Backlog mode (⌘5); in it, shows or hides its panel.
+    /// Switches to the Backlog mode (⌘3); in it, shows or hides its panel.
     @objc package func showBacklog(_ sender: Any?) {
         project?.pick(.backlog)
     }
@@ -521,7 +521,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         BacklogAddDialog.show(for: project, in: window, screen: screen)
     }
 
-    /// Switches to the Review mode (⌘3) on the current copy: the active tab's in Workspaces, the shown one in Files.
+    /// Switches to the Review mode (⌘4) on the current copy: the active tab's in Workspaces, the shown one in Files.
     ///
     /// In the Review mode it shows or hides the panel: the review stays on its copy, file and line.
     @objc package func showReview(_ sender: Any?) {

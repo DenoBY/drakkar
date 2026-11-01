@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The Backlog mode (⌘5) of the project window: the list of tasks under its filters with the card of the
+/// The Backlog mode (⌘3) of the project window: the list of tasks under its filters with the card of the
 /// selected one, or one task over the whole area; the mode has no side panel.
 package final class BacklogMode: WorkAreaProvider {
     /// One controller per project, shared by its work area and status bar.

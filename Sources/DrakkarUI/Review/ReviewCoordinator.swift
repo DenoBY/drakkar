@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Plugs Review into the project window: the Review mode (⌘3), the workspace row's Merge, Push,
+/// Plugs Review into the project window: the Review mode (⌘4), the workspace row's Merge, Push,
 /// PR and Delete, and the dialogs and notices of each project's ``ReviewStore``.
 @MainActor
 package final class ReviewCoordinator {

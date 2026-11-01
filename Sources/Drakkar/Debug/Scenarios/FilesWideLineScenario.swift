@@ -36,8 +36,8 @@ enum FilesWideLineScenario {
         }
         let window = try await s.openProject(repo)
 
-        try await s.step("Press ⌘4 (Files)") {
-            try s.user.press("4", .command, in: window)
+        try await s.step("Press ⌘5 (Files)") {
+            try s.user.press("5", .command, in: window)
         } expect: {
             _ = try s.ui.treeRow(file, in: window)
         }

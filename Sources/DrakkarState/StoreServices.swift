@@ -226,8 +226,8 @@ package struct RootProject: Sendable, Hashable {
     }
 }
 
-/// The area the window shows: each mode replaces the whole work area (⌘1 Workspaces, ⌘2 Sessions, ⌘3 Review, ⌘4 Files,
-/// ⌘5 Backlog).
+/// The area the window shows: each mode replaces the whole work area (⌘1 Workspaces, ⌘2 Sessions, ⌘3 Backlog, ⌘4 Review,
+/// ⌘5 Files).
 ///
 /// The raw value is saved with the project.
 package enum WorkMode: String, Sendable, Hashable, CaseIterable {

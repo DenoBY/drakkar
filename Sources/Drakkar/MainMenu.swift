@@ -80,9 +80,9 @@ enum MainMenu {
                 [
                     item("Workspaces", #selector(ProjectWindowController.showWorkspaces(_:)), "1"),
                     item("Sessions", #selector(ProjectWindowController.showSessions(_:)), "2"),
-                    item("Review", #selector(ProjectWindowController.showReview(_:)), "3"),
-                    item("Files", #selector(ProjectWindowController.showFiles(_:)), "4"),
-                    item("Backlog", #selector(ProjectWindowController.showBacklog(_:)), "5"),
+                    item("Backlog", #selector(ProjectWindowController.showBacklog(_:)), "3"),
+                    item("Review", #selector(ProjectWindowController.showReview(_:)), "4"),
+                    item("Files", #selector(ProjectWindowController.showFiles(_:)), "5"),
                     .separator(),
                     item(
                         "Add to Favourites",

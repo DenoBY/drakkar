@@ -166,8 +166,8 @@ extension WorkspaceSettingsScenario {
             try await s.disk.commit("Add the cart", writing: ["cart.txt": "cart\n"], in: made.path)
         }
 
-        try await s.step("Press ⌘3 (Review of the workspace)", within: .seconds(30)) {
-            try s.user.press("3", .command, in: window)
+        try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
+            try s.user.press("4", .command, in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             _ = try s.ui.label("SYNCED FILES", in: window)

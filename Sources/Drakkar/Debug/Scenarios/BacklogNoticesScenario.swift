@@ -25,7 +25,7 @@ enum BacklogNoticesScenario {
         ),
         summary:
             "The agent in main adds #1 with backlog_add while its tab is in front: Task added · main · its title, closed "
-            + "with ×; in Backlog ⌘5 it adds #2 "
+            + "with ×; in Backlog ⌘3 it adds #2 "
             + "and #3: one notice Tasks added: 2 · main · both titles, Show selects #3 with its card; backlog_update "
             + "puts #3 in Done: Task done · main · its title; backlog_delete of #2 and #1: one notice Tasks deleted: "
             + "2, the rows go, Undo brings both back in their places"
@@ -56,8 +56,8 @@ enum BacklogNoticesScenario {
             try s.check(s.ui.labels("Task added", in: window).isEmpty, "the notice gone", got: "still there")
         }
 
-        try await s.step("Press ⌘5 (Backlog)") {
-            try s.user.press("5", .command, in: window)
+        try await s.step("Press ⌘3 (Backlog)") {
+            try s.user.press("3", .command, in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
             _ = try BacklogScenario.row(1, in: window, s: s)

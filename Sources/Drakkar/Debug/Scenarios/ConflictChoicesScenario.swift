@@ -462,8 +462,8 @@ enum ConflictChoicesScenario {
             return try await s.disk.hash(in: repo)
         }
 
-        try await s.step("Press ⌘3 (Review of the workspace)", within: .seconds(30)) {
-            try s.user.press("3", .command, in: window)
+        try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
+            try s.user.press("4", .command, in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             try s.check(!pane.displayStatus.isBusy, "claude idle", got: "\(pane.displayStatus)")

@@ -64,8 +64,8 @@ enum MergeInsertionScrollScenario {
         let project = try s.ui.project(at: repo)
         let title = "Merge \(file)"
 
-        try await s.step("Press ⌘4 (Files)") {
-            try s.user.press("4", .command, in: window)
+        try await s.step("Press ⌘5 (Files)") {
+            try s.user.press("5", .command, in: window)
         } expect: {
             try s.check(project.mode == .files, "the Files mode", got: "\(project.mode)")
             _ = try treeRow(in: window, s: s)

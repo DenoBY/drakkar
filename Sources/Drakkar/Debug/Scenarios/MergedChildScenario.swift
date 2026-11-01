@@ -284,8 +284,8 @@ enum MergedChildScenario {
             let tab = try s.found(project.activeTab, "an active tab")
             try s.check(project.workspace(of: tab) === child, "the tab of \(name) in front", got: "another")
         }
-        try await s.step("Press ⌘3 (Review of \(name))", within: .seconds(30)) {
-            try s.user.press("3", .command, in: window)
+        try await s.step("Press ⌘4 (Review of \(name))", within: .seconds(30)) {
+            try s.user.press("4", .command, in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             // On once Review has read the commit the workspace is ahead with.

@@ -36,6 +36,13 @@ struct KeymapConflictTests {
         }
     }
 
+    @Test("The modes take ⌘1 to ⌘5 in the rail's order, top to bottom")
+    func modesInRailOrder() {
+        let modes = ["workspaces", "sessions", "backlog", "reviewMode", "files"]
+        let keys = modes.map { Keymap.keys(ofCommand: $0, in: [:], fixed: []) }
+        #expect(keys == ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5"])
+    }
+
     @Test("A shortcut another command of the window menu uses names that command")
     func windowOwner() throws {
         let owner = Keymap.owner(of: try shortcut("⌘K"), for: try command("push"), in: [:], fixed: [])

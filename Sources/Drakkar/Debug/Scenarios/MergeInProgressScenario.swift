@@ -175,8 +175,8 @@ enum MergeInProgressScenario {
         try await s.prepare("Start git merge hotfix; it stops on \(file)") {
             try await s.disk.stopOnConflict(["merge", "hotfix"], leaving: "MERGE_HEAD", in: repo)
         }
-        try await s.step("Press ⌘4 (Files)") {
-            try s.user.press("4", .command, in: window)
+        try await s.step("Press ⌘5 (Files)") {
+            try s.user.press("5", .command, in: window)
         } expect: {
             try s.check(project.mode == .files, "the Files mode", got: "\(project.mode)")
             _ = try treeRow(file, in: window, s: s)

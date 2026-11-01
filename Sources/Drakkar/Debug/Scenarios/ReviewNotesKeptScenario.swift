@@ -160,8 +160,8 @@ enum ReviewNotesKeptScenario {
 
     /// Opens Review and the diff of ``file``.
     private static func openFile(in window: NSWindow, s: ScenarioContext) async throws {
-        try await s.step("Press ⌘3 (Review)") {
-            try s.user.press("3", .command, in: window)
+        try await s.step("Press ⌘4 (Review)") {
+            try s.user.press("4", .command, in: window)
         } expect: {
             _ = try s.ui.changedFileRow(file, in: window)
         }
