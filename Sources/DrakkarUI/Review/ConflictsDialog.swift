@@ -286,7 +286,10 @@ final class ConflictsDialog {
         return BoxRow(
             [
                 .init(
-                    view: FileIconView(entry.kind == .submodule ? .folder : FileIconContent(fileName: parts.name)),
+                    view: FileIconView(
+                        entry.kind == .submodule ? .folder : FileIconContent(fileName: parts.name),
+                        outlineSize: ReviewMetrics.treeIcon
+                    ),
                     width: FileIcon.slot,
                     gapBefore: 0
                 ),

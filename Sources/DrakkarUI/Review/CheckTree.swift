@@ -404,7 +404,7 @@ private final class CheckTreeRow: Surface {
         chevron = isOpen.map {
             IconView($0 ? .chevronDown : .chevronRight, size: ReviewMetrics.chevron, color: Theme.Color.textMuted)
         }
-        self.icon = icon.map { FileIconView($0) }
+        self.icon = icon.map { FileIconView($0, outlineSize: ReviewMetrics.treeIcon) }
         self.name = name
         self.trailing = trailing
         self.stretchesName = stretchesName
