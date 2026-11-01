@@ -12,6 +12,7 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
     private let list: WelcomeListView
     private let statusBar = AppStatusBar()
     private var loop: ObservationLoop?
+    private var notices: NoticeStack?
 
     /// Opens the Workspace settings of the project rooted at the URL, from a project's menu.
     package var onWorkspaceSettings: ((URL) -> Void)? {
@@ -53,6 +54,9 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         root.onFind = { [weak self] in self?.list.focusSearch() }
         [firstRun, list, sidebar, statusBar, titleBar].forEach(root.addSubview)
         window.contentView = root
+        OverlayHost.of(window)?.noticeBase = AppChromeMetrics.statusBarHeight + Metrics.noticeInset
+        let presenter = NoticePresenter(store: welcome.app, hooks: nil, window: window)
+        notices = NoticeStack(store: welcome.app, window: window, place: .welcome, presenter: presenter)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -77,13 +81,6 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         sidebar.show(projectCount: welcome.app.knownProjects.count)
         // No agent counts: Welcome shows only while no project window is open, so none run.
         statusBar.show(firstRun ? [AppStatusBar.item("No projects yet")] : [], trailing: "")
-        if let notice = welcome.notice, let window {
-            welcome.noticeShown()
-            OverlayHost.of(window)?.noticeBase = AppChromeMetrics.statusBarHeight + Metrics.noticeInset
-            NoticeView(dot: .error, title: notice, detail: "Remove it from the list or open its new place").show(
-                in: window
-            )
-        }
         root.needsLayout = true
     }
 
@@ -116,6 +113,10 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
 
     package func windowDidChangeOcclusionState(_ notification: Notification) {
         list.showLatest()
+    }
+
+    package func windowWillClose(_ notification: Notification) {
+        welcome.app.noticeCenter.windowClosed(.welcome)
     }
 }
 

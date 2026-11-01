@@ -32,7 +32,8 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         case .appearance: "M4 7V4h16v3M9 20h6M12 4v16"
         case .terminal: "m4 17 6-6-6-6M12 19h8"
         case .agents: "M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"
-        case .notifications: "M6 9.5a6 6 0 0 1 12 0c0 4.6 1.3 6.9 2.4 8H3.6C4.7 16.4 6 14.1 6 9.5ZM10 20.6a2.3 2.3 0 0 0 4 0"
+        case .notifications:
+            "M6 9.5a6 6 0 0 1 12 0c0 4.6 1.3 6.9 2.4 8H3.6C4.7 16.4 6 14.1 6 9.5ZM10 20.6a2.3 2.3 0 0 0 4 0"
         case .flows: "M5 3v6a3 3 0 0 0 3 3h8a3 3 0 0 1 3 3v6M5 21v-4M19 3v4M3 9h4M17 15h4"
         case .git: "M6 3v12M21 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M18 9a9 9 0 0 1-9 9"
         case .languages: "m8 6-6 6 6 6M16 6l6 6-6 6"

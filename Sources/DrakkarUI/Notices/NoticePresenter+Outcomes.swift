@@ -1,0 +1,364 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// The outcomes of a project's work: git, Review, workspaces Drakkar removed, carried agent files.
+extension NoticePresenter {
+    /// What an outcome of a project's work shows; `nil` for a notice of another kind.
+    func outcomeFace(of notice: Notice, inHistory: Bool) -> NoticeFace? {
+        switch notice.content {
+        case .project(let outcome): return projectFace(outcome, of: notice, inHistory: inHistory)
+        case .review(let outcome): return reviewFace(outcome, of: notice, inHistory: inHistory)
+        case .agentFilesCarry(let carry): return carryFace(carry, of: notice, inHistory: inHistory)
+        case .gitAction(let report): return gitFace(report, of: notice, inHistory: inHistory)
+        case .projectsReport(let report): return projectsFace(report, of: notice, inHistory: inHistory)
+        case .branchesDeleted(let result): return branchesFace(result, of: notice, inHistory: inHistory)
+        case .branchesRestored(let result):
+            let report = BranchDeletionReport(restore: result)
+            var face = NoticeFace(mark: .dot(.error), title: report?.title ?? "Branches not all restored")
+            face.alert = report?.alert
+            return face
+        default: return nil
+        }
+    }
+
+    /// The open project a notice comes from.
+    func project(of notice: Notice) -> ProjectStore? {
+        notice.source.project.flatMap(store.project(at:))
+    }
+
+    // MARK: - Project
+
+    func projectFace(_ outcome: ProjectNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
+        let project = project(of: notice)
+        var face: NoticeFace
+        switch outcome {
+        case .gitInitialized(let branch):
+            face = NoticeFace(
+                mark: .dot(.done),
+                title: "Initialized git in \(notice.source.projectName ?? "the project")",
+                text: "Branch \(branch) · nothing committed yet"
+            )
+            if let project, hooks?.commit != nil {
+                let commit = open("Commit…", of: notice) { [weak hooks] in
+                    hooks?.commit?(
+                        project,
+                        CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { _ in }
+                    )
+                }
+                face.links = links([commit], of: notice, inHistory)
+            }
+        case .failure(let title, let detail):
+            face = NoticeFace(mark: .dot(.error), title: title, text: detail)
+        case .done(let title, let detail):
+            face = NoticeFace(mark: .dot(.done), title: title, text: detail)
+        case .removedMerged(let title, let undo):
+            face = NoticeFace(mark: .dot(.done), title: title)
+            face.links = links(undoRemoval(undo, in: project, of: notice), of: notice, inHistory)
+        case .removedCopies(let title, let detail, let undo):
+            face = NoticeFace(mark: .dot(.done), title: title, text: detail)
+            face.links = links(undoRemoval(undo, in: project, of: notice), of: notice, inHistory)
+        }
+        if let project { face.onClick = showsProject(project) }
+        return face
+    }
+
+    /// Shows `project` in its window again, once another project of the window is in front: a click on its
+    /// notice.
+    func showsProject(_ project: ProjectStore) -> () -> Void {
+        { [weak store, weak project] in
+            guard let store, let project, store.window(of: project)?.selectedProject !== project else { return }
+            store.select(project)
+        }
+    }
+
+    private func undoRemoval(_ undo: DeleteUndo, in project: ProjectStore?, of notice: Notice) -> [NoticeAction] {
+        guard let project else { return [] }
+        return [action("Undo", .undo, of: notice, undone: true) { Task { await project.undoMergedRemoval(undo) } }]
+    }
+
+    /// `Synced files updated: 2` with the way and the files; a file not carried makes the dot yellow, a red
+    /// line names it and Show in Review opens the copy's Review on it.
+    func carryFace(_ shown: AgentFilesCarryNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
+        let conflicts = shown.carry.conflicts
+        var face = NoticeFace(
+            mark: .dot(conflicts.isEmpty ? .done : .waiting),
+            title: "Synced files updated: \(shown.carry.carried.count)",
+            text: AgentFileWording.carried(shown)
+        )
+        let alert = conflicts.map { AgentFileWording.notCarriedLine($0, base: shown.baseName) }
+        face.alert = alert.isEmpty ? nil : alert.joined(separator: "\n")
+        if let conflict = conflicts.first, let project = project(of: notice),
+            let copy = project.workspace(at: shown.copy)
+        {
+            let review = open("Show in Review", of: notice) { [weak hooks] in
+                hooks?.reviewFile?(project, copy, conflict.path)
+            }
+            face.links = links([review], of: notice, inHistory)
+        }
+        return face
+    }
+
+    // MARK: - Review
+
+    func reviewFace(_ outcome: ReviewNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
+        let project = project(of: notice)
+        let review = project.flatMap { store.reviews?.store(for: $0) }
+        var actions: [NoticeAction] = []
+        let face: NoticeFace
+        switch outcome {
+        case .pushed(let remote, let local, let path):
+            face = NoticeFace(
+                mark: .dot(.done),
+                title: "Pushed \(remote) to origin",
+                text: "from \(local) · upstream set"
+            )
+            if let review, let workspace = project?.workspace(at: path) {
+                actions.append(open("Create PR…", of: notice) { Task { await review.beginPullRequest(workspace) } })
+            }
+        case .merged:
+            face = mergedFace(outcome, project: project, review: review, of: notice, actions: &actions)
+        case .keptAgentFiles(let title, let detail, let path, let file):
+            face = NoticeFace(mark: .dot(.error), title: title, text: detail)
+            if let review, let workspace = project?.workspace(at: path) {
+                actions.append(
+                    open("Open in Review", of: notice) {
+                        if let file { review.review(workspace, file: file) } else { review.review(workspace) }
+                    }
+                )
+            }
+        case .deleted:
+            face = deletedFace(outcome, review: review, of: notice, actions: &actions)
+        case .groupFinished(let report):
+            face = groupFace(report, project: project, review: review, of: notice, actions: &actions)
+        default:
+            face = plainReviewFace(outcome, of: notice, actions: &actions)
+        }
+        var shown = face
+        shown.links = links(actions, of: notice, inHistory)
+        return shown
+    }
+
+    /// The outcomes of Review that tell and lead nowhere else, and the opened pull request.
+    private func plainReviewFace(_ outcome: ReviewNotice, of notice: Notice, actions: inout [NoticeAction])
+        -> NoticeFace
+    {
+        switch outcome {
+        case .pullRequestOpened(let number, let url, let remote, let base, let isDraft):
+            actions.append(open("Open in browser", of: notice) { NSWorkspace.shared.open(url) })
+            return NoticeFace(
+                mark: .dot(.done),
+                title: "Opened PR #\(number) on GitHub",
+                text: (isDraft ? "Draft · " : "") + "\(remote) → \(base)"
+            )
+        case .failure(let title, let detail):
+            return NoticeFace(mark: .dot(.error), title: title, text: detail)
+        case .changedOnDisk(let path):
+            return NoticeFace(
+                mark: .dot(.waiting),
+                title: "File changed on disk — diff refreshed",
+                text: "nothing rolled back · \(path)"
+            )
+        default:
+            // Done and rolled back: words only.
+            let (title, detail) = NoticeContent.review(outcome).bannerWords
+            return NoticeFace(mark: .dot(.done), title: title, text: detail)
+        }
+    }
+
+    /// `Merged ws-2 into main` with what it took, View in Git log, and Undo of the workspace it deleted.
+    private func mergedFace(
+        _ outcome: ReviewNotice,
+        project: ProjectStore?,
+        review: ReviewStore?,
+        of notice: Notice,
+        actions: inout [NoticeAction]
+    ) -> NoticeFace {
+        guard
+            case .merged(
+                let name,
+                let target,
+                let commits,
+                let files,
+                let deleted,
+                let stash,
+                let undo,
+                let agentFiles,
+                let later
+            ) =
+                outcome
+        else { return NoticeFace(mark: .dot(.done), title: "") }
+        var text = Self.mergedDetail(commits: commits, files: files, deleted: deleted, later: later, stash: stash)
+        // The agent files the merge carried; none, no words.
+        if agentFiles > 0 { text += " · synced files updated: \(agentFiles)" }
+        // A workspace the merge deleted comes back with the same Undo as after Delete; the merge stays.
+        if let review, let undo { actions.append(undoDelete(undo, review: review, of: notice)) }
+        if let project {
+            actions.append(open("View in Git log", of: notice) { project.isGitLogOpen = true })
+        }
+        return NoticeFace(mark: .dot(.done), title: "Merged \(name) into \(target)", text: text)
+    }
+
+    /// `ws-3 deleted` with Show full output of a failed teardown and Undo.
+    ///
+    /// The text keeps the teardown's last line, the rest of what it printed is a click away; the notice stays
+    /// under the output with its Undo.
+    private func deletedFace(
+        _ outcome: ReviewNotice,
+        review: ReviewStore?,
+        of notice: Notice,
+        actions: inout [NoticeAction]
+    ) -> NoticeFace {
+        guard case .deleted(let title, let detail, let teardownFailed, let output, let undo) = outcome else {
+            return NoticeFace(mark: .dot(.done), title: "")
+        }
+        if let output {
+            actions.append(
+                open("Show full output", of: notice, closes: false) { [weak self] in
+                    guard let window = self?.window else { return }
+                    RunSetupDialog.output(
+                        output.text,
+                        title: "Teardown output",
+                        emptyText: "The teardown printed nothing.",
+                        workspace: output.workspace
+                    )
+                    .show(in: window)
+                }
+            )
+        }
+        if let review, let undo { actions.append(undoDelete(undo, review: review, of: notice)) }
+        return NoticeFace(mark: .dot(teardownFailed ? .waiting : .done), title: title, text: detail)
+    }
+
+    private func undoDelete(_ undo: DeleteUndo, review: ReviewStore, of notice: Notice) -> NoticeAction {
+        action("Undo", .undo, tip: ReviewCoordinator.undoHint(undo), of: notice, undone: true) {
+            Task { await review.undoDelete(undo) }
+        }
+    }
+
+    /// A line per project after a Merge, Push or pull requests of a workspace of several repositories, with
+    /// Retry for what failed, a link per pull request and Undo of a Delete after the merge.
+    private func groupFace(
+        _ report: GroupFinishReport,
+        project: ProjectStore?,
+        review: ReviewStore?,
+        of notice: Notice,
+        actions: inout [NoticeAction]
+    ) -> NoticeFace {
+        let path = report.workspace
+        if let retry = report.retry, let review, let workspace = project?.workspace(at: path) {
+            actions.append(
+                action("Retry", .undo, of: notice) {
+                    Task {
+                        switch retry {
+                        case .merge: await review.beginGroupMerge(workspace)
+                        case .push(let prefixes): await review.pushGroup(workspace, only: prefixes)
+                        case .pullRequests(let prefixes, let title, let body):
+                            await review.retryGroupPullRequests(workspace, prefixes: prefixes, title: title, body: body)
+                        }
+                    }
+                }
+            )
+        }
+        for end in report.projects {
+            if case .pullRequest(let number, let url) = end.state {
+                actions.append(open("\(end.project)#\(number)", of: notice) { NSWorkspace.shared.open(url) })
+            }
+        }
+        if let review, let undo = report.undo { actions.append(undoDelete(undo, review: review, of: notice)) }
+        var lines = report.reason.map { [$0 + "."] } ?? []
+        lines += report.projects.map(\.line)
+        if report.deleted {
+            lines.append("Workspace deleted")
+        } else if let kept = report.kept {
+            lines.append("Workspace kept: \(kept)")
+        }
+        let failed = report.projects.contains { !$0.succeeded } || report.reason != nil
+        return NoticeFace(mark: .dot(failed ? .error : .done), title: report.title, text: lines.joined(separator: "\n"))
+    }
+
+    /// Returns `2 commits, 3 files · workspace deleted` under "Merged … into main".
+    ///
+    /// - Parameters:
+    ///   - commits: Commits merged.
+    ///   - files: Files they touch.
+    ///   - deleted: The workspace was deleted with the merge.
+    ///   - later: The workspace's own agent merged it with delete: it goes when the turn ends.
+    ///   - stash: The stash commit your changes stay in.
+    /// - Returns: The notice's text.
+    static func mergedDetail(commits: Int, files: Int, deleted: Bool, later: Bool, stash: String?) -> String {
+        var detail =
+            ReviewNaming.plural(commits, "commit", "commits") + ", " + ReviewNaming.plural(files, "file", "files")
+        if deleted { detail += " · workspace deleted" }
+        if later { detail += " · deleted when \(AgentKind.defaultAgent.name)’s turn ends" }
+        if let stash { detail += " · your changes stay in stash \(stash.prefix(7))" }
+        return detail
+    }
+
+    // MARK: - Git
+
+    /// The outcome of a git action, with View commits when it brought commits; one that kept your changes in
+    /// a stash is a warning with Copy for the stash.
+    func gitFace(_ report: GitActionReport, of notice: Notice, inHistory: Bool) -> NoticeFace {
+        let project = project(of: notice)
+        var actions: [NoticeAction] = []
+        if let stash = report.keptStash {
+            actions.append(
+                open("Copy \(GitText.short(stash))", of: notice, closes: false) { [weak self] in
+                    CopyNotice.copy(stash, as: .hash, in: self?.window)
+                }
+            )
+        }
+        if report.showsCommits || report.keptStash != nil, let project {
+            actions.append(viewCommits(project, of: notice))
+        }
+        var face = NoticeFace(
+            mark: .dot(report.keptStash == nil ? .done : .waiting),
+            title: report.title,
+            text: report.detail
+        )
+        face.links = links(actions, of: notice, inHistory)
+        return face
+    }
+
+    private func viewCommits(_ project: ProjectStore, of notice: Notice) -> NoticeAction {
+        open("View commits", of: notice) { [weak hooks] in hooks?.showGitLog?(project, nil) }
+    }
+
+    /// What an action across the projects of a folder of several did, a line per project; a project that
+    /// failed is a red line.
+    func projectsFace(_ report: ProjectsReport, of notice: Notice, inHistory: Bool) -> NoticeFace {
+        let done = report.doneLines.map(\.shown)
+        let failed = report.failedLines.map(\.shown)
+        let changed = report.lines.contains { $0.outcome != .unchanged && $0.outcome != .failed }
+        let dot: DotStyle = !report.needsAttention ? .done : done.isEmpty ? .error : .waiting
+        var face = NoticeFace(
+            mark: .dot(dot),
+            title: report.title,
+            text: done.isEmpty ? nil : done.joined(separator: "\n")
+        )
+        face.alert = failed.isEmpty ? nil : failed.joined(separator: "\n")
+        if changed, let project = project(of: notice) {
+            face.links = links([viewCommits(project, of: notice)], of: notice, inHistory)
+        }
+        return face
+    }
+
+    /// `Deleted 6 branches`, how they went and what stayed, with Undo for the local ones; what git refused is
+    /// a red line each.
+    func branchesFace(_ result: BranchDeletionResult, of notice: Notice, inHistory: Bool) -> NoticeFace {
+        let report = BranchDeletionReport(result: result)
+        var face = NoticeFace(mark: .dot(report.dot), title: report.title, text: report.detail)
+        face.alert = report.alert
+        if let undo = result.undo, let project = project(of: notice), hooks?.undoBranchDeletion != nil {
+            // The notice stays while an Undo is ignored, as another deletion runs, so it can be clicked again;
+            // the Undo closes it once the branches came back.
+            let id = notice.id
+            let link = NoticeAction("Undo", role: .undo) { [weak hooks] in
+                hooks?.undoBranchDeletion?(project, undo, id)
+            }
+            face.links = links([link], of: notice, inHistory)
+        }
+        return face
+    }
+}

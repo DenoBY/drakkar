@@ -96,27 +96,6 @@ extension TrashedWorktree {
 }
 
 extension AppStore {
-    /// The notices of teardowns the purge ran in the windows' stacks, oldest first.
-    package var teardownNotices: [TeardownNotice] {
-        noticeCenter.stacks.values.flatMap { $0.compactMap(Self.teardownNotice) }
-    }
-
-    /// The notices of teardowns the purge ran that `window` shows, oldest first.
-    package func teardownNotices(in window: WindowModel) -> [TeardownNotice] {
-        noticeCenter.stack(in: .project(window.id)).compactMap(Self.teardownNotice)
-    }
-
-    /// A teardown notice as the window stacks read it, by the center's notice id.
-    private static func teardownNotice(of notice: Notice) -> TeardownNotice? {
-        guard case .teardown(let shown) = notice.content else { return nil }
-        return TeardownNotice(id: notice.id, entry: shown.entry, kind: shown.kind)
-    }
-
-    /// Removes a teardown notice: closed with ×; the entry stays in Workspace settings.
-    package func dismissTeardownNotice(id: UUID) {
-        noticeCenter.dismiss(id, reason: .closed)
-    }
-
     /// The trashed worktrees of the project at `root` whose teardown failed, newest first, as last read.
     package func failedTeardowns(of root: URL) -> [TrashedWorktree] {
         let key = PathKey.normalized(root)
@@ -209,7 +188,11 @@ extension AppStore {
     ///
     /// `erased` only when the folder went; an entry the purge found gone or moved back by hand goes from
     /// the list without a word: `nil`.
-    private func outcome(of result: PurgeResult, for entry: TrashedWorktree, left: TrashedWorktree?) -> TeardownNotice? {
+    private func outcome(
+        of result: PurgeResult,
+        for entry: TrashedWorktree,
+        left: TrashedWorktree?
+    ) -> TeardownNotice? {
         let file = entry.recordFile
         if let left { keepFailed(left) } else { forgetFailed(entry) }
         let failure = result.failures.first { $0.record.recordFile == file }
@@ -221,7 +204,8 @@ extension AppStore {
             // A teardown that ran and failed again, or ran past its limit: the purge marked the entry with
             // the run. Anything else, such as one stopped by quitting, left something for another reason.
             let failedAgain = ran.map { !$0.run.succeeded && failure.record.failedTeardown == $0.run } ?? false
-            return TeardownNotice(entry: failure.record, kind: failedAgain ? .failed : .leftover(reason: failure.reason))
+            let kind: TeardownNotice.Kind = failedAgain ? .failed : .leftover(reason: failure.reason)
+            return TeardownNotice(entry: failure.record, kind: kind)
         }
         return nil
     }

@@ -138,7 +138,8 @@ struct NoticeSlotTests {
         #expect(
             await eventually {
                 disk.app.noticeCenter.problems.contains { problem in
-                    if case .teardownFailed(let entry) = problem { entry.recordFile == failed.recordFile } else { false }
+                    guard case .teardownFailed(let entry) = problem else { return false }
+                    return entry.recordFile == failed.recordFile
                 }
             }
         )

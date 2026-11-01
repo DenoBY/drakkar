@@ -8,12 +8,15 @@ package struct AvailableUpdate: Sendable, Hashable {
     package var version: String
     /// The release page, where the download is.
     package var page: URL
+    /// The version of the running app, which the notice names; `nil` when not known.
+    package var installed: String?
 
     /// The update for `release`; `nil` when its page is not on `https://github.com`, since the app opens it.
-    init?(_ release: Release) {
+    init?(_ release: Release, installed: String? = nil) {
         guard release.page.scheme == "https", release.page.host() == "github.com" else { return nil }
         version = release.version
         page = release.page
+        self.installed = installed
     }
 }
 
@@ -60,8 +63,6 @@ package final class UpdateChecker {
     /// Version of the running app, from the bundle.
     package let currentVersion: String
     package private(set) var state: UpdateState = .unknown
-    /// A newer release to tell about once; the notice center shows it.
-    package private(set) var announcement: AvailableUpdate?
 
     @ObservationIgnored private let feed: any ReleaseFeed
     @ObservationIgnored private let app: AppStore
@@ -111,7 +112,7 @@ package final class UpdateChecker {
 
     /// Asks GitHub for the latest release.
     ///
-    /// - Parameter announcing: Sets ``announcement`` for a newer release not announced before.
+    /// - Parameter announcing: Posts the notice of a newer release not announced before.
     package func check(announcing: Bool = false) async {
         guard state != .checking else { return }
         state = .checking
@@ -128,7 +129,7 @@ package final class UpdateChecker {
             state = .upToDate
             return
         }
-        guard let update = AvailableUpdate(release) else {
+        guard let update = AvailableUpdate(release, installed: currentVersion) else {
             Self.log.error("Release page is not on github.com; not offered")
             state = .failed
             return
@@ -136,13 +137,7 @@ package final class UpdateChecker {
         state = .available(update)
         if announcing, !announced.contains(update.version) {
             announced.insert(update.version)
-            announcement = update
             app.noticeCenter.post(.update(update), category: .app, in: app.appNoticeWindow)
         }
-    }
-
-    /// The UI showed the announcement.
-    package func announcementShown() {
-        announcement = nil
     }
 }

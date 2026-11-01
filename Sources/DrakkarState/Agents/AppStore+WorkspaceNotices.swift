@@ -124,33 +124,11 @@ extension AppStore {
     /// How long Undo of an agent's save lasts, as Undo of every notice.
     static let workspaceUndoWindow = Notice.actionWindow
 
-    /// The workspace settings notices in the windows' stacks, oldest first.
-    package var workspaceNotices: [WorkspaceNotice] {
-        noticeCenter.stacks.values.flatMap { $0.compactMap(Self.workspaceNotice) }
-    }
-
-    /// The workspace settings notices shown in `window`, oldest first.
-    package func workspaceNotices(in window: WindowModel) -> [WorkspaceNotice] {
-        noticeCenter.stack(in: .project(window.id)).compactMap(Self.workspaceNotice)
-    }
-
-    private static func workspaceNotice(of notice: Notice) -> WorkspaceNotice? {
-        if case .workspace(let shown) = notice.content { shown } else { nil }
-    }
-
     /// The notice in the center that shows the workspace settings notice `id`.
     private func centerNotice(showingWorkspaceNotice id: UUID) -> Notice? {
         noticeCenter.firstNotice { content in
             if case .workspace(let shown) = content { shown.id == id } else { false }
         }
-    }
-
-    /// Removes a workspace settings notice: closed with ×.
-    ///
-    /// Its Undo is kept for ``workspaceUndoWindow``.
-    package func dismissWorkspaceNotice(id: UUID) {
-        guard let shown = centerNotice(showingWorkspaceNotice: id) else { return }
-        noticeCenter.dismiss(shown.id, reason: .closed)
     }
 
     /// Undo on a notice of an agent's save: puts the settings back as they were before it, unless they

@@ -143,7 +143,7 @@ extension ProjectStore {
     }
 
     /// The source of a notice of `tab`, whose agent is `agent`.
-    func noticeSource(of tab: TabModel, agent: AgentKind? = nil) -> NoticeSource {
+    package func noticeSource(of tab: TabModel, agent: AgentKind? = nil) -> NoticeSource {
         NoticeSource(
             project: (owner ?? self).project.root,
             projectName: (owner ?? self).project.name,
@@ -154,7 +154,7 @@ extension ProjectStore {
     }
 
     /// The source of a notice of the whole project.
-    var noticeSource: NoticeSource {
+    package var noticeSource: NoticeSource {
         NoticeSource(project: (owner ?? self).project.root, projectName: (owner ?? self).project.name)
     }
 

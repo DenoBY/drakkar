@@ -215,11 +215,18 @@ final class BacklogController {
         screen.forget(missingFrom: backlog.tasks)
         screen.selected = next
         screen.keepSelection(in: backlog.tasks)
-        guard let window else { return }
-        let undo = NoticeLink("Undo") { [weak backlog] in backlog?.restore(removed.task, at: removed.index) }
-        let notice = NoticeView(dot: .done, title: "Task deleted", detail: removed.task.title, links: [undo])
-        notice.pausesOnHover = true
-        notice.show(in: window, lifetime: ReviewMetrics.undoNoticeLifetime)
+        NoticeStack.of(window)?.post(
+            .taskDeleted(removed.task, index: removed.index),
+            category: nil,
+            from: noticeSource
+        )
+    }
+
+    /// Where the notices of the Backlog come from: its project, in the Backlog.
+    private var noticeSource: NoticeSource? {
+        guard var source = project?.noticeSource else { return nil }
+        source.tabTitle = "Backlog"
+        return source
     }
 
     // MARK: - Edit
@@ -267,9 +274,10 @@ final class BacklogController {
     private func openFile(_ reference: FileReference, of task: BacklogTask, in window: NSWindow?) {
         guard let project, let open = hooks?.openFileReference else { return }
         let roots = [project.backlogWorkspace(of: task)?.path, project.main.path].compactMap(\.self)
-        Task { [weak window] in
-            guard !(await open(project, reference, roots)), let window else { return }
-            NoticeView(dot: .error, title: "File not found", detail: reference.path).show(in: window)
+        Task { [weak self, weak window] in
+            guard !(await open(project, reference, roots)) else { return }
+            let message = NoticeMessage(.error, title: "File not found", detail: reference.path)
+            NoticeStack.of(window)?.post(.message(message), category: nil, from: self?.noticeSource)
         }
     }
 

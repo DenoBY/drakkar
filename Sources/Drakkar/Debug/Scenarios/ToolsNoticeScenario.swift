@@ -18,7 +18,6 @@ enum ToolsNoticeScenario {
     static let scenario = Scenario(
         block: .mcp,
         covers: ScenarioPaths(
-            "Sources/DrakkarUI/Window/HookNoticeStack.swift",
             "Sources/DrakkarUI/Components/NoticeView.swift",
             "Sources/DrakkarState/Agents/DrakkarTools.swift",
         ).adding(Scenarios.tabs),

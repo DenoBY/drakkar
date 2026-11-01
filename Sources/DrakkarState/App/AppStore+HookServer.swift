@@ -149,28 +149,4 @@ extension AppStore {
     private func postHookNotice(_ kind: HookServerNotice.Kind) {
         noticeCenter.post(.hookServer(kind), category: .app, in: appNoticeWindow)
     }
-
-    /// The newest hook server notice in a window's stack.
-    package var hookNotice: HookServerNotice? {
-        noticeCenter.stacks
-            .flatMap { window, stack in stack.compactMap { Self.hookNotice(of: $0, in: window) } }
-            .last
-    }
-
-    /// Removes the hook server notice `id`: closed with ×.
-    package func dismissHookNotice(id: UUID) {
-        noticeCenter.dismiss(id, reason: .closed)
-    }
-
-    /// The newest hook server notice `window` shows.
-    package func hookNotice(in window: WindowModel) -> HookServerNotice? {
-        noticeCenter.stack(in: .project(window.id)).compactMap { Self.hookNotice(of: $0, in: .project(window.id)) }
-            .last
-    }
-
-    private static func hookNotice(of notice: Notice, in window: NoticeWindow) -> HookServerNotice? {
-        guard case .hookServer(let kind) = notice.content else { return nil }
-        let windowID: UUID? = if case .project(let id) = window { id } else { nil }
-        return HookServerNotice(id: notice.id, kind: kind, windowID: windowID)
-    }
 }

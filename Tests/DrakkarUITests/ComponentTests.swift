@@ -325,82 +325,6 @@ func menuSearchOnlyRow() throws {
 }
 
 @MainActor
-@Test("A notice's link stays inside the card: after a short detail, under a long one that wraps")
-func noticeLinkInside() throws {
-    let width = Metrics.noticeWidth
-    func arranged(_ detail: String) throws -> (link: NSRect, detail: NSRect) {
-        let notice = NoticeView(
-            dot: .waiting,
-            title: "gopls is not installed",
-            detail: detail,
-            actionTitle: "Copy command"
-        )
-        notice.frame = NSRect(x: 0, y: 0, width: width, height: notice.fittingHeight(width: width))
-        notice.layout()
-        let buttons = notice.subviews.compactMap { $0 as? ChromeButton }
-        let link = try #require(buttons.first { $0.title == "Copy command" })
-        let label = try #require(notice.subviews.compactMap { $0 as? TextLabel }.first { $0.stringValue == detail })
-        #expect(link.frame.maxX <= width && link.frame.maxY <= notice.frame.height)
-        #expect(label.frame.maxX <= width && label.frame.maxY <= notice.frame.height)
-        return (link.frame, label.frame)
-    }
-    let short = try arranged("Install it with brew install gopls")
-    #expect(short.link.minX > short.detail.maxX && short.link.minY < short.detail.maxY)
-    let long = try arranged("It ships with Xcode. Install the command line tools with xcode-select --install")
-    #expect(long.detail.height > short.detail.height)
-    #expect(long.link.minY >= long.detail.maxY && long.link.minX < long.detail.minX + 4)
-}
-
-@MainActor
-@Test("A detail of a line per project starts under the title and the card holds every line")
-func noticeLinesUnderTitle() throws {
-    let width = Metrics.noticeWidth
-    let lines = "api · 1 file · a9bb8ba\nweb · 1 file · bbf8a2f"
-    let notice = NoticeView(
-        mark: .dot(.done),
-        title: "Committed in 2 projects",
-        detail: lines,
-        links: [],
-        detailLines: 2
-    )
-    let height = notice.fittingHeight(width: width)
-    notice.frame = NSRect(x: 0, y: 0, width: width, height: height)
-    notice.layout()
-    let labels = notice.subviews.compactMap { $0 as? TextLabel }
-    let title = try #require(labels.first { $0.stringValue.hasPrefix("Committed") })
-    let detail = try #require(labels.first { $0.stringValue == lines })
-    let one = NoticeView(mark: .dot(.done), title: "Committed", detail: "api · 1 file", links: [])
-    #expect(detail.frame.minY >= title.frame.maxY - 4)
-    #expect(detail.frame.maxY <= height)
-    #expect(height > one.fittingHeight(width: width))
-}
-
-@MainActor
-@Test("Show full output keeps its notice, so Undo is still there when the output closes")
-func noticeLinkKeepsNotice() throws {
-    let window = OffscreenWindow(size: NSSize(width: 800, height: 600))
-    var shown = 0
-    var undone = 0
-    let notice = NoticeView(
-        dot: .waiting,
-        title: "Deleted ws-3 · teardown failed",
-        detail: "docker compose down: exit 1",
-        links: [
-            NoticeLink("Show full output", closesNotice: false) { shown += 1 },
-            NoticeLink("Undo") { undone += 1 },
-        ]
-    )
-    notice.show(in: window)
-    let buttons = notice.subviews.compactMap { $0 as? ChromeButton }
-    let output = try #require(buttons.first { $0.title == "Show full output" })
-    let undo = try #require(buttons.first { $0.title == "Undo" })
-    output.onPress?()
-    #expect(shown == 1 && notice.superview != nil)
-    undo.onPress?()
-    #expect(undone == 1 && notice.superview == nil)
-}
-
-@MainActor
 @Test("A copied path is cut in the middle on its notice, keeping both ends")
 func copyNoticeDetail() {
     #expect(CopyNotice.detail(for: "@src/") == "@src/ · paste with ⌘V")
@@ -435,10 +359,175 @@ func optionalTextFit() {
     #expect(!OptionalTextFit.keeps(name: 80, others: 0, optional: 60, available: 100))
 }
 
-@Test("A flow notice title is measured: a usual one fits uncut, a wide one does not")
 @MainActor
-func noticeTitleFits() {
-    #expect(NoticeView.titleFits("claude added a check · swift test"))
-    #expect(NoticeView.titleFits("claude turned on a check · make lint"))
-    #expect(!NoticeView.titleFits("claude added a check · " + String(repeating: "W", count: 30)))
+@Suite("Notice view")
+struct NoticeViewTests {
+    private let width = Metrics.noticeWidth
+
+    /// `face` laid out at the stack's width, or at `width` for a history row.
+    private func laidOut(_ face: NoticeFace, style: NoticeView.Style = .stack) -> NoticeView {
+        let notice = NoticeView(face, style: style)
+        notice.frame = NSRect(x: 0, y: 0, width: width, height: notice.fittingHeight(width: width))
+        notice.layout()
+        return notice
+    }
+
+    private func label(_ text: String, in notice: NoticeView) throws -> TextLabel {
+        try #require(notice.subviews.compactMap { $0 as? TextLabel }.first { $0.stringValue == text })
+    }
+
+    private func link(_ title: String, in notice: NoticeView) throws -> ChromeButton {
+        try #require(notice.subviews.compactMap { $0 as? ChromeButton }.first { $0.title == title })
+    }
+
+    private func shows(_ text: String, in notice: NoticeView) -> Bool {
+        notice.subviews.contains { ($0 as? TextLabel)?.stringValue == text || ($0 as? ChromeButton)?.title == text }
+    }
+
+    private func face(text: String?, links: [String] = []) -> NoticeFace {
+        var face = NoticeFace(mark: .dot(.waiting), title: "gopls is not installed", text: text)
+        face.links = links.map { .link(NoticeAction($0, role: .open) {}) }
+        return face
+    }
+
+    @Test("The links go on a row of their own under the text, from its left edge, inside the card")
+    func linksUnderText() throws {
+        let texts = [
+            "Install it with brew install gopls",
+            "It ships with Xcode. Install the command line tools with xcode-select --install",
+        ]
+        for text in texts {
+            let notice = laidOut(face(text: text, links: ["Install in terminal", "Copy command"]))
+            let shown = try label(text, in: notice)
+            let first = try link("Install in terminal", in: notice)
+            let second = try link("Copy command", in: notice)
+            #expect(first.frame.minY >= shown.frame.maxY - 1)
+            #expect(abs(first.frame.minX - shown.frame.minX) <= 4)
+            #expect(second.frame.minX > first.frame.maxX && second.frame.minY == first.frame.minY)
+            #expect(second.frame.maxX <= width && second.frame.maxY <= notice.frame.height)
+        }
+    }
+
+    @Test("Without links there is no row for them: a notice with one line of text is 64 tall, a title alone 42")
+    func noRowWithoutLinks() {
+        #expect(laidOut(face(text: "Install it with brew install gopls")).frame.height == 64)
+        #expect(laidOut(face(text: nil)).frame.height == 42)
+        #expect(laidOut(face(text: "Install it with brew install gopls", links: ["Copy command"])).frame.height > 64)
+    }
+
+    @Test("The place leads the text: the project and the tab, then what it tells")
+    func placeLeadsText() throws {
+        var face = face(text: "swift test --filter Notice")
+        face.project = "drakkar"
+        face.tab = "fix-reattach"
+        let notice = laidOut(face)
+        _ = try label("drakkar · fix-reattach · swift test --filter Notice", in: notice)
+        let row = laidOut(face, style: .historyRow(time: "3m", isMissed: false, isPinned: false))
+        _ = try label("fix-reattach · swift test --filter Notice", in: row)
+    }
+
+    @Test("A text of a line per project starts under the title and the card holds every line")
+    func linesUnderTitle() throws {
+        let lines = "api · 1 file · a9bb8ba\nweb · 1 file · bbf8a2f\ncli · 2 files · 0c1d2e3\ndocs · 1 file · 4f5a6b7"
+        var many = NoticeFace(mark: .dot(.done), title: "Committed in 4 projects", text: lines)
+        many.textLines = 4
+        let notice = laidOut(many)
+        let title = try label("Committed in 4 projects", in: notice)
+        let text = try label(lines, in: notice)
+        #expect(text.frame.minY >= title.frame.maxY - 4)
+        #expect(text.frame.maxY <= notice.frame.height)
+        #expect(text.frame.height >= text.fittingHeight(width: .greatestFiniteMagnitude) - 1)
+    }
+
+    @Test("Red lines go under the text and above the links, every one of them shown")
+    func alertUncut() throws {
+        let failures = (1...5).map { "wf-\($0): a branch named 'wf-\($0)' already exists" }.joined(separator: "\n")
+        var face = NoticeFace(mark: .dot(.waiting), title: "Deleted 2 branches", text: "All were merged.")
+        face.alert = failures
+        face.links = [.link(NoticeAction("Undo", role: .undo) {})]
+        let notice = laidOut(face)
+        let text = try label("All were merged.", in: notice)
+        let alert = try label(failures, in: notice)
+        let undo = try link("Undo", in: notice)
+        #expect(alert.frame.minY >= text.frame.maxY - 1 && undo.frame.minY >= alert.frame.maxY - 1)
+        #expect(alert.frame.height >= alert.fittingHeight(width: alert.frame.width) - 1)
+        #expect(alert.stringValue.split(separator: "\n").count == 5)
+    }
+
+    @Test("×N follows the title; one event shows no count")
+    func countAfterTitle() throws {
+        var face = NoticeFace(mark: .agent(.claude), title: "Tasks added", text: "Bell button, History popover")
+        face.count = 5
+        let notice = laidOut(face)
+        let count = try label("×5", in: notice)
+        #expect(count.frame.minX > (try label("Tasks added", in: notice)).frame.maxX)
+        face.count = 1
+        #expect(!shows("×1", in: laidOut(face)))
+    }
+
+    @Test("× says Dismiss and closes; a history row has none and shows its time instead")
+    func dismissAndTime() throws {
+        let notice = laidOut(face(text: "x"))
+        var closed = 0
+        notice.onClose = { closed += 1 }
+        let close = try #require(notice.subviews.compactMap { $0 as? ChromeButton }.first { $0.toolTip == "Dismiss" })
+        close.onPress?()
+        #expect(closed == 1)
+        let row = laidOut(face(text: "x"), style: .historyRow(time: "3m", isMissed: true, isPinned: false))
+        let time = try label("3m", in: row)
+        #expect(time.frame.maxX <= width && !time.isHidden)
+        #expect(row.subviews.compactMap { $0 as? ChromeButton }.first { $0.toolTip == "Dismiss" }?.isHidden != false)
+    }
+
+    @Test("A history row shows the time Undo has left after it, and Undone in its place once it ran")
+    func undoTimeLeft() throws {
+        var face = NoticeFace(mark: .dot(.done), title: "Deleted collect.sh", text: "Moved to the Trash.")
+        face.links = [.link(NoticeAction("Undo", role: .undo) {}, timeLeft: "1:52")]
+        let row = laidOut(face, style: .historyRow(time: "1m", isMissed: false, isPinned: false))
+        let undo = try link("Undo", in: row)
+        let left = try label("1:52", in: row)
+        #expect(left.frame.minX >= undo.frame.maxX && abs(left.frame.midY - undo.frame.midY) <= 2)
+        face.links = [.note("Undone")]
+        let undone = laidOut(face, style: .historyRow(time: "1m", isMissed: false, isPinned: false))
+        _ = try label("Undone", in: undone)
+        #expect(!shows("Undo", in: undone))
+    }
+
+    @Test("A face that looks the same keeps the view's links but runs the newest closures")
+    func updateKeepsLook() throws {
+        var runs: [String] = []
+        var face = face(text: "x")
+        face.links = [.link(NoticeAction("Show", role: .open) { runs.append("old") })]
+        let notice = laidOut(face)
+        let before = try link("Show", in: notice)
+        face.links = [.link(NoticeAction("Show", role: .open) { runs.append("new") })]
+        notice.update(face)
+        let after = try link("Show", in: notice)
+        #expect(before === after)
+        after.onPress?()
+        #expect(runs == ["new"])
+    }
+
+    @Test("A flow notice title is measured: a usual one fits uncut, a wide one does not")
+    func titleFits() {
+        #expect(NoticeView.titleFits("claude added a check · swift test"))
+        #expect(NoticeView.titleFits("claude turned on a check · make lint"))
+        #expect(!NoticeView.titleFits("claude added a check · " + String(repeating: "W", count: 30)))
+    }
+
+    @Test("Notices lie under a menu shown before them, and under one shown after them")
+    func underMenus() throws {
+        let window = OffscreenWindow(size: NSSize(width: 800, height: 600))
+        let host = try #require(OverlayHost.of(window))
+        let menu = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        host.present(menu, scrim: false, dismissOnOutsideClick: {})
+        let notice = laidOut(face(text: "x"))
+        host.showNotices([notice])
+        let index = { (view: NSView) in host.subviews.firstIndex { $0 === view } ?? -1 }
+        #expect(index(notice) < index(menu))
+        host.dismiss(menu)
+        host.present(menu, scrim: false, dismissOnOutsideClick: {})
+        #expect(index(notice) < index(menu))
+        #expect(notice.frame.maxX == host.bounds.width - Metrics.noticeInset)
+    }
 }

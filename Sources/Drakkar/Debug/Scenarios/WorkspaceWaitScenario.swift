@@ -475,7 +475,7 @@ enum WorkspaceWaitScenario {
             let own = s.app.store.notices.filter { $0.tabID == tab.id }
             try ScenarioCheckFailure.requireEqual(
                 own.map(\.kind),
-                [AgentNotice.Kind.finished],
+                [AgentStateNotice.Kind.finished],
                 "the notices of the creator"
             )
             _ = try s.ui.label(title, in: window)

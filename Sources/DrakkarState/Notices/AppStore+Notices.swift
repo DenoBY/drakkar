@@ -104,7 +104,8 @@ extension AppStore {
             backlogBanners = backlogBanners.filter { now < $0.value.until }
             var joined = backlog
             if let earlier = backlogBanners[key] { joined.items = earlier.notice.items + backlog.items }
-            backlogBanners[key] = BacklogBanner(notice: joined, until: now + BacklogNotice.joinWindow(of: backlog.change))
+            let until = now + BacklogNotice.joinWindow(of: backlog.change)
+            backlogBanners[key] = BacklogBanner(notice: joined, until: until)
             body = joined.notificationBody
             replacing = key
         }
@@ -138,8 +139,8 @@ extension AppStore {
         }
     }
 
-    /// Brings forward the window of `notice`'s project, else the key or first window, and asks the UI to open
-    /// its history.
+    /// Brings forward the window of the notice's project, else the key or first window, and asks the UI to
+    /// open its history.
     package func showHistory(of notice: Notice? = nil) {
         let project = notice?.source.project.flatMap(project(at:))
         if let project, let window = window(of: project) {
@@ -170,31 +171,5 @@ extension AppStore {
             if let tab = project.tab(id: tabID) { project.markSeen(tab) }
         }
         showTab(id: tabID.uuidString)
-    }
-
-    // MARK: - Agent notices of the window stacks
-
-    /// The agent notices in the windows' stacks, newest first.
-    package var notices: [AgentNotice] {
-        noticeCenter.stacks
-            .flatMap { window, stack in stack.map { (window, $0) } }
-            .sorted { $0.1.updatedAt > $1.1.updatedAt }
-            .compactMap { window, notice in AgentNotice(notice, in: window) }
-    }
-
-    /// The agent notices `window` shows, newest first.
-    package func notices(in window: WindowModel) -> [AgentNotice] {
-        noticeCenter.stack(in: .project(window.id)).reversed().compactMap { AgentNotice($0, in: .project(window.id)) }
-    }
-
-    /// Removes a notice: closed with ×.
-    package func dismissNotice(id: UUID) {
-        noticeCenter.dismiss(id, reason: .closed)
-    }
-
-    /// Opens the tab of a notice, as a click on the macOS notification does, and removes the notice.
-    package func openNotice(_ notice: AgentNotice) {
-        noticeCenter.acted(on: notice.id)
-        goToTab(notice.tabID)
     }
 }

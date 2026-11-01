@@ -180,7 +180,6 @@ enum Scenarios {
     /// The notices and rings of agents that finished or wait.
     static let agentNotices = [
         "Sources/DrakkarUI/Components/NoticeView.swift",
-        "Sources/DrakkarState/App/AgentNotice.swift",
         "Sources/DrakkarState/App/AppStore+Unseen.swift",
         "Sources/DrakkarState/Project/ProjectStore+Unseen.swift",
     ]

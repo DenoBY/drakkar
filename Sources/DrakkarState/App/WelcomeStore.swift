@@ -86,10 +86,6 @@ package final class WelcomeStore {
     package private(set) var renamingProject: URL?
     /// The group whose name is a field.
     package private(set) var renamingGroup: String?
-    /// The latest message for the bottom right of the window, such as a folder that is gone; the notice center
-    /// shows it too.
-    package private(set) var notice: String?
-
     @ObservationIgnored package let app: AppStore
     /// The agent whose folders and program the first run tells of.
     @ObservationIgnored package let agent = AgentKind.defaultAgent
@@ -195,17 +191,11 @@ package final class WelcomeStore {
 
     /// Shows `message` in the Welcome window's stack: a reply to the user's own Open.
     private func tell(_ message: String) {
-        notice = message
         app.noticeCenter.post(.welcome(message), category: nil, in: .welcome)
     }
 
     private static func goneNotice(_ folder: URL) -> String {
         "\(folder.lastPathComponent) is not on disk any more"
-    }
-
-    /// The UI showed the notice.
-    package func noticeShown() {
-        notice = nil
     }
 
     // MARK: - Rows

@@ -444,11 +444,7 @@ extension DiffView {
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
         delegate?.diffView(self, didCopy: title, detail: detail)
-        guard let window else { return }
-        copyNotice?.close()
-        let notice = NoticeView(dot: .done, title: title, detail: detail)
-        notice.show(in: window, lifetime: DiffMetrics.copyNoticeLifetime)
-        copyNotice = notice
+        NoticeStack.of(window)?.post(.copied(title: title, detail: detail), category: nil)
     }
 
     /// Drops the selection after a copy: the cursor stays on the last copied row, the keyboard in the diff.

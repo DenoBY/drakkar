@@ -24,7 +24,6 @@ enum TeardownAtPurgeScenario {
         block: .workspaces,
         covers: ScenarioPaths(
             "Sources/DrakkarState/App/AppStore+FailedTeardowns.swift",
-            "Sources/DrakkarUI/Window/TeardownNoticeStack.swift",
             "Sources/DrakkarUI/Window/ProjectWindowController.swift",
             "Sources/DrakkarUI/Components/NoticeView.swift",
             "Sources/DrakkarUI/Components/StatusDot.swift",

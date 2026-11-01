@@ -19,8 +19,6 @@ enum BacklogNoticesScenario {
         block: .backlog,
         covers: ScenarioPaths(
             "Sources/DrakkarState/Backlog/",
-            "Sources/DrakkarState/App/AgentNotice.swift",
-            "Sources/DrakkarUI/Window/AgentNoticeStack.swift",
             "Sources/DrakkarUI/Backlog/BacklogMode.swift",
         ),
         summary:

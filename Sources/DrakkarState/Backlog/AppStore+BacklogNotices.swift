@@ -39,7 +39,7 @@ extension AppStore {
         )
     }
 
-    /// Opens the Backlog of `notice`'s project on the task it tells of: Show and a click on the notice.
+    /// Opens the Backlog of the notice's project on the task it tells of: Show and a click on the notice.
     package func showBacklog(of notice: BacklogNotice) {
         guard let project = project(at: notice.projectRoot) else { return }
         select(project)
@@ -57,20 +57,9 @@ extension AppStore {
         }
     }
 
-    /// Opens the Backlog of a backlog notice's project on the task it tells of, and removes the notice: Show and
-    /// a click on it.
-    package func showBacklogNotice(_ notice: AgentNotice) {
-        noticeCenter.acted(on: notice.id)
-        guard let backlog = notice.backlog else { return }
-        showBacklog(of: backlog)
-    }
-
-    /// Puts back the tasks an agent deleted, each where it was: Undo on the notice.
-    package func undoBacklogNotice(_ notice: AgentNotice) {
-        guard let shown = notice.backlog, let center = noticeCenter.notice(notice.id),
-            noticeCenter.actionsLive(center)
-        else { return }
-        noticeCenter.acted(on: notice.id, undone: true)
-        undoBacklog(shown)
+    /// Puts back `task`, which the user deleted in the Backlog of the project at `root`, where it stood: Undo
+    /// on its notice.
+    package func restoreTask(_ task: BacklogTask, at index: Int, inBacklogOf root: URL) {
+        backlogs[PathKey.normalized(root)]?.restore(task, at: index)
     }
 }

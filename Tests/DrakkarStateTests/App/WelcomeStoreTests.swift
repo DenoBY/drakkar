@@ -105,7 +105,8 @@ struct WelcomeStoreTests {
         let welcome = WelcomeStore(app: harness.store, finder: FakeFinder(), home: project("/Users/me"))
 
         #expect(await welcome.projectForSettings(project("/p/gone")) == nil)
-        #expect(welcome.notice == "gone is not on disk any more")
+        let told = harness.store.noticeCenter.stack(in: .welcome).map(\.content)
+        #expect(told == [.welcome("gone is not on disk any more")])
         #expect(harness.store.projects.isEmpty)
 
         let opened = try #require(await welcome.projectForSettings(harness.root))

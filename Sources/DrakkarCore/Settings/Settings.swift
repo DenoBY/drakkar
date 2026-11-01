@@ -101,18 +101,6 @@ extension Settings {
         return trimmed.isEmpty ? Self.oldDefaultWorktreesFolder : trimmed
     }
 
-    /// Whether an agent that needs the user notifies at all; setting it turns the window and macOS on or off.
-    package var notifyWhenNeedsYou: Bool {
-        get { notifications.isShown(.needsYou) }
-        set { notifications.setShown(newValue, for: .needsYou) }
-    }
-
-    /// Whether an agent that finished or failed notifies at all; setting it turns the window and macOS on or off.
-    package var notifyWhenFinished: Bool {
-        get { notifications.isShown(.finished) }
-        set { notifications.setShown(newValue, for: .finished) }
-    }
-
     /// What Delete does with a workspace branch unless the user picks otherwise.
     package var defaultBranchChoice: BranchChoice {
         deleteBranchWhenMerged ? .ifMerged : .keep

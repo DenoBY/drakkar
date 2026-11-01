@@ -25,7 +25,7 @@ extension Notice {
 extension NoticeContent {
     /// What the notice tells in words for a macOS banner, where Drakkar cannot draw its own view: its title
     /// and a detail.
-    var bannerWords: (title: String, detail: String?) {
+    package var bannerWords: (title: String, detail: String?) {
         switch self {
         case .agent(let notice): (notice.place, notice.body)
         case .backlog(let notice): (notice.title, notice.detail)
@@ -59,7 +59,10 @@ extension NoticeContent {
     private static func words(of kind: HookServerNotice.Kind) -> (String, String?) {
         switch kind {
         case .lost(let agent):
-            ("Drakkar lost touch with \(agent?.name ?? "agents")", "The hook server stopped; statuses and flow checks pause.")
+            (
+                "Drakkar lost touch with \(agent?.name ?? "agents")",
+                "The hook server stopped; statuses and flow checks pause."
+            )
         case .listeningAgain:
             ("Listening again", "Agents started earlier still use the old address: restart them to see their status.")
         case .toolsUnreachable(let agent, _): ("\(agent.name) can’t use Drakkar’s tools", nil)
@@ -78,7 +81,8 @@ extension NoticeContent {
     private static func words(of notice: ReviewNotice) -> (String, String?) {
         switch notice {
         case .pushed(let remote, let local, _): ("Pushed \(remote) to origin", "from \(local)")
-        case .pullRequestOpened(let number, _, let remote, let base, _): ("Opened PR #\(number) on GitHub", "\(remote) → \(base)")
+        case .pullRequestOpened(let number, _, let remote, let base, _):
+            ("Opened PR #\(number) on GitHub", "\(remote) → \(base)")
         case .merged(let name, let target, _, _, _, _, _, _, _): ("Merged \(name) into \(target)", nil)
         case .failure(let title, let detail), .done(let title, let detail), .rolledBack(let title, let detail):
             (title, detail)

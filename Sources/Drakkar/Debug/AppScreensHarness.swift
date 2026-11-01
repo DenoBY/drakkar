@@ -273,72 +273,65 @@ final class AppScreensHarness {
         }
     }
 
-    /// Notices with links, stacked up the window, that stay until closed: short and long details.
+    /// Notices with links in the Welcome window's stack, which stay while the harness runs: short and long
+    /// texts.
     private func showNotices(in window: NSWindow?) {
-        guard let window else { return }
-        let notices = [
-            NoticeView.serverNotInstalled(
-                "pyright",
-                message: "pyright-langserver not installed — run: brew install pyright",
-                installInTerminal: { _ in }
+        let center = store.noticeCenter
+        let source = NoticeSource(projectName: "drakkar", tabTitle: "main")
+        let notices: [NoticeContent] = [
+            .languageServer(
+                .notInstalled(
+                    name: "sourcekit-lsp",
+                    message: "sourcekit-lsp not installed — it ships with Xcode: xcode-select --install"
+                )
             ),
-            NoticeView.serverNotInstalled(
-                "intelephense",
-                message: "intelephense not installed — run: npm install -g intelephense"
+            .message(
+                NoticeMessage(
+                    .done,
+                    title: "Updated main: 3 commits, 5 files",
+                    detail: "Rebased onto origin/main · your 2 commits moved on top, stash kept"
+                )
             ),
-            NoticeView.serverNotInstalled(
-                "sourcekit-lsp",
-                message: "sourcekit-lsp not installed — it ships with Xcode: xcode-select --install"
-            ),
-            NoticeView(
-                dot: .done,
-                title: "Updated main: 3 commits, 5 files",
-                detail: "Rebased onto origin/main · your 2 commits moved on top, stash kept",
-                actionTitle: "View commits"
-            ),
-            NoticeView(
-                dot: .done,
-                title: "Initialized git in drakkar",
-                detail: "Branch main · nothing committed yet",
-                actionTitle: "Commit…"
-            ),
+            .project(.gitInitialized(branch: "main")),
         ]
-        for notice in notices.reversed() { notice.show(in: window, lifetime: .seconds(3600)) }
+        for content in notices {
+            center.post(content, category: nil, from: source, in: .welcome, lifetime: .whileRunning)
+        }
     }
 
-    /// The flow notices claude's flow tools raise.
+    /// The flow notices claude's flow tools raise, in the Welcome window's stack.
     private func showFlowNotices(in window: NSWindow?) {
-        guard let window else { return }
-        let links = { (allow: Bool) in
-            (allow ? [NoticeLink("Allow") {}] : []) + [NoticeLink("Show") {}, NoticeLink("Undo") {}]
-        }
+        let center = store.noticeCenter
+        let source = NoticeSource(projectName: "drakkar", tabTitle: "fix-reattach", agent: .claude)
         let notices = [
-            NoticeView(
-                mark: .agent(.claude),
-                title: "claude added a check · swift test",
-                detail: "claude in drakkar · fix-reattach",
-                links: links(true)
-            ),
-            NoticeView(
-                mark: .agent(.claude),
+            FlowNotice(
+                windowID: UUID(),
+                agent: .claude,
                 title: "claude changed a role · Reviewer",
                 detail: "claude in drakkar · main",
-                links: links(false)
+                flow: "strict-review",
+                change: UUID()
             ),
-            NoticeView(
-                mark: .agent(.claude),
+            FlowNotice(
+                windowID: UUID(),
+                agent: .claude,
                 title: "claude created a flow · Docs only",
                 detail: "claude in drakkar · main",
-                links: links(false)
+                flow: "docs-only",
+                change: UUID()
             ),
-            NoticeView(
-                mark: .agent(.claude),
+            FlowNotice(
+                windowID: UUID(),
+                agent: .claude,
                 title: "Couldn’t allow: it changed since it was shown",
                 detail: "look at it again",
-                links: [NoticeLink("Show") {}]
+                flow: "strict-review",
+                isProblem: true
             ),
         ]
-        for notice in notices.reversed() { notice.show(in: window, lifetime: .seconds(3600)) }
+        for notice in notices {
+            center.post(.flow([notice]), category: nil, from: source, in: .welcome, lifetime: .whileRunning)
+        }
     }
 
     /// The Swift set of Strict review off, and its swift format line too.

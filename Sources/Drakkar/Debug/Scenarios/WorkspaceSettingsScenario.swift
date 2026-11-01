@@ -30,7 +30,6 @@ enum WorkspaceSettingsScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/WorkspaceSettings/",
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
-            "Sources/DrakkarUI/Window/WorkspaceSetupNoticeStack.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
             "Sources/DrakkarUI/Components/NoticeView.swift",
             "Sources/DrakkarState/Project/ProjectStore+WorkspaceSettings.swift",

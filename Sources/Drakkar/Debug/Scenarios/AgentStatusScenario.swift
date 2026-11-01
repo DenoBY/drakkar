@@ -26,7 +26,6 @@ enum AgentStatusScenario {
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths(
-            "Sources/DrakkarUI/Window/AgentNoticeStack.swift",
             "Sources/DrakkarCore/Hooks/AgentAsk.swift",
             "Sources/DrakkarState/Agents/AppStore+ServerShells.swift",
             "Sources/DrakkarState/Agents/AppStore+TaskDeadlines.swift",

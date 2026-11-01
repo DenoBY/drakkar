@@ -26,7 +26,7 @@ package struct BannerNotification: Sendable, Hashable {
 
     /// Its switches in Settings, which group its banners when it has no tab.
     package var category: NoticeCategory
-    /// Identifier of the tab it is about; `nil` for one of Drakkar itself. A click brings the tab back.
+    /// Identifier of the tab it is about, which a click brings back; `nil` for one of Drakkar itself.
     package var tabID: String?
     /// First line, such as the project and workspace.
     package var title: String

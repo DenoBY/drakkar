@@ -324,27 +324,17 @@ struct AgentFilesListTests {
         #expect(row.accessibilityValue() as? String == "open")
     }
 
-    @Test("A notice's red line and footnote add lines; without them it is as tall as before")
+    @Test("A notice's links and red line add lines; without them it is as tall as before")
     func noticeLines() {
-        let plain = NoticeView(mark: .dot(.done), title: "Merged fix into main", detail: "3 commits", links: [])
-        let footnote = NoticeView(
-            mark: .dot(.done),
-            title: "Merged fix into main",
-            detail: "3 commits",
-            links: [],
-            footnote: "Synced files updated: 2"
-        )
-        let alert = NoticeView(
-            mark: .dot(.waiting),
-            title: "Synced files updated: 1",
-            detail: "fix → main · SKILL.md",
-            links: [NoticeLink("Show in Review") {}],
-            alert: "CLAUDE.md not carried: main changed the same lines"
-        )
+        let plain = NoticeView(NoticeFace(mark: .dot(.done), title: "Merged fix into main", text: "3 commits"))
+        var linked = NoticeFace(mark: .dot(.waiting), title: "Synced files updated: 1", text: "fix → main · SKILL.md")
+        linked.links = [.link(NoticeAction("Show in Review", role: .open) {})]
+        var alerted = linked
+        alerted.alert = "CLAUDE.md not carried: main changed the same lines"
         let width = Metrics.noticeWidth
         #expect(plain.fittingHeight(width: width) == 64)
-        #expect(footnote.fittingHeight(width: width) > plain.fittingHeight(width: width))
-        #expect(alert.fittingHeight(width: width) > footnote.fittingHeight(width: width))
+        #expect(NoticeView(linked).fittingHeight(width: width) > plain.fittingHeight(width: width))
+        #expect(NoticeView(alerted).fittingHeight(width: width) > NoticeView(linked).fittingHeight(width: width))
     }
 }
 

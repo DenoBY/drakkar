@@ -1,12 +1,10 @@
 import AppKit
+import DrakkarState
 
-/// Copies text and confirms it with the "Copied …" notice the diff shows for copied code.
+/// Copies text and confirms it with the "Copied …" notice the diff shows for copied code; the next copy
+/// replaces it instead of piling up under it.
 @MainActor
 package enum CopyNotice {
-
-    /// The notice on screen; the next copy replaces it instead of piling up under it.
-    private static weak var current: NoticeView?
-
     /// What was copied, which the notice names.
     package enum Kind {
         case path
@@ -28,11 +26,7 @@ package enum CopyNotice {
     package static func copy(_ text: String, as kind: Kind, in window: NSWindow?) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        guard let window else { return }
-        current?.close()
-        let notice = NoticeView(dot: .done, title: kind.title, detail: detail(for: text))
-        notice.show(in: window, lifetime: DiffMetrics.copyNoticeLifetime)
-        current = notice
+        NoticeStack.of(window)?.post(.copied(title: kind.title, detail: detail(for: text)), category: nil)
     }
 
     /// The second line at a notice `width` wide: `lead · paste with ⌘V` on one line, `lead` cut in the

@@ -87,35 +87,11 @@ extension FlowsStore {
         app?.noticeCenter.now ?? .now
     }
 
-    /// The flow notices in the windows' stacks, those folded in a burst too, oldest first: of joined changes,
-    /// the latest.
-    package var notices: [FlowNotice] {
-        app?.noticeCenter.stacks.values.flatMap { $0.flatMap(\.unfolded).compactMap(Self.latest) } ?? []
-    }
-
-    /// The flow notices shown in `window`, those folded in a burst too, oldest first: of joined changes, the
-    /// latest.
-    package func notices(in window: WindowModel) -> [FlowNotice] {
-        app?.noticeCenter.stack(in: .project(window.id)).flatMap(\.unfolded).compactMap(Self.latest) ?? []
-    }
-
-    private static func latest(of notice: Notice) -> FlowNotice? {
-        if case .flow(let notices) = notice.content { notices.last } else { nil }
-    }
-
     /// The notice in the center that shows the flow notice `id`.
     private func centerNotice(showing id: UUID) -> Notice? {
         app?.noticeCenter.firstNotice { content in
             if case .flow(let notices) = content { notices.contains { $0.id == id } } else { false }
         }
-    }
-
-    /// Removes a notice: closed with ×.
-    ///
-    /// Its Undo is kept for ``undoWindow``.
-    package func dismissNotice(id: UUID) {
-        guard let shown = centerNotice(showing: id) else { return }
-        app?.noticeCenter.dismiss(shown.id, reason: .closed)
     }
 
     /// Allows the line of `notice` to run, only as the notice showed it; a failure gets a follow-up.

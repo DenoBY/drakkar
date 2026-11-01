@@ -37,7 +37,7 @@ struct NotificationSettingsTests {
             #expect(settings.notifications[category].sound == .system("Glass"))
         }
         #expect(settings.notifications[.terminal] == NoticeCategorySettings.defaults(of: .terminal))
-        #expect(!settings.notifyWhenNeedsYou && !settings.notifyWhenFinished)
+        #expect(!settings.notifications.isShown(.needsYou) && !settings.notifications.isShown(.finished))
         #expect(!settings.dockBadge)
     }
 
@@ -110,13 +110,13 @@ struct NotificationSettingsTests {
         #expect((categories["finished"] as? [String: Any])?["sound"] as? String == "none")
     }
 
-    @Test("The old switches set the window and macOS together and read on while either is on")
-    func shims() {
+    @Test("Showing a category sets the window and macOS together; it reads shown while either is on")
+    func shown() {
         var settings = Settings()
-        settings.notifyWhenFinished = false
+        settings.notifications.setShown(false, for: .finished)
         #expect(!settings.notifications[.finished].inWindow && !settings.notifications[.finished].macOS)
         settings.notifications[.finished].macOS = true
-        #expect(settings.notifyWhenFinished)
-        #expect(settings.notifyWhenNeedsYou)
+        #expect(settings.notifications.isShown(.finished))
+        #expect(settings.notifications.isShown(.needsYou))
     }
 }

@@ -171,10 +171,11 @@ package enum NoticeContent: Sendable, Hashable {
         }
     }
 
-    /// The lifetime a notice of this kind gets unless its poster says otherwise.
+    /// The lifetime a notice of this kind gets unless its poster says otherwise: a confirmation of the user's
+    /// own quick action, as Copied or a rolled-back hunk, goes sooner.
     var defaultLifetime: NoticeLifetime {
         switch self {
-        case .copied: .reply
+        case .copied, .review(.rolledBack): .reply
         default: .standard
         }
     }

@@ -481,13 +481,12 @@ package final class TitleBarView: Surface {
     }
 
     private func showMissingFolder(_ root: URL) {
-        guard let window else { return }
-        NoticeView(
-            dot: .error,
+        let message = NoticeMessage(
+            .error,
             title: "\(root.lastPathComponent) is not on disk any more",
             detail: "Remove it from the list on Welcome or open its new place"
         )
-        .show(in: window)
+        NoticeStack.of(window)?.post(.message(message), category: nil)
     }
 
     // MARK: - Branch menu

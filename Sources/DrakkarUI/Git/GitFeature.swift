@@ -56,6 +56,9 @@ package final class GitFeature {
         hooks.showGitLog = { [weak self] project, focus in
             self?.showLog(project, focus: focus)
         }
+        hooks.undoBranchDeletion = { [weak self] project, undo, notice in
+            self?.undoBranchDeletion(undo, in: project, notice: notice)
+        }
         hooks.tabIcons[CommitDiffStore.tabKind] = .commit
         hooks.tabContent[CommitDiffStore.tabKind] = { [weak self] project, _ in
             guard let self else { return NSView() }
@@ -138,42 +141,40 @@ package final class GitFeature {
 
     // MARK: - Notices
 
-    /// Shows the outcome of a git action at the bottom right of the project's window.
+    /// Shows the outcome of a git action at the bottom right of the project's window; one that kept your
+    /// changes in a stash is a yellow warning with Copy for the stash.
     func report(_ report: GitActionReport, for project: ProjectStore) {
-        guard let window = noticeWindow(for: project) else { return }
-        if let stash = report.keptStash {
-            showKeptStash(stash, report: report, for: project, in: window)
-            return
-        }
-        let notice = NoticeView(
-            dot: .done,
-            title: report.title,
-            detail: report.detail,
-            actionTitle: report.showsCommits ? "View commits" : nil
-        ) { [weak self, weak project] in
-            guard let self, let project else { return }
-            self.showLog(project)
-        }
-        notice.show(in: window)
+        post(.gitAction(report), category: .gitReview, for: project)
     }
 
-    /// "Updated main · your changes stay in stash 3f2a9c1": the update went through, so no error, but the
-    /// yellow notice stays until closed.
-    private func showKeptStash(
-        _ stash: String,
-        report: GitActionReport,
+    /// Posts a notice of `project` to the stack of the window that shows it.
+    ///
+    /// - Returns: The stack and the notice; `nil` when no window shows the project.
+    @discardableResult
+    func post(
+        _ content: NoticeContent,
+        category: NoticeCategory?,
         for project: ProjectStore,
-        in window: NSWindow
-    ) {
-        let copy = NoticeLink("Copy \(GitText.short(stash))") { [weak window] in
-            CopyNotice.copy(stash, as: .hash, in: window)
+        lifetime: NoticeLifetime? = nil
+    ) -> (stack: NoticeStack, id: UUID)? {
+        guard let stack = NoticeStack.of(noticeWindow(for: project)) else { return nil }
+        let id = stack.post(content, category: category, from: host(of: project).noticeSource, lifetime: lifetime)
+        return (stack, id)
+    }
+
+    /// Undo on the notice of deleted branches: brings the local ones back and closes the notice.
+    ///
+    /// What git refused gets a notice of its own. An Undo while another deletion runs is ignored, and the
+    /// notice stays.
+    private func undoBranchDeletion(_ undo: BranchDeletionUndo, in project: ProjectStore, notice: UUID) {
+        let log = state(of: project).log
+        Task { [weak self] in
+            guard let restored = await log.undoDeletion(undo) else { return }
+            guard let self, let stack = NoticeStack.of(self.noticeWindow(for: project)) else { return }
+            stack.store.noticeCenter.acted(on: notice, undone: true)
+            guard !restored.failureLines.isEmpty else { return }
+            stack.post(.branchesRestored(restored), category: nil, from: self.host(of: project).noticeSource)
         }
-        let viewCommits = NoticeLink("View commits") { [weak self, weak project] in
-            guard let self, let project else { return }
-            self.showLog(project)
-        }
-        let notice = NoticeView(dot: .waiting, title: report.title, detail: report.detail, links: [copy, viewCommits])
-        notice.show(in: window, lifetime: GitMetrics.stashNoticeLifetime)
     }
 
     /// Shows what `commit` did to `path` in the project's commit diff tab, opening it when needed.
@@ -260,19 +261,17 @@ package final class GitFeature {
     /// Tells what a commit across the projects of a folder of several made, a line per project:
     /// `api · 3 files · 4f2a91c`.
     private func showCommits(_ commits: [ProjectCommit], for project: ProjectStore) {
-        guard !commits.isEmpty, let window = noticeWindow(for: project) else { return }
+        guard !commits.isEmpty else { return }
         let lines = commits.map { commit in
             ([commit.project, GitText.count(commit.files, "file")] + (commit.hash.map { [GitText.short($0)] } ?? []))
                 .joined(separator: " · ")
         }
-        NoticeView(
-            mark: .dot(.done),
+        let message = NoticeMessage(
+            .done,
             title: "Committed in \(GitText.count(commits.count, "project"))",
-            detail: lines.joined(separator: "\n"),
-            links: [],
-            detailLines: lines.count
+            detail: lines.joined(separator: "\n")
         )
-        .show(in: window)
+        post(.message(message), category: .gitReview, for: project)
     }
 
     // MARK: - Branch actions
@@ -474,18 +473,18 @@ package final class GitFeature {
         git.isUpdatingAll = true
         defer { git.isUpdatingAll = false }
         let repositories = root.rootRepositories
-        let running = NoticeView(
-            mark: .pulsingDot(.working),
+        let message = NoticeMessage(
+            .working,
             title: "Updating \(GitText.count(repositories.count, "project"))…",
-            detail: repositories.map(\.project.name).joined(separator: ", "),
-            links: []
+            detail: repositories.map(\.project.name).joined(separator: ", ")
         )
-        if let window = noticeWindow(for: root) {
-            running.show(in: window, lifetime: GitMetrics.progressNoticeLifetime)
-        }
+        let running = post(.message(message), category: .gitReview, for: root, lifetime: .whileRunning)
         let report = await ProjectsUpdate.run(repositories, details: services.details, mode: git.updateMode)
-        running.close()
-        show(report, for: root)
+        if let running {
+            running.stack.store.noticeCenter.finish(running.id, with: .projectsReport(report))
+        } else {
+            post(.projectsReport(report), category: .gitReview, for: root)
+        }
         await git.log.reload()
     }
 
@@ -494,9 +493,8 @@ package final class GitFeature {
     func pushAllProjects(_ root: ProjectStore) {
         let stores = root.rootRepositories.map(\.store).filter { $0.ahead > 0 }
         guard !stores.isEmpty else {
-            guard let window = noticeWindow(for: root) else { return }
-            NoticeView(dot: .done, title: "Nothing to push", detail: "No project is ahead of its upstream")
-                .show(in: window)
+            let message = NoticeMessage(.done, title: "Nothing to push", detail: "No project is ahead of its upstream")
+            post(.message(message), category: .gitReview, for: root)
             return
         }
         pushInTurn(stores[...])
@@ -508,33 +506,6 @@ package final class GitFeature {
         let rest = stores.dropFirst()
         Task { [weak self] in
             await self?.showPush(first) { [weak self] in self?.pushInTurn(rest) }
-        }
-    }
-
-    /// Shows what an action across the projects of a folder of several did, a line per project; a project
-    /// that failed or kept changes in a stash makes it a warning that stays until closed.
-    private func show(_ report: ProjectsReport, for project: ProjectStore) {
-        guard let window = noticeWindow(for: project) else { return }
-        let done = report.doneLines.map(\.shown)
-        let failed = report.failedLines.map(\.shown)
-        let changed = report.lines.contains { $0.outcome != .unchanged && $0.outcome != .failed }
-        let viewCommits = NoticeLink("View commits") { [weak self, weak project] in
-            guard let self, let project else { return }
-            self.showLog(project)
-        }
-        let dot: DotStyle = !report.needsAttention ? .done : done.isEmpty ? .error : .waiting
-        let notice = NoticeView(
-            mark: .dot(dot),
-            title: report.title,
-            detail: done.isEmpty ? nil : done.joined(separator: "\n"),
-            links: changed ? [viewCommits] : [],
-            alert: failed.isEmpty ? nil : failed.joined(separator: "\n"),
-            detailLines: max(done.count, 1)
-        )
-        if report.needsAttention {
-            notice.show(in: window, lifetime: GitMetrics.stashNoticeLifetime)
-        } else {
-            notice.show(in: window)
         }
     }
 
@@ -643,8 +614,8 @@ package final class GitFeature {
             self.report(report, for: project)
             await git.log.reload()
         } catch {
-            guard let window = noticeWindow(for: project) else { return }
-            NoticeView(dot: .error, title: "Checkout failed", detail: GitText.message(of: error)).show(in: window)
+            let message = NoticeMessage(.error, title: "Checkout failed", detail: GitText.message(of: error))
+            post(.message(message), category: .gitReview, for: project)
         }
     }
 
