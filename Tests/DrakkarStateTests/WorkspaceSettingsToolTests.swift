@@ -47,7 +47,9 @@ struct WorkspaceSettingsToolTests {
         "On this Mac the agent's commands wait for Allow beside the user's; the copy list applies; a notice offers Undo"
     )
     func thisMac() async throws {
-        let fixture = try await fixture(root: try projectFolder())
+        let root = try projectFolder()
+        try await git(["init", "-q"], in: root)
+        let fixture = try await fixture(root: root)
         fixture.project.updatePreferences { entry in
             entry.setupCommand = "make mine"
             entry.teardownCommand = "make down"
@@ -165,6 +167,7 @@ struct WorkspaceSettingsToolTests {
     func projectFile() async throws {
         let original = "{\n  \"setup\": \"make up\",\n  \"custom\": 1\n}\n"
         let root = try projectFolder(config: original)
+        try await git(["init", "-q"], in: root)
         let fixture = try await fixture(root: root)
         let result = await fixture.save(["setup": "npm ci", "copy": ["vendor/"]])
         #expect(!result.isError, "\(result.text)")
@@ -292,6 +295,21 @@ struct WorkspaceSettingsToolTests {
         let entry = settings?["copy"]?.arrayValue?.first { $0["path"] == ".env*" }
         #expect(entry?["note"] == .string(waits))
         #expect(settings?["copy"]?.arrayValue?.first { $0["path"] == "own.txt" }?["note"] == nil)
+    }
+
+    @Test("When git cannot tell what it sees, the agent's copied lines wait for Allow rather than apply")
+    func copiedLinesWaitWhenGitFails() async throws {
+        let root = try projectFolder()
+        try await git(["init", "-q"], in: root)
+        try write("keys.txt", "KEY=1\n", in: root)
+        let fixture = try await fixture(root: root)
+        try write(".git/index", "not an index", in: root)
+        let result = await fixture.save(["copy": ["keys.txt", "!keys.old"]])
+        #expect(!result.isError, "\(result.text)")
+        let waiting = try json(result)["waiting"]?.arrayValue ?? []
+        #expect(waiting.map { $0["path"] } == ["keys.txt"], "\(result.text)")
+        #expect(waiting.first?["files"] == [])
+        #expect(fixture.preferences.pendingLines == ["keys.txt"])
     }
 
     @Test("Done in Workspace settings keeps the agent's copied line that waits, and its mark")

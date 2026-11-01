@@ -276,7 +276,7 @@ extension ProjectStore {
         let ignored = plain ? Set(asked) : await services.workspaceFiles.ignoredPaths(asked, in: root)
         let visible = plain ? [] : await services.workspaceFiles.visibleToGit(asked, in: root)
         let copyVisible =
-            plain || copied.isEmpty ? [:] : await services.workspaceFiles.visibleCopyPaths(copied, in: root)
+            plain || copied.isEmpty ? [:] : await services.workspaceFiles.visibleCopyPaths(copied, in: root) ?? [:]
         let found = await WorkspaceFiles.preview(presets, in: root)
         // Read after the awaits: the marks are those of the settings now.
         let settings = workspaceSettings()
@@ -316,12 +316,12 @@ extension ProjectStore {
         var settings = workspaceSettings()
         guard !settings.pendingCopy.isEmpty, !isPlainRoot else { return [] }
         var copied = settings.copy
-        var visible = await services.workspaceFiles.visibleCopyPaths(copied, in: project.root)
+        var visible = await services.workspaceFiles.visibleCopyPaths(copied, in: project.root) ?? [:]
         // Re-read after await: each line's files depend on the whole list, which may have changed meanwhile.
         settings = workspaceSettings()
         while settings.copy != copied {
             copied = settings.copy
-            visible = await services.workspaceFiles.visibleCopyPaths(copied, in: project.root)
+            visible = await services.workspaceFiles.visibleCopyPaths(copied, in: project.root) ?? [:]
             settings = workspaceSettings()
         }
         return settings.pendingCopy.compactMap { line in visible[line].map { CopyLinePaths(line: line, paths: $0) } }

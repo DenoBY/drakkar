@@ -505,11 +505,17 @@ final class WorkspaceSettingsToolBroker {
 
     /// Returns the files git sees of each of the agent's copied lines `lines` in the main checkout
     /// (``WorkspaceFileTools/visibleCopyPaths(_:in:)``); none in a folder without git, which has none.
+    ///
+    /// When git cannot tell, every line waits with no files named: copying checks again what git sees, so
+    /// a line that brings none holds nothing back, while one that does stays out until Allow.
     private static func visibleFiles(of lines: [String], app: AppStore, for caller: Caller) async
         -> [String: [String]]
     {
-        guard !lines.isEmpty, !caller.project.isPlainRoot else { return [:] }
-        return await app.services.workspaceFiles.visibleCopyPaths(lines, in: caller.root)
+        guard !lines.isEmpty, caller.project.repository.isGit else { return [:] }
+        guard let visible = await app.services.workspaceFiles.visibleCopyPaths(lines, in: caller.root) else {
+            return Dictionary(lines.filter { !$0.isEmpty && !$0.hasPrefix("!") }.map { ($0, []) }) { first, _ in first }
+        }
+        return visible
     }
 
     /// The lines marked as waiting for Allow after an agent's save: those marked before that are still
@@ -570,6 +576,10 @@ final class WorkspaceSettingsToolBroker {
 
     /// What happens to the files `files` git sees of a copied line the user has yet to allow.
     static func waitingReason(copyFiles files: [String]) -> String {
+        guard !files.isEmpty else {
+            return "Git could not tell which files of the entry it sees, so the entry waits for the user's Allow in "
+                + "Workspace settings. Until then new workspaces and agent copies do not get the files git sees of it."
+        }
         let one = files.count == 1
         return "Git sees \(WorkspaceTaskArguments.list(files)), so the entry waits for the user's Allow in Workspace "
             + "settings: then \(one ? "it goes" : "they go") to .git/info/exclude on this Mac and \(one ? "is" : "are") "

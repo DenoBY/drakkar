@@ -1957,7 +1957,7 @@ private final class DemoWorkspaceFiles: WorkspaceFileTools {
         return Set(paths.filter { visible.contains($0) && Self.exists($0, in: project) })
     }
 
-    func visibleCopyPaths(_ lines: [String], in project: URL) async -> [String: [String]] {
+    func visibleCopyPaths(_ lines: [String], in project: URL) async -> [String: [String]]? {
         let visible = visible.withLock { $0 }
         var found: [String: [String]] = [:]
         for line in lines {

@@ -87,8 +87,8 @@ package protocol WorkspaceFileTools: Sendable {
     /// - Parameters:
     ///   - lines: The copied lines of the copy list, in gitignore syntax.
     ///   - project: Root of the main checkout.
-    /// - Returns: The paths, sorted, of each line that has any, by the line as given; none when git cannot tell.
-    func visibleCopyPaths(_ lines: [String], in project: URL) async -> [String: [String]]
+    /// - Returns: The paths, sorted, of each line that has any, by the line as given; `nil` when git cannot tell.
+    func visibleCopyPaths(_ lines: [String], in project: URL) async -> [String: [String]]?
 
     /// Returns those of `paths`, relative to the project, that git tracks there: such a path cannot be synced.
     ///
@@ -184,7 +184,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
     }
 
     @concurrent
-    package func visibleCopyPaths(_ lines: [String], in project: URL) async -> [String: [String]] {
+    package func visibleCopyPaths(_ lines: [String], in project: URL) async -> [String: [String]]? {
         let lines = lines.filter { !$0.isEmpty }
         guard !lines.isEmpty else { return [:] }
         do {
@@ -193,7 +193,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
             return try await copier.visibleUntracked(lines, among: copied, in: project)
         } catch {
             Self.log.error("Cannot tell what git sees of the copy list: \(String(describing: error), privacy: .private)")
-            return [:]
+            return nil
         }
     }
 

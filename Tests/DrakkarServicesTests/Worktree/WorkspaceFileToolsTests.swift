@@ -138,7 +138,7 @@ struct WorkspaceFileToolsTests {
         try await tools.ignoreOnThisMac(".env.testing", in: repo.url)
         let exclude = try String(contentsOf: repo.url.appending(path: ".git/info/exclude"), encoding: .utf8)
         #expect(exclude.hasSuffix("\n/.env.testing\n"))
-        #expect(await tools.visibleCopyPaths([".env*"], in: repo.url).isEmpty)
+        #expect(await tools.visibleCopyPaths([".env*"], in: repo.url) == [:])
         #expect(try await repo.git("ls-files", "--others", "--exclude-standard").isEmpty)
     }
 
