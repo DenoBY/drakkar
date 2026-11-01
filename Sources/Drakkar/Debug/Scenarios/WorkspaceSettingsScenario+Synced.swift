@@ -136,7 +136,7 @@ extension WorkspaceSettingsScenario {
     }
 
     /// A new workspace gets its own `docs/`; claude edits a note there and commits its work; Merge
-    /// carries the note back into main's `docs/` and says "Synced files updated: 1".
+    /// carries the note back into main's `docs/`, and the merged notice says "synced files updated: 1".
     static func syncedMerge(project: ProjectStore, repo: URL, window: NSWindow, s: ScenarioContext) async throws {
         let known = Set(project.workspaces.map(\.path))
         let question = "Run this setup?"
@@ -187,10 +187,10 @@ extension WorkspaceSettingsScenario {
             let dialog = try s.ui.requireDialog("Merge into", in: window)
             try s.user.press(try s.ui.button("Merge", in: window, inside: dialog))
         } expect: {
-            if !s.ui.labels("Synced files updated: 1", in: window).isEmpty { sawNotice = true }
+            if s.noticeTells("synced files updated: 1", in: window) { sawNotice = true }
             try s.check(s.disk.exists(repo.appending(path: "cart.txt")), "the merge in main", got: "not merged")
             try ScenarioCheckFailure.requireEqual(try s.disk.read(notes, in: repo), notesEdited, "main's \(notes)")
-            try s.check(sawNotice, "the notice “Synced files updated: 1”", got: "none yet")
+            try s.check(sawNotice, "the merged notice telling synced files updated: 1", got: "none yet")
         }
         await s.shot("synced-merged", of: window)
     }

@@ -10,6 +10,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
     private let content: NSHostingView<SettingsRootView>
     private var footer: ObservationLoop?
     private var flowsDialogs: FlowsDialogs?
+    private var notices: NoticeStack?
 
     /// Creates the window for `model`.
     package init(model: SettingsModel) {
@@ -23,12 +24,18 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         )
         super.init(window: window)
         window.delegate = self
+        let root = SettingsRootLayout(titleBar: titleBar, content: content, statusBar: statusBar)
+        window.contentView = root
+        let host = OverlayHost.of(window)
+        host?.noticeBase = AppChromeMetrics.statusBarHeight + Metrics.noticeInset
         footer = ObservationLoop { [weak self] in
             guard let self else { return }
             self.statusBar.show([AppStatusBar.item("Changes apply right away")], trailing: self.model.footerPath)
+            // The notices sit above the footers of Settings › Flows: Delete and History stay in reach.
+            host?.noticeLift = self.model.page == .flows ? FlowsSettingsMetrics.footerHeight : 0
         }
-        let root = SettingsRootLayout(titleBar: titleBar, content: content, statusBar: statusBar)
-        window.contentView = root
+        let presenter = NoticePresenter(store: model.app, hooks: nil, window: window)
+        notices = NoticeStack(store: model.app, window: window, place: .settings, presenter: presenter)
         flowsDialogs = FlowsDialogs(model: model, window: window)
     }
 
@@ -67,8 +74,8 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         window?.makeFirstResponder(nil)
         model.openMenu = nil
         model.recording = nil
-        // The Undo notice goes with the window: a removed plugin's copy is let go then.
-        Task { [model] in await model.flowsPage.dismissDeletion(flows: model.app.flows) }
+        // Its notices go to the history, their Undo with them.
+        model.app.noticeCenter.windowClosed(.settings)
     }
 }
 

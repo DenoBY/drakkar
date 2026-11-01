@@ -29,6 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var openingRequests = 0
     /// Hooks later parts of the app fill; the menu and windows call through them.
     let hooks = WindowHooks()
+    /// Plays notification sounds, and the one picked in Settings › Notifications.
+    private let sounds = NotificationSoundPlayer()
     /// Commit, branch actions, the Git log and commit diffs.
     private let git = GitFeature(
         services: GitScreenServices(details: CLIGitClient(runner: SystemProcessRunner()), files: SystemFileReader())
@@ -138,7 +140,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         environment: LaunchEnvironment
     ) -> LaunchedApp {
         let folder = environment.folder
-        let store = AppStore(services: Self.makeServices(environment: environment, settings: settingsStore))
+        let store = AppStore(
+            services: Self.makeServices(environment: environment, settings: settingsStore, sounds: sounds)
+        )
         git.install(in: hooks)
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks.sessions = SessionsMode()
@@ -181,6 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             coordinator?.installInTerminal(command)
         }
         screens.settingsModel.showInstallPane = { [weak coordinator] in coordinator?.showInstallPane() }
+        screens.settingsModel.playSound = { [sounds] in sounds.play($0) }
         screens.settingsModel.flowsFolder = folder.url.appending(
             path: FileFlowStore.folderName,
             directoryHint: .isDirectory
@@ -464,7 +469,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private nonisolated static let shellLog = Logger(subsystem: "dev.drakkar", category: "terminal")
 
-    private static func makeServices(environment: LaunchEnvironment, settings: FileSettingsStore) -> StoreServices {
+    private static func makeServices(
+        environment: LaunchEnvironment,
+        settings: FileSettingsStore,
+        sounds: NotificationSoundPlayer
+    ) -> StoreServices {
         let folder = environment.folder
         // The claude a shell pane falls back to is looked for in this launch's home.
         let home = environment.home
@@ -483,8 +492,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             integrationReady = false
             shellLog.error("Shell integration files not written: \(String(describing: error), privacy: .private)")
         }
-        let playAlert: @Sendable () -> Void = {
-            Task { @MainActor in NSSound(named: "Glass")?.play() }
+        let playSound: @Sendable (NotificationSound) -> Void = { sound in
+            Task { @MainActor in sounds.play(sound) }
         }
         let adapters = AgentAdapterSet([
             ClaudeAdapter(
@@ -513,10 +522,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ),
             settings: settings,
             appState: FileAppStateStore(folder: folder),
-            notifier: environment.notifier(playSound: playAlert),
+            notifier: environment.notifier(playSound: playSound),
             fileWatcher: watcher,
             files: SystemFileProbe(),
-            playAlert: playAlert,
+            playSound: playSound,
             // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.
             shellIntegration: integrationReady ? integration : nil,
             sleepGuard: SystemSleepGuard(),

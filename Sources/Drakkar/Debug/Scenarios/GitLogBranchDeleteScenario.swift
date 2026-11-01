@@ -32,7 +32,7 @@ enum GitLogBranchDeleteScenario {
             "Sources/DrakkarState/Git/BranchDeletion.swift",
             "Sources/DrakkarState/Git/GitLogStore+Deletion.swift",
             "Sources/DrakkarServices/Git/CLIGitClient+Branches.swift",
-        ),
+        ).adding(Scenarios.notices),
         summary:
             "Git log branches: click filters, ⇧ and ⌘ pick without filtering; Delete 2 branches with 1 kept, Undo "
             + "brings them back with their upstream; an unmerged branch and its origin branch go after Delete "
@@ -136,7 +136,7 @@ enum GitLogBranchDeleteScenario {
         await s.shot("deleted-notice", of: window)
 
         try await s.step("Click Undo in the notice") {
-            let deleted = try noticeView("Deleted 2 branches", in: window, s: s)
+            let deleted = try s.notice("Deleted 2 branches", in: window)
             try s.user.press(try s.ui.button("Undo", in: window, inside: deleted))
         } expect: {
             for (branch, hash) in hashes {
@@ -296,17 +296,8 @@ enum GitLogBranchDeleteScenario {
             .filter { !$0.isHiddenOrHasHiddenAncestor && !$0.stringValue.isEmpty }.map(\.stringValue)
     }
 
-    /// The notice titled `title`.
-    private static func noticeView(_ title: String, in window: NSWindow, s: ScenarioContext) throws -> NSView {
-        let label = try s.ui.label(title, in: window)
-        return try s.found(
-            sequence(first: label as NSView, next: \.superview).first { $0 is NoticeView },
-            "the notice “\(title)”"
-        )
-    }
-
     /// What the notice titled `title` reads, its title first.
     private static func noticeTexts(_ title: String, in window: NSWindow, s: ScenarioContext) throws -> [String] {
-        texts(in: try noticeView(title, in: window, s: s))
+        texts(in: try s.notice(title, in: window))
     }
 }

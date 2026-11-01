@@ -23,10 +23,6 @@ enum GitMetrics {
     static let dashInset: CGFloat = 0.27
     /// Small icons of chips and links.
     static let smallIcon: CGFloat = 12
-    /// "Updated main · your changes stay in stash …" stays until it is closed; a day stands in for that.
-    static let stashNoticeLifetime: Duration = .seconds(24 * 60 * 60)
-    /// "Updating 5 projects…" stays until the update is done and closes it.
-    static let progressNoticeLifetime: Duration = .seconds(60 * 60)
 }
 
 extension ProjectStore {

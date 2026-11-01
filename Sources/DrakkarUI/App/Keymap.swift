@@ -282,6 +282,13 @@ package enum Keymap {
             selector: "toggleGitLog:"
         ),
         KeyCommand(
+            id: "showNotifications",
+            name: "Notifications",
+            group: "WINDOW",
+            defaultKeys: "",
+            selector: "showNotifications:"
+        ),
+        KeyCommand(
             id: "workspaces",
             name: "Workspaces",
             group: "WINDOW",

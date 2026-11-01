@@ -26,12 +26,10 @@ package final class FilesStatusBar: Surface {
     /// False for a file that cannot be edited: an image, a PDF, a binary file.
     private var showsSave = true
     private var loop: ObservationLoop?
-    private let installInTerminal: ((String) -> Void)?
 
-    init(store: FilesStore, project: ProjectStore, installInTerminal: ((String) -> Void)? = nil) {
+    init(store: FilesStore, project: ProjectStore) {
         self.store = store
         self.project = project
-        self.installInTerminal = installInTerminal
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         server.onPress = { [weak self] in self?.explainServer() }
@@ -166,21 +164,23 @@ package final class FilesStatusBar: Surface {
         stat.isHidden = false
     }
 
+    /// Tells why the language server does not run, a reply to the click on it: the command that installs a
+    /// missing one, or why it stopped; a server the pool stopped starts again.
     private func explainServer() {
-        guard let document = store.active, let window else { return }
-        let view: NoticeView
+        guard let document = store.active else { return }
+        let server: LanguageServerNotice
         switch document.languageStatus {
         case .notInstalled(let name, let message):
-            view = .serverNotInstalled(name, message: message, installInTerminal: installInTerminal)
+            server = .notInstalled(name: name, message: message)
         case .failed(let name, let reason):
-            view = NoticeView(dot: .error, title: "\(name) stopped", detail: reason)
+            server = .stopped(name: name, reason: reason)
         case .stoppedByPool, .crashedRepeatedly, .off:
             Task { [store] in await store.startServer(of: document) }
             return
         default:
             return
         }
-        view.show(in: window)
+        NoticeStack.of(window)?.post(.languageServer(server), category: nil, from: project.noticeSource)
     }
 
     override package func layout() {

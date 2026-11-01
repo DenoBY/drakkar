@@ -13,8 +13,9 @@ struct BranchDeletionFlow {
     let present: (DialogView) -> Bool
     /// Tells the project its Git dialog closed.
     let dismissed: () -> Void
-    /// The window for the notices, looked up when each shows: the project may have moved to another tab.
-    let noticeWindow: () -> NSWindow?
+    /// Posts the notice of what went to the window that shows the project when it comes: the project may
+    /// have moved to another tab meanwhile.
+    let post: (NoticeContent) -> Void
 
     /// Deletes the branches of `plan` now, or once the question about them is agreed to.
     ///
@@ -53,34 +54,11 @@ struct BranchDeletionFlow {
         _ = present(dialog)
     }
 
-    /// Deletes and tells what went; a deletion while another or an Undo runs is ignored.
+    /// Deletes and tells what went, with Undo for the local branches; a deletion while another or an Undo
+    /// runs is ignored.
     private func delete(_ plan: BranchDeletionPlan) async {
-        guard let result = await log.deleteBranches(plan), let window = noticeWindow() else { return }
-        let report = BranchDeletionReport(result: result)
-        weak var shown: NoticeView?
-        let close = { shown?.close() }
-        let log = self.log
-        let noticeWindow = self.noticeWindow
-        var links: [NoticeLink] = []
-        if let undo = result.undo {
-            // The notice stays while an Undo is ignored, as another deletion runs, so it can be clicked again.
-            links.append(
-                NoticeLink("Undo", closesNotice: false) { [weak log] in
-                    Task {
-                        guard let log, let restored = await log.undoDeletion(undo) else { return }
-                        close()
-                        guard let failed = BranchDeletionReport(restore: restored), let window = noticeWindow() else {
-                            return
-                        }
-                        failed.notice(links: []).show(in: window)
-                    }
-                }
-            )
-        }
-        let notice = report.notice(links: links)
-        notice.pausesOnHover = !links.isEmpty
-        shown = notice
-        notice.show(in: window, lifetime: links.isEmpty ? Metrics.noticeLifetime : ReviewMetrics.undoNoticeLifetime)
+        guard let result = await log.deleteBranches(plan) else { return }
+        post(.branchesDeleted(result))
     }
 }
 
@@ -154,11 +132,6 @@ struct BranchDeletionReport: Equatable {
         let subject = deleted.count == 1 ? "It was" : "All were"
         return into.map { "\(subject) merged into \($0)." } ?? "\(subject) merged."
     }
-
-    /// The notice with `links` after its lines.
-    func notice(links: [NoticeLink]) -> NoticeView {
-        NoticeView(mark: .dot(dot), title: title, detail: detail, links: links, alert: alert)
-    }
 }
 
 extension GitFeature {
@@ -183,9 +156,10 @@ extension GitFeature {
                 guard let self, let project else { return }
                 self.dismissed(project)
             },
-            noticeWindow: { [weak self, weak project] in
-                guard let self, let project else { return nil }
-                return self.noticeWindow(for: project)
+            post: { [weak self, weak project] content in
+                guard let self, let project else { return }
+                // A reply to the user's own Delete, with its Undo: it always shows.
+                self.post(content, category: nil, for: project)
             }
         )
         .run(plan, asking: asking)

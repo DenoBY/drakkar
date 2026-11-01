@@ -158,13 +158,6 @@ enum ReviewMetrics {
     static let menuPadding = Scale.length(6)
     static let menuDivider = Scale.length(11)
 
-    // MARK: - Notices
-
-    /// "Deleted ws-4 · teardown failed" stays until it is closed; a day stands in for that.
-    static let teardownNoticeLifetime: Duration = .seconds(24 * 60 * 60)
-    /// "ws-3 deleted · Undo" lasts as long as Undo does (`TrashKeeper.undoWindow`).
-    static let undoNoticeLifetime: Duration = .seconds(120)
-
     // MARK: - Dialogs
 
     static let dialogWidth = Scale.length(540)

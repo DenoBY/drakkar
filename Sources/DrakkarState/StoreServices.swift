@@ -20,8 +20,8 @@ package struct StoreServices: Sendable {
     package var files: any FileProbe
     /// Environment the panes inherit, for the proxy exceptions of the launchers.
     package var environment: [String: String]
-    /// Plays the alert sound of an agent notice shown inside the app.
-    package var playAlert: @Sendable () -> Void
+    /// Plays the sound of a notice shown inside the app: a macOS sound by name or a file of the user's.
+    package var playSound: @Sendable (NotificationSound) -> Void
     /// Lets an agent typed in a shell pane report to it; `nil` leaves shells as they are.
     package var shellIntegration: ShellIntegration?
     /// Keeps the Mac awake while agents work; `nil` never holds it.
@@ -76,7 +76,7 @@ package struct StoreServices: Sendable {
         fileWatcher: any FileWatcher,
         files: any FileProbe,
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        playAlert: @escaping @Sendable () -> Void = {},
+        playSound: @escaping @Sendable (NotificationSound) -> Void = { _ in },
         shellIntegration: ShellIntegration? = nil,
         sleepGuard: (any SleepGuard)? = nil,
         inventory: (any WorktreeInventory)? = nil,
@@ -110,7 +110,7 @@ package struct StoreServices: Sendable {
         self.fileWatcher = fileWatcher
         self.files = files
         self.environment = environment
-        self.playAlert = playAlert
+        self.playSound = playSound
         self.shellIntegration = shellIntegration
         self.sleepGuard = sleepGuard
         self.inventory = inventory ?? GitWorktreeInventory(git: git, agents: agents, probes: AgentAdapters.copyProbes())

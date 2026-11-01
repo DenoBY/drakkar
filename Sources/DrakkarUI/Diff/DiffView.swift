@@ -102,9 +102,6 @@ package final class DiffView: NSView {
     /// Where copies go; tests give a private one so they leave the user's clipboard alone.
     package var pasteboard = NSPasteboard.general
 
-    /// The last "Copied …" notice, replaced by the next copy instead of piling up under it.
-    weak var copyNotice: NoticeView?
-
     /// The diff shown.
     ///
     /// Another file closes the folds, drops views below lines and scrolls to the top. The same file

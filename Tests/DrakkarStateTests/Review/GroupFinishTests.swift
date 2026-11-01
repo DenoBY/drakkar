@@ -481,7 +481,7 @@ struct GroupFinishTests {
         try FileManager.default.createDirectory(at: webRemote, withIntermediateDirectories: true)
         try await disk.git("init", "--quiet", "--bare", "--initial-branch=main", in: webRemote)
         try await disk.git("remote", "add", "origin", webRemote.path(percentEncoded: false), in: setup.web)
-        setup.review.noticeShown()
+        setup.review.notice = nil
 
         await setup.review.pushGroup(setup.model, only: ["web/"])
 

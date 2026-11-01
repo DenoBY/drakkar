@@ -17,7 +17,8 @@ import Synchronization
 /// multi-branch, multi-log, multi-runsetup, multi-setupfailed (a folder of several repositories, see
 /// `multiRepo(in:)`), gitlog,
 /// gitlog-sessions, gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
-/// picker-long, notices, tabdrag (the main checkout's claude tab dragged over a shell tab), ctxpane,
+/// picker-long, notices, notices-history (the history open under the bell: missed rows with rings, a joined
+/// ×2, an Undo with its time left, the lost hook server pinned on top), tabdrag (the main checkout's claude tab dragged over a shell tab), ctxpane,
 /// movetab, moveto, dragstart, dragnew, dragtab, dragother, dropleft, dropswap, drophover, dropopened,
 /// worktrees (agents' copies, a missing workspace and EXTERNAL, closed),
 /// worktrees-open (the same, every group open), worktrees-many (thirty copies under docs-update, two of
@@ -76,7 +77,8 @@ final class WindowHarness {
             realCommandLines: state == "closepane-live",
             asksFirstWorkspaceSetup: state == "setupquestion",
             visibleToGit: Self.visibleToGit(in: state),
-            backlog: BacklogHarness.storage(for: state)
+            backlog: BacklogHarness.storage(for: state),
+            losesHookServer: state == "notices-history"
         )
         store = AppStore(services: demo.services)
         if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) { store.resizeSidebar(to: width) }
@@ -284,6 +286,7 @@ final class WindowHarness {
             "tabdrag": dragTab, "closepane-live": closeLivePanes, "notstarted": markShellNotStarted,
             "tabs-many": showManyTabs, "tabs-many-projects": showManyTabs, "tabs-many-closed": showManyTabs,
             "terminal-find": showTerminalFind, "terminal-scroller": showTerminalFind,
+            "notices-history": showNoticeHistory,
         ]
         if let script = scripted[state] {
             await script(project)
@@ -591,6 +594,32 @@ final class WindowHarness {
         // After the terminal's own start, which would clear the mark.
         await settle()
         if let shell = tab.orderedPanes.first(where: { $0.kind == .shell }) { project.paneDidNotStart(shell) }
+    }
+
+    /// The history under the bell, open: besides the agents' notices raised in the background, a build that
+    /// told twice from the main checkout's shell, a task deleted with Undo, a push and Drakkar's own notice,
+    /// all gone by unanswered; the lost hook server is pinned on top.
+    private func showNoticeHistory(_ project: ProjectStore) async {
+        let center = store.noticeCenter
+        let now = center.now
+        let shell = project.tabs.first { $0.primaryKind == .shell }
+        let tabSource = shell.map { project.noticeSource(of: $0) } ?? project.noticeSource
+        let task = BacklogTask(number: 7, title: "Show the Todo count on the project tab", createdAt: Date())
+        let push = GitActionReport(title: "Pushed main to origin/main", detail: "2 commits")
+        center.post(.gitAction(push), category: nil, from: project.noticeSource, in: nil)
+        center.post(
+            .taskDeleted(task, index: 0),
+            category: nil,
+            from: project.noticeSource,
+            in: nil,
+            actionsLastUntil: now + .seconds(120)
+        )
+        let built = NoticeContent.terminal(title: "Build done", body: "swift build · 41.2 s")
+        for _ in 0..<2 { center.post(built, category: nil, from: tabSource, in: nil) }
+        let updated = NoticeMessage(.done, title: "Updated 3 projects", detail: "drakkar, kitty, url-checker")
+        center.post(.message(updated), category: nil, from: .app, in: nil)
+        let controller = NSApp.windows.lazy.compactMap { $0.windowController as? ProjectWindowController }.first
+        controller?.showNotifications(nil)
     }
 
     /// fix-reattach's first shell after 90 test rows: ⌘F with `reattach` typed and two moves up
@@ -1350,12 +1379,13 @@ private final class DemoServices: Sendable {
         realCommandLines: Bool = false,
         asksFirstWorkspaceSetup: Bool = false,
         visibleToGit: Set<String> = [],
-        backlog: (any BacklogStorage)? = nil
+        backlog: (any BacklogStorage)? = nil,
+        losesHookServer: Bool = false
     ) {
         git = DemoGit(root: root)
         locator = DemoLocator(claude: claude)
         worktrees = DemoWorktrees(root: root, git: git, withCopies: withCopies, manyCopies: manyCopies)
-        hookServer = DemoHookServer()
+        hookServer = DemoHookServer(losesPort: losesHookServer)
         services = StoreServices(
             git: git,
             worktrees: worktrees,
@@ -1914,6 +1944,14 @@ private actor DemoLocator: AgentLocator {
 /// A hook server nothing reaches; it keeps the app's MCP tools so the harness can call them as an agent.
 private actor DemoHookServer: HookServer {
     private var tools: (any MCPToolHandler)?
+    /// Says once, at launch, that the port is lost for good when the harness shows it lost.
+    nonisolated let outages: AsyncStream<Void>
+
+    init(losesPort: Bool) {
+        outages = AsyncStream { continuation in
+            if losesPort { continuation.yield() }
+        }
+    }
 
     nonisolated var events: AsyncStream<AgentEvent> { AsyncStream { _ in } }
 
@@ -2074,9 +2112,9 @@ private struct DemoAppState: AppStateStore {
 }
 
 private struct DemoNotifier: Notifier {
-    var activations: AsyncStream<AgentNotification.Activation> { AsyncStream { _ in } }
+    var activations: AsyncStream<BannerNotification.Activation> { AsyncStream { _ in } }
     func requestAuthorization() async -> Bool { false }
-    func post(_ notification: AgentNotification) async {}
+    func post(_ notification: BannerNotification) async {}
     func clear(tabID: String) async {}
     func refreshPending() async {}
     func pendingCounts() async -> AsyncStream<Int> { AsyncStream { $0.yield(0) } }

@@ -120,7 +120,13 @@ struct RetiredTabsTests {
         let tab = fixture.tab
         let window = try #require(app.window(of: fixture.project))
         let notifier = try #require(app.services.notifier as? FakeNotifier)
-        app.notices = [AgentNotice(kind: .finished, tabID: tab.id, windowID: window.id, title: "p · docs", body: "b")]
+        app.noticeCenter.post(
+            .agent(AgentStateNotice(kind: .finished, place: "p · docs", body: "b")),
+            category: .finished,
+            from: NoticeSource(tab: tab.id),
+            in: .project(window.id)
+        )
+        #expect(app.notices.count == 1)
         _ = try await delete(fixture)
         #expect(tab.retirement != nil)
         #expect(app.notices.isEmpty)

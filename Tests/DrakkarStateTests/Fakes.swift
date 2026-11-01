@@ -841,16 +841,34 @@ final class FakeAppState: AppStateStore, Sendable {
 }
 
 final class FakeNotifier: Notifier, Sendable {
-    let posted = Mutex<[AgentNotification]>([])
+    let posted = Mutex<[BannerNotification]>([])
     /// The tabs whose notifications were cleared, in order.
     let cleared = Mutex<[String]>([])
 
-    var activations: AsyncStream<AgentNotification.Activation> { AsyncStream { _ in } }
+    var activations: AsyncStream<BannerNotification.Activation> { AsyncStream { _ in } }
     func requestAuthorization() async -> Bool { true }
-    func post(_ notification: AgentNotification) async { posted.withLock { $0.append(notification) } }
+    func post(_ notification: BannerNotification) async { posted.withLock { $0.append(notification) } }
     func clear(tabID: String) async { cleared.withLock { $0.append(tabID) } }
     func refreshPending() async {}
     func pendingCounts() async -> AsyncStream<Int> { AsyncStream { _ in } }
+}
+
+extension AppStore {
+    /// Closes every notice in the windows' stacks, as × does.
+    func closeAllNotices() {
+        for notice in noticeCenter.stacks.values.joined() { noticeCenter.dismiss(notice.id, reason: .closed) }
+    }
+}
+
+extension BannerNotification {
+    /// The agent state a banner tells: in these categories only agent states post banners.
+    var kind: AgentStateNotice.Kind? {
+        switch category {
+        case .needsYou: .needsYou
+        case .finished: body.hasPrefix("Failed") ? .failed : .finished
+        default: nil
+        }
+    }
 }
 
 /// Counts holds and releases instead of touching the Mac's power state.

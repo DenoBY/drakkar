@@ -61,11 +61,18 @@ package struct ScenarioPlan: Sendable, Equatable {
     package let shared: [String]
     /// Changed app code that no scenario covers.
     package let notCovered: [String]
-    /// Changed files outside the app code that no scenario covers: libraries, tests, docs.
+    /// Changed files outside the app code that no scenario covers: libraries, tests, docs, and app code
+    /// deleted from the repository, which no scenario can cover any more.
     package let outside: [String]
 
-    /// Matches `changed` against the paths of `scenarios` and the `shared` paths.
-    package init(changed: [String], scenarios: [(name: String, paths: ScenarioPaths)], shared: ScenarioPaths) {
+    /// Matches `changed` against the paths of `scenarios` and the `shared` paths; `gone` are the changed
+    /// files deleted from the repository.
+    package init(
+        changed: [String],
+        scenarios: [(name: String, paths: ScenarioPaths)],
+        shared: ScenarioPaths,
+        gone: Set<String> = []
+    ) {
         let files = Array(Set(changed.filter { !$0.isEmpty })).sorted()
         var sharedFiles: [String] = []
         var notCovered: [String] = []
@@ -79,7 +86,7 @@ package struct ScenarioPlan: Sendable, Equatable {
             let owners = scenarios.filter { $0.paths.entry(covering: file) != nil }
             if !owners.isEmpty {
                 for owner in owners { covered[owner.name, default: []].append(file) }
-            } else if Self.appSources.contains(where: file.hasPrefix), !Self.isHarness(file) {
+            } else if Self.appSources.contains(where: file.hasPrefix), !Self.isHarness(file), !gone.contains(file) {
                 notCovered.append(file)
             } else {
                 outside.append(file)

@@ -22,14 +22,13 @@ enum BranchSwitchScenario {
             "Sources/DrakkarUI/Components/PopupMenu.swift",
             "Sources/DrakkarUI/Components/SubmenuPanel.swift",
             "Sources/DrakkarUI/Components/Dialog.swift",
-            "Sources/DrakkarUI/Components/NoticeView.swift",
             "Sources/DrakkarState/Git/NewBranchStore.swift",
             "Sources/DrakkarState/Git/CheckoutStore.swift",
             "Sources/DrakkarState/Git/GitScreenServices.swift",
             "Sources/DrakkarState/Git/PushStore.swift",
             "Sources/DrakkarState/Git/UpstreamText.swift",
             "Sources/DrakkarState/Project/ProjectStore+BranchFavourites.swift",
-        ),
+        ).adding(Scenarios.notices),
         summary: "Branch menu: New branch… feature/x, Checkout feature/x from its › submenu, back to main, unstar main"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {

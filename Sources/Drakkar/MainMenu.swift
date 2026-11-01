@@ -91,6 +91,7 @@ enum MainMenu {
                     .separator(),
                     item("Hide Sidebar", #selector(ProjectWindowController.toggleProjectSidebar(_:)), "b"),
                     item("Git Log", #selector(ProjectWindowController.toggleGitLog(_:)), "9"),
+                    item("Notifications", #selector(ProjectWindowController.showNotifications(_:))),
                     item(
                         "Markdown / SVG Preview",
                         #selector(MarkdownMenuCommands.cycleMarkdownView(_:)),

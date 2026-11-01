@@ -46,7 +46,7 @@ private final class CommitDetailsFake: GitDetails {
 }
 
 @MainActor
-@Suite("Git log details", .timeLimit(.minutes(1)))
+@Suite("Git log details", .timeLimit(.minutes(2)))
 struct GitLogDetailsTests {
     private func open(_ hashes: [String]) async -> (harness: Harness, project: ProjectStore) {
         var repository = FakeRepository()

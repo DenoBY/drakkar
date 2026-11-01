@@ -20,9 +20,9 @@ struct AppScreensTests {
         #expect(Shortcut("⌘") == nil)
     }
 
-    @Test("Every keymap command but Open folder and the project list has a default shortcut that parses")
+    @Test("Every keymap command but Open folder, the project list and Notifications has a default shortcut that parses")
     func keymapDefaults() {
-        let unbound: Set = ["open", "openProject"]
+        let unbound: Set = ["open", "openProject", "showNotifications"]
         for command in Keymap.commands where !unbound.contains(command.id) {
             #expect(Shortcut(command.defaultKeys) != nil, "\(command.id)")
         }
@@ -183,7 +183,7 @@ struct AppScreensTests {
         let fonts = SettingsCatalog.matches("font", in: Self.settings)
         #expect(SettingsCatalog.page(for: fonts, current: .general) == .appearance)
         let notify = SettingsCatalog.matches("notify", in: Self.settings)
-        #expect(SettingsCatalog.page(for: notify, current: .agents) == .agents)
+        #expect(SettingsCatalog.page(for: notify, current: .agents) == .notifications)
         #expect(SettingsCatalog.page(for: [], current: .terminal) == .terminal)
     }
 

@@ -93,6 +93,8 @@ package final class WindowHooks {
     package var gitLogPanel: ((ProjectStore) -> NSView)?
     /// Opens the Git log panel, filtered to a branch or on a commit when one is given.
     package var showGitLog: ((ProjectStore, GitLogFocus?) -> Void)?
+    /// Undo on the notice of deleted branches: brings the local ones back, then closes the notice, by id.
+    package var undoBranchDeletion: ((ProjectStore, BranchDeletionUndo, UUID) -> Void)?
 
     // MARK: - Modes and tabs (U6, U7)
 

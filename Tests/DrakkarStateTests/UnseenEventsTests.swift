@@ -313,7 +313,7 @@ struct UnseenRingTests {
         let harness = Harness()
         let agents = try await agents(harness)
         var settings = harness.store.settings
-        settings.notifyWhenFinished = false
+        settings.notifications.setShown(false, for: .finished)
         await harness.store.saveSettings(settings)
         let pane = try agents.pane(agents.first)
         send(harness, .userPromptSubmit, to: pane)

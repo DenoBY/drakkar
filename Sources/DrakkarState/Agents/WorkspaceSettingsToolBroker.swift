@@ -467,7 +467,7 @@ final class WorkspaceSettingsToolBroker {
     /// Shows the save in the window of the caller's pane, unless its Workspace settings show the project.
     private func notify(_ change: UUID, app: AppStore, for caller: Caller) {
         guard caller.project.workspaceSettingsOpenCount == 0,
-            let window = app.window(of: caller.place)
+            case .project(let window)? = app.noticeWindow(for: caller.place)
         else { return }
         // The workspace (its branch's name), not the tab: a tab may be titled "workspace setup".
         let workspace = caller.place.workspace(of: caller.tab)
@@ -475,13 +475,14 @@ final class WorkspaceSettingsToolBroker {
         let project = caller.project.project.name
         app.showWorkspaceNotice(
             WorkspaceNotice(
-                windowID: window.id,
+                windowID: window,
                 project: caller.root,
                 agent: caller.agent,
                 kind: .agentSaved(change: change),
                 title: "Workspaces set up · \(project)",
                 detail: "\(project) · \(name)"
-            )
+            ),
+            from: caller.place.noticeSource(of: caller.tab, agent: caller.agent)
         )
     }
 

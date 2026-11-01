@@ -143,17 +143,17 @@ final class ScenarioContext {
     /// the window the user looked at is still the one they look at, as when no picture is taken.
     func shot(_ name: String, of window: NSWindow?) async {
         guard takesShots else { return }
-        let notices = window?.contentView.map(UIProbe.subtree)?.compactMap { $0 as? NoticeView } ?? []
-        // A slow picture would outlast them, and the next step would miss what the user saw.
-        let held = notices.filter { $0.pauseCountdown() }
+        // A slow picture would outlast the notices, and the next step would miss what the user saw.
+        let stack = NoticeStack.of(window)
         let store = app.store
+        if let stack { store.noticeCenter.hold(stack.place) }
         let looked = (isActive: store.isActive, keyWindowID: store.keyWindowID)
         await takePicture(name, of: window)
         // The window comes in front for the picture: the app may resign active on the way, and the next
         // notice would go to macOS instead of the window.
         if store.isActive != looked.isActive { store.isActive = looked.isActive }
         if store.keyWindowID != looked.keyWindowID { store.keyWindowID = looked.keyWindowID }
-        for notice in held { notice.resumeCountdown() }
+        if let stack { store.noticeCenter.release(stack.place) }
     }
 
     private func takePicture(_ name: String, of window: NSWindow?) async {

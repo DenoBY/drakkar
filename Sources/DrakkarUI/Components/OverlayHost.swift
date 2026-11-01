@@ -8,16 +8,29 @@ package protocol OverlayMenu: NSView {
     func close()
 }
 
-/// The topmost layer of a window: menus, dialogs and notices are shown in it.
+/// The topmost layer of a window: menus, dialogs and the stack of notices are shown in it.
 ///
 /// It fills the window's content view and lets clicks through wherever nothing is shown. Each
 /// presented overlay brings its own dismissal: a menu closes on a click outside, a dialog stays
 /// until it is answered. Like a native menu, every menu also closes on a ⌘ or ⌃ shortcut, which
-/// then runs, and when the window stops being key or closes.
+/// then runs, and when the window stops being key or closes. The notices lie under every menu and
+/// dialog.
 package final class OverlayHost: FlippedView {
     private var stack: [Presented] = []
     /// Watches keys while a menu is open: a ⌘ or ⌃ key closes it before it runs as a shortcut.
     private var keyMonitor: Any?
+    /// The notices of the window's stack, oldest first: the newest sits in the corner.
+    private var notices: [NSView] = []
+    /// One area over the whole stack, gaps included, so the pointer moving from one notice to the next
+    /// does not let the stack go.
+    private var noticeArea: NSTrackingArea?
+    /// True while the pointer is over the stack.
+    private var isOverNotices = false
+    /// Hears the pointer come over the stack (true) and leave it (false); it works in a window that is
+    /// not key too.
+    package var onNoticeHover: ((Bool) -> Void)?
+    /// What posts to this window's stack; set by the stack itself.
+    package weak var noticeStack: NoticeStack?
 
     /// Distance from the bottom edge to the lowest notice: above the status bar.
     package var noticeBase = Metrics.statusBarHeight + Metrics.noticeInset {
@@ -51,7 +64,7 @@ package final class OverlayHost: FlippedView {
 
     /// True while a menu or dialog is shown.
     package var isPresenting: Bool {
-        stack.contains { $0.kind != .notice }
+        !stack.isEmpty
     }
 
     /// Shows `view` as a modal layer: a scrim (or a transparent click catcher) under it.
@@ -151,7 +164,7 @@ package final class OverlayHost: FlippedView {
     /// A dialog on top keeps every key.
     private func routeKey(_ event: NSEvent) -> NSEvent? {
         guard let window, event.window === window,
-            let top = stack.last(where: { $0.kind != .notice }), top.kind == .menu
+            let top = stack.last, top.kind == .menu
         else { return event }
         let responder = window.firstResponder
         let editingText = responder is NSText && (responder as? NSView)?.isDescendant(of: top.view) == true
@@ -181,23 +194,45 @@ package final class OverlayHost: FlippedView {
         }
     }
 
-    /// Shows a non-modal view, such as a notice; clicks around it go through.
-    package func presentNotice(_ view: NSView) {
-        addSubview(view)
-        stack.append(Presented(view: view, catcher: nil, previousResponder: nil, kind: .notice, isPanel: false))
-        layoutNotices(animated: false)
+    // MARK: - Notices
+
+    /// Shows `views` as the window's stack of notices, oldest first; a view left out goes.
+    ///
+    /// A new notice goes under every menu and dialog shown, so one that comes while a popover is open does
+    /// not cover it. Clicks around the notices go through.
+    package func showNotices(_ views: [NSView]) {
+        let kept = Set(views.map(ObjectIdentifier.init))
+        for view in notices where !kept.contains(ObjectIdentifier(view)) { view.removeFromSuperview() }
+        for view in views where view.superview !== self {
+            view.autoresizingMask = [.minXMargin, .minYMargin]
+            let lowest: NSView? = stack.first.map { $0.catcher ?? $0.view }
+            if let lowest {
+                addSubview(view, positioned: .below, relativeTo: lowest)
+            } else {
+                addSubview(view)
+            }
+        }
+        let placed = Set(notices.map(ObjectIdentifier.init))
+        notices = views
+        layoutNotices(animated: views.contains { placed.contains(ObjectIdentifier($0)) })
+    }
+
+    /// Lays the notices out again, such as after one grew.
+    package func relayoutNotices() {
+        layoutNotices(animated: true)
     }
 
     /// Stacks the notices up the window's right edge: the newest in the corner, older ones above it.
     private func layoutNotices(animated: Bool) {
         var bottom = noticeBase + noticeLift
-        for presented in stack.reversed() where presented.kind == .notice {
-            let view = presented.view
+        var covered = NSRect.null
+        for view in notices.reversed() {
             let origin = NSPoint(
                 x: bounds.width - view.frame.width - Metrics.noticeInset,
                 y: bounds.height - bottom - view.frame.height
             )
             bottom += view.frame.height + Metrics.noticeGap
+            covered = covered.union(NSRect(origin: origin, size: view.frame.size))
             guard view.frame.origin != origin else { continue }
             if animated, view.superview != nil {
                 NSAnimationContext.runAnimationGroup { context in
@@ -208,6 +243,45 @@ package final class OverlayHost: FlippedView {
                 view.setFrameOrigin(origin)
             }
         }
+        trackNotices(over: covered)
+    }
+
+    /// Puts the one tracking area over `rect`, where the notices end up, and checks where the pointer is now:
+    /// a notice that slid away from under a resting pointer sends no exit.
+    private func trackNotices(over rect: NSRect) {
+        if let noticeArea { removeTrackingArea(noticeArea) }
+        noticeArea = nil
+        if !rect.isNull {
+            let area = NSTrackingArea(rect: rect, options: [.mouseEnteredAndExited, .activeAlways], owner: self)
+            addTrackingArea(area)
+            noticeArea = area
+        }
+        updateNoticeHover()
+    }
+
+    private func updateNoticeHover() {
+        var over = false
+        if let window, let noticeArea {
+            over = noticeArea.rect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+        }
+        guard over != isOverNotices else { return }
+        isOverNotices = over
+        onNoticeHover?(over)
+    }
+
+    override package func mouseEntered(with event: NSEvent) {
+        guard event.trackingArea === noticeArea else { return super.mouseEntered(with: event) }
+        updateNoticeHover()
+    }
+
+    override package func mouseExited(with event: NSEvent) {
+        guard event.trackingArea === noticeArea else { return super.mouseExited(with: event) }
+        updateNoticeHover()
+    }
+
+    override package func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutNotices(animated: false)
     }
 
     /// Removes an overlay and gives focus back to what had it before.
@@ -224,10 +298,6 @@ package final class OverlayHost: FlippedView {
         presented.catcher?.removeFromSuperview()
         updateScrims()
         updateKeyMonitor()
-        if presented.kind == .notice {
-            layoutNotices(animated: true)
-            return
-        }
         guard let window, !focusMovedAway else { return }
         if let previous = presented.previousResponder as? NSView, previous.window === window,
             !previous.isHiddenOrHasHiddenAncestor
@@ -238,7 +308,7 @@ package final class OverlayHost: FlippedView {
         }
     }
 
-    /// Removes every menu, keeping dialogs and notices, and panels when `keepingPanels`.
+    /// Removes every menu, keeping dialogs, and panels when `keepingPanels`.
     package func dismissMenus(keepingPanels: Bool = false) {
         for presented in stack.reversed() where presented.kind == .menu {
             if keepingPanels && presented.isPanel { continue }
@@ -252,7 +322,7 @@ package final class OverlayHost: FlippedView {
     }
 
     private struct Presented {
-        enum Kind { case menu, dialog, notice }
+        enum Kind { case menu, dialog }
         let view: NSView
         let catcher: ClickCatcher?
         let previousResponder: NSResponder?

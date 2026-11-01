@@ -2,38 +2,6 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
-/// The last deletion on Settings › Flows, offered with Undo until another one replaces it or its
-/// notice goes.
-package struct FlowDeletion: Sendable, Hashable {
-    package enum Action: Sendable, Hashable {
-        /// A line, a whole skill among them.
-        case line(FlowRemovedLine)
-        /// A set deleted with its lines left in the flow.
-        case set(FlowRemovedSet)
-        /// A file of a skill folder moved to the Trash.
-        case file(FlowTrashedFile)
-        /// A plugin line; the plugin's copy stays until the deletion is no longer offered.
-        case plugin(FlowPluginRemoval)
-    }
-
-    package var action: Action
-    /// The notice's title: `Deleted “Run swift test”`, `Deleted collect.sh`.
-    package var title: String
-    /// What happened to it, before Undo: `Moved to the Trash.` for a file; `nil` for the rest, which
-    /// stays in the flow's history.
-    package var detail: String?
-
-    /// The flow it was deleted from, by slug.
-    package var flow: String {
-        switch action {
-        case .line(let line): line.flow
-        case .set(let set): set.flow
-        case .file(let file): file.flow
-        case .plugin(let removal): removal.line.flow
-        }
-    }
-}
-
 /// The file an editor of Settings › Flows writes, fixed when the editor opens: a later selection or
 /// tab never redirects its save.
 package struct FlowEditorAddress: Sendable, Hashable {
@@ -244,8 +212,8 @@ extension FlowsPageState {
     /// a plugin's entry.
     ///
     /// Saves its fields and editors make as they close are dropped. Then the flow's first skill is
-    /// selected, else its first line; after a file, the skill's `SKILL.md`. A plugin deleted before
-    /// and no longer offered loses its copy.
+    /// selected, else its first line; after a file, the skill's `SKILL.md`. Its Undo is kept by
+    /// ``FlowsStore/deletions``.
     ///
     /// - Throws: `FlowStoreError`; the selection then comes back.
     package func delete(_ selection: FlowSelection, in slug: String, flows: FlowsStore) async throws(FlowStoreError) {
@@ -277,7 +245,7 @@ extension FlowsPageState {
             let removedLine = try await flows.deleteLine(id, in: slug)
             selectFirst(in: slug, flows: flows)
             let name = line.title.isEmpty ? "Untitled" : line.title
-            await offer(FlowDeletion(action: .line(removedLine), title: "Deleted “\(name)”"), flows: flows)
+            flows.deletions.offer(FlowDeletion(action: .line(removedLine), title: "Deleted “\(name)”"))
         } catch {
             // Another deletion of it may have won meanwhile: its late saves stay dropped then.
             if flows.flow(slug)?.line(id) != nil { removed.remove(FlowLineRef(flow: slug, line: id)) }
@@ -297,10 +265,7 @@ extension FlowsPageState {
         do throws(FlowStoreError) {
             let removal = try await flows.removePlugin(line: id, in: slug)
             selectFirst(in: slug, flows: flows)
-            await offer(
-                FlowDeletion(action: .plugin(removal), title: "Removed \(name) from \(flow.name)"),
-                flows: flows
-            )
+            flows.deletions.offer(FlowDeletion(action: .plugin(removal), title: "Removed \(name) from \(flow.name)"))
         } catch {
             if self.selection == nil { select(before) }
             throw error
@@ -319,9 +284,8 @@ extension FlowsPageState {
             let removedSet = try await flows.deleteSet(id, in: slug, keepLines: true)
             selectFirst(in: slug, flows: flows)
             let name = set.name.isEmpty ? "New set" : set.name
-            await offer(
-                FlowDeletion(action: .set(removedSet), title: "Deleted the set “\(name)”; its lines stay"),
-                flows: flows
+            flows.deletions.offer(
+                FlowDeletion(action: .set(removedSet), title: "Deleted the set “\(name)”; its lines stay")
             )
         } catch {
             if flows.flow(slug)?.set(id) != nil { removedSets.remove(FlowSetRef(flow: slug, set: id)) }
@@ -343,9 +307,8 @@ extension FlowsPageState {
         do throws(FlowStoreError) {
             let trashed = try await flows.deleteSkillFile(path, of: shown, in: slug)
             let name = path.split(separator: "/").last.map(String.init) ?? path
-            await offer(
-                FlowDeletion(action: .file(trashed), title: "Deleted \(name)", detail: "Moved to the Trash."),
-                flows: flows
+            flows.deletions.offer(
+                FlowDeletion(action: .file(trashed), title: "Deleted \(name)", detail: "Moved to the Trash.")
             )
         } catch {
             if case .skill(let skill) = flows.flow(slug)?.line(line)?.kind,
@@ -371,57 +334,29 @@ extension FlowsPageState {
         show(first, in: slug)
     }
 
-    /// Offers Undo of `deletion` in place of the one before; a plugin no longer offered loses its copy,
-    /// unless `deletion` removes the same plugin from another flow: its own Undo still needs the copy.
-    private func offer(_ deletion: FlowDeletion, flows: FlowsStore) async {
-        let replaced = lastDeletion
-        lastDeletion = deletion
-        guard case .plugin(let removal) = replaced?.action else { return }
-        if case .plugin(let next) = deletion.action, next.plugin == removal.plugin { return }
-        await flows.finishRemoval(removal)
-    }
-
-    /// Takes the Undo offer down, as its notice is closed or goes; a removed plugin then loses its
-    /// copy when no flow loads it.
-    package func dismissDeletion(flows: FlowsStore) async {
-        guard let deletion = lastDeletion else { return }
-        lastDeletion = nil
-        if case .plugin(let removal) = deletion.action { await flows.finishRemoval(removal) }
-    }
-
-    /// Brings the last deletion back and selects it in its flow, showing that flow.
-    ///
-    /// A line comes back at its place (a skill with its folder) allowed as Revert allows, a set with
-    /// the lines it left, a file from the Trash, a plugin with its record and copy.
-    ///
-    /// - Throws: `FlowStoreError`; `changedSince` when its id is taken again or the Trash no longer
-    ///   holds the file. The offer is gone either way.
-    package func undoDeletion(flows: FlowsStore) async throws(FlowStoreError) {
-        guard let deletion = lastDeletion else { return }
-        lastDeletion = nil
+    /// Takes in an Undo of `deletion` from its notice, whether the page shows or not: what came back is
+    /// selected in its flow, that flow shown, and the saves of its fields and editors write again; a
+    /// failed one says why under the flow's head.
+    package func noteUndo(of deletion: FlowDeletion, failure: FlowStoreError?, dialect: any FlowDialect) {
+        if let failure {
+            importNote = ImportNote(
+                flow: deletion.flow,
+                text: FlowsPage.importProblem(failure, action: "undo", dialect: dialect),
+                isProblem: true
+            )
+            return
+        }
         switch deletion.action {
         case .line(let line):
-            try await flows.restoreLine(line)
             removed.remove(FlowLineRef(flow: line.flow, line: line.id))
             show(.line(line.id), in: line.flow)
         case .set(let set):
-            try await flows.restoreSet(set)
             removedSets.remove(FlowSetRef(flow: set.flow, set: set.set.id))
             show(.set(set.set.id), in: set.flow)
         case .file(let file):
-            guard let shown = flows.flow(file.flow)?.line(file.line) else {
-                throw .noSuchLine(flow: file.flow, line: file.line)
-            }
-            try await flows.restoreSkillFile(file, of: shown)
             removedFiles.remove(FlowEditorAddress(flow: file.flow, line: file.line, file: file.path))
             show(.file(line: file.line, path: file.path), in: file.flow)
         case .plugin(let removal):
-            do throws(FlowStoreError) {
-                try await flows.undoRemoval(removal)
-            } catch {
-                await flows.finishRemoval(removal)
-                throw error
-            }
             show(.plugin(removal.line.id), in: removal.line.flow)
         }
     }

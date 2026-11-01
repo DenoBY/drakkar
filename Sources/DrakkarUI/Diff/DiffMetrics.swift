@@ -75,8 +75,6 @@ package struct DiffMetrics {
     package static let lineMenuWidth = Scale.length(330)
     /// How far into the code the menu opens when a key, not a click, opens it.
     package static let lineMenuIndent: CGFloat = 160
-    /// The "Copied …" notice fades sooner than other notices: after 3 s.
-    package static let copyNoticeLifetime: Duration = .seconds(3)
 
     /// The ↶ button of a hovered block of changes in the note column.
     static let rollbackButton: CGFloat = 16

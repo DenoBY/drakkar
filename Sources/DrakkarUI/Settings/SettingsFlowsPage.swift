@@ -40,7 +40,6 @@ struct SettingsFlowsPage: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .frame(maxHeight: .infinity)
-                .overlay(alignment: .bottomTrailing) { notice }
             } else {
                 Spacer(minLength: 0)
             }
@@ -79,7 +78,6 @@ struct SettingsFlowsPage: View {
         }
         .onAppear(perform: selectFirstIfNone)
         .onChange(of: ui.shownFlow?.slug) { _, _ in selectFirstIfNone() }
-        .onDisappear { ui.dismissDeletion(state.lastDeletion) }
     }
 
     private var isHeadMenuOpen: Bool {
@@ -106,17 +104,6 @@ struct SettingsFlowsPage: View {
         }
         guard let selection = state.selection, let slug = ui.shownFlow?.slug else { return }
         ui.delete(selection, in: slug)
-    }
-
-    // MARK: - Undo notice
-
-    @ViewBuilder private var notice: some View {
-        if let deletion = state.lastDeletion, deletion.flow == ui.shownFlow?.slug {
-            FlowUndoNotice(deletion: deletion, undo: ui.undoDeletion) { ui.dismissDeletion(deletion) }
-                .padding(.trailing, FlowsSettingsMetrics.noticeRight)
-                // Above the footers, clear of their buttons.
-                .padding(.bottom, FlowsSettingsMetrics.noticeBottom)
-        }
     }
 
     // MARK: - Menu at the pointer
@@ -285,58 +272,6 @@ struct SettingsFlowsPage: View {
         case "delete": ui.delete(.file(line: line, path: path), in: flow.slug)
         default: break
         }
-    }
-}
-
-/// `Deleted “Run swift test”` with Undo, over the bottom right of the page until closed or replaced.
-private struct FlowUndoNotice: View {
-    var deletion: FlowDeletion
-    var undo: () -> Void
-    var close: () -> Void
-    @Environment(\.settingsFonts) private var fonts
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-            HStack(spacing: DesignTokens.Space.s8) {
-                Circle()
-                    .fill(Theme.Color.statusDone.color)
-                    .frame(width: FlowsSettingsMetrics.noticeDot, height: FlowsSettingsMetrics.noticeDot)
-                Text(deletion.title)
-                    .font(fonts.body)
-                    .fontWeight(.medium)
-                    .foregroundStyle(Theme.Color.textPrimary.color)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button(action: close) {
-                    SettingsIcon(data: Icon.close.pathData)
-                        .icon(
-                            size: FlowsSettingsMetrics.noticeIcon,
-                            color: Theme.Color.textMuted.color,
-                            lineWidth: Icon.close.strokeWidth
-                        )
-                        .frame(width: FlowsSettingsMetrics.noticeClose, height: FlowsSettingsMetrics.noticeClose)
-                        .contentShape(Rectangle())
-                }
-                .settingsButtonStyle()
-                .accessibilityLabel("Close")
-            }
-            HStack(spacing: DesignTokens.Space.s4) {
-                if let detail = deletion.detail {
-                    Text(detail).foregroundStyle(Theme.Color.textMuted.color)
-                }
-                SettingsLink(title: "Undo", action: undo)
-            }
-            .font(fonts.small)
-            .padding(.leading, FlowsSettingsMetrics.noticeDot + DesignTokens.Space.s8)
-        }
-        .padding(FlowsSettingsMetrics.noticeInsets)
-        .frame(width: FlowsSettingsMetrics.noticeWidth, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).fill(Theme.Color.surfaceChrome.color))
-        .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).strokeBorder(Theme.Color.borderControl.color))
-        .settingsMenuShadow()
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Undo notice")
     }
 }
 

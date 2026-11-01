@@ -39,8 +39,8 @@ package struct Settings: Sendable, Hashable, Codable {
     // Agents
     /// Path to each agent's program; an agent left out is looked up in the login shell.
     package var agentPaths: [AgentKind: String] = [:]
-    package var notifyWhenNeedsYou = true
-    package var notifyWhenFinished = true
+    /// Where each category of notifications shows and its sound.
+    package var notifications = NotificationSettings()
     package var dockBadge = true
     /// What each agent shows under its prompt; an agent left out has no choice yet, see
     /// ``statusLineMode(of:userHasOwn:)``.

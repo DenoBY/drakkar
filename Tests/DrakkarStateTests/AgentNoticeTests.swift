@@ -83,24 +83,24 @@ struct AgentNoticeTests {
         #expect(await eventually { harness.notifier.cleared.withLock { $0.contains(id) } })
     }
 
-    @Test("A tab keeps one notice, the newest on top; at most three stack in a window")
-    func stacking() {
-        let window = UUID()
-        let tabs = (0..<4).map { _ in UUID() }
-        func notice(_ tab: UUID, _ kind: AgentNotification.Kind, in window: UUID = window) -> AgentNotice {
-            AgentNotice(kind: kind, tabID: tab, windowID: window, title: "p · t", body: "b")
-        }
-        let elsewhere = notice(UUID(), .needsYou, in: UUID())
-        var notices: [AgentNotice] = [elsewhere]
-        notices = AppStore.adding(notice(tabs[0], .needsYou), to: notices)
-        notices = AppStore.adding(notice(tabs[1], .needsYou), to: notices)
-        let again = notice(tabs[0], .finished)
-        notices = AppStore.adding(again, to: notices)
-        #expect(notices.map(\.tabID) == [tabs[0], tabs[1], elsewhere.tabID])
-        #expect(notices.first == again)
-        notices = AppStore.adding(notice(tabs[2], .needsYou), to: notices)
-        notices = AppStore.adding(notice(tabs[3], .needsYou), to: notices)
-        #expect(notices.map(\.tabID) == [tabs[3], tabs[2], tabs[0], elsewhere.tabID])
+    @Test("A tab keeps one notice of its agent's state: the next state replaces it")
+    func oneStatePerTab() async throws {
+        let harness = Harness()
+        let agent = try #require(await hiddenAgent(harness))
+        harness.store.keyWindowID = harness.store.window(of: agent.project)?.id
+        askPermission(harness, agent.pane)
+        harness.store.handle(ClaudeHookEvent(name: .postToolUse, sessionID: "s1", agentID: agent.pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: "s1", agentID: agent.pane.agentID))
+        #expect(harness.store.notices.map(\.kind) == [.finished])
+        #expect(harness.store.noticeCenter.history.count == 1)
+    }
+
+    @Test("Only what the window marks with a ring counts in the badge, not workspaces an agent created")
+    func countsInBadge() {
+        #expect(AgentStateNotice.Kind.needsYou.countsInBadge)
+        #expect(AgentStateNotice.Kind.finished.countsInBadge)
+        #expect(AgentStateNotice.Kind.failed.countsInBadge)
+        #expect(!AgentStateNotice.Kind.workspacesCreated.countsInBadge)
     }
 
     @Test("Opening the tab removes its notice; Go to tab shows it; × removes only that one")

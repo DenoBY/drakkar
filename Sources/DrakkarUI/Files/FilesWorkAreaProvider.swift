@@ -150,10 +150,7 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
     }
 
     package func makeStatusBar(for project: ProjectStore) -> NSView? {
-        FilesStatusBar(store: store(for: project), project: project) { [weak hooks, weak project] command in
-            guard let project else { return }
-            hooks?.installInTerminal?(project, command)
-        }
+        FilesStatusBar(store: store(for: project), project: project)
     }
 
     // MARK: - FilesActions

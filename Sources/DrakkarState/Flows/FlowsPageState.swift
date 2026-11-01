@@ -116,8 +116,6 @@ package final class FlowsPageState {
     /// What an import, update or export is doing or why it or a change of the flow failed, under the
     /// flow's head.
     package var importNote: ImportNote?
-    /// The last deletion the page offers to undo.
-    package internal(set) var lastDeletion: FlowDeletion?
     /// Width of the tree in points, within ``treeWidths``.
     package internal(set) var treeWidth = FlowsPageState.defaultTreeWidth
 
