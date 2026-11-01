@@ -669,6 +669,7 @@ final class TreeCell: Surface {
         chevron.isHidden = !row.isFolder || row.isLoop
         chevron.icon = row.isExpanded ? .chevronDown : .chevronRight
         icon.content = row.isFolder ? .folder : FileIconContent(fileName: row.name)
+        icon.outlineSize = row.isFolder ? FilesMetrics.treeIcon : FileIcon.outline
         icon.outlineColor = row.isDimmed ? Theme.Color.statusIdle : Theme.Color.textMuted
         icon.isIgnored = row.isDimmed
         label.stringValue = row.name
@@ -767,8 +768,9 @@ final class TreeCell: Surface {
         }
         let slot = FileIcon.slot
         icon.frame = NSRect(x: x, y: (height - slot) / 2, width: slot, height: slot)
-        // The badge sits on the corner of the 14-point outline, not of the slot.
-        let outline = icon.frame.insetBy(dx: (slot - Dims.treeIcon) / 2, dy: (slot - Dims.treeIcon) / 2)
+        // The badge sits on the corner of the icon's outline, not of the slot.
+        let side = icon.outlineSize
+        let outline = icon.frame.insetBy(dx: (slot - side) / 2, dy: (slot - side) / 2)
         let badge = Dims.treeLinkBadge
         linkBadge.frame = NSRect(
             x: outline.maxX + Dims.treeLinkBadgeOffset - badge,
