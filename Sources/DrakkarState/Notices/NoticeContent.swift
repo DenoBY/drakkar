@@ -148,13 +148,14 @@ package enum NoticeContent: Sendable, Hashable {
         case .hookServer(let kind): kind.isLost
         case .project(let notice):
             switch notice {
-            case .gitInitialized, .removedMerged, .removedCopies: true
-            case .failure, .done: false
+            // A failure with no place of its own, such as a stash a merge left, is told only here.
+            case .gitInitialized, .removedMerged, .removedCopies, .failure: true
+            case .done: false
             }
         case .review(let notice): Self.awaitsReaction(notice)
         case .agentFilesCarry(let carry): !carry.carry.conflicts.isEmpty
         case .gitAction(let report): report.showsCommits || report.keptStash != nil
-        case .projectsReport(let report): report.lines.contains { $0.outcome == .changed }
+        case .projectsReport(let report): report.lines.contains { $0.outcome != .unchanged }
         case .branchesDeleted(let result): result.undo != nil
         case .languageServer(let notice):
             if case .notInstalled = notice { true } else { false }

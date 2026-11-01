@@ -145,6 +145,15 @@ struct NoticeCenterTests {
         #expect(center.missedCount == 1)
     }
 
+    @Test("An error with no place of its own, like a stash a merge left, is missed when it runs out")
+    func expiredFailureIsMissed() {
+        post(.project(.failure(title: "Uncommitted changes kept in stash 1a2b3c4", detail: "")), category: .gitReview)
+        post(.project(.done(title: "Committed", detail: "")), category: .gitReview)
+        advance(8.1)
+        #expect(stack.isEmpty)
+        #expect(center.missedCount == 1)
+    }
+
     @Test("Copied runs out after three seconds and is never missed")
     func copiedIsNotMissed() {
         post(.copied(title: "Copied the path", detail: "a.swift"), category: nil)
