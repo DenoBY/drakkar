@@ -185,7 +185,6 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
             }
             item.monoTitle = true
             item.tick = name == type
-            item.isSelected = name == type
             return .item(item)
         }
         let menu = PopupMenu(entries, width: ReviewMetrics.typeSelectWidth + DesignTokens.Space.s16 * 2)

@@ -47,21 +47,40 @@ private enum FilterMetrics {
     )
 }
 
-/// One filter of the log: `Branch ▾`, or `Branch: main ×` once set.
+/// One filter over a list: `Branch ▾`, or `Branch: main ×` once set.
+///
+/// Without its name (``showsName``) it shows the value alone, `main ×`, and names the filter in its tooltip.
 package final class FilterChip: ClickableSurface {
+    /// How a chip draws its value.
+    enum ValueStyle: Equatable {
+        /// Strong small text in text-primary: `Branch: main`.
+        case strong
+        /// Mono small text in a colour of its own, such as a label's: `Label: bug`.
+        case mono(RGBA)
+    }
+
     var onClear: (() -> Void)?
     /// Value shown while the filter is off, as `Branch: All ▾`; `nil` shows the name alone.
     var emptyValue: String?
+    /// Shows `Branch:` before the value; off, the value stands alone and the tooltip reads `Branch: main`.
+    var showsName = true {
+        didSet {
+            guard showsName != oldValue else { return }
+            apply()
+        }
+    }
     private let label = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
     private let value = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
     private let chevron = IconView(.chevronDown, size: FilterMetrics.chevron, color: Theme.Color.textMuted)
     private let clear = ChromeButton(icon: .close, style: .toolbar)
+    /// The value shown, or `emptyValue` while the filter is off.
+    private var shown: String?
     package let name: String
 
     init(name: String) {
         self.name = name
         super.init(cornerRadius: DesignTokens.Radius.sm)
-        value.font = DesignTokens.Text.bodyStrong.resized(to: DesignTokens.Text.small.size)
+        use(.strong)
         clear.iconSize = FilterMetrics.clearIcon
         clear.toolTip = "Clear"
         clear.onPress = { [weak self] in self?.onClear?() }
@@ -73,22 +92,51 @@ package final class FilterChip: ClickableSurface {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(value text: String?, isOpen: Bool) {
-        let shown = text ?? emptyValue
-        label.stringValue = shown == nil ? name : "\(name):"
+    /// Shows the filter's value, `nil` while it is off, lit while it is set or its menu is open.
+    func show(value text: String?, isOpen: Bool, style: ValueStyle = .strong) {
+        shown = text ?? emptyValue
+        use(style)
         value.stringValue = shown ?? ""
-        value.isHidden = shown == nil
         chevron.isHidden = text != nil
         clear.isHidden = text == nil
         background = isOpen || text != nil ? Theme.Color.surfaceSelected : nil
+        apply()
+    }
+
+    private func use(_ style: ValueStyle) {
+        switch style {
+        case .strong:
+            value.use(DesignTokens.Text.small)
+            value.font = DesignTokens.Text.bodyStrong.resized(to: DesignTokens.Text.small.size)
+            value.color = Theme.Color.textPrimary
+        case .mono(let color):
+            value.use(DesignTokens.Text.monoSmall)
+            value.color = color
+        }
+    }
+
+    /// Puts the name before the value or into the tooltip.
+    private func apply() {
+        let spelled = shown.map { "\(name): \($0)" } ?? name
+        label.stringValue = shown == nil ? name : "\(name):"
+        label.isHidden = !showsName && shown != nil
+        value.isHidden = shown == nil
+        toolTip = showsName ? nil : spelled
         needsLayout = true
     }
 
-    var fittingWidth: CGFloat {
+    var fittingWidth: CGFloat { fittingWidth(showingName: showsName) }
+
+    /// The width the chip fits with its name shown or not, as it shows now; `cuttingValue` leaves the value
+    /// out: the narrowest the chip gets.
+    func fittingWidth(showingName: Bool, cuttingValue: Bool = false) -> CGFloat {
         typealias Dims = FilterMetrics
-        var width = Dims.chipPadding + label.fittingWidth
-        if !value.isHidden {
-            width += DesignTokens.Space.s4 + min(value.fittingWidth, Dims.valueMaxWidth)
+        let showsLabel = showingName || shown == nil
+        var width = Dims.chipPadding
+        if showsLabel { width += label.fittingWidth }
+        if shown != nil {
+            if showsLabel { width += DesignTokens.Space.s4 }
+            if !cuttingValue { width += min(value.fittingWidth, Dims.valueMaxWidth) }
         }
         if clear.isHidden {
             width += DesignTokens.Space.s4 + Dims.chevron + Dims.chipPadding
@@ -106,8 +154,10 @@ package final class FilterChip: ClickableSurface {
         super.layout()
         typealias Dims = FilterMetrics
         var x = Dims.chipPadding
-        place(label, x: x, height: bounds.height, width: label.fittingWidth)
-        x += label.fittingWidth + DesignTokens.Space.s4
+        if !label.isHidden {
+            place(label, x: x, height: bounds.height, width: label.fittingWidth)
+            x += label.fittingWidth + DesignTokens.Space.s4
+        }
         if !value.isHidden {
             // A chip narrower than it fits, in a narrow log, cuts its value.
             let width = max(0, min(value.fittingWidth, Dims.valueMaxWidth) - max(0, fittingWidth - bounds.width))
@@ -130,6 +180,13 @@ package final class FilterChip: ClickableSurface {
             )
         }
     }
+
+    // VoiceOver names the filter even while the name is hidden, and reads the value apart from it.
+    override package func isAccessibilityElement() -> Bool { true }
+    override package func accessibilityRole() -> NSAccessibility.Role? { .popUpButton }
+    override package func accessibilityLabel() -> String? { name }
+    override package func accessibilityValue() -> Any? { shown }
+    override package func accessibilityChildren() -> [Any]? { clear.isHidden ? [] : [clear] }
 }
 
 /// What a filter popover shows: a search field on top, the rows, and a footer under them.

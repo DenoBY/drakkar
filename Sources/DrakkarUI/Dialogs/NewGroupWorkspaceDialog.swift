@@ -485,7 +485,6 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
                 self?.branchType = type
                 self?.nameDidChange()
             }
-            item.isSelected = type == branchType
             item.tick = type == branchType
             return item
         }

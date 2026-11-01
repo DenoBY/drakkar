@@ -45,7 +45,7 @@ struct PopupReturnTests {
         return subtree(menu).compactMap { $0 as? MenuRowView }
     }
 
-    @Test("The strip's rows: Claude on 1 above Shell on 2, neither lit")
+    @Test("The strip's rows: Claude on 1 above Shell on 2")
     func agentRowOrder() throws {
         let items = TabStripView.agentRows { _ in }
             .compactMap { entry -> MenuItem? in
@@ -53,7 +53,6 @@ struct PopupReturnTests {
             }
         #expect(items.map(\.title) == ["Claude", "Shell"])
         #expect(items.map(\.accessKey) == ["1", "2"])
-        #expect(items.map(\.isSelected) == [false, false])
     }
 
     @Test("The menu opens with no row lit, and ↵ right away opens a shell")
@@ -101,12 +100,12 @@ struct PopupReturnTests {
         #expect(picked == [.claude, .shell])
     }
 
-    @Test("A menu without a return default: ↵ picks the first row, not the selected one")
+    @Test("A menu without a return default: ↵ picks the first row, not the ticked one")
     func returnPicksFirstElsewhere() throws {
         var picked: [String] = []
         let first = MenuItem("New branch…") { picked.append("new") }
         var current = MenuItem("main") { picked.append("main") }
-        current.isSelected = true
+        current.tick = true
         show([.item(first), .item(current)]).keyDown(with: try key(36, "\r"))
         #expect(picked == ["new"])
     }

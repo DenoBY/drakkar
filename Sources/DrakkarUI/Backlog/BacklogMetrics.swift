@@ -2,25 +2,19 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the Backlog mode, as its reference board draws them: the sidebar's filters, the list, the card, the
-/// task over the whole area.
+/// Sizes of the Backlog mode, as its reference board draws them: the bar over the list, the list, the card,
+/// the task over the whole area.
 enum BacklogMetrics {
-    // MARK: Sidebar
-
-    /// A filter row: `height: 28px; padding: 0 10px; gap: 8px`; a section label 28 tall, 12 above LABELS.
-    static let filterRow = Scale.length(28)
-    static let filterPadding = Scale.length(10)
-    static let filterGap = Scale.length(8)
-    static let sectionHeight = Scale.length(28)
-    static let sectionGap = Scale.length(12)
-
     // MARK: Toolbar and list
 
-    /// The bar over the list: `min-height: 44px; padding: 0 16px; gap: 8px`, the filter 280 × 28.
+    /// The bar over the list: `min-height: 44px; padding: 0 16px; gap: 8px`, the filter 280 × 28; a narrow bar
+    /// takes the filter down to 200, then to 160.
     static let toolbarHeight = Scale.length(44)
     static let toolbarPadding = Scale.length(16)
     static let toolbarGap = Scale.length(8)
     static let filterWidth = Scale.length(280)
+    static let filterShortWidth = Scale.length(200)
+    static let filterNarrowWidth = Scale.length(160)
     static let filterHeight = Scale.length(28)
     static let filterInset = Scale.length(8)
     static let filterIcon: CGFloat = 13

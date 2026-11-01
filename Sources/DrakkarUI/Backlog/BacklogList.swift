@@ -2,8 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The list screen of the Backlog: the bar with Filter and New task, the tasks by status, and the card of
-/// the selected task beside them, its left edge dragged from 300 to 640.
+/// The list screen of the Backlog: the bar with Filter, the filter chips and New task, the tasks by status, and
+/// the card of the selected task beside them, its left edge dragged from 300 to 640.
 final class BacklogListScreen: Panel, NSTextFieldDelegate {
     private let controller: BacklogController
     private let toolbar = Panel(fill: Theme.Color.surfaceChrome, edges: [.bottom])
@@ -15,6 +15,7 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
     private let queryIcon = IconView(.search, size: BacklogMetrics.filterIcon, color: Theme.Color.textMuted)
     private let query = BareField(font: Typography.row, placeholder: "Filter by title or #number")
     private let queryKey = TextLabel("⌘F", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let filters: BacklogFilterChips
     private let shown = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let newTask = ChromeButton("New task", icon: .plus, style: .outline)
     private let scroll = ChromeScrollView()
@@ -33,13 +34,16 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
         rows = BacklogRows(controller: controller)
         empty = BacklogEmptyView(controller: controller)
         taskView = BacklogCard(controller: controller)
+        filters = BacklogFilterChips(controller: controller)
         super.init(fill: Theme.Color.surfaceTerminal)
         query.delegate = self
         query.setAccessibilityLabel("Filter by title or #number")
         [queryIcon, query, queryKey].forEach(queryBox.addSubview)
         newTask.onPress = { [weak self] in self?.showAddDialog() }
+        // A narrow bar leaves New task its icon alone.
+        newTask.setAccessibilityLabel("New task")
         shown.alignment = .right
-        [queryBox, shown, newTask].forEach(toolbar.addSubview)
+        ([queryBox] + filters.all + [shown, newTask]).forEach(toolbar.addSubview)
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -82,6 +86,7 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
         queryBox.border = screen.query.isEmpty ? Theme.Color.borderControl : Theme.Color.accent
         let visible = screen.visible(tasks)
         shown.stringValue = screen.isFiltered ? "\(visible.count) of \(tasks.count)" : ""
+        filters.show()
         newTask.toolTip = Keymap.tip("New task", command: "addToBacklog", in: controller.keymap)
         let state: BacklogEmptyView.State? =
             tasks.isEmpty ? .noTasks : (visible.isEmpty ? .noMatch : nil)
@@ -120,39 +125,8 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
         super.layout()
         typealias Dims = BacklogMetrics
         let width = bounds.width
-        toolbar.frame = NSRect(x: 0, y: 0, width: width, height: Dims.toolbarHeight)
+        layoutToolbar(width: width)
         let barHeight = Dims.toolbarHeight
-        queryBox.frame = NSRect(
-            x: Dims.toolbarPadding,
-            y: (barHeight - Dims.filterHeight) / 2,
-            width: min(Dims.filterWidth, max(0, width / 2)),
-            height: Dims.filterHeight
-        )
-        let iconSize = Dims.filterIcon
-        queryIcon.frame = NSRect(
-            x: Dims.filterInset,
-            y: (Dims.filterHeight - iconSize) / 2,
-            width: iconSize,
-            height: iconSize
-        )
-        let keyWidth = queryKey.fittingWidth
-        queryBox.place(queryKey, x: queryBox.bounds.width - Dims.filterInset - keyWidth, height: Dims.filterHeight)
-        let fieldX = Dims.filterInset + iconSize + Dims.filterInset
-        queryBox.place(
-            query,
-            x: fieldX,
-            height: Dims.filterHeight,
-            width: max(0, queryBox.bounds.width - fieldX - keyWidth - Dims.filterInset * 2)
-        )
-        let buttonWidth = newTask.intrinsicContentSize.width
-        newTask.frame = NSRect(
-            x: width - Dims.toolbarPadding - buttonWidth,
-            y: (barHeight - Dims.filterHeight) / 2,
-            width: buttonWidth,
-            height: Dims.filterHeight
-        )
-        let shownWidth = shown.fittingWidth
-        toolbar.place(shown, x: newTask.frame.minX - Dims.toolbarGap - shownWidth, height: barHeight, width: shownWidth)
         let body = NSRect(x: 0, y: barHeight, width: width, height: max(0, bounds.height - barHeight))
         var listWidth = width
         if !taskView.isHidden {
@@ -176,6 +150,73 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
         if rows.frame.size != NSSize(width: documentWidth, height: documentHeight) {
             rows.setFrameSize(NSSize(width: documentWidth, height: documentHeight))
         }
+    }
+
+    /// The width of New task with its name.
+    private lazy var newTaskWidth = ChromeButton("New task", icon: .plus, style: .outline).intrinsicContentSize.width
+
+    /// Lays out the bar over the list, giving up room in a narrow one as ``BacklogToolbarFit`` says.
+    private func layoutToolbar(width: CGFloat) {
+        typealias Dims = BacklogMetrics
+        let barHeight = Dims.toolbarHeight
+        toolbar.frame = NSRect(x: 0, y: 0, width: width, height: barHeight)
+        let chips = filters.shown
+        let parts = BacklogToolbarFit.Parts(
+            chips: chips.map { chip in
+                BacklogToolbarFit.Chip(
+                    named: chip.fittingWidth(showingName: true),
+                    nameless: chip.fittingWidth(showingName: false),
+                    narrowest: chip.fittingWidth(showingName: false, cuttingValue: true)
+                )
+            },
+            count: shown.stringValue.isEmpty ? nil : shown.fittingWidth,
+            newTask: newTaskWidth,
+            plus: Dims.filterHeight
+        )
+        let fit = BacklogToolbarFit.fit(width: width, parts: parts)
+        let controlY = (barHeight - Dims.filterHeight) / 2
+        queryBox.frame = NSRect(x: Dims.toolbarPadding, y: controlY, width: fit.fieldWidth, height: Dims.filterHeight)
+        layoutQuery()
+        var x = queryBox.frame.maxX + Dims.toolbarGap
+        for (chip, chipWidth) in zip(chips, fit.chipWidths) {
+            chip.showsName = fit.stage.showsChipNames
+            let height = chip.fittingSize.height
+            chip.frame = NSRect(x: x, y: (barHeight - height) / 2, width: chipWidth, height: height)
+            x += chipWidth + Dims.toolbarGap
+        }
+        // Only on a change: a new title re-lays the button out, and this runs on every layout pass.
+        let title = fit.stage.showsPlus ? "" : "New task"
+        if newTask.title != title { newTask.title = title }
+        let buttonWidth = fit.stage.showsPlus ? parts.plus : newTaskWidth
+        newTask.frame = NSRect(
+            x: width - Dims.toolbarPadding - buttonWidth,
+            y: controlY,
+            width: buttonWidth,
+            height: Dims.filterHeight
+        )
+        let shownWidth = shown.fittingWidth
+        toolbar.place(shown, x: newTask.frame.minX - Dims.toolbarGap - shownWidth, height: barHeight, width: shownWidth)
+    }
+
+    /// Lays out the search icon, the text and ⌘F inside Filter.
+    private func layoutQuery() {
+        typealias Dims = BacklogMetrics
+        let iconSize = Dims.filterIcon
+        queryIcon.frame = NSRect(
+            x: Dims.filterInset,
+            y: (Dims.filterHeight - iconSize) / 2,
+            width: iconSize,
+            height: iconSize
+        )
+        let keyWidth = queryKey.fittingWidth
+        queryBox.place(queryKey, x: queryBox.bounds.width - Dims.filterInset - keyWidth, height: Dims.filterHeight)
+        let fieldX = Dims.filterInset + iconSize + Dims.filterInset
+        queryBox.place(
+            query,
+            x: fieldX,
+            height: Dims.filterHeight,
+            width: max(0, queryBox.bounds.width - fieldX - keyWidth - Dims.filterInset * 2)
+        )
     }
 
     // MARK: - Filter
@@ -206,7 +247,8 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
     }
 }
 
-/// The groups and rows of the Backlog's list, and its keys: ↑↓ select, ↵ open, ⌘⌫ delete; Esc does nothing.
+/// The groups and rows of the Backlog's list, and its keys: ↑↓ select, ↵ open, ⌘⌫ delete, Esc clears the
+/// filters.
 private final class BacklogRows: NSView {
     var onResize: (() -> Void)?
     private let controller: BacklogController
@@ -357,7 +399,7 @@ private final class BacklogRows: NSView {
             guard flags.isEmpty else { return super.keyDown(with: event) }
             if let number = controller.screen.selected { controller.open(number) }
         case BacklogKey.escape:
-            break
+            controller.screen.clearFilters()
         case BacklogKey.delete where flags == .command:
             deleteSelected()
         default:
@@ -379,8 +421,10 @@ private final class BacklogRows: NSView {
         controller.delete(task.number, in: window)
     }
 
-    // Esc stops here: a task stays selected, its card beside the list.
-    override func cancelOperation(_ sender: Any?) {}
+    // Esc clears the filters; the task stays selected, its card beside the list.
+    override func cancelOperation(_ sender: Any?) {
+        controller.screen.clearFilters()
+    }
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)

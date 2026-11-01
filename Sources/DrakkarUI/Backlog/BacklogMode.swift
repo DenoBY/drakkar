@@ -2,10 +2,10 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The Backlog mode (⌘5) of the project window: the sidebar's filters, the list of tasks with the card of
-/// the selected one, or one task over the whole area.
+/// The Backlog mode (⌘5) of the project window: the list of tasks under its filters with the card of the
+/// selected one, or one task over the whole area; the sidebar under the mode items stays empty.
 package final class BacklogMode: WorkAreaProvider {
-    /// One controller per project, shared by its sidebar, work area and status bar.
+    /// One controller per project, shared by its work area and status bar.
     private let controllers = NSMapTable<ProjectStore, BacklogController>.weakToStrongObjects()
     private weak var hooks: WindowHooks?
 
@@ -27,7 +27,7 @@ package final class BacklogMode: WorkAreaProvider {
     }
 
     package func makeSidebar(for project: ProjectStore) -> NSView? {
-        BacklogSidebar(controller: controller(for: project))
+        nil
     }
 
     package func makeWorkArea(for project: ProjectStore) -> NSView {
@@ -406,7 +406,7 @@ private final class BacklogStatusBar: SessionsBarView {
                     ? editHints
                     : KeyHintLine.attributed([
                         KeyHint("↑↓", "select"), KeyHint("↵", "open"), KeyHint("⌘↵", "start agent"),
-                        KeyHint("⌘F", "filter"),
+                        KeyHint("⌘F", "filter"), KeyHint("Esc", "clear filters"),
                     ])
             ]
         )

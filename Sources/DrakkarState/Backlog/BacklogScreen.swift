@@ -2,15 +2,19 @@ import DrakkarCore
 import Foundation
 import Observation
 
-/// A filter of the Backlog's sidebar that the counts of the others leave out.
+/// One of the Backlog's filters; the counts of its choices leave it out.
 package enum BacklogFacet: Sendable, Hashable {
     case status, label, project
 }
 
 /// How many tasks each choice of the Backlog's filters would show, with the other filters on.
 package struct BacklogCounts: Sendable, Hashable {
-    /// Every task the label and project filters let through: the count of All.
+    /// Every task the label and project filters let through: the count of Status All.
     package var all = 0
+    /// Every task the status and project filters let through: the count of Label Any.
+    package var anyLabel = 0
+    /// Every task the status and label filters let through: the count of Project Any.
+    package var anyProject = 0
     package var byStatus: [BacklogStatus: Int] = [:]
     package var byLabel: [BacklogLabel: Int] = [:]
     package var byProject: [String: Int] = [:]
@@ -67,7 +71,7 @@ package final class BacklogScreen {
 
     // MARK: - Filters
 
-    /// Tells whether the sidebar's filters let `task` through; `skipping` leaves one of them out, for its counts.
+    /// Tells whether the Backlog's filters let `task` through; `skipping` leaves one of them out, for its counts.
     package func matches(_ task: BacklogTask, skipping facet: BacklogFacet? = nil) -> Bool {
         (facet == .status || status == nil || task.status == status)
             && (facet == .label || label == nil || task.label == label)
@@ -88,7 +92,7 @@ package final class BacklogScreen {
         tasks.filter { matches($0) && found($0) }
     }
 
-    /// The counts of each choice of the sidebar's filters, each with the other filters on.
+    /// The counts of each choice of the Backlog's filters, each with the other filters on.
     package func counts(_ tasks: [BacklogTask], projects: [String]) -> BacklogCounts {
         var counts = BacklogCounts()
         for status in BacklogStatus.allCases { counts.byStatus[status] = 0 }
@@ -99,8 +103,12 @@ package final class BacklogScreen {
                 counts.all += 1
                 counts.byStatus[task.status, default: 0] += 1
             }
-            if matches(task, skipping: .label), let label = task.label { counts.byLabel[label, default: 0] += 1 }
+            if matches(task, skipping: .label) {
+                counts.anyLabel += 1
+                if let label = task.label { counts.byLabel[label, default: 0] += 1 }
+            }
             if matches(task, skipping: .project) {
+                counts.anyProject += 1
                 for project in task.projects where counts.byProject[project] != nil {
                     counts.byProject[project, default: 0] += 1
                 }

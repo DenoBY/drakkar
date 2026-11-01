@@ -518,7 +518,6 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         guard let window else { return }
         func choice(_ title: String, type: String?) -> MenuItem {
             var item = MenuItem(title) { [weak self] in self?.choose(type: type) }
-            item.isSelected = type == branchType
             item.tick = type == branchType
             return item
         }

@@ -1,0 +1,328 @@
+import AppKit
+import DrakkarCore
+import Testing
+
+@testable import DrakkarState
+@testable import DrakkarUI
+
+/// The bar over the Backlog's list: its filter chips and their menus.
+@MainActor
+@Suite("The bar over the Backlog's list")
+struct BacklogToolbarTests {
+    /// A Backlog list on a real project, in a window that is never shown.
+    private struct Bench {
+        let folder: BenchProject
+        /// Held here: the project's link to it is weak.
+        let app: AppStore
+        let controller: BacklogController
+        let screen: BacklogListScreen
+        let window: NSWindow
+
+        var backlog: BacklogStore? { controller.backlog }
+        var filters: BacklogScreen { controller.screen }
+
+        /// The chip named `name`, shown or hidden.
+        func chip(_ name: String) throws -> FilterChip {
+            try #require(subtree(screen).compactMap { $0 as? FilterChip }.first { $0.name == name })
+        }
+
+        /// The names of the chips shown, left to right.
+        var shownChips: [String] {
+            subtree(screen).compactMap { $0 as? FilterChip }.filter { !$0.isHiddenOrHasHiddenAncestor }
+                .sorted { $0.frame.minX < $1.frame.minX }.map(\.name)
+        }
+
+        /// The rows of the menu open in the window.
+        var menuRows: [MenuRowView] {
+            subtree(window.contentView ?? screen).compactMap { $0 as? MenuRowView }
+        }
+
+        /// Lays the screen out at `width`.
+        func layOut(width: CGFloat) {
+            screen.frame = NSRect(x: 0, y: 0, width: width, height: 600)
+            screen.layoutSubtreeIfNeeded()
+        }
+    }
+
+    /// Opens the Backlog of `folder` with tasks of these labels, Todo in their order.
+    private func open(_ folder: BenchProject, labels: [BacklogLabel?]) async throws -> Bench {
+        let project = folder.store
+        let app = AppStore(services: project.services)
+        project.app = app
+        let backlog = try #require(project.rootBacklog)
+        await backlog.load()
+        for (index, label) in labels.enumerated() {
+            try backlog.add(title: "Task \(index + 1)", label: label)
+        }
+        let controller = BacklogController(project: project, hooks: nil)
+        let screen = BacklogListScreen(controller: controller)
+        let window = OffscreenWindow(size: NSSize(width: 1000, height: 600))
+        let host = FlippedView(frame: NSRect(x: 0, y: 0, width: 1000, height: 600))
+        window.contentView = host
+        host.addSubview(screen)
+        let bench = Bench(folder: folder, app: app, controller: controller, screen: screen, window: window)
+        bench.layOut(width: 1000)
+        return bench
+    }
+
+    @Test("Status and Label show once the backlog has tasks, and while a filter is set; Project does not")
+    func chipsFollowTasks() async throws {
+        let folder = try BenchProject(name: "chips")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [])
+        #expect(bench.shownChips.isEmpty)
+
+        bench.filters.label = .bug
+        #expect(await eventually { bench.shownChips == ["Status", "Label"] })
+        bench.filters.label = nil
+        #expect(await eventually { bench.shownChips.isEmpty })
+
+        try bench.backlog?.add(title: "First", label: .bug)
+        #expect(await eventually { bench.shownChips == ["Status", "Label"] })
+        #expect(try bench.chip("Status").accessibilityValue() as? String == "All")
+        #expect(try bench.chip("Label").accessibilityValue() as? String == "Any")
+    }
+
+    @Test("Label's menu: Any and the labels with their counts, the current one ticked; a pick sets the filter")
+    func pickFromMenu() async throws {
+        let folder = try BenchProject(name: "pick")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [.bug, .bug, .feature])
+        bench.layOut(width: 1000)
+        let label = try bench.chip("Label")
+        #expect(label.accessibilityPerformPress())
+        let rows = bench.menuRows
+        #expect(rows.map(\.item.title) == ["Any", "bug", "feature", "idea", "chore"])
+        #expect(rows.map(\.item.note) == ["3", "2", "1", "0", "0"])
+        #expect(rows.map(\.item.tick) == [true, false, false, false, false])
+        #expect(rows.dropFirst().map(\.item.monoTitle) == Array(repeating: true, count: rows.count - 1))
+        #expect(rows[1].item.titleColor == Theme.Color.labelBug)
+        #expect(rows[3].item.titleColor == Theme.Color.textMuted)
+        #expect(label.background == Theme.Color.surfaceSelected)
+
+        #expect(rows[1].accessibilityPerformPress())
+        #expect(await eventually { bench.filters.label == .bug && label.accessibilityValue() as? String == "bug" })
+        #expect(bench.menuRows.isEmpty)
+
+        // Status counts under Label: bug; the label's own Any counts every status.
+        #expect(try bench.chip("Status").accessibilityPerformPress())
+        let statuses = bench.menuRows
+        #expect(statuses.map(\.item.title) == ["All", "Todo", "In progress", "Done"])
+        #expect(statuses.map(\.item.note) == ["2", "2", "0", "0"])
+        #expect(statuses.last?.item.titleColor == Theme.Color.textMuted)
+        #expect(statuses[1].accessibilityPerformPress())
+        #expect(await eventually { try bench.chip("Status").accessibilityValue() as? String == "Todo" })
+        #expect(bench.filters.status == .todo)
+        #expect(bench.filters.label == .bug)
+    }
+
+    @Test("× on a chip clears its filter alone")
+    func clearOne() async throws {
+        let folder = try BenchProject(name: "clear")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [.bug, .feature])
+        bench.filters.label = .bug
+        bench.filters.status = .todo
+        let label = try bench.chip("Label")
+        let clear = try #require(label.subviews.compactMap { $0 as? ChromeButton }.first)
+        #expect(await eventually { !clear.isHidden })
+        clear.onPress?()
+        #expect(bench.filters.label == nil)
+        #expect(bench.filters.status == .todo)
+        #expect(await eventually { clear.isHidden && label.accessibilityValue() as? String == "Any" })
+    }
+
+    @Test("Esc in the list clears the filters and keeps the task selected")
+    func escapeClearsFilters() async throws {
+        let folder = try BenchProject(name: "escape")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [.bug, .feature])
+        bench.filters.label = .bug
+        bench.controller.select(1)
+        bench.screen.focusList()
+        let list = try #require(bench.window.firstResponder as? NSView)
+        #expect(list.isDescendant(of: bench.screen) && !(list is NSTextView))
+        let escape = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: bench.window.windowNumber,
+                context: nil,
+                characters: "\u{1b}",
+                charactersIgnoringModifiers: "\u{1b}",
+                isARepeat: false,
+                keyCode: BacklogKey.escape
+            )
+        )
+        list.keyDown(with: escape)
+        #expect(!bench.filters.isFiltered)
+        #expect(bench.filters.selected == 1)
+    }
+
+    @Test("A folder of several repositories adds Project, its menu listing the projects in mono")
+    func projectInMultiRepository() async throws {
+        let folder = try BenchProject(name: "multi")
+        defer { folder.remove() }
+        try await makeRepositories(["api", "web"], in: folder)
+        defer { folder.store.members.forEach { $0.close() } }
+        let bench = try await open(folder, labels: [.bug, .idea])
+        try bench.backlog?.setProjects(["api"], of: 1)
+        #expect(await eventually { bench.shownChips == ["Status", "Label", "Project"] })
+
+        #expect(try bench.chip("Project").accessibilityPerformPress())
+        let rows = bench.menuRows
+        #expect(rows.map(\.item.title) == ["Any", "api", "web"])
+        #expect(rows.map(\.item.note) == ["2", "1", "0"])
+        #expect(rows.dropFirst().map(\.item.monoTitle) == Array(repeating: true, count: rows.count - 1))
+        #expect(rows[1].accessibilityPerformPress())
+        #expect(await eventually { bench.filters.project == "api" })
+    }
+
+    // MARK: - A narrow bar
+
+    /// The widths of a chip named `name` showing `value`, or `empty` while it is off.
+    private func measure(_ name: String, empty: String, value: String?) -> BacklogToolbarFit.Chip {
+        let chip = FilterChip(name: name)
+        chip.emptyValue = empty
+        chip.show(value: value, isOpen: false)
+        return BacklogToolbarFit.Chip(
+            named: chip.fittingWidth(showingName: true),
+            nameless: chip.fittingWidth(showingName: false),
+            narrowest: chip.fittingWidth(showingName: false, cuttingValue: true)
+        )
+    }
+
+    private var newTaskWidth: CGFloat {
+        ChromeButton("New task", icon: .plus, style: .outline).intrinsicContentSize.width
+    }
+
+    /// The fits from a 1000-wide bar down to the smallest window's 480, a point at a time.
+    private func scan(_ parts: BacklogToolbarFit.Parts) -> [(width: CGFloat, fit: BacklogToolbarFit)] {
+        stride(from: 1000, through: 480, by: -1).map { width in
+            (CGFloat(width), BacklogToolbarFit.fit(width: CGFloat(width), parts: parts))
+        }
+    }
+
+    /// Checks that a narrower bar never takes back what a wider one gave up, and that its parts fit it.
+    private func expectGivesUpInOrder(_ parts: BacklogToolbarFit.Parts) {
+        let fits = scan(parts)
+        typealias Dims = BacklogMetrics
+        for (wider, narrower) in zip(fits, fits.dropFirst()) {
+            #expect(narrower.fit.stage >= wider.fit.stage, "at \(narrower.width)")
+            #expect(narrower.fit.fieldWidth <= wider.fit.fieldWidth, "at \(narrower.width)")
+        }
+        for (width, fit) in fits {
+            #expect(fit.stage.fieldWidths.contains(fit.fieldWidth))
+            let items = 3 + parts.chips.count + (parts.count == nil ? 0 : 1)
+            let used =
+                Dims.toolbarPadding * 2 + Dims.toolbarGap * CGFloat(items - 1) + (parts.count ?? 0) + fit.fieldWidth
+                + fit.chipWidths.reduce(0, +) + (fit.stage.showsPlus ? parts.plus : parts.newTask)
+            #expect(used <= width, "at \(width): \(fit)")
+        }
+    }
+
+    @Test("Without filters the bar narrows Filter to 200, then shows + for New task; Filter stays at 200")
+    func narrowsWithoutFilters() {
+        let parts = BacklogToolbarFit.Parts(
+            chips: [measure("Status", empty: "All", value: nil), measure("Label", empty: "Any", value: nil)],
+            count: nil,
+            newTask: newTaskWidth,
+            plus: BacklogMetrics.filterHeight
+        )
+        expectGivesUpInOrder(parts)
+        let fits = scan(parts)
+        #expect(fits.first?.fit.stage == .full)
+        #expect(fits.first?.fit.fieldWidth == BacklogMetrics.filterWidth)
+        #expect(fits.contains { $0.fit.stage == .full && $0.fit.fieldWidth == BacklogMetrics.filterShortWidth })
+        #expect(fits.contains { $0.fit.stage == .plusButton })
+        // Filter never goes under 200 and the chips keep their whole values.
+        #expect(fits.allSatisfy { $0.fit.stage < .narrowField && $0.fit.chipWidths.count == 2 })
+        #expect(fits.allSatisfy { $0.fit.stage.showsChipNames || $0.fit.chipWidths == parts.chips.map(\.nameless) })
+    }
+
+    @Test("With two long filters the bar gives up every stage in turn: Filter to 200, +, the names, Filter to 160")
+    func narrowsWithFilters() throws {
+        let parts = BacklogToolbarFit.Parts(
+            chips: [
+                measure("Status", empty: "All", value: "In progress"),
+                measure("Label", empty: "Any", value: "feature"),
+            ],
+            count: TextLabel("12 of 20", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted).fittingWidth,
+            newTask: newTaskWidth,
+            plus: BacklogMetrics.filterHeight
+        )
+        expectGivesUpInOrder(parts)
+        let stages = scan(parts).map(\.fit.stage)
+        #expect(stages.first == .full)
+        #expect(Array(Set(stages)).sorted() == BacklogToolbarFit.Stage.allCases)
+        let last = try #require(scan(parts).last?.fit)
+        for (width, chip) in zip(last.chipWidths, parts.chips) {
+            #expect(width <= chip.nameless && width >= chip.narrowest)
+        }
+    }
+
+    @Test(
+        "Three chips in the smallest window fit the bar without overlapping, long values cut",
+        arguments: [false, true]
+    )
+    func smallestWindow(filtered: Bool) async throws {
+        let folder = try BenchProject(name: "narrow")
+        defer { folder.remove() }
+        let long = "payments-gateway-service"
+        try await makeRepositories(["api", long], in: folder)
+        defer { folder.store.members.forEach { $0.close() } }
+        let bench = try await open(folder, labels: [.feature, .bug])
+        try bench.backlog?.setProjects([long], of: 1)
+        if filtered {
+            bench.filters.status = .todo
+            bench.filters.label = .feature
+            bench.filters.project = long
+        }
+        #expect(await eventually { bench.shownChips == ["Status", "Label", "Project"] })
+        if filtered { #expect(await eventually { try bench.chip("Project").accessibilityValue() as? String == long }) }
+        bench.layOut(width: 480)
+        let bar = try #require(bench.screen.subviews.first)
+        let parts = bar.subviews.filter { !$0.isHidden && $0.frame.width > 0 }.sorted { $0.frame.minX < $1.frame.minX }
+        #expect(parts.first?.frame.minX ?? 0 >= BacklogMetrics.toolbarPadding)
+        #expect(parts.last?.frame.maxX ?? .infinity <= 480 - BacklogMetrics.toolbarPadding)
+        for (left, right) in zip(parts, parts.dropFirst()) {
+            #expect(left.frame.maxX <= right.frame.minX, "\(left) overlaps \(right)")
+        }
+        let chips = try ["Status", "Label", "Project"].map { try bench.chip($0) }
+        #expect(chips.allSatisfy { $0.toolTip != nil }, "the chips show their values alone")
+        let buttons = bar.subviews.compactMap { $0 as? ChromeButton }
+        let newTask = try #require(buttons.first { $0.accessibilityLabel() == "New task" })
+        #expect(newTask.title.isEmpty)
+        #expect(newTask.frame.width == BacklogMetrics.filterHeight)
+        if filtered {
+            let project = chips[2]
+            #expect(project.frame.width < project.fittingWidth, "the long project is cut")
+        }
+    }
+
+    /// Makes `names` repositories in `folder` and reads it as a folder of several repositories.
+    private func makeRepositories(_ names: [String], in folder: BenchProject) async throws {
+        for name in names {
+            try folder.run(["init", "-q", "-b", "main", name])
+            try folder.run(["-C", name, "commit", "-q", "--allow-empty", "-m", "initial"])
+        }
+        await folder.store.refreshRepository()
+    }
+
+    /// Waits until `condition` holds: an observation loop renders again on a later turn.
+    private func eventually(_ condition: () throws -> Bool) async -> Bool {
+        for _ in 0..<500 {
+            if (try? condition()) == true { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return (try? condition()) == true
+    }
+}
+
+/// `view` and every view under it.
+@MainActor
+private func subtree(_ view: NSView) -> [NSView] {
+    [view] + view.subviews.flatMap(subtree)
+}

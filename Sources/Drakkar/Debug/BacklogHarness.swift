@@ -9,9 +9,10 @@ import DrakkarUI
 /// backlog-edit (#31's title and description edited in the card), backlog-full-edit (the same over the whole
 /// area), backlog-progress (#18 in fix-reattach), backlog-main (#28 taken by the agent in main, Done open),
 /// backlog-menu (the right-click menu of #26), backlog-dialog (Add to Backlog over Workspaces),
-/// backlog-empty (no tasks), multi-backlog (the folder of several repositories, #34's `+3` beside the card)
-/// and multi-backlog-filter (the folder's Done and bug filters, nothing shown: `0 of 11`, chore pale at 0,
-/// Done and bug lit at 0).
+/// backlog-filter (the bug filter, its chip's menu open: the labels with their counts, bug ticked),
+/// backlog-empty (no tasks, no filter chips), multi-backlog (the folder of several repositories, the Project
+/// chip beside Status and Label, #34's `+3` beside the card) and multi-backlog-filter (the folder's Done and bug
+/// chips set, nothing shown: `0 of 11`).
 @MainActor
 enum BacklogHarness {
     /// The saved backlogs of the demo projects for `state`; `nil` for a state without the backlog.
@@ -52,6 +53,10 @@ enum BacklogHarness {
             try? await Task.sleep(for: .seconds(1))
             showRowMenu(of: number, in: window)
         }
+        if let chip = look.chipMenu {
+            try? await Task.sleep(for: .seconds(1))
+            showChipMenu(chip, in: window)
+        }
     }
 
     /// How a state shows the backlog.
@@ -62,6 +67,8 @@ enum BacklogHarness {
         var edits = false
         var unfolds = false
         var menu = false
+        /// The filter chip whose menu opens, such as Label.
+        var chipMenu: String?
         var cardWidth: Double?
         var status: BacklogStatus?
         var label: BacklogLabel?
@@ -76,6 +83,7 @@ enum BacklogHarness {
         "backlog-progress": Look(selected: 18),
         "backlog-main": Look(selected: 28, unfolds: true),
         "backlog-menu": Look(selected: 26, menu: true),
+        "backlog-filter": Look(selected: 31, chipMenu: "Label", label: .bug),
         "multi-backlog": Look(selected: 34),
         "multi-backlog-filter": Look(selected: nil, status: .done, label: .bug),
     ]
@@ -109,6 +117,17 @@ enum BacklogHarness {
             ($0.accessibilityLabel() ?? "").hasPrefix("#\(number),") && !$0.isHiddenOrHasHiddenAncestor
         }
         _ = row?.accessibilityPerformShowMenu()
+    }
+
+    /// Opens the menu of the filter chip `name` over the list, as a click on it does.
+    private static func showChipMenu(_ name: String, in window: NSWindow) {
+        guard let content = window.contentView else { return }
+        let chip = chips(in: content).first { $0.name == name && !$0.isHiddenOrHasHiddenAncestor }
+        _ = chip?.accessibilityPerformPress()
+    }
+
+    private static func chips(in view: NSView) -> [FilterChip] {
+        [view as? FilterChip].compactMap(\.self) + view.subviews.flatMap(chips(in:))
     }
 
     private static func rows(in view: NSView) -> [NSView] {
