@@ -164,6 +164,21 @@ enum FilesEditorScenario {
         }
         await s.shot("edited", of: window)
 
+        // Focus Pane › Left has the same keys: off outside a terminal, it leaves them to the editor.
+        var caret = 0
+        try await s.step("Press ⇧⌘← (select to the start of the line)") {
+            caret = try s.ui.editorText(in: window).selectedRange().location
+            try s.user.pressPastMenu(String(Arrow.left), [.command, .shift], in: window)
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            let lineStart = (editor.string as NSString).lineRange(for: NSRange(location: caret, length: 0)).location
+            try ScenarioCheckFailure.requireEqual(
+                editor.selectedRange(),
+                NSRange(location: lineStart, length: caret - lineStart),
+                "the selection from the line's start to the caret"
+            )
+        }
+
         try await s.step("Press ⌘S") {
             try s.user.press("s", .command, in: window)
         } expect: {

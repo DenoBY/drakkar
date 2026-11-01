@@ -13,7 +13,7 @@ private enum WindowMetrics {
 ///
 /// It is in the responder chain, so the app menu's commands (⌘T, ⌘N, ⌘W, ⌘B, ⌘1…) land here
 /// and act on the selected project.
-package final class ProjectWindowController: NSWindowController, NSWindowDelegate {
+package final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     package let model: WindowModel
     private let store: AppStore
     private let pool: TerminalPool

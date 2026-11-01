@@ -53,7 +53,10 @@ extension UIProbe {
         let found = views(in: window).compactMap { $0 as? SidebarView }.flatMap(Self.subtree)
             .compactMap { $0 as? ChromeButton }.first { $0.accessibilityLabel() == label }
         guard let found else {
-            throw ScenarioCheckFailure(expected: "the “\(label)” button in the Files panel's header", actual: summary(of: window))
+            throw ScenarioCheckFailure(
+                expected: "the “\(label)” button in the Files panel's header",
+                actual: summary(of: window)
+            )
         }
         return found
     }

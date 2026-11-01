@@ -76,6 +76,20 @@ struct UserInput {
         }
     }
 
+    /// Presses a key combination whose menu item may be off where the press goes, such as ⇧⌘← (Focus Pane ›
+    /// Left) in the editor: as the keyboard does, an item that is off passes the press on to the focused view.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when nothing takes the press.
+    func pressPastMenu(_ key: String, _ modifiers: NSEvent.ModifierFlags, in window: NSWindow)
+        throws(ScenarioCheckFailure)
+    {
+        do throws(ScenarioCheckFailure) {
+            try press(key, modifiers, in: window)
+        } catch let error where error.actual == "disabled" {
+            pressInFocus(key, modifiers, in: window)
+        }
+    }
+
     /// Presses a key combination that no menu item has, such as the diff's ⌥⌘Z: down and up in `window`,
     /// to its focused view, as the keyboard sends it.
     func pressInFocus(_ key: String, _ modifiers: NSEvent.ModifierFlags, in window: NSWindow) {

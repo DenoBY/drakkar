@@ -4,10 +4,12 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The mode rail at the window's left edge: a click on an icon switches the mode; Sessions and Backlog have no
-/// side panel; a click on the current Workspaces icon hides its panel, and the icon then wears the project's
-/// status dot, which it drops while the list of workspaces is on screen; Files shows its tree in the panel.
-/// View › Review in Review hides and shows its panel; View › Hide Sidebar changes nothing in Sessions.
+/// The mode rail at the window's left edge, and the View menu's modes.
+///
+/// A click on an icon switches the mode; Sessions and Backlog have no side panel; a click on the current
+/// Workspaces icon hides its panel, and the icon then wears the project's status dot, which it drops while the
+/// list of workspaces is on screen; Files shows its tree in the panel. View › Review in Review hides and shows
+/// its panel; View › Hide Sidebar is off in Sessions.
 enum ModeRailScenario {
     static let scenario = Scenario(
         block: .workspaces,
@@ -21,7 +23,7 @@ enum ModeRailScenario {
         summary:
             "Rail icons switch the mode; Sessions and Backlog have no panel; the current Workspaces icon hides its "
             + "panel and then shows the status dot, gone again with the list; Files shows its tree; View › Review in "
-            + "Review hides and shows its panel; View › Hide Sidebar changes nothing in Sessions"
+            + "Review hides and shows its panel; View › Hide Sidebar is off in Sessions"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -122,12 +124,16 @@ enum ModeRailScenario {
             try requireNoPanel(in: window, s: s)
         }
 
-        try await s.step("Choose View › Hide Sidebar in Sessions") {
-            try s.user.choose("View", "Hide Sidebar", in: window)
+        try await s.step("Look at View › Hide Sidebar in Sessions") {
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .sessions, "the mode")
+            var refusal: ScenarioCheckFailure?
+            do throws(ScenarioCheckFailure) {
+                try s.user.choose("View", "Hide Sidebar", in: window)
+            } catch {
+                refusal = error
+            }
+            try ScenarioCheckFailure.requireEqual(refusal?.actual, "disabled", "View › Hide Sidebar in Sessions")
             try s.check(!project.isSidebarHidden, "the panel left as it was", got: "hidden")
-            try requireNoPanel(in: window, s: s)
         }
     }
 

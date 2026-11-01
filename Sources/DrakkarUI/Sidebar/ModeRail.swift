@@ -63,7 +63,10 @@ package final class ModeRail: Surface {
         // the list of workspaces is not on screen: shown, its rows tell the same.
         let listShown = project.mode == .workspaces && panelShown
         let noDot = project.tabs.isEmpty || listShown
-        top.first?.show(dot: noDot ? .hidden : project.status.dotStyle, unseen: noDot ? nil : project.unseenEvent?.dotStyle)
+        top.first?.show(
+            dot: noDot ? .hidden : project.status.dotStyle,
+            unseen: noDot ? nil : project.unseenEvent?.dotStyle
+        )
         bottom.first?.isHidden = !project.repository.hasRepositories
         needsLayout = true
     }
