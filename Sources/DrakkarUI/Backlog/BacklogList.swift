@@ -184,7 +184,9 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
             chip.frame = NSRect(x: x, y: (barHeight - height) / 2, width: chipWidth, height: height)
             x += chipWidth + Dims.toolbarGap
         }
-        newTask.title = fit.stage.showsPlus ? "" : "New task"
+        // Only on a change: a new title re-lays the button out, and this runs on every layout pass.
+        let title = fit.stage.showsPlus ? "" : "New task"
+        if newTask.title != title { newTask.title = title }
         let buttonWidth = fit.stage.showsPlus ? parts.plus : newTaskWidth
         newTask.frame = NSRect(
             x: width - Dims.toolbarPadding - buttonWidth,
