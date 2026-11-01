@@ -9,8 +9,9 @@ extension AppStore {
     /// hook made or reused for it, and copies the copied files into a new one, from the workspace the copy
     /// was made from, with that workspace's `.drakkar/`.
     ///
-    /// The lists are the ones new workspaces of the project get, `.worktreeinclude` included; setup,
-    /// teardown and ports stay with workspaces. What fails goes to the log, and the copy goes on without it.
+    /// The lists are the ones new workspaces of the project get, `.worktreeinclude` included, and as there
+    /// what git sees of a copied line waiting for Allow stays out; setup, teardown and ports stay with
+    /// workspaces. What fails goes to the log, and the copy goes on without it.
     ///
     /// - Returns: False, nothing done, for a pane Drakkar does not know, a folder that is not the hook's
     ///   copy in that project, or synced files that could not be linked: the hook then links the agent's
@@ -24,11 +25,8 @@ extension AppStore {
         // A project's copy in the copy of a workspace of several repositories is named after its project.
         let member = place.project.members.first { $0.project.root.lastPathComponent == request.copy.lastPathComponent }
         let root = (member ?? place.project).project.root
-        let settings = ProjectWorkspaceSettings.read(
-            project: root,
-            preferences: preferences(for: root),
-            agents: services.agents
-        )
+        let preferences = preferences(for: root)
+        let settings = ProjectWorkspaceSettings.read(project: root, preferences: preferences, agents: services.agents)
         do {
             // An empty list still copies the workspace's `.drakkar/`.
             let result = try await services.workspaceFiles.copyIntoAgentCopy(
@@ -37,6 +35,7 @@ extension AppStore {
                     project: root,
                     patterns: settings.copy,
                     synced: settings.syncedRoots,
+                    marked: settings.markedCopyLines(preferences.pendingLines),
                     reused: request.reused
                 )
             )

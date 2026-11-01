@@ -175,7 +175,7 @@ struct WorkspaceFileToolsTests {
         try repo.write("notes/b.md", "b\n")
         let found = await tools.visibleCopyPaths(["docs/", "notes/", "notes/a.md"], in: repo.url)
         #expect(found == ["docs/": ["docs/draft.md"], "notes/": ["notes/"], "notes/a.md": ["notes/a.md"]])
-        #expect(LocalWorkspaceFileTools.shared(["notes/"], with: ["notes/a.md", "other"]) == ["notes/a.md"])
+        #expect(WorkspaceCopier.shared(["notes/"], with: ["notes/a.md", "other"]) == ["notes/a.md"])
     }
 
     @Test("An agent's copy gets the copy list from the workspace it was made from")
@@ -195,6 +195,32 @@ struct WorkspaceFileToolsTests {
         #expect(repo.read("Vendor/a.txt", in: copy) == "the workspace's")
         #expect(repo.read(".env", in: copy) == "KEY=ws\n")
         #expect(!repo.exists("node_modules", in: copy))
+    }
+
+    @Test("An agent's copy leaves out what its workspace's git sees of a copied line waiting for Allow")
+    func markedLineIntoAgentCopy() async throws {
+        let repo = try await project()
+        let workspace = try await worktree("ws-1", of: repo)
+        try repo.write(".env", "KEY=ws\n", in: workspace)
+        try repo.write(".env.testing", "TEST=ws\n", in: workspace)
+        let copy = try await worktree("agent-1", of: repo, from: workspace)
+        try await markCopy(copy, parent: workspace, of: repo)
+
+        let result = try await tools.copyIntoAgentCopy(
+            AgentCopyFiles(copy: copy, project: repo.url, patterns: [".env*"], marked: [".env*"])
+        )
+        #expect(result.failures.isEmpty)
+        #expect(repo.read(".env", in: copy) == "KEY=ws\n")
+        #expect(!repo.exists(".env.testing", in: copy))
+
+        // The workspace's own .gitignore decides, not the main checkout's.
+        try repo.write(".gitignore", "vendor/\nnode_modules/\n.env\n.env.testing\n", in: workspace)
+        let second = try await worktree("agent-2", of: repo, from: workspace)
+        try await markCopy(second, parent: workspace, of: repo)
+        _ = try await tools.copyIntoAgentCopy(
+            AgentCopyFiles(copy: second, project: repo.url, patterns: [".env*"], marked: [".env*"])
+        )
+        #expect(repo.read(".env.testing", in: second) == "TEST=ws\n")
     }
 
     @Test("An agent's copy gets its workspace's .drakkar/ that git does not track, even with an empty list")

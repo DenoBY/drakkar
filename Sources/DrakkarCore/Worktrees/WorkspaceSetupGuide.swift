@@ -84,8 +84,11 @@ package enum WorkspaceSetupGuide {
             + "runs changed commands only after the user allows them: tell the user, wait for the Allow, then run the "
             + "setup again with \(run) with \"workspace\": \"\(workspace)\""
             + (folderOfSeveral ? " (\"project\" runs one project's)" : "")
-            + ", and repeat until it passes. Once it passes, Drakkar starts \(workspace)'s agent if it waits for the "
-            + "setup; leave its task to it."
+            + ", and repeat until it passes. If it failed because a file of the copy list is missing that waits for "
+            + "the user's Allow (\(WorkspaceSettingsMCPTools.workspaceSettings) names it under waiting_for_allow), "
+            + "do not change the setup: ask the user to press Allow in Workspace settings. \(workspace) was made "
+            + "without the file, so once allowed copy it there from the main checkout and run the setup again. Once "
+            + "it passes, Drakkar starts \(workspace)'s agent if it waits for the setup; leave its task to it."
     }
 
     /// What to set up and with which tool: the first paragraph of a request.
@@ -108,8 +111,10 @@ package enum WorkspaceSetupGuide {
             + "env files. Sync ({\"path\": \"notes/\", \"mode\": \"sync\"}) is for files git does not track whose "
             + "edits should come back to the parent when the workspace is merged, such as notes or docs kept out "
             + "of git; agent copies share the parent's through a link. Only one path can be synced, not a pattern "
-            + "and not one git tracks. One git does not ignore is saved and waits for the user's Allow in Workspace "
-            + "settings, which keeps it out of git on this Mac: tell the user, and leave .gitignore as it is.\n"
+            + "and not one git tracks.\n"
+            + "- An entry of either mode that brings files git does not ignore is saved and waits for the user's "
+            + "Allow in Workspace settings, which keeps those files out of git on this Mac; until then new "
+            + "workspaces and agent copies do not get them. Tell the user, and leave .gitignore as it is.\n"
             + "- \(agents.rootsSentence(slash: true)) are synced already: leave them unless the user asks.\n"
             + "- Put dependency folders such as vendor/ and node_modules/ in \"copy\": they are cloned in seconds, "
             + "and agent copies (the folders subagents work in) get \"copy\" but never run setup. Setup may still "
@@ -117,7 +122,10 @@ package enum WorkspaceSetupGuide {
             + "- Put the main checkout's untracked env files (.env and the like) in \"copy\", even when the "
             + "current settings lack them: they hold the working configuration and local keys that the example "
             + "lacks or has out of date. Setup then rewrites only the workspace's own values in them (database, "
-            + "ports, URLs, prefixes); it starts from the example only when the main checkout has no .env.\n"
+            + "ports, URLs, prefixes); it starts from the example only when the main checkout has no .env. An env "
+            + "file git does not ignore waits for the user's Allow, and workspaces do not get it until then: ask the "
+            + "user to press Allow in Workspace settings, and call \(WorkspaceSettingsMCPTools.tryWorkspaceSetup) "
+            + "only after it.\n"
             + ownSettingsRules(agents: agents)
             + "- Put helper scripts in .drakkar/ and leave it out of \"copy\": Drakkar decides whether git sees it "
             + "and brings it into every workspace and agent copy. Never edit .git/info/exclude.\n"
@@ -169,7 +177,8 @@ package enum WorkspaceSetupGuide {
             + "settings or pyproject.toml for Python. Never hardcode them in a script.\n"
             + "- Keep every command idempotent (safe to run twice).\n"
             + "\nCheck\n"
-            + "- Once the user has allowed the saved commands, call \(WorkspaceSettingsMCPTools.tryWorkspaceSetup): "
+            + "- Once the user has allowed the saved commands and copy entries, call "
+            + "\(WorkspaceSettingsMCPTools.tryWorkspaceSetup): "
             + "Drakkar makes a trial workspace, runs its setup and deletes it, which runs teardown. If it fails, fix "
             + "the settings and try again until it passes.\n"
             + "\nYour answer\n"

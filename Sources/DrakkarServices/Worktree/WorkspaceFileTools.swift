@@ -28,14 +28,25 @@ package struct AgentCopyFiles: Sendable, Hashable {
     package var patterns: [String]
     /// The paths the project syncs (``WorkspaceCopyList/syncedRoots``): linked to the parent's.
     package var synced: [String]
+    /// The copied lines an agent saved that wait for the user's Allow while git sees their files
+    /// (``ProjectWorkspaceSettings/markedCopyLines(_:)``): what the parent's git sees of them is not copied.
+    package var marked: [String]
     /// True when the hook reused a copy it made before: it gets the links only.
     package var reused: Bool
 
-    package init(copy: URL, project: URL, patterns: [String], synced: [String] = [], reused: Bool = false) {
+    package init(
+        copy: URL,
+        project: URL,
+        patterns: [String],
+        synced: [String] = [],
+        marked: [String] = [],
+        reused: Bool = false
+    ) {
         self.copy = copy
         self.project = project
         self.patterns = patterns
         self.synced = synced
+        self.marked = marked
         self.reused = reused
     }
 }
@@ -107,8 +118,8 @@ package protocol WorkspaceFileTools: Sendable {
     func drakkarFolder(in project: URL) async -> DrakkarFolderFiles
 
     /// Links `request.synced` of the workspace an agent's copy was made from into it (``AgentFileLinks``),
-    /// then, unless the copy is reused, copies the files `request.patterns` names from there, and that
-    /// workspace's `.drakkar/` when the copy has none.
+    /// then, unless the copy is reused, copies the files `request.patterns` names from there, but those of
+    /// `request.marked` that workspace's git sees, and that workspace's `.drakkar/` when the copy has none.
     ///
     /// A synced root not linked because git would see the link is cloned with the copied files instead:
     /// its edits then stay in the copy, but the agent has the files.
@@ -179,36 +190,11 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         do {
             let copied = try await copier.matchingUntracked(lines, in: project)
             guard !copied.isEmpty else { return [:] }
-            var found: [String: [String]] = [:]
-            for line in Set(lines) where !line.hasPrefix("!") {
-                let paths = Self.shared(try await copier.matchingUntracked([line], in: project), with: copied)
-                if !paths.isEmpty { found[line] = paths }
-            }
-            let candidates = Set(found.values.joined())
-            guard !candidates.isEmpty else { return [:] }
-            let ignored = try await copier.ignored(candidates.sorted(), in: project)
-            return found.compactMapValues { paths in
-                let visible = paths.filter { !ignored.contains($0) }
-                return visible.isEmpty ? nil : visible
-            }
+            return try await copier.visibleUntracked(lines, among: copied, in: project)
         } catch {
             Self.log.error("Cannot tell what git sees of the copy list: \(String(describing: error), privacy: .private)")
             return [:]
         }
-    }
-
-    /// The paths of one line's matches `own` that the whole list's matches `all` copy: those `all` names or
-    /// holds a folder of, and those of `all` inside a folder `own` names whole.
-    ///
-    /// One list may name a folder whole where the other names files in it: beside `notes/`, the line
-    /// `notes/a.md` alone finds `notes/a.md` while the whole list finds `notes/`.
-    static func shared(_ own: [String], with all: [String]) -> [String] {
-        let allSet = Set(all)
-        let allFolders = all.filter { $0.hasSuffix("/") }
-        let ownFolders = own.filter { $0.hasSuffix("/") }
-        var shared = Set(own.filter { path in allSet.contains(path) || allFolders.contains { path.hasPrefix($0) } })
-        shared.formUnion(all.filter { path in ownFolders.contains { path != $0 && path.hasPrefix($0) } })
-        return shared.sorted()
     }
 
     package func trackedPaths(_ paths: [String], in project: URL) async -> Set<String>? {
@@ -306,7 +292,14 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
             patterns.append("/\(DrakkarFolder.name)/")
         }
         let linked = request.synced.map(WorkspaceCopyList.normalizedPath).filter { !visible.contains($0) }
-        let result = await copier.copy(patterns, from: parent, to: request.copy, synced: linked, progress: nil)
+        let result = await copier.copy(
+            patterns,
+            from: parent,
+            to: request.copy,
+            synced: linked,
+            marked: request.marked,
+            progress: nil
+        )
         return CopiedFiles(copied: result.copied, failures: result.failures)
     }
 

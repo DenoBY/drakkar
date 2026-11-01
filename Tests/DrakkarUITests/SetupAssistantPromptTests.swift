@@ -58,8 +58,9 @@ struct SetupAssistantPromptTests {
         #expect(prompt.contains("Only one path can be synced, not a pattern and not one git tracks."))
         #expect(
             prompt.contains(
-                "One git does not ignore is saved and waits for the user's Allow in Workspace settings, which keeps "
-                    + "it out of git on this Mac: tell the user, and leave .gitignore as it is."
+                "An entry of either mode that brings files git does not ignore is saved and waits for the user's "
+                    + "Allow in Workspace settings, which keeps those files out of git on this Mac; until then new "
+                    + "workspaces and agent copies do not get them. Tell the user, and leave .gitignore as it is."
             )
         )
         #expect(prompt.contains("CLAUDE.md, .claude/ and CLAUDE.local.md are synced already: leave them unless"))
@@ -146,6 +147,12 @@ struct SetupAssistantPromptTests {
         #expect(prompt.contains("Put the main checkout's untracked env files (.env and the like) in \"copy\""))
         #expect(prompt.contains("it starts from the example only when the main checkout has no .env"))
         #expect(!prompt.contains(".env from its example"))
+        #expect(
+            prompt.contains(
+                "An env file git does not ignore waits for the user's Allow, and workspaces do not get it until then: "
+                    + "ask the user to press Allow in Workspace settings, and call try_workspace_setup only after it."
+            )
+        )
     }
 
     @Test("The request keeps background work off, asks for stores only the project uses, puts risks first")
@@ -178,7 +185,11 @@ struct SetupAssistantPromptTests {
 
     @Test("The request checks the saved setup with a trial workspace, takes values from the project's configuration")
     func trialAndConfiguration() {
-        #expect(prompt.contains("\nCheck\n- Once the user has allowed the saved commands, call try_workspace_setup"))
+        #expect(
+            prompt.contains(
+                "\nCheck\n- Once the user has allowed the saved commands and copy entries, call try_workspace_setup"
+            )
+        )
         #expect(prompt.contains("If it fails, fix the settings and try again until it passes."))
         #expect(prompt.contains("how the trial run went"))
         #expect(prompt.contains("Teardown runs after Delete, also for the trial run, in the deleted folder"))
@@ -367,6 +378,13 @@ struct SetupAssistantPromptTests {
             )
         )
         #expect(!prompt.contains("\"project\""))
+        #expect(
+            prompt.contains(
+                "If it failed because a file of the copy list is missing that waits for the user's Allow "
+                    + "(workspace_settings names it under waiting_for_allow), do not change the setup: ask the user to "
+                    + "press Allow in Workspace settings. auth was made without the file"
+            )
+        )
         #expect(prompt.contains("Output of shop's setup:\nSQLSTATE[HY000] [1049] Unknown database 'app_auth'"))
         #expect(
             prompt.hasSuffix(

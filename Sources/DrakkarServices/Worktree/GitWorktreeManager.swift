@@ -242,6 +242,9 @@ package struct GitWorktreeManager: WorktreeManager {
     /// Copies the chosen files into a worktree that was just added, gives it its own copy of the synced
     /// files of `agentFilesBase` git ignores (``AgentFileCopies``) and runs the setup command.
     ///
+    /// The files git sees of a copied line that waits for the user's Allow are not copied
+    /// (``ProjectWorkspaceSettings/markedCopyLines(_:)``).
+    ///
     /// The workspace exists by then: failures go into the result, never into a throw. Setup sees the
     /// name `workspace` carries and `ports`, and in a project of a workspace of several repositories
     /// `groupPorts` and `projects`; without `runsSetup` it does not run, for a caller that runs it later.
@@ -266,6 +269,7 @@ package struct GitWorktreeManager: WorktreeManager {
             from: project,
             to: workspace.path,
             synced: synced,
+            marked: settings.markedCopyLines(preferences.pendingLines),
             progress: progress
         )
         // After the copy, so the files it copies, such as `.claude/settings.local.json`, stay the workspace's own.

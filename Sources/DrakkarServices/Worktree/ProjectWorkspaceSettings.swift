@@ -89,6 +89,13 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     /// a line (``WorkspaceCopyList/syncedRoots``).
     package var syncedRoots: [String] { copyList.syncedRoots }
 
+    /// Returns the copied lines of the list that `marks` name (``ProjectPreferences/pendingLines``): an agent
+    /// saved them while git saw their files, and what git still sees of those waits for the user's Allow,
+    /// out of new workspaces and agent copies.
+    package func markedCopyLines(_ marks: [String]) -> [String] {
+        copyList.rows(marked: marks).filter { $0.mode == .copy }.map(\.path)
+    }
+
     /// Reads the settings of a project.
     ///
     /// With `.drakkar/workspace.json` present its commands are the project's, even when it leaves one
