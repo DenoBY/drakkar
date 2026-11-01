@@ -21,6 +21,22 @@ struct NotifierTests {
         #expect(content.threadIdentifier == "tab-4")
         #expect(content.userInfo[AgentNotification.tabKey] as? String == "tab-4")
         #expect(content.userInfo[AgentNotification.kindKey] as? String == "needsYou")
+        #expect(content.userInfo[AgentNotification.noticeKey] == nil)
+    }
+
+    @Test("A notification of a notice carries the notice for the click handler")
+    func noticeContent() {
+        let notice = UUID()
+        let notification = AgentNotification(
+            kind: .backlog,
+            tabID: "tab-4",
+            title: "sundial · ws-1",
+            body: "Task added · Show the Todo count",
+            notice: notice
+        )
+        let content = UserNotifier.content(for: notification)
+        #expect(content.userInfo[AgentNotification.kindKey] as? String == "backlog")
+        #expect(content.userInfo[AgentNotification.noticeKey] as? String == notice.uuidString)
     }
 
     @Test("Every post gets a new identifier that still names its tab")

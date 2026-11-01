@@ -157,6 +157,9 @@ package final class AppStore {
     @ObservationIgnored package weak var reviews: ReviewCenter?
     /// The backlogs of the project roots, by normalized root (``backlog(for:)``).
     @ObservationIgnored var backlogs: [String: BacklogStore] = [:]
+    /// Agents' changes to backlogs told to the user, oldest first: for joining a change to its notice, for
+    /// Undo, and for a click on a macOS notification of them.
+    @ObservationIgnored var backlogNotices: [BacklogNotice] = []
     /// Counts the changes of ``subagentActivity``: the copies' rows read it with this, so a subagent's
     /// start, stop or ended session shows.
     var subagentRuns = 0
@@ -1058,16 +1061,22 @@ package final class AppStore {
     }
 
     /// The window a notice goes to: the key one, where the user looks, else the project's own.
-    private func noticeWindow(for project: ProjectStore) -> UUID? {
+    func noticeWindow(for project: ProjectStore) -> UUID? {
         if let keyWindowID, windows.contains(where: { $0.id == keyWindowID }) { return keyWindowID }
         return window(of: project)?.id
     }
 
     /// `notices` with `notice` on top: an older one of the same tab goes, and its window keeps the
     /// newest ``maxNotices``.
+    ///
+    /// The agent's state and its backlog changes are told apart: a notice of one replaces only an older notice
+    /// of the same, so the Undo of a Delete stays when the agent finishes.
     static func adding(_ notice: AgentNotice, to notices: [AgentNotice]) -> [AgentNotice] {
         var inWindow = 0
-        return ([notice] + notices.filter { $0.tabID != notice.tabID }).filter { other in
+        let replaced = { (other: AgentNotice) in
+            other.tabID == notice.tabID && other.backlog?.change == notice.backlog?.change
+        }
+        return ([notice] + notices.filter { !replaced($0) }).filter { other in
             guard other.windowID == notice.windowID else { return true }
             inWindow += 1
             return inWindow <= maxNotices
@@ -1098,9 +1107,11 @@ package final class AppStore {
         showTab(id: notice.tabID.uuidString)
     }
 
+    /// Removes the notices of a tab, but for its agent's Delete in the backlog: its Undo stays.
     private func dismissNotices(ofTab tabID: UUID) {
-        guard notices.contains(where: { $0.tabID == tabID }) else { return }
-        notices.removeAll { $0.tabID == tabID }
+        let gone = { (notice: AgentNotice) in notice.tabID == tabID && notice.backlog?.change != .deleted }
+        guard notices.contains(where: gone) else { return }
+        notices.removeAll(where: gone)
     }
 
     /// The second line of a notification.
@@ -1109,7 +1120,7 @@ package final class AppStore {
         case .needsYou: detail ?? AgentAsk.waitingLine
         case .finished: "Finished"
         case .failed: "Failed" + (detail.flatMap(failureReason).map { " · \($0)" } ?? "")
-        case .workspacesCreated: detail ?? ""
+        case .workspacesCreated, .backlog: detail ?? ""
         }
     }
 
@@ -1143,8 +1154,10 @@ package final class AppStore {
         tasks.append(
             Task { [weak self] in
                 _ = await notifier.requestAuthorization()
-                for await tabID in notifier.activations {
-                    self?.showTab(id: tabID)
+                for await activation in notifier.activations {
+                    guard let self else { return }
+                    if let notice = activation.notice, self.openBacklogNotification(notice) { continue }
+                    self.showTab(id: activation.tabID)
                 }
             }
         )

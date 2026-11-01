@@ -35,6 +35,17 @@ extension ProjectStore {
         app?.scheduleSave()
     }
 
+    /// Shows the Backlog with task `number` selected, its card beside the list.
+    package func showBacklogTask(_ number: Int) {
+        show(.backlog)
+        backlogTaskToShow = number
+    }
+
+    /// Forgets the task ``showBacklogTask(_:)`` asked for, once the Backlog selected it.
+    package func backlogTaskShown() {
+        backlogTaskToShow = nil
+    }
+
     /// Hands an event of a workspace or a Delete to the backlog of this project's root.
     func recordInBacklog(_ event: BacklogEvent) {
         rootBacklog?.record(event)

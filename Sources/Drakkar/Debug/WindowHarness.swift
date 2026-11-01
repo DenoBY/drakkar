@@ -2048,7 +2048,7 @@ private struct DemoAppState: AppStateStore {
 }
 
 private struct DemoNotifier: Notifier {
-    var activations: AsyncStream<String> { AsyncStream { _ in } }
+    var activations: AsyncStream<AgentNotification.Activation> { AsyncStream { _ in } }
     func requestAuthorization() async -> Bool { false }
     func post(_ notification: AgentNotification) async {}
     func clear(tabID: String) async {}

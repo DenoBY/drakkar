@@ -20,6 +20,7 @@ final class BacklogToolBroker {
     private struct Caller {
         let project: ProjectStore
         let workspace: WorkspaceModel
+        let tab: TabModel
         let pane: PaneModel
         let backlog: BacklogStore
     }
@@ -38,6 +39,7 @@ final class BacklogToolBroker {
         let caller = Caller(
             project: place.project,
             workspace: place.project.workspace(of: place.tab),
+            tab: place.tab,
             pane: place.pane,
             backlog: backlog
         )
@@ -46,6 +48,7 @@ final class BacklogToolBroker {
         case BacklogMCPTools.backlogGet: return get(arguments, for: caller)
         case BacklogMCPTools.backlogAdd: return await add(arguments, for: caller)
         case BacklogMCPTools.backlogUpdate: return await update(arguments, for: caller)
+        case BacklogMCPTools.backlogDelete: return await delete(arguments, for: caller)
         default: return .error("Drakkar has no tool \(tool).")
         }
     }
@@ -122,6 +125,7 @@ final class BacklogToolBroker {
                 label: addition.label,
                 projects: projects
             )
+            tell(.added, of: [BacklogNotice.Item(task: task)], by: caller)
             await caller.backlog.flush()
             return MCPToolResult(
                 text: "Added task #\(task.number) to the top of Todo.\n"
@@ -139,7 +143,7 @@ final class BacklogToolBroker {
         case .failure(let error): return .error(error.message)
         }
         let backlog = caller.backlog
-        guard backlog.task(update.number) != nil else { return .error(Self.message(.noTask(update.number))) }
+        guard let before = backlog.task(update.number) else { return .error(Self.message(.noTask(update.number))) }
         var projects: [String]?
         if let asked = update.projects {
             switch Self.projects(asked, in: caller.project) {
@@ -164,9 +168,35 @@ final class BacklogToolBroker {
         } catch {
             return .error(Self.message(error))
         }
+        if update.status == .done, before.status != .done, let done = backlog.task(update.number) {
+            tell(.done, of: [BacklogNotice.Item(task: done)], by: caller)
+        }
         await backlog.flush()
         guard let task = backlog.task(update.number) else { return .error(Self.message(.noTask(update.number))) }
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: json(of: task, for: caller, withBody: false)))
+    }
+
+    /// Deletes a task to the trash of this session, as the user's Delete: the notice's Undo puts it back.
+    private func delete(_ arguments: [String: LSPAny], for caller: Caller) async -> MCPToolResult {
+        let number: Int
+        switch BacklogToolArguments.number(arguments) {
+        case .success(let read): number = read
+        case .failure(let error): return .error(error.message)
+        }
+        let removed: (task: BacklogTask, index: Int)
+        do throws(BacklogError) {
+            removed = try caller.backlog.delete(number)
+        } catch {
+            return .error(Self.message(error))
+        }
+        tell(.deleted, of: [BacklogNotice.Item(task: removed.task, index: removed.index)], by: caller)
+        await caller.backlog.flush()
+        return MCPToolResult(text: "Deleted task #\(number) \"\(removed.task.title)\".")
+    }
+
+    /// Tells the user what the caller did to the backlog.
+    private func tell(_ change: BacklogNotice.Change, of items: [BacklogNotice.Item], by caller: Caller) {
+        app?.noteBacklog(change, of: items, by: caller.tab, in: caller.project)
     }
 
     /// What `backlog_update` changes, read before the change.

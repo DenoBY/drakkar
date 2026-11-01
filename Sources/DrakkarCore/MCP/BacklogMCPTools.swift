@@ -1,19 +1,21 @@
 import Foundation
 
-/// The backlog tools of Drakkar's MCP server: list, read, add and update the tasks of the caller's project.
+/// The backlog tools of Drakkar's MCP server: list, read, add, update and delete the tasks of the caller's project.
 ///
 /// The caller is the agent of a Drakkar pane, whichever agent it is; the backlog is that pane's project's,
 /// kept in Drakkar, not in the repository. Taking a task links it to where the caller works: its workspace,
 /// or its pane in the main checkout. A task in progress in a workspace leaves In progress only when that
-/// workspace is merged into main or deleted. Nothing here runs git but reading the caller's HEAD for Done.
+/// workspace is merged into main or deleted, and cannot be deleted before. Nothing here runs git but reading the
+/// caller's HEAD for Done.
 package enum BacklogMCPTools {
     package static let backlogList = "backlog_list"
     package static let backlogGet = "backlog_get"
     package static let backlogAdd = "backlog_add"
     package static let backlogUpdate = "backlog_update"
+    package static let backlogDelete = "backlog_delete"
 
     /// Every backlog tool name.
-    package static let names: Set<String> = [backlogList, backlogGet, backlogAdd, backlogUpdate]
+    package static let names: Set<String> = [backlogList, backlogGet, backlogAdd, backlogUpdate, backlogDelete]
 
     /// The status values the tools take and give, by status.
     package static func name(of status: BacklogStatus) -> String {
@@ -120,6 +122,18 @@ package enum BacklogMCPTools {
                         ],
                         "projects": projectsProperty,
                     ],
+                    "required": ["number"],
+                    "additionalProperties": false,
+                ]
+            ),
+            MCPTool(
+                name: backlogDelete,
+                description: "Deletes task #N from the project's backlog. The user can undo it for 2 minutes. A task "
+                    + "in progress in a workspace cannot be deleted: it leaves In progress when that workspace is "
+                    + "merged into main or deleted.",
+                inputSchema: [
+                    "type": "object",
+                    "properties": ["number": numberProperty],
                     "required": ["number"],
                     "additionalProperties": false,
                 ]

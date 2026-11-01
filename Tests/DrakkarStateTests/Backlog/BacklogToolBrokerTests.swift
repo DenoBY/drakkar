@@ -52,8 +52,17 @@ struct BacklogToolBrokerTests {
         return try JSONDecoder().decode(LSPAny.self, from: Data(line.utf8))
     }
 
-    private func add(_ fixture: Fixture, _ title: String = "Show the Todo count", label: String = "feature") async {
-        let added = await fixture.call(BacklogMCPTools.backlogAdd, ["title": .string(title), "label": .string(label)])
+    private func add(
+        _ fixture: Fixture,
+        _ title: String = "Show the Todo count",
+        label: String = "feature",
+        from pane: PaneModel? = nil
+    ) async {
+        let added = await fixture.call(
+            BacklogMCPTools.backlogAdd,
+            ["title": .string(title), "label": .string(label)],
+            from: pane
+        )
         #expect(!added.isError, "\(added.text)")
     }
 
@@ -198,5 +207,167 @@ struct BacklogToolBrokerTests {
         let task = try #require(try fixture.backlog.task(1))
         #expect(task.status == .inProgress)
         #expect(task.link == fixture.project.backlogLink(of: child))
+    }
+
+    // MARK: - Delete
+
+    @Test("backlog_delete removes the task; the notice's Undo puts it back where it was")
+    func deleteAndUndo() async throws {
+        let fixture = try await fixture()
+        await add(fixture, "Git log keeps the old branch", label: "bug")
+        await add(fixture, "Show the Todo count")
+        await add(fixture, "A workspace from an issue")
+        fixture.disk.app.notices = []
+        let result = await fixture.call(BacklogMCPTools.backlogDelete, ["number": 2])
+        #expect(!result.isError, "\(result.text)")
+        #expect(result.text == "Deleted task #2 \"Show the Todo count\".")
+        #expect(try fixture.backlog.tasks.map(\.number) == [3, 1])
+        let notice = try #require(fixture.disk.app.notices.first)
+        #expect(notice.kind == .backlog)
+        #expect(notice.title == "Task deleted")
+        #expect(notice.body == "main · Show the Todo count")
+        #expect(notice.lifetime == .seconds(120))
+
+        fixture.disk.app.undoBacklogNotice(notice)
+        #expect(try fixture.backlog.tasks.map(\.number) == [3, 2, 1])
+        #expect(fixture.disk.app.notices.isEmpty)
+        let missing = await fixture.call(BacklogMCPTools.backlogDelete, ["number": 9])
+        #expect(missing.text == "The backlog has no task #9; backlog_list shows the tasks.")
+    }
+
+    @Test("A task in progress in a workspace is not deleted, by its own agent or another; one in main is")
+    func deleteHeld() async throws {
+        let fixture = try await fixture()
+        await add(fixture, "Held by the workspace")
+        await add(fixture, "Taken in main")
+        _ = await fixture.call(
+            BacklogMCPTools.backlogUpdate,
+            ["number": 1, "status": "in_progress"],
+            from: fixture.workspacePane
+        )
+        _ = await fixture.call(BacklogMCPTools.backlogUpdate, ["number": 2, "status": "in_progress"])
+        let branch = try #require(fixture.workspace.branch)
+        for pane in [fixture.workspacePane, fixture.mainPane] {
+            let refused = await fixture.call(BacklogMCPTools.backlogDelete, ["number": 1], from: pane)
+            #expect(refused.isError)
+            #expect(
+                refused.text
+                    == "The task is in progress in workspace \(fixture.workspace.path.lastPathComponent) "
+                    + "(branch \(branch)): it leaves In progress only when that workspace is merged into main (Done) "
+                    + "or deleted (Todo)."
+            )
+        }
+        let deleted = await fixture.call(BacklogMCPTools.backlogDelete, ["number": 2])
+        #expect(!deleted.isError, "\(deleted.text)")
+        #expect(try fixture.backlog.tasks.map(\.number) == [1])
+    }
+
+    // MARK: - Notices
+
+    @Test("Changes of one kind from one agent join one notice; one Undo puts back every deleted task")
+    func joinedNotices() async throws {
+        let fixture = try await fixture()
+        let app = fixture.disk.app
+        await add(fixture, "Git log keeps the old branch", label: "bug")
+        await add(fixture, "Show the Todo count")
+        #expect(app.notices.count == 1)
+        let added = try #require(app.notices.first)
+        #expect(added.title == "Tasks added: 2")
+        #expect(added.body == "main · Git log keeps the old branch, Show the Todo count")
+        #expect(added.backlog?.shownTask == 2)
+        #expect(added.lifetime == .seconds(6))
+
+        await add(fixture, "A workspace from an issue")
+        // Another agent's change is a notice of its own.
+        await add(fixture, "From the workspace", from: fixture.workspacePane)
+        #expect(app.notices.map(\.body).first == "\(fixture.workspace.name) · From the workspace")
+        _ = await fixture.call(BacklogMCPTools.backlogDelete, ["number": 3])
+        _ = await fixture.call(BacklogMCPTools.backlogDelete, ["number": 1])
+        #expect(app.notices.map(\.title) == ["Tasks deleted: 2", "Task added", "Tasks added: 3"])
+
+        let deleted = try #require(app.notices.first { $0.title == "Tasks deleted: 2" })
+        #expect(deleted.body == "main · A workspace from an issue, Git log keeps the old branch")
+        app.undoBacklogNotice(deleted)
+        #expect(try fixture.backlog.tasks.map(\.number) == [4, 3, 2, 1])
+        // The agent's turn ending keeps the Undo of a Delete: the two are told apart.
+        _ = await fixture.call(BacklogMCPTools.backlogDelete, ["number": 4])
+        app.dismissNotice(id: try #require(app.notices.first { $0.title == "Task added" }).id)
+        #expect(app.notices.contains { $0.title == "Task deleted" })
+    }
+
+    @Test("Done is told only when a task goes to Done; other changes are not")
+    func doneNotice() async throws {
+        let fixture = try await fixture()
+        let app = fixture.disk.app
+        await add(fixture)
+        app.notices = []
+        _ = await fixture.call(BacklogMCPTools.backlogUpdate, ["number": 1, "status": "in_progress", "label": "bug"])
+        _ = await fixture.call(BacklogMCPTools.backlogUpdate, ["number": 1, "title": "Show the count"])
+        #expect(app.notices.isEmpty)
+        _ = await fixture.call(BacklogMCPTools.backlogUpdate, ["number": 1, "status": "done"])
+        _ = await fixture.call(BacklogMCPTools.backlogUpdate, ["number": 1, "status": "done", "label": "chore"])
+        #expect(app.notices.map(\.title) == ["Task done"])
+        #expect(app.notices.first?.body == "main · Show the count")
+    }
+
+    @Test("Added and done are not told while the user looks at the agent's tab; a Delete is, and stays")
+    func watchedTab() async throws {
+        let fixture = try await fixture()
+        let app = fixture.disk.app
+        let window = try #require(app.window(of: fixture.project))
+        let tab = try #require(fixture.project.tabs.first { $0.panes[fixture.mainPane.id] != nil })
+        fixture.project.activate(tab)
+        app.keyWindowID = window.id
+        #expect(app.isVisible(tab, in: fixture.project))
+        await add(fixture)
+        #expect(app.notices.isEmpty)
+        _ = await fixture.call(BacklogMCPTools.backlogDelete, ["number": 1])
+        #expect(app.notices.map(\.title) == ["Task deleted"])
+        app.keyWindowID = nil
+        app.keyWindowID = window.id
+        #expect(app.notices.map(\.title) == ["Task deleted"])
+    }
+
+    @Test("Show opens the Backlog on the task; in the background a macOS notification tells, and joins")
+    func showAndNotification() async throws {
+        let fixture = try await fixture()
+        let app = fixture.disk.app
+        let notifier = try #require(app.services.notifier as? FakeNotifier)
+        await add(fixture)
+        let notice = try #require(app.notices.first)
+        app.showBacklogNotice(notice)
+        #expect(fixture.project.mode == .backlog)
+        #expect(fixture.project.backlogTaskToShow == 1)
+        #expect(app.notices.isEmpty)
+
+        app.isActive = false
+        await add(fixture, "Git log keeps the old branch")
+        await add(fixture, "Export as CSV")
+        _ = await fixture.call(BacklogMCPTools.backlogDelete, ["number": 2])
+        #expect(app.notices.isEmpty)
+        let posted = await eventually { notifier.posted.withLock { $0.count } == 3 }
+        #expect(posted)
+        // Each post is a task of its own: they may land in any order.
+        let notifications = Dictionary(
+            notifier.posted.withLock { $0 }.map { ($0.body, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let tab = try #require(fixture.project.tabs.first { $0.panes[fixture.mainPane.id] != nil })
+        #expect(Set(notifications.values.map(\.title)) == [fixture.project.noticeTitle(of: tab)])
+        let first = try #require(notifications["Task added · Git log keeps the old branch"])
+        let joined = try #require(notifications["Tasks added: 2 · Git log keeps the old branch, Export as CSV"])
+        let deleted = try #require(notifications["Task deleted · Git log keeps the old branch"])
+        #expect(first.notice == joined.notice)
+        #expect(Set([first.kind, deleted.kind]) == [.backlog])
+
+        // A click on the Delete's notification: the Backlog, and the notice with Undo in the window.
+        fixture.project.show(.workspaces)
+        app.isActive = true
+        #expect(app.openBacklogNotification(try #require(deleted.notice)))
+        #expect(fixture.project.mode == .backlog)
+        let undo = try #require(app.notices.first)
+        #expect(undo.title == "Task deleted")
+        app.undoBacklogNotice(undo)
+        #expect(try fixture.backlog.tasks.map(\.number) == [3, 2, 1])
     }
 }

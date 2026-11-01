@@ -205,7 +205,7 @@ struct BenchProject {
 
 /// Drops notifications: the system's needs an app bundle, which a test process has not.
 struct SilentNotifier: Notifier {
-    var activations: AsyncStream<String> { AsyncStream { _ in } }
+    var activations: AsyncStream<AgentNotification.Activation> { AsyncStream { _ in } }
     func requestAuthorization() async -> Bool { false }
     func post(_ notification: AgentNotification) async {}
     func clear(tabID: String) async {}

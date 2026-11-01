@@ -65,6 +65,8 @@ package final class ProjectStore: Identifiable {
     package internal(set) var reviewPosition: ReviewPosition?
     /// Width the user dragged the Backlog's task card to, saved with the project; `nil` for the default.
     package internal(set) var backlogCardWidth: Double?
+    /// The backlog task Show on an agent's notice asked for; the Backlog selects it when it comes on screen.
+    package internal(set) var backlogTaskToShow: Int?
     /// The UNVERSIONED group of the Commit window, per copy; the window comes and goes, the fold stays
     /// while Drakkar runs.
     var commitUnversionedFolds = CopyFolds()

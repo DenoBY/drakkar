@@ -4,12 +4,14 @@ import Testing
 
 struct BacklogMCPToolsTests {
     @Test(
-        "Four backlog tools, each with an object schema; the agent finds them by adding to the backlog and taking a task"
+        "Five backlog tools, each with an object schema; the agent finds them by adding to the backlog and taking a task"
     )
     func definitions() throws {
         let tools = BacklogMCPTools.definitions()
         #expect(Set(tools.map(\.name)) == BacklogMCPTools.names)
-        #expect(BacklogMCPTools.names == ["backlog_list", "backlog_get", "backlog_add", "backlog_update"])
+        #expect(
+            BacklogMCPTools.names == ["backlog_list", "backlog_get", "backlog_add", "backlog_update", "backlog_delete"]
+        )
         for tool in tools { #expect(tool.inputSchema["type"] == "object") }
         let add = try #require(tools.first { $0.name == BacklogMCPTools.backlogAdd })
         #expect(add.description.contains("add something to the backlog"))
@@ -19,6 +21,9 @@ struct BacklogMCPToolsTests {
         #expect(update.description.contains("you, the agent"))
         #expect(update.inputSchema.value(atPath: "properties.status.enum") == ["todo", "in_progress", "done"])
         #expect(update.inputSchema["required"] == ["number"])
+        let delete = try #require(tools.first { $0.name == BacklogMCPTools.backlogDelete })
+        #expect(delete.description.contains("The user can undo it for 2 minutes."))
+        #expect(delete.inputSchema["required"] == ["number"])
     }
 
     @Test("A number is read from 12, \"12\" and \"#12\"; anything else is refused")

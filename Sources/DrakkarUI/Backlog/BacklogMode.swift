@@ -76,6 +76,17 @@ final class BacklogController {
         screen.opened = number
     }
 
+    /// Selects a task in the list, its card beside it, as Show on an agent's notice does: filters that hide it
+    /// are cleared and its group unfolds.
+    func reveal(_ number: Int) {
+        guard let task = task(number) else { return }
+        if !screen.visible(tasks).contains(where: { $0.number == number }) { screen.clearFilters() }
+        screen.folded.remove(task.status)
+        if screen.editing != number { screen.editing = nil }
+        screen.opened = nil
+        screen.selected = number
+    }
+
     /// Goes back to the list, on the same row: what Backlog in the bar and Esc do.
     func closeOpened() {
         screen.editing = nil
@@ -297,6 +308,12 @@ private final class BacklogArea: NSView {
 
     private func render() {
         let screen = controller.screen
+        if let project = controller.project, let number = project.backlogTaskToShow,
+            controller.backlog?.isLoaded == true
+        {
+            project.backlogTaskShown()
+            controller.reveal(number)
+        }
         screen.forget(missingFrom: controller.tasks)
         screen.keepSelection(in: controller.tasks)
         let opened = screen.opened

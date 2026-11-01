@@ -26,12 +26,13 @@ final class AgentNoticeStack {
         guard let window else { return }
         for notice in notices.reversed() where !shown.contains(where: { $0.id == notice.id }) {
             let view = makeView(notice)
-            view.show(in: window)
+            view.show(in: window, lifetime: notice.lifetime ?? Metrics.noticeLifetime)
             shown.append((notice.id, view))
         }
     }
 
     private func makeView(_ notice: AgentNotice) -> NoticeView {
+        if let backlog = notice.backlog { return makeBacklogView(notice, backlog) }
         // "claude created 3 workspaces" shows the parent's tab.
         let created = notice.kind == .workspacesCreated
         let dot: DotStyle =
@@ -40,6 +41,7 @@ final class AgentNoticeStack {
             case .needsYou: .waiting
             case .finished: .done
             case .failed: .error
+            case .backlog: .done
             }
         let open = NoticeLink(created ? "Show" : "Go to tab") { [weak store] in store?.openNotice(notice) }
         // What the agent asks: the verb muted, then the question, command or path; two lines at most.
@@ -57,6 +59,22 @@ final class AgentNoticeStack {
             } else {
                 NoticeView(dot: dot, title: notice.title, detail: notice.body, links: [open])
             }
+        view.pausesOnHover = true
+        view.onClose = { [weak store] in store?.dismissNotice(id: notice.id) }
+        return view
+    }
+
+    /// `Task added` and `Task done` with Show, which a click on the notice does too; `Task deleted` with Undo.
+    private func makeBacklogView(_ notice: AgentNotice, _ backlog: BacklogNotice) -> NoticeView {
+        let link =
+            backlog.change == .deleted
+            ? NoticeLink("Undo") { [weak store] in store?.undoBacklogNotice(notice) }
+            : NoticeLink("Show") { [weak store] in store?.showBacklogNotice(notice) }
+        let view = NoticeView(dot: .done, title: notice.title, detail: notice.body, links: [link])
+        if backlog.shownTask != nil {
+            view.toolTip = "Show in Backlog"
+            view.onClick = { [weak store] in store?.showBacklogNotice(notice) }
+        }
         view.pausesOnHover = true
         view.onClose = { [weak store] in store?.dismissNotice(id: notice.id) }
         return view
