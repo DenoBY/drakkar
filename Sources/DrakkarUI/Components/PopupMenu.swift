@@ -25,7 +25,7 @@ private enum MenuMetrics {
     /// The ✓ column before the icon and title, as wide as the icon's: ticked rows and rows with an icon keep
     /// their titles in one column.
     static let tickColumn: CGFloat = iconColumn
-    /// Room kept for the title when a note is long.
+    /// Room always kept for the title when a note is long.
     static let titleReserve = Scale.length(40)
     /// Font size of group rows (Recent, Local, Remote).
     static let groupFont = Scale.font(13)
@@ -1222,7 +1222,9 @@ final class MenuRowView: Surface {
             right -= MenuMetrics.moreColumn + DesignTokens.Space.s8
         }
         if let note {
-            let width = min(note.fittingWidth, max(0, right - x - MenuMetrics.titleReserve))
+            // A long note gives way to a title up to half the row: `Delete  checked out in a wor…`, not `De…`.
+            let titleRoom = max(MenuMetrics.titleReserve, min(title.fittingWidth, (right - x) / 2))
+            let width = min(note.fittingWidth, max(0, right - x - titleRoom - DesignTokens.Space.s8))
             place(note, x: right - width, height: height, width: width)
             right -= width + DesignTokens.Space.s8
         }

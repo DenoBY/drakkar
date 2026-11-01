@@ -101,9 +101,9 @@ package final class BranchRenameStore {
         log.renameRefusal(of: key)
     }
 
-    /// True when Rename can run.
+    /// True when Rename can run: a name whose check has not come yet counts, as Rename checks it first.
     package var canRename: Bool {
-        isLoaded && !isRenaming && !newName.isEmpty && !isUnchanged && check == .free && refusal == nil
+        isLoaded && !isRenaming && !newName.isEmpty && !isUnchanged && (check ?? .free) == .free && refusal == nil
     }
 
     /// Reads where the branch is checked out and what origin has of it, then checks the name.
@@ -146,13 +146,20 @@ package final class BranchRenameStore {
 
     /// Renames the branch; with the box on, on origin too.
     ///
-    /// - Returns: What happened, for the notice; `nil` when nothing was renamed and ``error`` says why.
+    /// - Returns: What happened, for the notice; `nil` when nothing was renamed and ``error`` or ``problem`` says
+    ///   why.
     package func rename() async -> BranchRenameResult? {
         guard canRename else { return nil }
         isRenaming = true
         error = nil
         errorOutput = []
         defer { isRenaming = false }
+        if check == nil {
+            // ↵ right after typing comes before the check: Rename makes it, and a taken name stops it there.
+            checking?.cancel()
+            await recheck()
+            guard check == .free else { return nil }
+        }
         do {
             return try await log.renameBranch(key, to: newName, onOrigin: checksOrigin)
         } catch {

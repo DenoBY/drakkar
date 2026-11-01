@@ -135,6 +135,27 @@ struct GitBranchRenameTests {
         withExtendedLifetime(fixture.disk) {}
     }
 
+    @Test("Rename right after typing checks the name first: a taken one stops it, a free one is renamed")
+    func renameBeforeTheCheck() async throws {
+        let fixture = try await fixture()
+        let store = BranchRenameStore(log: fixture.log, key: Self.local("spike"))
+        await store.load()
+        store.name = "feature/a"
+        #expect(store.check == nil)
+        #expect(store.canRename)
+        #expect(await store.rename() == nil)
+        #expect(store.problem != nil)
+        #expect(!store.canRename)
+        store.name = "spike-2"
+        #expect(store.check == nil)
+
+        let result = try #require(await store.rename())
+        #expect(result.title == "Renamed to spike-2")
+        let branches = try await fixture.branches(in: fixture.repo)
+        #expect(branches.contains("spike-2") && !branches.contains("spike") && branches.contains("feature/a"))
+        withExtendedLifetime(fixture.disk) {}
+    }
+
     @Test("With the box the new name goes to origin and is tracked, and the old one is deleted there")
     func onOrigin() async throws {
         let fixture = try await fixture()
