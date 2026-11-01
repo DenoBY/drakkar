@@ -216,7 +216,8 @@ package final class NoticePresenter {
     /// `✻ claude added a check · swift test` with Allow, Show and Undo.
     private func flowFace(_ changes: [FlowNotice], of notice: Notice, inHistory: Bool) -> NoticeFace {
         guard let last = changes.last else { return NoticeFace(mark: .agent(.defaultAgent), title: "") }
-        var face = NoticeFace(mark: .agent(last.agent), title: last.title, text: last.detail)
+        // The place line already names the agent's project and tab; a follow-up says what to do.
+        var face = NoticeFace(mark: .agent(last.agent), title: last.title, text: last.isProblem ? last.detail : nil)
         var actions: [NoticeAction] = []
         // Allow approves the command the title shows, so the title must show it uncut.
         if last.awaitsAllow, NoticeView.titleFits(last.title) {
