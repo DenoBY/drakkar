@@ -3,11 +3,12 @@ import DrakkarState
 import SwiftUI
 
 /// What the projects of a folder of several repositories wait for, on the folder's item: `2 projects wait
-/// for you`, then each project's Allow box, then the note about synced files with Allow all.
+/// for you`, then each project's Allow box, then the note about synced and copied files with Allow all.
 ///
 /// A box names the project as a link to its item, its commands as its own box shows them, the user's edits
-/// made there with `Your edit: Allow saves it`, then `Sync` with its synced lines git sees. With one project
-/// its Allow is the primary button and there is no Allow all.
+/// made there with `Your edit: Allow saves it`, then `Sync` with its synced lines git sees and `Copy` with the
+/// files git sees of its copied lines. With one project its Allow is the primary button and there is no
+/// Allow all.
 struct FolderWaitingList: View {
     var selection: WorkspaceSettingsSelection
     @Environment(\.settingsFonts) private var fonts
@@ -58,11 +59,16 @@ struct FolderWaitingList: View {
                     label(WorkspaceSettingsForm.syncCaption)
                     ForEach(project.waits.sync, id: \.self) { path in line(path) }
                 }
+                let copied = project.waits.copiedPaths
+                if !copied.isEmpty {
+                    label(WorkspaceSettingsForm.copyCaption)
+                    ForEach(copied, id: \.self) { path in line(path) }
+                }
             }
         )
     }
 
-    /// A command's label, or `Sync`, as the project's own box shows it.
+    /// A command's label, `Sync` or `Copy`, as the project's own box shows it.
     private func label(_ text: String) -> some View {
         Text(text)
             .font(fonts.font(DesignTokens.Text.caption))
@@ -88,13 +94,15 @@ extension WorkspaceSettingsForm {
     }
 
     /// The button of a project's box on the folder's item: Allow for its commands and lines, Ignore on this
-    /// Mac when only synced lines wait.
+    /// Mac when only lines wait.
     static func waitingAllowTitle(_ waits: ProjectWaits) -> String {
         waits.commands == nil ? ignoreTitle : "Allow"
     }
 
     /// The label over the synced lines of a project's box.
     static let syncCaption = "Sync"
+    /// The label over the files of a project's copied lines in its box, under the synced lines.
+    static let copyCaption = "Copy"
 
     /// A command that clears the user's, in one line of a box on the folder's item: `Teardown · removed`.
     static func removedCommandLine(_ label: String) -> String {
@@ -104,6 +112,6 @@ extension WorkspaceSettingsForm {
     /// Allow all under the folder's boxes.
     static let allowAllTitle = "Allow all"
 
-    /// Under the folder's boxes, beside Allow all: where synced lines go.
-    static let waitingNote = "Synced files go to .git/info/exclude on this Mac."
+    /// Under the folder's boxes, beside Allow all: where the lines go.
+    static let waitingNote = "Synced and copied files go to .git/info/exclude on this Mac."
 }
