@@ -12,8 +12,9 @@ import Foundation
 ///
 /// On the way (`MultiRepoMCPScenario+Settings.swift`) the folder's claude saves api's setup with `project`,
 /// tries it with `try_workspace_setup`, and the workspace's claude runs it with `run_workspace_setup`; after
-/// the merge it saves a setup and a synced `.env` git sees for api and web, and Allow all on the folder's item
-/// of Workspace settings allows both.
+/// the merge it saves a setup and a synced `.env` git sees for api and web, and a copied `.env.testing` git sees
+/// for api, which a workspace made before Allow lacks; Allow all on the folder's item of Workspace settings allows
+/// both, and the next workspace of api gets `.env.testing`.
 ///
 /// The stand-in claude makes each call itself (`mcp <tool> <arguments>` in `Scripts/fake-claude.sh`) with
 /// its pane's address, token and agent id, so the whole path runs: HookServer, the broker, the folder's store.
@@ -69,9 +70,12 @@ enum MultiRepoMCPScenario {
             + "\(name)'s claude runs it in api's folder of \(name); "
             + "merge_workspace stops on a conflict in web with nothing merged and names web, then merges api and web "
             + "each into its own main under the agent's title; the folder's claude saves a setup and a synced "
-            + ".env git sees for api and for web, answered waiting, the folder's item of Workspace settings shows "
-            + "2 projects wait for you with a box for each and waits in the list, Allow all allows both setups, "
-            + "puts /.env in each .git/info/exclude and the marks go back to setup; delete_workspace from the "
+            + ".env git sees for api and for web and a copied .env.testing for api, answered waiting; env-before made "
+            + "then has no .env.testing; the folder's item of Workspace settings shows "
+            + "2 projects wait for you with a box for each, api's with Copy .env.testing under Sync, and waits in the "
+            + "list, Synced and copied files go to .git/info/exclude; Allow all allows both setups, "
+            + "puts /.env in each .git/info/exclude and /.env.testing in api's, the marks go back to setup and "
+            + "env-after gets .env.testing; delete_workspace from the "
             + "folder's claude waits for that agent; once it stops, the merged \(name) goes in every project by itself"
     ) { s in
         let root = try await s.prepare("Make ivroshe without git, holding api, web and infra") {

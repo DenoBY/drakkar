@@ -16,7 +16,8 @@ import Foundation
 /// Then the synced lines (`WorkspaceSettingsScenario+Synced.swift`): the presets git ignores show synced
 /// with `claude`, `docs/` switched to synced is kept, a removed preset comes back from SUGGESTED, and a
 /// workspace's edit in `docs/` is carried into main on Merge; Ignore on this Mac under a line of the user's that git
-/// sees keeps it out of git, while the line claude saved still waits for you. Last, Allow over a setup claude saved
+/// sees keeps it out of git, while the line claude saved still waits for you; under a copied line and a copied
+/// `.env*` it hides only the files git sees, not the tracked `.env.example`. Last, Allow over a setup claude saved
 /// that the user edited without Done saves the user's text.
 ///
 /// The agent's save goes as claude sends it: `tools/call` of `save_workspace_settings` to the app's MCP
@@ -60,7 +61,10 @@ enum WorkspaceSettingsScenario {
             + "in Add file or folder brings it back as sync; a workspace's docs/ edit is carried to main on Merge "
             + "with Synced files updated: 1; todo.txt the user syncs says Visible to git, agent.env claude syncs says "
             + "Waits for you: git sees it, the link Ignore on this Mac under todo.txt puts it in .git/info/exclude "
-            + "and its warning goes; claude's next setup edited in Setup without Done shows the edit with Your edit: "
+            + "and its warning goes; seed.sql copied says Visible to git: workspaces show it as uncommitted, .env* "
+            + "with .env.example tracked says 1 file visible to git, Ignore on this Mac puts /seed.sql and only "
+            + "/.env.testing in .git/info/exclude; claude's next setup edited in Setup without Done shows the edit "
+            + "with Your edit: "
             + "Allow saves it in the box, and Allow saves the edit"
     ) { s in
         let repo = try await s.prepare("Make shop that ignores vendor/, with a vendor/ of its own") {
@@ -138,6 +142,7 @@ enum WorkspaceSettingsScenario {
         try await syncedPresets(window: window, s: s)
         try await syncedMerge(project: project, repo: repo, window: window, s: s)
         try await visibleToGitRows(project: project, repo: repo, workspace: workspace, window: window, s: s)
+        try await visibleToGitCopyRows(project: project, repo: repo, window: window, s: s)
         try await allowEditedSetup(project: project, workspace: workspace, window: window, s: s)
     }
 
