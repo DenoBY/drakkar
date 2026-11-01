@@ -50,7 +50,6 @@ package final class BranchRenameStore {
     @ObservationIgnored private var target: BranchRenameTarget?
     @ObservationIgnored private var facts: [BranchOriginFacts] = []
     @ObservationIgnored private var checking: Task<Void, Never>?
-    @ObservationIgnored private var generation = 0
 
     /// How long typing pauses before the name is checked; git is asked each time.
     static let checkDelay: Duration = .milliseconds(250)
@@ -133,14 +132,13 @@ package final class BranchRenameStore {
 
     /// Checks the name as typed now, here and, with the box on, on origin.
     package func recheck() async {
-        generation += 1
-        let current = generation
         let name = newName
         let onOrigin = checksOrigin
         guard let target, !name.isEmpty, name != branch else { return }
         let result = await log.checkName(name, of: target, facts: facts, onOrigin: onOrigin)
-        // Re-check after await: a newer check may have started meanwhile, or this one been cut short.
-        guard current == generation, !Task.isCancelled else { return }
+        // Re-check after await: the name or box may have changed meanwhile. A check of the same name and box,
+        // even one that overlapped another, is kept: dropping it left no check until the other came back.
+        guard name == newName, onOrigin == checksOrigin else { return }
         checked = NameCheck(name: name, onOrigin: onOrigin, result: result)
     }
 
