@@ -12,9 +12,7 @@ import SwiftUI
 /// footers (`padding: 0 16px`) with 28-point bordered buttons (`padding: 0 10px`); the right side's
 /// head `padding: 14px 20px 10px`, a 74-point label column with `gap: 8px 12px`, `padding: 2px 20px
 /// 14px`; 32-point tabs (`padding: 0 12px`, `gap: 6px`, up to 240 wide, a 2-point accent line on
-/// the current one, a 30-point +); a 26-point script bar; the Allow box `margin: 0 20px 12px`; the
-/// Undo notice 400 wide, 16 from the right and 42 from the
-/// bottom, above the footers.
+/// the current one, a 30-point +); a 26-point script bar; the Allow box `margin: 0 20px 12px`.
 enum FlowsSettingsMetrics {
     static let headInsets = EdgeInsets(
         top: Scale.length(16),
@@ -114,18 +112,6 @@ enum FlowsSettingsMetrics {
         bottom: Scale.length(12),
         trailing: Scale.length(20)
     )
-    static let noticeWidth = Scale.length(400)
-    static let noticeInsets = EdgeInsets(
-        top: Scale.length(10),
-        leading: Scale.length(14),
-        bottom: Scale.length(10),
-        trailing: Scale.length(8)
-    )
-    static let noticeRight = Scale.length(16)
-    static let noticeBottom = footerHeight
-    static let noticeDot: CGFloat = 8
-    static let noticeClose: CGFloat = 22
-    static let noticeIcon: CGFloat = 12
     static let flowMenuWidth = Scale.length(300)
     static let importMenuWidth = Scale.length(330)
     static let projectsWidth = Scale.length(320)

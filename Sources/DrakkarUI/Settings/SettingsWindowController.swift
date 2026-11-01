@@ -67,8 +67,6 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         window?.makeFirstResponder(nil)
         model.openMenu = nil
         model.recording = nil
-        // The Undo notice goes with the window: a removed plugin's copy is let go then.
-        Task { [model] in await model.flowsPage.dismissDeletion(flows: model.app.flows) }
     }
 }
 

@@ -568,25 +568,25 @@ extension FlowsPageTests {
         #expect(flows.flow("default")?.line("only-plan") == nil)
         #expect(page.selection == .line("plan"))
         #expect(page.isExpanded(planning, in: "default"))
-        #expect(page.lastDeletion?.title == "Deleted “Only the plan while planning”")
-        #expect(page.lastDeletion?.detail == nil)
-        #expect(page.lastDeletion?.flow == "default")
+        #expect(flows.deletions.pending.last?.deletion.title == "Deleted “Only the plan while planning”")
+        #expect(flows.deletions.pending.last?.deletion.detail == nil)
+        #expect(flows.deletions.pending.last?.deletion.flow == "default")
 
-        try await page.undoDeletion(flows: flows)
+        try await Self.undoLast(page, flows: flows)
         #expect(flows.flow("default")?.lines.map(\.id) == Self.defaultFlow.lines.map(\.id))
         #expect(page.selection == .line("only-plan"))
-        #expect(page.lastDeletion == nil)
+        #expect(flows.deletions.pending.isEmpty)
         // Its late saves write again.
         #expect(page.mayWrite(FlowEditorAddress(flow: "default", line: "only-plan")))
 
         // A whole skill: then the first line of the flow, wherever it is.
         try await page.delete(.line("plan"), in: "default", flows: flows)
         #expect(page.selection == .line("plan-mode"))
-        try await page.undoDeletion(flows: flows)
+        try await Self.undoLast(page, flows: flows)
         #expect(page.selection == .line("plan"))
     }
 
-    @Test("Undo shows the flow it was deleted from; a failed Undo takes the offer down")
+    @Test("Undo shows the flow it was deleted from; a failed Undo takes the offer down and says why")
     func undoInOtherFlow() async throws {
         let flows = FlowsStore(
             store: FakeFlowStore([Self.defaultFlow, Self.strictFlow]),
@@ -607,16 +607,18 @@ extension FlowsPageTests {
                 in: "strict-review"
             )
         )
-        try await page.undoDeletion(flows: flows)
+        try await Self.undoLast(page, flows: flows)
         #expect(page.flow == "default")
         #expect(page.selection == .line("keep-clean"))
 
         try await page.delete(.line("keep-clean"), in: "default", flows: flows)
         try await flows.saveLine(Self.defaultFlow.lines[0], in: "default", approvedByUser: true)
         await #expect(throws: FlowStoreError.changedSince(flow: "default", line: "keep-clean")) {
-            try await page.undoDeletion(flows: flows)
+            try await Self.undoLast(page, flows: flows)
         }
-        #expect(page.lastDeletion == nil)
+        #expect(flows.deletions.pending.isEmpty)
+        #expect(page.importNote?.flow == "default")
+        #expect(page.importNote?.isProblem == true)
     }
 
     @Test(
@@ -633,17 +635,17 @@ extension FlowsPageTests {
         let shown = try #require(flow.line("plan"))
 
         try await page.delete(.file(line: "plan", path: "SKILL.md"), in: "default", flows: flows)
-        #expect(page.lastDeletion == nil)
+        #expect(flows.deletions.pending.isEmpty)
         try await page.delete(.file(line: "plan", path: "critic-code.md"), in: "default", flows: flows)
         #expect(page.selection == .file(line: "plan", path: "SKILL.md"))
         #expect(page.tab == "SKILL.md")
-        #expect(page.lastDeletion?.title == "Deleted critic-code.md")
-        #expect(page.lastDeletion?.detail == "Moved to the Trash.")
+        #expect(flows.deletions.pending.last?.deletion.title == "Deleted critic-code.md")
+        #expect(flows.deletions.pending.last?.deletion.detail == "Moved to the Trash.")
         #expect(!page.mayWrite(address))
         try await page.saveText("# Changed", at: address, shown: shown, flows: flows)
         #expect(Self.files(of: "plan", in: flows) == ["critic-intent.md"])
 
-        try await page.undoDeletion(flows: flows)
+        try await Self.undoLast(page, flows: flows)
         #expect(Self.files(of: "plan", in: flows) == ["critic-code.md", "critic-intent.md"])
         #expect(page.selection == .file(line: "plan", path: "critic-code.md"))
         #expect(page.tab == "critic-code.md")
@@ -661,19 +663,17 @@ extension FlowsPageTests {
         #expect(flow.sets.isEmpty)
         #expect(flow.lines.count == Self.defaultFlow.lines.count)
         #expect(page.selection == .line("plan"))
-        #expect(page.lastDeletion?.title == "Deleted the set “Planning”; its lines stay")
+        #expect(flows.deletions.pending.last?.deletion.title == "Deleted the set “Planning”; its lines stay")
         #expect(page.setToSave(FlowSet(id: "planning", name: "P"), in: flow) == nil)
 
-        try await page.undoDeletion(flows: flows)
+        try await Self.undoLast(page, flows: flows)
         #expect(flows.flow("default")?.sets.map(\.id) == ["planning"])
         #expect(flows.flow("default")?.line("plan")?.set == "planning")
         #expect(page.selection == .set("planning"))
         #expect(page.setToSave(FlowSet(id: "planning", name: "P"), in: try #require(flows.flow("default"))) != nil)
     }
 
-    @Test(
-        "A removed plugin keeps its copy while its Undo is offered; Undo brings it back, a later deletion or closing the notice drops the copy"
-    )
+    @Test("A removed plugin keeps its copy while its Undo works; Undo brings it back with its record")
     func removeAndUndoPlugin() async throws {
         let imports = FakeFlowImports([Self.teamPlugin()])
         let flows = FlowsStore(
@@ -689,27 +689,19 @@ extension FlowsPageTests {
         try await page.delete(.plugin("team"), in: "strict-review", flows: flows)
         #expect(flows.flow("strict-review")?.line("team") == nil)
         #expect(page.selection == .line("release-notes"))
-        #expect(page.lastDeletion?.title == "Removed team-conventions from Strict review")
+        #expect(flows.deletions.pending.last?.deletion.title == "Removed team-conventions from Strict review")
         #expect(flows.importedPlugins.count == 1)
-        try await page.undoDeletion(flows: flows)
+        try await Self.undoLast(page, flows: flows)
         #expect(flows.flow("strict-review")?.line("team") != nil)
         #expect(page.selection == .plugin("team"))
         #expect(imports.removed.withLock { $0 }.isEmpty)
 
         // The plugin's own line deletes as a plugin too.
         try await page.delete(.line("team"), in: "strict-review", flows: flows)
-        try await page.delete(.line("ctx"), in: "strict-review", flows: flows)
-        #expect(imports.removed.withLock { $0 } == ["team-conventions"])
-        #expect(flows.importedPlugins.isEmpty)
-
-        imports.plugins.withLock { $0 = [Self.teamPlugin()] }
-        await flows.reloadImports()
-        try await page.undoDeletion(flows: flows)
-        try await flows.saveLine(try #require(Self.strictFlow.line("team")), in: "strict-review", approvedByUser: true)
-        try await page.delete(.plugin("team"), in: "strict-review", flows: flows)
-        await page.dismissDeletion(flows: flows)
-        #expect(page.lastDeletion == nil)
-        #expect(imports.removed.withLock { $0 } == ["team-conventions", "team-conventions"])
+        #expect(flows.deletions.pending.last?.deletion.title == "Removed team-conventions from Strict review")
+        try await Self.undoLast(page, flows: flows)
+        #expect(flows.flow("strict-review")?.line("team") != nil)
+        #expect(imports.removed.withLock { $0 }.isEmpty)
     }
 
     @Test("A plugin removed from two flows one after the other keeps its copy while the second Undo is offered")
@@ -729,7 +721,7 @@ extension FlowsPageTests {
         try await page.delete(.plugin("team"), in: "strict-review", flows: flows)
         try await page.delete(.plugin("team"), in: "other", flows: flows)
         #expect(imports.removed.withLock { $0 }.isEmpty)
-        try await page.undoDeletion(flows: flows)
+        try await Self.undoLast(page, flows: flows)
         #expect(flows.flow("other")?.line("team") != nil)
         #expect(flows.importedPlugins.count == 1)
     }

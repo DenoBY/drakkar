@@ -128,6 +128,10 @@ package final class SettingsModel {
         // Fonts whose names start with a dot are the system's private ones.
         let others = families.filter { !$0.hasPrefix(".") && $0 != DesignTokens.Font.mono }.sorted()
         monospacedFonts = [DesignTokens.Font.mono] + others
+        // Undo of a deletion comes from its notice, whether Settings is open or not.
+        app.flows.deletions.onUndo = { [weak flowsPage, dialect = app.flows.dialect] deletion, failure in
+            flowsPage?.noteUndo(of: deletion, failure: failure, dialect: dialect)
+        }
     }
 
     var settings: Settings { app.settings }
