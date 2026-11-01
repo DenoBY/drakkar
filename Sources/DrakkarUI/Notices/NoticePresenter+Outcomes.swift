@@ -364,7 +364,7 @@ extension NoticePresenter {
     }
 
     /// `Renamed to feature/b`, the old name and where the rename went; when origin refused, a yellow dot, git's
-    /// answer as a red line and Retry on origin.
+    /// answer as a red line and Retry on origin, `Retrying…` while it runs.
     func renamedFace(_ result: BranchRenameResult, of notice: Notice, inHistory: Bool) -> NoticeFace {
         var face = NoticeFace(
             mark: .dot(result.retry == nil ? .done : .waiting),
@@ -373,8 +373,8 @@ extension NoticePresenter {
         )
         face.alert = result.alert
         if let retry = result.retry, let project = project(of: notice), hooks?.retryBranchRename != nil {
-            let link = action("Retry on origin", .undo, of: notice) { [weak hooks] in
-                hooks?.retryBranchRename?(project, retry)
+            let link = action("Retry on origin", running: "Retrying…", .undo, of: notice) { [weak hooks] in
+                await hooks?.retryBranchRename?(project, retry) ?? false
             }
             face.links = links([link], of: notice, inHistory)
         }

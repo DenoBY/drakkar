@@ -149,6 +149,14 @@ package nonisolated struct NoticeClock: Sendable {
     )
 }
 
+/// Work an action of a notice started that goes on after the click, such as Retry.
+package enum NoticeActionWork: Sendable, Hashable {
+    /// It goes on: the notice's actions wait for it.
+    case running
+    /// It went through and told its outcome in a notice of its own: the notice's actions are spent.
+    case done
+}
+
 /// One notification of Drakkar: in a window's stack, or a row of the history once it left.
 package struct Notice: Identifiable, Sendable, Hashable {
     /// Stable for the notice's life, joins included: a macOS banner and a click on it refer to it.
@@ -174,6 +182,9 @@ package struct Notice: Identifiable, Sendable, Hashable {
     package var actionsUntil: ContinuousClock.Instant?
     /// True once its Undo went through: the history shows `Undone` instead.
     package var isUndone = false
+    /// Work one of its actions started, such as Retry; `nil` before any and after one failed, so it can run
+    /// again.
+    package var actionWork: NoticeActionWork?
     /// How long the thing its actions act on lasts, such as a deleted task's Undo.
     var domainDeadline: ContinuousClock.Instant?
     /// True while it counts in the bell's number: missed and not yet looked at in the history.

@@ -435,6 +435,19 @@ struct NoticeCenterTests {
         #expect(center.missedCount == 0)
     }
 
+    @Test("Actions stay live while work an action started runs and after it failed; spent once it went through")
+    func actionWork() {
+        let id = post(undoNotice())
+        advance(8.1)
+        center.setActionWork(.running, of: id)
+        #expect(center.notice(id)?.actionWork == .running)
+        #expect(center.notice(id).map { center.actionsLive($0) } == true)
+        center.setActionWork(nil, of: id)
+        #expect(center.notice(id).map { center.actionsLive($0) } == true)
+        center.setActionWork(.done, of: id)
+        #expect(center.notice(id).map { center.actionsLive($0) } == false)
+    }
+
     @Test("Actions end once the thing they act on is gone")
     func actionsFollowTheDomain() {
         let domain = FakeDomain()

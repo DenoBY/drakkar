@@ -103,9 +103,12 @@ package final class NoticeCenter {
     }
 
     /// Returns true while the actions of `notice` can run: in the stack, or in the history until
-    /// ``Notice/actionsUntil``, and never after an Undo or once the thing they act on is gone.
+    /// ``Notice/actionsUntil``, and never after an Undo, after work an action started went through, or once the
+    /// thing they act on is gone.
     package func actionsLive(_ notice: Notice) -> Bool {
-        guard !notice.isUndone, domain?.canAct(on: notice.content) != false else { return false }
+        guard !notice.isUndone, notice.actionWork != .done, domain?.canAct(on: notice.content) != false else {
+            return false
+        }
         let now = clock.now()
         guard let until = notice.leftAt == nil ? notice.domainDeadline : notice.actionsUntil else {
             return notice.leftAt == nil
@@ -370,6 +373,20 @@ package final class NoticeCenter {
             history[index].isMissed = false
             history[index].countsAsMissed = false
             if undone { history[index].isUndone = true }
+        }
+    }
+
+    /// Records that work an action of notice `id` started goes on, or how it ended, in the stack or the history.
+    ///
+    /// - Parameters:
+    ///   - work: ``NoticeActionWork/running`` while it goes on, ``NoticeActionWork/done`` once it went
+    ///     through, `nil` once it failed, so the action can run again.
+    ///   - id: The notice.
+    package func setActionWork(_ work: NoticeActionWork?, of id: UUID) {
+        if let (window, index) = locate(id) {
+            stacks[window]?[index].actionWork = work
+        } else if let index = history.firstIndex(where: { $0.id == id }) {
+            history[index].actionWork = work
         }
     }
 

@@ -60,7 +60,7 @@ package final class GitFeature {
             self?.undoBranchDeletion(undo, in: project, notice: notice)
         }
         hooks.retryBranchRename = { [weak self] project, retry in
-            self?.retryBranchRename(retry, in: project)
+            await self?.retryBranchRename(retry, in: project) ?? false
         }
         hooks.tabIcons[CommitDiffStore.tabKind] = .commit
         hooks.tabContent[CommitDiffStore.tabKind] = { [weak self] project, _ in
