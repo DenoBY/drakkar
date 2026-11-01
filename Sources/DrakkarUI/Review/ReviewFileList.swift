@@ -184,7 +184,7 @@ package final class ReviewFileList: Surface {
         isLoading: Bool = false
     ) {
         noFiles.isHidden = !files.isEmpty || isLoading || shows.agentFiles
-        let total = "\(tracked)"
+        let total = ReviewNaming.plural(tracked, "file", "files")
         if count.stringValue != total {
             count.stringValue = total
             needsLayout = true

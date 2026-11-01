@@ -82,7 +82,7 @@ final class TreeRowLook {
     }
 
     let kind: Kind
-    let depth: Int
+    var depth: Int
     /// Open or closed, for a row that folds; `nil` for a file.
     let folds: Bool?
     let name: TreeRowText

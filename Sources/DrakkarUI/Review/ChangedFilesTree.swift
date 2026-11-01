@@ -237,7 +237,20 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
             collapsed: collapsed,
             openUnversioned: shown.openUnversioned
         )
-        looks = rows.map { look($0, shown: shown) }
+        // UNVERSIONED stands at the section's edge, not as a folder of the tree: its files and folders start
+        // where the tracked ones do, a level up from the depth the tree gives them.
+        var groupDepth: Int?
+        looks = []
+        for row in rows {
+            switch row {
+            case .unversioned(_, let depth, _): groupDepth = depth
+            case .project: groupDepth = nil
+            case .folder, .file: break
+            }
+            let drawn = look(row, shown: shown)
+            if let groupDepth, drawn.depth > groupDepth { drawn.depth -= 1 }
+            looks.append(drawn)
+        }
         indexByKey = [:]
         for (index, row) in rows.enumerated() where indexByKey[row.key] == nil { indexByKey[row.key] = index }
         let height = contentHeight
@@ -465,8 +478,8 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         let rect = rowRect(index)
         let x = point.x - rect.minX
         switch row {
-        case .folder(_, _, let depth, _, _):
-            if count >= 2 || TreeRowPainter.isOnChevron(x, depth: depth) { clickToggle(key) } else { clickSelect(key) }
+        case .folder:
+            if count >= 2 || TreeRowPainter.isOnChevron(x, depth: looks[index].depth) { clickToggle(key) } else { clickSelect(key) }
         case .unversioned:
             // Not a row to select: the second click of a double click does nothing, or the group would fold back.
             if count == 1 { toggle(key) }
