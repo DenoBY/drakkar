@@ -295,6 +295,8 @@ extension WorkspaceSettingsScenario {
         }
     }
 
+    /// Copied lines of the user's own that git sees warn, and Ignore on this Mac hides only their files.
+    ///
     /// A copied line of the user's own git sees says `Visible to git: workspaces show it as uncommitted`; the
     /// default line `.env*`, shown once it finds a file, with `.env.example` tracked and `.env.testing` neither
     /// tracked nor ignored, says

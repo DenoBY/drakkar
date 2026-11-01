@@ -12,9 +12,9 @@ import Foundation
 /// workspace made then has no `.env.testing`; Allow all on the folder's item allows both, and the next workspace
 /// gets it.
 extension MultiRepoMCPScenario {
-    /// The head of the box over a setup the agent saved.
     /// The note beside Allow all.
     private static let waitingNote = "Synced and copied files go to .git/info/exclude on this Mac."
+    /// The head of the box over a setup the agent saved.
     private static let agentChangedSetup = "The agent changed the setup. It runs only after you allow it:"
     /// The notice create_workspaces left for api, never set up then.
     private static let apiNotSetUp = "Workspaces of api aren’t set up"
@@ -167,6 +167,8 @@ extension MultiRepoMCPScenario {
         await s.shot("setup-run", of: window)
     }
 
+    /// Allow all on the folder's item allows what the agent saved for api and web, copied lines too.
+    ///
     /// The folder's claude saves a setup and a synced `.env` git sees for api and for web, and a copied
     /// `.env.testing` git sees for api, each answered as waiting; a workspace of api made then has no
     /// `.env.testing`. The folder's item of Workspace settings shows a box for each, api's with `Copy` and

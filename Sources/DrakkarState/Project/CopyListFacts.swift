@@ -26,13 +26,16 @@ package struct CopyListFacts: Sendable, Hashable {
     package var syncable: Set<String>
     /// Every preset, in the agents' order.
     package var presets: [PresetFacts]
-    /// The normalized paths of the presets and one-path lines asked about that the main checkout has and
-    /// git neither tracks nor ignores: synced, new workspaces do not get them. A copied line's own files are
+    /// The presets and one-path lines git sees: synced, new workspaces do not get them.
+    ///
+    /// Their normalized paths, of those asked about that the main checkout has and git neither tracks nor
+    /// ignores. A copied line's own files are
     /// ``copyVisibleToGit``.
     package var visibleToGit: Set<String>
-    /// The untracked files and folders each copied line brings into new workspaces that git does not
-    /// ignore, by the line as written (``WorkspaceFileTools/visibleCopyPaths(_:in:)``): an agent there may
-    /// commit them. A line without such files is not here.
+    /// The files git sees of each copied line, by the line as written: an agent may commit them.
+    ///
+    /// The untracked files and folders the line brings into new workspaces that git does not ignore
+    /// (``WorkspaceFileTools/visibleCopyPaths(_:in:)``). A line without such files is not here.
     package var copyVisibleToGit: [String: [String]]
     /// Those of ``visibleToGit`` that are synced lines an agent saved
     /// (``WorkspaceSettingsSnapshot/pendingSync``): they wait for the user's Allow.

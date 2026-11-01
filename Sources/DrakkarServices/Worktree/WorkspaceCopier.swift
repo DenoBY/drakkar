@@ -110,8 +110,9 @@ struct WorkspaceCopier: Sendable {
         return Self.wholeEntries(GitParser.paths(result.stdoutText))
     }
 
-    /// Leaves out the files of the `marked` lines git sees: an agent saved those lines, and until the user's
-    /// Allow keeps the files out of git on this Mac, an agent in the workspace could commit them. What git
+    /// Leaves out the files of the `marked` lines git sees.
+    ///
+    /// An agent saved those lines, and until the user's Allow keeps the files out of git on this Mac, an agent in the workspace could commit them. What git
     /// ignores of them is copied; a line git sees nothing of now, such as one whose file went into
     /// `.gitignore`, is copied whole. A file inside a folder another line copies whole comes with that folder.
     ///

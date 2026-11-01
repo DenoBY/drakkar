@@ -390,9 +390,10 @@ extension ProjectStore {
         return true
     }
 
-    /// Ignore on this Mac of a copied line: adds `/<path>` for each of its files git sees to the
-    /// repository's `info/exclude`, as ``ignoreOnThisMac(_:)`` does for a synced root. The line itself is
-    /// not written: for `.env*` a tracked `.env.example` stays in git, and a file it finds later is seen
+    /// Ignore on this Mac of a copied line: hides the files git sees of it.
+    ///
+    /// Adds `/<path>` for each of them to the repository's `info/exclude`, as ``ignoreOnThisMac(_:)`` does
+    /// for a synced root. The line itself is not written: for `.env*` a tracked `.env.example` stays in git, and a file it finds later is seen
     /// again.
     ///
     /// The line, if an agent saved it, no longer waits for Allow once every path is written.

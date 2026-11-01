@@ -442,7 +442,8 @@ struct WorktreeManagerTests {
         #expect(project.repo.read("vendor/lib.php", in: held.workspace.path) == "lib\n")
         #expect(held.failedCopies.isEmpty)
 
-        try await WorkspaceFiles.excludePath(".env.testing", excludeFile: project.url.appending(path: ".git/info/exclude"))
+        let exclude = project.url.appending(path: ".git/info/exclude")
+        try await WorkspaceFiles.excludePath(".env.testing", excludeFile: exclude)
         let allowed = try await create(WorkspaceOptions(name: "allowed"), in: project)
         #expect(project.repo.read(".env.testing", in: allowed.workspace.path) == "TEST=1\n")
     }

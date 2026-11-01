@@ -254,10 +254,12 @@ final class WorkspaceSettingsToolBroker {
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(json)))
     }
 
-    /// Saves in the preferences: each command the agent changed waits in
-    /// ``ProjectPreferences/pendingCommands``, beside the user's own, which stay as they are; the copy
-    /// list replaces the user's, presets it does not name aside, and the lines in `waiting`, but those already
-    /// the user's own, wait in ``ProjectPreferences/pendingLines``. Beside an agent's copy-list file, which
+    /// Saves the agent's settings in the preferences.
+    ///
+    /// Each command the agent changed waits in ``ProjectPreferences/pendingCommands``, beside the user's
+    /// own, which stay as they are; the copy list replaces the user's, presets it does not name aside, and
+    /// the lines in `waiting`, but those already the user's own, wait in ``ProjectPreferences/pendingLines``.
+    /// Beside an agent's copy-list file, which
     /// holds the copied lines new workspaces get, the copied ones do not.
     private func saveOnThisMac(
         _ arguments: WorkspaceSettingsArguments,

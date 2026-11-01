@@ -278,7 +278,8 @@ struct WorkspaceSettingsToolTests {
             + ".git/info/exclude on this Mac and is copied into new workspaces. Until then new workspaces and agent "
             + "copies do not get it."
         #expect(
-            answer["waiting"] == [["path": ".env*", "mode": "copy", "files": [".env.testing"], "reason": .string(waits)]]
+            answer["waiting"]
+                == [["path": ".env*", "mode": "copy", "files": [".env.testing"], "reason": .string(waits)]]
         )
         #expect(fixture.preferences.copyPaths == ["own.txt", ".env*", "vendor/"])
         #expect(fixture.preferences.pendingLines == [".env*"])

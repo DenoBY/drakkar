@@ -192,7 +192,9 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
             guard !copied.isEmpty else { return [:] }
             return try await copier.visibleUntracked(lines, among: copied, in: project)
         } catch {
-            Self.log.error("Cannot tell what git sees of the copy list: \(String(describing: error), privacy: .private)")
+            Self.log.error(
+                "Cannot tell what git sees of the copy list: \(String(describing: error), privacy: .private)"
+            )
             return nil
         }
     }
