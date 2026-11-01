@@ -123,6 +123,8 @@ package final class AppStore {
     ///
     /// Not saved: the question comes back after a relaunch, and closing the project does not bring it back.
     package internal(set) var postponedLanguageServers: Set<String> = []
+    /// Every notification: the windows' stacks, the history behind the bell, the missed count.
+    package let noticeCenter = NoticeCenter()
     /// The flows, which project follows which, and the plugins built from them.
     package let flows: FlowsStore
     /// Runs the checks of the flows when the agents' hooks post them.

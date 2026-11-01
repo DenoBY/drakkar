@@ -1,0 +1,275 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+/// What an agent's state tells: it needs the user, finished, failed, or created workspaces.
+package struct AgentStateNotice: Sendable, Hashable {
+    /// Never ``AgentNotification/Kind/backlog``: backlog changes are ``NoticeContent/backlog(_:)``.
+    package var kind: AgentNotification.Kind
+    /// The project and tab, the title of the macOS banner.
+    package var place: String
+    /// What the agent asks, did or created.
+    package var body: String
+    /// What the agent asks, for a notice of an agent that needs the user.
+    package var ask: AgentAsk?
+
+    package init(kind: AgentNotification.Kind, place: String, body: String, ask: AgentAsk? = nil) {
+        self.kind = kind
+        self.place = place
+        self.body = body
+        self.ask = ask
+    }
+}
+
+/// A notice of a language server of the editor.
+package enum LanguageServerNotice: Sendable, Hashable {
+    /// The server is missing; `message` is its ``LanguageServerSpec/notInstalledMessage``, which may name
+    /// the command that installs it.
+    case notInstalled(name: String, message: String)
+    /// The server stopped and stays stopped.
+    case stopped(name: String, reason: String)
+}
+
+/// A notice with no data of its own beyond its words.
+package struct NoticeMessage: Sendable, Hashable {
+    /// The mark in front of the title.
+    package enum Tone: Sendable, Hashable {
+        case done
+        case waiting
+        case error
+        /// Work that goes on.
+        case working
+    }
+
+    package var tone: Tone
+    package var title: String
+    package var detail: String?
+    /// Red lines under the text, such as what git refused, a line each.
+    package var alert: String?
+
+    package init(_ tone: Tone, title: String, detail: String? = nil, alert: String? = nil) {
+        self.tone = tone
+        self.title = title
+        self.detail = detail
+        self.alert = alert
+    }
+}
+
+/// Several changes of one agent's tab folded into one notice: `claude made changes ×6`.
+package struct NoticeBurst: Sendable, Hashable {
+    /// The notices folded in, oldest first; each goes to the history as its own row.
+    package var members: [Notice]
+}
+
+/// What a notice tells, kind by kind, with the data its actions need.
+///
+/// It holds values only: the UI turns it into words and runs its actions.
+package enum NoticeContent: Sendable, Hashable {
+    /// An agent needs the user, finished, failed, or created workspaces.
+    case agent(AgentStateNotice)
+    /// An agent's changes of one kind to the backlog; joins add their tasks.
+    case backlog(BacklogNotice)
+    /// An agent's changes to the flows, oldest first; Allow notices are never joined, so they hold one.
+    case flow([FlowNotice])
+    /// A notice about a project's workspace settings.
+    case workspace(WorkspaceNotice)
+    /// The teardown the trash purge ran for a deleted workspace.
+    case teardown(TeardownNotice)
+    /// The hook server lost its port, listens again, or agents lost Drakkar's tools.
+    case hookServer(HookServerNotice.Kind)
+    /// An outcome of a project's work that has no place of its own.
+    case project(ProjectNotice)
+    /// An outcome of Review: a push, a merge, a delete.
+    case review(ReviewNotice)
+    /// A carry of a workspace's agent files that wrote something or left a conflict.
+    case agentFilesCarry(AgentFilesCarryNotice)
+    /// A message of Welcome, such as a folder that is gone.
+    case welcome(String)
+    /// A newer Drakkar is out.
+    case update(AvailableUpdate)
+    /// The outcome of a git action in one repository.
+    case gitAction(GitActionReport)
+    /// The outcome of a git action across the projects of a folder of several repositories.
+    case projectsReport(ProjectsReport)
+    /// Branches deleted from the Git log.
+    case branchesDeleted(BranchDeletionResult)
+    /// An Undo of deleted branches that git partly refused.
+    case branchesRestored(BranchRestoreResult)
+    /// Text went to the pasteboard; a later copy replaces it.
+    case copied(title: String, detail: String)
+    /// A program in a terminal asked for a notification (OSC 9 or 777).
+    case terminal(title: String, body: String)
+    /// A language server is missing or stopped.
+    case languageServer(LanguageServerNotice)
+    /// The user deleted something on Settings › Flows; Undo brings it back.
+    case flowDeleted(FlowDeletion)
+    /// The user deleted a task in Backlog; Undo puts it back at `index`.
+    case taskDeleted(BacklogTask, index: Int)
+    /// Words only, such as `File not found` or `Updating 3 projects…`.
+    case message(NoticeMessage)
+    /// Changes of one agent's tab folded into one notice.
+    case burst(NoticeBurst)
+
+    /// True when leaving without a reaction makes the notice missed: it has an action, or it is an agent's
+    /// state or a terminal's notification.
+    package var awaitsReaction: Bool {
+        switch self {
+        case .agent, .backlog, .flow, .workspace, .terminal, .flowDeleted, .taskDeleted, .burst, .update:
+            true
+        case .teardown(let notice):
+            switch notice.kind {
+            case .failed: true
+            case .running, .erasing, .erased, .leftover: false
+            }
+        case .hookServer(let kind): kind.isLost
+        case .project(let notice):
+            switch notice {
+            case .gitInitialized, .removedMerged, .removedCopies: true
+            case .failure, .done: false
+            }
+        case .review(let notice): Self.awaitsReaction(notice)
+        case .agentFilesCarry(let carry): !carry.carry.conflicts.isEmpty
+        case .gitAction(let report): report.showsCommits || report.keptStash != nil
+        case .projectsReport(let report): report.lines.contains { $0.outcome == .changed }
+        case .branchesDeleted(let result): result.undo != nil
+        case .languageServer(let notice):
+            if case .notInstalled = notice { true } else { false }
+        case .welcome, .branchesRestored, .copied, .message: false
+        }
+    }
+
+    private static func awaitsReaction(_ notice: ReviewNotice) -> Bool {
+        switch notice {
+        case .pushed, .pullRequestOpened, .merged, .keptAgentFiles: true
+        case .deleted(_, _, let teardownFailed, _, let undo): teardownFailed || undo != nil
+        case .groupFinished(let report): !report.succeeded || report.undo != nil
+        case .failure, .done, .rolledBack, .changedOnDisk: false
+        }
+    }
+
+    /// The lifetime a notice of this kind gets unless its poster says otherwise.
+    var defaultLifetime: NoticeLifetime {
+        switch self {
+        case .copied: .reply
+        default: .standard
+        }
+    }
+
+    /// What joins notices of one source: a later one of the same kind adds to the one in the stack;
+    /// `nil` for a notice that never joins.
+    var joinKind: String? {
+        switch self {
+        case .agent(let notice): notice.kind == .workspacesCreated ? "agent.workspacesCreated" : nil
+        case .backlog(let notice): "backlog.\(notice.change)"
+        case .flow(let notices):
+            joinsBurst ? notices.last.map { "flow.\($0.title)" } : nil
+        case .terminal: "terminal"
+        case .gitAction(let report): report.keptStash == nil ? "git.\(report.title)" : nil
+        case .message(let message): "message.\(message.title)"
+        default: nil
+        }
+    }
+
+    /// What a later notice of the same thing replaces instead of joining, with no ×N; `nil` for none.
+    var replacement: NoticeReplacement? {
+        switch self {
+        case .agent(let notice):
+            notice.kind == .workspacesCreated ? nil : .ofSource("agent.state")
+        case .copied: .anywhere("copied")
+        case .teardown(let notice): .anywhere("teardown:\(notice.entry.recordFile.path(percentEncoded: false))")
+        case .workspace(let notice): .anywhere("workspace-settings:\(PathKey.normalized(notice.project))")
+        default: nil
+        }
+    }
+
+    /// True when it can fold into a burst of its source's changes.
+    var joinsBurst: Bool {
+        switch self {
+        case .backlog: true
+        case .flow(let notices): notices.last.map { !$0.awaitsAllow && !$0.isProblem } ?? false
+        case .workspace(let notice):
+            if case .agentSaved = notice.kind { true } else { false }
+        default: false
+        }
+    }
+
+    /// True when opening the source tab takes it off the stack, as an agent's state.
+    var goesWhenTabSeen: Bool {
+        switch self {
+        case .agent, .terminal: true
+        case .backlog(let notice): notice.change != .deleted
+        default: false
+        }
+    }
+
+    /// True for the Undo of a backlog delete, which outlives a look at the tab and its missed mark.
+    var isBacklogDeletion: Bool {
+        switch self {
+        case .backlog(let notice): notice.change == .deleted
+        case .taskDeleted: true
+        case .burst(let burst): burst.members.contains { $0.content.isBacklogDeletion }
+        default: false
+        }
+    }
+
+    /// The flow line a flow notice tells of, whose older notices lose Allow; `nil` for others and for a
+    /// follow-up about a failed Allow or Undo.
+    var flowLine: FlowLineKey? {
+        guard case .flow(let notices) = self, let last = notices.last, !last.isProblem, let line = last.line else {
+            return nil
+        }
+        return FlowLineKey(flow: last.flow, line: line)
+    }
+
+    /// True when it still offers Allow for the text of `line`.
+    func offersAllow(of line: FlowLineKey) -> Bool {
+        guard case .flow(let notices) = self else { return false }
+        return notices.contains { $0.awaitsAllow && $0.flow == line.flow && $0.line == line.line }
+    }
+
+    /// The same notice without Allow: the line no longer has the text it shows.
+    func withoutAllow() -> NoticeContent {
+        guard case .flow(var notices) = self else { return self }
+        for index in notices.indices { notices[index].allowing = nil }
+        return .flow(notices)
+    }
+
+    /// How many events it counts for in ×N: the tasks of a backlog change, one for the rest.
+    var weight: Int {
+        switch self {
+        case .backlog(let notice): max(notice.items.count, 1)
+        case .flow(let notices): max(notices.count, 1)
+        case .burst(let burst): burst.members.reduce(0) { $0 + $1.count }
+        default: 1
+        }
+    }
+
+    /// This notice with a later one of the same kind joined in: backlog tasks and flow changes add up, the
+    /// rest takes the later words.
+    func joining(_ later: NoticeContent) -> NoticeContent {
+        switch (self, later) {
+        case (.backlog(var notice), .backlog(let next)):
+            notice.items += next.items
+            notice.changedAt = next.changedAt
+            return .backlog(notice)
+        case (.flow(let notices), .flow(let next)):
+            return .flow(notices + next)
+        default:
+            return later
+        }
+    }
+}
+
+/// A line of a flow, by the flow's slug and the line's id.
+struct FlowLineKey: Hashable {
+    var flow: String
+    var line: String
+}
+
+/// Which earlier notice a new one replaces.
+enum NoticeReplacement: Hashable {
+    /// The earlier one of the same source with this key, such as an agent's previous state in its tab.
+    case ofSource(String)
+    /// The earlier one with this key from any source, such as the previous Copied.
+    case anywhere(String)
+}
