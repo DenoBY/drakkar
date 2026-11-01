@@ -161,3 +161,98 @@ extension BacklogScreen {
         }
     }
 }
+
+/// How the bar over the Backlog's list fits its width: Filter, the chips, a gap that takes the rest, `N of M`
+/// and New task.
+///
+/// A narrower bar gives up, in turn: the field's width down to 200, New task's name for a square +, the chips'
+/// names, then the field's width down to 160; past that the chips cut their values.
+struct BacklogToolbarFit: Equatable {
+    /// How far the bar has given up room.
+    enum Stage: Int, CaseIterable, Comparable {
+        /// Everything whole, the field from 280 down to 200.
+        case full
+        /// New task is a square +.
+        case plusButton
+        /// The chips show their values alone.
+        case namelessChips
+        /// The field from 200 down to 160.
+        case narrowField
+
+        static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+
+        var showsChipNames: Bool { self < .namelessChips }
+        var showsPlus: Bool { self >= .plusButton }
+
+        /// How wide the field gets at this stage.
+        var fieldWidths: ClosedRange<CGFloat> {
+            typealias Dims = BacklogMetrics
+            return switch self {
+            case .full: Dims.filterShortWidth...Dims.filterWidth
+            case .plusButton, .namelessChips: Dims.filterShortWidth...Dims.filterShortWidth
+            case .narrowField: Dims.filterNarrowWidth...Dims.filterShortWidth
+            }
+        }
+    }
+
+    /// The widths a chip fits with its name, without it, and without its value either.
+    struct Chip: Equatable {
+        var named: CGFloat
+        var nameless: CGFloat
+        var narrowest: CGFloat
+    }
+
+    /// What the bar holds besides the field.
+    struct Parts: Equatable {
+        var chips: [Chip]
+        /// The width of `N of M`; `nil` while it is not shown.
+        var count: CGFloat?
+        var newTask: CGFloat
+        var plus: CGFloat
+    }
+
+    var stage: Stage
+    var fieldWidth: CGFloat
+    /// The chips' widths, in the bar's order.
+    var chipWidths: [CGFloat]
+
+    /// The first stage at which everything fits a bar `width` wide, the last one when nothing does.
+    static func fit(width: CGFloat, parts: Parts) -> Self {
+        typealias Dims = BacklogMetrics
+        // The field, the chips, the gap that takes the rest, the count and the button, 8 between each two.
+        let items = 3 + parts.chips.count + (parts.count == nil ? 0 : 1)
+        let fixed = Dims.toolbarPadding * 2 + Dims.toolbarGap * CGFloat(items - 1) + (parts.count ?? 0)
+        func chips(at stage: Stage) -> [CGFloat] {
+            parts.chips.map { stage.showsChipNames ? $0.named : $0.nameless }
+        }
+        func room(at stage: Stage) -> CGFloat {
+            width - fixed - (stage.showsPlus ? parts.plus : parts.newTask) - chips(at: stage).reduce(0, +)
+        }
+        let stage = Stage.allCases.first { room(at: $0) >= $0.fieldWidths.lowerBound } ?? .narrowField
+        let fieldRoom = room(at: stage)
+        let field = min(stage.fieldWidths.upperBound, max(stage.fieldWidths.lowerBound, fieldRoom))
+        let widths = chips(at: stage)
+        let over = field - fieldRoom
+        return Self(
+            stage: stage,
+            fieldWidth: field,
+            chipWidths: over > 0 ? cut(parts.chips, from: widths, by: over) : widths
+        )
+    }
+
+    /// Narrows the widest chips first, none below its narrowest, until `over` is taken off: long values give
+    /// up the most.
+    private static func cut(_ chips: [Chip], from widths: [CGFloat], by over: CGFloat) -> [CGFloat] {
+        let target = widths.reduce(0, +) - over
+        func capped(at cap: CGFloat) -> [CGFloat] {
+            zip(chips, widths).map { chip, width in max(chip.narrowest, min(width, cap)) }
+        }
+        var low: CGFloat = 0
+        var high = widths.max() ?? 0
+        for _ in 0..<32 {
+            let middle = (low + high) / 2
+            if capped(at: middle).reduce(0, +) > target { high = middle } else { low = middle }
+        }
+        return capped(at: low).map { $0.rounded(.down) }
+    }
+}

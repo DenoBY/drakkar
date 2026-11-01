@@ -136,11 +136,7 @@ struct BacklogToolbarTests {
     func projectInMultiRepository() async throws {
         let folder = try BenchProject(name: "multi")
         defer { folder.remove() }
-        for name in ["api", "web"] {
-            try folder.run(["init", "-q", "-b", "main", name])
-            try folder.run(["-C", name, "commit", "-q", "--allow-empty", "-m", "initial"])
-        }
-        await folder.store.refreshRepository()
+        try await makeRepositories(["api", "web"], in: folder)
         defer { folder.store.members.forEach { $0.close() } }
         let bench = try await open(folder, labels: [.bug, .idea])
         try bench.backlog?.setProjects(["api"], of: 1)
@@ -153,6 +149,137 @@ struct BacklogToolbarTests {
         #expect(rows.dropFirst().map(\.item.monoTitle) == Array(repeating: true, count: rows.count - 1))
         #expect(rows[1].accessibilityPerformPress())
         #expect(await eventually { bench.filters.project == "api" })
+    }
+
+    // MARK: - A narrow bar
+
+    /// The widths of a chip named `name` showing `value`, or `empty` while it is off.
+    private func measure(_ name: String, empty: String, value: String?) -> BacklogToolbarFit.Chip {
+        let chip = FilterChip(name: name)
+        chip.emptyValue = empty
+        chip.show(value: value, isOpen: false)
+        return BacklogToolbarFit.Chip(
+            named: chip.fittingWidth(showingName: true),
+            nameless: chip.fittingWidth(showingName: false),
+            narrowest: chip.fittingWidth(showingName: false, cuttingValue: true)
+        )
+    }
+
+    private var newTaskWidth: CGFloat {
+        ChromeButton("New task", icon: .plus, style: .outline).intrinsicContentSize.width
+    }
+
+    /// The fits from a 1000-wide bar down to the smallest window's 480, a point at a time.
+    private func scan(_ parts: BacklogToolbarFit.Parts) -> [(width: CGFloat, fit: BacklogToolbarFit)] {
+        stride(from: 1000, through: 480, by: -1).map { width in
+            (CGFloat(width), BacklogToolbarFit.fit(width: CGFloat(width), parts: parts))
+        }
+    }
+
+    /// Checks that a narrower bar never takes back what a wider one gave up, and that its parts fit it.
+    private func expectGivesUpInOrder(_ parts: BacklogToolbarFit.Parts) {
+        let fits = scan(parts)
+        typealias Dims = BacklogMetrics
+        for (wider, narrower) in zip(fits, fits.dropFirst()) {
+            #expect(narrower.fit.stage >= wider.fit.stage, "at \(narrower.width)")
+            #expect(narrower.fit.fieldWidth <= wider.fit.fieldWidth, "at \(narrower.width)")
+        }
+        for (width, fit) in fits {
+            #expect(fit.stage.fieldWidths.contains(fit.fieldWidth))
+            let items = 3 + parts.chips.count + (parts.count == nil ? 0 : 1)
+            let used =
+                Dims.toolbarPadding * 2 + Dims.toolbarGap * CGFloat(items - 1) + (parts.count ?? 0) + fit.fieldWidth
+                + fit.chipWidths.reduce(0, +) + (fit.stage.showsPlus ? parts.plus : parts.newTask)
+            #expect(used <= width, "at \(width): \(fit)")
+        }
+    }
+
+    @Test("Without filters the bar narrows Filter to 200, then shows + for New task; Filter stays at 200")
+    func narrowsWithoutFilters() {
+        let parts = BacklogToolbarFit.Parts(
+            chips: [measure("Status", empty: "All", value: nil), measure("Label", empty: "Any", value: nil)],
+            count: nil,
+            newTask: newTaskWidth,
+            plus: BacklogMetrics.filterHeight
+        )
+        expectGivesUpInOrder(parts)
+        let fits = scan(parts)
+        #expect(fits.first?.fit.stage == .full)
+        #expect(fits.first?.fit.fieldWidth == BacklogMetrics.filterWidth)
+        #expect(fits.contains { $0.fit.stage == .full && $0.fit.fieldWidth == BacklogMetrics.filterShortWidth })
+        #expect(fits.contains { $0.fit.stage == .plusButton })
+        // Filter never goes under 200 and the chips keep their whole values.
+        #expect(fits.allSatisfy { $0.fit.stage < .narrowField && $0.fit.chipWidths.count == 2 })
+        #expect(fits.allSatisfy { $0.fit.stage.showsChipNames || $0.fit.chipWidths == parts.chips.map(\.nameless) })
+    }
+
+    @Test("With two long filters the bar gives up every stage in turn: Filter to 200, +, the names, Filter to 160")
+    func narrowsWithFilters() throws {
+        let parts = BacklogToolbarFit.Parts(
+            chips: [
+                measure("Status", empty: "All", value: "In progress"),
+                measure("Label", empty: "Any", value: "feature"),
+            ],
+            count: TextLabel("12 of 20", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted).fittingWidth,
+            newTask: newTaskWidth,
+            plus: BacklogMetrics.filterHeight
+        )
+        expectGivesUpInOrder(parts)
+        let stages = scan(parts).map(\.fit.stage)
+        #expect(stages.first == .full)
+        #expect(Array(Set(stages)).sorted() == BacklogToolbarFit.Stage.allCases)
+        let last = try #require(scan(parts).last?.fit)
+        for (width, chip) in zip(last.chipWidths, parts.chips) {
+            #expect(width <= chip.nameless && width >= chip.narrowest)
+        }
+    }
+
+    @Test(
+        "Three chips in the smallest window fit the bar without overlapping, long values cut",
+        arguments: [false, true]
+    )
+    func smallestWindow(filtered: Bool) async throws {
+        let folder = try BenchProject(name: "narrow")
+        defer { folder.remove() }
+        let long = "payments-gateway-service"
+        try await makeRepositories(["api", long], in: folder)
+        defer { folder.store.members.forEach { $0.close() } }
+        let bench = try await open(folder, labels: [.feature, .bug])
+        try bench.backlog?.setProjects([long], of: 1)
+        if filtered {
+            bench.filters.status = .todo
+            bench.filters.label = .feature
+            bench.filters.project = long
+        }
+        #expect(await eventually { bench.shownChips == ["Status", "Label", "Project"] })
+        if filtered { #expect(await eventually { try bench.chip("Project").accessibilityValue() as? String == long }) }
+        bench.layOut(width: 480)
+        let bar = try #require(bench.screen.subviews.first)
+        let parts = bar.subviews.filter { !$0.isHidden && $0.frame.width > 0 }.sorted { $0.frame.minX < $1.frame.minX }
+        #expect(parts.first?.frame.minX ?? 0 >= BacklogMetrics.toolbarPadding)
+        #expect(parts.last?.frame.maxX ?? .infinity <= 480 - BacklogMetrics.toolbarPadding)
+        for (left, right) in zip(parts, parts.dropFirst()) {
+            #expect(left.frame.maxX <= right.frame.minX, "\(left) overlaps \(right)")
+        }
+        let chips = try ["Status", "Label", "Project"].map { try bench.chip($0) }
+        #expect(chips.allSatisfy { $0.toolTip != nil }, "the chips show their values alone")
+        let buttons = bar.subviews.compactMap { $0 as? ChromeButton }
+        let newTask = try #require(buttons.first { $0.accessibilityLabel() == "New task" })
+        #expect(newTask.title.isEmpty)
+        #expect(newTask.frame.width == BacklogMetrics.filterHeight)
+        if filtered {
+            let project = chips[2]
+            #expect(project.frame.width < project.fittingWidth, "the long project is cut")
+        }
+    }
+
+    /// Makes `names` repositories in `folder` and reads it as a folder of several repositories.
+    private func makeRepositories(_ names: [String], in folder: BenchProject) async throws {
+        for name in names {
+            try folder.run(["init", "-q", "-b", "main", name])
+            try folder.run(["-C", name, "commit", "-q", "--allow-empty", "-m", "initial"])
+        }
+        await folder.store.refreshRepository()
     }
 
     /// Waits until `condition` holds: an observation loop renders again on a later turn.

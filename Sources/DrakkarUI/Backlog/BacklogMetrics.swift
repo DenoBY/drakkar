@@ -16,11 +16,14 @@ enum BacklogMetrics {
 
     // MARK: Toolbar and list
 
-    /// The bar over the list: `min-height: 44px; padding: 0 16px; gap: 8px`, the filter 280 × 28.
+    /// The bar over the list: `min-height: 44px; padding: 0 16px; gap: 8px`, the filter 280 × 28; a narrow bar
+    /// takes the filter down to 200, then to 160.
     static let toolbarHeight = Scale.length(44)
     static let toolbarPadding = Scale.length(16)
     static let toolbarGap = Scale.length(8)
     static let filterWidth = Scale.length(280)
+    static let filterShortWidth = Scale.length(200)
+    static let filterNarrowWidth = Scale.length(160)
     static let filterHeight = Scale.length(28)
     static let filterInset = Scale.length(8)
     static let filterIcon: CGFloat = 13

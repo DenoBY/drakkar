@@ -125,13 +125,18 @@ package final class FilterChip: ClickableSurface {
         needsLayout = true
     }
 
-    var fittingWidth: CGFloat {
+    var fittingWidth: CGFloat { fittingWidth(showingName: showsName) }
+
+    /// The width the chip fits with its name shown or not, as it shows now; `cuttingValue` leaves the value
+    /// out: the narrowest the chip gets.
+    func fittingWidth(showingName: Bool, cuttingValue: Bool = false) -> CGFloat {
         typealias Dims = FilterMetrics
+        let showsLabel = showingName || shown == nil
         var width = Dims.chipPadding
-        if !label.isHidden { width += label.fittingWidth }
-        if !value.isHidden {
-            if !label.isHidden { width += DesignTokens.Space.s4 }
-            width += min(value.fittingWidth, Dims.valueMaxWidth)
+        if showsLabel { width += label.fittingWidth }
+        if shown != nil {
+            if showsLabel { width += DesignTokens.Space.s4 }
+            if !cuttingValue { width += min(value.fittingWidth, Dims.valueMaxWidth) }
         }
         if clear.isHidden {
             width += DesignTokens.Space.s4 + Dims.chevron + Dims.chipPadding
