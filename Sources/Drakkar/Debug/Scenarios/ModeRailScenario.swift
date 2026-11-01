@@ -7,6 +7,7 @@ import Foundation
 /// The mode rail at the window's left edge: a click on an icon switches the mode; Sessions and Backlog have no
 /// side panel; a click on the current Workspaces icon hides its panel, and the icon then wears the project's
 /// status dot, which it drops while the list of workspaces is on screen; Files shows its tree in the panel.
+/// View › Review in Review hides and shows its panel; View › Hide Sidebar changes nothing in Sessions.
 enum ModeRailScenario {
     static let scenario = Scenario(
         block: .workspaces,
@@ -19,7 +20,8 @@ enum ModeRailScenario {
         ),
         summary:
             "Rail icons switch the mode; Sessions and Backlog have no panel; the current Workspaces icon hides its "
-            + "panel and then shows the status dot, gone again with the list; Files shows its tree"
+            + "panel and then shows the status dot, gone again with the list; Files shows its tree; View › Review in "
+            + "Review hides and shows its panel; View › Hide Sidebar changes nothing in Sessions"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -90,6 +92,42 @@ enum ModeRailScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
             try requireList(in: window, s: s)
+        }
+
+        try await s.step("Choose View › Review") {
+            try s.user.choose("View", "Review", in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try s.check(s.ui.views(in: window).contains { $0 is SidebarView }, "the side panel on screen", got: "none")
+        }
+
+        try await s.step("Choose View › Review again") {
+            try s.user.choose("View", "Review", in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try requireNoPanel(in: window, s: s)
+        }
+
+        try await s.step("Choose View › Review once more") {
+            try s.user.choose("View", "Review", in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try s.check(s.ui.views(in: window).contains { $0 is SidebarView }, "the side panel on screen", got: "none")
+        }
+
+        try await s.step("Choose View › Sessions") {
+            try s.user.choose("View", "Sessions", in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .sessions, "the mode")
+            try requireNoPanel(in: window, s: s)
+        }
+
+        try await s.step("Choose View › Hide Sidebar in Sessions") {
+            try s.user.choose("View", "Hide Sidebar", in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .sessions, "the mode")
+            try s.check(!project.isSidebarHidden, "the panel left as it was", got: "hidden")
+            try requireNoPanel(in: window, s: s)
         }
     }
 
