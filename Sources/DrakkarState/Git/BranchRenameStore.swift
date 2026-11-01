@@ -27,6 +27,11 @@ package final class BranchRenameStore {
     package private(set) var originBranch: String?
     /// The branch's upstream, `origin/feature/a`; `nil` without one.
     package private(set) var upstream: String?
+    /// The upstream when it is origin's main branch, `origin/main`, which Rename never renames on origin; `nil`
+    /// otherwise.
+    ///
+    /// Of a workspace of several repositories, the first project's, as ``upstream``.
+    package private(set) var keptMain: String?
     /// The workspace that has the branch checked out, which keeps its own name; `nil` for the main checkout and
     /// a branch checked out nowhere.
     package private(set) var workspaceName: String?
@@ -126,6 +131,7 @@ package final class BranchRenameStore {
             }
         originBranch = facts.lazy.compactMap(\.branch).first
         upstream = facts.first?.tracking.map { Self.shortName(of: $0) }
+        keptMain = facts.first?.keptMain
         isLoaded = true
         await recheck()
     }

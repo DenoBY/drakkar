@@ -163,6 +163,7 @@ struct GitBranchRenameTests {
         #expect(store.offersOrigin)
         #expect(store.originBranch == "feature/a")
         #expect(store.upstream == "origin/feature/a")
+        #expect(store.keptMain == nil)
         #expect(store.canRename)
 
         let result = try #require(await store.rename())
@@ -266,6 +267,7 @@ struct GitBranchRenameTests {
             await store.load()
             #expect(!store.offersOrigin)
             #expect(store.upstream == "origin/main")
+            #expect(store.keptMain == "origin/main")
         }
 
         let result = try await fixture.log.renameBranch(Self.local("fix"), to: "fix-2", onOrigin: true)

@@ -123,7 +123,8 @@ private final class RenameBranchBody: FlippedView, DialogBody, NSTextFieldDelega
         needsLayout = true
     }
 
-    /// The grey line of where the branch is, such as "Tracks origin/feature/a.".
+    /// The grey line of where the branch is, such as "Tracks origin/feature/a.", and why origin's main branch has no
+    /// Rename on origin too.
     private func noteText() -> NSAttributedString {
         let small = DesignTokens.Text.small.nsFont
         let muted = Theme.Color.textMuted
@@ -135,6 +136,11 @@ private final class RenameBranchBody: FlippedView, DialogBody, NSTextFieldDelega
             line.add("Tracks ", small, muted)
                 .add(upstream, ReviewType.mono12, Theme.Color.textBody)
                 .add(".", small, muted)
+            if let main = store.keptMain {
+                line.add(" ", small, muted)
+                    .add(main, ReviewType.mono12, Theme.Color.textBody)
+                    .add(" is the main branch: it stays on origin.", small, muted)
+            }
         } else {
             line.add("Not on origin: only the local branch gets the new name.", small, muted)
         }

@@ -27,6 +27,11 @@ struct RenameBranchDialogTests {
             RenameBranchDialogTests.views(of: ChromeButton.self, in: dialog).first { $0.title == "Rename" }
         }
         var box: Checkbox? { RenameBranchDialogTests.views(of: Checkbox.self, in: dialog).first }
+        /// The grey line of where the branch is.
+        var note: String? {
+            RenameBranchDialogTests.views(of: TextLabel.self, in: dialog).first { $0.stringValue.hasPrefix("Tracks ") }?
+                .stringValue
+        }
 
         func close() {
             dialog.close()
@@ -43,6 +48,11 @@ struct RenameBranchDialogTests {
         let bench = try BenchProject(name: "shop")
         try bench.fill(commits: 3, local: 2, remote: 1, tags: 0)
         try bench.run(["branch", "--track", "feature/cart-0-total", "origin/feature/cart-0-total"])
+        return try await form(in: bench, branch)
+    }
+
+    /// The form for `branch` of `bench`, which the caller removes.
+    private func form(in bench: BenchProject, _ branch: String) async throws -> Form {
         let log = GitLogStore(
             project: bench.store,
             services: GitScreenServices(details: bench.git, files: SystemFileReader())
@@ -167,6 +177,23 @@ struct RenameBranchDialogTests {
         #expect(form.field.stringValue == "feature/order-1-coupon-2")
         #expect(form.store.newName == "feature/order-1-coupon-2")
         #expect(form.rename?.isEnabled == true)
+    }
+
+    @Test("A branch tracking origin/main says origin's main branch stays there, which is why there is no box")
+    func tracksOriginMain() async throws {
+        let form = try await form("feature/cart-0-total")
+        defer { form.close() }
+        #expect(form.note == "Tracks origin/feature/cart-0-total.")
+
+        try form.bench.run(["update-ref", "refs/remotes/origin/main", "main"])
+        try form.bench.run(["branch", "--track", "fix", "origin/main"])
+        let main = try await self.form(in: form.bench, "fix")
+        defer {
+            main.dialog.close()
+            main.window.close()
+        }
+        #expect(main.box?.isHidden == true)
+        #expect(main.note == "Tracks origin/main. origin/main is the main branch: it stays on origin.")
     }
 
     fileprivate static func views<T: NSView>(of type: T.Type, in view: NSView) -> [T] {
