@@ -82,7 +82,8 @@ final class WorkspaceSettingsToolBroker {
     }
 
     /// The lines of an agent's save git sees files of, which wait for the user's Allow unless already the
-    /// user's own and not ``widened``: the synced ones, normalized, and the copied ones as written with their files.
+    /// user's own and not ``widened``: the synced ones, normalized, and the copied ones as written with their
+    /// files.
     private struct Waiting {
         var rows: [CopyRow] = []
         /// The files git sees of each copied line of ``rows``.
@@ -229,8 +230,7 @@ final class WorkspaceSettingsToolBroker {
             if let bytes, let config = try? WorkspaceConfig.decode(bytes) {
                 saved = try await saveToFile(
                     arguments,
-                    waiting: waiting.rows,
-                    widened: waiting.widened,
+                    waiting: waiting,
                     file: ReadFile(config: config, bytes: bytes),
                     app: app,
                     for: caller
@@ -238,7 +238,7 @@ final class WorkspaceSettingsToolBroker {
                 let sharing = await caller.project.workspaceFileSharing()
                 folderNote = Self.fileFolderNote(await caller.project.drakkarFolder(), sharing: sharing)
             } else {
-                saved = saveOnThisMac(arguments, waiting: waiting.rows, widened: waiting.widened, app: app, for: caller)
+                saved = saveOnThisMac(arguments, waiting: waiting, app: app, for: caller)
                 let folder = await caller.project.keepDrakkarFolderOutOfGit()
                 folderNote = folder.isUntracked ? Self.carriedOnThisMac : nil
             }
@@ -268,17 +268,17 @@ final class WorkspaceSettingsToolBroker {
     ///
     /// Each command the agent changed waits in ``ProjectPreferences/pendingCommands``, beside the user's
     /// own, which stay as they are; the copy list replaces the user's, presets it does not name aside, and
-    /// the lines in `waiting`, but those already the user's own and not `widened`, wait in
+    /// the lines of `waiting`, but those already the user's own and not widened, wait in
     /// ``ProjectPreferences/pendingLines``.
     /// Beside an agent's copy-list file, which
     /// holds the copied lines new workspaces get, the copied ones do not.
     private func saveOnThisMac(
         _ arguments: WorkspaceSettingsArguments,
-        waiting: [CopyRow],
-        widened: Set<String>,
+        waiting: Waiting,
         app: AppStore,
         for caller: Caller
     ) -> Saved {
+        let widened = waiting.widened
         let before = app.preferences(for: caller.root)
         var after = before
         after.workspaceSetupAnswered = true
@@ -312,7 +312,7 @@ final class WorkspaceSettingsToolBroker {
         // Without the project file a repository's copy list is an agent's copy-list file's: `copyPaths` waits
         // behind it.
         let listFile = caller.project.workspaceSettings().copyListFile
-        let waiting = listFile == nil ? waiting : waiting.filter { $0.mode == .sync }
+        let waiting = listFile == nil ? waiting.rows : waiting.rows.filter { $0.mode == .sync }
         if case .set(let copied) = arguments.copy {
             let agents = caller.project.services.agents
             let old = WorkspaceCopyList(
@@ -325,7 +325,8 @@ final class WorkspaceSettingsToolBroker {
             after.copyPaths = list.copied == agents.defaultCopy ? nil : list.copied
             after.syncPaths = list.synced
             after.removedPresets = list.removedPresets
-            after.pendingLines = Self.marks(before.pendingLines, old: old, saved: list, waiting: waiting, widened: widened)
+            after.pendingLines =
+                Self.marks(before.pendingLines, old: old, saved: list, waiting: waiting, widened: widened)
         }
         caller.project.updatePreferences { $0 = after }
         let previous = WorkspaceSettingsFields(before)
@@ -338,15 +339,16 @@ final class WorkspaceSettingsToolBroker {
 
     /// Changes `.drakkar/workspace.json`, only while it holds the bytes of `file`; each changed command is
     /// named as the agent's in the preferences until the user allows them, and so is each line in `waiting`
-    /// that was not already the user's own, or is `widened`.
+    /// that was not already the user's own, or is widened.
     private func saveToFile(
         _ arguments: WorkspaceSettingsArguments,
-        waiting: [CopyRow],
-        widened: Set<String>,
+        waiting: Waiting,
         file: ReadFile,
         app: AppStore,
         for caller: Caller
     ) async throws -> Saved {
+        let widened = waiting.widened
+        let waiting = waiting.rows
         let config = file.config
         let bytes = file.bytes
         // A command the file already has, newline aside, stays as written: its approval still holds.
