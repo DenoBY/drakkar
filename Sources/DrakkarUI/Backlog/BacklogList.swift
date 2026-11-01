@@ -2,8 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The list screen of the Backlog: the bar with Filter and New task, the tasks by status, and the card of
-/// the selected task beside them, its left edge dragged from 300 to 640.
+/// The list screen of the Backlog: the bar with Filter, the filter chips and New task, the tasks by status, and
+/// the card of the selected task beside them, its left edge dragged from 300 to 640.
 final class BacklogListScreen: Panel, NSTextFieldDelegate {
     private let controller: BacklogController
     private let toolbar = Panel(fill: Theme.Color.surfaceChrome, edges: [.bottom])
@@ -15,6 +15,7 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
     private let queryIcon = IconView(.search, size: BacklogMetrics.filterIcon, color: Theme.Color.textMuted)
     private let query = BareField(font: Typography.row, placeholder: "Filter by title or #number")
     private let queryKey = TextLabel("⌘F", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let filters: BacklogFilterChips
     private let shown = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let newTask = ChromeButton("New task", icon: .plus, style: .outline)
     private let scroll = ChromeScrollView()
@@ -33,13 +34,14 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
         rows = BacklogRows(controller: controller)
         empty = BacklogEmptyView(controller: controller)
         taskView = BacklogCard(controller: controller)
+        filters = BacklogFilterChips(controller: controller)
         super.init(fill: Theme.Color.surfaceTerminal)
         query.delegate = self
         query.setAccessibilityLabel("Filter by title or #number")
         [queryIcon, query, queryKey].forEach(queryBox.addSubview)
         newTask.onPress = { [weak self] in self?.showAddDialog() }
         shown.alignment = .right
-        [queryBox, shown, newTask].forEach(toolbar.addSubview)
+        ([queryBox] + filters.all + [shown, newTask]).forEach(toolbar.addSubview)
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -82,6 +84,7 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
         queryBox.border = screen.query.isEmpty ? Theme.Color.borderControl : Theme.Color.accent
         let visible = screen.visible(tasks)
         shown.stringValue = screen.isFiltered ? "\(visible.count) of \(tasks.count)" : ""
+        filters.show()
         newTask.toolTip = Keymap.tip("New task", command: "addToBacklog", in: controller.keymap)
         let state: BacklogEmptyView.State? =
             tasks.isEmpty ? .noTasks : (visible.isEmpty ? .noMatch : nil)
@@ -144,6 +147,12 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
             height: Dims.filterHeight,
             width: max(0, queryBox.bounds.width - fieldX - keyWidth - Dims.filterInset * 2)
         )
+        var chipX = queryBox.frame.maxX + Dims.toolbarGap
+        for chip in filters.shown {
+            let size = chip.fittingSize
+            chip.frame = NSRect(x: chipX, y: (barHeight - size.height) / 2, width: size.width, height: size.height)
+            chipX += size.width + Dims.toolbarGap
+        }
         let buttonWidth = newTask.intrinsicContentSize.width
         newTask.frame = NSRect(
             x: width - Dims.toolbarPadding - buttonWidth,
