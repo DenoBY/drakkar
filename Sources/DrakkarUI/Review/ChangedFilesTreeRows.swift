@@ -333,20 +333,24 @@ final class TreeRowPainter {
     }
 
     private func parts(_ look: TreeRowLook, width: CGFloat, height: CGFloat) -> [Part] {
-        var parts: [Part] = []
         var x = Self.rowStart(look.depth)
+        let widths = widths(look)
+        // UNVERSIONED starts where the section's heading does, its chevron at the right: in front, it read as a folder.
+        if look.kind == .group {
+            let chevronX = width - ReviewMetrics.fileRowTrailing - ReviewMetrics.chevron
+            let chevron = look.folds.map { [Part.chevron(open: $0, x: chevronX)] } ?? []
+            return chevron + groupParts(look, widths, x: x, width: width)
+        }
+        var parts: [Part] = []
         if let open = look.folds { parts.append(.chevron(open: open, x: x)) }
         x += ReviewMetrics.chevron + Self.gap
-        if look.kind != .group {
-            parts.append(.icon(look.icon ?? .folder, dims: look.dimsIcon, x: x))
-            x += FileIcon.slot + Self.gap
-        }
-        let widths = widths(look)
+        parts.append(.icon(look.icon ?? .folder, dims: look.dimsIcon, x: x))
+        x += FileIcon.slot + Self.gap
         switch look.kind {
         case .folder: parts += folderParts(look, widths, x: x, width: width)
-        case .group: parts += groupParts(look, widths, x: x, width: width)
         case .project: parts += projectParts(look, widths, x: x, width: width, height: height)
         case .file: parts += fileParts(look, widths, x: x, width: width, height: height)
+        case .group: break
         }
         return parts
     }
@@ -367,9 +371,9 @@ final class TreeRowPainter {
         return parts
     }
 
-    /// `UNVERSIONED` and how many files, the title cut first.
+    /// `UNVERSIONED` and how many files before the chevron at the right, the title cut first.
     private func groupParts(_ look: TreeRowLook, _ widths: TreeRowLook.Widths, x: CGFloat, width: CGFloat) -> [Part] {
-        let right = width - ReviewMetrics.fileRowTrailing
+        let right = width - ReviewMetrics.fileRowTrailing - ReviewMetrics.chevron - Self.gap
         let titleWidth = min(widths.name, max(0, right - x - DesignTokens.Space.s8 - widths.count))
         var parts: [Part] = [.text(look.name, x: x, width: titleWidth)]
         if let count = look.count {
