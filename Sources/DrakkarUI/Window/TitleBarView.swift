@@ -1080,14 +1080,15 @@ enum BranchMenu {
                 isCurrent: ref.isCurrent,
                 toggle: { [weak project] in project?.toggleFavourite(ref) }
             )
+            item.showsMore = true
+            // A workspace's branch can be renamed, starred or branched from here; its menu keeps Checkout and
+            // Delete off.
             if let workspace = inWorkspace[ref.name], ref.kind == .local {
                 item.note = project.checkedOutNote(holder: workspace)
                 item.noteColor = Theme.Color.statusWaiting
-                item.isEnabled = false
                 item.hint = GitText.heldByAnotherWorktree
             } else {
                 item.note = inRecent ? ref.upstream : nil
-                item.showsMore = true
             }
             return .item(item)
         }

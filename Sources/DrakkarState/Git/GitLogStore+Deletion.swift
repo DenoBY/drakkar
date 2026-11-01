@@ -121,7 +121,7 @@ extension GitLogStore {
     }
 
     /// The projects in the tree's order: those of a folder of several, or the single repository as `nil`.
-    private var projectOrder: [String?] {
+    var projectOrder: [String?] {
         isMultiRepo ? projects.map(\.name) : [nil]
     }
 
@@ -190,7 +190,7 @@ extension GitLogStore {
     }
 
     /// Reads the log and the projects' git state again after their branches changed.
-    private func reloadAfterBranchChange(in names: Set<String?>) async {
+    func reloadAfterBranchChange(in names: Set<String?>) async {
         await reload()
         for name in projectOrder where names.contains(name) {
             await store(of: name)?.refreshGit()

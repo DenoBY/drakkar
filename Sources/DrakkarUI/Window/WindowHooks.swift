@@ -95,6 +95,9 @@ package final class WindowHooks {
     package var showGitLog: ((ProjectStore, GitLogFocus?) -> Void)?
     /// Undo on the notice of deleted branches: brings the local ones back, then closes the notice, by id.
     package var undoBranchDeletion: ((ProjectStore, BranchDeletionUndo, UUID) -> Void)?
+    /// Retry on origin on the notice of a renamed branch: does again what origin refused, then tells how it went;
+    /// true once it told the outcome of the rename, false when the Retry did nothing.
+    package var retryBranchRename: ((ProjectStore, BranchRenameRetry) async -> Bool)?
 
     // MARK: - Modes and tabs (U6, U7)
 

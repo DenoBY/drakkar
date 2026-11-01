@@ -448,6 +448,36 @@ package final class NoticePresenter {
         }
     }
 
+    /// A link whose work goes on after the click, such as Retry: `running` stands in its place and the notice's
+    /// other actions wait until `body` returns.
+    ///
+    /// - Parameters:
+    ///   - title: The link's words.
+    ///   - running: The words in its place while `body` runs, such as `Retrying…`.
+    ///   - role: How long it works.
+    ///   - notice: The notice it is on.
+    ///   - body: What it does: true once it went through and told its outcome in a notice of its own, which
+    ///     spends the notice's actions; false lets the link run again.
+    /// - Returns: The link.
+    func action(
+        _ title: String,
+        running: String,
+        _ role: NoticeAction.Role,
+        of notice: Notice,
+        _ body: @escaping () async -> Bool
+    ) -> NoticeAction {
+        let id = notice.id
+        var link = action(title, role, of: notice) { [center] in
+            center.setActionWork(.running, of: id)
+            Task {
+                let done = await body()
+                center.setActionWork(done ? .done : nil, of: id)
+            }
+        }
+        link.runningTitle = running
+        return link
+    }
+
     /// A link that leads somewhere, such as Show: it closes the notice.
     func open(_ title: String, tip: String? = nil, of notice: Notice, closes: Bool = true, _ body: @escaping () -> Void)
         -> NoticeAction
@@ -456,13 +486,18 @@ package final class NoticePresenter {
     }
 
     /// The row of links of `notice`: Undo, Retry and the links that change something only while its actions
-    /// are live, Undo replaced by `Undone` once it ran; a history row shows the time Undo and Retry have left.
+    /// are live, Undo replaced by `Undone` once it ran, a link whose work goes on by its words, such as
+    /// `Retrying…`; a history row shows the time Undo and Retry have left.
     func links(_ actions: [NoticeAction], of notice: Notice, _ inHistory: Bool) -> [NoticeLinkItem] {
         let live = center.actionsLive(notice)
         var items: [NoticeLinkItem] = []
         for action in actions {
             if action.role == .open {
                 items.append(.link(action))
+                continue
+            }
+            if notice.actionWork == .running {
+                if let running = action.runningTitle { items.append(.note(running)) }
                 continue
             }
             if notice.isUndone, action.role == .undo {

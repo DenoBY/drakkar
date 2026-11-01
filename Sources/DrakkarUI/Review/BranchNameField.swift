@@ -40,10 +40,7 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
     private let slash = TextLabel("/", font: Typography.monoRow, color: Theme.Color.textMuted)
     private let nameBox: FieldBox
     private let noteLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
-    private let errorDot = StatusDotView(.error, diameter: Metrics.dotMedium)
-    private let errorLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusError)
-    private let refusalLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusError).wraps()
-    private let useFree = ChromeButton("", style: .link)
+    private let problemLine = BranchNameProblemLine()
     private let noteGap: CGFloat
     /// How long typing pauses before the name is checked; git and origin are asked each time.
     private static let checkDelay: Duration = .milliseconds(250)
@@ -81,12 +78,11 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
         nameBox.showsFocus = true
         nameBox.field.delegate = self
         typeSelect.onPress = { [weak self] in self?.pickType() }
-        useFree.textFont = DesignTokens.Text.small.nsFont
-        useFree.onPress = { [weak self] in self?.takeSuggestion() }
+        problemLine.onUseFree = { [weak self] free in self?.take(free) }
         let hasTypes = !types.isEmpty
         typeSelect.isHidden = !hasTypes
         slash.isHidden = !hasTypes
-        [typeSelect, slash, nameBox, noteLabel, errorDot, errorLabel, refusalLabel, useFree].forEach(addSubview)
+        [typeSelect, slash, nameBox, noteLabel, problemLine].forEach(addSubview)
         update()
         scheduleCheck()
         refusalLoop = ObservationLoop { [weak self] in self?.followRefusal() }
@@ -155,13 +151,7 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
         }
     }
 
-    private func takeSuggestion() {
-        let suggestion: String? =
-            switch check {
-            case .takenLocally(let free, _), .takenOnOrigin(let free, _): free
-            default: nil
-            }
-        guard let suggestion else { return }
+    private func take(_ suggestion: String) {
         if let type, suggestion.hasPrefix(type + "/") {
             nameBox.field.stringValue = String(suggestion.dropFirst(type.count + 1))
         } else {
@@ -207,31 +197,8 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
         let failing = check.flatMap { $0.problem(for: branch) } != nil
         let refused = shownRefusal
         nameBox.isInvalid = failing
-        errorDot.isHidden = !failing && refused == nil
-        errorLabel.isHidden = !failing || refused != nil
-        refusalLabel.isHidden = refused == nil
-        refusalLabel.stringValue = refused ?? ""
+        problemLine.show(failing ? check : nil, name: branch, sentence: refused)
         noteLabel.isHidden = failing || refused != nil
-        useFree.isHidden = true
-        if let check, failing, refused == nil {
-            let text = RichText()
-            switch check {
-            case .takenLocally(let free, let project), .takenOnOrigin(let free, let project):
-                let kind =
-                    if case .takenLocally = check { "is already a local branch" } else { "is already on origin" }
-                let place = kind + PushNameCheck.place(project)
-                text.add("Taken: ", small, Theme.Color.statusError)
-                    .add(branch, mono, Theme.Color.statusError)
-                    .add(" " + place, small, Theme.Color.statusError)
-                if let free {
-                    useFree.title = "Use \(free)"
-                    useFree.isHidden = false
-                }
-            default:
-                text.add(check.problem(for: branch) ?? "", small, Theme.Color.statusError)
-            }
-            errorLabel.attributedStringValue = text.value
-        }
         let body = Theme.Color.textBody
         let muted = Theme.Color.textMuted
         let line = RichText()
@@ -271,18 +238,8 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
 
     private var lineHeight: CGFloat { DesignTokens.Text.small.lineHeight }
 
-    /// Where the text of the red line starts, after its dot.
-    private var errorTextX: CGFloat { Metrics.dotMedium + DesignTokens.Space.s6 }
-
     func height(forWidth width: CGFloat) -> CGFloat {
-        let below =
-            if !noteLabel.isHidden {
-                noteLabel.fittingHeight(width: width)
-            } else if !refusalLabel.isHidden {
-                refusalLabel.fittingHeight(width: width - errorTextX)
-            } else {
-                lineHeight
-            }
+        let below = noteLabel.isHidden ? problemLine.height(forWidth: width) : noteLabel.fittingHeight(width: width)
         return rowHeight + noteGap + max(lineHeight, below)
     }
 
@@ -303,23 +260,11 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
             width: bounds.width,
             height: noteLabel.fittingHeight(width: bounds.width)
         )
-        let dot = Metrics.dotMedium
-        errorDot.frame = NSRect(x: 0, y: top + (lineHeight - dot) / 2, width: dot, height: dot)
-        let textX = errorTextX
-        let errorWidth = min(errorLabel.fittingWidth, bounds.width - textX)
-        place(errorLabel, x: textX, top: top, height: lineHeight, width: errorWidth)
-        refusalLabel.frame = NSRect(
-            x: textX,
+        problemLine.frame = NSRect(
+            x: 0,
             y: top,
-            width: bounds.width - textX,
-            height: refusalLabel.fittingHeight(width: bounds.width - textX)
-        )
-        let linkWidth = useFree.intrinsicContentSize.width
-        useFree.frame = NSRect(
-            x: textX + errorWidth + DesignTokens.Space.s12,
-            y: top,
-            width: min(linkWidth, max(0, bounds.width - textX - errorWidth - DesignTokens.Space.s12)),
-            height: lineHeight
+            width: bounds.width,
+            height: problemLine.height(forWidth: bounds.width)
         )
     }
 }

@@ -224,6 +224,7 @@ final class ReviewGit: GitClient, Sendable {
     }
     func push(_ request: PushRequest, in repository: URL) async throws { state.withLock { $0.pushes.append(request) } }
     func deleteRemoteBranch(_ name: String, remote: String, in repository: URL) async throws {}
+    func deleteRemoteBranch(_ name: String, remote: String, at tip: String, in repository: URL) async throws {}
 
     func remoteURL(name: String, in repository: URL) async throws -> String? {
         name == "origin" ? "git@github.com:o/r.git" : nil

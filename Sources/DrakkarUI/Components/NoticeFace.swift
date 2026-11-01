@@ -31,6 +31,9 @@ package struct NoticeAction {
     package var role: Role
     /// Runs when the link is clicked.
     package var run: () -> Void
+    /// The words in its place while the work it started goes on, such as `Retrying…`; `nil` for a link whose
+    /// work is over at the click.
+    package var runningTitle: String?
 
     package init(_ title: String, role: Role, toolTip: String? = nil, run: @escaping () -> Void) {
         self.title = title

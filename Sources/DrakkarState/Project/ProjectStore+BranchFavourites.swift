@@ -34,6 +34,18 @@ extension ProjectStore {
         saveBranchFavourites()
     }
 
+    /// Moves the star of the ref named `old` to the ref named `new`, as a rename does; a ref without one moves
+    /// none.
+    func moveFavourite(from old: String, to new: String) {
+        let defaults = favouriteDefaults
+        guard branchFavourites.contains(old, defaults: defaults) else { return }
+        var favourites = branchFavourites
+        favourites.starred.remove(old)
+        if !favourites.contains(new, defaults: defaults) { favourites.toggle(new, defaults: defaults) }
+        branchFavourites = favourites
+        saveBranchFavourites()
+    }
+
     /// Reads the default branch (`origin/HEAD`, else `main` or `master`), for the stars it starts with.
     ///
     /// Callers start it alongside reading the refs, so the menu waits for one process, not two.

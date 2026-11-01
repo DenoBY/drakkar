@@ -1148,46 +1148,23 @@ extension ReviewStore {
 
     /// Checks whether `name` can be the branch of `workspace` here and on origin.
     ///
-    /// A name other than the branch's own must be free locally too, since the branch is renamed to it.
+    /// A name other than the branch's own must be free locally too, since the branch is renamed to it. In a
+    /// workspace of several repositories it must be free in every project, and a taken one names the project.
     /// A taken name comes with a free one next to it, such as `feature/login-redirect-2`.
     package func checkBranchName(_ name: String, for workspace: WorkspaceModel) async -> PushNameCheck {
-        guard !name.isEmpty, BranchName.isValid(name) else { return .invalid }
-        if isGroup(workspace) { return await checkGroupBranchName(name, for: workspace) }
-        if name == mainBranch { return .mainBranch }
-        let renames = name != workspace.branch
-        do {
-            if renames, try await isTakenLocally(name) {
-                return .takenLocally(suggestion: try await freeName(near: name))
+        guard let project else { return .free }
+        let places =
+            isGroup(workspace)
+            ? project.groupMembers(of: workspace).map { member in
+                BranchNamePlace(
+                    project: member.place.name,
+                    folder: member.place.folder,
+                    mainBranch: member.store.main.branch,
+                    checksOrigin: true
+                )
             }
-            if try await isTakenOnOrigin(name) {
-                return .takenOnOrigin(suggestion: try await freeName(near: name))
-            }
-            return .free
-        } catch {
-            Self.log.error("Checking a branch name failed: \(String(describing: error), privacy: .private)")
-            // Push and rename check again and fail on their own; the dialog must not block on this.
-            return .free
-        }
-    }
-
-    private func isTakenLocally(_ name: String) async throws -> Bool {
-        guard let project else { return false }
-        return try await project.services.git.branchExists(name, in: project.project.root)
-    }
-
-    private func isTakenOnOrigin(_ name: String) async throws -> Bool {
-        guard let project else { return false }
-        return try await project.services.git.remoteBranchExists(name, remote: "origin", in: project.project.root)
-    }
-
-    /// Returns `name-2`, `name-3`… up to `name-9`, the first free here and on origin.
-    private func freeName(near name: String) async throws -> String? {
-        for number in 2...9 {
-            let candidate = "\(name)-\(number)"
-            let taken = try await isTakenLocally(candidate)
-            if !taken, try await !isTakenOnOrigin(candidate) { return candidate }
-        }
-        return nil
+            : [BranchNamePlace(project: nil, folder: project.project.root, mainBranch: mainBranch, checksOrigin: true)]
+        return await project.checkBranchName(name, renaming: workspace.branch, in: places)
     }
 
     /// Why `name` cannot be the workspace's branch for its first push, `nil` when it can.
@@ -1203,30 +1180,10 @@ extension ReviewStore {
         case busy(String)
     }
 
-    /// Returns why the branch of `workspace` must not be renamed now, `nil` when it may.
-    ///
-    /// An agent working in the workspace, or waiting for the user, would find its branch gone under it;
-    /// another copy with the branch checked out would be left on a name that no longer exists. In a workspace
-    /// of several repositories that holds for every project, and the refusal names the project.
+    /// Returns why the branch of `workspace` must not be renamed now, `nil` when it may
+    /// (``ProjectStore/renameRefusal(of:)``).
     package func renameRefusal(of workspace: WorkspaceModel) -> String? {
-        guard let project, let branch = workspace.branch else { return nil }
-        let tabs = project.tabs(for: workspace)
-        let busy = tabs.flatMap(\.orderedPanes).filter { $0.kind.isAgent && $0.displayStatus.isBusy }
-        if !busy.isEmpty {
-            let state = busy.contains { $0.displayStatus == .needsYou } ? "needs you" : "is working"
-            return "An agent in \(workspace.name) \(state). Rename the branch when it stops."
-        }
-        if isGroup(workspace) {
-            for member in project.groupMembers(of: workspace) {
-                let store = member.store
-                let holder = ([store.main] + store.copies).first { $0 !== member.worktree && $0.branch == branch }
-                if let holder { return "\(branch) is checked out in \(holder.name) too, in \(member.place.name)." }
-            }
-            return nil
-        }
-        let holder = ([project.main] + project.copies).first { $0 !== workspace && $0.branch == branch }
-        if let holder { return "\(branch) is checked out in \(holder.name) too." }
-        return nil
+        project?.renameRefusal(of: workspace)?.sentence
     }
 
     /// Renames the workspace's local branch to `name` unless it has that name, after checking the name

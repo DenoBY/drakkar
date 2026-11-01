@@ -231,57 +231,6 @@ extension ReviewStore {
         return nil
     }
 
-    /// Checks whether `name` can be the branch of every project of the workspace `workspace` of several
-    /// repositories, here and on each project's origin; a taken name names the first project that has it,
-    /// with a name free in all of them.
-    func checkGroupBranchName(_ name: String, for workspace: WorkspaceModel) async -> PushNameCheck {
-        guard let project else { return .free }
-        let members = project.groupMembers(of: workspace)
-        if members.contains(where: { $0.store.main.branch == name }) { return .mainBranch }
-        let git = project.services.git
-        do {
-            // A name other than the branch's own must be free locally too, since the branch is renamed to it.
-            if name != workspace.branch {
-                for member in members {
-                    guard try await git.branchExists(name, in: member.place.folder) else { continue }
-                    let free = try await freeGroupName(near: name, in: members)
-                    return .takenLocally(suggestion: free, project: member.place.name)
-                }
-            }
-            for member in members {
-                guard try await git.remoteBranchExists(name, remote: "origin", in: member.place.folder) else {
-                    continue
-                }
-                let free = try await freeGroupName(near: name, in: members)
-                return .takenOnOrigin(suggestion: free, project: member.place.name)
-            }
-            return .free
-        } catch {
-            Self.log.error("Checking a branch name failed: \(String(describing: error), privacy: .private)")
-            // The rename checks again and fails on its own; the dialog must not block on this.
-            return .free
-        }
-    }
-
-    /// Returns `name-2`, `name-3`… up to `name-9`, the first free in every project, here and on its origin.
-    private func freeGroupName(near name: String, in members: [GroupMember]) async throws -> String? {
-        guard let git = project?.services.git else { return nil }
-        for number in 2...9 {
-            let candidate = "\(name)-\(number)"
-            var free = true
-            for member in members where free {
-                let folder = member.place.folder
-                if try await git.branchExists(candidate, in: folder) {
-                    free = false
-                } else if try await git.remoteBranchExists(candidate, remote: "origin", in: folder) {
-                    free = false
-                }
-            }
-            if free { return candidate }
-        }
-        return nil
-    }
-
     /// Gives the branch of every project of the workspace `workspace` of several repositories the name
     /// `name`, all or none; false, with a notice titled `title` for a name that cannot be used, when the
     /// branch does not have it.
@@ -332,37 +281,13 @@ extension ReviewStore {
     {
         guard let project else { throw CancellationError() }
         if let problem = await branchNameProblem(name, for: workspace) { return .name(problem) }
-        let members = project.groupMembers(of: workspace)
         // Re-check after await: the workspace may have gone or switched branches meanwhile, a project may not be
         // listed yet, or its agent may have woken up.
-        guard isCurrent(workspace), workspace.branch == current, let group = project.workspaceGroup(of: workspace),
-            members.count == group.members.count, members.allSatisfy({ $0.worktree.branch == current })
-        else {
+        guard isCurrent(workspace), let members = project.groupMembers(of: workspace, allOn: current) else {
             return .name("\(workspace.name) changed meanwhile. Try again.")
         }
         if let refusal = renameRefusal(of: workspace) { return .busy(refusal) }
-        var renamed: [GroupMember] = []
-        do {
-            for member in members {
-                try await member.store.renameBranch(of: member.worktree, from: current, to: name)
-                renamed.append(member)
-            }
-        } catch {
-            for member in renamed.reversed() {
-                do {
-                    try await member.store.renameBranch(of: member.worktree, from: name, to: current)
-                } catch {
-                    Self.log.error("Renaming a branch back failed: \(String(describing: error), privacy: .private)")
-                }
-            }
-            throw error
-        }
-        // A project added later takes the record's branch; the row of a root without git shows it.
-        if var record = project.workspaceGroup(of: workspace) {
-            record.branch = name
-            project.app?.keepGroup(record)
-        }
-        workspace.update(branch: name)
+        try await project.renameGroupBranch(of: workspace, members: members, from: current, to: name)
         return nil
     }
 

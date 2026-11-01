@@ -13,6 +13,7 @@ extension NoticePresenter {
         case .gitAction(let report): return gitFace(report, of: notice, inHistory: inHistory)
         case .projectsReport(let report): return projectsFace(report, of: notice, inHistory: inHistory)
         case .branchesDeleted(let result): return branchesFace(result, of: notice, inHistory: inHistory)
+        case .branchRenamed(let result): return renamedFace(result, of: notice, inHistory: inHistory)
         case .branchesRestored(let result):
             let report = BranchDeletionReport(restore: result)
             var face = NoticeFace(mark: .dot(.error), title: report?.title ?? "Branches not all restored")
@@ -356,6 +357,24 @@ extension NoticePresenter {
             let id = notice.id
             let link = NoticeAction("Undo", role: .undo) { [weak hooks] in
                 hooks?.undoBranchDeletion?(project, undo, id)
+            }
+            face.links = links([link], of: notice, inHistory)
+        }
+        return face
+    }
+
+    /// `Renamed to feature/b`, the old name and where the rename went; when origin refused, a yellow dot, git's
+    /// answer as a red line and Retry on origin, `Retrying…` while it runs.
+    func renamedFace(_ result: BranchRenameResult, of notice: Notice, inHistory: Bool) -> NoticeFace {
+        var face = NoticeFace(
+            mark: .dot(result.retry == nil ? .done : .waiting),
+            title: result.title,
+            text: result.detail
+        )
+        face.alert = result.alert
+        if let retry = result.retry, let project = project(of: notice), hooks?.retryBranchRename != nil {
+            let link = action("Retry on origin", running: "Retrying…", .undo, of: notice) { [weak hooks] in
+                await hooks?.retryBranchRename?(project, retry) ?? false
             }
             face.links = links([link], of: notice, inHistory)
         }

@@ -33,6 +33,9 @@ extension AppStore: NoticeDomain {
             Self.trashUndo(of: notice).map(trash.holds) ?? true
         case .flowDeleted(let deletion):
             flows.deletions.holds(deletion.id)
+        case .branchRenamed(let result):
+            // Retry on origin checks the branch again itself and tells why it does nothing.
+            result.retry != nil
         default:
             true
         }
