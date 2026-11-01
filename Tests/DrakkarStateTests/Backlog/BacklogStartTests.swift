@@ -231,6 +231,37 @@ struct BacklogStartTests {
         #expect(project.backlogPane(of: task) == nil)
     }
 
+    @Test("A task in main finds its agent's pane restored on launch under a new id by the session")
+    func sessionRestoredInMain() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let backlog = try await backlog(of: project)
+        project.addTab(in: project.main.path, kind: .shell, start: nil)
+        let tab = project.addTab(in: project.main.path, kind: .claude, start: nil)
+        let pane = try #require(tab.orderedPanes.first)
+        pane.sessionID = "cc54ee7f"
+        try backlog.take(1, link: .mainSession(paneID: UUID(), sessionID: "cc54ee7f"))
+        let task = try #require(backlog.task(1))
+        #expect(project.backlogPane(of: task) === pane)
+        project.goToBacklogSession(of: task)
+        #expect(project.activeTabID == tab.id)
+        pane.sessionID = "other"
+        #expect(project.backlogPane(of: task) == nil)
+    }
+
+    @Test("A task in main follows its agent's /clear onto the new session")
+    func sessionClearedInMain() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let backlog = try await backlog(of: project)
+        let tab = project.addTab(in: project.main.path, kind: .claude, start: nil)
+        let pane = try #require(tab.orderedPanes.first)
+        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "first", agentID: pane.agentID))
+        try backlog.take(1, link: project.backlogLink(of: pane))
+        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "second", agentID: pane.agentID))
+        #expect(backlog.task(1)?.link == .mainSession(paneID: pane.id, sessionID: "second"))
+    }
+
     @Test("A plain folder offers no Start agent; the backlog still works")
     func plainFolder() async throws {
         let harness = Harness(repository: FakeRepository(isGit: false))

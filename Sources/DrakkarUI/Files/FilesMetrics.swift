@@ -17,8 +17,9 @@ enum FilesMetrics {
     static let treeIndent = Scale.length(16)
     static let treeLeftPadding = Scale.length(6)
     static let treeChevron: CGFloat = 10
-    /// A folder's outline, centred in the 16-point icon slot (`FileIcon.slot`) that type icons fill.
-    static let treeIcon: CGFloat = 14
+    /// Line icons (folders, files of no known type) fill the whole 16-point slot (`FileIcon.slot`), as type
+    /// icons do and as the Git log's branch tree draws its folders.
+    static let treeIcon: CGFloat = 16
     static let treeGap = Scale.length(6)
     /// A link's arrow badge: 9 points over the folder icon's corner, 3 points out.
     static let treeLinkBadge: CGFloat = 9

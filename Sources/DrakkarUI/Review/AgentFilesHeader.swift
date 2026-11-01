@@ -2,26 +2,20 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The row of SYNCED FILES in Review's sidebar: chevron, `SYNCED FILES 5`, a red dot with the number of files
-/// not carried or not read while the section is closed, and Carry synced files on the right, `Carry` when the
-/// row is narrow.
+/// The row of SYNCED FILES in Review's sidebar: `SYNCED FILES 5`, a red dot with the number of files not
+/// carried or not read while the section is closed, then Carry synced files, `Carry` when the row is narrow,
+/// and the chevron at the right, as UNVERSIONED has it.
 ///
 /// When the agent files could not be compared at all, the row is `SYNCED FILES` and a red dot with
 /// `could not be read` where Carry goes: no chevron, no count, nothing to open.
 ///
-/// A click on the row opens or closes the section and puts the keyboard here, between CHANGED FILES above
-/// and the agent files below.
+/// A click on the row opens or closes the section. The row takes no keyboard, as UNVERSIONED does not: arrows
+/// go from CHANGED FILES straight to the open section's files.
 package final class AgentFilesHeader: Surface {
-    /// The row was clicked, or → or Return asked to open it: the owner opens or closes the section.
+    /// The row was clicked: the owner opens or closes the section.
     var onFold: ((Bool) -> Void)?
     /// Carry synced files.
     var onCarry: (() -> Void)?
-    /// ↑ or ↓ leaves the row: the owner moves the keyboard into the section past that edge.
-    var onLeave: ((TreeEdge) -> Void)?
-    /// Tab asks to go into the diff.
-    var onEnterDiff: (() -> Void)?
-    /// Keys the row does not use, such as the diff's own keys; true when handled.
-    var onOtherKey: ((NSEvent) -> Bool)?
     private(set) var isOpen = false
     /// False while the section is all the list shows (only agent files changed): it stays open, with no
     /// chevron and nothing to click; the texts keep their places.
@@ -30,7 +24,7 @@ package final class AgentFilesHeader: Surface {
     }
     /// True while the comparison itself failed: the row says `could not be read` and does not open.
     private var isFailed = false
-    /// Whether a click, →, ← or Return opens or closes the section.
+    /// Whether a click opens or closes the section.
     private var folds: Bool { canFold && !isFailed }
     private var fileCount = 0
     private var notCarried = 0
@@ -121,6 +115,8 @@ package final class AgentFilesHeader: Surface {
     private func updateFold() {
         chevron.isHidden = !folds
         showsPointingHand = folds
+        // Carry ends before the chevron only while there is one.
+        needsLayout = true
     }
 
     override package func layout() {
@@ -132,8 +128,8 @@ package final class AgentFilesHeader: Surface {
         let height = bounds.height
         let gap = DesignTokens.Space.s6
         var x = ReviewMetrics.fileRowPadding
-        place(chevron, x: x, height: height)
-        x += ReviewMetrics.chevron + gap
+        let chevronX = bounds.width - ReviewMetrics.fileRowTrailing - ReviewMetrics.chevron
+        place(chevron, x: chevronX, height: height)
         place(title, x: x, height: height, width: title.fittingWidth)
         x += title.fittingWidth + ReviewMetrics.filesCountGap
         place(count, x: x, height: height, width: count.fittingWidth)
@@ -146,7 +142,7 @@ package final class AgentFilesHeader: Surface {
             place(conflictCount, x: x, height: height, width: conflictCount.fittingWidth)
             x += conflictCount.fittingWidth
         }
-        let right = bounds.width - ReviewMetrics.fileRowPadding
+        let right = folds ? chevronX - gap : bounds.width - ReviewMetrics.fileRowPadding
         let fits = x + ReviewMetrics.filesCountGap + carryWidth <= right
         let wanted = fits ? Self.carryTitle : Self.shortCarryTitle
         if carry.title != wanted { carry.title = wanted }
@@ -168,38 +164,12 @@ package final class AgentFilesHeader: Surface {
         conflictDot.frame = NSRect(x: dotX, y: (height - side) / 2, width: side, height: side)
     }
 
-    // MARK: - Keyboard
-
-    override package var acceptsFirstResponder: Bool { true }
-
-    private var hasKeyboard: Bool {
-        window?.firstResponder === self
-    }
-
-    override package func becomeFirstResponder() -> Bool {
-        let accepted = super.becomeFirstResponder()
-        if accepted { background = Theme.Color.surfaceSelected }
-        return accepted
-    }
-
-    override package func resignFirstResponder() -> Bool {
-        let accepted = super.resignFirstResponder()
-        if accepted { background = nil }
-        return accepted
-    }
-
-    /// Gives the row the keyboard; false when the window keeps it elsewhere.
-    @discardableResult
-    func takeFocus() -> Bool {
-        if hasKeyboard { return true }
-        return window?.makeFirstResponder(self) ?? false
-    }
+    // MARK: - Mouse
 
     override package func mouseDown(with event: NSEvent) {
         // ⌃-click is a right click, and the row has no menu.
         guard !event.modifierFlags.contains(.control) else { return }
         if folds { onFold?(!isOpen) }
-        takeFocus()
     }
 
     override package func rightMouseDown(with event: NSEvent) {}
@@ -207,39 +177,6 @@ package final class AgentFilesHeader: Surface {
     override package func accessibilityPerformPress() -> Bool {
         guard folds else { return false }
         onFold?(!isOpen)
-        return true
-    }
-
-    override package func keyDown(with event: NSEvent) {
-        if handleReturnOrTab(event) { return }
-        guard let key = event.treeKey else {
-            // The diff's own keys work from the row too, as from the trees.
-            if onOtherKey?(event) != true { super.keyDown(with: event) }
-            return
-        }
-        move(key)
-    }
-
-    /// An arrow on the row, as on a folder: ↑ to CHANGED FILES, ↓ into the open section, → opens, ← closes.
-    private func move(_ key: TreeKey) {
-        switch key {
-        case .up: onLeave?(.top)
-        case .down: if isOpen { onLeave?(.bottom) }
-        case .right: if isOpen { onLeave?(.bottom) } else if folds { onFold?(true) }
-        case .left: if isOpen, folds { onFold?(false) }
-        case .first, .last: break
-        }
-    }
-
-    /// Tab and ⇧Tab go into the diff; Return opens or closes the section.
-    private func handleReturnOrTab(_ event: NSEvent) -> Bool {
-        let modifiers = event.modifierFlags.intersection([.command, .control, .option])
-        guard modifiers.isEmpty else { return false }
-        switch event.specialKey {
-        case .tab?, .backTab?: onEnterDiff?()
-        case .carriageReturn?, .enter?: if folds { onFold?(!isOpen) }
-        default: return false
-        }
         return true
     }
 }

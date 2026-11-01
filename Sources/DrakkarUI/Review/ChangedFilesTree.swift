@@ -57,8 +57,6 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     var listLabel = "Changed files"
     /// Keys (``ReviewTreeRow/key``) of the closed folders.
     private var collapsed: Set<String> = []
-    /// Keys of the UNVERSIONED group's folders already closed on arrival; they fold as the user leaves them.
-    private var seenUnversioned: Set<String> = []
     private var shown: Shown?
     private var rows: [ReviewTreeRow] = []
     /// How each of ``rows`` is drawn, in the same order.
@@ -162,7 +160,6 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     ) {
         if resetFolds {
             collapsed = []
-            seenUnversioned = []
             built = nil
         }
         let wanted = Shown(
@@ -199,19 +196,6 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     /// Builds the rows again when what they show changed, and lights the current row.
     private func refresh() {
         guard let shown else { return }
-        if !shown.openUnversioned.isEmpty,
-            built?.files != shown.files || built?.openUnversioned != shown.openUnversioned
-        {
-            // Only new files bring folders not seen yet.
-            let picked = shown.files.first { $0.path == shown.selected && $0.kind == .untracked }
-            ReviewTree.foldNewFolders(
-                of: shown.files.filter { $0.kind == .untracked },
-                keyPrefix: Self.folderPrefix,
-                reveal: picked?.path,
-                seen: &seenUnversioned,
-                collapsed: &collapsed
-            )
-        }
         let wanted = Built(
             files: shown.files,
             projects: shown.projects,
@@ -537,11 +521,14 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     /// Gives the tree the keyboard on its row at `edge`, as an arrow arriving from the next section does:
     /// a file there is selected where moves select.
     ///
-    /// - Returns: False when the tree has no rows.
+    /// - Returns: False when the tree has no row the cursor takes.
     @discardableResult
     func takeFocus(at edge: TreeEdge) -> Bool {
-        guard let row = edge == .top ? rows.first : rows.last else { return false }
-        pick(row, select: selectsOnMove)
+        let nodes = nodes()
+        guard let step = TreeNavigation.step(edge == .top ? .first : .last, from: nil, in: nodes),
+            case .move(let target) = step
+        else { return false }
+        pick(rows[target], select: selectsOnMove)
         scrollToCursor()
         return true
     }
@@ -613,8 +600,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
             return
         }
         let index = currentKey.flatMap { indexByKey[$0] }
-        let open = shown?.openUnversioned ?? []
-        let nodes = rows.map { $0.node(collapsed: collapsed, openUnversioned: open) }
+        let nodes = nodes()
         // A key with nothing to do stays here: passed on, an arrow would reach the diff or beep.
         switch TreeNavigation.step(key, from: index, in: nodes) {
         case .move(let target):
@@ -623,17 +609,22 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         case .expand(let folder), .collapse(let folder):
             toggle(rows[folder].key)
         case nil:
-            leave(by: key, from: index)
+            leave(by: key, from: index, in: nodes)
         }
     }
 
-    /// A key that moves nowhere in the tree: → on a file goes into the diff, ↑ on the first row and ↓ on
-    /// the last past the tree's edge.
-    private func leave(by key: TreeKey, from index: Int?) {
+    private func nodes() -> [TreeNode] {
+        let open = shown?.openUnversioned ?? []
+        return rows.map { $0.node(collapsed: collapsed, openUnversioned: open) }
+    }
+
+    /// A key that moves nowhere in the tree: → on a file goes into the diff, ↑ on the first row the cursor
+    /// takes and ↓ on the last past the tree's edge.
+    private func leave(by key: TreeKey, from index: Int?, in nodes: [TreeNode]) {
         if key == .right, case .file? = currentRow { onEnterDiff?() }
         guard let index else { return }
-        if key == .up, index == rows.startIndex { onPastEdge?(.top) }
-        if key == .down, index == rows.endIndex - 1 { onPastEdge?(.bottom) }
+        if key == .up, !nodes[..<index].contains(where: \.isSelectable) { onPastEdge?(.top) }
+        if key == .down, !nodes[(index + 1)...].contains(where: \.isSelectable) { onPastEdge?(.bottom) }
     }
 
     private var currentKey: String? {

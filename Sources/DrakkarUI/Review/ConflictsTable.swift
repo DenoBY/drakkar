@@ -245,7 +245,10 @@ private final class ConflictsRow: Surface {
     init(_ entry: ConflictEntry) {
         path = entry.path
         let parts = FilePath(entry.path)
-        icon = FileIconView(entry.kind == .submodule ? .folder : FileIconContent(fileName: parts.name))
+        icon = FileIconView(
+            entry.kind == .submodule ? .folder : FileIconContent(fileName: parts.name),
+            outlineSize: ReviewMetrics.treeIcon
+        )
         name = TextLabel(parts.name, font: Typography.row, color: Theme.Color.statusError)
         link = entry.kind == .link ? IconView(.symlink, size: ReviewMetrics.conflictsLinkArrow) : nil
         folder = TextLabel(parts.folder, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)

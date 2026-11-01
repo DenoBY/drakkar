@@ -4,11 +4,14 @@ package nonisolated struct TreeNode: Sendable, Hashable {
     package var isFolder: Bool
     /// True for a folder whose children are shown below it.
     package var isExpanded: Bool
+    /// False for a row the cursor passes over, as a click does not select it either.
+    package var isSelectable: Bool
 
-    package init(depth: Int, isFolder: Bool, isExpanded: Bool) {
+    package init(depth: Int, isFolder: Bool, isExpanded: Bool, isSelectable: Bool = true) {
         self.depth = depth
         self.isFolder = isFolder
         self.isExpanded = isExpanded
+        self.isSelectable = isSelectable
     }
 }
 
@@ -35,30 +38,34 @@ package nonisolated enum TreeStep: Sendable, Hashable {
 package nonisolated enum TreeNavigation {
     /// Returns what `key` does with the cursor on row `cursor` (`nil` for none), or `nil` when it does nothing.
     ///
-    /// Without a cursor ↑ and End pick the last row and every other key the first.
+    /// Without a cursor ↑ and End pick the last row and every other key the first. Rows that are not
+    /// selectable are passed over.
     package static func step(_ key: TreeKey, from cursor: Int?, in nodes: [TreeNode]) -> TreeStep? {
-        guard !nodes.isEmpty else { return nil }
+        let selectable = nodes.indices.filter { nodes[$0].isSelectable }
+        guard let firstRow = selectable.first, let lastRow = selectable.last else { return nil }
         guard let cursor, nodes.indices.contains(cursor) else {
-            return .move(to: key == .up || key == .last ? nodes.count - 1 : 0)
+            return .move(to: key == .up || key == .last ? lastRow : firstRow)
         }
         let node = nodes[cursor]
         let target: Int?
         switch key {
         case .up:
-            target = cursor - 1
+            target = selectable.last { $0 < cursor }
         case .down:
-            target = cursor + 1
+            target = selectable.first { $0 > cursor }
         case .first:
-            target = 0
+            target = firstRow
         case .last:
-            target = nodes.count - 1
+            target = lastRow
         case .right:
             return right(from: cursor, in: nodes)
         case .left:
             if node.isFolder, node.isExpanded { return .collapse(cursor) }
-            target = nodes[..<cursor].lastIndex { $0.depth < node.depth }
+            target = nodes[..<cursor].lastIndex { $0.depth < node.depth }.flatMap { parent in
+                nodes[parent].isSelectable ? parent : nil
+            }
         }
-        guard let target, target != cursor, nodes.indices.contains(target) else { return nil }
+        guard let target, target != cursor else { return nil }
         return .move(to: target)
     }
 
@@ -67,7 +74,10 @@ package nonisolated enum TreeNavigation {
         guard node.isFolder else { return nil }
         guard node.isExpanded else { return .expand(cursor) }
         let child = cursor + 1
-        return nodes.indices.contains(child) && nodes[child].depth > node.depth ? .move(to: child) : nil
+        guard nodes.indices.contains(child), nodes[child].depth > node.depth, nodes[child].isSelectable else {
+            return nil
+        }
+        return .move(to: child)
     }
 }
 

@@ -54,40 +54,11 @@ struct UnversionedGroupTests {
         #expect(rows[3].scope == .unversioned)
     }
 
-    @Test("Folders of the group close on arrival, apart from the way to the picked file; later folding is kept")
-    func foldersArriveClosed() {
+    @Test("Picking an untracked file opens the folders on the way to it")
+    func revealOpensTheWay() {
         let untracked = files.filter { $0.kind == .untracked }
         let prefix = ReviewTreeRow.unversionedKey + "/"
-        var seen: Set<String> = []
-        var collapsed: Set<String> = []
-        ReviewTree.foldNewFolders(
-            of: untracked,
-            keyPrefix: prefix,
-            reveal: nil,
-            seen: &seen,
-            collapsed: &collapsed
-        )
-        #expect(collapsed == [prefix + "notes", prefix + "src"])
-        collapsed = []
-        ReviewTree.foldNewFolders(
-            of: untracked,
-            keyPrefix: prefix,
-            reveal: nil,
-            seen: &seen,
-            collapsed: &collapsed
-        )
-        #expect(collapsed.isEmpty)
-
-        seen = []
-        ReviewTree.foldNewFolders(
-            of: untracked,
-            keyPrefix: prefix,
-            reveal: "src/new.py",
-            seen: &seen,
-            collapsed: &collapsed
-        )
-        #expect(collapsed == [prefix + "notes"])
-        collapsed = [prefix + "src", prefix + "notes"]
+        var collapsed: Set<String> = [prefix + "src", prefix + "notes"]
         ReviewTree.revealFolders(to: "src/new.py", in: untracked, keyPrefix: prefix, collapsed: &collapsed)
         #expect(collapsed == [prefix + "notes"])
     }
@@ -149,7 +120,7 @@ struct UnversionedGroupTests {
         #expect(!onlyGroup.isEmpty)
     }
 
-    @Test("← walks from a file in the group to its folder, to the group, then closes it; → opens it")
+    @Test("← walks from a file in the group to its folder and closes it, never onto the group")
     func keys() {
         let rows = ReviewTree.groupedRows(files, openUnversioned: [""])
         let nodes = rows.map { $0.node(collapsed: [], openUnversioned: [""]) }
@@ -161,11 +132,8 @@ struct UnversionedGroupTests {
         let notes = group + 1
         #expect(TreeNavigation.step(.left, from: notes, in: nodes) == .collapse(notes))
         let foldedNotes = rows.map { $0.node(collapsed: [rows[notes].key], openUnversioned: [""]) }
-        #expect(TreeNavigation.step(.left, from: notes, in: foldedNotes) == .move(to: group))
-        #expect(TreeNavigation.step(.left, from: group, in: nodes) == .collapse(group))
-        let closed = ReviewTree.groupedRows(files, openUnversioned: [])
-            .map { $0.node(collapsed: [], openUnversioned: []) }
-        #expect(TreeNavigation.step(.right, from: closed.count - 1, in: closed) == .expand(closed.count - 1))
+        #expect(TreeNavigation.step(.left, from: notes, in: foldedNotes) == nil)
+        #expect(TreeNavigation.step(.up, from: notes, in: nodes) == .move(to: group - 1))
     }
 
     @Test("The fold is kept per copy and starts closed")

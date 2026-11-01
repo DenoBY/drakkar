@@ -35,6 +35,10 @@ package enum BacklogEvent: Sendable, Hashable {
     /// it is there. Unlike ``Backlog/take(_:link:listed:)`` it waits for the saved backlog; like it, it
     /// leaves alone a task another listed workspace holds.
     case taken(task: Int, link: BacklogLink)
+    /// The agent in the main checkout's pane `pane` went on in session `to` (`/clear`, `/resume`, a fork): its
+    /// tasks follow it. A task linked to session `from` follows too, for a pane restored on launch under a new
+    /// id; `nil` when another pane is still on that session.
+    case sessionMoved(pane: UUID, from: String?, to: String)
 }
 
 /// A project's backlog: its tasks, in the order the list shows them, and the next task's number.
@@ -257,6 +261,11 @@ package struct Backlog: Sendable, Hashable {
             task.doneAt = nil
             task.commit = nil
             task.deletion = nil
+        case .sessionMoved(let pane, let old, let new):
+            guard case .mainSession(let paneID, let session)? = task.link,
+                paneID == pane || (old != nil && session == old)
+            else { break }
+            task.link = .mainSession(paneID: pane, sessionID: new)
         default:
             break
         }

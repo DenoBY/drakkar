@@ -111,7 +111,7 @@ struct AgentFilesListTests {
     func closedHeight() throws {
         let list = list(files: laravelChanges(), agentFiles: manyAgentFiles(8))
         let found = try #require(scrolls(of: list))
-        let row = try #require(header(of: list))
+        let row = try #require(list.subviews.compactMap { $0 as? AgentFilesHeader }.first)
         #expect(found.agent.isHidden)
         #expect(row.frame.minY == found.files.frame.maxY + ReviewMetrics.agentFilesGap)
         #expect(row.frame.maxY == list.bounds.height - ReviewMetrics.filesPadding)
@@ -121,7 +121,7 @@ struct AgentFilesListTests {
     func openCap() throws {
         let list = list(files: laravelChanges(), agentFiles: manyAgentFiles(30), isOpen: true)
         let found = try #require(scrolls(of: list))
-        let row = try #require(header(of: list))
+        let row = try #require(list.subviews.compactMap { $0 as? AgentFilesHeader }.first)
         #expect(!found.agent.isHidden)
         let section = found.agent.frame.maxY - row.frame.minY + ReviewMetrics.agentFilesGap
         #expect(section == list.bounds.height / 2)
@@ -217,7 +217,7 @@ struct AgentFilesListTests {
         let texts = visibleTexts(in: list)
         let agent = try #require(texts.firstIndex(of: "SYNCED FILES"))
         #expect(Array(texts[agent...]) == ["SYNCED FILES", "could not be read"])
-        let row = try #require(header(of: list))
+        let row = try #require(list.subviews.compactMap { $0 as? AgentFilesHeader }.first)
         let chevron = try #require(row.subviews.first { $0 is IconView })
         #expect(chevron.isHidden)
         #expect(!row.showsPointingHand)
@@ -247,7 +247,7 @@ struct AgentFilesListTests {
         let texts = visibleTexts(in: list)
         let agent = try #require(texts.firstIndex(of: "SYNCED FILES"))
         #expect(Array(texts[agent...].prefix(3)) == ["SYNCED FILES", "2", "Carry synced files"])
-        let row = try #require(header(of: list))
+        let row = try #require(list.subviews.compactMap { $0 as? AgentFilesHeader }.first)
         #expect(row.accessibilityLabel() == "Synced files")
         let chevron = try #require(row.subviews.first { $0 is IconView })
         #expect(!chevron.isHidden)
@@ -301,7 +301,7 @@ struct AgentFilesListTests {
         let list = list(files: [], agentFiles: [claude, skill], isOpen: true)
         var folds: [Bool] = []
         list.onAgentFilesFold = { folds.append($0) }
-        let row = try #require(header(of: list))
+        let row = try #require(list.subviews.compactMap { $0 as? AgentFilesHeader }.first)
         let chevron = try #require(row.subviews.first { $0 is IconView })
         #expect(chevron.isHidden)
         #expect(!row.accessibilityPerformPress())
@@ -316,7 +316,7 @@ struct AgentFilesListTests {
         let list = list(files: laravelChanges(), agentFiles: [claude, skill])
         var folds: [Bool] = []
         list.onAgentFilesFold = { folds.append($0) }
-        let row = try #require(header(of: list))
+        let row = try #require(list.subviews.compactMap { $0 as? AgentFilesHeader }.first)
         #expect(row.accessibilityPerformPress())
         list.layoutSubtreeIfNeeded()
         #expect(folds == [true])
@@ -371,33 +371,32 @@ struct AgentFilesKeyboardTests {
 
     private func down() throws -> NSEvent { try arrow(125, NSDownArrowFunctionKey) }
     private func up() throws -> NSEvent { try arrow(126, NSUpArrowFunctionKey) }
-    private func right() throws -> NSEvent { try arrow(124, NSRightArrowFunctionKey) }
 
-    private func list(selected: String?) -> ReviewFileList {
+    private func list(selected: String?, agentFilesOpen: Bool = false) -> ReviewFileList {
         let list = ReviewFileList()
         list.frame = NSRect(x: 0, y: 0, width: 280, height: 600)
         window.contentView?.addSubview(list)
-        list.showAgentFiles([skill], conflicts: [], selected: selected, notes: [:], isOpen: false)
+        list.showAgentFiles([skill], conflicts: [], selected: selected, notes: [:], isOpen: agentFilesOpen)
         list.show(files, tracked: files.count, selected: selected, notes: [:], openUnversioned: [])
         list.layoutSubtreeIfNeeded()
         return list
     }
 
-    @Test("↓ on the last changed file reaches the SYNCED FILES row; → opens it, ↓ goes through its folder to a file")
+    @Test("↓ on the last changed file passes over the SYNCED FILES row: nowhere while closed, into its files while open")
     func downIntoAgentFiles() throws {
-        let list = list(selected: "main.swift")
+        let closed = list(selected: "main.swift")
+        #expect(closed.takeKeyboard())
+        let closedTree = try #require(window.firstResponder as? ChangedFilesTree)
+        closedTree.keyDown(with: try down())
+        #expect(window.firstResponder === closedTree)
+        closed.removeFromSuperview()
+
+        let list = list(selected: "main.swift", agentFilesOpen: true)
         var picked: [String] = []
-        var folds: [Bool] = []
         list.onSelect = { picked.append($0) }
-        list.onAgentFilesFold = { folds.append($0) }
         #expect(list.takeKeyboard())
         let tree = try #require(window.firstResponder as? ChangedFilesTree)
         tree.keyDown(with: try down())
-        let row = try #require(window.firstResponder as? AgentFilesHeader)
-        row.keyDown(with: try right())
-        #expect(folds == [true])
-        list.layoutSubtreeIfNeeded()
-        row.keyDown(with: try down())
         let agentTree = try #require(window.firstResponder as? ChangedFilesTree)
         #expect(agentTree !== tree)
         #expect(picked.isEmpty)
@@ -405,18 +404,42 @@ struct AgentFilesKeyboardTests {
         #expect(picked == [skill.path])
     }
 
-    @Test("↑ on the SYNCED FILES row goes back to the last changed file")
+    @Test("A click on the SYNCED FILES row folds it and leaves the keyboard where it was")
+    func clickTakesNoKeyboard() throws {
+        let list = list(selected: "main.swift")
+        var folds: [Bool] = []
+        list.onAgentFilesFold = { folds.append($0) }
+        #expect(list.takeKeyboard())
+        let tree = window.firstResponder
+        let row = try #require(list.subviews.compactMap { $0 as? AgentFilesHeader }.first)
+        #expect(!row.acceptsFirstResponder)
+        let click = try #require(
+            NSEvent.mouseEvent(
+                with: .leftMouseDown,
+                location: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil),
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 1
+            )
+        )
+        row.mouseDown(with: click)
+        #expect(folds == [true])
+        #expect(window.firstResponder === tree)
+    }
+
+    @Test("↑ on the first synced row goes past the SYNCED FILES row to the last changed file")
     func upIntoChangedFiles() throws {
-        let list = list(selected: "app.swift")
-        var picked: [String] = []
-        list.onSelect = { picked.append($0) }
+        let list = list(selected: "main.swift", agentFilesOpen: true)
         #expect(list.takeKeyboard())
         let tree = try #require(window.firstResponder as? ChangedFilesTree)
         tree.keyDown(with: try down())
-        tree.keyDown(with: try down())
-        let row = try #require(window.firstResponder as? AgentFilesHeader)
-        row.keyDown(with: try up())
+        let agentTree = try #require(window.firstResponder as? ChangedFilesTree)
+        #expect(agentTree !== tree)
+        agentTree.keyDown(with: try up())
         #expect(window.firstResponder === tree)
-        #expect(picked == ["main.swift", "main.swift"])
     }
 }
