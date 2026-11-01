@@ -38,7 +38,8 @@ enum SettingsKey: String, CaseIterable {
     case start, quit, pane, tab, sleep, updates
     case theme, uiSize, font, termSize, preview
     case shell, scrollback, cursor, option, copy
-    case agentPath, statusLine, statusLineShow, notifyWait, notifyDone, dock
+    case agentPath, statusLine, statusLineShow
+    case notifyNeedsYou, notifyFinished, notifyProject, notifyTerminal, notifyGit, notifyApp, dock
     case flowList, flowProjects, flowLines
     case worktrees, branchTypes, deleteBranch, agentWorkspaces, fetch, review
     case languageServers
@@ -50,6 +51,17 @@ enum SettingsKey: String, CaseIterable {
             -> SettingsEntry
         {
             SettingsEntry(page: page, id: rawValue, group: group, label: label, sentence: sentence, words: words)
+        }
+        func notice(_ category: NoticeCategory) -> SettingsEntry {
+            row(
+                .notifications,
+                nil,
+                category.settingsTitle,
+                words: [
+                    category.settingsExplanation, "notify", "alert", "In window", "macOS", "banner", "Sound",
+                    "Choose file…",
+                ]
+            )
         }
         return switch self {
         case .start:
@@ -140,18 +152,14 @@ enum SettingsKey: String, CaseIterable {
             )
         case .statusLineShow:
             row(.agents, "STATUS LINE", "Show", words: StatusLineSegment.allCases.map(\.label) + ["usage", "tokens"])
-        case .notifyWait:
-            row(
-                .agents,
-                "NOTIFICATIONS",
-                "Notify",
-                "When an agent needs you",
-                words: ["alert", "permission prompt", "question"]
-            )
-        case .notifyDone:
-            row(.agents, "NOTIFICATIONS", "", "When an agent finishes", words: ["Notify", "alert", "done"])
+        case .notifyNeedsYou: notice(.needsYou)
+        case .notifyFinished: notice(.finished)
+        case .notifyProject: notice(.projectChanged)
+        case .notifyTerminal: notice(.terminal)
+        case .notifyGit: notice(.gitReview)
+        case .notifyApp: notice(.app)
         case .dock:
-            row(.agents, "NOTIFICATIONS", "", "Count agents that need you on the Dock icon", words: ["badge"])
+            row(.notifications, nil, "", "Count agents that need you on the Dock icon", words: ["badge", "notify"])
         case .flowList:
             row(
                 .flows,
@@ -229,6 +237,18 @@ enum SettingsKey: String, CaseIterable {
                 "Shortcuts follow the key, not the letter",
                 words: ["Russian", "non-Latin", "shortcuts"]
             )
+        }
+    }
+
+    /// The row of a category in the table of Settings › Notifications.
+    static func notice(_ category: NoticeCategory) -> Self {
+        switch category {
+        case .needsYou: .notifyNeedsYou
+        case .finished: .notifyFinished
+        case .projectChanged: .notifyProject
+        case .terminal: .notifyTerminal
+        case .gitReview: .notifyGit
+        case .app: .notifyApp
         }
     }
 }

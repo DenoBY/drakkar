@@ -148,8 +148,10 @@ package final class TerminalPool {
             if let url = URL(string: link), ["http", "https"].contains(url.scheme) { NSWorkspace.shared.open(url) }
         case .bell:
             NSSound.beep()
+        case .desktopNotification(let title, let body):
+            store.terminalNotified(pane: pane, in: project, title: title, body: body)
         default:
-            // Payloads (paths, notification text) are user data; only the kind is public.
+            // Payloads such as paths are user data; only the kind is public.
             let kind = String(describing: event).prefix { $0 != "(" }
             Self.log.debug("Terminal event: \(kind, privacy: .public)")
         }

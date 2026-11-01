@@ -378,6 +378,10 @@ struct SettingsSelect: View {
     var hugsLabel = false
     /// The open list's right edge under the field's, for a field at the right of its row.
     var listAlignsTrailing = false
+    /// The list opens over the field, for a field near the bottom of its page.
+    var opensAbove = false
+    /// False shows the field in `text-disabled` and keeps its list shut.
+    var isEnabled = true
     @Binding var isOpen: Bool
     var pick: (String) -> Void
     /// The height of the open list's rows as laid out, for its scroll view.
@@ -405,7 +409,7 @@ struct SettingsSelect: View {
             HStack(spacing: DesignTokens.Space.s8) {
                 Text(current?.label ?? "")
                     .font(labelFont)
-                    .foregroundStyle(Theme.Color.textPrimary.color)
+                    .foregroundStyle((isEnabled ? Theme.Color.textPrimary : Theme.Color.textDisabled).color)
                     .lineLimit(1)
                     .truncationMode(hugsLabel ? .middle : .tail)
                 Spacer(minLength: 0)
@@ -419,22 +423,32 @@ struct SettingsSelect: View {
                 SettingsIcon(data: Icon.chevronDown.pathData)
                     .icon(
                         size: SettingsMetrics.selectChevron,
-                        color: Theme.Color.textMuted.color,
+                        color: (isEnabled ? Theme.Color.textMuted : Theme.Color.textDisabled).color,
                         lineWidth: Icon.chevronDown.strokeWidth
                     )
             }
             .padding(.horizontal, DesignTokens.Space.s10)
             .frame(width: hugsLabel ? nil : width, height: height)
             .frame(maxWidth: hugsLabel ? .infinity : nil)
-            .modifier(SettingsFieldBackground(highlighted: isOpen))
+            .modifier(SettingsFieldBackground(highlighted: isOpen && isEnabled))
             .contentShape(Rectangle())
         }
-        .settingsButtonStyle()
-        .overlay(alignment: listAlignsTrailing ? .topTrailing : .topLeading) {
-            if isOpen {
-                list.offset(y: height + DesignTokens.Space.s4)
+        .settingsButtonStyle(enabled: isEnabled)
+        .disabled(!isEnabled)
+        .overlay(alignment: listAlignment) {
+            if isOpen && isEnabled {
+                list.offset(y: (height + DesignTokens.Space.s4) * (opensAbove ? -1 : 1))
                     .closesOnEscape { isOpen = false }
             }
+        }
+    }
+
+    private var listAlignment: Alignment {
+        switch (opensAbove, listAlignsTrailing) {
+        case (false, false): .topLeading
+        case (false, true): .topTrailing
+        case (true, false): .bottomLeading
+        case (true, true): .bottomTrailing
         }
     }
 

@@ -93,6 +93,8 @@ extension ReviewStore {
         if let running = Self.groupCommandRefusal(of: workspace, group: group, in: project) {
             return .failure(GroupDeleteStop(reason: running))
         }
+        // Its notice is read as the reason it stopped: an older one must not pass for it.
+        notice = nil
         guard let facts = await freshGroupDeleteFacts(of: workspace) else {
             if case .failure(_, let detail)? = notice { return .failure(GroupDeleteStop(reason: detail, told: true)) }
             return .failure(GroupDeleteStop(reason: "\(workspace.name) is gone."))
@@ -149,14 +151,17 @@ extension ReviewStore {
             return
         }
         notice = nil
-        await runGroupDelete(facts, choice: facts.defaultChoice)
-        // The strip under the agent's last answer says it went: a plain success has no notice, and none offers
-        // Undo.
-        if case .deleted(let title, let detail, let teardownFailed, let output, _)? = notice {
-            notice =
-                !teardownFailed && detail.isEmpty
-                ? nil
-                : .deleted(title: title, detail: detail, teardownFailed: teardownFailed, output: output, undo: nil)
+        // The Delete's notice is rewritten once it ends: only the last take is shown.
+        await holdingNotices {
+            await runGroupDelete(facts, choice: facts.defaultChoice)
+            // The strip under the agent's last answer says it went: a plain success has no notice, and none
+            // offers Undo.
+            if case .deleted(let title, let detail, let teardownFailed, let output, _)? = notice {
+                notice =
+                    !teardownFailed && detail.isEmpty
+                    ? nil
+                    : .deleted(title: title, detail: detail, teardownFailed: teardownFailed, output: output, undo: nil)
+            }
         }
         if target != nil { reload() }
     }

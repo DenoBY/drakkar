@@ -407,6 +407,8 @@ extension ReviewStore {
         if workspace.syncsAgentFiles, !workspace.agentFilesElsewhere,
             await project.uncarriedAgentFiles(of: workspace).keepsCopy || !workspace.agentFileConflicts.isEmpty
         {
+            // Its notice is read as the reason the carry failed: an older one must not pass for it.
+            project.notice = nil
             guard let carry = await project.carryAgentFiles(of: workspace, .toBase) else {
                 var reason = "Its synced files were not carried."
                 if case .failure(_, let detail)? = project.notice {
@@ -444,28 +446,38 @@ extension ReviewStore {
         let workspace = facts.workspace
         notice = nil
         let asker: MergeAsker = afterTurn ? .turnEnded(pane: caller) : .agent(caller: caller)
-        let result = await deleteAfterMerge(
-            waiting?.way ?? .mergeCommit,
-            facts: facts,
-            asker: asker,
-            merged: waiting?.merged ?? true
-        )
-        if case .deleted = result {
-            if afterTurn, case .deleted(let title, let detail, let teardownFailed, let output, _)? = notice {
-                let plain = !teardownFailed && detail.isEmpty
-                notice =
-                    plain
-                    ? nil
-                    : .deleted(title: title, detail: detail, teardownFailed: teardownFailed, output: output, undo: nil)
-            } else if notice == nil, !afterTurn {
-                notice = .deleted(
-                    title: "\(workspace.name) deleted",
-                    detail: "",
-                    teardownFailed: false,
-                    output: nil,
-                    undo: nil
-                )
+        // The Delete's notice is rewritten once it ends: only the last take is shown.
+        let result = await holdingNotices {
+            let result = await deleteAfterMerge(
+                waiting?.way ?? .mergeCommit,
+                facts: facts,
+                asker: asker,
+                merged: waiting?.merged ?? true
+            )
+            if case .deleted = result {
+                if afterTurn, case .deleted(let title, let detail, let teardownFailed, let output, _)? = notice {
+                    let plain = !teardownFailed && detail.isEmpty
+                    notice =
+                        plain
+                        ? nil
+                        : .deleted(
+                            title: title,
+                            detail: detail,
+                            teardownFailed: teardownFailed,
+                            output: output,
+                            undo: nil
+                        )
+                } else if notice == nil, !afterTurn {
+                    notice = .deleted(
+                        title: "\(workspace.name) deleted",
+                        detail: "",
+                        teardownFailed: false,
+                        output: nil,
+                        undo: nil
+                    )
+                }
             }
+            return result
         }
         await project?.refreshGit()
         if target != nil { reload() }

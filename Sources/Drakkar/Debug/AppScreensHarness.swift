@@ -12,7 +12,7 @@ import os
 /// Run with `DRAKKAR_HARNESS=app` and `DRAKKAR_HARNESS_STATE=<state>`: firstrun, firstrun-missing,
 /// welcome, rename, newgroup, renamegroup, search, notices, notices-flows (claude's flow changes),
 /// settings-<page> (general, appearance, terminal,
-/// agents, git, languages, keymap), settings-select, settings-recording, settings-search (the query in
+/// agents, notifications, git, languages, keymap), settings-select, settings-recording, settings-search (the query in
 /// `DRAKKAR_HARNESS_QUERY`, `font` without it),
 /// settings-statusline (Agents with the Drakkar status line chosen), settings-flows (Mine, the default);
 /// over Strict review: settings-flows-skill (its release-notes skill, SKILL.md open), -skill-file (its
@@ -273,72 +273,85 @@ final class AppScreensHarness {
         }
     }
 
-    /// Notices with links, stacked up the window, that stay until closed: short and long details.
+    /// Notices in the Welcome window's stack, held as under the pointer so they stay while the harness runs:
+    /// short and long texts, with and without links.
     private func showNotices(in window: NSWindow?) {
-        guard let window else { return }
-        let notices = [
-            NoticeView.serverNotInstalled(
-                "pyright",
-                message: "pyright-langserver not installed — run: brew install pyright",
-                installInTerminal: { _ in }
+        let source = NoticeSource(projectName: "drakkar", tabTitle: "main")
+        let notices: [NoticeContent] = [
+            .languageServer(
+                .notInstalled(
+                    name: "sourcekit-lsp",
+                    message: "sourcekit-lsp not installed — it ships with Xcode: xcode-select --install"
+                )
             ),
-            NoticeView.serverNotInstalled(
-                "intelephense",
-                message: "intelephense not installed — run: npm install -g intelephense"
+            .gitAction(
+                GitActionReport(
+                    title: "Updated main · your changes stay in stash 4f9e2c1",
+                    detail: "They conflict with the update: the clashing files have conflict markers.",
+                    keptStash: "4f9e2c1a7b3d5e6f8091a2b3c4d5e6f708192a3b"
+                )
             ),
-            NoticeView.serverNotInstalled(
-                "sourcekit-lsp",
-                message: "sourcekit-lsp not installed — it ships with Xcode: xcode-select --install"
-            ),
-            NoticeView(
-                dot: .done,
-                title: "Updated main: 3 commits, 5 files",
-                detail: "Rebased onto origin/main · your 2 commits moved on top, stash kept",
-                actionTitle: "View commits"
-            ),
-            NoticeView(
-                dot: .done,
-                title: "Initialized git in drakkar",
-                detail: "Branch main · nothing committed yet",
-                actionTitle: "Commit…"
+            .message(
+                NoticeMessage(
+                    .done,
+                    title: "Updated main: 3 commits, 5 files",
+                    detail: "Rebased onto origin/main · your 2 commits moved on top"
+                )
             ),
         ]
-        for notice in notices.reversed() { notice.show(in: window, lifetime: .seconds(3600)) }
+        showHeld(notices, from: source)
     }
 
-    /// The flow notices claude's flow tools raise.
+    /// The flow notices claude's flow tools raise, in the Welcome window's stack.
+    ///
+    /// A check waiting for Allow, a change and a follow-up; no agent made them, so there is no change to
+    /// revert and no Undo.
     private func showFlowNotices(in window: NSWindow?) {
-        guard let window else { return }
-        let links = { (allow: Bool) in
-            (allow ? [NoticeLink("Allow") {}] : []) + [NoticeLink("Show") {}, NoticeLink("Undo") {}]
-        }
+        let source = NoticeSource(projectName: "drakkar", tabTitle: "fix-reattach", agent: .claude)
+        let check = FlowLine(
+            id: "tests",
+            title: "swift test",
+            kind: .finishCheck(FlowFinishCheck(condition: .filesChanged, action: .command("swift test")))
+        )
         let notices = [
-            NoticeView(
-                mark: .agent(.claude),
+            FlowNotice(
+                windowID: UUID(),
+                agent: .claude,
                 title: "claude added a check · swift test",
                 detail: "claude in drakkar · fix-reattach",
-                links: links(true)
+                flow: "strict-review",
+                line: check.id,
+                allowing: check
             ),
-            NoticeView(
-                mark: .agent(.claude),
+            FlowNotice(
+                windowID: UUID(),
+                agent: .claude,
                 title: "claude changed a role · Reviewer",
-                detail: "claude in drakkar · main",
-                links: links(false)
+                detail: "claude in drakkar · fix-reattach",
+                flow: "strict-review",
+                line: "reviewer"
             ),
-            NoticeView(
-                mark: .agent(.claude),
-                title: "claude created a flow · Docs only",
-                detail: "claude in drakkar · main",
-                links: links(false)
-            ),
-            NoticeView(
-                mark: .agent(.claude),
+            FlowNotice(
+                windowID: UUID(),
+                agent: .claude,
                 title: "Couldn’t allow: it changed since it was shown",
                 detail: "look at it again",
-                links: [NoticeLink("Show") {}]
+                flow: "strict-review",
+                isProblem: true
             ),
         ]
-        for notice in notices.reversed() { notice.show(in: window, lifetime: .seconds(3600)) }
+        showHeld(notices.map { .flow([$0]) }, from: source)
+    }
+
+    /// Posts `notices` to the Welcome window's stack as the app in front, oldest first, and holds the stack
+    /// as the pointer over it does, so none of them leaves.
+    private func showHeld(_ notices: [NoticeContent], from source: NoticeSource) {
+        store.isActive = true
+        let center = store.noticeCenter
+        for content in notices {
+            center.post(content, category: nil, from: source, in: .welcome)
+        }
+        center.hold(.welcome)
     }
 
     /// The Swift set of Strict review off, and its swift format line too.
@@ -417,6 +430,8 @@ final class AppScreensHarness {
         if state == "settings-flows-undo" {
             Task { [store] in
                 try? await page.delete(shot.selection, in: "strict-review", flows: store.flows)
+                // Held as under the pointer: its Undo notice stays for the picture.
+                store.noticeCenter.hold(.settings)
             }
         }
     }
@@ -529,9 +544,9 @@ private struct MissingClaude: AgentLocator {
 }
 
 private struct SilentNotifier: Notifier {
-    var activations: AsyncStream<AgentNotification.Activation> { AsyncStream { _ in } }
+    var activations: AsyncStream<BannerNotification.Activation> { AsyncStream { _ in } }
     func requestAuthorization() async -> Bool { false }
-    func post(_ notification: AgentNotification) async {}
+    func post(_ notification: BannerNotification) async {}
     func clear(tabID: String) async {}
     func refreshPending() async {}
     func pendingCounts() async -> AsyncStream<Int> { AsyncStream { $0.yield(0) } }

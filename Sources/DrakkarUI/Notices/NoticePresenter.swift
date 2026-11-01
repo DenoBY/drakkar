@@ -1,0 +1,485 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// Turns a notice of the center into what it shows, and runs its links.
+///
+/// The center keeps values only; the presenter of a window knows the stores and the parts of the app its
+/// links call, such as Settings › Flows or the output of a failed teardown. Undo, Retry and the links that
+/// change something work while ``NoticeCenter/actionsLive(_:)`` says so; a link that leads somewhere works
+/// while there is somewhere to go, whatever happened to the rest.
+@MainActor
+package final class NoticePresenter {
+    let store: AppStore
+    weak var hooks: WindowHooks?
+    /// The window whose dialogs a link opens, such as the output of a teardown.
+    weak var window: NSWindow?
+    /// Opens Workspace settings of a project: over its window, which comes forward.
+    package var openWorkspaceSettings: ((ProjectStore) -> Void)?
+
+    /// Creates the presenter of a window.
+    ///
+    /// - Parameters:
+    ///   - store: The app state.
+    ///   - hooks: The parts of the app links call; `nil` for a window without them, such as Settings.
+    ///   - window: The window that shows the notices.
+    package init(store: AppStore, hooks: WindowHooks?, window: NSWindow?) {
+        self.store = store
+        self.hooks = hooks
+        self.window = window
+    }
+
+    var center: NoticeCenter { store.noticeCenter }
+
+    /// Returns what `notice` shows: in a window's stack, or as a row of the history.
+    package func face(of notice: Notice, inHistory: Bool = false) -> NoticeFace {
+        var face = content(of: notice, inHistory: inHistory)
+        face.count = notice.count
+        if face.project == nil { face.project = notice.source.projectName }
+        if face.tab == nil { face.tab = notice.source.tabTitle }
+        if let text = face.text {
+            let lines = text.count { $0 == "\n" } + 1
+            face.textLines = max(face.textLines, lines)
+        }
+        return face
+    }
+
+    /// Returns what an unsolved problem shows on top of the history, with the link that solves it.
+    package func face(of problem: NoticeProblem) -> NoticeFace {
+        switch problem {
+        case .hookServerLost(let agent):
+            var face = NoticeFace(
+                mark: .dot(.error),
+                title: Self.lostTitle(agent),
+                text: "Statuses and flow checks pause."
+            )
+            face.tab = "Hook server"
+            face.links = [.link(restartListening(closes: false))]
+            return face
+        case .teardownFailed(let entry):
+            let notice = TeardownNotice(entry: entry, kind: .failed)
+            var face = NoticeFace(mark: .dot(.error), title: notice.title, text: notice.detail)
+            face.project = store.project(at: notice.project)?.project.name ?? notice.project.lastPathComponent
+            face.links = teardownLinks(entry, of: nil).map { .link($0) }
+            return face
+        }
+    }
+
+    // MARK: - Content
+
+    private func content(of notice: Notice, inHistory: Bool) -> NoticeFace {
+        switch notice.content {
+        case .agent(let state): return agentFace(state, of: notice, inHistory: inHistory)
+        case .backlog(let changes): return backlogFace(changes, of: notice, inHistory: inHistory)
+        case .flow(let changes): return flowFace(changes, of: notice, inHistory: inHistory)
+        case .workspace(let shown): return workspaceFace(shown, of: notice, inHistory: inHistory)
+        case .teardown(let shown): return teardownFace(shown, of: notice, inHistory: inHistory)
+        case .hookServer(let kind): return hookFace(kind, of: notice, inHistory: inHistory)
+        case .languageServer(let server): return serverFace(server, of: notice, inHistory: inHistory)
+        case .burst(let burst): return burstFace(burst, of: notice, inHistory: inHistory)
+        default: return outcomeFace(of: notice, inHistory: inHistory) ?? appFace(of: notice, inHistory: inHistory)
+        }
+    }
+
+    /// The notices of Drakkar itself and the replies to the user's own actions.
+    private func appFace(of notice: Notice, inHistory: Bool) -> NoticeFace {
+        switch notice.content {
+        case .welcome(let message):
+            return NoticeFace(mark: .dot(.error), title: message, text: "Remove it from the list or open its new place")
+        case .update(let update):
+            var face = NoticeFace(
+                mark: .dot(.done),
+                title: "Drakkar \(update.version) is available",
+                text: update.installed.map { "You have \($0)" }
+            )
+            let download = open("Download", of: notice) { NSWorkspace.shared.open(update.page) }
+            face.links = links([download], of: notice, inHistory)
+            return face
+        case .copied(let title, let detail):
+            return NoticeFace(mark: .dot(.done), title: title, text: detail)
+        case .terminal(let title, let body):
+            var face = NoticeFace(mark: .terminal, title: title, text: body)
+            face.links = links(goToTab(of: notice, inHistory: inHistory), of: notice, inHistory)
+            return face
+        case .flowDeleted(let deletion):
+            var face = NoticeFace(mark: .dot(.done), title: deletion.title, text: deletion.detail)
+            face.tab = "Settings › Flows"
+            let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
+                Task { _ = try? await store.flows.deletions.undo(deletion.id) }
+            }
+            face.links = links([undo], of: notice, inHistory)
+            return face
+        case .taskDeleted(let task, let index):
+            var face = NoticeFace(mark: .dot(.done), title: "Task deleted", text: task.title)
+            let root = notice.source.project
+            let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
+                guard let root else { return }
+                store.restoreTask(task, at: index, inBacklogOf: root)
+            }
+            face.links = links([undo], of: notice, inHistory)
+            return face
+        case .message(let message):
+            var face = NoticeFace(mark: Self.mark(of: message.tone), title: message.title, text: message.detail)
+            face.alert = message.alert
+            return face
+        default:
+            return NoticeFace(mark: .dot(.done), title: notice.content.bannerWords.title)
+        }
+    }
+
+    private static func mark(of tone: NoticeMessage.Tone) -> NoticeMark {
+        switch tone {
+        case .done: .dot(.done)
+        case .waiting: .dot(.waiting)
+        case .error: .dot(.error)
+        case .working: .pulsingDot(.working)
+        }
+    }
+
+    // MARK: - Agents
+
+    private func agentName(of notice: Notice) -> String {
+        (notice.source.agent ?? .defaultAgent).name
+    }
+
+    /// `claude asks to run · swift test`, `claude finished`, `claude created 3 workspaces`, with Go to tab.
+    private func agentFace(_ state: AgentStateNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
+        let name = agentName(of: notice)
+        var face: NoticeFace
+        switch state.kind {
+        case .needsYou:
+            if let ask = state.ask {
+                let verb = ask.verb.rawValue
+                let asks = verb.prefix(1).lowercased() + verb.dropFirst()
+                face = NoticeFace(mark: .dot(.waiting), title: "\(name) \(asks)")
+                face.text = ask.summary
+                face.textIsCode = ask.isCode
+            } else {
+                face = NoticeFace(mark: .dot(.waiting), title: "\(name) needs you", text: state.body)
+            }
+        case .finished:
+            face = NoticeFace(mark: .dot(.done), title: "\(name) finished")
+        case .failed:
+            // The body is `Failed · rate limit`: the title says it failed, the text why.
+            let reason = state.body.split(separator: " · ", maxSplits: 1).dropFirst().first.map(String.init)
+            face = NoticeFace(mark: .dot(.error), title: "\(name) failed", text: reason)
+        case .workspacesCreated:
+            let parts = state.body.split(separator: " · ", maxSplits: 1).map(String.init)
+            face = NoticeFace(
+                mark: .agent(notice.source.agent ?? .defaultAgent),
+                title: parts.first ?? state.body,
+                text: parts.count > 1 ? parts[1] : nil
+            )
+        }
+        let title = state.kind == .workspacesCreated ? "Show" : "Go to tab"
+        face.links = links(goToTab(of: notice, inHistory: inHistory, title: title), of: notice, inHistory)
+        return face
+    }
+
+    /// Go to tab on a notice of a tab: opens it; in the history only while the tab is still there.
+    private func goToTab(of notice: Notice, inHistory: Bool, title: String = "Go to tab") -> [NoticeAction] {
+        guard let tab = notice.source.tab else { return [] }
+        if inHistory, !store.projects.contains(where: { $0.tab(id: tab) != nil }) { return [] }
+        return [NoticeAction(title, role: .open) { [store] in store.goToTab(of: notice) }]
+    }
+
+    /// `Task added`, `Tasks done ×3` with Show, which a click does too; `Task deleted` with Undo.
+    private func backlogFace(_ changes: BacklogNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
+        var face = NoticeFace(
+            mark: .agent(notice.source.agent ?? .defaultAgent),
+            title: Self.backlogWords(changes.change, plural: changes.items.count > 1),
+            text: changes.items.map(\.task.title).joined(separator: ", ")
+        )
+        let show = open("Show", of: notice) { [store] in store.showBacklog(of: changes) }
+        if changes.change == .deleted {
+            let undo = action("Undo", .undo, of: notice, undone: true) { [store] in store.undoBacklog(changes) }
+            face.links = links([undo], of: notice, inHistory)
+        } else {
+            face.links = links([show], of: notice, inHistory)
+        }
+        if changes.shownTask != nil {
+            face.toolTip = "Show in Backlog"
+            face.onClick = show.run
+        }
+        return face
+    }
+
+    /// `Task added`, `Tasks added`: the count goes after the title as ×N.
+    static func backlogWords(_ change: BacklogNotice.Change, plural: Bool) -> String {
+        switch change {
+        case .added: plural ? "Tasks added" : "Task added"
+        case .done: plural ? "Tasks done" : "Task done"
+        case .deleted: plural ? "Tasks deleted" : "Task deleted"
+        }
+    }
+
+    /// `✻ claude added a check · swift test` with Allow, Show and Undo.
+    private func flowFace(_ changes: [FlowNotice], of notice: Notice, inHistory: Bool) -> NoticeFace {
+        guard let last = changes.last else { return NoticeFace(mark: .agent(.defaultAgent), title: "") }
+        // The place line already names the agent's project and tab; a follow-up says what to do.
+        var face = NoticeFace(mark: .agent(last.agent), title: last.title, text: last.isProblem ? last.detail : nil)
+        var actions: [NoticeAction] = []
+        // Allow approves the command the title shows, so the title must show it uncut.
+        if last.awaitsAllow, NoticeView.titleFits(last.title) {
+            let tip = "Turns it on: Drakkar will run this command in every project with this flow"
+            actions.append(
+                action("Allow", .change, tip: tip, of: notice) { [store] in Task { await store.flows.allow(last) } }
+            )
+        }
+        actions.append(open("Show", of: notice) { [weak hooks] in hooks?.showFlow?(last.flow, last.line) })
+        if changes.contains(where: { $0.change != nil }) {
+            actions.append(
+                action("Undo", .undo, of: notice, undone: true) { [store] in Task { await store.flows.undo(last) } }
+            )
+        }
+        face.links = links(actions, of: notice, inHistory)
+        return face
+    }
+
+    /// `✻ Workspaces set up · backend` with Show and Undo; `Workspaces of drakkar aren’t set up` with Ask the
+    /// agent, Set up… and Nothing to set up.
+    private func workspaceFace(_ shown: WorkspaceNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
+        let project = store.projectOrMember(at: shown.project)
+        let name = project?.project.name ?? shown.project.lastPathComponent
+        let agentMark: NoticeMark = shown.agent.map { .agent($0) } ?? .dot(.waiting)
+        var actions: [NoticeAction] = []
+        let settings = project.map { project in
+            open("Show", of: notice) { [weak self] in self?.openWorkspaceSettings?(project) }
+        }
+        var face: NoticeFace
+        switch shown.kind {
+        case .agentSaved:
+            face = NoticeFace(mark: agentMark, title: shown.title, text: shown.detail)
+            face.toolTip = "Setup and teardown wait for Allow in Workspace settings"
+            if let settings { actions.append(settings) }
+            actions.append(
+                action("Undo", .undo, of: notice, undone: true) { [store] in
+                    Task { await store.undoWorkspaceSettings(shown) }
+                }
+            )
+        case .notSetUp(let notCopied):
+            let detail = notCopied.isEmpty ? shown.detail : "Not copied: \(notCopied.listed)"
+            face = NoticeFace(mark: .dot(.waiting), title: shown.title, text: detail)
+            if let project {
+                let ask = open("Ask \(AgentKind.defaultAgent.name)", of: notice) { SetupAssistant.ask(in: project) }
+                actions.append(ask)
+                actions.append(open("Set up…", of: notice) { [weak self] in self?.openWorkspaceSettings?(project) })
+                actions.append(
+                    action("Nothing to set up", .change, tip: "Drakkar will not ask again for \(name)", of: notice) {
+                        project.markWorkspaceSetupAnswered()
+                    }
+                )
+            }
+        case .undoFailed:
+            // A follow-up keeps the agent's mark, as the flow notices' do.
+            face = NoticeFace(mark: agentMark, title: shown.title, text: shown.detail)
+            if let settings { actions.append(settings) }
+        }
+        face.links = links(actions, of: notice, inHistory)
+        return face
+    }
+
+    /// `ws-3 · teardown failed` with Run teardown again, Show full output and Erase anyway; `ws-3 · running
+    /// teardown` or `ws-3 · erasing` while it runs; `ws-3 erased` once it is gone.
+    private func teardownFace(_ shown: TeardownNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
+        var face: NoticeFace
+        switch shown.kind {
+        case .failed:
+            face = NoticeFace(mark: .dot(.waiting), title: shown.title, text: shown.detail)
+            face.links = links(teardownLinks(shown.entry, of: notice), of: notice, inHistory)
+        case .running:
+            face = NoticeFace(mark: .pulsingDot(.working), title: shown.title, text: shown.detail)
+            face.textIsCode = true
+        case .erasing:
+            face = NoticeFace(mark: .pulsingDot(.working), title: shown.title, text: shown.detail)
+        case .erased:
+            face = NoticeFace(mark: .dot(.done), title: shown.title, text: shown.detail)
+        case .leftover:
+            face = NoticeFace(mark: .dot(.error), title: shown.title, text: shown.detail)
+        }
+        if face.project == nil, notice.source.projectName == nil { face.project = shown.project.lastPathComponent }
+        return face
+    }
+
+    /// Run teardown again, Show full output, Erase anyway: the store replaces the notice with what follows, so
+    /// none of them closes it.
+    private func teardownLinks(_ entry: TrashedWorktree, of notice: Notice?) -> [NoticeAction] {
+        let acted = { [center] in if let notice { center.acted(on: notice.id, closes: false) } }
+        return [
+            NoticeAction("Run teardown again", role: .change) { [store] in
+                acted()
+                Task { await store.runTeardownAgain(entry) }
+            },
+            NoticeAction("Show full output", role: .open) { [weak self] in
+                acted()
+                guard let window = self?.window else { return }
+                FailedTeardownOutput.show(entry, in: window)
+            },
+            NoticeAction("Erase anyway", role: .change, toolTip: FailedTeardownOutput.eraseHint) { [store] in
+                acted()
+                Task { await store.eraseWithoutTeardown(entry) }
+            },
+        ]
+    }
+
+    /// The hook server lost its port, listens again, or agents lost Drakkar's tools.
+    private func hookFace(_ kind: HookServerNotice.Kind, of notice: Notice, inHistory: Bool) -> NoticeFace {
+        switch kind {
+        case .lost(let agent):
+            var face = NoticeFace(
+                mark: .dot(.error),
+                title: Self.lostTitle(agent),
+                text: "The hook server stopped; statuses and flow checks pause."
+            )
+            face.links = links([restartListening(of: notice)], of: notice, inHistory)
+            return face
+        case .listeningAgain:
+            return NoticeFace(
+                mark: .dot(.waiting),
+                title: "Listening again",
+                text: "Agents started earlier still use the old address: restart them to see their status."
+            )
+        case .toolsUnreachable(let agent, let version):
+            // No link: the only way out is a Drakkar update.
+            return NoticeFace(
+                mark: .dot(.error),
+                title: "\(agent.name) can’t use Drakkar’s tools",
+                text: Self.toolsUnreachableDetail(agent: agent, version: version)
+            )
+        }
+    }
+
+    private static func lostTitle(_ agent: AgentKind?) -> String {
+        "Drakkar lost touch with \(agent?.name ?? "agents")"
+    }
+
+    private func restartListening(of notice: Notice? = nil, closes: Bool = true) -> NoticeAction {
+        NoticeAction("Restart listening", role: .change) { [store] in
+            if let notice { store.noticeCenter.acted(on: notice.id, closes: closes) }
+            Task { await store.restartListening() }
+        }
+    }
+
+    /// The text of "… can’t use Drakkar’s tools", with the version of the agent's program when known.
+    static func toolsUnreachableDetail(agent: AgentKind, version: String?) -> String {
+        let program = version.map { "\(agent.productName) \($0)" } ?? "This \(agent.productName)"
+        return "\(program) stopped filling in Drakkar’s settings for its tools. "
+            + "Agents can’t create or merge workspaces until Drakkar is updated."
+    }
+
+    /// `claude made changes ×6` with the kinds and their ×N; Show opens the history, where each is a row.
+    private func burstFace(_ burst: NoticeBurst, of notice: Notice, inHistory: Bool) -> NoticeFace {
+        let agent = notice.source.agent ?? .defaultAgent
+        let kinds = burst.members.map { member in
+            let words: String =
+                switch member.content {
+                case .backlog(let changes): Self.backlogWords(changes.change, plural: member.count > 1)
+                default: member.content.bannerWords.title
+                }
+            return member.count > 1 ? "\(words) ×\(member.count)" : words
+        }
+        var face = NoticeFace(
+            mark: .agent(agent),
+            title: "\(agent.name) made changes",
+            text: kinds.joined(separator: " · ")
+        )
+        let show = open("Show", of: notice) { [store] in store.showHistory(of: notice) }
+        face.links = links([show], of: notice, inHistory)
+        return face
+    }
+
+    /// `gopls is not installed` with the command that installs it, Install in terminal and Copy command;
+    /// `gopls stopped` with why.
+    private func serverFace(_ server: LanguageServerNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
+        switch server {
+        case .stopped(let name, let reason):
+            return NoticeFace(mark: .dot(.error), title: "\(name) stopped", text: reason)
+        case .notInstalled(let name, let message):
+            var face = NoticeFace(mark: .dot(.waiting), title: "\(name) is not installed")
+            guard let install = LanguageServerInstall(notInstalledMessage: message) else { return face }
+            let command = install.instruction
+            face.text =
+                install == .xcode
+                ? "It ships with Xcode. Install the command line tools with \(command)"
+                : "Install it with \(command)"
+            var actions: [NoticeAction] = []
+            if let project = project(of: notice), let hooks, hooks.installInTerminal != nil {
+                let install = open("Install in terminal", of: notice) { [weak hooks] in
+                    hooks?.installInTerminal?(project, command)
+                }
+                actions.append(install)
+            }
+            actions.append(
+                open("Copy command", of: notice) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(command, forType: .string)
+                }
+            )
+            face.links = links(actions, of: notice, inHistory)
+            return face
+        }
+    }
+
+    // MARK: - Links
+
+    /// A link that changes something, or Undo and Retry: it runs `body` and tells the center the user acted.
+    ///
+    /// - Parameters:
+    ///   - title: The link's words.
+    ///   - role: How long it works.
+    ///   - tip: Its tooltip.
+    ///   - notice: The notice it is on.
+    ///   - undone: True for an Undo: the history row says `Undone` from then on.
+    ///   - closes: False for a link that leaves the notice on screen, such as one the store replaces.
+    ///   - body: What it does.
+    /// - Returns: The link.
+    func action(
+        _ title: String,
+        _ role: NoticeAction.Role,
+        tip: String? = nil,
+        of notice: Notice,
+        undone: Bool = false,
+        closes: Bool = true,
+        _ body: @escaping () -> Void
+    ) -> NoticeAction {
+        NoticeAction(title, role: role, toolTip: tip) { [center] in
+            body()
+            center.acted(on: notice.id, undone: undone, closes: closes)
+        }
+    }
+
+    /// A link that leads somewhere, such as Show: it closes the notice.
+    func open(_ title: String, tip: String? = nil, of notice: Notice, closes: Bool = true, _ body: @escaping () -> Void)
+        -> NoticeAction
+    {
+        action(title, .open, tip: tip, of: notice, closes: closes, body)
+    }
+
+    /// The row of links of `notice`: Undo, Retry and the links that change something only while its actions
+    /// are live, Undo replaced by `Undone` once it ran; a history row shows the time Undo and Retry have left.
+    func links(_ actions: [NoticeAction], of notice: Notice, _ inHistory: Bool) -> [NoticeLinkItem] {
+        let live = center.actionsLive(notice)
+        var items: [NoticeLinkItem] = []
+        for action in actions {
+            if action.role == .open {
+                items.append(.link(action))
+                continue
+            }
+            if notice.isUndone, action.role == .undo {
+                if action.title == "Undo" { items.append(.note("Undone")) }
+                continue
+            }
+            guard live else { continue }
+            let left = inHistory && action.role == .undo ? center.actionTimeLeft(notice).map(Self.clock) : nil
+            items.append(.link(action, timeLeft: left))
+        }
+        return items
+    }
+
+    /// `1:52`: minutes and seconds, rounded up.
+    static func clock(_ left: Duration) -> String {
+        let (seconds, attoseconds) = left.components
+        let whole = max(0, Int(seconds) + (attoseconds > 0 ? 1 : 0))
+        return "\(whole / 60):" + String(format: "%02d", whole % 60)
+    }
+}

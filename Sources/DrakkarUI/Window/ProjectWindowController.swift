@@ -26,15 +26,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private var presentedSetup: RunSetupSheet?
     /// "Run this setup?" of a new workspace of several repositories, with the question it answers.
     private var presentedGroupSetup: (approval: GroupSetupApproval, dialog: DialogView)?
-    private lazy var agentNotices = AgentNoticeStack(window: window, store: store)
-    private lazy var flowNotices = FlowNoticeStack(window: window, flows: store.flows, hooks: hooks)
-    private lazy var hookNotice = HookNoticeStack(window: window, store: store)
-    private lazy var workspaceNotices = WorkspaceSetupNoticeStack(window: window, store: store) { [weak self] project in
-        guard let self else { return }
-        // The coordinator also brings the project forward in its window.
-        if let open = hooks.openWorkspaceSettings { open(project) } else { showWorkspaceSettings(for: project) }
-    }
-    private lazy var teardownNotices = TeardownNoticeStack(window: window, store: store)
+    /// The notices of the window's stack.
+    private var notices: NoticeStack?
     private var loop: ObservationLoop?
     /// Set once `beforeClose` agreed, so the close it starts goes through.
     private var closeConfirmed = false
@@ -86,6 +79,18 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             window.center()
         }
         titleBar.onOpenFolder = { [weak self] in self?.onOpenFolder?() }
+        let presenter = NoticePresenter(store: store, hooks: hooks, window: window)
+        presenter.openWorkspaceSettings = { [weak self] project in
+            guard let self else { return }
+            // The coordinator also brings the project forward in its window.
+            if let open = self.hooks.openWorkspaceSettings {
+                open(project)
+            } else {
+                self.showWorkspaceSettings(for: project)
+            }
+        }
+        notices = NoticeStack(store: store, window: window, place: .project(model.id), presenter: presenter)
+        notices?.source = { [weak model] in model?.selectedProject?.noticeSource ?? .app }
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -125,19 +130,22 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         window?.title = selected?.project.name ?? "Drakkar"
         updateDialog(selected)
         updateSetupApproval(selected)
-        showNotice(selected)
-        showAgentFilesCarry(selected)
-        agentNotices.update(store.notices(in: model))
-        flowNotices.update(store.flows.notices(in: model))
-        hookNotice.update(store.hookNotice(in: model))
-        workspaceNotices.update(store.workspaceNotices(in: model))
-        teardownNotices.update(store.teardownNotices(in: model))
+        if store.historyToOpen == model.id {
+            // A click on a macOS banner of a notice asked for the window's history.
+            store.historyRequestHandled()
+            bringForward()
+            titleBar.showNotifications()
+        }
         if store.windowToFocus == model.id {
-            if window?.isMiniaturized == true { window?.deminiaturize(nil) }
-            hooks.activateApp()
-            window?.makeKeyAndOrderFront(nil)
+            bringForward()
             store.focusHandled()
         }
+    }
+
+    private func bringForward() {
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
+        hooks.activateApp()
+        window?.makeKeyAndOrderFront(nil)
     }
 
     private func updateDialog(_ project: ProjectStore?) {
@@ -219,96 +227,6 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         )
         sheet.show(in: window)
         if opensList { sheet.openProjectList() }
-    }
-
-    private func showNotice(_ project: ProjectStore?) {
-        guard let project, let notice = project.notice, let window else { return }
-        project.noticeShown()
-        let titled = { [model] (title: String) in Self.noticeTitle(title, of: project, in: model) }
-        let view: NoticeView
-        var lifetime = Metrics.noticeLifetime
-        switch notice {
-        case .gitInitialized(let branch):
-            view = NoticeView(
-                dot: .done,
-                title: "Initialized git in \(project.project.name)",
-                detail: "Branch \(branch) · nothing committed yet",
-                actionTitle: hooks.commit == nil ? nil : "Commit…"
-            ) { [weak self, weak project] in
-                guard let self, let project else { return }
-                self.commit(project, allFiles: true)
-            }
-        case .failure(let title, let detail):
-            view = NoticeView(dot: .error, title: titled(title), detail: detail)
-        case .done(let title, let detail):
-            view = NoticeView(dot: .done, title: titled(title), detail: detail)
-        case .removedMerged(let title, let undo):
-            view = Self.undoNotice(title: titled(title), detail: nil, undo: undo, project: project)
-            lifetime = ReviewMetrics.undoNoticeLifetime
-        case .removedCopies(let title, let detail, let undo):
-            view = Self.undoNotice(title: titled(title), detail: detail, undo: undo, project: project)
-            lifetime = ReviewMetrics.undoNoticeLifetime
-        }
-        Self.showsProjectOnClick(view, project: project, store: store)
-        view.show(in: window, lifetime: lifetime)
-    }
-
-    /// The title of a notice of `project`: led by the project's name while `window` holds other projects
-    /// too, whose tab may be in front by the time the notice is read.
-    static func noticeTitle(_ title: String, of project: ProjectStore, in window: WindowModel) -> String {
-        window.projects.count > 1 ? "\(project.project.name) · \(title)" : title
-    }
-
-    /// Makes a click on `view` show `project` in its window again, once another project is in front.
-    static func showsProjectOnClick(_ view: NoticeView, project: ProjectStore, store: AppStore) {
-        view.onClick = { [weak store, weak project] in
-            guard let store, let project, store.window(of: project)?.selectedProject !== project else { return }
-            store.select(project)
-        }
-    }
-
-    /// Shows what a carry of a copy's agent files did: `Synced files updated: N` with the way and the
-    /// files; a file not carried makes the dot yellow, a red line names
-    /// it and Show in Review opens the copy's Review on it.
-    private func showAgentFilesCarry(_ project: ProjectStore?) {
-        guard let project, let shown = project.agentFilesCarry, let window else { return }
-        project.agentFilesCarryShown()
-        // The notices are a workspace's: an agent's copy carries its files with its merge, unannounced.
-        guard shown.isWorkspace else { return }
-        let conflicts = shown.carry.conflicts
-        let reviewFile = hooks.reviewFile
-        let review = conflicts.first.map { conflict in
-            NoticeLink("Show in Review") { [weak project] in
-                guard let project, let copy = project.workspace(at: shown.copy) else { return }
-                reviewFile?(project, copy, conflict.path)
-            }
-        }
-        let alert = conflicts.map { AgentFileWording.notCarriedLine($0, base: shown.baseName) }
-        let view = NoticeView(
-            mark: .dot(conflicts.isEmpty ? .done : .waiting),
-            title: "Synced files updated: \(shown.carry.carried.count)",
-            detail: AgentFileWording.carried(shown),
-            links: review.map { [$0] } ?? [],
-            alert: alert.isEmpty ? nil : alert.joined(separator: "\n")
-        )
-        view.pausesOnHover = !conflicts.isEmpty
-        view.show(in: window)
-    }
-
-    /// A notice of worktrees Drakkar moved to the trash, with Undo; it is shown for as long as Undo
-    /// lasts, as a Delete's notice.
-    private static func undoNotice(
-        title: String,
-        detail: String?,
-        undo: DeleteUndo,
-        project: ProjectStore
-    ) -> NoticeView {
-        let undoLink = NoticeLink("Undo") { [weak project] in
-            Task { await project?.undoMergedRemoval(undo) }
-        }
-        let view = NoticeView(dot: .done, title: title, detail: detail, links: [undoLink])
-        view.pausesOnHover = true
-        return view
     }
 
     /// Opens Commit: a first commit in the main checkout, else in the copy of the current context.
@@ -443,6 +361,11 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     /// Opens the project picker under "+" in the title bar.
     @objc package func openProjectPicker(_ sender: Any?) {
         titleBar.showProjectPicker()
+    }
+
+    /// Opens the history of notices under the bell in the title bar.
+    @objc package func showNotifications(_ sender: Any?) {
+        titleBar.showNotifications()
     }
 
     /// Opens a shell tab in the main checkout.

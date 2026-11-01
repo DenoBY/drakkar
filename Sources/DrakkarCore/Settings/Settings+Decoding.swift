@@ -7,7 +7,9 @@ extension Settings {
         case checkForUpdates, keepAwakeWhileWorking
         case interfaceFontSize, terminalFont, terminalFontSize
         case shell, scrollbackLines, cursor, optionKey, copyOnSelect
-        case notifyWhenNeedsYou, notifyWhenFinished, dockBadge
+        case notifications, dockBadge
+        // Read from files of older versions, never written.
+        case notifyWhenNeedsYou, notifyWhenFinished
         case statusLineSegments, defaultFlow
         case worktreesFolder, branchPrefix, branchTypes, deleteBranchWhenMerged, fetchIntervalMinutes
         case agentsCanCreateWorkspaces
@@ -72,8 +74,17 @@ extension Settings {
         values.update(&cursor, .cursor)
         values.update(&optionKey, .optionKey)
         values.update(&copyOnSelect, .copyOnSelect)
-        values.update(&notifyWhenNeedsYou, .notifyWhenNeedsYou)
-        values.update(&notifyWhenFinished, .notifyWhenFinished)
+        if values.contains(.notifications) {
+            values.update(&notifications, .notifications)
+        } else {
+            // Older versions had one switch per category for the window and macOS together.
+            var needsYou = true
+            values.update(&needsYou, .notifyWhenNeedsYou)
+            notifications.setShown(needsYou, for: .needsYou)
+            var finished = true
+            values.update(&finished, .notifyWhenFinished)
+            notifications.setShown(finished, for: .finished)
+        }
         values.update(&dockBadge, .dockBadge)
         values.update(&statusLineSegments, .statusLineSegments)
         values.update(&defaultFlow, .defaultFlow)
@@ -127,8 +138,7 @@ extension Settings {
         try values.encode(cursor, forKey: .cursor)
         try values.encode(optionKey, forKey: .optionKey)
         try values.encode(copyOnSelect, forKey: .copyOnSelect)
-        try values.encode(notifyWhenNeedsYou, forKey: .notifyWhenNeedsYou)
-        try values.encode(notifyWhenFinished, forKey: .notifyWhenFinished)
+        try values.encode(notifications, forKey: .notifications)
         try values.encode(dockBadge, forKey: .dockBadge)
         try values.encode(statusLineSegments, forKey: .statusLineSegments)
         try values.encode(defaultFlow, forKey: .defaultFlow)

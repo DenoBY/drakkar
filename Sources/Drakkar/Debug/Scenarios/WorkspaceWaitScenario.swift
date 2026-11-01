@@ -38,10 +38,9 @@ enum WorkspaceWaitScenario {
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Create.swift",
             "Sources/DrakkarState/Agents/CreationCall.swift",
             "Sources/DrakkarState/Project/ProjectStore+ChildWorkspaces.swift",
-            "Sources/DrakkarState/App/AppStore+Unseen.swift",
             "Sources/Drakkar/Debug/Scenarios/AgentStatusScenario.swift",
             "Sources/Drakkar/Debug/Scenarios/MergeToolScenario.swift",
-        ).adding(Scenarios.tabs, Scenarios.newWorkspace),
+        ).adding(Scenarios.agentNotices, Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "claude in a workspace calls create_workspaces for cart and ends its turn while cart's claude works: "
             + "its Stop hook waits for cart's report, its row says waiting · 1 workspace, no notice; the creator's "
@@ -475,14 +474,14 @@ enum WorkspaceWaitScenario {
             let own = s.app.store.notices.filter { $0.tabID == tab.id }
             try ScenarioCheckFailure.requireEqual(
                 own.map(\.kind),
-                [AgentNotification.Kind.finished],
+                [AgentStateNotice.Kind.finished],
                 "the notices of the creator"
             )
-            _ = try s.ui.label(title, in: window)
+            _ = try s.notice("claude finished", saying: title, in: window)
         }
         await s.shot("answer-while-waiting", of: window)
         try await s.step("Click × on the notice") {
-            try s.user.press(try s.noticeCloseButton(of: try s.ui.label(title, in: window)))
+            try s.user.press(try s.noticeCloseButton(of: try s.notice("claude finished", saying: title, in: window)))
         } expect: {
             let own = s.app.store.notices.filter { $0.tabID == tab.id }
             try s.check(own.isEmpty, "no notice of the creator", got: "\(own.map(\.body))")

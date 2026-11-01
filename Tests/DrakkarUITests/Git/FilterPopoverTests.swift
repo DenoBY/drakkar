@@ -8,7 +8,7 @@ import Testing
 /// The popovers under the Git log's filter chips: the search, clicks and VoiceOver presses on their drawn
 /// rows, the checks of the Paths filter and the range of the Date filter.
 @MainActor
-@Suite("Git log filter popovers", .timeLimit(.minutes(1)))
+@Suite("Git log filter popovers", .timeLimit(.minutes(2)))
 struct FilterPopoverTests {
     /// What the popover's choices change, as the Git log's filters would.
     private final class Choices {

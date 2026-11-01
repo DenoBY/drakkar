@@ -240,7 +240,7 @@ struct WorktreeEdgeCaseTests {
         #expect(notice.detail.hasSuffix("until teardown succeeds. gone"))
     }
 
-    @Test("A failed teardown shows in the window of its project; closed, it waits until the project opens again")
+    @Test("A failed teardown shows in the window of its project; closed, it stays an unsolved problem")
     func failureWaitsForItsProject() async throws {
         let disk = try await DiskWorkspaces(repositories: ["repo", "other"])
         let repo = disk.repo()
@@ -259,10 +259,11 @@ struct WorktreeEdgeCaseTests {
         #expect(disk.app.teardownNotices(in: second).isEmpty)
 
         disk.app.closeProject(project)
-        #expect(disk.app.teardownNotices.count == 1)
         #expect(disk.app.teardownNotices(in: second).isEmpty)
-        _ = await disk.app.open(repo, in: second)
-        #expect(disk.app.teardownNotices(in: second).map(\.name) == [workspace.name])
+        let problems = disk.app.noticeCenter.problems.compactMap { problem in
+            if case .teardownFailed(let entry) = problem { entry.workspaceName } else { nil }
+        }
+        #expect(problems == [workspace.name])
     }
 
     @Test("A read of the trash an erase overtook does not bring the erased entry back to Workspace settings")

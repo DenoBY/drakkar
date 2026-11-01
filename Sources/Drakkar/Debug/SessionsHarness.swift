@@ -532,9 +532,9 @@ private struct BoardSessions: SessionStore {
 }
 
 private struct QuietNotifier: Notifier {
-    var activations: AsyncStream<AgentNotification.Activation> { AsyncStream { _ in } }
+    var activations: AsyncStream<BannerNotification.Activation> { AsyncStream { _ in } }
     func requestAuthorization() async -> Bool { false }
-    func post(_ notification: AgentNotification) async {}
+    func post(_ notification: BannerNotification) async {}
     func clear(tabID: String) async {}
     func refreshPending() async {}
     func pendingCounts() async -> AsyncStream<Int> { AsyncStream { _ in } }

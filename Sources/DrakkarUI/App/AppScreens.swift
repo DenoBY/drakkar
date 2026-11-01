@@ -12,11 +12,10 @@ package enum QuitDecision: Sendable {
     case asking
 }
 
-/// The app-level screens and behaviour: Settings, Welcome, the quit confirmation, the update
-/// notice, About, and settings that apply to the whole app (terminal, shortcuts).
+/// The app-level screens and behaviour: Settings, Welcome, the quit confirmation, About, and settings that
+/// apply to the whole app (terminal, shortcuts).
 package final class AppScreens {
     private let store: AppStore
-    private let updates: UpdateChecker
     private let terminalApp: TerminalApp
     /// State of the Settings window, kept while it is closed.
     package let settingsModel: SettingsModel
@@ -28,7 +27,7 @@ package final class AppScreens {
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
     private static let repository = URL(string: "https://github.com/DenoBY/drakkar")
 
-    /// Creates the screens; ``start()`` begins following settings and updates.
+    /// Creates the screens; ``start()`` begins following settings.
     ///
     /// - Parameters:
     ///   - store: The app state.
@@ -46,7 +45,6 @@ package final class AppScreens {
         version: String
     ) {
         self.store = store
-        self.updates = updates
         self.terminalApp = terminalApp
         self.version = version
         settingsModel = SettingsModel(
@@ -57,12 +55,9 @@ package final class AppScreens {
         )
     }
 
-    /// Applies terminal settings and shortcuts as they change, and shows newer releases.
+    /// Applies terminal settings and shortcuts as they change.
     package func start() {
-        loops = [
-            ObservationLoop { [weak self] in self?.applySettings() },
-            ObservationLoop { [weak self] in self?.announceUpdate() },
-        ]
+        loops = [ObservationLoop { [weak self] in self?.applySettings() }]
     }
 
     // MARK: - Settings
@@ -96,23 +91,6 @@ package final class AppScreens {
             appliedKeymap = settings.keymap
             Keymap.apply(settings.keymap, to: NSApp.mainMenu)
         }
-    }
-
-    // MARK: - Updates
-
-    private func announceUpdate() {
-        guard let release = updates.announcement else { return }
-        guard let window = Self.frontWindow else { return }
-        updates.announcementShown()
-        NoticeView(
-            dot: .done,
-            title: "Drakkar \(release.version) is available",
-            detail: "You have \(version)",
-            actionTitle: "Download"
-        ) {
-            NSWorkspace.shared.open(release.page)
-        }
-        .show(in: window)
     }
 
     private static var frontWindow: NSWindow? {

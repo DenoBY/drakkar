@@ -17,6 +17,8 @@ final class FakeFlowStore: FlowStore, Sendable {
     private let authors = Mutex<[String: String]>([:])
     /// Files of skills in the fake Trash, by where they went.
     private let trash = Mutex<[URL: FlowSkillFile]>([:])
+    /// Runs once inside the next ``restoreLine(_:approvedByUser:)``, before the line is back.
+    let duringRestore = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
 
     /// - Parameters:
     ///   - flows: The flows at start; every line counts as approved.
@@ -202,6 +204,11 @@ final class FakeFlowStore: FlowStore, Sendable {
     }
 
     func restoreLine(_ removed: FlowRemovedLine, approvedByUser: Bool) async throws(FlowStoreError) {
+        let step = duringRestore.withLock { step in
+            defer { step = nil }
+            return step
+        }
+        if let step { await step() }
         guard let line = removed.line, state.withLock({ $0.flow(removed.flow)?.line(removed.id) }) == nil else {
             throw .changedSince(flow: removed.flow, line: removed.id)
         }

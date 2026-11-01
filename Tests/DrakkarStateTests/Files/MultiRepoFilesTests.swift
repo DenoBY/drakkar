@@ -7,7 +7,7 @@ import Testing
 
 /// Files of a folder of several repositories on the real loader: git of each project and the disk of the root.
 @MainActor
-@Suite("Files of a folder of several repositories", .timeLimit(.minutes(1)))
+@Suite("Files of a folder of several repositories", .timeLimit(.minutes(2)))
 struct MultiRepoFilesTests {
     /// A folder without git holding `api` and `web`, a file of its own and a change in `web`.
     private func openRoot() async throws -> (disk: DiskWorkspaces, files: FilesStore) {

@@ -29,8 +29,7 @@ enum AgentFilesScenario {
             "Sources/DrakkarState/Agents/ProjectStore+AgentFiles.swift",
             "Sources/DrakkarState/Agents/ProjectStore+ParentHold.swift",
             "Sources/DrakkarCore/Git/GitParser+Tree.swift",
-            "Sources/DrakkarUI/Components/NoticeView.swift",
-        ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
+        ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "⌘N asks Set up workspaces for shop?, Nothing to set up makes it; the workspace edits its own CLAUDE.md: "
             + "Review lists it under SYNCED FILES, one closed row beside code until clicked; Carry synced files takes it "
@@ -216,9 +215,13 @@ enum AgentFilesScenario {
             try s.user.press(try s.ui.checkbox("Delete workspace after merge", in: window, inside: dialog))
             try s.user.press(try s.ui.button("Merge", in: window, inside: dialog))
         } expect: {
-            _ = try s.ui.label("Merged; \(made.name) kept", in: window)
-            _ = try s.ui.label("Synced files could not be read.", in: window)
-            _ = try s.ui.button("Open in Review", in: window)
+            let notice = try s.notice("Merged; \(made.name) kept", in: window)
+            try s.check(
+                s.noticeTells("Synced files could not be read.", in: window),
+                "why: Synced files could not be read.",
+                got: s.ui.summary(of: window)
+            )
+            _ = try s.ui.button("Open in Review", in: window, inside: notice)
             try s.check(s.disk.exists(made.path), "the workspace kept", got: "deleted")
             try s.check(s.disk.exists(repo.appending(path: "cart.txt")), "the merge in main", got: "not merged")
         }

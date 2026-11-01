@@ -37,10 +37,11 @@ struct UpdateCheckerTests {
         }
         #expect(update.version == "0.2.0")
         #expect(update.page.host() == "github.com")
-        #expect(updates.announcement != nil)
-        updates.announcementShown()
+        #expect(update.installed == "0.1.0")
+        // No window is open: the notice waits in the history.
+        #expect(harness.store.noticeCenter.history.map(\.content) == [.update(update)])
         await updates.check(announcing: true)
-        #expect(updates.announcement == nil)
+        #expect(harness.store.noticeCenter.history.count == 1)
 
         let current = UpdateChecker(feed: FakeFeed(version: "0.1.0"), currentVersion: "0.1.0", app: harness.store)
         await current.check()
@@ -54,7 +55,7 @@ struct UpdateCheckerTests {
         let updates = UpdateChecker(feed: feed, currentVersion: "0.1.0", app: harness.store)
         await updates.check(announcing: true)
         #expect(updates.state == .failed)
-        #expect(updates.announcement == nil)
+        #expect(harness.store.noticeCenter.history.isEmpty)
     }
 
     @Test("A failed request leaves the failed state; a local build is not checked on schedule")

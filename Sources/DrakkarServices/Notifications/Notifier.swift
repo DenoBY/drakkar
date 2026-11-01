@@ -1,74 +1,80 @@
+import DrakkarCore
 import Foundation
 import UserNotifications
 import os
 
-/// A macOS notification about an agent in a tab.
-package struct AgentNotification: Sendable, Hashable {
-    /// Why the user is told.
-    package enum Kind: String, Sendable, Hashable {
-        case needsYou
-        case finished
-        /// The agent's turn ended on an error (`StopFailure`), such as a rate limit.
-        case failed
-        /// An agent created child workspaces while the user was not looking at its tab.
-        case workspacesCreated
-        /// An agent added, finished or deleted tasks of the project's backlog.
-        case backlog
-
-        /// Whether its tab counts in the Dock badge: only kinds the window also marks on the tab with an
-        /// unseen ring do, so the badge never counts what the window does not show.
-        package var countsInBadge: Bool {
-            switch self {
-            case .needsYou, .finished, .failed: true
-            case .workspacesCreated, .backlog: false
-            }
-        }
-    }
-
+/// A macOS notification of any category: an agent in a tab, the hook server, an update.
+package struct BannerNotification: Sendable, Hashable {
     /// Key of the tab identifier in the notification's `userInfo`.
     package static let tabKey = "tabID"
-    /// Key of the kind in the notification's `userInfo`.
-    package static let kindKey = "kind"
     /// Key of ``notice`` in the notification's `userInfo`.
     package static let noticeKey = "notice"
+    /// Key in the notification's `userInfo` present when it counts in the Dock badge.
+    package static let badgeKey = "badge"
 
     /// A click on a notification: its tab and the notice it tells of.
     package struct Activation: Sendable, Hashable {
-        package var tabID: String
+        /// The tab it is about; `nil` for one of Drakkar itself, such as the hook server.
+        package var tabID: String?
         package var notice: UUID?
 
-        package init(tabID: String, notice: UUID? = nil) {
+        package init(tabID: String?, notice: UUID? = nil) {
             self.tabID = tabID
             self.notice = notice
         }
     }
 
-    package var kind: Kind
-    /// Identifier of the tab the agent runs in; a click brings it back.
-    package var tabID: String
+    /// Its switches in Settings, which group its banners when it has no tab.
+    package var category: NoticeCategory
+    /// Identifier of the tab it is about, which a click brings back; `nil` for one of Drakkar itself.
+    package var tabID: String?
     /// First line, such as the project and workspace.
     package var title: String
     /// Second line, such as what the agent waits for.
     package var body: String
-    /// The notice inside Drakkar this notification tells of, such as an agent's backlog changes: a later post
-    /// of the same notice replaces this one, and a click reports it.
+    /// The sound it plays as it is posted.
+    package var sound: NotificationSound
+    /// The notice inside Drakkar it tells of; a click reports it.
     package var notice: UUID?
+    /// What a later post replaces this one by: one with the same key takes its place, so a run of an agent's
+    /// changes leaves one banner; `nil` for one that stays.
+    package var replacing: String?
+    /// Whether its tab counts in the Dock badge: only what the window also marks with an unseen ring does,
+    /// so the badge never counts what the window does not show.
+    package var countsInBadge: Bool
 
-    package init(kind: Kind, tabID: String, title: String, body: String, notice: UUID? = nil) {
-        self.kind = kind
+    package init(
+        category: NoticeCategory,
+        tabID: String? = nil,
+        title: String,
+        body: String,
+        sound: NotificationSound = .none,
+        notice: UUID? = nil,
+        replacing: String? = nil,
+        countsInBadge: Bool = false
+    ) {
+        self.category = category
         self.tabID = tabID
         self.title = title
         self.body = body
+        self.sound = sound
         self.notice = notice
+        self.replacing = replacing
+        self.countsInBadge = countsInBadge
+    }
+
+    /// What groups its banners in Notification Center: its tab, else its category.
+    package var thread: String {
+        tabID ?? "category.\(category.rawValue)"
     }
 }
 
-/// Posts agent notifications and counts the tabs that have one that counts in the badge.
+/// Posts macOS notifications and counts the tabs that have one that counts in the badge.
 ///
 /// Whether to notify at all (Settings, app in front, tab visible) is decided by the caller.
 package protocol Notifier: Sendable {
     /// The notifications the user clicked.
-    var activations: AsyncStream<AgentNotification.Activation> { get }
+    var activations: AsyncStream<BannerNotification.Activation> { get }
 
     /// Starts handling clicks and asks the user for permission to notify, once per install.
     ///
@@ -76,9 +82,9 @@ package protocol Notifier: Sendable {
     /// - Returns: True when notifications are allowed.
     func requestAuthorization() async -> Bool
 
-    /// Shows `notification` as a new banner; earlier ones of the tab stay until `clear(tabID:)`, but for an
-    /// earlier post of the same ``AgentNotification/notice``, which goes.
-    func post(_ notification: AgentNotification) async
+    /// Shows `notification` as a new banner and plays its sound; earlier ones of the tab stay until
+    /// `clear(tabID:)`, but for an earlier post with the same ``BannerNotification/replacing``, which goes.
+    func post(_ notification: BannerNotification) async
 
     /// Removes the notification of a tab, once the user has seen the tab.
     func clear(tabID: String) async
@@ -89,7 +95,7 @@ package protocol Notifier: Sendable {
     func refreshPending() async
 
     /// Streams the number of tabs with a notification that counts in the badge
-    /// (``AgentNotification/Kind/countsInBadge``), for the Dock badge; starts with the current one.
+    /// (``BannerNotification/countsInBadge``), for the Dock badge; starts with the current one.
     func pendingCounts() async -> AsyncStream<Int>
 }
 
@@ -97,30 +103,31 @@ package protocol Notifier: Sendable {
 package actor UserNotifier: Notifier {
     private static let log = Logger(subsystem: "dev.drakkar", category: "notifications")
 
-    package nonisolated let activations: AsyncStream<AgentNotification.Activation>
+    package nonisolated let activations: AsyncStream<BannerNotification.Activation>
     private let delegate: NotificationDelegate
     /// Tabs with a notification that counts in the badge → number of their latest such post.
     private var pending: [String: Int] = [:]
-    /// Tabs → request identifiers posted for them in this run.
+    /// Threads → request identifiers posted for them in this run.
     private var identifiers: [String: Set<String>] = [:]
-    /// Notices → the request identifier of their latest post, which the next post of the notice replaces.
-    private var noticePosts: [UUID: String] = [:]
-    /// Notices → how many posts of them started, so a post that ends after a later one takes itself back.
-    private var noticeStarts: [UUID: Int] = [:]
+    /// Replacement keys → the request identifier of their latest post, which the next post of the key replaces.
+    private var replaceablePosts: [String: String] = [:]
+    /// Replacement keys → how many posts of them started, so a post that ends after a later one takes itself
+    /// back.
+    private var replaceableStarts: [String: Int] = [:]
     /// Tabs → how many times they were cleared, so a post still being added when its tab was
     /// cleared takes its banner back.
     private var clears: [String: Int] = [:]
     private var posts = 0
     private var listeners: [UUID: AsyncStream<Int>.Continuation] = [:]
-    /// Plays the alert sound; the app layer supplies it, `UNNotificationSound` finds only bundled sounds.
-    private let playSound: @Sendable () -> Void
+    /// Plays a notification's sound; the app layer supplies it, `UNNotificationSound` finds only bundled sounds.
+    private let playSound: @Sendable (NotificationSound) -> Void
 
     /// Creates a notifier; the notification center is touched only from `requestAuthorization()` on.
     ///
     /// `UNUserNotificationCenter.current()` traps in a process without an app bundle, such as tests.
-    package init(playSound: @escaping @Sendable () -> Void = {}) {
+    package init(playSound: @escaping @Sendable (NotificationSound) -> Void = { _ in }) {
         self.playSound = playSound
-        let (stream, continuation) = AsyncStream.makeStream(of: AgentNotification.Activation.self)
+        let (stream, continuation) = AsyncStream.makeStream(of: BannerNotification.Activation.self)
         activations = stream
         delegate = NotificationDelegate(activations: continuation)
     }
@@ -146,12 +153,13 @@ package actor UserNotifier: Notifier {
         }
     }
 
-    package func post(_ notification: AgentNotification) async {
-        let identifier = Self.newIdentifier(of: notification.tabID)
-        let clearsBefore = clears[notification.tabID, default: 0]
-        let start = notification.notice.map { notice in
-            noticeStarts[notice, default: 0] += 1
-            return noticeStarts[notice, default: 0]
+    package func post(_ notification: BannerNotification) async {
+        let thread = notification.thread
+        let identifier = Self.newIdentifier(of: thread)
+        let clearsBefore = clears[thread, default: 0]
+        let start = notification.replacing.map { key in
+            replaceableStarts[key, default: 0] += 1
+            return replaceableStarts[key, default: 0]
         }
         let request = UNNotificationRequest(
             identifier: identifier,
@@ -167,27 +175,27 @@ package actor UserNotifier: Notifier {
             return
         }
         // Re-check after await: the user may have looked at the tab meanwhile.
-        guard clears[notification.tabID, default: 0] == clearsBefore else {
+        guard clears[thread, default: 0] == clearsBefore else {
             let center = center()
             center.removeDeliveredNotifications(withIdentifiers: [identifier])
             center.removePendingNotificationRequests(withIdentifiers: [identifier])
             return
         }
-        if let notice = notification.notice {
-            // Re-check after await: a later post of the notice, with more in it, may have started meanwhile.
-            guard start == noticeStarts[notice] else {
+        if let key = notification.replacing {
+            // Re-check after await: a later post of the key, with more in it, may have started meanwhile.
+            guard start == replaceableStarts[key] else {
                 center().removeDeliveredNotifications(withIdentifiers: [identifier])
                 return
             }
-            if let earlier = noticePosts.updateValue(identifier, forKey: notice) {
+            if let earlier = replaceablePosts.updateValue(identifier, forKey: key) {
                 center().removeDeliveredNotifications(withIdentifiers: [earlier])
             }
         }
-        playSound()
-        identifiers[notification.tabID, default: []].insert(identifier)
-        guard notification.kind.countsInBadge else { return }
+        if notification.sound != .none { playSound(notification.sound) }
+        identifiers[thread, default: []].insert(identifier)
+        guard notification.countsInBadge, let tabID = notification.tabID else { return }
         posts += 1
-        pending[notification.tabID] = posts
+        pending[tabID] = posts
         publishCount()
     }
 
@@ -197,9 +205,9 @@ package actor UserNotifier: Notifier {
         clears[tabID, default: 0] += 1
         let known = identifiers.removeValue(forKey: tabID) ?? []
         let all = known.union(delivered.filter { Self.tab(of: $0) == tabID })
-        for (notice, identifier) in noticePosts where all.contains(identifier) {
-            noticePosts[notice] = nil
-            noticeStarts[notice] = nil
+        for (key, identifier) in replaceablePosts where all.contains(identifier) {
+            replaceablePosts[key] = nil
+            replaceableStarts[key] = nil
         }
         if !all.isEmpty {
             let center = center()
@@ -232,11 +240,11 @@ package actor UserNotifier: Notifier {
 
     /// The tabs of `delivered` notifications that count in the badge.
     static func badgeTabs(of delivered: [Delivered]) -> Set<String> {
-        Set(delivered.compactMap { $0.kind?.countsInBadge == true ? tab(of: $0.identifier) : nil })
+        Set(delivered.compactMap { $0.countsInBadge ? tab(of: $0.identifier) : nil })
     }
 
-    /// A notification in Notification Center: its request identifier and kind, `nil` for one not ours.
-    typealias Delivered = (identifier: String, kind: AgentNotification.Kind?)
+    /// A notification in Notification Center: its request identifier and whether it counts in the badge.
+    typealias Delivered = (identifier: String, countsInBadge: Bool)
 
     /// The notifications in Notification Center.
     private static func delivered() async -> [Delivered] {
@@ -244,8 +252,8 @@ package actor UserNotifier: Notifier {
             UNUserNotificationCenter.current().getDeliveredNotifications { notifications in
                 continuation.resume(
                     returning: notifications.map { notification in
-                        let kind = notification.request.content.userInfo[AgentNotification.kindKey] as? String
-                        return (notification.request.identifier, kind.flatMap(AgentNotification.Kind.init(rawValue:)))
+                        let badge = notification.request.content.userInfo[BannerNotification.badgeKey] != nil
+                        return (notification.request.identifier, badge)
                     }
                 )
             }
@@ -274,11 +282,11 @@ package actor UserNotifier: Notifier {
     }
 
     /// A fresh identifier per post: re-using one makes macOS update the old record without a banner.
-    static func newIdentifier(of tabID: String) -> String {
-        "\(tabID).\(UUID().uuidString)"
+    static func newIdentifier(of thread: String) -> String {
+        "\(thread).\(UUID().uuidString)"
     }
 
-    /// The tab of an identifier made by `newIdentifier(of:)`; nil for any other.
+    /// The tab or thread of an identifier made by `newIdentifier(of:)`; nil for any other.
     static func tab(of identifier: String) -> String? {
         guard let dot = identifier.lastIndex(of: "."), dot != identifier.startIndex else { return nil }
         let suffix = identifier[identifier.index(after: dot)...]
@@ -286,17 +294,16 @@ package actor UserNotifier: Notifier {
         return String(identifier[..<dot])
     }
 
-    /// The notification content, with the tab identifier and kind in `userInfo`.
-    static func content(for notification: AgentNotification) -> UNMutableNotificationContent {
+    /// The notification content, with the tab, the notice and the badge mark in `userInfo`.
+    static func content(for notification: BannerNotification) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = notification.title
         content.body = notification.body
-        content.threadIdentifier = notification.tabID
-        var userInfo: [String: String] = [
-            AgentNotification.tabKey: notification.tabID,
-            AgentNotification.kindKey: notification.kind.rawValue,
-        ]
-        if let notice = notification.notice { userInfo[AgentNotification.noticeKey] = notice.uuidString }
+        content.threadIdentifier = notification.thread
+        var userInfo: [String: String] = [:]
+        if let tabID = notification.tabID { userInfo[BannerNotification.tabKey] = tabID }
+        if let notice = notification.notice { userInfo[BannerNotification.noticeKey] = notice.uuidString }
+        if notification.countsInBadge { userInfo[BannerNotification.badgeKey] = "1" }
         content.userInfo = userInfo
         return content
     }
@@ -304,9 +311,9 @@ package actor UserNotifier: Notifier {
 
 /// Receives clicks on notifications and shows them while Drakkar is in front.
 private final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Sendable {
-    private let activations: AsyncStream<AgentNotification.Activation>.Continuation
+    private let activations: AsyncStream<BannerNotification.Activation>.Continuation
 
-    init(activations: AsyncStream<AgentNotification.Activation>.Continuation) {
+    init(activations: AsyncStream<BannerNotification.Activation>.Continuation) {
         self.activations = activations
     }
 
@@ -315,10 +322,10 @@ private final class NotificationDelegate: NSObject, UNUserNotificationCenterDele
         didReceive response: UNNotificationResponse
     ) async {
         let userInfo = response.notification.request.content.userInfo
-        if let tabID = userInfo[AgentNotification.tabKey] as? String {
-            let notice = (userInfo[AgentNotification.noticeKey] as? String).flatMap(UUID.init(uuidString:))
-            activations.yield(AgentNotification.Activation(tabID: tabID, notice: notice))
-        }
+        let tabID = userInfo[BannerNotification.tabKey] as? String
+        let notice = (userInfo[BannerNotification.noticeKey] as? String).flatMap(UUID.init(uuidString:))
+        guard tabID != nil || notice != nil else { return }
+        activations.yield(BannerNotification.Activation(tabID: tabID, notice: notice))
     }
 
     // The caller posts only when the user cannot see the tab, such as an agent in another window,

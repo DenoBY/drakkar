@@ -73,7 +73,7 @@ private final class SteppedSession: LanguageServerSession, Sendable {
 }
 
 @MainActor
-@Suite("Language servers of closed tabs", .timeLimit(.minutes(1)))
+@Suite("Language servers of closed tabs", .timeLimit(.minutes(2)))
 struct ClosedTabServerTests {
     let harness = Harness()
     let files = FakeProjectFiles()

@@ -26,15 +26,15 @@ package final class FlowsStore {
     /// Bumped when a project's flow changes: the mapping lives in the app's project preferences,
     /// which are not observed, so readers of it observe this instead.
     private var mappingRevision = 0
-    /// Changes agents made through the flow tools, each shown in the window of the agent's tab.
-    package internal(set) var notices: [FlowNotice] = []
     /// Plugins imported into flows, by folder name.
     package internal(set) var importedPlugins: [ImportedFlowPlugin] = []
     /// Plugins imported on this Mac whose copy can't be read, so their lines say why.
     package internal(set) var unreadablePlugins: [UnreadableFlowPlugin] = []
-    /// The changes agents made through the flow tools that Undo can revert, oldest first; at most
-    /// ``undoLimit``.
+    /// The changes agents made through the flow tools that Undo can revert, oldest first, each for
+    /// ``undoWindow``.
     @ObservationIgnored var agentChanges: [AgentFlowChange] = []
+    /// The deletions made on Settings › Flows whose Undo still works.
+    @ObservationIgnored package let deletions = FlowDeletions()
 
     @ObservationIgnored weak var app: AppStore?
     /// How the default agent runs flows: the words the page uses where no agent is known, and the name of
@@ -81,6 +81,7 @@ package final class FlowsStore {
         self.store = store
         self.plugins = plugins
         self.imports = imports
+        deletions.flows = self
     }
 
     // MARK: - Reading

@@ -4,9 +4,9 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The agent's changes to the backlog, told in the window: nothing while the user looks at the agent's tab, then,
-/// in the Backlog, one notice for two tasks added (Show selects the last), one for a task done, and one for two
-/// tasks deleted, whose Undo brings both back.
+/// The agent's changes to the backlog, told in the window: a task added while the user looks at the agent's tab,
+/// then, in the Backlog, one notice ×2 for two tasks added (Show selects the last), one for a task done, and one ×2
+/// for two tasks deleted, whose Undo brings both back.
 ///
 /// The stand-in claude makes the calls (`mcp <tool> <arguments>`): typed while its tab is in front, sent to its
 /// terminal while the Backlog is.
@@ -19,16 +19,14 @@ enum BacklogNoticesScenario {
         block: .backlog,
         covers: ScenarioPaths(
             "Sources/DrakkarState/Backlog/",
-            "Sources/DrakkarState/App/AgentNotice.swift",
-            "Sources/DrakkarUI/Window/AgentNoticeStack.swift",
             "Sources/DrakkarUI/Backlog/BacklogMode.swift",
-        ),
+        ).adding(Scenarios.notices),
         summary:
-            "The agent in main adds #1 with backlog_add while its tab is in front: Task added · main · its title, closed "
-            + "with ×; in Backlog ⌘3 it adds #2 "
-            + "and #3: one notice Tasks added: 2 · main · both titles, Show selects #3 with its card; backlog_update "
-            + "puts #3 in Done: Task done · main · its title; backlog_delete of #2 and #1: one notice Tasks deleted: "
-            + "2, the rows go, Undo brings both back in their places"
+            "The agent in main adds #1 with backlog_add while its tab is in front: Task added · shop · main · its title, "
+            + "closed with ×; in Backlog ⌘3 it adds #2 "
+            + "and #3: one notice Tasks added ×2 · shop · main · both titles, Show selects #3 with its card; "
+            + "backlog_update puts #3 in Done: Task done · shop · main · its title; backlog_delete of #2 and #1: one "
+            + "notice Tasks deleted ×2, the rows go, Undo brings both back in their places"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeGitRepository("shop")
@@ -47,11 +45,10 @@ enum BacklogNoticesScenario {
             s.user.type("mcp \(BacklogMCPTools.backlogAdd) \(addition(firstTitle))\n", in: window)
         } expect: {
             try requireAnswer("Added task #1 to the top of Todo.", of: pane, s: s)
-            let notice = try notice("Task added", in: window, s: s)
-            _ = try s.ui.label("main · \(firstTitle)", in: window, inside: notice)
+            _ = try s.notice("Task added", saying: "shop · main · \(firstTitle)", in: window)
         }
         try await s.step("Click × on the notice") {
-            try s.user.press(try s.noticeCloseButton(of: try s.ui.label("Task added", in: window)))
+            try s.user.press(try s.noticeCloseButton(of: try s.notice("Task added", in: window)))
         } expect: {
             try s.check(s.ui.labels("Task added", in: window).isEmpty, "the notice gone", got: "still there")
         }
@@ -95,19 +92,19 @@ enum BacklogNoticesScenario {
         try await s.step("Look at the notice", within: .seconds(30)) {
         } expect: {
             try ScenarioCheckFailure.requireEqual(backlog.tasks.map(\.number), [3, 2, 1], "the tasks")
-            let notice = try notice("Tasks added: 2", in: window, s: s)
-            _ = try s.ui.label("main · \(secondTitle), \(thirdTitle)", in: window, inside: notice)
+            let notice = try s.notice("Tasks added", saying: "shop · main · \(secondTitle), \(thirdTitle)", in: window)
+            _ = try s.ui.label("×2", in: window, inside: notice)
             _ = try s.ui.button("Show", in: window, inside: notice)
             try s.check(s.ui.labels("Task added", in: window).isEmpty, "one notice for both", got: "Task added")
         }
         await s.shot("tasks-added", of: window)
 
         try await s.step("Click Show on the notice") {
-            let notice = try notice("Tasks added: 2", in: window, s: s)
+            let notice = try s.notice("Tasks added", in: window)
             try s.user.press(try s.ui.button("Show", in: window, inside: notice))
         } expect: {
             try BacklogScenario.requireSelected(3, title: thirdTitle, in: window, s: s)
-            try s.check(s.ui.labels("Tasks added: 2", in: window).isEmpty, "the notice gone", got: "still there")
+            try s.check((try? s.notice("Tasks added", in: window)) == nil, "the notice gone", got: "still there")
         }
     }
 
@@ -118,13 +115,12 @@ enum BacklogNoticesScenario {
         try await s.prepare("The agent puts #3 in Done with backlog_update") {
             try call(BacklogMCPTools.backlogUpdate, #"{"number":3,"status":"done"}"#, by: pane, s: s)
         }
-        // The notice fades in 6 s; it is looked at once.
+        // The notice leaves in 8 s; it is looked at once.
         var sawDone = false
         try await s.step("Look at the notice", within: .seconds(30)) {
         } expect: {
             if !sawDone {
-                let notice = try notice("Task done", in: window, s: s)
-                _ = try s.ui.label("main · \(thirdTitle)", in: window, inside: notice)
+                let notice = try s.notice("Task done", saying: "shop · main · \(thirdTitle)", in: window)
                 _ = try s.ui.button("Show", in: window, inside: notice)
                 sawDone = true
             }
@@ -143,8 +139,12 @@ enum BacklogNoticesScenario {
         try await s.step("Look at the notice and the list", within: .seconds(30)) {
         } expect: {
             try ScenarioCheckFailure.requireEqual(backlog.tasks.map(\.number), [3], "the tasks")
-            let notice = try notice("Tasks deleted: 2", in: window, s: s)
-            _ = try s.ui.label("main · \(secondTitle), \(firstTitle)", in: window, inside: notice)
+            let notice = try s.notice(
+                "Tasks deleted",
+                saying: "shop · main · \(secondTitle), \(firstTitle)",
+                in: window
+            )
+            _ = try s.ui.label("×2", in: window, inside: notice)
             _ = try s.ui.button("Undo", in: window, inside: notice)
             try s.check((try? BacklogScenario.row(2, in: window, s: s)) == nil, "#2 gone", got: "shown")
             try s.check((try? BacklogScenario.row(1, in: window, s: s)) == nil, "#1 gone", got: "shown")
@@ -152,13 +152,13 @@ enum BacklogNoticesScenario {
         await s.shot("tasks-deleted", of: window)
 
         try await s.step("Click Undo on the notice") {
-            let notice = try notice("Tasks deleted: 2", in: window, s: s)
+            let notice = try s.notice("Tasks deleted", in: window)
             try s.user.press(try s.ui.button("Undo", in: window, inside: notice))
         } expect: {
             try ScenarioCheckFailure.requireEqual(backlog.tasks.map(\.number), [3, 2, 1], "the tasks")
             _ = try BacklogScenario.row(2, in: window, s: s)
             _ = try BacklogScenario.row(1, in: window, s: s)
-            try s.check(s.ui.labels("Tasks deleted: 2", in: window).isEmpty, "the notice gone", got: "still there")
+            try s.check((try? s.notice("Tasks deleted", in: window)) == nil, "the notice gone", got: "still there")
         }
     }
 
@@ -176,14 +176,5 @@ enum BacklogNoticesScenario {
     private static func requireAnswer(_ answer: String, of pane: PaneModel, s: ScenarioContext) throws {
         let screen = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
         try s.check(screen.contains(answer), "the answer “\(answer)”", got: s.tail(screen))
-    }
-
-    /// The notice titled `title`.
-    private static func notice(_ title: String, in window: NSWindow, s: ScenarioContext) throws -> NSView {
-        let label = try s.ui.label(title, in: window)
-        return try s.found(
-            sequence(first: label as NSView, next: \.superview).first { $0 is NoticeView },
-            "the notice “\(title)”"
-        )
     }
 }

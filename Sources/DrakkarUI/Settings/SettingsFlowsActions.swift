@@ -210,7 +210,7 @@ final class FlowsPageUI {
         }
     }
 
-    // MARK: - Delete and Undo
+    // MARK: - Delete
 
     /// Deletes what `selection` names without asking, offering Undo.
     func delete(_ selection: FlowSelection, in slug: String) {
@@ -221,33 +221,6 @@ final class FlowsPageUI {
             await perform("delete", line: id) { [state, flows] in
                 try await state.delete(selection, in: slug, flows: flows)
             }
-        }
-    }
-
-    func undoDeletion() {
-        saves.run { [self] in
-            let flow = state.lastDeletion?.flow
-            do {
-                try await state.undoDeletion(flows: flows)
-            } catch {
-                Self.log.error("Flow undo failed: \(String(describing: error), privacy: .private)")
-                guard let flow else { return }
-                state.importNote = .init(
-                    flow: flow,
-                    text: FlowsPage.importProblem(error, action: "undo", dialect: flows.dialect),
-                    isProblem: true
-                )
-            }
-        }
-    }
-
-    /// Takes down the Undo notice of `deletion` once the writes before it, Undo among them, are done.
-    ///
-    /// A removed plugin then loses its copy when no flow loads it. An offer that came since stays.
-    func dismissDeletion(_ deletion: FlowDeletion?) {
-        saves.run { [state, flows] in
-            guard let deletion, state.lastDeletion == deletion else { return }
-            await state.dismissDeletion(flows: flows)
         }
     }
 

@@ -26,9 +26,8 @@ enum MergeSafetyScenario {
             "Sources/DrakkarServices/Git/GitClientTypes.swift",
             "Sources/DrakkarUI/Review/ReviewDialogs.swift",
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
-            "Sources/DrakkarUI/Components/NoticeView.swift",
             "Sources/Drakkar/Debug/Scenarios/MergeToolScenario.swift",
-        ).adding(Scenarios.tabs, Scenarios.newWorkspace),
+        ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "A stash a merge left in shop is told on open: Uncommitted changes kept in stash, git stash pop "
             + "--index; Rebase and merge while the workspace's claude works and while it has uncommitted changes: "
@@ -113,7 +112,7 @@ enum MergeSafetyScenario {
             let window = try s.ui.projectWindow(of: repo)
             // A notice goes after a while: what was seen counts.
             if !s.ui.labels(title, in: window).isEmpty { seen.title = true }
-            if !s.ui.labels(detail, in: window).isEmpty { seen.detail = true }
+            if s.noticeTells(detail, in: window) { seen.detail = true }
             try s.check(seen.title, "the notice “\(title)”", got: s.ui.summary(of: window))
             try s.check(seen.detail, "its detail “\(detail)”", got: s.ui.summary(of: window))
             opened = window
@@ -153,7 +152,7 @@ enum MergeSafetyScenario {
         } expect: {
             // A notice goes after a while: what was seen counts.
             if !s.ui.labels("Nothing merged", in: window).isEmpty { seen.title = true }
-            if !s.ui.labels(reason, in: window).isEmpty { seen.detail = true }
+            if s.noticeTells(reason, in: window) { seen.detail = true }
             try s.check(seen.title, "the notice “Nothing merged”", got: s.ui.summary(of: window))
             try s.check(seen.detail, "its detail “\(reason)”", got: s.ui.summary(of: window))
             let dialog = try s.ui.requireDialog("Merge into", in: window)

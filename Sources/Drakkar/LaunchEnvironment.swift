@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarServices
 import DrakkarState
 import Foundation
@@ -99,8 +100,8 @@ struct LaunchEnvironment {
         return HarnessLocator(claude: fakeClaude)
     }
 
-    /// Posts agent notices; `playSound` plays their alert inside the app.
-    func notifier(playSound: @escaping @Sendable () -> Void) -> any Notifier {
+    /// Posts macOS notifications; `playSound` plays their sounds inside the app.
+    func notifier(playSound: @escaping @Sendable (NotificationSound) -> Void) -> any Notifier {
         postsNotifications ? UserNotifier(playSound: playSound) : HarnessNotifier()
     }
 }

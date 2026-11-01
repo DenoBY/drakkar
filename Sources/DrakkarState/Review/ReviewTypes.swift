@@ -212,9 +212,10 @@ package nonisolated enum ReviewTreeRow: Sendable, Hashable {
         return nil
     }
 
-    /// The row for keyboard moves; a folder or a project is open unless its key is in `collapsed`, a group
-    /// while it is in `openUnversioned` (``unversionedGroup``). The cursor passes over a group, which a click
-    /// folds and does not select.
+    /// The row for keyboard moves.
+    ///
+    /// A folder or a project is open unless its key is in `collapsed`, a group while it is in `openUnversioned`
+    /// (``unversionedGroup``). The cursor passes over a group, which a click folds and does not select.
     package func node(collapsed: Set<String>, openUnversioned: Set<String>) -> TreeNode {
         switch self {
         case .folder(_, _, let depth, _, _):

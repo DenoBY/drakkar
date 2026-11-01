@@ -66,7 +66,7 @@ struct AgentFilesEndToEndTests {
         #expect(notice.baseName == project.mainName)
         #expect(notice.carry.carried == [AgentFileChange(path: Self.skill, kind: .modified)])
         #expect(!notice.byUser)
-        project.agentFilesCarryShown()
+        project.takeAgentFilesCarry()
         #expect(project.agentFilesCarry == nil)
     }
 

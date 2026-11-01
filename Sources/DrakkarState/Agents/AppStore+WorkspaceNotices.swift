@@ -116,29 +116,26 @@ struct AgentWorkspaceSettingsChange: Sendable, Hashable {
     /// Root of the project.
     let project: URL
     let undo: WorkspaceSettingsUndo
+    /// When the agent saved, by the notice center's clock: Undo lasts ``AppStore/workspaceUndoWindow`` from then.
+    let madeAt: ContinuousClock.Instant
 }
 
 extension AppStore {
-    /// How many agent saves Undo can still revert.
-    static let workspaceUndoLimit = 20
+    /// How long Undo of an agent's save lasts, as Undo of every notice.
+    static let workspaceUndoWindow = Notice.actionWindow
 
-    /// The workspace settings notices shown in `window`, oldest first.
-    package func workspaceNotices(in window: WindowModel) -> [WorkspaceNotice] {
-        workspaceNotices.filter { $0.windowID == window.id }
-    }
-
-    /// Removes a workspace settings notice: closed, faded or acted on.
-    ///
-    /// Its Undo is kept until newer saves push it out.
-    package func dismissWorkspaceNotice(id: UUID) {
-        guard workspaceNotices.contains(where: { $0.id == id }) else { return }
-        workspaceNotices.removeAll { $0.id == id }
+    /// The notice in the center that shows the workspace settings notice `id`.
+    private func centerNotice(showingWorkspaceNotice id: UUID) -> Notice? {
+        noticeCenter.firstNotice { content in
+            if case .workspace(let shown) = content { shown.id == id } else { false }
+        }
     }
 
     /// Undo on a notice of an agent's save: puts the settings back as they were before it, unless they
     /// changed since; a failure gets a follow-up.
     package func undoWorkspaceSettings(_ notice: WorkspaceNotice) async {
-        dismissWorkspaceNotice(id: notice.id)
+        let shown = centerNotice(showingWorkspaceNotice: notice.id)
+        if let shown { noticeCenter.acted(on: shown.id, undone: true) }
         guard case .agentSaved(let change) = notice.kind else { return }
         do {
             try await revertWorkspaceSettings(change)
@@ -158,23 +155,20 @@ extension AppStore {
                         ? "Couldn’t undo: it changed since"
                         : "Couldn’t undo: \(WorkspaceConfig.relativePath) could not be written",
                     detail: "look at it again"
-                )
+                ),
+                from: shown?.source ?? NoticeSource(project: notice.project)
             )
         }
     }
 
-    /// Shows `notice` in its window; an older notice of an agent's save in the same project goes, as
-    /// its Undo would find the settings changed since, and so does its "aren’t set up": the save set it up.
-    func showWorkspaceNotice(_ notice: WorkspaceNotice) {
-        if case .agentSaved = notice.kind {
-            workspaceNotices.removeAll { old in
-                switch old.kind {
-                case .agentSaved, .notSetUp: PathKey.normalized(old.project) == PathKey.normalized(notice.project)
-                case .undoFailed: false
-                }
-            }
-        }
-        workspaceNotices.append(notice)
+    /// Shows `notice` in its window, in place of an earlier notice about the same project's settings: Undo of an
+    /// earlier save would find them changed since, and the save set up a project that "aren’t set up" spoke of.
+    ///
+    /// - Parameters:
+    ///   - notice: What happened to the settings.
+    ///   - source: The agent's tab, or the project.
+    func showWorkspaceNotice(_ notice: WorkspaceNotice, from source: NoticeSource) {
+        noticeCenter.post(.workspace(notice), category: .projectChanged, from: source, in: .project(notice.windowID))
     }
 
     /// Takes away the "aren’t set up" notice of the project `entry` is about once `entry` sets it up:
@@ -185,11 +179,14 @@ extension AppStore {
             guard case .notSetUp = notice.kind else { return false }
             return PathKey.normalized(notice.project) == key
         }
+        let shown = noticeCenter.stacks.values.joined().filter { notice in
+            if case .workspace(let workspace) = notice.content { isNotice(workspace) } else { false }
+        }
         // Reads the disk: only while such a notice is up.
-        guard workspaceNotices.contains(where: isNotice),
+        guard !shown.isEmpty,
             ProjectWorkspaceSettings.isSetUp(project: entry.root, preferences: entry, agents: services.agents)
         else { return }
-        workspaceNotices.removeAll(where: isNotice)
+        for notice in shown { noticeCenter.dismiss(notice.id, reason: .replaced) }
     }
 
     /// Shows "Workspaces of … aren’t set up" after `agent` made workspaces in `project` never set up.
@@ -211,18 +208,22 @@ extension AppStore {
         made: [String],
         notCopied: [NotCopiedEntry]
     ) {
-        guard let window = window(of: shown ?? project),
+        let place = shown ?? project
+        guard case .project(let window)? = projectNoticeWindow(of: place),
             notSetUpNoticed.insert(PathKey.normalized(project.project.root)).inserted
         else { return }
+        var source = place.noticeSource
+        source.agent = agent
         showWorkspaceNotice(
             WorkspaceNotice(
-                windowID: window.id,
+                windowID: window,
                 project: project.project.root,
                 agent: agent,
                 kind: .notSetUp(notCopied: notCopied),
                 title: "Workspaces of \(project.project.name) aren’t set up",
                 detail: "\(Self.listed(made)) \(made.count == 1 ? "was" : "were") made without setup."
-            )
+            ),
+            from: source
         )
     }
 
@@ -232,24 +233,32 @@ extension AppStore {
         return names.dropLast().joined(separator: ", ") + " and " + last
     }
 
-    /// Keeps an agent's save of the workspace settings of the project at `root` for a later Undo.
+    /// Keeps an agent's save of the workspace settings of the project at `root` for a later Undo, for
+    /// ``workspaceUndoWindow``.
     ///
     /// - Returns: The change's id, for the notice.
     func rememberWorkspaceSettings(_ undo: WorkspaceSettingsUndo, in root: URL) -> UUID {
-        let change = AgentWorkspaceSettingsChange(id: UUID(), project: root, undo: undo)
+        let now = noticeCenter.now
+        workspaceSettingsChanges.removeAll { $0.madeAt + Self.workspaceUndoWindow <= now }
+        let change = AgentWorkspaceSettingsChange(id: UUID(), project: root, undo: undo, madeAt: now)
         workspaceSettingsChanges.append(change)
-        if workspaceSettingsChanges.count > Self.workspaceUndoLimit {
-            workspaceSettingsChanges.removeFirst(workspaceSettingsChanges.count - Self.workspaceUndoLimit)
-        }
         return change.id
     }
 
-    /// Puts back what the change `id` replaced; a change already undone or pushed out does nothing.
+    /// True while Undo can still revert the agent's save `id`.
+    func canRevertWorkspaceSettings(_ id: UUID) -> Bool {
+        let now = noticeCenter.now
+        return workspaceSettingsChanges.contains { $0.id == id && now < $0.madeAt + Self.workspaceUndoWindow }
+    }
+
+    /// Puts back what the change `id` replaced; a change already undone or past its Undo does nothing.
     ///
     /// - Throws: `WorkspaceFilesError.changedMeanwhile` when the settings are no longer as the agent
     ///   left them; other `WorkspaceFilesError`s when the file cannot be written.
     func revertWorkspaceSettings(_ id: UUID) async throws {
-        guard let change = workspaceSettingsChanges.first(where: { $0.id == id }) else { return }
+        guard canRevertWorkspaceSettings(id), let change = workspaceSettingsChanges.first(where: { $0.id == id }) else {
+            return
+        }
         let root = change.project
         switch change.undo {
         case .preferences(let previous, let written):

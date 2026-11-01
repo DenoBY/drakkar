@@ -54,9 +54,12 @@ extension MultiRepoMCPScenario {
                 got: "still shown"
             )
             // The folder's main checkout has no branch: its notices name the folder once.
+            let places = s.ui.views(in: window).compactMap { $0 as? NoticeView }.flatMap { notice in
+                UIProbe.subtree(notice).compactMap { ($0 as? NSTextField)?.stringValue }
+            }
             try s.check(
-                s.ui.labels("ivroshe · ivroshe", in: window).isEmpty,
-                "no notice titled ivroshe · ivroshe",
+                !places.contains { $0.hasPrefix("ivroshe · ivroshe") },
+                "no notice from ivroshe · ivroshe",
                 got: "shown"
             )
         }
@@ -423,11 +426,7 @@ extension MultiRepoMCPScenario {
 
     /// Show on the notice of api's saved settings, in the window of the folder.
     private static func showOfSavedNotice(in window: NSWindow, s: ScenarioContext) throws -> ChromeButton {
-        let title = try s.ui.label("Workspaces set up · api", in: window)
-        let notice = try s.found(
-            sequence(first: title as NSView, next: \.superview).first { $0 is NoticeView },
-            "the notice of api's settings"
-        )
+        let notice = try s.notice("Workspaces set up · api", in: window)
         return try s.ui.button("Show", in: window, inside: notice)
     }
 

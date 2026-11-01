@@ -87,6 +87,15 @@ func coverageNotCovered() {
     #expect(mixed.lines.last == "not covered: Sources/DrakkarState/Sessions/SessionList.swift")
 }
 
+@Test("Deleted app code no scenario covers is not reported; a folder that held it still runs its scenarios")
+func coverageGone() {
+    let gone: Set = ["Sources/DrakkarUI/Window/OldStack.swift", "Sources/DrakkarUI/Diff/OldDiff.swift"]
+    let result = ScenarioPlan(changed: Array(gone), scenarios: scenarios, shared: shared, gone: gone)
+    #expect(result.notCovered.isEmpty)
+    #expect(result.picks.map(\.name) == ["review-rollback", "merge-tool"])
+    #expect(result.outside == ["Sources/DrakkarUI/Window/OldStack.swift"])
+}
+
 @Test("A file listed twice or an empty line counts once")
 func coverageDuplicates() {
     let result = plan("Sources/DrakkarUI/Git/GitViews.swift", "", "Sources/DrakkarUI/Git/GitViews.swift")

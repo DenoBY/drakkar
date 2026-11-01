@@ -337,10 +337,14 @@ extension ProjectStore {
         guard !Task.isCancelled, workspaces.contains(where: { $0 === row }), onlyIdleAgents(in: row),
             !finishingByUser.contains(key), !review.isRunning
         else { return }
-        let shown = review.notice
-        await review.runGroupDelete(facts, choice: facts.defaultChoice)
-        let told = review.notice
-        review.notice = shown
+        // Review's notice is the removal's own: this project's notice tells it instead.
+        let told = await review.holdingNotices {
+            let shown = review.notice
+            await review.runGroupDelete(facts, choice: facts.defaultChoice)
+            let told = review.notice
+            review.notice = shown
+            return told
+        }
         let into = target.name
         guard app?.workspaceGroups.contains(where: { $0.id == facts.group.id }) != true else {
             notice = .failure(title: "\(row.name) merged into \(into) · not removed", detail: "Delete it from Review.")

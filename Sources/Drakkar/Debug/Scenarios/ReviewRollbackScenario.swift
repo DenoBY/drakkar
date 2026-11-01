@@ -28,9 +28,8 @@ enum ReviewRollbackScenario {
             "Sources/DrakkarUI/Components/TreeControls.swift",
             "Sources/DrakkarUI/Components/TreeActions.swift",
             "Sources/DrakkarUI/Components/FileIcons/",
-            "Sources/DrakkarUI/Components/NoticeView.swift",
             "Sources/DrakkarState/TreeNavigation.swift",
-        ),
+        ).adding(Scenarios.notices),
         summary: "Review two uncommitted files: CHANGED FILES, +3 −2; ⌥⌘Z rolls back one block, the rest stays"
     ) { s in
         let repo = try await s.prepare("Make shop with \(notes) and \(todo), then change both without committing") {
@@ -81,7 +80,7 @@ enum ReviewRollbackScenario {
             )
         }
 
-        // The notice lives three seconds; the counts come after the reload, which may take longer under load.
+        // The notice goes after a while; the counts come after the reload, which may take longer under load.
         var sawNotice = false
         try await s.step("Press ⌥⌘Z (Rollback this change)") {
             s.user.pressInFocus("z", [.command, .option], in: window)

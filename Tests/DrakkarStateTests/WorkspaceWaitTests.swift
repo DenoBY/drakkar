@@ -44,13 +44,13 @@ struct WorkspaceWaitTests {
 
         /// The tabs of the notifications posted so far.
         var notified: [String] {
-            harness.notifier.posted.withLock { $0.filter { $0.kind != .workspacesCreated }.map(\.tabID) }
+            harness.notifier.posted.withLock { $0.filter { $0.kind != .workspacesCreated }.compactMap(\.tabID) }
         }
 
         /// The kinds of the notifications of the creator's own status posted so far.
-        var notifiedOwn: [AgentNotification.Kind] {
+        var notifiedOwn: [AgentStateNotice.Kind] {
             harness.notifier.posted.withLock { posted in
-                posted.filter { $0.kind != .workspacesCreated && $0.tabID == tab.id.uuidString }.map(\.kind)
+                posted.filter { $0.kind != .workspacesCreated && $0.tabID == tab.id.uuidString }.compactMap(\.kind)
             }
         }
 

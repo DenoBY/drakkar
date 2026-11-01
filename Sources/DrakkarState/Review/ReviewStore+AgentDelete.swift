@@ -101,6 +101,8 @@ extension ReviewStore {
         let snapshot = removal.snapshot
         // Stopped here rather than in the removal, so the answer can say how it went.
         (report.stopped, report.stillRunning) = await stopLeftBehind(in: snapshot)
+        // Its notice is read as the reason it stopped: an older one must not pass for it.
+        notice = nil
         guard await executeRemoval(checked.steps, of: workspace, snapshot: snapshot, choice: choice, askedBy: caller)
         else {
             // The removal stopped and its notice says why.

@@ -77,6 +77,10 @@ package class ChromeButton: NSControl {
     package var textColor: RGBA? {
         didSet { needsDisplay = true }
     }
+    /// Overrides the text colour while the pointer is over the enabled button, ahead of ``textColor``.
+    package var hoverTextColor: RGBA? {
+        didSet { needsDisplay = true }
+    }
     /// Fills the button with this colour instead of the style's own while enabled: the red Rollback.
     package var fillColor: RGBA? {
         didSet { needsDisplay = true }
@@ -161,6 +165,7 @@ package class ChromeButton: NSControl {
 
     private var foreground: RGBA {
         if !isEnabled { return isFilled ? Theme.Color.textMuted : Theme.Color.textDisabled }
+        if hovering, let hoverTextColor { return hoverTextColor }
         if let textColor { return textColor }
         switch style {
         case .primary: return Theme.Color.backdrop
