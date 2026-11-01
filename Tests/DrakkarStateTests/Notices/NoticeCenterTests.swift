@@ -213,6 +213,15 @@ struct NoticeCenterTests {
         #expect(titles(stack) == ["ws-3 erased"])
     }
 
+    @Test("Work that goes on in a window that closes brings its outcome to the history, not to the closed stack")
+    func finishAfterWindowClosed() {
+        let running = post(.message(NoticeMessage(.working, title: "Running teardown")), lifetime: .whileRunning)
+        center.windowClosed(window)
+        center.finish(running, with: message("ws-3 erased"))
+        #expect(stack.isEmpty)
+        #expect(titles(center.history.filter { $0.id == running }) == ["ws-3 erased"])
+    }
+
     // MARK: - Joining
 
     @Test("A repeat joins the notice on screen as ×N and starts its timer again")

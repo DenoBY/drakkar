@@ -373,9 +373,11 @@ package final class NoticeCenter {
         }
     }
 
-    /// Sends the notices of a closed window to the history, unanswered.
+    /// Sends the notices of a closed window to the history, unanswered; so does the outcome of its work
+    /// that goes on.
     package func windowClosed(_ window: NoticeWindow) {
         for notice in stack(in: window) { dismiss(notice.id, reason: .expired) }
+        for (id, work) in running where work.window == window { running[id]?.window = nil }
         stacks[window] = nil
         held.remove(window)
     }
