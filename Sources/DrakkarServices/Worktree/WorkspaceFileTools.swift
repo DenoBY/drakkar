@@ -65,13 +65,27 @@ package protocol WorkspaceFileTools: Sendable {
     /// A folder with any tracked file counts as tracked. When git cannot tell, none is.
     func visibleToGit(_ paths: [String], in project: URL) async -> Set<String>
 
+    /// Returns the untracked files and folders of the main checkout each copied line brings into new
+    /// workspaces that git does not ignore: an agent may commit them there.
+    ///
+    /// A line's paths are those it matches that the whole list copies too, so a `!` line keeps its
+    /// paths out of the others', and a line without `/`, such as `.env`, finds `sub/.env` as well. A
+    /// folder matched whole is one path ending with `/`; a folder git tracks files in gives its own
+    /// untracked files. `!` lines have none.
+    ///
+    /// - Parameters:
+    ///   - lines: The copied lines of the copy list, in gitignore syntax.
+    ///   - project: Root of the main checkout.
+    /// - Returns: The paths, sorted, of each line that has any, by the line as given; none when git cannot tell.
+    func visibleCopyPaths(_ lines: [String], in project: URL) async -> [String: [String]]
+
     /// Returns those of `paths`, relative to the project, that git tracks there: such a path cannot be synced.
     ///
     /// A folder with any tracked file counts as tracked. `nil` when git cannot tell.
     func trackedPaths(_ paths: [String], in project: URL) async -> Set<String>?
 
     /// Adds `/<path>` to the repository's `info/exclude`, shared by all its worktrees, unless it is there;
-    /// nothing is committed.
+    /// nothing is committed. The line names only that path, whatever characters its name has.
     ///
     /// - Parameters:
     ///   - path: A path relative to the root, such as `CLAUDE.local.md`.
@@ -156,6 +170,45 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
             Self.log.error("Cannot tell what git sees: \(String(describing: error), privacy: .private)")
             return []
         }
+    }
+
+    @concurrent
+    package func visibleCopyPaths(_ lines: [String], in project: URL) async -> [String: [String]] {
+        let lines = lines.filter { !$0.isEmpty }
+        guard !lines.isEmpty else { return [:] }
+        do {
+            let copied = try await copier.matchingUntracked(lines, in: project)
+            guard !copied.isEmpty else { return [:] }
+            var found: [String: [String]] = [:]
+            for line in Set(lines) where !line.hasPrefix("!") {
+                let paths = Self.shared(try await copier.matchingUntracked([line], in: project), with: copied)
+                if !paths.isEmpty { found[line] = paths }
+            }
+            let candidates = Set(found.values.joined())
+            guard !candidates.isEmpty else { return [:] }
+            let ignored = try await copier.ignored(candidates.sorted(), in: project)
+            return found.compactMapValues { paths in
+                let visible = paths.filter { !ignored.contains($0) }
+                return visible.isEmpty ? nil : visible
+            }
+        } catch {
+            Self.log.error("Cannot tell what git sees of the copy list: \(String(describing: error), privacy: .private)")
+            return [:]
+        }
+    }
+
+    /// The paths of one line's matches `own` that the whole list's matches `all` copy: those `all` names or
+    /// holds a folder of, and those of `all` inside a folder `own` names whole.
+    ///
+    /// One list may name a folder whole where the other names files in it: beside `notes/`, the line
+    /// `notes/a.md` alone finds `notes/a.md` while the whole list finds `notes/`.
+    static func shared(_ own: [String], with all: [String]) -> [String] {
+        let allSet = Set(all)
+        let allFolders = all.filter { $0.hasSuffix("/") }
+        let ownFolders = own.filter { $0.hasSuffix("/") }
+        var shared = Set(own.filter { path in allSet.contains(path) || allFolders.contains { path.hasPrefix($0) } })
+        shared.formUnion(all.filter { path in ownFolders.contains { path != $0 && path.hasPrefix($0) } })
+        return shared.sorted()
     }
 
     package func trackedPaths(_ paths: [String], in project: URL) async -> Set<String>? {

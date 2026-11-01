@@ -180,7 +180,7 @@ extension WorkspaceSettingsToolBroker {
             "presets": .array(presets(of: list)),
             "brought_by_drakkar": .array(brought(folder: folder, inFile: inFile, sharing: sharing)),
         ]
-        let sync = settings.sync.filter(lines.awaitsAllow)
+        let sync = settings.sync.filter { lines.awaitsAllow($0) }
         if let waiting = waitingForAllow(of: settings, preferences: preferences, sync: sync) {
             object["waiting_for_allow"] = .object(waiting)
         }

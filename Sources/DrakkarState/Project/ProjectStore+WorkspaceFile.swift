@@ -254,15 +254,19 @@ extension ProjectStore {
     }
 
     /// Reads which of `paths`, lines of the copy list, may be synced, which presets the main checkout
-    /// has and git ignores, and which of both git sees, for the copy list of Workspace settings.
+    /// has and git ignores, which of both git sees, and which files git sees of each of `copied`, for the
+    /// copy list of Workspace settings.
     ///
     /// In a folder of several repositories that is no repository itself, every line naming one path may be
     /// synced and every preset counts as ignored: a workspace takes them as its own copies, and no git sees them.
     ///
-    /// - Parameter paths: Lines of the copy list, as the list keeps them.
+    /// - Parameters:
+    ///   - paths: Lines of the copy list of both modes, as the list keeps them.
+    ///   - copied: The copied lines of the list, in order: their files are found as a workspace's copy
+    ///     finds them (``WorkspaceFileTools/visibleCopyPaths(_:in:)``).
     /// - Returns: The facts; when git cannot tell what it ignores, no line may be synced, no preset is
     ///   ignored and none is visible to git.
-    package func copyListFacts(for paths: [String]) async -> CopyListFacts {
+    package func copyListFacts(for paths: [String], copied: [String] = []) async -> CopyListFacts {
         let root = project.root
         let lines = paths.filter(WorkspaceCopyList.namesOnePath)
         let allPresets = services.agents.presets
@@ -271,9 +275,11 @@ extension ProjectStore {
         let plain = isPlainRoot
         let ignored = plain ? Set(asked) : await services.workspaceFiles.ignoredPaths(asked, in: root)
         let visible = plain ? [] : await services.workspaceFiles.visibleToGit(asked, in: root)
+        let copyVisible =
+            plain || copied.isEmpty ? [:] : await services.workspaceFiles.visibleCopyPaths(copied, in: root)
         let found = await WorkspaceFiles.preview(presets, in: root)
         // Read after the awaits: the marks are those of the settings now.
-        let marked = Set(workspaceSettings().pendingSync)
+        let settings = workspaceSettings()
         return CopyListFacts(
             syncable: Set(lines.filter { ignored.contains(WorkspaceCopyList.normalizedPath($0)) }),
             presets: allPresets.map { preset in
@@ -284,7 +290,9 @@ extension ProjectStore {
                 )
             },
             visibleToGit: visible,
-            awaitingAllow: visible.intersection(marked)
+            copyVisibleToGit: copyVisible,
+            awaitingAllow: visible.intersection(settings.pendingSync),
+            copyAwaitingAllow: Set(settings.pendingCopy.filter { copyVisible[$0] != nil })
         )
     }
 
@@ -300,33 +308,60 @@ extension ProjectStore {
         return workspaceSettings().pendingSync.filter(visible.contains)
     }
 
-    /// Allow of a project's box: applies its commands waiting for Allow and keeps its synced lines that
-    /// wait out of git on this Mac (``ignoreOnThisMac(_:)``), each exactly as the box showed them.
+    /// Reads the copied lines an agent saved that still wait for the user's Allow, with the files of each
+    /// git sees: marked (``WorkspaceSettingsSnapshot/pendingCopy``), and git still sees any.
+    ///
+    /// - Returns: The lines in the order of the copy list; none when git cannot tell.
+    package func copyAwaitingAllow() async -> [CopyLinePaths] {
+        var settings = workspaceSettings()
+        guard !settings.pendingCopy.isEmpty, !isPlainRoot else { return [] }
+        var copied = settings.copy
+        var visible = await services.workspaceFiles.visibleCopyPaths(copied, in: project.root)
+        // Re-read after await: each line's files depend on the whole list, which may have changed meanwhile.
+        settings = workspaceSettings()
+        while settings.copy != copied {
+            copied = settings.copy
+            visible = await services.workspaceFiles.visibleCopyPaths(copied, in: project.root)
+            settings = workspaceSettings()
+        }
+        return settings.pendingCopy.compactMap { line in visible[line].map { CopyLinePaths(line: line, paths: $0) } }
+    }
+
+    /// Allow of a project's box: applies its commands waiting for Allow and keeps its lines that wait out
+    /// of git on this Mac (``ignoreOnThisMac(_:)``, ``ignoreOnThisMac(copyLine:paths:)``), each exactly as
+    /// the box showed them.
     ///
     /// A command the user edited and did not save yet is saved as theirs, the others are approved
-    /// (``allowWorkspaceCommands(shown:edited:)``). A synced line that waits now but was not shown, such as
-    /// one an agent saved since, stays waiting.
+    /// (``allowWorkspaceCommands(shown:edited:)``). A line that waits now but was not shown, such as one an
+    /// agent saved since, stays waiting. A copied line hides the files the box named, not those found now:
+    /// one that appeared since is the user's to see.
     ///
     /// - Parameters:
     ///   - commands: ``WorkspaceSettingsSnapshot/pending`` as the box showed it; `nil` when it showed none.
     ///   - edited: The text the box showed in place of each waiting command the user edited.
     ///   - sync: The paths the box showed as waiting (``syncAwaitingAllow()``).
+    ///   - copy: The copied lines the box showed as waiting, with their files (``copyAwaitingAllow()``).
     /// - Returns: False when the commands changed since they were shown, nothing done then, or a path
     ///   could not be written to `info/exclude`, with a notice.
     @discardableResult
     package func allowWaitingSettings(
         commands: WorkspaceCommands?,
         edited: [PendingWorkspaceCommands.Command: String] = [:],
-        sync: [String]
+        sync: [String],
+        copy: [CopyLinePaths] = []
     ) async -> Bool {
         if let commands {
             guard await allowWorkspaceCommands(shown: commands, edited: edited) else { return false }
         }
-        guard !sync.isEmpty else { return true }
-        let waiting = Set(await syncAwaitingAllow())
         var ignored = true
-        for path in sync.map(WorkspaceCopyList.normalizedPath) where waiting.contains(path) {
-            if await !ignoreOnThisMac(path) { ignored = false }
+        if !sync.isEmpty {
+            let waiting = Set(await syncAwaitingAllow())
+            for path in sync.map(WorkspaceCopyList.normalizedPath) where waiting.contains(path) {
+                if await !ignoreOnThisMac(path) { ignored = false }
+            }
+        }
+        for shown in copy where workspaceSettings().pendingCopy.contains(shown.line) {
+            if await !ignoreOnThisMac(copyLine: shown.line, paths: shown.paths) { ignored = false }
         }
         return ignored
     }
@@ -348,8 +383,37 @@ extension ProjectStore {
             notice = .failure(title: "Not ignored", detail: Self.fileMessage(of: error))
             return false
         }
-        if app?.preferences(for: project.root).pendingSyncPaths.contains(path) == true {
-            updatePreferences { $0.pendingSyncPaths.removeAll { $0 == path } }
+        if app?.preferences(for: project.root).pendingLines.contains(path) == true {
+            updatePreferences { $0.pendingLines.removeAll { $0 == path } }
+        }
+        workspaceConfigRevision += 1
+        return true
+    }
+
+    /// Ignore on this Mac of a copied line: adds `/<path>` for each of its files git sees to the
+    /// repository's `info/exclude`, as ``ignoreOnThisMac(_:)`` does for a synced root. The line itself is
+    /// not written: for `.env*` a tracked `.env.example` stays in git, and a file it finds later is seen
+    /// again.
+    ///
+    /// The line, if an agent saved it, no longer waits for Allow once every path is written.
+    ///
+    /// - Parameters:
+    ///   - line: The copied line, as the list keeps it.
+    ///   - paths: Its files git sees as the list showed them (``CopyListFacts/visiblePaths(copyLine:)``).
+    /// - Returns: False, with a notice, when a path could not be written; those before it stay written.
+    @discardableResult
+    package func ignoreOnThisMac(copyLine line: String, paths: [String]) async -> Bool {
+        for path in paths {
+            do {
+                try await services.workspaceFiles.ignoreOnThisMac(path, in: project.root)
+            } catch {
+                notice = .failure(title: "Not ignored", detail: Self.fileMessage(of: error))
+                workspaceConfigRevision += 1
+                return false
+            }
+        }
+        if app?.preferences(for: project.root).pendingLines.contains(line) == true {
+            updatePreferences { $0.pendingLines.removeAll { $0 == line } }
         }
         workspaceConfigRevision += 1
         return true

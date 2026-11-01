@@ -125,6 +125,59 @@ struct WorkspaceFileToolsTests {
         #expect(await tools.notCopied(in: plain.url, copy: []).isEmpty)
     }
 
+    @Test("A copied glob names only the files git sees: a tracked or ignored match is not one")
+    func visibleCopyGlob() async throws {
+        let repo = try await TempRepository()
+        try repo.write(".gitignore", ".env.local\n")
+        try repo.write(".env.example", "KEY=\n")
+        try await repo.commitAll("init")
+        try repo.write(".env.testing", "KEY=test\n")
+        try repo.write(".env.local", "KEY=mine\n")
+        #expect(await tools.visibleCopyPaths([".env*"], in: repo.url) == [".env*": [".env.testing"]])
+
+        try await tools.ignoreOnThisMac(".env.testing", in: repo.url)
+        let exclude = try String(contentsOf: repo.url.appending(path: ".git/info/exclude"), encoding: .utf8)
+        #expect(exclude.hasSuffix("\n/.env.testing\n"))
+        #expect(await tools.visibleCopyPaths([".env*"], in: repo.url).isEmpty)
+        #expect(try await repo.git("ls-files", "--others", "--exclude-standard").isEmpty)
+    }
+
+    @Test("A copied line without a slash finds its name at any depth; a line of one path is a match too")
+    func visibleCopyDepth() async throws {
+        let repo = try await TempRepository()
+        try repo.write("README.md", "readme\n")
+        try await repo.commitAll("init")
+        try repo.write("sub/.env", "KEY=1\n")
+        try repo.write("notes/todo.md", "todo\n")
+        try repo.write("config/app.local.php", "<?php\n")
+        let found = await tools.visibleCopyPaths([".env", "notes/", "config/*.local.php", "missing"], in: repo.url)
+        #expect(found == [".env": ["sub/.env"], "notes/": ["notes/"], "config/*.local.php": ["config/app.local.php"]])
+    }
+
+    @Test("A ! line keeps its files out of the others', and has none of its own")
+    func visibleCopyNegation() async throws {
+        let repo = try await TempRepository()
+        try repo.write("README.md", "readme\n")
+        try await repo.commitAll("init")
+        try repo.write(".env.testing", "KEY=test\n")
+        try repo.write(".env.local", "KEY=mine\n")
+        let found = await tools.visibleCopyPaths([".env*", "!.env.local"], in: repo.url)
+        #expect(found == [".env*": [".env.testing"]])
+    }
+
+    @Test("A folder git tracks files in gives its untracked files; a line inside a folder copied whole finds its own")
+    func visibleCopyFolders() async throws {
+        let repo = try await TempRepository()
+        try repo.write("docs/readme.md", "readme\n")
+        try await repo.commitAll("init")
+        try repo.write("docs/draft.md", "draft\n")
+        try repo.write("notes/a.md", "a\n")
+        try repo.write("notes/b.md", "b\n")
+        let found = await tools.visibleCopyPaths(["docs/", "notes/", "notes/a.md"], in: repo.url)
+        #expect(found == ["docs/": ["docs/draft.md"], "notes/": ["notes/"], "notes/a.md": ["notes/a.md"]])
+        #expect(LocalWorkspaceFileTools.shared(["notes/"], with: ["notes/a.md", "other"]) == ["notes/a.md"])
+    }
+
     @Test("An agent's copy gets the copy list from the workspace it was made from")
     func copyIntoAgentCopy() async throws {
         let repo = try await project()

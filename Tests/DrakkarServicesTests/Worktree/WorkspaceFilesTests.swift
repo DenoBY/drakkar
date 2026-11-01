@@ -42,6 +42,38 @@ struct WorkspaceFilesTests {
         #expect(await !WorkspaceFiles.hasOwnDrakkarLine(excludeFile: exclude))
     }
 
+    @Test(
+        "A path written to info/exclude names only itself, whatever its characters, once; git ignores it",
+        .enabled(if: TempRepository.gitAvailable, "git is not installed")
+    )
+    func excludePathEscapes() async throws {
+        let repo = try await TempRepository()
+        try repo.write("README.md", "readme\n")
+        try await repo.commitAll("init")
+        let names = ["app/[slug]/x.local.ts", "a*b?c", #"back\slash"#, "#hash", "!bang", "tail  "]
+        for name in names + ["app/s/x.local.ts", "abbbc"] { try repo.write(name, "x\n") }
+        let exclude = repo.url.appending(path: ".git/info/exclude")
+        try Data("# mine\n".utf8).write(to: exclude)
+        for name in names + names { try await WorkspaceFiles.excludePath(name, excludeFile: exclude) }
+
+        let written = [
+            "# mine", #"/app/\[slug]/x.local.ts"#, #"/a\*b\?c"#, #"/back\\slash"#, ##"/\#hash"##, #"/\!bang"#,
+            #"/tail\ \ "#,
+        ]
+        #expect(try String(contentsOf: exclude, encoding: .utf8) == written.joined(separator: "\n") + "\n")
+        let seen = try await repo.git("ls-files", "--others", "--exclude-standard")
+        #expect(seen.split(separator: "\n").sorted() == ["abbbc", "app/s/x.local.ts"])
+    }
+
+    @Test("A path with a line break is not written to info/exclude")
+    func excludePathLineBreak() async throws {
+        let exclude = try folder().appending(path: "info/exclude")
+        await #expect(throws: WorkspaceFilesError.self) {
+            try await WorkspaceFiles.excludePath("a\nb", excludeFile: exclude)
+        }
+        #expect(!FileManager.default.fileExists(atPath: exclude.path(percentEncoded: false)))
+    }
+
     @Test("Edits of info/exclude made at once all land, one after another")
     func excludeEditsInTurn() async throws {
         let exclude = try folder().appending(path: "info/exclude")

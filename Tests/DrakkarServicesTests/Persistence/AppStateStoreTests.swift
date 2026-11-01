@@ -197,19 +197,23 @@ struct AppStateStoreTests {
         #expect(migrated.setupCommand == "uv sync")
     }
 
-    @Test("Synced paths waiting for Allow survive a save and load; old entries and unreadable values have none")
-    func pendingSyncPaths() throws {
-        let entry = ProjectPreferences(root: Self.root, pendingSyncPaths: [".env", "notes"])
+    @Test("Lines waiting for Allow survive a save and load under the stored key; old or unreadable entries have none")
+    func pendingLines() throws {
+        let entry = ProjectPreferences(root: Self.root, pendingLines: [".env", "notes", ".env*"])
         #expect(!entry.isEmpty)
-        let decoded = try JSONDecoder().decode(ProjectPreferences.self, from: try JSONEncoder().encode(entry))
-        #expect(decoded.pendingSyncPaths == [".env", "notes"])
+        let encoded = try JSONEncoder().encode(entry)
+        #expect(String(bytes: encoded, encoding: .utf8)?.contains(#""pendingSyncPaths":"#) == true)
+        let decoded = try JSONDecoder().decode(ProjectPreferences.self, from: encoded)
+        #expect(decoded.pendingLines == [".env", "notes", ".env*"])
+        let stored = #"{"root": "file:///Users/dev/Projects/sundial/", "pendingSyncPaths": [".env"]}"#
+        #expect(try JSONDecoder().decode(ProjectPreferences.self, from: Data(stored.utf8)).pendingLines == [".env"])
 
         let old = #"{"root": "file:///Users/dev/Projects/sundial/", "syncPaths": [".env"]}"#
         let migrated = try JSONDecoder().decode(ProjectPreferences.self, from: Data(old.utf8))
-        #expect(migrated.pendingSyncPaths.isEmpty && migrated.syncPaths == [".env"])
+        #expect(migrated.pendingLines.isEmpty && migrated.syncPaths == [".env"])
         let wrongType = #"{"root": "file:///Users/dev/Projects/sundial/", "pendingSyncPaths": ".env", "flow": "x"}"#
         let unreadable = try JSONDecoder().decode(ProjectPreferences.self, from: Data(wrongType.utf8))
-        #expect(unreadable.pendingSyncPaths.isEmpty && unreadable.flow == "x")
+        #expect(unreadable.pendingLines.isEmpty && unreadable.flow == "x")
     }
 
     @Test("Each command waiting for Allow keeps its author through a save and load; old entries give each the pair's")

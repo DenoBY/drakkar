@@ -254,7 +254,7 @@ final class WorkspaceSettingsForm {
         factsReads += 1
         let read = factsReads
         let paths = draft.rows.map(\.path)
-        let facts = await project.copyListFacts(for: paths)
+        let facts = await project.copyListFacts(for: paths, copied: draft.list.copied)
         let agents = project.agents
         let found = await project.copyMatches(paths + agents.presets.map(\.path))
         // Re-check after await: a later read, for lines added meanwhile, has the last word.

@@ -1917,8 +1917,8 @@ private actor DemoHookServer: HookServer {
 }
 
 /// What the demo project's git would say about its files: the agent roots, `vendor/` and `docs/` on disk are
-/// ignored, except the roots git sees until Ignore on this Mac, and an ignored `vendor/` of 133 MB is not
-/// copied unless the copy list names it.
+/// ignored, except the roots git sees until Ignore on this Mac, which a copied line naming one finds too, and
+/// an ignored `vendor/` of 133 MB is not copied unless the copy list names it.
 private final class DemoWorkspaceFiles: WorkspaceFileTools {
     private let visible: Mutex<Set<String>>
 
@@ -1939,6 +1939,16 @@ private final class DemoWorkspaceFiles: WorkspaceFileTools {
     func visibleToGit(_ paths: [String], in project: URL) async -> Set<String> {
         let visible = visible.withLock { $0 }
         return Set(paths.filter { visible.contains($0) && Self.exists($0, in: project) })
+    }
+
+    func visibleCopyPaths(_ lines: [String], in project: URL) async -> [String: [String]] {
+        let visible = visible.withLock { $0 }
+        var found: [String: [String]] = [:]
+        for line in lines {
+            let path = WorkspaceCopyList.normalizedPath(line)
+            if visible.contains(path), Self.exists(path, in: project) { found[line] = [path] }
+        }
+        return found
     }
 
     func trackedPaths(_ paths: [String], in project: URL) async -> Set<String>? { [] }

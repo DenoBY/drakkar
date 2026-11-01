@@ -150,6 +150,13 @@ package struct WorkspaceCopyList: Sendable, Hashable {
         synced.map { CopyRow(path: $0, mode: .sync) } + copied.map { CopyRow(path: $0, mode: .copy) }
     }
 
+    /// The lines that `marks` name, in the order of ``rows``: a synced line by its normalized path, a copied
+    /// one exactly as written, since `/.env` and `.env` find different files.
+    package func rows(marked marks: [String]) -> [CopyRow] {
+        let marks = Set(marks)
+        return rows.filter { marks.contains($0.path) }
+    }
+
     /// The presets synced without a line: neither a line of either mode nor removed.
     package var implicitPresets: [SyncPreset] {
         let named = Set(copied.map(Self.normalizedPath) + synced + removedPresets)

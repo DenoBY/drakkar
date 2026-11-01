@@ -248,7 +248,7 @@ struct WorkspaceSettingsToolTests {
             ]
         )
         #expect(fixture.preferences.syncPaths == ["notes", ".env"])
-        #expect(fixture.preferences.pendingSyncPaths == [".env"])
+        #expect(fixture.preferences.pendingLines == [".env"])
         #expect(fixture.project.workspaceSettings().pendingSync == [".env"])
         #expect(await fixture.project.syncAwaitingAllow() == [".env"])
     }
@@ -263,7 +263,7 @@ struct WorkspaceSettingsToolTests {
         let answer = try json(result)
         #expect(answer["waiting"] == nil)
         #expect(answer["not_synced"] == [["path": ".env", "reason": "Add .env to .gitignore to sync it."]])
-        #expect(fixture.preferences.syncPaths?.isEmpty != false && fixture.preferences.pendingSyncPaths.isEmpty)
+        #expect(fixture.preferences.syncPaths?.isEmpty != false && fixture.preferences.pendingLines.isEmpty)
     }
 
     @Test("Each save marks the synced lines that wait anew; a line the user synced before is never marked")
@@ -276,14 +276,14 @@ struct WorkspaceSettingsToolTests {
         let sync = { (path: String) -> LSPAny in ["path": .string(path), "mode": "sync"] }
         _ = await fixture.save(["copy": [sync("own.md"), sync(".env")]])
         #expect(fixture.preferences.syncPaths == ["own.md", ".env"])
-        #expect(fixture.preferences.pendingSyncPaths == [".env"])
+        #expect(fixture.preferences.pendingLines == [".env"])
 
         _ = await fixture.save(["copy": [sync(".local"), sync(".env")]])
-        #expect(fixture.preferences.pendingSyncPaths == [".local", ".env"])
+        #expect(fixture.preferences.pendingLines == [".local", ".env"])
 
         _ = await fixture.save(["copy": [sync(".local"), ".env"]])
         #expect(fixture.preferences.syncPaths == [".local"])
-        #expect(fixture.preferences.pendingSyncPaths == [".local"])
+        #expect(fixture.preferences.pendingLines == [".local"])
     }
 
     @Test("Undo takes the marks of the synced lines off, on this Mac and in the project's file")
@@ -295,11 +295,11 @@ struct WorkspaceSettingsToolTests {
             let fixture = try await fixture(root: root)
             _ = await fixture.save(["copy": [["path": ".env", "mode": "sync"]]])
             #expect(fixture.project.workspaceSettings().sync == [".env"])
-            #expect(fixture.preferences.pendingSyncPaths == [".env"])
+            #expect(fixture.preferences.pendingLines == [".env"])
 
             await fixture.app.undoWorkspaceSettings(try #require(fixture.app.workspaceNotices.first))
             #expect(fixture.project.workspaceSettings().sync.isEmpty)
-            #expect(fixture.preferences.pendingSyncPaths.isEmpty)
+            #expect(fixture.preferences.pendingLines.isEmpty)
             #expect(fixture.app.workspaceNotices.isEmpty)
         }
     }
@@ -320,7 +320,7 @@ struct WorkspaceSettingsToolTests {
                 + "and syncs."
             #expect(try json(result)["waiting"] == [["path": ".env", "reason": .string(waits)]])
             #expect(fixture.project.workspaceSettings().sync == ["own.md", ".env"])
-            #expect(fixture.preferences.pendingSyncPaths == [".env"])
+            #expect(fixture.preferences.pendingLines == [".env"])
 
             let again = await fixture.save(["copy": [sync("own.md")]])
             #expect(!again.isError, "\(again.text)")
@@ -337,14 +337,14 @@ struct WorkspaceSettingsToolTests {
             try write(".env", "text\n", in: root)
             let fixture = try await fixture(root: root)
             _ = await fixture.save(["setup": "npm ci", "copy": [["path": ".env", "mode": "sync"]]])
-            #expect(fixture.preferences.pendingSyncPaths == [".env"])
+            #expect(fixture.preferences.pendingLines == [".env"])
             #expect(await fixture.project.ignoreOnThisMac(".env"))
-            #expect(fixture.preferences.pendingSyncPaths.isEmpty)
+            #expect(fixture.preferences.pendingLines.isEmpty)
 
             await fixture.app.undoWorkspaceSettings(try #require(fixture.app.workspaceNotices.first))
             #expect(fixture.app.workspaceNotices.isEmpty)
             let saved = fixture.preferences
-            #expect(saved.pendingCommands == nil && saved.pendingSyncPaths.isEmpty)
+            #expect(saved.pendingCommands == nil && saved.pendingLines.isEmpty)
             #expect(fixture.project.workspaceSettings().sync.isEmpty)
             if let config {
                 let file = root.appending(path: WorkspaceConfig.relativePath)
