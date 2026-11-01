@@ -298,6 +298,21 @@ struct WorkspaceSettingsToolTests {
         #expect(settings?["copy"]?.arrayValue?.first { $0["path"] == "own.txt" }?["note"] == nil)
     }
 
+    @Test("A line of the user's own waits for Allow when the agent's save makes git see more files of it")
+    func widenedOwnLineWaits() async throws {
+        let root = try projectFolder()
+        try await git(["init", "-q"], in: root)
+        for path in [".env.testing", ".env.secret", "notes.txt"] { try write(path, "KEY=1\n", in: root) }
+        let fixture = try await fixture(root: root)
+        fixture.project.updatePreferences { $0.copyPaths = [".env*", "!.env.secret", "notes.txt"] }
+        let result = await fixture.save(["copy": [".env*", "notes.txt"]])
+        #expect(!result.isError, "\(result.text)")
+        let waiting = try json(result)["waiting"]?.arrayValue ?? []
+        #expect(waiting.map { $0["path"] } == [".env*"], "\(result.text)")
+        #expect(waiting.first?["files"] == [".env.secret", ".env.testing"])
+        #expect(fixture.preferences.pendingLines == [".env*"])
+    }
+
     @Test("When git cannot tell what it sees, the agent's copied lines wait for Allow rather than apply")
     func copiedLinesWaitWhenGitFails() async throws {
         let root = try projectFolder()
