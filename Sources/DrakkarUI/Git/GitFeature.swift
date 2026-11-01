@@ -512,27 +512,92 @@ package final class GitFeature {
         }
     }
 
-    /// The `›` menu of a branch row in the branch menu: Checkout, New branch from it, Show in Git log, Add to
-    /// favourites and Delete.
+    /// The menu of one branch: Checkout, New branch from it, Show in Git log, Add to favourites, Rename… and
+    /// Delete; the `›` of a branch row in the branch menu and the right click on a branch in the Git log.
     ///
     /// Checkout switches the main checkout at once: the branch is already picked, so the Checkout tag or
     /// revision window would only ask again. It is off for the current branch and for one a workspace holds.
-    /// It opens as the row's submenu beside the branch menu, which stays open; Add to favourites leaves the
-    /// branch menu open, every other item closes both.
-    func branchActions(_ project: ProjectStore, ref: BranchRef) -> PopupMenu {
-        let isHeld = ref.kind == .local && project.branchHolders[ref.name] != nil
-        let hint = isHeld ? GitText.heldByAnotherWorktree : "Switch your main checkout to \(ref.name)"
+    /// In the branch menu it opens as the row's submenu beside the branch menu, which stays open; Add to
+    /// favourites leaves the branch menu open, every other item closes both.
+    ///
+    /// - Parameters:
+    ///   - project: The branch's repository: a project of a folder of several for its own branch.
+    ///   - ref: The branch.
+    ///   - place: Where the menu opens.
+    /// - Returns: The menu.
+    func branchActions(_ project: ProjectStore, ref: BranchRef, in place: BranchMenuPlace = .branchMenu)
+        -> PopupMenu
+    {
+        PopupMenu(branchEntries(project, ref: ref, in: place), width: Metrics.rowMenuWidth)
+    }
+
+    /// The rows of ``branchActions(_:ref:in:)``.
+    func branchEntries(_ project: ProjectStore, ref: BranchRef, in place: BranchMenuPlace) -> [MenuEntry] {
+        let holder = ref.kind == .local ? project.branchHolders[ref.name] : nil
+        let hint = holder == nil ? "Switch your main checkout to \(ref.name)" : GitText.heldByAnotherWorktree
         var checkout = MenuItem("Checkout", icon: .branch, hint: hint) { [weak self, weak project] in
             guard let self, let project else { return }
             Task { await self.checkOut(ref, in: project) }
         }
         let git = state(of: project)
-        checkout.isEnabled = !ref.isCurrent && !isHeld && !git.isCheckingOut && !git.isPresenting
+        checkout.isEnabled = !ref.isCurrent && holder == nil && !git.isCheckingOut && !git.isPresenting
+        checkout.note = holder.map { project.checkedOutNote(holder: $0) }
         let newBranch = MenuItem("New branch from \(ref.name)…", icon: .plus) { [weak self, weak project] in
             guard let self, let project else { return }
             Task { await self.showNewBranch(project, base: ref.name) }
         }
-        let showInLog = MenuItem("Show in Git log", icon: .commit) { [weak self, weak project] in
+        var favourite = Self.favouriteItem(project, ref: ref)
+        var entries: [MenuEntry] = [
+            .header(ref.kind == .remote ? "REMOTE BRANCH" : "BRANCH", trailing: ref.name), .item(checkout),
+            .item(newBranch),
+        ]
+        let delete: MenuItem
+        switch place {
+        case .branchMenu:
+            entries.append(.item(showInLog(project, ref: ref)))
+            // The branch menu stays open, so the star changes in place and the next one can be set.
+            favourite.keepsParentMenuOpen = true
+            delete = deleteItem(project, ref: ref, holder: holder)
+        case .gitLog(let log, let key):
+            // The log shows its branches and their state already: Delete plans from that, without reading
+            // the log again on every right click.
+            delete = Self.deleteItem(log.deletionPlan(for: [key]), picked: 1) { [weak self] plan in
+                self?.deleteBranches(plan, in: log)
+            }
+        }
+        entries += [.divider, .item(favourite), .divider]
+        if ref.kind == .local { entries.append(.item(renameItem(project, ref: ref))) }
+        entries.append(.item(delete))
+        return entries
+    }
+
+    /// The right-click menu of the branches `keys` picked in the Git log `log`: the menu of the branch alone
+    /// (``branchEntries(_:ref:in:)``), or Delete N branches alone for several.
+    ///
+    /// - Parameters:
+    ///   - log: The Git log panel's store, which deletes the branches.
+    ///   - keys: The branches picked, the one right-clicked among them.
+    ///   - branch: The branch right-clicked.
+    ///   - owner: Its repository's store.
+    /// - Returns: The menu's rows.
+    func logBranchEntries(
+        _ log: GitLogStore,
+        keys: Set<BranchKey>,
+        branch: BranchRef,
+        owner: ProjectStore
+    ) -> [MenuEntry] {
+        if keys.count == 1, let key = keys.first {
+            return branchEntries(owner, ref: branch, in: .gitLog(log, key))
+        }
+        let delete = Self.deleteItem(log.deletionPlan(for: keys), picked: keys.count) { [weak self] plan in
+            self?.deleteBranches(plan, in: log)
+        }
+        return [.item(delete)]
+    }
+
+    /// Show in Git log: filters the Git log by the branch of this repository and opens it.
+    private func showInLog(_ project: ProjectStore, ref: BranchRef) -> MenuItem {
+        MenuItem("Show in Git log", icon: .commit) { [weak self, weak project] in
             guard let self, let project else { return }
             let log = self.state(of: project).log
             var filters = log.filters
@@ -542,22 +607,28 @@ package final class GitFeature {
             log.filters = filters
             self.showLog(project)
         }
-        let header = MenuEntry.header(ref.kind == .remote ? "REMOTE BRANCH" : "BRANCH", trailing: ref.name)
-        // The branch menu stays open, so the star changes in place and the next one can be set.
-        var favourite = Self.favouriteItem(project, ref: ref)
-        favourite.keepsParentMenuOpen = true
-        let entries: [MenuEntry] = [
-            header, .item(checkout), .item(newBranch), .item(showInLog), .divider, .item(favourite), .divider,
-            .item(deleteItem(project, ref: ref)),
-        ]
-        return PopupMenu(entries, width: Metrics.rowMenuWidth)
+    }
+
+    /// Rename… of a local branch: off while it must keep its name, the short reason as its note and the
+    /// sentence as its tooltip.
+    private func renameItem(_ project: ProjectStore, ref: BranchRef) -> MenuItem {
+        var item = MenuItem("Rename…", icon: .pencil) { [weak self, weak project] in
+            guard let self, let project else { return }
+            Task { await self.showRenameBranch(project, ref: ref) }
+        }
+        let refusal = project.renameRefusal(ofBranch: ref.name)
+        item.isEnabled = refusal == nil
+        item.note = refusal?.note
+        item.hint = refusal?.sentence
+        return item
     }
 
     /// Delete in a branch row's `›` menu, by what the Git log read of the branch.
     ///
     /// The log reads its branches only once it opens; until then the branch is taken to need the question,
-    /// and Delete reads the log before it plans and asks, as its `…` promised.
-    private func deleteItem(_ project: ProjectStore, ref: BranchRef) -> MenuItem {
+    /// and Delete reads the log before it plans and asks, as its `…` promised. The current branch and one a
+    /// worktree holds stay, as the plan would say.
+    private func deleteItem(_ project: ProjectStore, ref: BranchRef, holder: String?) -> MenuItem {
         let log = state(of: project).log
         // The log keys a folder of several's branches by project, a single repository's by none.
         let key = BranchKey(project: log.isMultiRepo ? project.repositoryName : nil, ref: ref.fullName)
@@ -566,7 +637,8 @@ package final class GitFeature {
             return Self.deleteItem(plan, picked: 1) { [weak self] plan in self?.deleteBranches(plan, in: log) }
         }
         Task { await log.reload() }
-        var item = MenuItem(ref.isCurrent ? "Delete" : "Delete…", icon: .trash) { [weak self, weak project] in
+        let kept: BranchKeptReason? = ref.isCurrent ? .current : holder.map { .checkedOut(in: $0) }
+        var item = MenuItem(kept == nil ? "Delete…" : "Delete", icon: .trash) { [weak self, weak project] in
             Task {
                 guard let self, let project else { return }
                 await log.reload()
@@ -575,8 +647,8 @@ package final class GitFeature {
             }
         }
         item.isDestructive = true
-        item.isEnabled = !ref.isCurrent
-        item.note = ref.isCurrent ? BranchKeptReason.current.text : nil
+        item.isEnabled = kept == nil
+        item.note = kept?.text
         return item
     }
 

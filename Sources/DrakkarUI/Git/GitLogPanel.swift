@@ -637,23 +637,16 @@ final class GitLogPanel: FlippedView {
     /// The right-click menu of a branch row, for every branch picked when the row is one of them, else for the
     /// row alone, which it picks without touching the log.
     ///
-    /// One branch: Add to or Remove from favourites, of its project's store, and Delete; several: Delete N
-    /// branches alone.
+    /// One branch: the branch's menu of its project's store, as the branch menu's `›` shows it, but for Show
+    /// in Git log; several: Delete N branches alone. Delete goes through this panel's store either way.
     private func showMenu(of row: BranchTree.Row) {
-        guard let key = row.key, let branch = row.branch, let window else { return }
+        guard let key = row.key, let branch = row.branch, let window, let feature else { return }
         if !selection.keys.contains(key) {
             selection.pick(key)
             render()
         }
-        let keys = selection.keys
-        let delete = GitFeature.deleteItem(store.deletionPlan(for: keys), picked: keys.count) { [weak self] plan in
-            guard let self else { return }
-            feature?.deleteBranches(plan, in: store)
-        }
-        var entries: [MenuEntry] = [.item(delete)]
-        if keys.count == 1, let owner = row.project == nil ? project : store.store(of: row.project) {
-            entries = [.item(GitFeature.favouriteItem(owner, ref: branch)), .divider] + entries
-        }
+        guard let owner = row.project == nil ? project : store.store(of: row.project) else { return }
+        let entries = feature.logBranchEntries(store, keys: selection.keys, branch: branch, owner: owner)
         let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
         menu.show(in: window, anchor: nil, placement: .at(window.mouseLocationOutsideOfEventStream))
     }

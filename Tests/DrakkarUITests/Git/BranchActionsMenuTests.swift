@@ -1,0 +1,184 @@
+import AppKit
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+@testable import DrakkarUI
+
+@MainActor
+@Suite("One menu of a branch in the branch menu and the Git log")
+struct BranchActionsMenuTests {
+    /// A repository on `main` with `feature/a` and `feature/b` at its commit, and `feature/held` checked out in
+    /// the worktree `held` beside it.
+    private struct Fixture {
+        let bench: BenchProject
+        let feature: GitFeature
+        var project: ProjectStore { bench.store }
+
+        init() async throws {
+            bench = try BenchProject(name: "menu")
+            try bench.run(["init", "-q", "-b", "main"])
+            try bench.run(["commit", "-q", "--allow-empty", "-m", "initial"])
+            try bench.run(["branch", "feature/a"])
+            try bench.run(["branch", "feature/b"])
+            let held = bench.base.appending(path: "held", directoryHint: .isDirectory)
+            try bench.run(["worktree", "add", "-q", "-b", "feature/held", held.path])
+            feature = GitFeature(services: GitScreenServices(details: bench.git, files: SystemFileReader()))
+            await bench.store.refreshRepository()
+            await bench.store.refreshGit()
+            await feature.log(of: bench.store).reload()
+        }
+
+        func ref(_ name: String, kind: Ref.Kind = .local, isCurrent: Bool = false) -> BranchRef {
+            let prefix = kind == .remote ? "refs/remotes/" : "refs/heads/"
+            return BranchRef(name: name, fullName: prefix + name, kind: kind, target: "", isCurrent: isCurrent)
+        }
+
+        func key(_ ref: BranchRef) -> BranchKey { BranchKey(project: nil, ref: ref.fullName) }
+    }
+
+    /// The items of `entries`, dividers and headers left out.
+    private static func items(_ entries: [MenuEntry]) -> [MenuItem] {
+        entries.compactMap { entry in
+            guard case .item(let item) = entry else { return nil }
+            return item
+        }
+    }
+
+    private static func item(_ title: String, in entries: [MenuEntry]) throws -> MenuItem {
+        try #require(items(entries).first { $0.title == title })
+    }
+
+    @Test("A local branch has Rename… above Delete; the Git log's menu is the same but for Show in Git log")
+    func sameMenu() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.bench.remove() }
+        let ref = fixture.ref("feature/a")
+
+        let branchMenu = fixture.feature.branchEntries(fixture.project, ref: ref, in: .branchMenu)
+        let log = fixture.feature.log(of: fixture.project)
+        let gitLog = fixture.feature.branchEntries(fixture.project, ref: ref, in: .gitLog(log, fixture.key(ref)))
+
+        #expect(
+            Self.items(branchMenu).map(\.title) == [
+                "Checkout", "New branch from feature/a…", "Show in Git log", "Add to favourites", "Rename…", "Delete",
+            ]
+        )
+        #expect(
+            Self.items(gitLog).map(\.title) == Self.items(branchMenu).map(\.title).filter { $0 != "Show in Git log" }
+        )
+        #expect(
+            Self.items(gitLog).map(\.isEnabled)
+                == Self.items(branchMenu).filter { $0.title != "Show in Git log" }.map(\.isEnabled)
+        )
+        for entries in [branchMenu, gitLog] {
+            let rename = try Self.item("Rename…", in: entries)
+            #expect(rename.isEnabled)
+            #expect(rename.icon == .pencil)
+            #expect(rename.note == nil)
+        }
+        #expect(try Self.item("Add to favourites", in: branchMenu).keepsParentMenuOpen)
+        #expect(try Self.item("Add to favourites", in: gitLog).keepsParentMenuOpen == false)
+    }
+
+    @Test("The main branch keeps its name; a remote branch has no Rename…")
+    func mainAndRemote() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.bench.remove() }
+
+        let main = fixture.feature.branchEntries(
+            fixture.project,
+            ref: fixture.ref("main", isCurrent: true),
+            in: .branchMenu
+        )
+        let rename = try Self.item("Rename…", in: main)
+        #expect(rename.isEnabled == false)
+        #expect(rename.note == "main branch")
+        #expect(rename.hint == "main is the main branch: Merge and new workspaces start from it.")
+        #expect(try Self.item("Checkout", in: main).isEnabled == false)
+        #expect(try Self.item("Delete", in: main).note == "current branch")
+
+        let remote = fixture.feature.branchEntries(
+            fixture.project,
+            ref: fixture.ref("origin/main", kind: .remote),
+            in: .branchMenu
+        )
+        #expect(Self.items(remote).contains { $0.title == "Rename…" } == false)
+        guard case .header(let title, _, _, _, _) = remote.first else {
+            Issue.record("no header")
+            return
+        }
+        #expect(title == "REMOTE BRANCH")
+    }
+
+    @Test("A branch a worktree holds: Checkout and Delete off with where it is, Rename… on")
+    func held() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.bench.remove() }
+        #expect(fixture.project.branchHolders["feature/held"] == "held")
+
+        let entries = fixture.feature.branchEntries(fixture.project, ref: fixture.ref("feature/held"), in: .branchMenu)
+
+        let checkout = try Self.item("Checkout", in: entries)
+        #expect(checkout.isEnabled == false)
+        #expect(checkout.note == "in held")
+        #expect(checkout.hint == GitText.heldByAnotherWorktree)
+        let delete = try Self.item("Delete", in: entries)
+        #expect(delete.isEnabled == false)
+        #expect(delete.note == "checked out in a worktree")
+        #expect(try Self.item("Rename…", in: entries).isEnabled)
+    }
+
+    @Test("Several branches picked in the Git log: Delete N branches alone")
+    func several() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.bench.remove() }
+        let log = fixture.feature.log(of: fixture.project)
+        let first = fixture.ref("feature/a")
+        let keys: Set<BranchKey> = [fixture.key(first), fixture.key(fixture.ref("feature/b"))]
+
+        let entries = fixture.feature.logBranchEntries(log, keys: keys, branch: first, owner: fixture.project)
+
+        #expect(Self.items(entries).map(\.title) == ["Delete 2 branches"])
+        #expect(entries.count == 1)
+    }
+
+    @Test("A workspace's branch in the branch menu opens its menu and keeps its note")
+    func workspaceRow() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.bench.remove() }
+        let hooks = WindowHooks()
+        fixture.feature.install(in: hooks)
+        let refs = [fixture.ref("main", isCurrent: true), fixture.ref("feature/held")]
+
+        let rows = Self.items(BranchMenu.entries(for: fixture.project, refs: refs, hooks: hooks))
+
+        let row = try #require(rows.first { $0.searchText == "feature/held" })
+        #expect(row.isEnabled)
+        #expect(row.showsMore)
+        #expect(row.note == "in held")
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        var opened: PopupMenu?
+        var shown = row
+        let submenu = try #require(row.submenu)
+        shown.submenu = {
+            let menu = submenu()
+            opened = menu
+            return menu
+        }
+        let parent = PopupMenu([.item(shown)], width: 300)
+        parent.show(in: window, anchor: nil, placement: .at(NSPoint(x: 300, y: 300)))
+        parent.keyDown(with: try Bench.key(125, ""))
+        parent.keyDown(with: try Bench.key(124, ""))
+        #expect(opened?.superview != nil)
+        parent.close()
+    }
+}
