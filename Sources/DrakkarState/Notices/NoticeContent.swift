@@ -157,9 +157,7 @@ package enum NoticeContent: Sendable, Hashable {
         case .gitAction(let report): report.showsCommits || report.keptStash != nil
         case .projectsReport(let report): report.lines.contains { $0.outcome != .unchanged }
         case .branchesDeleted(let result): result.undo != nil
-        case .languageServer(let notice):
-            if case .notInstalled = notice { true } else { false }
-        case .welcome, .branchesRestored, .copied, .message: false
+        case .welcome, .branchesRestored, .copied, .message, .languageServer: false
         }
     }
 
