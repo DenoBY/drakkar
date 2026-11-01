@@ -11,7 +11,9 @@ import Foundation
 /// list of workspaces is on screen; Files shows its tree in the panel. The panel names no mode: the first row of
 /// Workspaces (YOUR BRANCH), Review (the target) and Files (`Project | Changes` and the tree buttons) sits on its top
 /// padding in each, and with a workspace the copy picker of Files takes its own row under the header. View › Review in
-/// Review hides and shows its panel; View › Hide Sidebar is off in Sessions.
+/// Review hides and shows its panel; View › Hide Sidebar is off in Sessions. ⌘3 shows the Backlog, the third icon.
+/// The Git log icon at the rail's bottom, under Files, opens and closes the log without changing the mode and is lit
+/// while the log is open; the title bar has no Git log button.
 enum ModeRailScenario {
     static let scenario = Scenario(
         block: .workspaces,
@@ -21,12 +23,14 @@ enum ModeRailScenario {
             "Sources/DrakkarUI/Files/FilesSidebarView.swift",
             "Sources/DrakkarUI/Sessions/SessionsMode.swift",
             "Sources/DrakkarUI/Backlog/BacklogMode.swift",
+            "Sources/DrakkarUI/App/Keymap.swift",
         ),
         summary:
             "Rail icons switch the mode; Sessions and Backlog have no panel; the current Workspaces icon hides its "
             + "panel and then shows the status dot, gone again with the list; Files shows its tree; the panel names "
             + "no mode and its first row is level in Workspaces, Review and Files, the copy picker of Files on its own "
-            + "row under it; View › Review in Review hides and shows its panel; View › Hide Sidebar is off in Sessions"
+            + "row under it; View › Review in Review hides and shows its panel; View › Hide Sidebar is off in Sessions; "
+            + "⌘3 shows the Backlog; the Git log icon under Files opens and closes the log in place, lit while it is open"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -148,7 +152,47 @@ enum ModeRailScenario {
             try s.check(!project.isSidebarHidden, "the panel left as it was", got: "hidden")
         }
 
+        try await gitLogIcon(window: window, project: project, s: s)
         try await copyPickerRow(window: window, project: project, s: s)
+    }
+
+    /// ⌘3 shows the Backlog; the Git log icon opens and closes the log over it, lit while the log is open.
+    private static func gitLogIcon(window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws {
+        try await s.step("Press ⌘3 (Backlog)") {
+            try s.user.press("3", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            try requireNoPanel(in: window, s: s)
+            try s.check(!project.isGitLogOpen, "the Git log closed", got: "open")
+        }
+
+        try await s.step("Click Git log in the rail") {
+            try s.user.press(try s.ui.railButton("Git log", in: window))
+        } expect: {
+            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            let icon = try s.ui.railButton("Git log", in: window)
+            try s.check(icon.isAccessibilitySelected(), "the Git log icon lit", got: "not lit")
+            try ScenarioCheckFailure.requireEqual(icon.toolTip, "Git log (⌘9)", "the Git log icon's tooltip")
+            // Window coordinates grow upwards: under Files is a lower maxY.
+            let files = try s.ui.railButton("Files", in: window)
+            let gap = files.convert(files.bounds, to: nil).minY - icon.convert(icon.bounds, to: nil).maxY
+            try s.check(gap >= DesignTokens.Space.s12, "the Git log icon set apart under Files", got: "\(gap) under it")
+            let titleBar = try s.found(s.ui.views(in: window).first { $0 is TitleBarView }, "the title bar")
+            let logButtons = UIProbe.subtree(titleBar).filter { $0.toolTip?.hasPrefix("Git log") == true }
+            try s.check(logButtons.isEmpty, "no Git log button in the title bar", got: "\(logButtons.count)")
+        }
+        await s.shot("git-log-open", of: window)
+
+        try await s.step("Click Git log in the rail again") {
+            try s.user.press(try s.ui.railButton("Git log", in: window))
+        } expect: {
+            try s.check(!project.isGitLogOpen, "the Git log closed", got: "open")
+            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            let icon = try s.ui.railButton("Git log", in: window)
+            try s.check(!icon.isAccessibilitySelected(), "the Git log icon not lit", got: "lit")
+        }
+        await s.shot("git-log-closed", of: window)
     }
 
     /// With a workspace, Files shows the copy picker on its own row under its header row.

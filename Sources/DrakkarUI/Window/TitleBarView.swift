@@ -6,12 +6,10 @@ import DrakkarState
 private enum TitleBarMetrics {
     /// A traffic light circle; the window buttons are centred on it.
     static let trafficLight: CGFloat = 12
-    /// "+", the Git log button and the branch widget.
+    /// "+" and the branch widget.
     static let button = Scale.length(28)
     /// The branch widget at its widest: a longer name is cut in the middle.
     static let branchMaxWidth = Scale.length(360)
-    /// Gap between the Git log button and the branch widget.
-    static let logGap = Scale.length(8)
     static let openIcon: CGFloat = 14
     static let openGap = Scale.length(8)
     /// Project tabs: smallest width, gap opened where a tab drops.
@@ -62,7 +60,6 @@ package final class TitleBarView: Surface {
     private var reveal = RevealTrigger<ObjectIdentifier>()
     private let openButton = ChromeButton(icon: .plus, style: .toolbar)
     private let branchButton = BranchButton()
-    private let logButton = LogButton()
     private var dropIndex: Int?
     private var loop: ObservationLoop?
     /// True from a press on "+" until the project picker closes.
@@ -90,10 +87,9 @@ package final class TitleBarView: Surface {
         openButton.iconSize = TitleBarMetrics.openIcon
         openButton.onPress = { [weak self] in self?.showProjectPicker() }
         branchButton.onPress = { [weak self] in self?.showBranchMenu() }
-        logButton.onPress = { [weak self] in self?.model.selectedProject?.toggleGitLog() }
         overflowButton.onPress = { [weak self] in self?.showAllProjectsMenu() }
         scroller.onScroll = { [weak self] in self?.needsLayout = true }
-        [scroller, overflowLine, overflowButton, openButton, logButton, branchButton].forEach(addSubview)
+        [scroller, overflowLine, overflowButton, openButton, branchButton].forEach(addSubview)
         registerForDraggedTypes([Self.projectTabType])
         loop = ObservationLoop { [weak self] in self?.render() }
     }
@@ -125,7 +121,6 @@ package final class TitleBarView: Surface {
         }
         let keymap = store.settings.keymap
         openButton.toolTip = Keymap.tip("Open a project", command: "openProject", in: keymap)
-        logButton.toolTip = Keymap.tip("Git log", command: "gitlog", in: keymap)
         if let selected, selected.repository.hasRepositories {
             branchButton.isHidden = false
             branchButton.show(
@@ -144,8 +139,6 @@ package final class TitleBarView: Surface {
         } else {
             branchButton.isHidden = true
         }
-        logButton.isHidden = !(selected?.repository.hasRepositories ?? false)
-        logButton.isOn = selected?.isGitLogOpen ?? false
         needsLayout = true
     }
 
@@ -180,8 +173,7 @@ package final class TitleBarView: Surface {
             : Metrics.trafficLightInset * 2 + Metrics.trafficLightSpacing * 2 + Dims.trafficLight
         let left = lightsWidth
         let branchWidth = branchButton.isHidden ? 0 : branchButton.fittingWidth
-        let logRoom = logButton.isHidden ? 0 : Dims.button + Dims.logGap
-        let right = bounds.width - (branchButton.isHidden ? 0 : branchWidth + DesignTokens.Space.s12 * 2) - logRoom
+        let right = bounds.width - (branchButton.isHidden ? 0 : branchWidth + DesignTokens.Space.s12 * 2)
         // Every tab as wide as its name needs; tabs that do not fit scroll.
         var x: CGFloat = 0
         var spans: [ClosedRange<CGFloat>] = []
@@ -214,15 +206,6 @@ package final class TitleBarView: Surface {
                 x: bounds.width - DesignTokens.Space.s12 - branchWidth,
                 y: buttonTop,
                 width: branchWidth,
-                height: Dims.button
-            )
-        }
-        if !logButton.isHidden {
-            let branchLeft = branchButton.isHidden ? bounds.width - DesignTokens.Space.s12 : branchButton.frame.minX
-            logButton.frame = NSRect(
-                x: branchLeft - Dims.logGap - Dims.button,
-                y: buttonTop,
-                width: Dims.button,
                 height: Dims.button
             )
         }
@@ -713,27 +696,6 @@ private final class ProjectTabButton: Surface, NSDraggingSource {
         // Dropped on a window's content (not a title bar) counts as no move either.
         let overWindow = NSApp.windows.contains { $0.isVisible && $0.frame.contains(screenPoint) }
         if !overWindow { onDetach?(screenPoint) }
-    }
-}
-
-/// The Git log button left of the branch widget: lit while the log is open.
-private final class LogButton: ChromeButton {
-    init() {
-        super.init(icon: .commit, style: .secondary)
-        iconSize = TitleBarMetrics.branchIcon
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let radius = DesignTokens.Radius.sm
-        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
-        (isOn ? Theme.Color.surfaceSelected : Theme.Color.surfaceChrome).nsColor.setFill()
-        shape.fill()
-        super.draw(dirtyRect)
     }
 }
 

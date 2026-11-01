@@ -13,14 +13,16 @@ private enum RailMetrics {
 }
 
 /// The rail of mode buttons at the window's left edge: Workspaces, Sessions and Backlog at the top,
-/// Review and Files at the bottom.
+/// Review and Files at the bottom, and under them, set apart, the Git log button.
 ///
-/// It stays on screen in every mode, also while the side panel is hidden. A folder without repositories
-/// has no Review button.
+/// It stays on screen in every mode, also while the side panel is hidden. The Git log button is no mode:
+/// it opens and closes the log over the current one. A folder without repositories has neither Review
+/// nor Git log.
 package final class ModeRail: Surface {
     private weak var project: ProjectStore?
     private let top: [RailButton]
     private let bottom: [RailButton]
+    private let gitLog = RailButton(nil, name: "Git log", icon: .commit, command: "gitlog")
     private var loop: ObservationLoop?
 
     /// Creates the rail of `project`.
@@ -38,10 +40,12 @@ package final class ModeRail: Surface {
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.right]
         for button in top + bottom {
-            let mode = button.mode
+            guard let mode = button.mode else { continue }
             button.onPick = { [weak project] in project?.pick(mode) }
             addSubview(button)
         }
+        gitLog.onPick = { [weak project] in project?.toggleGitLog() }
+        addSubview(gitLog)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -55,10 +59,13 @@ package final class ModeRail: Surface {
         let keymap = project.app?.settings.keymap ?? [:]
         let panelShown = !project.isSidebarHidden
         for button in top + bottom {
-            let current = project.mode == button.mode
-            button.selection = current ? (panelShown || !button.mode.hasPanel ? .on : .panelHidden) : .off
+            guard let mode = button.mode else { continue }
+            let current = project.mode == mode
+            button.selection = current ? (panelShown || !mode.hasPanel ? .on : .panelHidden) : .off
             button.toolTip = Keymap.tip(button.name, command: button.command, in: keymap)
         }
+        gitLog.selection = project.isGitLogOpen ? .on : .off
+        gitLog.toolTip = Keymap.tip(gitLog.name, command: gitLog.command, in: keymap)
         // The worst status of the project and the ring of an event not seen, as on the project tab, while
         // the list of workspaces is not on screen: shown, its rows tell the same.
         let listShown = project.mode == .workspaces && panelShown
@@ -68,6 +75,7 @@ package final class ModeRail: Surface {
             unseen: noDot ? nil : project.unseenEvent?.dotStyle
         )
         bottom.first?.isHidden = !project.repository.hasRepositories
+        gitLog.isHidden = !project.repository.hasRepositories
         needsLayout = true
     }
 
@@ -83,6 +91,11 @@ package final class ModeRail: Surface {
             y += side + gap
         }
         y = bounds.height - padding - side
+        if !gitLog.isHidden {
+            gitLog.frame = NSRect(x: x, y: y, width: side, height: side)
+            // A wider gap sets the Git log, which is no mode, apart from the mode buttons.
+            y -= side + DesignTokens.Space.s12
+        }
         for button in bottom.reversed() where !button.isHidden {
             button.frame = NSRect(x: x, y: y, width: side, height: side)
             y -= side + gap
@@ -90,19 +103,21 @@ package final class ModeRail: Surface {
     }
 }
 
-/// One mode button of the rail: the mode's icon on a soft square while it is the current mode.
+/// One button of the rail: the mode's icon on a soft square while it is the current mode, or the Git log's
+/// while the log is open.
 private final class RailButton: Surface {
     enum Selection {
         case off
-        /// The current mode, its panel on screen or a mode without one.
+        /// The current mode, its panel on screen or a mode without one; the Git log while it is open.
         case on
         /// The current mode with its panel hidden: a quieter square.
         case panelHidden
     }
 
-    let mode: WorkMode
+    /// The mode the button shows; `nil` for the Git log, which opens over every mode.
+    let mode: WorkMode?
     let name: String
-    /// The Keymap command that shows the mode, whose shortcut the tooltip names.
+    /// The Keymap command of the button, whose shortcut the tooltip names.
     let command: String
     var onPick: (() -> Void)?
     var selection = Selection.off {
@@ -114,7 +129,7 @@ private final class RailButton: Surface {
     private let cutout = Surface()
     private let dot = StatusDotView(diameter: Metrics.dotMedium)
 
-    init(_ mode: WorkMode, name: String, icon: Icon, command: String) {
+    init(_ mode: WorkMode?, name: String, icon: Icon, command: String) {
         self.mode = mode
         self.name = name
         self.command = command

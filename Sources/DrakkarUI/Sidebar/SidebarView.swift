@@ -97,7 +97,7 @@ package final class SidebarView: Surface {
     }
 }
 
-/// The status bar: the Git log toggle, where the active tab runs, its branch when it is not the title bar's, agents by status,
+/// The status bar: where the active tab runs, its branch when it is not the title bar's, agents by status,
 /// panes with the focused one's grid, and the shell.
 package final class StatusBarView: Surface {
     private weak var project: ProjectStore?
