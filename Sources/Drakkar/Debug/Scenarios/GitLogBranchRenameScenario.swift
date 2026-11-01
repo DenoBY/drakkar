@@ -10,8 +10,11 @@ import Foundation
 /// A right click on a pushed branch in the Git log opens the menu the
 /// title bar's `›` shows, without Show in Git log; Rename… there opens Rename branch with the name selected and
 /// Rename on origin too ticked. A taken name says so with a free one, ↵ does nothing while the box is on, ⌘↵ renames
-/// the branch here and on the bare origin, which tracks the new name, and the notice tells it. A workspace's branch
-/// gets `›` in the title bar's branch menu too: Rename… is off while its agent works and renames it once it stopped.
+/// the branch here and on the bare origin, which tracks the new name, and the notice tells it. Renamed again while
+/// the origin's `pre-receive` hook refuses, the notice is yellow with Retry on origin, which origin refuses again,
+/// does nothing once the branch was renamed in a terminal and renames it on origin once the hook is gone. A
+/// workspace's branch gets `›` in the title bar's branch menu too: Rename… is off while its agent works and renames
+/// it once it stopped.
 ///
 /// Everything is pushed and deleted in the scenario's own repository and its bare remote, both in the scenario's
 /// root.
@@ -45,7 +48,9 @@ enum GitLogBranchRenameScenario {
         ).adding(Scenarios.notices, Scenarios.newWorkspace),
         summary:
             "Git log: right click \(cart) → Rename…, \(coupons) taken with Use \(coupons)-2, ↵ waits while Rename "
-            + "on origin too is on, ⌘↵ renames to \(basket) here and on the bare origin; the title bar's › of a "
+            + "on origin too is on, ⌘↵ renames to \(basket) here and on the bare origin; to \(trolley) while origin's "
+            + "hook refuses: yellow here only, Retry refused again, red once renamed in a terminal, renamed on origin "
+            + "from the bell's history; the title bar's › of a "
             + "workspace's branch: Rename… off while its agent works, ↵ renames it to \(checkoutFlow) after"
     ) { s in
         let (repo, origin) = try await s.prepare(
@@ -190,6 +195,7 @@ enum GitLogBranchRenameScenario {
         }
         await s.shot("renamed-notice", of: window)
 
+        try await retryOnOrigin(repo: repo, origin: origin, window: window, s: s)
         try await renameWorkspaceBranch(repo: repo, window: window, s: s)
     }
 

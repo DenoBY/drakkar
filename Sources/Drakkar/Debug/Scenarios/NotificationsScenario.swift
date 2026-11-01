@@ -250,7 +250,7 @@ enum NotificationsScenario {
     // MARK: - The bell and its history
 
     /// The bell in the title bar of `window`.
-    private static func bell(in window: NSWindow, s: ScenarioContext) throws -> ChromeButton {
+    static func bell(in window: NSWindow, s: ScenarioContext) throws -> ChromeButton {
         let bell = s.ui.views(in: window).compactMap { $0 as? ChromeButton }.first {
             $0.accessibilityIdentifier() == TitleBarView.bellIdentifier
         }
@@ -258,14 +258,14 @@ enum NotificationsScenario {
     }
 
     /// The rows of the open history: notices without ×.
-    private static func historyRows(in window: NSWindow, s: ScenarioContext) -> [NoticeView] {
+    static func historyRows(in window: NSWindow, s: ScenarioContext) -> [NoticeView] {
         s.ui.views(in: window).compactMap { $0 as? NoticeView }.filter { notice in
             !UIProbe.subtree(notice).contains { ($0 as? ChromeButton)?.toolTip == "Dismiss" && !$0.isHidden }
         }
     }
 
     /// The row of the open history titled `title`.
-    private static func historyRow(_ title: String, in window: NSWindow, s: ScenarioContext) throws -> NoticeView {
+    static func historyRow(_ title: String, in window: NSWindow, s: ScenarioContext) throws -> NoticeView {
         let rows = historyRows(in: window, s: s)
         let titled = rows.first { row in
             UIProbe.subtree(row).contains { ($0 as? NSTextField)?.stringValue == title }
