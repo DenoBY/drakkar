@@ -13,14 +13,16 @@ extension GitLogBranchRenameScenario {
     /// What git answers when the origin's hook refuses a push.
     static let refusal = "The remote refused the push: pre-receive hook declined"
 
-    /// Renames `basket` to `trolley` while origin's hook refuses: the notice is yellow, here only, with git's
-    /// answer in red and Retry on origin. A Retry while origin still refuses tells it again in a new notice; one
-    /// after the branch was renamed in a terminal does nothing and says why in red, its Retry back; one after the
-    /// hook is gone, from the bell's history, renames the branch on origin.
+    /// Renames `basket` to `trolley` while origin's hook refuses, then walks Retry on origin.
+    ///
+    /// The notice is yellow, here only, with git's answer in red and Retry on origin. A Retry while origin still
+    /// refuses tells it again in a new notice; one after the branch was renamed in a terminal does nothing and says
+    /// why in red, its Retry back; one after the hook is gone, from the bell's history, renames the branch on origin.
     static func retryOnOrigin(repo: URL, origin: URL, window: NSWindow, s: ScenarioContext) async throws {
         let hook = origin.appending(path: "hooks/pre-receive")
         try await s.prepare("The bare origin's pre-receive hook refuses every push") {
-            try s.disk.write("#!/bin/sh\necho \"origin takes no pushes\" >&2\nexit 1\n", to: "hooks/pre-receive", in: origin)
+            let script = "#!/bin/sh\necho \"origin takes no pushes\" >&2\nexit 1\n"
+            try s.disk.write(script, to: "hooks/pre-receive", in: origin)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path)
         }
         try await renameRefused(repo: repo, origin: origin, window: window, s: s)
