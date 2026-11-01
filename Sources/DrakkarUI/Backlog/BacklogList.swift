@@ -245,7 +245,8 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
     }
 }
 
-/// The groups and rows of the Backlog's list, and its keys: ↑↓ select, ↵ open, ⌘⌫ delete; Esc does nothing.
+/// The groups and rows of the Backlog's list, and its keys: ↑↓ select, ↵ open, ⌘⌫ delete, Esc clears the
+/// filters.
 private final class BacklogRows: NSView {
     var onResize: (() -> Void)?
     private let controller: BacklogController
@@ -396,7 +397,7 @@ private final class BacklogRows: NSView {
             guard flags.isEmpty else { return super.keyDown(with: event) }
             if let number = controller.screen.selected { controller.open(number) }
         case BacklogKey.escape:
-            break
+            controller.screen.clearFilters()
         case BacklogKey.delete where flags == .command:
             deleteSelected()
         default:
@@ -418,8 +419,10 @@ private final class BacklogRows: NSView {
         controller.delete(task.number, in: window)
     }
 
-    // Esc stops here: a task stays selected, its card beside the list.
-    override func cancelOperation(_ sender: Any?) {}
+    // Esc clears the filters; the task stays selected, its card beside the list.
+    override func cancelOperation(_ sender: Any?) {
+        controller.screen.clearFilters()
+    }
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)

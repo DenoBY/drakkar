@@ -406,7 +406,7 @@ private final class BacklogStatusBar: SessionsBarView {
                     ? editHints
                     : KeyHintLine.attributed([
                         KeyHint("↑↓", "select"), KeyHint("↵", "open"), KeyHint("⌘↵", "start agent"),
-                        KeyHint("⌘F", "filter"),
+                        KeyHint("⌘F", "filter"), KeyHint("Esc", "clear filters"),
                     ])
             ]
         )

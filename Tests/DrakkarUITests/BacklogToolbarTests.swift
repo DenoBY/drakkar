@@ -132,6 +132,35 @@ struct BacklogToolbarTests {
         #expect(await eventually { clear.isHidden && label.accessibilityValue() as? String == "Any" })
     }
 
+    @Test("Esc in the list clears the filters and keeps the task selected")
+    func escapeClearsFilters() async throws {
+        let folder = try BenchProject(name: "escape")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [.bug, .feature])
+        bench.filters.label = .bug
+        bench.controller.select(1)
+        bench.screen.focusList()
+        let list = try #require(bench.window.firstResponder as? NSView)
+        #expect(list.isDescendant(of: bench.screen) && !(list is NSTextView))
+        let escape = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: bench.window.windowNumber,
+                context: nil,
+                characters: "\u{1b}",
+                charactersIgnoringModifiers: "\u{1b}",
+                isARepeat: false,
+                keyCode: BacklogKey.escape
+            )
+        )
+        list.keyDown(with: escape)
+        #expect(!bench.filters.isFiltered)
+        #expect(bench.filters.selected == 1)
+    }
+
     @Test("A folder of several repositories adds Project, its menu listing the projects in mono")
     func projectInMultiRepository() async throws {
         let folder = try BenchProject(name: "multi")
