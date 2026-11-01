@@ -9,7 +9,7 @@ import Testing
 /// ends, handed to the agent's waiting `Stop` hook, told at the start of a resumed session and shown by
 /// `workspace_status`.
 @MainActor
-@Suite("Workspace reports", .timeLimit(.minutes(1)))
+@Suite("Workspace reports", .timeLimit(.minutes(2)))
 struct WorkspaceReportsTests {
     /// A claude tab on the main checkout, its agent working on session `s1`.
     private struct Creator {

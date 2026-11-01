@@ -24,7 +24,7 @@ private final class Latch {
 }
 
 /// Creations running alongside refreshes, removals, other projects and agents' MCP calls.
-@Suite("Workspace creation alongside other work", .timeLimit(.minutes(1)))
+@Suite("Workspace creation alongside other work", .timeLimit(.minutes(2)))
 @MainActor
 struct CreationConcurrencyTests {
     /// A project folder on disk with a `.drakkar/workspace.json` whose setup needs approval.

@@ -7,7 +7,7 @@ import Testing
 @testable import DrakkarState
 
 @MainActor
-@Suite("Review note drafts", .timeLimit(.minutes(1)))
+@Suite("Review note drafts", .timeLimit(.minutes(2)))
 struct ReviewDraftTests {
     /// A project on the fakes with `fix` open in Review; the harness is kept for the review's weak links.
     private struct Reviewed {

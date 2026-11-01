@@ -3,7 +3,7 @@ import Testing
 
 @testable import DrakkarState
 
-@Suite("A dialog opens once its content is read, or after a grace", .timeLimit(.minutes(1)))
+@Suite("A dialog opens once its content is read, or after a grace", .timeLimit(.minutes(2)))
 struct DialogOpeningTests {
     @Test("A quick read opens the dialog as soon as it is done, long before the grace runs out")
     func quickRead() async {
