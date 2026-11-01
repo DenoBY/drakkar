@@ -585,7 +585,7 @@ enum BacklogScenario {
 
     /// The row of task `number` in the Backlog's list, by its accessibility label `#N, …`.
     @MainActor
-    private static func row(_ number: Int, in window: NSWindow, s: ScenarioContext) throws -> NSView {
+    static func row(_ number: Int, in window: NSWindow, s: ScenarioContext) throws -> NSView {
         let rows = s.ui.views(in: window).filter { $0.accessibilityRole() == .row && UIProbe.isOnScreen($0) }
         return try s.found(
             rows.first { $0.accessibilityLabel()?.hasPrefix("#\(number), ") == true },
@@ -596,7 +596,7 @@ enum BacklogScenario {
 
     /// Fails unless task `number` is selected in the list and the card beside it shows it.
     @MainActor
-    private static func requireSelected(
+    static func requireSelected(
         _ number: Int,
         title: String,
         in window: NSWindow,

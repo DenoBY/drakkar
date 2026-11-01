@@ -65,6 +65,7 @@ enum Scenarios {
         ("multi-repo-git", MultiRepoGitScenario.scenario),
         ("multi-repo-workspace", MultiRepoWorkspaceScenario.scenario),
         ("backlog", BacklogScenario.scenario),
+        ("backlog-notices", BacklogNoticesScenario.scenario),
         ("mode-rail", ModeRailScenario.scenario),
     ])
 
