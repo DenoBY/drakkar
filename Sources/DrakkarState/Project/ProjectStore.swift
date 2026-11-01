@@ -509,16 +509,28 @@ package final class ProjectStore: Identifiable {
 
     // MARK: - Mode and panels
 
-    /// Switches the work area; a folder without repositories has no Review.
+    /// Switches the work area and shows the new mode's panel; a folder without repositories has no Review.
     package func show(_ mode: WorkMode) {
         guard mode != .review || repository.hasRepositories else { return }
+        if mode != self.mode { isSidebarHidden = false }
         self.mode = mode
         app?.visibilityChanged()
         app?.scheduleSave()
     }
 
-    /// Shows or hides the sidebar (⌘B).
+    /// Switches to the mode a rail button or its shortcut picked; picking the current mode shows or
+    /// hides its panel.
+    package func pick(_ mode: WorkMode) {
+        if mode == self.mode {
+            toggleSidebar()
+        } else {
+            show(mode)
+        }
+    }
+
+    /// Shows or hides the side panel (⌘B); Sessions and Backlog have none.
     package func toggleSidebar() {
+        guard mode.hasPanel else { return }
         isSidebarHidden.toggle()
     }
 
