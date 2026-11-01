@@ -128,7 +128,7 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
         needsLayout = true
     }
 
-    /// `rect` grown to whole points of the window, back in `view`'s coordinates.
+    /// Returns the rect grown to whole points of the window, in the coordinates of the view.
     ///
     /// The page covers only whole points from a whole point: off them, as a scaled interface lays out, a strip of
     /// the web view's own background shows as a line along an edge. The page reaches under the fraction of a point

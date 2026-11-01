@@ -226,7 +226,9 @@ package enum MenuEntry {
 /// a ⌘ or ⌃ shortcut (which then runs) or the window losing key. Arrow keys move the highlight
 /// and Return picks it.
 package final class PopupMenu: Surface, OverlayMenu {
-    /// From a folder row's indent to its name: chevron, icon and the gaps after them. Its rows start there.
+    /// The distance from a folder row's indent to its name: chevron, icon and the gaps after them.
+    ///
+    /// The folder's rows start there.
     static var folderNameOffset: CGFloat {
         MenuMetrics.iconColumn + MenuMetrics.disclosureGap + MenuMetrics.iconColumn + DesignTokens.Space.s8
     }

@@ -210,9 +210,8 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
 
     package func panel(_ sender: Any, validate url: URL) throws {
         guard let root = choosingIn, Self.folder(url, in: root) == nil else { return }
-        throw CocoaError(.fileReadNoPermission, userInfo: [
-            NSLocalizedDescriptionKey: "Choose a folder inside \(root.lastPathComponent).",
-        ])
+        let reason = "Choose a folder inside \(root.lastPathComponent)."
+        throw CocoaError(.fileReadNoPermission, userInfo: [NSLocalizedDescriptionKey: reason])
     }
 
     private func render() {
