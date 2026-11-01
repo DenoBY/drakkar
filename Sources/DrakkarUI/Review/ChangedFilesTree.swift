@@ -479,7 +479,11 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         let x = point.x - rect.minX
         switch row {
         case .folder:
-            if count >= 2 || TreeRowPainter.isOnChevron(x, depth: looks[index].depth) { clickToggle(key) } else { clickSelect(key) }
+            if count >= 2 || TreeRowPainter.isOnChevron(x, depth: looks[index].depth) {
+                clickToggle(key)
+            } else {
+                clickSelect(key)
+            }
         case .unversioned:
             // Not a row to select: the second click of a double click does nothing, or the group would fold back.
             if count == 1 { toggle(key) }
