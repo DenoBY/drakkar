@@ -77,6 +77,11 @@ package final class GitFeature {
         project.owner ?? project
     }
 
+    /// True while one of the Git dialogs of the window of `project` is open.
+    func isPresenting(_ project: ProjectStore) -> Bool {
+        state(of: project).isPresenting
+    }
+
     /// The Git models of the window of `project`: a repository of a folder of several shares its folder's,
     /// so one Git dialog at a time opens in that window and its Git log reads again.
     private func state(of project: ProjectStore) -> ProjectGit {

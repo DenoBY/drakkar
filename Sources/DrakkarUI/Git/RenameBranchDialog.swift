@@ -123,7 +123,7 @@ private final class RenameBranchBody: FlippedView, DialogBody, NSTextFieldDelega
         needsLayout = true
     }
 
-    /// The grey line of where the branch is, such as `Tracks origin/feature/a.`
+    /// The grey line of where the branch is, such as "Tracks origin/feature/a.".
     private func noteText() -> NSAttributedString {
         let small = DesignTokens.Text.small.nsFont
         let muted = Theme.Color.textMuted
@@ -275,7 +275,9 @@ extension GitFeature {
     @discardableResult
     package func showRenameBranch(_ project: ProjectStore, key: BranchKey) async -> BranchRenameStore? {
         // A remote branch has no Rename. Another Git dialog of the window keeps this one from showing.
-        guard project.repository.hasRepositories, key.ref.hasPrefix("refs/heads/") else { return nil }
+        guard project.repository.hasRepositories, key.ref.hasPrefix("refs/heads/"),
+            !isPresenting(project)
+        else { return nil }
         let log = log(of: project)
         let store = BranchRenameStore(log: log, key: key)
         await store.load()
