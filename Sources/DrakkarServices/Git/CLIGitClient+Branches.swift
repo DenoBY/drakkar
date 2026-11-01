@@ -119,7 +119,7 @@ extension CLIGitClient {
     /// Runs a `git push --porcelain` that deletes a remote branch and throws on the remote's refusal.
     private func pushDeletion(_ arguments: [String], in repository: URL) async throws {
         let result = try await git(arguments, in: repository, timeout: Self.networkTimeout, accepting: [0, 1])
-        if let rejection = GitParser.pushRejection(result.stdoutText) {
+        if let rejection = GitParser.pushRejection(result.stdoutText, errors: result.stderrText) {
             throw GitError.pushRejected(rejection)
         }
         guard result.succeeded else {

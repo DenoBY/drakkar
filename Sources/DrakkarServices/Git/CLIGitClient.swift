@@ -704,7 +704,7 @@ package struct CLIGitClient: GitClient {
             timeout: Self.networkTimeout,
             accepting: [0, 1]
         )
-        if let rejection = GitParser.pushRejection(result.stdoutText) {
+        if let rejection = GitParser.pushRejection(result.stdoutText, errors: result.stderrText) {
             throw GitError.pushRejected(rejection)
         }
         guard result.succeeded else {

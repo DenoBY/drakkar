@@ -414,7 +414,9 @@ extension ProjectStore {
             message.isEmpty ? "git \(command) failed with exit status \(status)." : message
         case .timedOut(let command): "git \(command) took too long and was stopped."
         case .detachedHead: "HEAD is detached: check out a branch first."
-        case .pushRejected(.remote(let reason)): "The remote refused the push: \(reason)"
+        case .pushRejected(.remote(let reason, let explanation)):
+            // The remote's own words say why; git's summary only names the hook that declined.
+            "The remote refused the push: \(explanation.isEmpty ? reason : explanation.joined(separator: " "))"
         case .pushRejected: "The remote has commits this branch doesn’t have; nothing was pushed."
         case .gitNotFound: "git is not installed"
         case .noCommits: "The repository has no commits yet"

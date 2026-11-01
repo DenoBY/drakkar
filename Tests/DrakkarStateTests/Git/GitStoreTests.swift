@@ -292,8 +292,30 @@ struct GitErrorMessageTests {
         )
         #expect(ProjectStore.message(of: GitError.detachedHead).hasPrefix("HEAD is detached"))
         #expect(
-            ProjectStore.message(of: GitError.pushRejected(.remote(reason: "protected branch")))
+            ProjectStore.message(of: GitError.pushRejected(.remote(reason: "protected branch", explanation: [])))
                 == "The remote refused the push: protected branch"
+        )
+    }
+
+    @Test("A refusal of the remote reads in its own words wherever a push is refused; git's summary only without")
+    func remoteRefusal() {
+        let gitHub = GitError.pushRejected(
+            .remote(
+                reason: "protected branch hook declined",
+                explanation: [
+                    "GH006: Protected branch update failed for refs/heads/main.",
+                    "Changes must be made through a pull request.",
+                ]
+            )
+        )
+        let message =
+            "The remote refused the push: GH006: Protected branch update failed for refs/heads/main. Changes must be"
+            + " made through a pull request."
+        #expect(ProjectStore.message(of: gitHub) == message)
+        #expect(ReviewStore.pushMessage(gitHub) == message)
+        #expect(
+            ReviewStore.pushMessage(GitError.pushRejected(.needsUpdate))
+                == "origin has commits this branch does not have. Bring them in first, then push again."
         )
     }
 }

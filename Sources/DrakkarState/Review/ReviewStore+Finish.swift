@@ -1326,10 +1326,13 @@ extension ReviewStore {
     }
 
     static func pushMessage(_ error: any Error) -> String {
-        if case GitError.pushRejected = error {
-            return "origin has commits this branch does not have. Bring them in first, then push again."
+        switch error {
+        case GitError.pushRejected(.needsUpdate), GitError.pushRejected(.staleLease):
+            "origin has commits this branch does not have. Bring them in first, then push again."
+        default:
+            // A refusal of origin's own reads as everywhere else: in origin's words.
+            ProjectStore.message(of: error)
         }
-        return ProjectStore.message(of: error)
     }
 
     /// The open (or draft) pull request of a workspace branch, `nil` when it has none.

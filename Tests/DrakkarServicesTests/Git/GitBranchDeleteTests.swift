@@ -187,7 +187,9 @@ struct GitBranchDeleteTests {
             [.posixPermissions: 0o755],
             ofItemAtPath: hook.path(percentEncoded: false)
         )
-        await #expect(throws: GitError.pushRejected(.remote(reason: "pre-receive hook declined"))) {
+        // The hook's words come after git's `remote: `, as GitHub's do.
+        let refusal = PushRejection.remote(reason: "pre-receive hook declined", explanation: ["protected branch"])
+        await #expect(throws: GitError.pushRejected(refusal)) {
             try await git.deleteRemoteBranch("kept", remote: "origin", in: repo.url)
         }
         #expect(await setup.onOrigin("refs/heads/kept") != nil)
