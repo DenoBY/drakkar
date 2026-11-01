@@ -10,7 +10,8 @@ import Foundation
 /// Delete of the other's workspace sends it back to Todo until Undo brings it back in progress.
 ///
 /// A task stays selected, its card beside the list: the first one added without a click, through Esc in the
-/// list, and the one Filter leaves when it hides the selected one.
+/// list, and the one Filter or the Label filter leaves when it hides the selected one. Esc in the list clears
+/// the filters.
 ///
 /// The first Start agent of a project that was never set up asks "Set up workspaces for shop?" first; the task
 /// goes in progress once Nothing to set up makes the workspace. The agent in main lists the backlog tools
@@ -29,13 +30,16 @@ enum BacklogScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Backlog/",
             "Sources/DrakkarState/Backlog/",
+            "Sources/DrakkarUI/Git/GitLogFilters.swift",
         ).adding(Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "Backlog ⌘5: empty, ⇧⌘B adds #1 bug with ⌘↵ add · Esc cancel, ↵ in the title moves to the description; "
-            + "#1 is selected with its card and the list has the keys without a click, Esc in the list keeps both; "
-            + "the agent in main lists the backlog tools and adds #2 with backlog_add at the top of Todo, no task "
-            + "count under the list; Filter Export hides #1, selects #2 and shows 1 of 2, Esc clears it and the "
-            + "count; ⌘⌫ on the selected #2 selects #1 below it, Undo brings #2 back; Start "
+            + "#1 is selected with its card and the list has the keys without a click, Esc in the list with no filter "
+            + "keeps both; the agent in main lists the backlog tools and adds #2 with backlog_add at the top of Todo, "
+            + "no task count under the list; Filter Export hides #1, selects #2 and shows 1 of 2, Esc in Filter "
+            + "clears it and the count; Label › bug hides #2, selects #1 and shows Label: bug and 1 of 2, Esc in the "
+            + "list clears the filter and the count, #1 stays selected; ⌘⌫ on the selected #2 selects #1 below it, "
+            + "Undo brings #2 back; Start "
             + "agent on #1 asks Set up workspaces for shop?, Nothing to set up makes fix/git-log-keeps and puts #1 "
             + "in progress, the window stays in Backlog; the row menu's Start agent in new workspace takes #2 to "
             + "feature/export-orders-csv; Merge into main from Review puts #1 in Done with the merge commit; Delete "
@@ -209,6 +213,7 @@ enum BacklogScenario {
         await s.shot("agent-added", of: window)
 
         try await filterHidesSelected(backlog: backlog, window: window, s: s)
+        try await filterByLabel(backlog: backlog, window: window, s: s)
         try await deleteSelected(backlog: backlog, window: window, s: s)
     }
 
@@ -241,6 +246,56 @@ enum BacklogScenario {
             try ScenarioCheckFailure.requireEqual(try query(in: window, s: s).stringValue, "", "Filter")
             _ = try row(1, in: window, s: s)
             try requireSelected(2, title: featureTitle, in: window, s: s)
+            try s.check(counts(in: window, s: s).isEmpty, "no N of M", got: counts(in: window, s: s).joined())
+            try ScenarioCheckFailure.requireEqual(backlog.tasks.count, 2, "the tasks")
+        }
+    }
+
+    /// Label › bug over the list hides #2: #1 is selected, the chip reads `Label: bug`, `1 of 2` shows; Esc in
+    /// the list clears the filter and the count, #1 stays selected.
+    private static func filterByLabel(backlog: BacklogStore, window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Click the Label filter") {
+            try s.user.press(try chip("Label", in: window, s: s))
+        } expect: {
+            for title in ["Any"] + BacklogLabel.allCases.map(\.rawValue) {
+                _ = try s.ui.menuItem(title, in: window)
+            }
+        }
+        await s.shot("label-menu", of: window)
+
+        try await s.step("Click bug") {
+            try s.user.press(try s.ui.menuItem("bug", in: window))
+        } expect: {
+            try s.check(
+                !s.ui.views(in: window).contains { $0 is PopupMenu },
+                "the menu closed",
+                got: "still open"
+            )
+            try s.check((try? row(2, in: window, s: s)) == nil, "#2 hidden", got: "shown")
+            // The selected task hidden, the first one shown takes its place and the card.
+            try requireSelected(1, title: bugTitle, in: window, s: s)
+            let label = try chip("Label", in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(label.accessibilityValue() as? String, "bug", "the Label filter")
+            _ = try s.ui.label("Label:", in: window, inside: label)
+            _ = try s.ui.label("bug", in: window, inside: label)
+            try ScenarioCheckFailure.requireEqual(counts(in: window, s: s), ["1 of 2"], "N of M")
+        }
+
+        // Esc in Filter left the keyboard in the field: Esc there would not reach the list.
+        try await s.step("Click the #1 row") {
+            try s.user.press(try row(1, in: window, s: s))
+        } expect: {
+            try requireSelected(1, title: bugTitle, in: window, s: s)
+            try s.check(listHasKeys(in: window, s: s), "the list has the keys", got: s.ui.focus(in: window))
+        }
+
+        try await s.step("Press Esc in the list") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            let label = try chip("Label", in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(label.accessibilityValue() as? String, "Any", "the Label filter")
+            _ = try row(2, in: window, s: s)
+            try requireSelected(1, title: bugTitle, in: window, s: s)
             try s.check(counts(in: window, s: s).isEmpty, "no N of M", got: counts(in: window, s: s).joined())
             try ScenarioCheckFailure.requireEqual(backlog.tasks.count, 2, "the tasks")
         }
@@ -574,6 +629,15 @@ enum BacklogScenario {
             let parts = text.components(separatedBy: " of ")
             return parts.count == 2 && parts.allSatisfy { !$0.isEmpty && $0.allSatisfy(\.isNumber) }
         }
+    }
+
+    /// The filter chip `name` over the list: Status, Label or Project.
+    @MainActor
+    private static func chip(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> FilterChip {
+        try s.found(
+            s.ui.views(in: window).lazy.compactMap { $0 as? FilterChip }.first { $0.name == name },
+            "the \(name) filter"
+        )
     }
 
     /// Filter by title or #number over the list.
