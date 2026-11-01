@@ -255,7 +255,7 @@ enum GitLogBranchDeleteScenario {
     }
 
     /// The tree's row of the branch or group `name`, `origin/x` for a remote branch.
-    private static func treeRow(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> NSView {
+    static func treeRow(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> NSView {
         let rows = try treeRows(in: window, s: s)
         return try s.found(
             rows.first { $0.name == name && UIProbe.isOnScreen($0.row) }?.row,
@@ -291,7 +291,7 @@ enum GitLogBranchDeleteScenario {
     // MARK: - Texts
 
     /// The texts shown inside `view`.
-    private static func texts(in view: NSView) -> [String] {
+    static func texts(in view: NSView) -> [String] {
         UIProbe.subtree(view).compactMap { $0 as? NSTextField }
             .filter { !$0.isHiddenOrHasHiddenAncestor && !$0.stringValue.isEmpty }.map(\.stringValue)
     }
