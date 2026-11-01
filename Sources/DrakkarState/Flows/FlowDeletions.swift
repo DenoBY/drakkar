@@ -63,6 +63,8 @@ package final class FlowDeletions {
     /// The flows the deletions came from; the store owns this object.
     @ObservationIgnored weak var flows: FlowsStore?
     @ObservationIgnored private var wake: Task<Void, Never>?
+    /// The plugins whose Undo runs now, one entry per Undo: out of ``pending`` but still needing the copy.
+    @ObservationIgnored private var restoring: [String] = []
 
     /// How long the Undo of a deletion works: as long as a notice's actions do in the history.
     package static let undoWindow = Notice.actionWindow
@@ -97,9 +99,13 @@ package final class FlowDeletions {
         guard let index = pending.firstIndex(where: { $0.id == id }), let flows else { return false }
         let deletion = pending.remove(at: index).deletion
         reschedule()
+        let plugin = Self.plugin(of: deletion)
+        if let plugin { restoring.append(plugin) }
         do throws(FlowStoreError) {
             try await restore(deletion, flows: flows)
+            if let plugin { stopRestoring(plugin) }
         } catch {
+            if let plugin { stopRestoring(plugin) }
             Self.log.error("Flow undo failed: \(String(describing: error), privacy: .private)")
             await release(deletion, flows: flows)
             onUndo?(deletion, error)
@@ -141,14 +147,26 @@ package final class FlowDeletions {
     }
 
     /// A removed plugin loses its copy when no flow loads it, unless another Undo of the same plugin
-    /// still works and needs the copy.
+    /// still works or runs now and needs the copy.
+    ///
+    /// Decides when called, not when the deletion expired: ``expire()`` releases one after another,
+    /// and an Undo may start or a deletion come between them.
     private func release(_ deletion: FlowDeletion, flows: FlowsStore) async {
-        guard case .plugin(let removal) = deletion.action else { return }
-        let needed = pending.contains { entry in
-            if case .plugin(let other) = entry.deletion.action { other.plugin == removal.plugin } else { false }
-        }
+        guard case .plugin(let removal) = deletion.action, let slug = removal.plugin else { return }
+        let needed = restoring.contains(slug) || pending.contains { Self.plugin(of: $0.deletion) == slug }
         guard !needed else { return }
         await flows.finishRemoval(removal)
+    }
+
+    private func stopRestoring(_ plugin: String) {
+        guard let index = restoring.firstIndex(of: plugin) else { return }
+        restoring.remove(at: index)
+    }
+
+    /// The plugin whose copy the deletion keeps; `nil` for a deletion that keeps none.
+    private static func plugin(of deletion: FlowDeletion) -> String? {
+        guard case .plugin(let removal) = deletion.action else { return nil }
+        return removal.plugin
     }
 
     /// Wakes for the next deadline.

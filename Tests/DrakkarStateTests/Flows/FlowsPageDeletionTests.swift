@@ -115,4 +115,37 @@ extension FlowsPageTests {
         #expect(imports.removed.withLock { $0 } == ["team-conventions"])
         #expect(flows.importedPlugins.isEmpty)
     }
+
+    @Test("A plugin's copy stays while an Undo of it runs, though another deletion of the plugin expires meanwhile")
+    func pluginCopyStaysDuringItsUndo() async throws {
+        let hand = HandClock()
+        let imports = FakeFlowImports([Self.teamPlugin()])
+        let other = Flow(
+            slug: "other",
+            name: "Other",
+            lines: [FlowLine(id: "team", title: "team-conventions", kind: .plugin(name: "team-conventions"))]
+        )
+        let store = FakeFlowStore([Self.strictFlow, other])
+        let flows = FlowsStore(store: store, plugins: nil, imports: imports, dialect: flowDialect)
+        flows.deletions.clock = hand.clock
+        await flows.start()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+
+        try await page.delete(.plugin("team"), in: "strict-review", flows: flows)
+        hand.advance(by: .seconds(60))
+        try await page.delete(.plugin("team"), in: "other", flows: flows)
+        let undone = try #require(flows.deletions.pending.last?.id)
+        store.duringRestore.withLock {
+            $0 = { [flows] in
+                hand.advance(by: .seconds(60))
+                await flows.deletions.expire()
+            }
+        }
+
+        #expect(try await flows.deletions.undo(undone))
+        #expect(flows.deletions.pending.isEmpty)
+        #expect(flows.flow("other")?.line("team") != nil)
+        #expect(imports.removed.withLock { $0 }.isEmpty)
+        #expect(flows.importedPlugins.count == 1)
+    }
 }
