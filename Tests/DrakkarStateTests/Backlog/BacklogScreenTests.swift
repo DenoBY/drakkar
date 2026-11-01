@@ -35,6 +35,27 @@ struct BacklogScreenTests {
         #expect(counts.byStatus == [.todo: 2, .inProgress: 1, .done: 0])
         #expect(counts.byLabel == [.bug: 2, .feature: 0, .idea: 1, .chore: 0])
         #expect(counts.byProject == ["api": 1, "web": 0])
+        #expect(counts.anyLabel == 3)
+        #expect(counts.anyProject == 2)
+    }
+
+    @Test("All and Any count every task their own filter would show, the text left out")
+    func allAndAnyLeaveTheirFilterOut() {
+        let screen = BacklogScreen()
+        screen.status = .done
+        screen.label = .bug
+        screen.query = "kitten"
+        let counts = screen.counts(Self.tasks, projects: ["api", "web"])
+        #expect(counts.anyLabel == 1)
+        #expect(counts.all == 3)
+        #expect(counts.anyProject == 0)
+        screen.status = nil
+        screen.label = nil
+        screen.project = "api"
+        let byProject = screen.counts(Self.tasks, projects: ["api", "web"])
+        #expect(byProject.anyProject == Self.tasks.count)
+        #expect(byProject.all == 2)
+        #expect(byProject.anyLabel == 2)
     }
 
     @Test("Filter finds #26 and 26 by number, other text in titles")
