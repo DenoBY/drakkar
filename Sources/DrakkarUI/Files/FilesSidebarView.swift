@@ -639,7 +639,7 @@ final class TreeCell: Surface {
     private var spokenName: String?
     private(set) var field: InlineRenameField?
     private let chevron = IconView(.chevronRight, size: FilesMetrics.treeChevron, color: Theme.Color.textMuted)
-    private let icon = FileIconView()
+    private let icon = FileIconView(outlineSize: FilesMetrics.treeIcon)
     private let label = TextLabel("", font: FilesFonts.row, color: Theme.Color.textBody)
     /// The arrow on a link's icon, on a patch of the sidebar's colour.
     private let linkBadge = Surface(background: Theme.Color.surfaceSidebar, cornerRadius: DesignTokens.Radius.xs)
@@ -669,7 +669,6 @@ final class TreeCell: Surface {
         chevron.isHidden = !row.isFolder || row.isLoop
         chevron.icon = row.isExpanded ? .chevronDown : .chevronRight
         icon.content = row.isFolder ? .folder : FileIconContent(fileName: row.name)
-        icon.outlineSize = row.isFolder ? FilesMetrics.treeIcon : FileIcon.outline
         icon.outlineColor = row.isDimmed ? Theme.Color.statusIdle : Theme.Color.textMuted
         icon.isIgnored = row.isDimmed
         label.stringValue = row.name
@@ -768,13 +767,10 @@ final class TreeCell: Surface {
         }
         let slot = FileIcon.slot
         icon.frame = NSRect(x: x, y: (height - slot) / 2, width: slot, height: slot)
-        // The badge sits on the corner of the icon's outline, not of the slot.
-        let side = icon.outlineSize
-        let outline = icon.frame.insetBy(dx: (slot - side) / 2, dy: (slot - side) / 2)
         let badge = Dims.treeLinkBadge
         linkBadge.frame = NSRect(
-            x: outline.maxX + Dims.treeLinkBadgeOffset - badge,
-            y: outline.maxY + Dims.treeLinkBadgeOffset - badge,
+            x: icon.frame.maxX + Dims.treeLinkBadgeOffset - badge,
+            y: icon.frame.maxY + Dims.treeLinkBadgeOffset - badge,
             width: badge,
             height: badge
         )

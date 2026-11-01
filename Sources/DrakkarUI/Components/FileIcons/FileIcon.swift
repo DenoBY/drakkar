@@ -126,10 +126,7 @@ package final class FileIconView: NSView {
     package var isIgnored = false {
         didSet { if isIgnored != oldValue { needsDisplay = true } }
     }
-    /// Size of a line icon in the slot.
-    package var outlineSize: CGFloat {
-        didSet { if outlineSize != oldValue { needsDisplay = true } }
-    }
+    private let outlineSize: CGFloat
 
     /// Creates a slot; `outlineSize` is the size of a line icon in it.
     package init(
