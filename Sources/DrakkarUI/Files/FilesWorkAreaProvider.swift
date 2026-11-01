@@ -134,10 +134,6 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
         FilesSidebarView(store: store(for: project), actions: self)
     }
 
-    package func panelActions(of sidebar: NSView) -> NSView? {
-        (sidebar as? FilesSidebarView)?.treeControls
-    }
-
     package func makeWorkArea(for project: ProjectStore) -> NSView {
         let area = FilesWorkArea(store: store(for: project), actions: self)
         workAreas[project.id] = WeakView(view: area)

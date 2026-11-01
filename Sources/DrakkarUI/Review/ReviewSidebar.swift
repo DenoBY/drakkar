@@ -59,7 +59,8 @@ struct ReviewTargetLook: Equatable {
     }
 }
 
-/// The sidebar of the Review mode: the target chip with its `+N −M`, and CHANGED FILES down to the bottom.
+/// The sidebar of the Review mode: the target chip with its `+N −M` as its header row, and CHANGED FILES down to
+/// the bottom.
 final class ReviewSidebarView: FlippedView {
     private let store: ReviewStore
     private weak var project: ProjectStore?

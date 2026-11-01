@@ -2,10 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the side panel's header and of the status bar, the same in every window.
+/// Sizes of the status bar, the same in every window.
 private enum SidebarMetrics {
-    /// Panel header: `padding-left: 10px`; the title is the mode's name.
-    static let headerPadding = Scale.length(10)
     /// Status bar: `gap: 18px; padding: 0 14px`.
     static let statusGap = Scale.length(18)
     static let statusPadding = Scale.length(14)
@@ -13,20 +11,18 @@ private enum SidebarMetrics {
     static let labelSlack: CGFloat = 4
 }
 
-/// The side panel right of the mode rail: a header with the mode's name and the mode's buttons, and the
-/// mode's content under it.
+/// The side panel right of the mode rail, with the mode's content from its top padding.
+///
+/// It names no mode, the rail shows it; Review and Files head their content with their own row (the target,
+/// `Project | Changes`).
 ///
 /// Only Workspaces, Review and Files have a panel (`WorkMode.hasPanel`); the window hides it in the others.
 package final class SidebarView: Surface {
     private weak var project: ProjectStore?
     private let hooks: WindowHooks
-    private let title = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
-    /// Buttons the mode's provider puts in the header, such as the tree buttons of Files.
-    private var actions: NSView?
     private let scroll = ChromeScrollView()
     private let workspaces: WorkspacesSidebar
     private var providedSidebars: [WorkMode: NSView] = [:]
-    private var providedActions: [WorkMode: NSView] = [:]
     private var loop: ObservationLoop?
 
     /// Creates the panel of `project`; `onNewWorkspaceWithOptions` opens the New workspace form.
@@ -48,7 +44,6 @@ package final class SidebarView: Surface {
         // ends (counts, a copy's state) keep the sidebar's padding instead of running under it.
         scroll.tracksContentWidth = true
         scroll.documentView = workspaces
-        addSubview(title)
         addSubview(scroll)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
@@ -60,29 +55,10 @@ package final class SidebarView: Surface {
 
     private func render() {
         guard let project else { return }
-        let mode = project.mode
-        title.stringValue = Self.title(of: mode)
-        let content = sidebarContent(for: mode, project: project)
+        let content = sidebarContent(for: project.mode, project: project)
         if scroll.documentView !== content { scroll.documentView = content }
         scroll.isHidden = content == nil
-        let shownActions = content.flatMap { providedActions[mode] ?? headerActions(for: mode, content: $0) }
-        if actions !== shownActions {
-            actions?.removeFromSuperview()
-            if let shownActions { addSubview(shownActions) }
-            actions = shownActions
-        }
         needsLayout = true
-    }
-
-    /// Returns the name of `mode` that heads its panel.
-    static func title(of mode: WorkMode) -> String {
-        switch mode {
-        case .workspaces: "Workspaces"
-        case .sessions: "Sessions"
-        case .review: "Review"
-        case .files: "Files"
-        case .backlog: "Backlog"
-        }
     }
 
     private func sidebarContent(for mode: WorkMode, project: ProjectStore) -> NSView? {
@@ -97,27 +73,15 @@ package final class SidebarView: Surface {
         }
     }
 
-    private func headerActions(for mode: WorkMode, content: NSView) -> NSView? {
-        let view = hooks.provider(for: mode)?.panelActions(of: content)
-        providedActions[mode] = view
-        return view
-    }
-
     override package func layout() {
         super.layout()
         let padding = Metrics.sidebarPadding
-        let width = bounds.width - padding * 2
-        let headerHeight = DesignTokens.Size.panelHeader
-        var titleRight = padding + width
-        if let actions {
-            let actionsWidth = actions.fittingSize.width
-            actions.frame = NSRect(x: titleRight - actionsWidth, y: padding, width: actionsWidth, height: headerHeight)
-            titleRight -= actionsWidth
-        }
-        let titleX = padding + SidebarMetrics.headerPadding
-        place(title, x: titleX, top: padding, height: headerHeight, width: max(0, titleRight - titleX))
-        let y = padding + headerHeight + DesignTokens.Space.s2
-        scroll.frame = NSRect(x: padding, y: y, width: width, height: max(0, bounds.height - y - padding))
+        scroll.frame = NSRect(
+            x: padding,
+            y: padding,
+            width: bounds.width - padding * 2,
+            height: max(0, bounds.height - padding * 2)
+        )
         if let document = scroll.documentView {
             let documentWidth = scroll.contentSize.width
             // The new width first: wrapping cards and links measure their height at it.

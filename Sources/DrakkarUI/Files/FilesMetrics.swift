@@ -5,11 +5,11 @@ import DrakkarCore
 enum FilesMetrics {
     // MARK: - Tree (sidebar)
 
-    /// Copy picker and `All | Changes`: `height: 28px; margin-bottom: 4px`.
-    static let treeHeaderHeight = Scale.length(28)
+    /// The header row, `Project | Changes` and the tree buttons, is `size-panel-header` high; the tree starts 4 under
+    /// it or under the copy picker.
     static let treeHeaderGap = Scale.length(4)
-    /// The copy picker's own row above `All | Changes`, only with workspaces:
-    /// 28 high, `margin-bottom: 2px`.
+    /// The copy picker's own row under the header, only with workspaces: 28 high, 2 under the header.
+    static let pickerRowHeight = Scale.length(28)
     static let pickerRowGap = Scale.length(2)
     /// Tree rows: 26 high, 28 apart, `padding-left: 6px` plus 16 per level.
     static let treeRowHeight = Scale.length(26)

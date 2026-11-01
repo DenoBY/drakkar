@@ -373,7 +373,7 @@ extension DesignTokens {
         package static var rail: Double { InterfaceScale.length(Base.rail) }
         /// Side of a mode button on the rail.
         package static var railButton: Double { InterfaceScale.length(Base.railButton) }
-        /// Height of the side panel's header with the mode's name.
+        /// Height of the row heading a side panel's content, which names no mode: Review's target, Files' Project | Changes with the tree buttons.
         package static var panelHeader: Double { InterfaceScale.length(Base.panelHeader) }
         /// Shortest a split pane can be dragged to: its header and a few terminal rows. Workspace rows are 44px (Metrics.workspaceRowHeight).
         package static var row: Double { InterfaceScale.length(Base.row) }

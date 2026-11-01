@@ -2,8 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The Files sidebar: the copy picker (only with workspaces, on its own row), `Project | Changes`, and the
-/// tree of the copy; the tree buttons go in the panel's header (``treeControls``).
+/// The Files sidebar: its header row with `Project | Changes` and the tree buttons, the copy picker under it (only
+/// with workspaces, on its own row), and the tree of the copy.
 package final class FilesSidebarView: FlippedView {
     private let store: FilesStore
     private let actions: FilesActions
@@ -17,8 +17,6 @@ package final class FilesSidebarView: FlippedView {
         compact: true
     )
     private let controls = TreeControls(locates: true, togglesExcluded: true)
-    /// The tree buttons: Select opened file, Expand all, Collapse all and the eye, for the panel's header.
-    var treeControls: NSView { controls }
     private let scroll = ChromeScrollView()
     private let table = TreeTableView()
     private var items: [TreeItem] = []
@@ -61,7 +59,7 @@ package final class FilesSidebarView: FlippedView {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.documentView = table
-        [copyButton, filter, scroll].forEach(addSubview)
+        [filter, controls, copyButton, scroll].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -218,19 +216,23 @@ package final class FilesSidebarView: FlippedView {
     override package func layout() {
         super.layout()
         typealias Dims = FilesMetrics
-        var top: CGFloat = 0
-        if !copyButton.isHidden {
-            copyButton.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Dims.treeHeaderHeight)
-            top += Dims.treeHeaderHeight + Dims.pickerRowGap
-        }
+        let headerHeight: CGFloat = DesignTokens.Size.panelHeader
         let filterSize = filter.fittingSize
         filter.frame = NSRect(
             x: 0,
-            y: top + (Dims.treeHeaderHeight - filterSize.height) / 2,
+            y: (headerHeight - filterSize.height) / 2,
             width: filterSize.width,
             height: filterSize.height
         )
-        top += Dims.treeHeaderHeight + Dims.treeHeaderGap
+        let controlsWidth = controls.width
+        controls.frame = NSRect(x: bounds.width - controlsWidth, y: 0, width: controlsWidth, height: headerHeight)
+        var top = headerHeight
+        if !copyButton.isHidden {
+            top += Dims.pickerRowGap
+            copyButton.frame = NSRect(x: 0, y: top, width: bounds.width, height: Dims.pickerRowHeight)
+            top += Dims.pickerRowHeight
+        }
+        top += Dims.treeHeaderGap
         scroll.frame = NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
         table.tableColumns.first?.width = scroll.contentSize.width
     }

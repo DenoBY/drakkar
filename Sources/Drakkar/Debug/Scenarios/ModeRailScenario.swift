@@ -8,8 +8,10 @@ import Foundation
 ///
 /// A click on an icon switches the mode; Sessions and Backlog have no side panel; a click on the current
 /// Workspaces icon hides its panel, and the icon then wears the project's status dot, which it drops while the
-/// list of workspaces is on screen; Files shows its tree in the panel. View › Review in Review hides and shows
-/// its panel; View › Hide Sidebar is off in Sessions.
+/// list of workspaces is on screen; Files shows its tree in the panel. The panel names no mode: the first row of
+/// Workspaces (YOUR BRANCH), Review (the target) and Files (`Project | Changes` and the tree buttons) sits on its top
+/// padding in each, and with a workspace the copy picker of Files takes its own row under the header. View › Review in
+/// Review hides and shows its panel; View › Hide Sidebar is off in Sessions.
 enum ModeRailScenario {
     static let scenario = Scenario(
         block: .workspaces,
@@ -22,8 +24,9 @@ enum ModeRailScenario {
         ),
         summary:
             "Rail icons switch the mode; Sessions and Backlog have no panel; the current Workspaces icon hides its "
-            + "panel and then shows the status dot, gone again with the list; Files shows its tree; View › Review in "
-            + "Review hides and shows its panel; View › Hide Sidebar is off in Sessions"
+            + "panel and then shows the status dot, gone again with the list; Files shows its tree; the panel names "
+            + "no mode and its first row is level in Workspaces, Review and Files, the copy picker of Files on its own "
+            + "row under it; View › Review in Review hides and shows its panel; View › Hide Sidebar is off in Sessions"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -37,6 +40,7 @@ enum ModeRailScenario {
             try ScenarioCheckFailure.requireEqual(project.openTabs.count, 1, "the open tabs")
             try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
             try requireList(in: window, s: s)
+            try requireFirstRow(try yourBranch(in: window, s: s), in: window, s: s)
         }
         await s.shot("workspaces", of: window)
 
@@ -87,7 +91,12 @@ enum ModeRailScenario {
                 "README.md in the tree",
                 got: s.ui.treeRowNames(in: window).joined(separator: " | ")
             )
+            let files = s.ui.views(in: window).compactMap { $0 as? FilesSidebarView }.flatMap(UIProbe.subtree)
+            let segment = try s.found(files.lazy.compactMap { $0 as? SegmentedControl }.first, "Project | Changes")
+            try requireFirstRow(segment, in: window, s: s)
+            try requireFirstRow(try s.ui.treeButton("Expand all", in: window), in: window, s: s)
         }
+        await s.shot("files", of: window)
 
         try await s.step("Click Workspaces in the rail") {
             try s.user.press(try s.ui.railButton("Workspaces", in: window))
@@ -101,7 +110,10 @@ enum ModeRailScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             try s.check(s.ui.views(in: window).contains { $0 is SidebarView }, "the side panel on screen", got: "none")
+            let chip = s.ui.views(in: window).first { $0 is ReviewTargetChip && !$0.isHiddenOrHasHiddenAncestor }
+            try requireFirstRow(try s.found(chip, "the review target"), in: window, s: s)
         }
+        await s.shot("review", of: window)
 
         try await s.step("Choose View › Review again") {
             try s.user.choose("View", "Review", in: window)
@@ -135,6 +147,49 @@ enum ModeRailScenario {
             try ScenarioCheckFailure.requireEqual(refusal?.actual, "disabled", "View › Hide Sidebar in Sessions")
             try s.check(!project.isSidebarHidden, "the panel left as it was", got: "hidden")
         }
+
+        try await copyPickerRow(window: window, project: project, s: s)
+    }
+
+    /// With a workspace, Files shows the copy picker on its own row under its header row.
+    private static func copyPickerRow(window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws {
+        let question = "Set up workspaces for shop?"
+        try await s.step("Press ⌘N (claude in a new workspace)") {
+            try s.user.press("n", .command, in: window)
+        } expect: {
+            _ = try s.ui.requireDialog(question, in: window)
+        }
+
+        try await s.step("Click Nothing to set up", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog(question, in: window)
+            try s.user.press(try s.ui.button("Nothing to set up", in: window, inside: dialog))
+        } expect: {
+            _ = try s.found(project.workspaces.first, "a workspace")
+        }
+
+        try await s.step("Click Files in the rail") {
+            try s.user.press(try s.ui.railButton("Files", in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .files, "the mode")
+            let views = s.ui.views(in: window)
+            let panel = try s.found(views.lazy.compactMap { $0 as? SidebarView }.first, "the side panel")
+            let files = views.compactMap { $0 as? FilesSidebarView }.flatMap(UIProbe.subtree)
+            let segment = try s.found(files.lazy.compactMap { $0 as? SegmentedControl }.first, "Project | Changes")
+            try requireFirstRow(segment, in: window, s: s)
+            let name = project.mainName
+            let label = files.first { ($0 as? TextLabel)?.stringValue == name && !$0.isHiddenOrHasHiddenAncestor }
+            let picker = try s.found(label?.superview, "the copy picker showing \(name)", got: s.ui.summary(of: window))
+            // Window coordinates grow upwards: a top is a frame's maxY.
+            let headerBottom = Metrics.sidebarPadding + DesignTokens.Size.panelHeader
+            let pickerTop = panel.convert(panel.bounds, to: nil).maxY - picker.convert(picker.bounds, to: nil).maxY
+            let gap = pickerTop - headerBottom
+            try s.check(
+                (0...DesignTokens.Space.s4).contains(gap),
+                "the copy picker on its own row just under the header row",
+                got: "\(gap) under it"
+            )
+        }
+        await s.shot("files-copy-picker", of: window)
     }
 
     /// Fails unless the panel shows the list of workspaces and the Workspaces icon has no dot.
@@ -143,6 +198,31 @@ enum ModeRailScenario {
         try s.check(views.contains { $0 is SidebarView }, "the side panel on screen", got: "none")
         try s.check(views.contains { $0 is WorkspaceRowView }, "rows of the list of workspaces", got: "none")
         try requireDot(.hidden, in: window, s: s)
+    }
+
+    /// Returns the YOUR BRANCH label of the list of workspaces.
+    private static func yourBranch(in window: NSWindow, s: ScenarioContext) throws -> NSView {
+        let label = s.ui.views(in: window).first { ($0 as? TextLabel)?.stringValue == "YOUR BRANCH" }
+        return try s.found(label, "YOUR BRANCH in the panel")
+    }
+
+    /// Fails unless the panel names no mode and `first`, the content of its first row, is centred in a
+    /// `size-panel-header` row on the panel's top padding: level with the first row of the other modes.
+    private static func requireFirstRow(_ first: NSView, in window: NSWindow, s: ScenarioContext) throws {
+        let views = s.ui.views(in: window)
+        let panel = try s.found(views.lazy.compactMap { $0 as? SidebarView }.first, "the side panel")
+        let modes: Set = ["Workspaces", "Sessions", "Review", "Files", "Backlog"]
+        let named = views.compactMap { $0 as? NSTextField }
+            .filter { $0.isDescendant(of: panel) && !$0.isHiddenOrHasHiddenAncestor && modes.contains($0.stringValue) }
+        try s.check(named.isEmpty, "no mode's name in the panel", got: named.map(\.stringValue).joined(separator: ", "))
+        // Window coordinates grow upwards: the panel's top is its frame's maxY.
+        let centre = panel.convert(panel.bounds, to: nil).maxY - first.convert(first.bounds, to: nil).midY
+        let wanted = Metrics.sidebarPadding + DesignTokens.Size.panelHeader / 2
+        try s.check(
+            abs(centre - wanted) <= 1,
+            "\(type(of: first)) centred \(wanted) under the panel's top",
+            got: "\(centre)"
+        )
     }
 
     /// Fails unless no side panel is on screen.

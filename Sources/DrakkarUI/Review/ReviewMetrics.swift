@@ -63,8 +63,11 @@ enum ReviewMetrics {
 
     // MARK: - Target
 
-    /// The target chip on top of the sidebar: 28 tall, `padding: 0 6px; gap: 8px`, 4 above the tree.
-    static let targetChipHeight = Scale.length(28)
+    /// The target chip, the sidebar's header row.
+    ///
+    /// `size-panel-header` tall, `padding: 0 6px; gap: 8px`, 4 above the tree. Without a target the row stays,
+    /// empty, so CHANGED FILES keeps its place.
+    static var targetChipHeight: CGFloat { DesignTokens.Size.panelHeader }
     static let targetChipPadding = Scale.length(6)
     static let targetChipGap = Scale.length(8)
     static let targetChipBottom = Scale.length(4)
