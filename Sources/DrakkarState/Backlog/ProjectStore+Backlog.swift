@@ -161,9 +161,12 @@ extension ProjectStore {
     }
 
     /// The pane an agent works on a task in, in the main checkout; `nil` once it closed ("Session closed").
+    /// A pane restored on launch comes back under a new id, so it is found by its session then.
     package func backlogPane(of task: BacklogTask) -> PaneModel? {
-        guard case .mainSession(let paneID, _)? = task.link else { return nil }
-        return tabs.lazy.compactMap { $0.panes[paneID] }.first
+        guard case .mainSession(let paneID, let sessionID)? = task.link else { return nil }
+        if let pane = tabs.lazy.compactMap({ $0.panes[paneID] }).first { return pane }
+        guard let sessionID else { return nil }
+        return tabs.lazy.flatMap(\.panes.values).first { $0.sessionID == sessionID }
     }
 
     /// Shows the workspace a task is worked on in, in the Workspaces mode (Go to workspace): its last tab, or
@@ -179,10 +182,9 @@ extension ProjectStore {
 
     /// Shows the tab and pane an agent works on a task in, in the main checkout (Go to session).
     package func goToBacklogSession(of task: BacklogTask) {
-        guard case .mainSession(let paneID, _)? = task.link,
-            let tab = tabs.first(where: { $0.panes[paneID] != nil })
+        guard let pane = backlogPane(of: task), let tab = tabs.first(where: { $0.panes[pane.id] === pane })
         else { return }
-        tab.focusedPaneID = paneID
+        tab.focusedPaneID = pane.id
         activate(tab)
     }
 

@@ -352,7 +352,7 @@ extension AppStore {
         }
     }
 
-    /// Moves the workspaces the agent in `pane` created onto its new session.
+    /// Moves the workspaces the agent in `pane` created, and the backlog tasks it works on, onto its new session.
     ///
     /// `/clear`, `/resume` or a fork of a session that runs elsewhere started it in the pane instead of
     /// `old`: after a relaunch the pane has a new id, and only the session it resumes finds the agent its
@@ -368,6 +368,7 @@ extension AppStore {
         }
         let sharesOld = agents.contains { $0 !== pane && $0.sessionID == old }
         for project in projects {
+            project.recordInBacklog(.sessionMoved(pane: pane.id, from: sharesOld ? nil : old, to: session))
             for workspace in project.workspaces where workspace.createdBy == .agent {
                 let named = workspace.requester
                 let follows =

@@ -229,6 +229,22 @@ struct BacklogTests {
         #expect(backlog.task(1)?.link == .workspace(Self.parent))
     }
 
+    @Test("A task in main follows its agent onto a new session, by the pane or, after a relaunch, by the session")
+    func sessionMoved() throws {
+        var backlog = try Self.started()
+        let pane = UUID()
+        let restored = UUID()
+        backlog.apply(.taken(task: 1, link: .mainSession(paneID: pane, sessionID: "a")))
+        backlog.apply(.sessionMoved(pane: pane, from: "a", to: "b"))
+        #expect(backlog.task(1)?.link == .mainSession(paneID: pane, sessionID: "b"))
+        let sharedChanged = backlog.apply(.sessionMoved(pane: restored, from: nil, to: "c"))
+        #expect(!sharedChanged)
+        backlog.apply(.sessionMoved(pane: restored, from: "b", to: "c"))
+        #expect(backlog.task(1)?.link == .mainSession(paneID: restored, sessionID: "c"))
+        let otherChanged = backlog.apply(.sessionMoved(pane: UUID(), from: "z", to: "d"))
+        #expect(!otherChanged)
+    }
+
     @Test("A project added to the task's workspace joins its projects once")
     func projectAdded() throws {
         var backlog = try Self.started()
