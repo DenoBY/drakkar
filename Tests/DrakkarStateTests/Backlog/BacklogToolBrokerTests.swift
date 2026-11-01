@@ -217,7 +217,7 @@ struct BacklogToolBrokerTests {
         await add(fixture, "Git log keeps the old branch", label: "bug")
         await add(fixture, "Show the Todo count")
         await add(fixture, "A workspace from an issue")
-        fixture.disk.app.notices = []
+        fixture.disk.app.closeAllNotices()
         let result = await fixture.call(BacklogMCPTools.backlogDelete, ["number": 2])
         #expect(!result.isError, "\(result.text)")
         #expect(result.text == "Deleted task #2 \"Show the Todo count\".")
@@ -226,7 +226,9 @@ struct BacklogToolBrokerTests {
         #expect(notice.kind == .backlog)
         #expect(notice.title == "Task deleted")
         #expect(notice.body == "main · Show the Todo count")
-        #expect(notice.lifetime == .seconds(120))
+        // Undo lasts two minutes from the Delete, in the stack and then in the history.
+        let shown = try #require(fixture.disk.app.noticeCenter.notice(notice.id))
+        #expect(fixture.disk.app.noticeCenter.actionsLive(shown))
 
         fixture.disk.app.undoBacklogNotice(notice)
         #expect(try fixture.backlog.tasks.map(\.number) == [3, 2, 1])
@@ -275,7 +277,7 @@ struct BacklogToolBrokerTests {
         #expect(added.title == "Tasks added: 2")
         #expect(added.body == "main · Git log keeps the old branch, Show the Todo count")
         #expect(added.backlog?.shownTask == 2)
-        #expect(added.lifetime == .seconds(6))
+        #expect(app.noticeCenter.notice(added.id)?.lifetime == .standard)
 
         await add(fixture, "A workspace from an issue")
         // Another agent's change is a notice of its own.
@@ -300,7 +302,7 @@ struct BacklogToolBrokerTests {
         let fixture = try await fixture()
         let app = fixture.disk.app
         await add(fixture)
-        app.notices = []
+        app.closeAllNotices()
         _ = await fixture.call(BacklogMCPTools.backlogUpdate, ["number": 1, "status": "in_progress", "label": "bug"])
         _ = await fixture.call(BacklogMCPTools.backlogUpdate, ["number": 1, "title": "Show the count"])
         #expect(app.notices.isEmpty)
@@ -328,11 +330,12 @@ struct BacklogToolBrokerTests {
         #expect(app.notices.map(\.title).contains("Task deleted"))
     }
 
-    @Test("Show opens the Backlog on the task; in the background a macOS notification tells, and joins")
+    @Test("Show opens the Backlog on the task; in the background a macOS banner tells, and joins")
     func showAndNotification() async throws {
         let fixture = try await fixture()
         let app = fixture.disk.app
         let notifier = try #require(app.services.notifier as? FakeNotifier)
+        app.noticeCenter.settings[.projectChanged].macOS = true
         await add(fixture)
         let notice = try #require(app.notices.first)
         app.showBacklogNotice(notice)
@@ -357,40 +360,55 @@ struct BacklogToolBrokerTests {
         let first = try #require(notifications["Task added · Git log keeps the old branch"])
         let joined = try #require(notifications["Tasks added: 2 · Git log keeps the old branch, Export as CSV"])
         let deleted = try #require(notifications["Task deleted · Git log keeps the old branch"])
-        #expect(first.notice == joined.notice)
-        #expect(Set([first.kind, deleted.kind]) == [.backlog])
+        // The joined banner takes the place of the first.
+        #expect(first.replacing != nil && first.replacing == joined.replacing)
+        #expect(deleted.replacing != first.replacing)
+        #expect(Set([first.category, deleted.category]) == [.projectChanged])
 
-        // A click on the Delete's notification: the Backlog, and the notice with Undo in the window.
+        // A click on the Delete's banner: its window with the history, where its Undo waits.
         fixture.project.show(.workspaces)
         app.isActive = true
-        #expect(app.openBacklogNotification(try #require(deleted.notice)))
-        #expect(fixture.project.mode == .backlog)
-        let undo = try #require(app.notices.first)
-        #expect(undo.title == "Task deleted")
-        app.undoBacklogNotice(undo)
+        let window = try #require(app.window(of: fixture.project))
+        app.open(BannerNotification.Activation(tabID: deleted.tabID, notice: deleted.notice))
+        #expect(app.historyToOpen == window.id)
+        #expect(app.notices.isEmpty)
+        let deletedID = try #require(deleted.notice)
+        let row = try #require(app.noticeCenter.notice(deletedID))
+        guard case .backlog(let undo) = row.content else {
+            Issue.record("Not a backlog notice: \(row.content)")
+            return
+        }
+        #expect(app.noticeCenter.actionsLive(row))
+        app.undoBacklog(undo)
         #expect(try fixture.backlog.tasks.map(\.number) == [3, 2, 1])
     }
 
-    @Test("A Delete told only in the background shows its Undo in the window once Drakkar is in front again")
-    func missedUndoOnActivation() async throws {
+    @Test("A Delete told only in the background waits in the history, missed, with its Undo")
+    func missedUndoInHistory() async throws {
         let fixture = try await fixture()
         let app = fixture.disk.app
         await add(fixture)
         await add(fixture, "Export as CSV")
-        app.notices = []
+        app.closeAllNotices()
         app.isActive = false
         _ = await fixture.call(BacklogMCPTools.backlogDelete, ["number": 1])
         _ = await fixture.call(BacklogMCPTools.backlogUpdate, ["number": 2, "status": "done"])
         #expect(app.notices.isEmpty)
 
         app.isActive = true
-        let undo = try #require(app.notices.first)
-        #expect(app.notices.map(\.title) == ["Task deleted"])
-        #expect(try #require(undo.lifetime) <= .seconds(120))
-        app.isActive = false
-        app.isActive = true
-        #expect(app.notices.count == 1)
-        app.undoBacklogNotice(undo)
+        // Nothing comes back to the window: the bell counts what was missed.
+        #expect(app.notices.isEmpty)
+        #expect(app.noticeCenter.missedCount == 2)
+        let row = try #require(
+            app.noticeCenter.history.first { notice in
+                if case .backlog(let changes) = notice.content { changes.change == .deleted } else { false }
+            }
+        )
+        guard case .backlog(let undo) = row.content else { return }
+        #expect(app.noticeCenter.actionsLive(row))
+        app.undoBacklog(undo)
+        app.noticeCenter.acted(on: row.id, undone: true)
         #expect(try fixture.backlog.tasks.map(\.number) == [2, 1])
+        #expect(app.noticeCenter.missedCount == 1)
     }
 }

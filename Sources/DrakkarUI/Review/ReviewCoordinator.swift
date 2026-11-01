@@ -370,7 +370,6 @@ private final class Presenter {
         guard let store, let project else { return }
         let generation = store.dialogGeneration
         let dialog = store.dialog
-        let notice = store.notice
         if generation != shownGeneration {
             shownGeneration = generation
             shown?.view.close()
@@ -380,10 +379,6 @@ private final class Presenter {
                 made.view.show(in: window, focus: Self.focus(of: made.owner))
                 shown = made
             }
-        }
-        if let notice {
-            store.noticeShown()
-            show(notice, project: project, store: store)
         }
     }
 

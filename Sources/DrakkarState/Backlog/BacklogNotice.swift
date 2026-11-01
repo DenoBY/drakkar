@@ -34,16 +34,15 @@ package struct BacklogNotice: Identifiable, Sendable, Hashable {
     package internal(set) var items: [Item]
     /// When the last change joined.
     var changedAt: ContinuousClock.Instant
-    /// The notice in the window that shows it; `nil` while only a macOS notification told of it.
-    var shownAs: UUID?
 
-    /// How long a notice of `change` stays: Undo of a Delete lasts two minutes, as the user's own Delete.
-    static func lifetime(of change: Change) -> Duration {
-        change == .deleted ? .seconds(120) : .seconds(6)
+    /// How long Undo of a Delete lasts, as the user's own Delete.
+    static let undoWindow = Duration.seconds(120)
+
+    /// How long a later change of `change` joins the macOS banner of earlier ones: as long as a notice of it
+    /// would stay on screen, and as long as Undo of a Delete lasts.
+    static func joinWindow(of change: Change) -> Duration {
+        change == .deleted ? undoWindow : .seconds(8)
     }
-
-    /// How long this notice stays.
-    package var lifetime: Duration { Self.lifetime(of: change) }
 
     /// First line in the window: `Task added`, `Tasks added: 3`.
     package var title: String {

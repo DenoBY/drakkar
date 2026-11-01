@@ -64,6 +64,12 @@ package final class NoticeCenter {
 
     // MARK: - Reading
 
+    /// The current instant of the center's clock, which deadlines given to ``post(_:category:from:in:lifetime:actionsLastUntil:seen:)``
+    /// go by.
+    package var now: ContinuousClock.Instant {
+        clock.now()
+    }
+
     /// The notices `window` shows, oldest first.
     package func stack(in window: NoticeWindow) -> [Notice] {
         stacks[window] ?? []
@@ -82,6 +88,14 @@ package final class NoticeCenter {
     /// The notice `id` in a stack or the history.
     package func notice(_ id: UUID) -> Notice? {
         stacks.values.lazy.compactMap { $0.first { $0.id == id } }.first ?? history.first { $0.id == id }
+    }
+
+    /// The notice in a stack, else the newest in the history, whose content matches `matches`.
+    package func firstNotice(where matches: (NoticeContent) -> Bool) -> Notice? {
+        for stack in stacks.values {
+            if let notice = stack.first(where: { matches($0.content) }) { return notice }
+        }
+        return history.first { matches($0.content) }
     }
 
     /// Returns true while the actions of `notice` can run: in the stack, or in the history until

@@ -2,16 +2,16 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
-/// A notice about the hook server, in one window.
+/// A notice about the hook server, in the window in front.
 ///
-/// Every kind stays until it is closed. When an agent stops filling in the variables of the headers
-/// Drakkar writes, only its MCP requests say so, as `.toolsUnreachable`; hooks that lost theirs leave
-/// a line in the log and no notice.
+/// The lost server stays an unsolved problem until Restart listening. When an agent stops filling in the
+/// variables of the headers Drakkar writes, only its MCP requests say so, as `.toolsUnreachable`; hooks that
+/// lost theirs leave a line in the log and no notice.
 package struct HookServerNotice: Identifiable, Sendable, Hashable {
     package enum Kind: Sendable, Hashable {
         /// The server stopped listening and could not get its port back: no statuses, no flow
-        /// checks. It stays until Restart listening or ×, and comes back when an agent starts
-        /// while the server is still down.
+        /// checks. The problem stays until Restart listening, and the notice comes back when an agent
+        /// starts while the server is still down.
         ///
         /// `agent` is the agent it speaks of: the one starting, or the one that runs in the panes, the
         /// default agent when none does; `nil` when agents of several kinds run.
@@ -30,10 +30,10 @@ package struct HookServerNotice: Identifiable, Sendable, Hashable {
         }
     }
 
-    package let id = UUID()
+    /// The notice in the center.
+    package let id: UUID
     package let kind: Kind
-    /// The window that shows it: the key one when it was raised; `nil` while no window was open,
-    /// and then the first window that opens shows it.
+    /// The window that shows it.
     package let windowID: UUID?
 }
 
@@ -74,16 +74,12 @@ extension AppStore {
         {
             version = await locator.version(of: program)
         }
-        // Re-check after await: the server may have been lost meanwhile, and that notice stays.
-        guard hookNotice?.kind.isLost != true else { return }
-        hookNotice = HookServerNotice(
-            kind: .toolsUnreachable(agent: agent, version: version),
-            windowID: hookNoticeWindow()
-        )
+        // Re-check after await: the server may have been lost meanwhile, which says more.
+        guard !isHookServerDown else { return }
+        postHookNotice(.toolsUnreachable(agent: agent, version: version))
     }
 
     private func hookServerLost() {
-        isHookServerDown = true
         let running = Set(
             projects.flatMap { project in
                 project.tabs.flatMap { tab in
@@ -92,14 +88,23 @@ extension AppStore {
             }
         )
         let agent = running.count > 1 ? nil : running.first ?? .defaultAgent
-        hookNotice = HookServerNotice(kind: .lost(agent: agent), windowID: hookNoticeWindow())
+        hookServerLostAgent = agent
+        isHookServerDown = true
+        postHookNotice(.lost(agent: agent))
     }
 
-    /// Shows "Drakkar lost touch with …" again, closed with × earlier, as `agent` starts while the
+    /// Shows "Drakkar lost touch with …" again, gone from the stack earlier, as `agent` starts while the
     /// hook server is still down: that agent reports nothing until Restart listening.
     func remindOfLostHookServer(agent: AgentKind) {
-        guard isHookServerDown, hookNotice?.kind.isLost != true else { return }
-        hookNotice = HookServerNotice(kind: .lost(agent: agent), windowID: hookNoticeWindow())
+        guard isHookServerDown, !isLostNoticeShown else { return }
+        postHookNotice(.lost(agent: agent))
+    }
+
+    /// True while a window's stack shows that the hook server is lost.
+    private var isLostNoticeShown: Bool {
+        noticeCenter.stacks.values.joined().contains { notice in
+            if case .hookServer(let kind) = notice.content { kind.isLost } else { false }
+        }
     }
 
     /// Restart listening: the hook server takes a new port and a new token, the hook files and the
@@ -109,7 +114,9 @@ extension AppStore {
     /// them. When the server cannot listen at all, the notice that it is lost comes back and new
     /// agents start with the launcher they had, without statuses, as before the restart.
     package func restartListening() async {
-        hookNotice = nil
+        for notice in noticeCenter.stacks.values.joined() {
+            if case .hookServer = notice.content { noticeCenter.dismiss(notice.id, reason: .acted) }
+        }
         // An outage during the restart sets it again; no reminder while the restart runs.
         isHookServerDown = false
         let startedEarlier = projects.contains { project in
@@ -136,26 +143,34 @@ extension AppStore {
             return
         }
         guard startedEarlier else { return }
-        hookNotice = HookServerNotice(kind: .listeningAgain, windowID: hookNoticeWindow())
+        postHookNotice(.listeningAgain)
     }
 
-    /// Removes the hook server notice `id`: closed with ×, faded, or acted on.
+    private func postHookNotice(_ kind: HookServerNotice.Kind) {
+        noticeCenter.post(.hookServer(kind), category: .app, in: appNoticeWindow)
+    }
+
+    /// The newest hook server notice in a window's stack.
+    package var hookNotice: HookServerNotice? {
+        noticeCenter.stacks
+            .flatMap { window, stack in stack.compactMap { Self.hookNotice(of: $0, in: window) } }
+            .last
+    }
+
+    /// Removes the hook server notice `id`: closed with ×.
     package func dismissHookNotice(id: UUID) {
-        guard hookNotice?.id == id else { return }
-        hookNotice = nil
+        noticeCenter.dismiss(id, reason: .closed)
     }
 
-    /// The hook server notice `window` shows: its own, or one whose window is gone, in the first window.
+    /// The newest hook server notice `window` shows.
     package func hookNotice(in window: WindowModel) -> HookServerNotice? {
-        guard let hookNotice else { return nil }
-        if hookNotice.windowID == window.id { return hookNotice }
-        let placed = hookNotice.windowID.map { id in windows.contains { $0.id == id } } ?? false
-        return !placed && windows.first === window ? hookNotice : nil
+        noticeCenter.stack(in: .project(window.id)).compactMap { Self.hookNotice(of: $0, in: .project(window.id)) }
+            .last
     }
 
-    /// The window a hook server notice goes to: the key one, else the first.
-    private func hookNoticeWindow() -> UUID? {
-        if let keyWindowID, windows.contains(where: { $0.id == keyWindowID }) { return keyWindowID }
-        return windows.first?.id
+    private static func hookNotice(of notice: Notice, in window: NoticeWindow) -> HookServerNotice? {
+        guard case .hookServer(let kind) = notice.content else { return nil }
+        let windowID: UUID? = if case .project(let id) = window { id } else { nil }
+        return HookServerNotice(id: notice.id, kind: kind, windowID: windowID)
     }
 }

@@ -114,11 +114,18 @@ package final class ProjectStore: Identifiable {
     package internal(set) var dialog: ProjectDialog?
     /// True when the main checkout has uncommitted changes.
     package var hasUncommittedChanges: Bool { uncommittedCount > 0 }
-    /// The latest notice; the window shows it and calls ``noticeShown()``.
-    package internal(set) var notice: ProjectNotice?
-    /// The latest carry of a copy's agent files that wrote something or left a conflict; the window
-    /// shows it and calls ``agentFilesCarryShown()``.
-    package internal(set) var agentFilesCarry: AgentFilesCarryNotice?
+    /// The latest outcome that has no place of its own, read as the result of the operation that set it;
+    /// the notice center shows each new one (``ProjectStore/holdingNotices(_:)``).
+    package internal(set) var notice: ProjectNotice? {
+        didSet { noticeRelay.changed(to: notice, from: oldValue) }
+    }
+    /// The latest carry of a copy's agent files that wrote something or left a conflict; the notice center
+    /// shows each new one of a workspace.
+    package internal(set) var agentFilesCarry: AgentFilesCarryNotice? {
+        didSet { carryRelay.changed(to: agentFilesCarry, from: oldValue) }
+    }
+    @ObservationIgnored let noticeRelay = NoticeRelay<ProjectNotice>()
+    @ObservationIgnored let carryRelay = NoticeRelay<AgentFilesCarryNotice>()
     /// True once the user let the project's language servers run; mirrors its saved preferences.
     package internal(set) var languageServersAllowed = false
 
@@ -260,6 +267,12 @@ package final class ProjectStore: Identifiable {
             starred: Set(preferences?.favouriteBranches ?? []),
             unstarred: Set(preferences?.unstarredBranches ?? [])
         )
+        noticeRelay.send = { [weak self] notice in self?.post(.project(notice), category: notice.category) }
+        carryRelay.send = { [weak self] carry in
+            // An agent's copy carries its files with its merge, unannounced.
+            guard carry.isWorkspace else { return }
+            self?.post(.agentFilesCarry(carry), category: .gitReview)
+        }
     }
 
     // `@MainActor` on the class is spelled out, not left to the module default: Swift 6.3 with
@@ -536,11 +549,6 @@ package final class ProjectStore: Identifiable {
     package func toggleGitLog() {
         guard repository.hasRepositories else { return }
         isGitLogOpen.toggle()
-    }
-
-    /// Forgets the notice once the window has shown it.
-    package func noticeShown() {
-        notice = nil
     }
 
     // MARK: - Lifecycle

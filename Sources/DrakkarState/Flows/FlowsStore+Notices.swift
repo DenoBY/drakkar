@@ -70,81 +70,116 @@ enum FlowUndo: Sendable, Hashable {
     case set(flow: String, id: String, previous: FlowSet?, written: FlowSet)
 }
 
-/// A change an agent made through the flow tools: which agent, and what Undo restores.
+/// A change an agent made through the flow tools: which agent, what Undo restores, and when.
 struct AgentFlowChange: Sendable, Hashable {
     let id: UUID
     let agent: AgentKind
     let undo: FlowUndo
+    /// When the agent made it, by the notice center's clock: Undo lasts ``FlowsStore/undoWindow`` from then.
+    let madeAt: ContinuousClock.Instant
 }
 
 extension FlowsStore {
-    /// How many agent changes Undo can still revert.
-    static let undoLimit = 20
+    /// How long Undo of an agent's change lasts, as Undo of every notice.
+    static let undoWindow = Notice.actionWindow
 
-    /// The notices shown in `window`, oldest first.
-    package func notices(in window: WindowModel) -> [FlowNotice] {
-        notices.filter { $0.windowID == window.id }
+    private var now: ContinuousClock.Instant {
+        app?.noticeCenter.now ?? .now
     }
 
-    /// Removes a notice: closed, faded or acted on.
+    /// The flow notices in the windows' stacks, those folded in a burst too, oldest first: of joined changes,
+    /// the latest.
+    package var notices: [FlowNotice] {
+        app?.noticeCenter.stacks.values.flatMap { $0.flatMap(\.unfolded).compactMap(Self.latest) } ?? []
+    }
+
+    /// The flow notices shown in `window`, those folded in a burst too, oldest first: of joined changes, the
+    /// latest.
+    package func notices(in window: WindowModel) -> [FlowNotice] {
+        app?.noticeCenter.stack(in: .project(window.id)).flatMap(\.unfolded).compactMap(Self.latest) ?? []
+    }
+
+    private static func latest(of notice: Notice) -> FlowNotice? {
+        if case .flow(let notices) = notice.content { notices.last } else { nil }
+    }
+
+    /// The notice in the center that shows the flow notice `id`.
+    private func centerNotice(showing id: UUID) -> Notice? {
+        app?.noticeCenter.firstNotice { content in
+            if case .flow(let notices) = content { notices.contains { $0.id == id } } else { false }
+        }
+    }
+
+    /// Removes a notice: closed with ×.
     ///
-    /// Its Undo is kept until newer changes push it out.
+    /// Its Undo is kept for ``undoWindow``.
     package func dismissNotice(id: UUID) {
-        guard notices.contains(where: { $0.id == id }) else { return }
-        notices.removeAll { $0.id == id }
+        guard let shown = centerNotice(showing: id) else { return }
+        app?.noticeCenter.dismiss(shown.id, reason: .closed)
     }
 
     /// Allows the line of `notice` to run, only as the notice showed it; a failure gets a follow-up.
     package func allow(_ notice: FlowNotice) async {
-        dismissNotice(id: notice.id)
-        guard let line = notice.line, let shown = notice.allowing else { return }
+        let shown = centerNotice(showing: notice.id)
+        if let shown { app?.noticeCenter.acted(on: shown.id) }
+        guard let line = notice.line, let allowing = notice.allowing else { return }
         do {
-            try await approveLine(line, in: notice.flow, as: shown)
+            try await approveLine(line, in: notice.flow, as: allowing)
         } catch {
-            showProblem(error, action: "allow", about: notice)
+            showProblem(error, action: "allow", about: notice, from: shown?.source ?? .app)
         }
     }
 
     /// Reverts the change of `notice`, unless it was changed since; a failure gets a follow-up.
+    ///
+    /// A notice that joined several changes reverts them all, the latest first.
     package func undo(_ notice: FlowNotice) async {
-        dismissNotice(id: notice.id)
-        guard let change = notice.change else { return }
-        do {
-            try await revert(change)
-        } catch {
-            showProblem(error, action: "undo", about: notice)
+        let shown = centerNotice(showing: notice.id)
+        let joined: [FlowNotice] =
+            if case .flow(let notices)? = shown?.content { notices } else { [notice] }
+        if let shown { app?.noticeCenter.acted(on: shown.id, undone: true) }
+        for change in joined.reversed().compactMap(\.change) {
+            do {
+                try await revert(change)
+            } catch {
+                showProblem(error, action: "undo", about: notice, from: shown?.source ?? .app)
+                return
+            }
         }
     }
 
-    /// Keeps the change `agent` made for a later Undo.
+    /// True while Undo can still revert the change `id`.
+    func canRevert(_ id: UUID) -> Bool {
+        agentChanges.contains { $0.id == id && now < $0.madeAt + Self.undoWindow }
+    }
+
+    /// Keeps the change `agent` made for a later Undo, for ``undoWindow``.
     ///
     /// - Returns: The change's id, for the notice.
     func remember(_ undo: FlowUndo, by agent: AgentKind) -> UUID {
-        let change = AgentFlowChange(id: UUID(), agent: agent, undo: undo)
+        let now = now
+        agentChanges.removeAll { $0.madeAt + Self.undoWindow <= now }
+        let change = AgentFlowChange(id: UUID(), agent: agent, undo: undo, madeAt: now)
         agentChanges.append(change)
-        if agentChanges.count > Self.undoLimit {
-            agentChanges.removeFirst(agentChanges.count - Self.undoLimit)
-        }
         return change.id
     }
 
     /// Shows `notice` in its window; older notices about the same line no longer offer Allow, as
     /// they show a text the line no longer has.
-    func show(_ notice: FlowNotice) {
-        if let line = notice.line, !notice.isProblem {
-            for index in notices.indices where notices[index].flow == notice.flow && notices[index].line == line {
-                notices[index].allowing = nil
-            }
-        }
-        notices.append(notice)
+    ///
+    /// - Parameters:
+    ///   - notice: What the agent changed.
+    ///   - source: The agent's tab.
+    func show(_ notice: FlowNotice, from source: NoticeSource) {
+        app?.noticeCenter.post(.flow([notice]), category: .projectChanged, from: source, in: .project(notice.windowID))
     }
 
-    /// Puts back what the change `id` replaced; a change already undone or pushed out does nothing.
+    /// Puts back what the change `id` replaced; a change already undone or past its Undo does nothing.
     ///
     /// - Throws: `FlowStoreError.changedSince` when what the agent left was changed after it, so
     ///   Undo would overwrite someone else's change; other `FlowStoreError`s from the store.
     func revert(_ id: UUID) async throws(FlowStoreError) {
-        guard let index = agentChanges.firstIndex(where: { $0.id == id }) else { return }
+        guard canRevert(id), let index = agentChanges.firstIndex(where: { $0.id == id }) else { return }
         let undo = agentChanges[index].undo
         try checkUnchanged(undo)
         agentChanges.remove(at: index)
@@ -189,7 +224,7 @@ extension FlowsStore {
     }
 
     /// Follows `notice` with `Couldn't <action>: …` and Show.
-    private func showProblem(_ error: any Error, action: String, about notice: FlowNotice) {
+    private func showProblem(_ error: any Error, action: String, about notice: FlowNotice, from source: NoticeSource) {
         Self.noticeLog.error(
             "Flow notice \(action, privacy: .public) failed: \(String(describing: error), privacy: .private)"
         )
@@ -208,7 +243,8 @@ extension FlowsStore {
                 flow: notice.flow,
                 line: notice.line,
                 isProblem: true
-            )
+            ),
+            from: source
         )
     }
 

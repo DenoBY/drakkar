@@ -60,7 +60,7 @@ package final class UpdateChecker {
     /// Version of the running app, from the bundle.
     package let currentVersion: String
     package private(set) var state: UpdateState = .unknown
-    /// A newer release to tell about once, in a notice.
+    /// A newer release to tell about once; the notice center shows it.
     package private(set) var announcement: AvailableUpdate?
 
     @ObservationIgnored private let feed: any ReleaseFeed
@@ -137,6 +137,7 @@ package final class UpdateChecker {
         if announcing, !announced.contains(update.version) {
             announced.insert(update.version)
             announcement = update
+            app.noticeCenter.post(.update(update), category: .app, in: app.appNoticeWindow)
         }
     }
 

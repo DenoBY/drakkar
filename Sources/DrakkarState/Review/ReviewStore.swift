@@ -40,8 +40,12 @@ package final class ReviewStore {
     package internal(set) var dialogGeneration = 0
     /// Whether `gh` can make pull requests; checked when the Create PR dialog opens.
     package internal(set) var github: GitHubState = .checking
-    /// The latest notice; the UI shows it and calls ``noticeShown()``.
-    package internal(set) var notice: ReviewNotice?
+    /// The latest outcome, read as the result of the operation that set it; the notice center shows each new
+    /// one (``ReviewStore/holdingNotices(_:)``).
+    package internal(set) var notice: ReviewNotice? {
+        didSet { noticeRelay.changed(to: notice, from: oldValue) }
+    }
+    @ObservationIgnored let noticeRelay = NoticeRelay<ReviewNotice>()
     /// True while a merge, push, delete or rollback runs.
     package internal(set) var isRunning = false
     /// "Delete local copies of added files" in the Rollback dialog, kept for the next time it opens.
@@ -124,6 +128,7 @@ package final class ReviewStore {
         self.project = project
         self.center = center
         project.review = self
+        noticeRelay.send = { [weak project] notice in project?.post(.review(notice), category: .gitReview) }
         restoreNotes()
     }
 
@@ -779,11 +784,6 @@ package final class ReviewStore {
     }
 
     // MARK: - Notices and dialogs
-
-    /// Forgets the notice once the UI has shown it.
-    package func noticeShown() {
-        notice = nil
-    }
 
     /// The agent of a copy when it runs: started, not exited, its program found.
     ///

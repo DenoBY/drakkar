@@ -139,7 +139,7 @@ struct GroupPushTests {
         // The user edits api's description on GitHub meanwhile: Retry sets only its line of links.
         #expect(setup.disk.pullRequestEdits.bodies.withLock { $0["api"] } == "Both")
         setup.disk.pullRequestEdits.bodies.withLock { $0["api"] = "Both, by hand\r\n\r\n- [x] tested\r\n" }
-        review.noticeShown()
+        review.notice = nil
         await review.retryGroupPullRequests(setup.model, prefixes: ["web/"], title: "Login", body: "Both")
 
         let url = "https://github.com/o/r/pull/7"

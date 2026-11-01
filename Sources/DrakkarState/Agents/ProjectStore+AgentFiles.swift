@@ -390,11 +390,6 @@ extension ProjectStore {
         return both > 0 ? both : nil
     }
 
-    /// Called by the window once it showed ``agentFilesCarry``.
-    package func agentFilesCarryShown() {
-        agentFilesCarry = nil
-    }
-
     private func runAgentFiles(
         of copy: WorkspaceModel,
         byUser: Bool = true,

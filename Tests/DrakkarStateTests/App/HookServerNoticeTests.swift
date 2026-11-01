@@ -217,15 +217,16 @@ struct HookServerNoticeTests {
         #expect(await eventually { second.store.hookNotice?.kind == .lost(agent: .claude) })
     }
 
-    @Test("A notice raised with no window open goes to the first window")
+    @Test("A loss with no window open waits in the history, and stays an unsolved problem once a window opens")
     func noticeWithoutWindow() async throws {
         let harness = harness()
         await harness.store.start(launchDirectory: nil)
         server.losePort()
-        #expect(await eventually { harness.store.hookNotice?.kind == .lost(agent: .claude) })
-        #expect(harness.store.hookNotice?.windowID == nil)
-        let project = await harness.store.open(harness.root)
-        let window = try #require(harness.store.window(of: project))
-        #expect(harness.store.hookNotice(in: window)?.kind == .lost(agent: .claude))
+        #expect(await eventually { harness.store.noticeCenter.problems == [.hookServerLost(agent: .claude)] })
+        #expect(harness.store.hookNotice == nil)
+        #expect(harness.store.noticeCenter.history.map(\.content) == [.hookServer(.lost(agent: .claude))])
+        #expect(harness.store.noticeCenter.missedCount == 1)
+        _ = await harness.store.open(harness.root)
+        #expect(harness.store.noticeCenter.problems == [.hookServerLost(agent: .claude)])
     }
 }

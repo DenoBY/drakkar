@@ -532,25 +532,28 @@ extension ReviewStore {
         var merged = MergedWorkspace()
         if facts.workspace.syncsAgentFiles { merged.agentFiles = await carryAgentFiles(of: facts.workspace) }
         if case .keptInStash(let commit) = uncommitted { merged.stash = commit }
-        if deleteAfter {
-            // From here on a notice is the Delete's: one shown before must not pass for it.
-            notice = nil
-            switch await deleteAfterMerge(way, facts: facts, asker: asker) {
-            case .deleted: merged.deleted = true
-            case .kept(let reason): merged.kept = reason
+        // The Delete's notice becomes the merged one: only the last take is shown.
+        await holdingNotices {
+            if deleteAfter {
+                // From here on a notice is the Delete's: one shown before must not pass for it.
+                notice = nil
+                switch await deleteAfterMerge(way, facts: facts, asker: asker) {
+                case .deleted: merged.deleted = true
+                case .kept(let reason): merged.kept = reason
+                }
             }
-        }
-        if !deleteAfter || merged.deleted || notice == nil {
-            // A workspace gone meanwhile leaves no notice of a Delete: the merge itself is told.
-            tellMerged(
-                facts,
-                deleted: merged.deleted,
-                stash: merged.stash,
-                agentFiles: merged.agentFiles,
-                deletesAfterTurn: Self.deletesAfterTurn(facts, asker: asker)
-            )
-        } else if let stash = merged.stash {
-            addToKeptNotice(Self.stashSentence(stash))
+            if !deleteAfter || merged.deleted || notice == nil {
+                // A workspace gone meanwhile leaves no notice of a Delete: the merge itself is told.
+                tellMerged(
+                    facts,
+                    deleted: merged.deleted,
+                    stash: merged.stash,
+                    agentFiles: merged.agentFiles,
+                    deletesAfterTurn: Self.deletesAfterTurn(facts, asker: asker)
+                )
+            } else if let stash = merged.stash {
+                addToKeptNotice(Self.stashSentence(stash))
+            }
         }
         await project.refreshGit()
         if target != nil { reload() }
@@ -622,12 +625,14 @@ extension ReviewStore {
     /// - Returns: The files carried, 0 when none were or the carry has a notice of its own.
     private func carryAgentFiles(of workspace: WorkspaceModel) async -> Int {
         guard let project else { return 0 }
-        await project.syncAgentFiles(of: workspace)
-        guard let shown = project.agentFilesCarry, shown.copy == workspace.path, shown.carry.direction == .toBase,
-            shown.carry.conflicts.isEmpty
-        else { return 0 }
-        project.agentFilesCarryShown()
-        return shown.carry.carried.count
+        return await project.holdingNotices {
+            await project.syncAgentFiles(of: workspace)
+            guard let shown = project.agentFilesCarry, shown.copy == workspace.path,
+                shown.carry.direction == .toBase, shown.carry.conflicts.isEmpty
+            else { return 0 }
+            project.takeAgentFilesCarry()
+            return shown.carry.carried.count
+        }
     }
 
     /// ` Your changes stay in stash abcdef1.`, added to a Delete notice after a merge that kept them there.
@@ -852,6 +857,8 @@ extension ReviewStore {
         guard case .success(.steps(let steps)) = plan else {
             return keep(RemovalSnapshot.refusal(of: plan, choice: choice))
         }
+        // Its notice is read as the reason it stopped: an older one must not pass for it.
+        notice = nil
         if await executeRemoval(
             steps,
             of: workspace,

@@ -4,8 +4,32 @@ import Foundation
 
 /// What an agent's state tells: it needs the user, finished, failed, or created workspaces.
 package struct AgentStateNotice: Sendable, Hashable {
-    /// Never ``AgentNotification/Kind/backlog``: backlog changes are ``NoticeContent/backlog(_:)``.
-    package var kind: AgentNotification.Kind
+    /// Why the user is told.
+    package enum Kind: String, Sendable, Hashable {
+        case needsYou
+        case finished
+        /// The agent's turn ended on an error (`StopFailure`), such as a rate limit.
+        case failed
+        /// An agent created child workspaces while the user was not looking at its tab.
+        case workspacesCreated
+
+        /// Whether its tab counts in the Dock badge: only kinds the window also marks on the tab with an
+        /// unseen ring do, so the badge never counts what the window does not show.
+        package var countsInBadge: Bool {
+            self != .workspacesCreated
+        }
+
+        /// The switches in Settings that tell about it; a failed turn is a finish too.
+        package var category: NoticeCategory {
+            switch self {
+            case .needsYou: .needsYou
+            case .finished, .failed: .finished
+            case .workspacesCreated: .projectChanged
+            }
+        }
+    }
+
+    package var kind: Kind
     /// The project and tab, the title of the macOS banner.
     package var place: String
     /// What the agent asks, did or created.
@@ -13,7 +37,7 @@ package struct AgentStateNotice: Sendable, Hashable {
     /// What the agent asks, for a notice of an agent that needs the user.
     package var ask: AgentAsk?
 
-    package init(kind: AgentNotification.Kind, place: String, body: String, ask: AgentAsk? = nil) {
+    package init(kind: Kind, place: String, body: String, ask: AgentAsk? = nil) {
         self.kind = kind
         self.place = place
         self.body = body

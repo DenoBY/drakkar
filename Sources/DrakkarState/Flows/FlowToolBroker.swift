@@ -365,7 +365,7 @@ final class FlowToolBroker {
         undo: UUID,
         for caller: Caller
     ) {
-        guard let app, let flows, let window = app.window(of: caller.project) else { return }
+        guard let app, let flows, case .project(let window)? = app.noticeWindow(for: caller.project) else { return }
         // The place names the workspace (its branch's name), not the tab: a tab may be titled
         // "flow: Mine".
         let workspace = caller.project.workspace(of: caller.tab)
@@ -373,7 +373,7 @@ final class FlowToolBroker {
         let place = "\(caller.agent.name) in \(caller.project.project.name) · \(name)"
         flows.show(
             FlowNotice(
-                windowID: window.id,
+                windowID: window,
                 agent: caller.agent,
                 title: title,
                 detail: place,
@@ -381,7 +381,8 @@ final class FlowToolBroker {
                 line: line,
                 allowing: allowing,
                 change: undo
-            )
+            ),
+            from: caller.project.noticeSource(of: caller.tab, agent: caller.agent)
         )
     }
 

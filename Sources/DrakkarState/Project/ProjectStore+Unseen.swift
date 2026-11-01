@@ -132,6 +132,33 @@ extension ProjectStore {
     /// `backend · main · tab 2`. The main checkout of a folder without git has no branch and goes by the
     /// project alone, `ivroshe · tab 2`, not by its name twice.
     package func noticeTitle(of tab: TabModel) -> String {
+        ([project.name] + tabNoticeParts(of: tab)).joined(separator: " · ")
+    }
+
+    /// Where a notice of `tab` comes from inside the project: the copy and the tab, such as `ws-2 · Fix login
+    /// redirect`; `nil` when the project alone names it.
+    func tabNoticeTitle(of tab: TabModel) -> String? {
+        let parts = tabNoticeParts(of: tab)
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// The source of a notice of `tab`, whose agent is `agent`.
+    func noticeSource(of tab: TabModel, agent: AgentKind? = nil) -> NoticeSource {
+        NoticeSource(
+            project: (owner ?? self).project.root,
+            projectName: (owner ?? self).project.name,
+            tab: tab.id,
+            tabTitle: tabNoticeTitle(of: tab),
+            agent: agent ?? tab.agentPane?.kind
+        )
+    }
+
+    /// The source of a notice of the whole project.
+    var noticeSource: NoticeSource {
+        NoticeSource(project: (owner ?? self).project.root, projectName: (owner ?? self).project.name)
+    }
+
+    private func tabNoticeParts(of tab: TabModel) -> [String] {
         let workspace = workspace(of: tab)
         var parts = [project.name]
         if !workspace.isMain || repository.isGit { parts.append(workspace.isMain ? mainName : workspace.name) }
@@ -142,6 +169,6 @@ extension ProjectStore {
         } else if workspace.isMain, mainTabs.count > 1, let index = mainTabs.firstIndex(where: { $0 === tab }) {
             parts.append("tab \(index + 1)")
         }
-        return parts.joined(separator: " · ")
+        return Array(parts.dropFirst())
     }
 }

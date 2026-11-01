@@ -125,8 +125,6 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         window?.title = selected?.project.name ?? "Drakkar"
         updateDialog(selected)
         updateSetupApproval(selected)
-        showNotice(selected)
-        showAgentFilesCarry(selected)
         agentNotices.update(store.notices(in: model))
         flowNotices.update(store.flows.notices(in: model))
         hookNotice.update(store.hookNotice(in: model))
@@ -223,7 +221,6 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     private func showNotice(_ project: ProjectStore?) {
         guard let project, let notice = project.notice, let window else { return }
-        project.noticeShown()
         let titled = { [model] (title: String) in Self.noticeTitle(title, of: project, in: model) }
         let view: NoticeView
         var lifetime = Metrics.noticeLifetime
@@ -272,7 +269,6 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     /// it and Show in Review opens the copy's Review on it.
     private func showAgentFilesCarry(_ project: ProjectStore?) {
         guard let project, let shown = project.agentFilesCarry, let window else { return }
-        project.agentFilesCarryShown()
         // The notices are a workspace's: an agent's copy carries its files with its merge, unannounced.
         guard shown.isWorkspace else { return }
         let conflicts = shown.carry.conflicts

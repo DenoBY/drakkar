@@ -101,8 +101,7 @@ struct NoticeCenterTests {
                 projectRoot: root,
                 place: "main",
                 items: items,
-                changedAt: hand.now,
-                shownAs: nil
+                changedAt: hand.now
             )
         )
     }

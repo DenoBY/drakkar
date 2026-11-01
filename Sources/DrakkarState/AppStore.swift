@@ -49,9 +49,16 @@ package final class WindowModel: Identifiable {
 /// Root of the app state: settings, windows, open projects, and the agents' hook events.
 @Observable
 package final class AppStore {
-    package internal(set) var settings = Settings()
+    package internal(set) var settings = Settings() {
+        didSet { noticeCenter.settings = settings.notifications }
+    }
     @ObservationIgnored private var settingsEchoes = SettingsEchoes()
-    package internal(set) var windows: [WindowModel] = []
+    package internal(set) var windows: [WindowModel] = [] {
+        didSet {
+            let open = Set(windows.map(\.id))
+            for window in oldValue where !open.contains(window.id) { noticeCenter.windowClosed(.project(window.id)) }
+        }
+    }
     /// Projects listed on Welcome, newest first.
     package internal(set) var knownProjects: [Project] = []
     /// Welcome groups in display order, empty ones included.
@@ -64,12 +71,8 @@ package final class AppStore {
     package internal(set) var pendingNotifications = 0
     /// A window the UI should bring to the front, such as after a click on a notification.
     package internal(set) var windowToFocus: UUID?
-    /// Agent notices shown inside Drakkar while it is in front, newest first.
-    package internal(set) var notices: [AgentNotice] = []
-    /// Notices about projects' workspace settings, oldest first: an agent's save, a project never set up.
-    package internal(set) var workspaceNotices: [WorkspaceNotice] = []
-    /// Notices of teardowns the trash purge ran, oldest first, one per trash entry.
-    package internal(set) var teardownNotices: [TeardownNotice] = []
+    /// A window whose history of notices the UI should open, as after a click on a macOS notification.
+    package internal(set) var historyToOpen: UUID?
     /// The trashed worktrees whose teardown failed at the purge, newest first, as last read or purged.
     package internal(set) var failedTeardownEntries: [TrashedWorktree] = []
     /// Counts the changes of ``failedTeardownEntries`` other than a read of the trash: a read that started
@@ -81,15 +84,12 @@ package final class AppStore {
     @ObservationIgnored var workspaceSettingsChanges: [AgentWorkspaceSettingsChange] = []
     /// Roots of the projects, normalized, whose "aren't set up" notice was shown since Drakkar started.
     @ObservationIgnored var notSetUpNoticed: Set<String> = []
-    /// The hook server lost its port, listens again on a new one, or agents lost Drakkar's tools; one
-    /// window shows it.
-    package internal(set) var hookNotice: HookServerNotice?
     /// Tab identifier → the pane that raised its latest notification, focused on a click.
     @ObservationIgnored private var notifiedPanes: [String: UUID] = [:]
     /// Whether Drakkar is the active app; the UI keeps it current.
     package var isActive = true {
         didSet {
-            if isActive, !oldValue { showMissedBacklogUndos() }
+            noticeCenter.isAppActive = isActive
             visibilityChanged()
         }
     }
@@ -138,8 +138,10 @@ package final class AppStore {
     ///
     /// A process carrying one in `DRAKKAR_TOKEN` was started by an agent of this Drakkar. Never logged or shown.
     @ObservationIgnored var agentTokens: Set<String> = []
-    /// True from an outage of the hook server until Restart listening brings it back.
-    @ObservationIgnored var isHookServerDown = false
+    /// True from an outage of the hook server until Restart listening brings it back: an unsolved problem.
+    package internal(set) var isHookServerDown = false
+    /// The agent the outage of the hook server speaks of; `nil` when agents of several kinds run.
+    @ObservationIgnored var hookServerLostAgent: AgentKind?
     /// True once "… can’t use Drakkar’s tools" was raised in this launch, shown or not.
     @ObservationIgnored var toolsNoticeShown = false
     @ObservationIgnored var tasks: [Task<Void, Never>] = []
@@ -165,9 +167,9 @@ package final class AppStore {
     @ObservationIgnored package weak var reviews: ReviewCenter?
     /// The backlogs of the project roots, by normalized root (``backlog(for:)``).
     @ObservationIgnored var backlogs: [String: BacklogStore] = [:]
-    /// Agents' changes to backlogs told to the user, oldest first: for joining a change to its notice, for
-    /// Undo, and for a click on a macOS notification of them.
-    @ObservationIgnored var backlogNotices: [BacklogNotice] = []
+    /// The latest macOS banner of each run of an agent's backlog changes, by its replacement key: a change
+    /// soon after joins it, so one banner tells them all.
+    @ObservationIgnored var backlogBanners: [String: BacklogBanner] = [:]
     /// Counts the changes of ``subagentActivity``: the copies' rows read it with this, so a subagent's
     /// start, stop or ended session shows.
     var subagentRuns = 0
@@ -236,6 +238,7 @@ package final class AppStore {
         flowChecks.app = self
         trash.onPurge = { [weak self] result in self?.notePurge(result) }
         trash.onBatchGone = { [weak self] batch in self?.noteBatchPurgedInBacklogs(batch) }
+        connectNoticeCenter()
     }
 
     /// How long the agent of `kind` whose last background subagent stopped, or whose end of turn was sent the
@@ -340,6 +343,8 @@ package final class AppStore {
         trash.startSweeping { [weak self] in
             (self?.settings ?? Settings(), self?.allStores.map(\.project.root) ?? [])
         }
+        // Teardowns that failed in earlier runs wait in the trash: unsolved problems from the start.
+        tasks.append(Task { [weak self] in await self?.failedTeardowns() })
         isReady = true
         // Changes made while the windows were restored were not saved yet.
         scheduleSave()
@@ -971,14 +976,13 @@ package final class AppStore {
         if answeredReports { pane.wokenByReports = false }
         guard before != after || answeredWhileHeld else { return }
         noteUnseen(of: pane, in: tab, of: project, from: before)
-        if after == .needsYou, settings.notifyWhenNeedsYou {
+        if after == .needsYou {
             notify(.needsYou, project: project, tab: tab, pane: pane)
-        } else if after == .done, before.isBusy, !answeredReports, settings.notifyWhenFinished {
+        } else if after == .done, before.isBusy, !answeredReports {
             notify(.finished, project: project, tab: tab, pane: pane)
-        } else if after == .error, settings.notifyWhenFinished {
-            // A failed turn is a finish too: the same switch tells about it.
+        } else if after == .error {
             notify(.failed, project: project, tab: tab, pane: pane)
-        } else if answeredWhileHeld, settings.notifyWhenFinished {
+        } else if answeredWhileHeld {
             // The answer to the user's prompt, though the workspaces the agent created still hold it.
             notify(.finished, project: project, tab: tab, pane: pane)
         }
@@ -995,35 +999,26 @@ package final class AppStore {
         return project.activeTabID == tab.id
     }
 
+    /// Tells the user that the agent of `tab` needs them, finished or failed, unless they look at its tab.
+    ///
+    /// The category's settings say where: the window, a macOS banner while Drakkar is in the background, or
+    /// only the history.
     private func notify(
-        _ kind: AgentNotification.Kind,
+        _ kind: AgentStateNotice.Kind,
         project: ProjectStore,
         tab: TabModel,
         pane: PaneModel
     ) {
         guard !pane.isQuietAfterRestore, !isVisible(tab, in: project) else { return }
-        let place = project.noticeTitle(of: tab)
         let ask = kind == .needsYou ? pane.ask : nil
         let body = Self.notificationBody(kind, detail: kind == .needsYou ? ask?.line : pane.statusDetail)
         notifiedPanes[tab.id.uuidString] = pane.id
-        // macOS files a banner of the frontmost app straight into Notification Center without showing
-        // it, so while Drakkar is in front the notice is drawn in the window instead; posting both
-        // would leave a duplicate there.
-        if isActive, let windowID = noticeWindow(for: project) {
-            let notice = AgentNotice(
-                kind: kind,
-                tabID: tab.id,
-                windowID: windowID,
-                title: place,
-                body: body,
-                ask: ask
-            )
-            notices = Self.adding(notice, to: notices)
-            services.playAlert()
-            return
-        }
-        let notification = AgentNotification(kind: kind, tabID: tab.id.uuidString, title: place, body: body)
-        Task { [services] in await services.notifier.post(notification) }
+        noticeCenter.post(
+            .agent(AgentStateNotice(kind: kind, place: project.noticeTitle(of: tab), body: body, ask: ask)),
+            category: kind.category,
+            from: project.noticeSource(of: tab, agent: pane.kind),
+            in: noticeWindow(for: project)
+        )
     }
 
     /// True when the user looks at a tab of `workspace`: Drakkar in front, its window key, the project
@@ -1035,8 +1030,7 @@ package final class AppStore {
 
     /// Tells the user that the agent of `parent` created child workspaces, unless they look at its tab.
     ///
-    /// A notice in the window while Drakkar is in front, a macOS notification otherwise; Show opens the
-    /// tab of the agent that asked. The main checkout holds several tabs, so another one of its tabs
+    /// The category's settings say where it shows; Show opens the tab of the agent that asked. The main checkout holds several tabs, so another one of its tabs
     /// in front does not count as watching.
     ///
     /// - Parameters:
@@ -1049,26 +1043,14 @@ package final class AppStore {
         guard !names.isEmpty, let tab = asking ?? project.tab(for: parent), !isVisible(tab, in: project) else {
             return
         }
-        let place = project.noticeTitle(of: tab)
         let body = Self.createdBody(names, by: tab.agentPane?.kind ?? .defaultAgent)
-        if isActive, let windowID = noticeWindow(for: project) {
-            let notice = AgentNotice(
-                kind: .workspacesCreated,
-                tabID: tab.id,
-                windowID: windowID,
-                title: place,
-                body: body
-            )
-            notices = Self.adding(notice, to: notices)
-            return
-        }
-        let notification = AgentNotification(
-            kind: .workspacesCreated,
-            tabID: tab.id.uuidString,
-            title: place,
-            body: body
+        let notice = AgentStateNotice(kind: .workspacesCreated, place: project.noticeTitle(of: tab), body: body)
+        noticeCenter.post(
+            .agent(notice),
+            category: notice.kind.category,
+            from: project.noticeSource(of: tab),
+            in: noticeWindow(for: project)
         )
-        Task { [services] in await services.notifier.post(notification) }
     }
 
     /// `claude created 3 workspaces · login-form, token-refresh, api-auth`.
@@ -1077,67 +1059,13 @@ package final class AppStore {
         return "\(agent.name) created \(count) · " + names.joined(separator: ", ")
     }
 
-    /// The window a notice goes to: the key one, where the user looks, else the project's own.
-    func noticeWindow(for project: ProjectStore) -> UUID? {
-        if let keyWindowID, windows.contains(where: { $0.id == keyWindowID }) { return keyWindowID }
-        return window(of: project)?.id
-    }
-
-    /// `notices` with `notice` on top: an older one of the same tab goes, and its window keeps the
-    /// newest ``maxNotices``.
-    ///
-    /// The agent's state and its backlog changes are told apart: a notice of one replaces only an older notice
-    /// of the same, so the Undo of a Delete stays when the agent finishes.
-    static func adding(_ notice: AgentNotice, to notices: [AgentNotice]) -> [AgentNotice] {
-        var inWindow = 0
-        let replaced = { (other: AgentNotice) in
-            other.tabID == notice.tabID && other.backlog?.change == notice.backlog?.change
-        }
-        return ([notice] + notices.filter { !replaced($0) }).filter { other in
-            guard other.windowID == notice.windowID else { return true }
-            inWindow += 1
-            return inWindow <= maxNotices
-        }
-    }
-
-    /// How many notices stack in a window.
-    package static let maxNotices = 3
-
-    /// The notices `window` shows, newest first.
-    package func notices(in window: WindowModel) -> [AgentNotice] {
-        notices.filter { $0.windowID == window.id }
-    }
-
-    /// Removes a notice: closed with ×, faded, or its tab was opened.
-    package func dismissNotice(id: UUID) {
-        guard notices.contains(where: { $0.id == id }) else { return }
-        notices.removeAll { $0.id == id }
-    }
-
-    /// Opens the tab of a notice, as a click on the macOS notification does, and removes the notice.
-    package func openNotice(_ notice: AgentNotice) {
-        dismissNotice(id: notice.id)
-        // Go to tab is looking at it, even while its window is still on its way to the front.
-        for project in projects {
-            if let tab = project.tab(id: notice.tabID) { project.markSeen(tab) }
-        }
-        showTab(id: notice.tabID.uuidString)
-    }
-
-    /// Removes the notices of a tab, but for its agent's Delete in the backlog: its Undo stays.
-    private func dismissNotices(ofTab tabID: UUID) {
-        let gone = { (notice: AgentNotice) in notice.tabID == tabID && notice.backlog?.change != .deleted }
-        guard notices.contains(where: gone) else { return }
-        notices.removeAll(where: gone)
-    }
-
     /// The second line of a notification.
-    package static func notificationBody(_ kind: AgentNotification.Kind, detail: String?) -> String {
+    package static func notificationBody(_ kind: AgentStateNotice.Kind, detail: String?) -> String {
         switch kind {
         case .needsYou: detail ?? AgentAsk.waitingLine
         case .finished: "Finished"
         case .failed: "Failed" + (detail.flatMap(failureReason).map { " · \($0)" } ?? "")
-        case .workspacesCreated, .backlog: detail ?? ""
+        case .workspacesCreated: detail ?? ""
         }
     }
 
@@ -1147,12 +1075,12 @@ package final class AppStore {
         return words.isEmpty || words == "unknown" ? nil : words
     }
 
-    /// Clears the notification and the unseen rings of what the user now sees.
+    /// Clears the notification, the notices and the unseen rings of what the user now sees.
     func visibilityChanged() {
         markVisibleSeen()
         for project in projects {
             guard let tab = project.activeTab, isVisible(tab, in: project) else { continue }
-            dismissNotices(ofTab: tab.id)
+            noticeCenter.tabSeen(tab.id)
             let id = tab.id.uuidString
             Task { [services] in await services.notifier.clear(tabID: id) }
         }
@@ -1161,7 +1089,7 @@ package final class AppStore {
     /// Takes back the notification and the notices of a tab the user can no longer go to: it closed, or
     /// its agent was retired and has no row for a ring.
     func forgetNotifications(of tab: TabModel) {
-        dismissNotices(ofTab: tab.id)
+        noticeCenter.tabSeen(tab.id)
         let id = tab.id.uuidString
         Task { [services] in await services.notifier.clear(tabID: id) }
     }
@@ -1172,9 +1100,7 @@ package final class AppStore {
             Task { [weak self] in
                 _ = await notifier.requestAuthorization()
                 for await activation in notifier.activations {
-                    guard let self else { return }
-                    if let notice = activation.notice, self.openBacklogNotification(notice) { continue }
-                    self.showTab(id: activation.tabID)
+                    self?.open(activation)
                 }
             }
         )

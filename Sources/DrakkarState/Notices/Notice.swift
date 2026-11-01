@@ -46,6 +46,8 @@ package enum NoticeWindow: Sendable, Hashable {
     case project(UUID)
     /// The Settings window.
     case settings
+    /// The Welcome window.
+    case welcome
 }
 
 /// How long a notice stays in the stack.

@@ -86,7 +86,8 @@ package final class WelcomeStore {
     package private(set) var renamingProject: URL?
     /// The group whose name is a field.
     package private(set) var renamingGroup: String?
-    /// A message for the bottom right of the window, such as a folder that is gone.
+    /// The latest message for the bottom right of the window, such as a folder that is gone; the notice center
+    /// shows it too.
     package private(set) var notice: String?
 
     @ObservationIgnored package let app: AppStore
@@ -173,7 +174,7 @@ package final class WelcomeStore {
     /// Opens a project or found folder in a window.
     package func open(_ folder: URL) async {
         guard app.folderExists(folder) else {
-            notice = Self.goneNotice(folder)
+            tell(Self.goneNotice(folder))
             return
         }
         let project = await app.open(folder)
@@ -186,10 +187,16 @@ package final class WelcomeStore {
     package func projectForSettings(_ folder: URL) async -> ProjectStore? {
         if let open = app.project(at: folder) { return open }
         guard app.folderExists(folder) else {
-            notice = Self.goneNotice(folder)
+            tell(Self.goneNotice(folder))
             return nil
         }
         return await app.open(folder)
+    }
+
+    /// Shows `message` in the Welcome window's stack: a reply to the user's own Open.
+    private func tell(_ message: String) {
+        notice = message
+        app.noticeCenter.post(.welcome(message), category: nil, in: .welcome)
     }
 
     private static func goneNotice(_ folder: URL) -> String {
