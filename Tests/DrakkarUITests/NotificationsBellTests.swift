@@ -5,7 +5,7 @@ import Testing
 @testable import DrakkarState
 @testable import DrakkarUI
 
-/// A window of one project without git, its title bar `width` wide.
+/// A window of one project, without git unless asked, its title bar `width` wide.
 @MainActor
 private struct BellFixture {
     static let width: CGFloat = 900
@@ -18,8 +18,9 @@ private struct BellFixture {
 
     var center: NoticeCenter { app.noticeCenter }
 
-    init() throws {
+    init(git: Bool = false) throws {
         bench = try BenchProject(name: "drakkar")
+        if git { try bench.fill(commits: 1, local: 1, remote: 0, tags: 0) }
         app = AppStore(services: bench.store.services)
         bench.store.app = app
         model = WindowModel()
@@ -193,4 +194,127 @@ struct NotificationsBellTests {
         walk(view)
         return labels.sorted { $0.y < $1.y }.map(\.text)
     }
+}
+
+@MainActor
+@Suite("The buttons of the title bar under an open menu")
+struct TitleBarLiveButtonsTests {
+    @Test("Another button takes the pointer and opens its own menu at one click; its own button closes the menu")
+    func switchMenus() async throws {
+        let fixture = try BellFixture(git: true)
+        defer { fixture.remove() }
+        await fixture.settle()
+        let bell = try #require(fixture.bell)
+        let branch = try #require(fixture.branch as? ChromeButton)
+        #expect(!branch.isHidden)
+        let host = try #require(OverlayHost.of(fixture.window))
+        func branchMenuShown() -> Bool { host.subviews.contains { $0 is PopupMenu } }
+        func historyShown() -> Bool { host.subviews.contains { $0 is NoticeHistoryMenu } }
+
+        try fixture.click(on: branch)
+        #expect(await Self.eventually { branchMenuShown() })
+        #expect(branch.isOn)
+        #expect(try fixture.hit(on: bell) === bell)
+        let catcher = try #require(host.subviews.compactMap { $0 as? ClickCatcher }.last)
+        #expect(!catcher.arrowRects.contains { $0.contains(catcher.convert(middle(of: bell), from: nil)) })
+        #expect(catcher.arrowRects.contains { $0.contains(catcher.convert(NSPoint(x: 100, y: 100), from: nil)) })
+
+        try fixture.click(on: bell)
+        #expect(historyShown())
+        #expect(!branchMenuShown())
+        #expect(bell.isOn)
+        #expect(!branch.isOn)
+
+        #expect(try fixture.hit(on: branch) === branch)
+        try fixture.click(on: branch)
+        #expect(await Self.eventually { branchMenuShown() })
+        #expect(!historyShown())
+        #expect(!bell.isOn)
+        #expect(branch.isOn)
+
+        #expect(try fixture.hit(on: branch) is ClickCatcher)
+        try fixture.click(on: branch)
+        #expect(!branchMenuShown())
+        #expect(!branch.isOn)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!branchMenuShown())
+    }
+
+    @Test("A click anywhere else closes the menu; under a dialog the buttons take neither the pointer nor clicks")
+    func elsewhereAndDialogs() async throws {
+        let fixture = try BellFixture()
+        defer { fixture.remove() }
+        await fixture.settle()
+        let bell = try #require(fixture.bell)
+        let host = try #require(OverlayHost.of(fixture.window))
+        fixture.titleBar.showNotifications()
+        let empty = NSPoint(x: 100, y: 100)
+        #expect(try fixture.click(at: empty) is ClickCatcher)
+        #expect(!host.subviews.contains { $0 is NoticeHistoryMenu })
+        #expect(!bell.isOn)
+
+        let dialog = Surface(background: Theme.Color.surfaceChrome)
+        dialog.frame = NSRect(x: 300, y: 200, width: 300, height: 200)
+        host.present(dialog, scrim: true, dismissOnOutsideClick: nil)
+        #expect(try fixture.hit(on: bell) is ClickCatcher)
+        let catcher = try #require(host.subviews.compactMap { $0 as? ClickCatcher }.last)
+        #expect(catcher.arrowRects == [catcher.bounds])
+        try fixture.click(on: bell)
+        #expect(!bell.isOn)
+        #expect(dialog.superview === host)
+    }
+
+    private static func eventually(_ condition: () -> Bool) async -> Bool {
+        for _ in 0..<300 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+        return condition()
+    }
+}
+
+extension BellFixture {
+    /// The view a click at the middle of `view` lands on.
+    func hit(on view: NSView) throws -> NSView? {
+        try hit(at: middle(of: view))
+    }
+
+    /// The view a click at `point` of the window lands on.
+    func hit(at point: NSPoint) throws -> NSView? {
+        let content = try #require(window.contentView)
+        let frame = try #require(content.superview)
+        return content.hitTest(frame.convert(point, from: nil))
+    }
+
+    /// Presses and releases the mouse at the middle of `view`, on the view the window finds there.
+    @discardableResult
+    func click(on view: NSView) throws -> NSView {
+        try click(at: middle(of: view))
+    }
+
+    /// Presses and releases the mouse at `point` of the window, on the view the window finds there.
+    @discardableResult
+    func click(at point: NSPoint) throws -> NSView {
+        let view = try #require(try hit(at: point))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(
+                NSEvent.mouseEvent(
+                    with: type,
+                    location: point,
+                    modifierFlags: [],
+                    timestamp: 0,
+                    windowNumber: window.windowNumber,
+                    context: nil,
+                    eventNumber: 0,
+                    clickCount: 1,
+                    pressure: 1
+                )
+            )
+            if type == .leftMouseDown { view.mouseDown(with: event) } else { view.mouseUp(with: event) }
+        }
+        return view
+    }
+}
+
+/// The middle of `view` in its window.
+@MainActor
+private func middle(of view: NSView) -> NSPoint {
+    view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
 }

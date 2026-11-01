@@ -168,6 +168,8 @@ package final class TitleBarView: Surface {
     override package func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard let window else { return }
+        // Every button of the bar opens a menu: under another menu one click opens its own.
+        OverlayHost.of(window)?.keepLive([overflowButton, openButton, branchButton, bellButton])
         for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
             NotificationCenter.default.addObserver(
                 self,

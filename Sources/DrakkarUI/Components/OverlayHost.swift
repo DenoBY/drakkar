@@ -14,9 +14,11 @@ package protocol OverlayMenu: NSView {
 /// presented overlay brings its own dismissal: a menu closes on a click outside, a dialog stays
 /// until it is answered. Like a native menu, every menu also closes on a ⌘ or ⌃ shortcut, which
 /// then runs, and when the window stops being key or closes. The notices lie under every menu and
-/// dialog.
+/// dialog. Controls that open menus of their own can stay live under a menu (``keepLive(_:)``).
 package final class OverlayHost: FlippedView {
     private var stack: [Presented] = []
+    /// Controls the pointer and clicks reach through a menu's catcher.
+    private let liveControls = NSHashTable<ChromeButton>.weakObjects()
     /// Watches keys while a menu is open: a ⌘ or ⌃ key closes it before it runs as a shortcut.
     private var keyMonitor: Any?
     /// The notices of the window's stack, oldest first: the newest sits in the corner.
@@ -67,6 +69,51 @@ package final class OverlayHost: FlippedView {
         !stack.isEmpty
     }
 
+    /// Keeps `controls` live while a menu is shown, as they are without one: the hand over them, and a click on
+    /// one opens its own menu, which closes the shown one.
+    ///
+    /// A control is on (``ChromeButton/isOn``) while its own menu is shown: a click on it then only closes that
+    /// menu. Under a dialog no control is live.
+    package func keepLive(_ controls: [ChromeButton]) {
+        for control in controls where !liveControls.contains(control) {
+            liveControls.add(control)
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(liveControlMoved),
+                name: NSView.frameDidChangeNotification,
+                object: control
+            )
+        }
+    }
+
+    /// The live control at `point` of this host; none while a dialog is shown.
+    fileprivate func liveControl(at point: NSPoint) -> ChromeButton? {
+        liveRects.first { $0.rect.contains(point) }?.control
+    }
+
+    /// The live controls that can take the pointer now and where they are in this host.
+    fileprivate var liveRects: [(control: ChromeButton, rect: NSRect)] {
+        guard !stack.contains(where: { $0.kind == .dialog }) else { return [] }
+        return liveControls.allObjects.compactMap { control in
+            guard control.window === window, control.isEnabled, !control.isHiddenOrHasHiddenAncestor else {
+                return nil
+            }
+            return (control, convert(control.bounds, from: control))
+        }
+    }
+
+    /// A live control that moved or resized, such as the bell narrowing as its history opens, takes its hole in
+    /// the catchers' arrow along.
+    @objc private func liveControlMoved() {
+        invalidateCatcherCursors()
+    }
+
+    private func invalidateCatcherCursors() {
+        for presented in stack {
+            if let catcher = presented.catcher { window?.invalidateCursorRects(for: catcher) }
+        }
+    }
+
     /// Shows `view` as a modal layer: a scrim (or a transparent click catcher) under it.
     ///
     /// - Parameters:
@@ -102,6 +149,7 @@ package final class OverlayHost: FlippedView {
         )
         updateScrims()
         updateKeyMonitor()
+        invalidateCatcherCursors()
         if let focus { window?.makeFirstResponder(focus) }
     }
 
@@ -298,6 +346,7 @@ package final class OverlayHost: FlippedView {
         presented.catcher?.removeFromSuperview()
         updateScrims()
         updateKeyMonitor()
+        invalidateCatcherCursors()
         guard let window, !focusMovedAway else { return }
         if let previous = presented.previousResponder as? NSView, previous.window === window,
             !previous.isHiddenOrHasHiddenAncestor
@@ -331,8 +380,9 @@ package final class OverlayHost: FlippedView {
     }
 }
 
-/// Covers the window under a menu or dialog: dims it, swallows clicks, closes menus.
-private final class ClickCatcher: NSView {
+/// Covers the window under a menu or dialog: dims it, swallows clicks, closes menus; lets the pointer and
+/// clicks through to the host's live controls (``OverlayHost/keepLive(_:)``).
+final class ClickCatcher: NSView {
     var onClick: (() -> Void)?
     /// The menu or dialog shown over this catcher.
     weak var overlay: NSView?
@@ -358,9 +408,32 @@ private final class ClickCatcher: NSView {
         layer?.backgroundColor = showsScrim ? Theme.Color.scrim.nsColor.cgColor : NSColor.clear.cgColor
     }
 
+    private var host: OverlayHost? { superview as? OverlayHost }
+
+    /// Where the catcher shows the arrow: everywhere but over the live controls.
+    var arrowRects: [NSRect] {
+        let holes = host.map { host in host.liveRects.map { convert($0.rect, from: host) } } ?? []
+        return bounds.subtracting(holes)
+    }
+
+    // A live control takes the click itself, unless its own menu is shown: then the click only closes that menu.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if let control = host?.liveControl(at: point), !control.isOn { return nil }
+        return super.hitTest(point)
+    }
+
     // Hides the hand and I-beam of the covered window; the menu or dialog on top sets its own.
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .arrow)
+        for rect in arrowRects { addCursorRect(rect, cursor: .arrow) }
+    }
+
+    // The control whose menu is shown still shows the hand, though the click on it lands here.
+    override func cursorUpdate(with event: NSEvent) {
+        if let host, host.liveControl(at: host.convert(event.locationInWindow, from: nil)) != nil {
+            NSCursor.pointingHand.set()
+        } else {
+            super.cursorUpdate(with: event)
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -382,4 +455,23 @@ private final class ClickCatcher: NSView {
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func scrollWheel(with event: NSEvent) {}
+}
+
+extension NSRect {
+    /// What is left of the rect without `holes`, as rects that do not overlap.
+    fileprivate func subtracting(_ holes: [NSRect]) -> [NSRect] {
+        holes.reduce([self]) { pieces, hole in pieces.flatMap { $0.subtracting(hole) } }
+    }
+
+    /// What is left of the rect without `hole`: the bands above and below it and the pieces beside it.
+    private func subtracting(_ hole: NSRect) -> [NSRect] {
+        let hole = intersection(hole)
+        guard !hole.isEmpty else { return [self] }
+        return [
+            NSRect(x: minX, y: minY, width: width, height: hole.minY - minY),
+            NSRect(x: minX, y: hole.maxY, width: width, height: maxY - hole.maxY),
+            NSRect(x: minX, y: hole.minY, width: hole.minX - minX, height: hole.height),
+            NSRect(x: hole.maxX, y: hole.minY, width: maxX - hole.maxX, height: hole.height),
+        ].filter { !$0.isEmpty }
+    }
 }
