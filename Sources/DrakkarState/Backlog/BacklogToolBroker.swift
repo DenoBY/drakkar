@@ -143,7 +143,7 @@ final class BacklogToolBroker {
         case .failure(let error): return .error(error.message)
         }
         let backlog = caller.backlog
-        guard let before = backlog.task(update.number) else { return .error(Self.message(.noTask(update.number))) }
+        guard backlog.task(update.number) != nil else { return .error(Self.message(.noTask(update.number))) }
         var projects: [String]?
         if let asked = update.projects {
             switch Self.projects(asked, in: caller.project) {
@@ -154,6 +154,8 @@ final class BacklogToolBroker {
         // Read before any change: the call changes all it asks for or nothing.
         let head = update.status == .done && caller.workspace.isMain ? await self.head(of: caller) : nil
         // Re-check after await: Start agent may have begun on the task meanwhile.
+        // Read after the await: the user may have put the task in Done meanwhile.
+        let wasDone = backlog.task(update.number)?.status == .done
         if update.status == .inProgress, caller.project.isStartingBacklogTask(update.number) {
             return .error(Self.startingMessage(update.number))
         }
@@ -168,7 +170,7 @@ final class BacklogToolBroker {
         } catch {
             return .error(Self.message(error))
         }
-        if update.status == .done, before.status != .done, let done = backlog.task(update.number) {
+        if update.status == .done, !wasDone, let done = backlog.task(update.number) {
             tell(.done, of: [BacklogNotice.Item(task: done)], by: caller)
         }
         await backlog.flush()
@@ -176,7 +178,7 @@ final class BacklogToolBroker {
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: json(of: task, for: caller, withBody: false)))
     }
 
-    /// Deletes a task to the trash of this session, as the user's Delete: the notice's Undo puts it back.
+    /// Deletes a task as the user's Delete does: the notice's Undo puts it back where it was.
     private func delete(_ arguments: [String: LSPAny], for caller: Caller) async -> MCPToolResult {
         let number: Int
         switch BacklogToolArguments.number(arguments) {

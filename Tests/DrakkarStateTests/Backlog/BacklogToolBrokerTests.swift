@@ -370,4 +370,27 @@ struct BacklogToolBrokerTests {
         app.undoBacklogNotice(undo)
         #expect(try fixture.backlog.tasks.map(\.number) == [3, 2, 1])
     }
+
+    @Test("A Delete told only in the background shows its Undo in the window once Drakkar is in front again")
+    func missedUndoOnActivation() async throws {
+        let fixture = try await fixture()
+        let app = fixture.disk.app
+        await add(fixture)
+        await add(fixture, "Export as CSV")
+        app.notices = []
+        app.isActive = false
+        _ = await fixture.call(BacklogMCPTools.backlogDelete, ["number": 1])
+        _ = await fixture.call(BacklogMCPTools.backlogUpdate, ["number": 2, "status": "done"])
+        #expect(app.notices.isEmpty)
+
+        app.isActive = true
+        let undo = try #require(app.notices.first)
+        #expect(app.notices.map(\.title) == ["Task deleted"])
+        #expect(try #require(undo.lifetime) <= .seconds(120))
+        app.isActive = false
+        app.isActive = true
+        #expect(app.notices.count == 1)
+        app.undoBacklogNotice(undo)
+        #expect(try fixture.backlog.tasks.map(\.number) == [2, 1])
+    }
 }

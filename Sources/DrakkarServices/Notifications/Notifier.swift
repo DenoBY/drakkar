@@ -105,6 +105,8 @@ package actor UserNotifier: Notifier {
     private var identifiers: [String: Set<String>] = [:]
     /// Notices → the request identifier of their latest post, which the next post of the notice replaces.
     private var noticePosts: [UUID: String] = [:]
+    /// Notices → how many posts of them started, so a post that ends after a later one takes itself back.
+    private var noticeStarts: [UUID: Int] = [:]
     /// Tabs → how many times they were cleared, so a post still being added when its tab was
     /// cleared takes its banner back.
     private var clears: [String: Int] = [:]
@@ -147,6 +149,10 @@ package actor UserNotifier: Notifier {
     package func post(_ notification: AgentNotification) async {
         let identifier = Self.newIdentifier(of: notification.tabID)
         let clearsBefore = clears[notification.tabID, default: 0]
+        let start = notification.notice.map { notice in
+            noticeStarts[notice, default: 0] += 1
+            return noticeStarts[notice, default: 0]
+        }
         let request = UNNotificationRequest(
             identifier: identifier,
             content: Self.content(for: notification),
@@ -167,11 +173,18 @@ package actor UserNotifier: Notifier {
             center.removePendingNotificationRequests(withIdentifiers: [identifier])
             return
         }
+        if let notice = notification.notice {
+            // Re-check after await: a later post of the notice, with more in it, may have started meanwhile.
+            guard start == noticeStarts[notice] else {
+                center().removeDeliveredNotifications(withIdentifiers: [identifier])
+                return
+            }
+            if let earlier = noticePosts.updateValue(identifier, forKey: notice) {
+                center().removeDeliveredNotifications(withIdentifiers: [earlier])
+            }
+        }
         playSound()
         identifiers[notification.tabID, default: []].insert(identifier)
-        if let notice = notification.notice, let earlier = noticePosts.updateValue(identifier, forKey: notice) {
-            center().removeDeliveredNotifications(withIdentifiers: [earlier])
-        }
         guard notification.kind.countsInBadge else { return }
         posts += 1
         pending[notification.tabID] = posts
@@ -184,6 +197,10 @@ package actor UserNotifier: Notifier {
         clears[tabID, default: 0] += 1
         let known = identifiers.removeValue(forKey: tabID) ?? []
         let all = known.union(delivered.filter { Self.tab(of: $0) == tabID })
+        for (notice, identifier) in noticePosts where all.contains(identifier) {
+            noticePosts[notice] = nil
+            noticeStarts[notice] = nil
+        }
         if !all.isEmpty {
             let center = center()
             center.removeDeliveredNotifications(withIdentifiers: Array(all))

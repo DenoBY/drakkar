@@ -118,18 +118,32 @@ extension AppStore {
     /// - Returns: False when the notice is not one of this run's.
     func openBacklogNotification(_ id: UUID) -> Bool {
         guard let index = backlogNotices.firstIndex(where: { $0.id == id }) else { return false }
+        showBacklog(of: backlogNotices[index])
+        if backlogNotices[index].change == .deleted { showUndo(at: index) }
+        return true
+    }
+
+    /// Shows in the window the Undo of the Deletes only a macOS notification told of, once Drakkar is in front
+    /// again: clearing the notifications of the tab the user looks at would take that Undo away.
+    func showMissedBacklogUndos() {
+        for index in backlogNotices.indices where backlogNotices[index].change == .deleted {
+            if backlogNotices[index].shownAs == nil { showUndo(at: index) }
+        }
+    }
+
+    /// Shows the notice of a Delete with its Undo in its project's window for the time Undo has left, unless it
+    /// is on screen.
+    private func showUndo(at index: Int) {
         var notice = backlogNotices[index]
-        showBacklog(of: notice)
-        guard notice.change == .deleted, notice.shownAs.map({ shown in notices.contains { $0.id == shown } }) != true,
+        guard notice.shownAs.map({ shown in notices.contains { $0.id == shown } }) != true,
             let project = project(at: notice.projectRoot), let window = window(of: project)
-        else { return true }
+        else { return }
         let left = notice.changedAt + notice.lifetime - ContinuousClock.now
-        guard left > .zero else { return true }
+        guard left > .zero else { return }
         let shown = shownNotice(of: notice, tabID: notice.tabID, windowID: window.id, lifetime: left)
         notice.shownAs = shown.id
         backlogNotices[index] = notice
         notices = Self.adding(shown, to: notices)
-        return true
     }
 
     private func showBacklog(of notice: BacklogNotice) {

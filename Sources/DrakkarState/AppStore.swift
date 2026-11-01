@@ -88,7 +88,10 @@ package final class AppStore {
     @ObservationIgnored private var notifiedPanes: [String: UUID] = [:]
     /// Whether Drakkar is the active app; the UI keeps it current.
     package var isActive = true {
-        didSet { visibilityChanged() }
+        didSet {
+            if isActive, !oldValue { showMissedBacklogUndos() }
+            visibilityChanged()
+        }
     }
     /// The key window; the UI keeps it current.
     package var keyWindowID: UUID? {
