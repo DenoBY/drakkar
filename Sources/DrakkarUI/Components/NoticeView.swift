@@ -52,7 +52,8 @@ package final class NoticeView: Surface {
         case historyRow(time: String?, isMissed: Bool, isPinned: Bool)
     }
 
-    private let style: Style
+    /// Where the notice is drawn; a row whose time or ring changes is drawn anew.
+    let style: Style
     package private(set) var face: NoticeFace
     private var mark: NoticeMarkView
     private let title = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)

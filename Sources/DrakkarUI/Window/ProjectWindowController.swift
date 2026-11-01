@@ -134,6 +134,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             // A click on a macOS banner of a notice asked for the window's history.
             store.historyRequestHandled()
             bringForward()
+            titleBar.showNotifications()
         }
         if store.windowToFocus == model.id {
             bringForward()
@@ -360,6 +361,11 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     /// Opens the project picker under "+" in the title bar.
     @objc package func openProjectPicker(_ sender: Any?) {
         titleBar.showProjectPicker()
+    }
+
+    /// Opens the history of notices under the bell in the title bar.
+    @objc package func showNotifications(_ sender: Any?) {
+        titleBar.showNotifications()
     }
 
     /// Opens a shell tab in the main checkout.
