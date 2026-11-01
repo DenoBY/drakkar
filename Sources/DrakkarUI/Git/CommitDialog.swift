@@ -206,7 +206,7 @@ enum CommitDialog {
             item.monoTitle = true
             item.note = copy.isMain ? "your branch" : "workspace"
             item.hint = copy.branch
-            item.isSelected = copy === store.copy
+            item.tick = copy === store.copy
             return .item(item)
         }
         let menu = PopupMenu(entries, width: GitMetrics.copyMenuWidth)

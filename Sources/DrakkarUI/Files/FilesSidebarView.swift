@@ -401,7 +401,7 @@ package final class FilesSidebarView: FlippedView {
             item.iconColor = Theme.Color.statusRemote
             item.monoTitle = true
             item.note = copy.isMain ? "your tab" : "agent"
-            item.isSelected = copy.path == store.copyPath
+            item.tick = copy.path == store.copyPath
             return .item(item)
         }
         let menu = PopupMenu(entries, width: FilesMetrics.pickerMenuWidth)

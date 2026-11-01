@@ -137,8 +137,8 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
             var item = MenuItem(title, icon: icon) { [weak store] in store?.filter.branch = filter }
             item.iconColor = iconColor
             item.note = "\(count)"
-            item.isSelected = selected == filter
-            item.noteColor = item.isSelected ? Theme.Color.textBody : Theme.Color.textMuted
+            item.tick = selected == filter
+            item.noteColor = selected == filter ? Theme.Color.textBody : Theme.Color.textMuted
             return .item(item)
         }
         let branches = listing?.branches ?? []

@@ -87,8 +87,6 @@ package struct MenuItem {
     /// Red text and icon: Delete.
     package var isDestructive = false
     package var isEnabled = true
-    /// Lit as the value a select holds, such as the active filter; menus of actions open with no row lit.
-    package var isSelected = false
     /// Picked by ↵ while no row is highlighted, in place of the first enabled row; the first ↓ or ↑
     /// highlights it, so the keyboard starts where ↵ would go.
     package var isReturnDefault = false
@@ -709,7 +707,6 @@ package final class PopupMenu: Surface, OverlayMenu {
             if view.isHidden != isHidden { view.isHidden = isHidden }
         }
         list.frame = NSRect(x: 0, y: 0, width: width, height: y)
-        joinLitRows()
         scrollView.tile()
         updateCursor()
     }
@@ -868,21 +865,6 @@ package final class PopupMenu: Surface, OverlayMenu {
         if let index, index < rows.count {
             rows[index].isHighlighted = true
             list.scrollToVisible(rows[index].frame)
-        }
-        joinLitRows()
-    }
-
-    /// Squares the corners where two lit rows touch, so they read as one shape with rounded outer
-    /// corners, as macOS joins adjacent selected rows; a divider or header between them keeps them apart.
-    private func joinLitRows() {
-        for (index, row) in rows.enumerated() {
-            let touchesAbove = index > 0 && rows[index - 1].isLit && rows[index - 1].frame.maxY == row.frame.minY
-            let touchesBelow =
-                index + 1 < rows.count && rows[index + 1].isLit && rows[index + 1].frame.minY == row.frame.maxY
-            var corners = CACornerMask.all
-            if row.isLit, touchesAbove { corners.subtract(.top) }
-            if row.isLit, touchesBelow { corners.subtract(.bottom) }
-            if row.roundedCorners != corners { row.roundedCorners = corners }
         }
     }
 
@@ -1061,9 +1043,9 @@ final class MenuRowView: Surface {
             showStar()
         }
     }
-    /// Whether the row shows the selected fill: highlighted, or the selected choice; the current one of a
-    /// list has only its semibold title.
-    var isLit: Bool { isHighlighted || item.isSelected }
+    /// Whether the row shows the selected fill: only while highlighted, under the pointer or the keys; a
+    /// choice's current value has its ✓ instead.
+    var isLit: Bool { isHighlighted }
     private let disclosure: IconView?
     private let iconView: NSView?
     private let title: TextLabel

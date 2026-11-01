@@ -22,7 +22,7 @@ struct BaseBranchMenu {
             var item = MenuItem(ref.name, icon: .branch) { onPick(ref.name) }
             item.monoTitle = true
             item.iconColor = Theme.Color.statusRemote
-            item.isSelected = ref.name == selected
+            item.tick = ref.name == selected
             if ref.name == mainBranch {
                 item.note = mainNote + " · " + String(ref.target.prefix(7))
             } else if workspaceBranches.contains(ref.name) {

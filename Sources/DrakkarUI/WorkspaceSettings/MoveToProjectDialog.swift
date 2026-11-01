@@ -61,7 +61,6 @@ package final class MoveToProjectBody: FlippedView, DialogBody {
                 self?.sharing = value
                 self?.update()
             }
-            item.isSelected = value == sharing
             item.tick = value == sharing
             return item
         }

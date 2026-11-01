@@ -856,7 +856,6 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             item.note = note
             item.noteColor = name == current ? Theme.Color.textBody : Theme.Color.textMuted
             item.tick = name == current
-            item.isSelected = name == current
             item.indent = DesignTokens.Space.s8
             return .item(item)
         }
