@@ -213,7 +213,8 @@ package nonisolated enum ReviewTreeRow: Sendable, Hashable {
     }
 
     /// The row for keyboard moves; a folder or a project is open unless its key is in `collapsed`, a group
-    /// while it is in `openUnversioned` (``unversionedGroup``).
+    /// while it is in `openUnversioned` (``unversionedGroup``). The cursor passes over a group, which a click
+    /// folds and does not select.
     package func node(collapsed: Set<String>, openUnversioned: Set<String>) -> TreeNode {
         switch self {
         case .folder(_, _, let depth, _, _):
@@ -221,7 +222,12 @@ package nonisolated enum ReviewTreeRow: Sendable, Hashable {
         case .file(_, let depth):
             TreeNode(depth: depth, isFolder: false, isExpanded: false)
         case .unversioned(_, let depth, let project):
-            TreeNode(depth: depth, isFolder: true, isExpanded: openUnversioned.contains(project ?? ""))
+            TreeNode(
+                depth: depth,
+                isFolder: true,
+                isExpanded: openUnversioned.contains(project ?? ""),
+                isSelectable: false
+            )
         case .project:
             TreeNode(depth: 0, isFolder: true, isExpanded: !collapsed.contains(key))
         }
@@ -325,29 +331,6 @@ package nonisolated enum ReviewTree {
                 }
             }
         )
-    }
-
-    /// Closes the folders of the UNVERSIONED group the first time they show, so opening the group does not
-    /// bring a wall of untracked files; the folders on the way to `reveal` stay open.
-    ///
-    /// - Parameters:
-    ///   - untracked: The untracked files, the group's content.
-    ///   - keyPrefix: What goes before a folder's path in the keys of `collapsed`.
-    ///   - reveal: The picked untracked file, if any.
-    ///   - seen: Keys already decided; the user's later folding is not touched.
-    ///   - collapsed: Keys of the closed folders.
-    package static func foldNewFolders(
-        of untracked: [ReviewFile],
-        keyPrefix: String,
-        reveal: String?,
-        seen: inout Set<String>,
-        collapsed: inout Set<String>
-    ) {
-        for row in folderRows(untracked) {
-            guard case .folder(let path, _, _, _, _) = row, seen.insert(keyPrefix + path).inserted else { continue }
-            if let reveal, reveal.hasPrefix(path + "/") { continue }
-            collapsed.insert(keyPrefix + path)
-        }
     }
 
     /// Opens the folders of the UNVERSIONED group on the way to the untracked file `path`.

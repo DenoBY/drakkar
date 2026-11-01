@@ -81,4 +81,18 @@ struct TreeNavigationTests {
         #expect(step(.last, nil) == .move(to: 9))
         #expect(TreeNavigation.step(.down, from: 0, in: []) == nil)
     }
+
+    @Test("Arrows pass over the UNVERSIONED group, which a click does not select either")
+    func passOverTheGroup() {
+        let untracked = ReviewFile(path: "src/new.py", kind: .untracked, additions: 1, deletions: 0)
+        // 0 README.md  1 UNVERSIONED  2 src  3 new.py
+        let rows = ReviewTree.groupedRows([file("README.md"), untracked], openUnversioned: [""])
+        let open = rows.map { $0.node(collapsed: [], openUnversioned: [""]) }
+        #expect(TreeNavigation.step(.down, from: 0, in: open) == .move(to: 2))
+        #expect(TreeNavigation.step(.up, from: 2, in: open) == .move(to: 0))
+        #expect(TreeNavigation.step(.left, from: 2, in: open) == .collapse(2))
+        let closed = rows.prefix(2).map { $0.node(collapsed: [], openUnversioned: []) }
+        #expect(TreeNavigation.step(.down, from: 0, in: closed) == nil)
+        #expect(TreeNavigation.step(.last, from: nil, in: closed) == .move(to: 0))
+    }
 }

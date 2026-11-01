@@ -45,8 +45,6 @@ final class CheckTree: FlippedView {
     private var conflicted: [String: String] = [:]
     /// Keys of folded rows: ``Row/key``.
     private var collapsed: Set<String> = []
-    /// Keys of the folders of a section with its own fold already closed on arrival.
-    private var seenFolders: Set<String> = []
     private var rows: [Row] = []
     /// Key of the current row; the selected file's until the keyboard or a click moves it.
     private var cursor: String?
@@ -152,16 +150,6 @@ final class CheckTree: FlippedView {
             let root = Row.root(section: index)
             rows.append(root)
             guard isOpen(root) else { continue }
-            if section.isOpen != nil {
-                // A section the owner folds is UNVERSIONED: its folders open closed.
-                ReviewTree.foldNewFolders(
-                    of: section.files,
-                    keyPrefix: root.key,
-                    reveal: section.files.first { $0.path == selected }?.path,
-                    seen: &seenFolders,
-                    collapsed: &collapsed
-                )
-            }
             let folded = Set(
                 collapsed.compactMap { key in key.hasPrefix(root.key) ? String(key.dropFirst(root.key.count)) : nil }
             )

@@ -134,7 +134,7 @@ struct ChangedFilesTreeTests {
         #expect(labels(of: tree) == ["src", "top.swift · modified"])
     }
 
-    @Test("Selecting an untracked file in a closed UNVERSIONED folder opens the folder and lights the file")
+    @Test("UNVERSIONED opens with its folders open; selecting an untracked file lights it")
     func selectedUntrackedOpens() throws {
         let files = [
             file("a.swift"),
@@ -144,7 +144,7 @@ struct ChangedFilesTreeTests {
         let tree = ChangedFilesTree(frame: NSRect(x: 0, y: 0, width: 280, height: 0))
         window.contentView?.addSubview(tree)
         tree.show(files, selected: "a.swift", openUnversioned: [""])
-        #expect(rows(of: tree).count == 3)
+        #expect(rows(of: tree).count == 5)
         tree.show(files, selected: "new/x.txt", openUnversioned: [""])
         #expect(rows(of: tree).count == 5)
         #expect(lit(in: tree) == ["new/x.txt · not in git"])
