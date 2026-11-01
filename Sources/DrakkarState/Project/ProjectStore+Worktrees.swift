@@ -126,7 +126,6 @@ extension ProjectStore {
             let gone = workspaces.filter { !kept.contains(PathKey.normalized($0.path)) }
             workspaces = lists.workspaces
             for workspace in gone { forgetWorkspaceState(at: workspace.path) }
-            restartSessionCount()
         }
         if lists.agents.mapValues({ $0.map(\.path) }) != agentWorktrees.mapValues({ $0.map(\.path) }) {
             agentWorktrees = lists.agents
@@ -177,7 +176,6 @@ extension ProjectStore {
             model.rename(app?.preferences(for: project.root).workspaceNames[key])
             workspaces.append(model)
         }
-        restartSessionCount()
         rebuildWorkspaceTree()
         return model
     }
@@ -735,7 +733,6 @@ extension ProjectStore {
             recordInBacklog(.deleted(workspace: key, batch: nil))
             workspaces.removeAll { $0 === copy }
             forgetWorkspaceState(at: copy.path)
-            restartSessionCount()
             rebuildWorkspaceTree()
             updatePreferences { $0.workspaceNames[key] = nil }
         }

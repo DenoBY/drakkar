@@ -238,6 +238,14 @@ package enum WorkMode: String, Sendable, Hashable, CaseIterable {
     case files
     /// The project's backlog of tasks.
     case backlog
+
+    /// Whether the mode has a side panel next to the rail; Sessions and Backlog fill the window.
+    package var hasPanel: Bool {
+        switch self {
+        case .workspaces, .review, .files: true
+        case .sessions, .backlog: false
+        }
+    }
 }
 
 /// A name being edited in place.

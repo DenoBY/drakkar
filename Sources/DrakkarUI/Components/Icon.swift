@@ -3,7 +3,7 @@ import DrakkarCore
 
 /// Interface icons: SVG paths on a 24-point grid, drawn as strokes; a solid one is filled.
 package enum Icon: Sendable, CaseIterable {
-    case sidebar, splitRight, splitDown, plus, minus, chevronDown, chevronRight, terminal, search, more
+    case splitRight, splitDown, plus, minus, chevronDown, chevronRight, terminal, search, more
     case folder, folderOpen, file, branch, star, commit, sessions, workspaces, review, close, merge, push, pullRequest
     case currentBranch, currentBranchFavourite
     case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note, check, rollback, closeOthers
@@ -14,7 +14,6 @@ package enum Icon: Sendable, CaseIterable {
     /// SVG path data on the 24×24 grid.
     package var pathData: String {
         switch self {
-        case .sidebar: Self.frame + "M9 4v16"
         case .splitRight: Self.frame + "M12 4v16"
         case .splitDown: Self.frame + "M3 12h18"
         case .plus: "M12 5v14M5 12h14"

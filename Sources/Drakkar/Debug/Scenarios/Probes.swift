@@ -128,6 +128,28 @@ struct UIProbe {
         return row
     }
 
+    /// The button of the mode rail that VoiceOver names `name`, such as `Workspaces`.
+    func railButton(_ name: String, in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
+        let buttons = views(in: window).compactMap { $0 as? ModeRail }.flatMap(Self.subtree)
+            .filter { $0.isAccessibilityElement() && $0.accessibilityRole() == .button && Self.isOnScreen($0) }
+        guard let button = buttons.first(where: { $0.accessibilityLabel() == name }) else {
+            throw ScenarioCheckFailure(
+                expected: "a rail button “\(name)”",
+                actual: "rail buttons: \(buttons.compactMap { $0.accessibilityLabel() }.joined(separator: " | "))"
+            )
+        }
+        return button
+    }
+
+    /// The status dot on the rail button named `name`; `.hidden` while it draws nothing.
+    func railDot(of name: String, in window: NSWindow) throws(ScenarioCheckFailure) -> DotStyle {
+        let button = try railButton(name, in: window)
+        guard let dot = Self.subtree(button).lazy.compactMap({ $0 as? StatusDotView }).first else {
+            throw ScenarioCheckFailure(expected: "a status dot on the rail button “\(name)”", actual: "none")
+        }
+        return dot.isHiddenOrHasHiddenAncestor ? .hidden : dot.style
+    }
+
     /// The chip on top of Review's sidebar that opens the list of targets.
     func reviewTargetChip(in window: NSWindow) throws(ScenarioCheckFailure) -> ReviewTargetChip {
         guard let chip = views(in: window).compactMap({ $0 as? ReviewTargetChip }).first else {

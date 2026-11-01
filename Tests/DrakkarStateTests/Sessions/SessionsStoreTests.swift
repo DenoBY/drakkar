@@ -433,16 +433,6 @@ struct SessionsStoreTests {
         store.pause()
     }
 
-    @Test("The Sessions mode count leaves out sdk sessions")
-    func countWithoutSDK() async {
-        let harness = SessionsHarness()
-        harness.sessions.summaries.withLock {
-            $0 = [summary("a", in: harness.folder("")), summary("tool", in: harness.folder(""), isHeadless: true)]
-        }
-        let project = await harness.open()
-        #expect(await eventually { project.sessionCount == 1 })
-    }
-
     @Test("Picking the checkout's branch narrows 19 of 19 to its sessions, workspaces apart")
     func pickCurrentBranch() async {
         let harness = SessionsHarness(workspaces: ["ws-1"], branch: "feature/ai-tokens")

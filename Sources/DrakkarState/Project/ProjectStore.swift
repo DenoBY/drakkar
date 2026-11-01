@@ -57,9 +57,6 @@ package final class ProjectStore: Identifiable {
     package internal(set) var inProgress: GitOperation?
     /// Setup script of the last workspace made with options, offered again next time.
     package internal(set) var setupCommand: String?
-    /// Interactive sessions of the agent that ran in the project, for the Sessions mode item.
-    package internal(set) var sessionCount = 0
-
     package var mode: WorkMode = .workspaces
     /// The Branch filter All N sessions… of the row menu asked for; the Sessions mode takes it when
     /// it comes on screen.
@@ -159,7 +156,6 @@ package final class ProjectStore: Identifiable {
     /// written once and tried again after a failure.
     @ObservationIgnored var excludedLocationFolder: String?
     @ObservationIgnored var commonDir: URL?
-    @ObservationIgnored var sessionsTask: Task<Void, Never>?
     @ObservationIgnored var refreshTask: Task<Void, Never>?
     /// What the next git refresh reads, gathered from the requests since the last one started.
     @ObservationIgnored var pendingRefresh: GitRefreshScope?
@@ -350,7 +346,7 @@ package final class ProjectStore: Identifiable {
         AgentStatus.rollup(tabs.map(\.status))
     }
 
-    /// The most important status among the workspaces, for the Workspaces mode item.
+    /// The most important status among the workspaces.
     package var workspacesStatus: AgentStatus {
         AgentStatus.rollup(workspaces.flatMap(tabs(for:)).map(\.status))
     }
@@ -509,16 +505,28 @@ package final class ProjectStore: Identifiable {
 
     // MARK: - Mode and panels
 
-    /// Switches the work area; a folder without repositories has no Review.
+    /// Switches the work area and shows the new mode's panel; a folder without repositories has no Review.
     package func show(_ mode: WorkMode) {
         guard mode != .review || repository.hasRepositories else { return }
+        if mode != self.mode { isSidebarHidden = false }
         self.mode = mode
         app?.visibilityChanged()
         app?.scheduleSave()
     }
 
-    /// Shows or hides the sidebar (⌘B).
+    /// Switches to the mode a rail button or its shortcut picked; picking the current mode shows or
+    /// hides its panel.
+    package func pick(_ mode: WorkMode) {
+        if mode == self.mode {
+            toggleSidebar()
+        } else {
+            show(mode)
+        }
+    }
+
+    /// Shows or hides the side panel (⌘B); Sessions and Backlog have none.
     package func toggleSidebar() {
+        guard mode.hasPanel else { return }
         isSidebarHidden.toggle()
     }
 
@@ -575,7 +583,6 @@ package final class ProjectStore: Identifiable {
     func stopWatching() {
         isWatching = false
         watchTask?.cancel()
-        sessionsTask?.cancel()
         refreshTask?.cancel()
         // A closed project removes nothing by itself: no window would show the notice or its Undo.
         mergeCheckTask?.cancel()
@@ -589,7 +596,6 @@ package final class ProjectStore: Identifiable {
         folderWatchTasks.values.forEach { $0.cancel() }
         folderWatchTasks = [:]
         watchTask = nil
-        sessionsTask = nil
         refreshTask = nil
         mergeCheckTask = nil
         subagentCheckTask = nil

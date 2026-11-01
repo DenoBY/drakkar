@@ -34,7 +34,7 @@ package enum Metrics {
     package static let workspaceRowHeight = Scale.length(44)
     /// Tab rows under YOUR BRANCH.
     package static let subRowHeight = Scale.length(26)
-    /// Mode items at the top of the sidebar and the bottom panel buttons.
+    /// Rows of the Workspaces panel such as `+ New workspace`, and the bottom panel buttons.
     package static let modeRowHeight = Scale.length(32)
     /// Rows of a menu.
     package static let menuRowHeight = Scale.length(28)
@@ -78,7 +78,7 @@ package enum Metrics {
 
     /// Status dot in sidebar rows and project tabs.
     package static let dotLarge: CGFloat = 8
-    /// Status dot on inner tabs, sub-rows and mode items.
+    /// Status dot on inner tabs, sub-rows and the Workspaces button of the mode rail.
     package static let dotMedium: CGFloat = 7
     /// Status dot in pane headers.
     package static let dotSmall: CGFloat = 6

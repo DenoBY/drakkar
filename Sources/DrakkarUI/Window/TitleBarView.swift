@@ -6,7 +6,7 @@ import DrakkarState
 private enum TitleBarMetrics {
     /// A traffic light circle; the window buttons are centred on it.
     static let trafficLight: CGFloat = 12
-    /// Sidebar toggle, "+" and the branch widget.
+    /// "+", the Git log button and the branch widget.
     static let button = Scale.length(28)
     /// The branch widget at its widest: a longer name is cut in the middle.
     static let branchMaxWidth = Scale.length(360)
@@ -43,7 +43,7 @@ private enum TitleBarMetrics {
     static let recentBranches = 3
 }
 
-/// The window's title bar: traffic lights, sidebar toggle, project tabs, "+", and the branch widget.
+/// The window's title bar: traffic lights, project tabs, "+", and the branch widget.
 ///
 /// Project tabs can be dragged to reorder them, into another window's title bar, or out of every
 /// window into a new one.
@@ -54,7 +54,6 @@ package final class TitleBarView: Surface {
     private let store: AppStore
     private let hooks: WindowHooks
     private let projectList: WelcomeStore?
-    private let sidebarButton = ChromeButton(icon: .sidebar, style: .toolbar)
     private var tabs: [ProjectTabButton] = []
     /// The project tabs, scrolled sideways when they do not fit.
     private let scroller = TabScroller()
@@ -88,14 +87,13 @@ package final class TitleBarView: Surface {
         self.projectList = projectList
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.bottom]
-        sidebarButton.onPress = { [weak self] in self?.model.selectedProject?.toggleSidebar() }
         openButton.iconSize = TitleBarMetrics.openIcon
         openButton.onPress = { [weak self] in self?.showProjectPicker() }
         branchButton.onPress = { [weak self] in self?.showBranchMenu() }
         logButton.onPress = { [weak self] in self?.model.selectedProject?.toggleGitLog() }
         overflowButton.onPress = { [weak self] in self?.showAllProjectsMenu() }
         scroller.onScroll = { [weak self] in self?.needsLayout = true }
-        [sidebarButton, scroller, overflowLine, overflowButton, openButton, logButton, branchButton].forEach(addSubview)
+        [scroller, overflowLine, overflowButton, openButton, logButton, branchButton].forEach(addSubview)
         registerForDraggedTypes([Self.projectTabType])
         loop = ObservationLoop { [weak self] in self?.render() }
     }
@@ -125,10 +123,7 @@ package final class TitleBarView: Surface {
             scroller.addSubview(tab)
             return tab
         }
-        let hidden = selected?.isSidebarHidden ?? false
         let keymap = store.settings.keymap
-        sidebarButton.isOn = hidden
-        sidebarButton.toolTip = Keymap.tip(hidden ? "Show sidebar" : "Hide sidebar", command: "sidebar", in: keymap)
         openButton.toolTip = Keymap.tip("Open a project", command: "openProject", in: keymap)
         logButton.toolTip = Keymap.tip("Git log", command: "gitlog", in: keymap)
         if let selected, selected.repository.hasRepositories {
@@ -183,8 +178,7 @@ package final class TitleBarView: Surface {
             isFullScreen
             ? Metrics.trafficLightInset
             : Metrics.trafficLightInset * 2 + Metrics.trafficLightSpacing * 2 + Dims.trafficLight
-        sidebarButton.frame = NSRect(x: lightsWidth, y: buttonTop, width: Dims.button, height: Dims.button)
-        let left = lightsWidth + Dims.button + DesignTokens.Space.s8
+        let left = lightsWidth
         let branchWidth = branchButton.isHidden ? 0 : branchButton.fittingWidth
         let logRoom = logButton.isHidden ? 0 : Dims.button + Dims.logGap
         let right = bounds.width - (branchButton.isHidden ? 0 : branchWidth + DesignTokens.Space.s12 * 2) - logRoom

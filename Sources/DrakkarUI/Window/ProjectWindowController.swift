@@ -13,7 +13,7 @@ private enum WindowMetrics {
 ///
 /// It is in the responder chain, so the app menu's commands (⌘T, ⌘N, ⌘W, ⌘B, ⌘1…) land here
 /// and act on the selected project.
-package final class ProjectWindowController: NSWindowController, NSWindowDelegate {
+package final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     package let model: WindowModel
     private let store: AppStore
     private let pool: TerminalPool
@@ -489,29 +489,29 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         project?.reopenClosedTab()
     }
 
-    /// Shows or hides the sidebar (⌘B).
+    /// Shows or hides the side panel (⌘B); Sessions and Backlog have none.
     @objc package func toggleProjectSidebar(_ sender: Any?) {
         project?.toggleSidebar()
     }
 
-    /// Switches to the Workspaces mode (⌘1).
+    /// Switches to the Workspaces mode (⌘1); in it, shows or hides its panel.
     @objc package func showWorkspaces(_ sender: Any?) {
-        project?.show(.workspaces)
+        project?.pick(.workspaces)
     }
 
-    /// Switches to the Sessions mode (⌘2).
+    /// Switches to the Sessions mode (⌘2); in it, shows or hides its panel.
     @objc package func showSessions(_ sender: Any?) {
-        project?.show(.sessions)
+        project?.pick(.sessions)
     }
 
-    /// Switches to the Files mode (⌘4).
+    /// Switches to the Files mode (⌘4); in it, shows or hides its panel.
     @objc package func showFiles(_ sender: Any?) {
-        project?.show(.files)
+        project?.pick(.files)
     }
 
-    /// Switches to the Backlog mode (⌘5).
+    /// Switches to the Backlog mode (⌘5); in it, shows or hides its panel.
     @objc package func showBacklog(_ sender: Any?) {
-        project?.show(.backlog)
+        project?.pick(.backlog)
     }
 
     /// Opens Add to Backlog over the window, in any mode (⇧⌘B).
@@ -523,10 +523,14 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     /// Switches to the Review mode (⌘3) on the current copy: the active tab's in Workspaces, the shown one in Files.
     ///
-    /// In the Review mode it changes nothing: the review stays on its copy, file and line.
+    /// In the Review mode it shows or hides the panel: the review stays on its copy, file and line.
     @objc package func showReview(_ sender: Any?) {
-        guard let project, project.repository.hasRepositories, project.mode != .review else { return }
-        hooks.review?(project, hooks.currentCopy(of: project))
+        guard let project, project.repository.hasRepositories else { return }
+        if project.mode == .review {
+            project.pick(.review)
+        } else {
+            hooks.review?(project, hooks.currentCopy(of: project))
+        }
     }
 
     /// Shows or hides the Git log (⌘9).
@@ -695,8 +699,9 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             // Disabled elsewhere, so ⇧⌘←/→ stay text selection in the editor and fields.
             return project.mode == .workspaces && projectView?.workspacesArea.hasTerminalFocus == true
         case #selector(toggleProjectSidebar(_:)):
-            menuItem.title = project.isSidebarHidden ? "Show Sidebar" : "Hide Sidebar"
-            return true
+            let hasPanel = project.mode.hasPanel
+            menuItem.title = hasPanel && project.isSidebarHidden ? "Show Sidebar" : "Hide Sidebar"
+            return hasPanel
         default:
             return true
         }

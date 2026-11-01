@@ -57,6 +57,8 @@ final class TreeControls: FlippedView {
         return count * TreeControlsMetrics.button + (count - 1) * TreeControlsMetrics.gap
     }
 
+    override var fittingSize: NSSize { NSSize(width: width, height: TreeControlsMetrics.button) }
+
     /// Disables the buttons with nothing to do; the eye is crossed out while excluded folders are hidden (default)
     /// and pressed while they are shown.
     func update(_ folds: TreeFolds, canLocate: Bool = false, hidesExcluded: Bool = false) {

@@ -369,6 +369,12 @@ extension DesignTokens {
         package static var buttonLg: Double { InterfaceScale.length(Base.buttonLg) }
         /// Title bar with workspace tabs.
         package static var titlebar: Double { InterfaceScale.length(Base.titlebar) }
+        /// Width of the mode rail at the window's left edge.
+        package static var rail: Double { InterfaceScale.length(Base.rail) }
+        /// Side of a mode button on the rail.
+        package static var railButton: Double { InterfaceScale.length(Base.railButton) }
+        /// Height of the side panel's header with the mode's name.
+        package static var panelHeader: Double { InterfaceScale.length(Base.panelHeader) }
         /// Shortest a split pane can be dragged to: its header and a few terminal rows. Workspace rows are 44px (Metrics.workspaceRowHeight).
         package static var row: Double { InterfaceScale.length(Base.row) }
         /// Width of a scroller knob at rest; its corners are fully round.
@@ -387,6 +393,9 @@ extension DesignTokens {
             package static let field: Double = 34
             package static let buttonLg: Double = 38
             package static let titlebar: Double = 40
+            package static let rail: Double = 40
+            package static let railButton: Double = 28
+            package static let panelHeader: Double = 28
             package static let row: Double = 52
         }
     }

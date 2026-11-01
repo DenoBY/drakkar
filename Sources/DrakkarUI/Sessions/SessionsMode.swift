@@ -4,7 +4,7 @@ import DrakkarState
 
 /// The Sessions mode (⌘2) of the project window: the list of sessions, or one session read in place.
 ///
-/// The sidebar under the mode items stays empty; the status bar shows the mode's counts and keys.
+/// The mode has no side panel; the status bar shows the mode's counts and keys.
 package final class SessionsMode: WorkAreaProvider {
     /// One store per project, shared by its work area and status bar; the work area keeps it alive.
     private let stores = NSMapTable<ProjectStore, SessionsStore>.weakToWeakObjects()
