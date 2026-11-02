@@ -360,6 +360,12 @@ struct ScratchStoreTests {
         #expect(try #require(pane.command?.command).contains("/hooks.json"))
     }
 
+    @Test("An exit code of 0, often the login wrapper's, is not told as the program's")
+    func exitReason() {
+        #expect(ScratchStartFailure.exited(code: 0).reason == "exited")
+        #expect(ScratchStartFailure.exited(code: 3).reason == "exited with code 3")
+    }
+
     @Test("A process that ends before the agent reports did not start; after that the session ended")
     func exits() async throws {
         let fixture = try await fixture()

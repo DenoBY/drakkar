@@ -20,7 +20,8 @@ package enum ScratchStartFailure: Sendable, Hashable {
         switch self {
         case .folderNotFound(let folder):
             "folder not found: \((folder.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath)"
-        case .exited(let code): "exited with code \(code)"
+        // 0 is often the code of the `login` wrapper around the program: it says nothing about how that ended.
+        case .exited(let code): code == 0 ? "exited" : "exited with code \(code)"
         case .terminalRefused: "the terminal could not start"
         case .hooksUnavailable: "hook settings not available"
         }
