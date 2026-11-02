@@ -147,7 +147,7 @@ final class GitLogPanel: FlippedView {
             scroll.hasVerticalScroller = true
         }
         tableScroll.hasHorizontalScroller = true
-        tableScroll.scrollerRoom = .always
+        tableScroll.scrollerRoom = .sideways
         treeScroll.documentView = tree
         tableScroll.documentView = table
         tree.onClickBranch = { [weak self] row, modifiers in self?.click(row, modifiers: modifiers) }

@@ -289,8 +289,6 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         scroll.backgroundColor = Theme.Color.surfaceTerminal.nsColor
         scroll.hasVerticalScroller = true
         scroll.scrollerRoom = .always
-        // The sideways scrollers lie in this strip and take clicks there: the rows stop above it.
-        scroll.clipInsets = NSEdgeInsets(top: 0, left: 0, bottom: ScrollerMetrics.strip, right: 0)
         scroll.documentView = canvas
         scroll.contentView.postsBoundsChangedNotifications = true
         footerLine.dividers = [.bottom]
@@ -563,6 +561,12 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         let top = Dims.toolbarHeight + Dims.headerHeight
         scroll.frame = NSRect(x: 0, y: top, width: width, height: max(0, bounds.height - top))
         footerLine.frame = NSRect(x: 0, y: bounds.height - 1, width: width, height: 1)
+        canvas.setFrameSize(NSSize(width: scroll.contentSize.width, height: canvas.frame.height))
+        // The sideways scrollers lie in this strip and take clicks there: the rows stop above it.
+        let bottom = canvas.maxOffset > 0 ? ScrollerMetrics.strip : 0
+        if scroll.clipInsets.bottom != bottom {
+            scroll.clipInsets = NSEdgeInsets(top: 0, left: 0, bottom: bottom, right: 0)
+        }
         let content = scroll.contentSize
         canvas.frame = NSRect(x: 0, y: 0, width: content.width, height: max(canvas.rows.height, content.height))
         let columns = canvas.columns

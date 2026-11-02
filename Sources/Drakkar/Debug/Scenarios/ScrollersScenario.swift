@@ -29,6 +29,12 @@ enum ScrollersScenario {
             )
             return repo
         }
+        // With "Show scroll bars: Always" on this Mac the knob would not hide at rest.
+        UserDefaults.standard.setVolatileDomain(
+            UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+                .merging(["AppleShowScrollBars": "Automatic"]) { $1 },
+            forName: UserDefaults.argumentDomain
+        )
         let window = try await s.openProject(repo)
 
         try await s.step("Press ⌘5 (Files)") {

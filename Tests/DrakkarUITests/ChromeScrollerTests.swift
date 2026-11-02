@@ -87,6 +87,31 @@ struct ChromeScrollerTests {
         withExtendedLifetime(window) {}
     }
 
+    @Test("A view at its end stays there through a tile, though a tile gives the clip view its full size for a moment")
+    func tileKeepsTheEnd() {
+        let (scroll, window) = makeScroll(document: NSSize(width: 900, height: 2000), horizontal: true, room: .always)
+        let clip = scroll.contentView
+        clip.scroll(to: NSPoint(x: 900 - clip.bounds.width, y: 2000 - clip.bounds.height))
+        scroll.reflectScrolledClipView(clip)
+        let end = clip.bounds.origin
+        scroll.tile()
+        scroll.tile()
+        #expect(clip.bounds.origin == end)
+        withExtendedLifetime(window) {}
+    }
+
+    @Test("The bottom strip stays only while the document is wider than the view")
+    func bottomStripFollowsWidth() throws {
+        let (scroll, window) = makeScroll(document: NSSize(width: 288, height: 2000), horizontal: true, room: .always)
+        #expect(scroll.contentSize == NSSize(width: 288, height: 200))
+        let document = try #require(scroll.documentView)
+        document.setFrameSize(NSSize(width: 900, height: 2000))
+        #expect(scroll.contentSize == NSSize(width: 288, height: 188))
+        document.setFrameSize(NSSize(width: 288, height: 2000))
+        #expect(scroll.contentSize == NSSize(width: 288, height: 200))
+        withExtendedLifetime(window) {}
+    }
+
     @Test("With nothing to scroll it is hidden and clicks pass to the content below")
     func nothingToScroll() throws {
         let (scroll, window) = makeScroll(document: NSSize(width: 300, height: 100))
@@ -97,8 +122,8 @@ struct ChromeScrollerTests {
         withExtendedLifetime(window) {}
     }
 
-    @Test("Hidden at rest; a wheel over the content shows it thin, then it fades")
-    func wheelShowsIt() throws {
+    @Test("Hidden at rest; a scroll by the program stays quiet, a scroll by the wheel shows it thin")
+    func scrollsByProgramAndWheel() throws {
         let (scroll, window) = makeScroll(document: NSSize(width: 300, height: 2000))
         let scroller = try #require(scroll.verticalScroller as? ChromeScroller)
         #expect(scroller.look == .hidden)
@@ -107,6 +132,11 @@ struct ChromeScrollerTests {
         // A scroll by the program stays quiet.
         #expect(scroller.look == .hidden)
         #expect(scroller.doubleValue > 0)
+        let wheel = try #require(
+            CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: -40, wheel2: 0, wheel3: 0)
+        )
+        scroll.scrollWheel(with: try #require(NSEvent(cgEvent: wheel)))
+        #expect(scroller.look == .thin)
         withExtendedLifetime(window) {}
     }
 

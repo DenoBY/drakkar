@@ -6,7 +6,7 @@ enum ScrollerMetrics {
     /// The strip a scroller lies in, over the content and taking no width from it.
     static let strip = CGFloat(DesignTokens.Space.s12)
     /// The shortest knob, however long the content.
-    static let minKnob: CGFloat = 20
+    static let minKnob = Scale.length(20)
     /// How long it stays after the last scroll.
     static let fadeDelay = Duration.seconds(1)
     /// How long it takes to fade in or out.
@@ -229,7 +229,9 @@ package class ChromeScroller: NSScroller {
     /// Whether the event at hand scrolls by hand: a scroll view sets the value for any scroll, also the
     /// program's, and those stay quiet.
     private static var isUserScrolling: Bool {
-        guard let event = NSApp?.currentEvent else { return false }
+        // The last event stays current while nothing comes in: an old one says nothing about this scroll.
+        guard let event = NSApp?.currentEvent, ProcessInfo.processInfo.systemUptime - event.timestamp < 0.1
+        else { return false }
         switch event.type {
         case .scrollWheel: return true
         case .keyDown: return [.pageUp, .pageDown, .home, .end].contains(event.specialKey)

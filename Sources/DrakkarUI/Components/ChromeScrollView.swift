@@ -5,25 +5,16 @@ protocol ClipWidthDocument: NSView {
     func resize(width: CGFloat)
 }
 
-/// A document view that takes a new clip width: it lays itself out again and asks its owner to as well.
-package class ClipWidthView: FlippedView, ClipWidthDocument {
-    /// Runs when the clip view narrows or widens after the owner laid the rows out.
-    var onResize: (() -> Void)?
-
-    func resize(width: CGFloat) {
-        setFrameSize(NSSize(width: width, height: frame.height))
-        needsLayout = true
-        onResize?()
-    }
-}
-
 /// What a scroll view keeps clear of its scrollers.
 package enum ScrollerRoom {
     /// Nothing: the content's own padding keeps its text off the strip, and the scroller lies over the rest.
     case none
-    /// The strips, whether or not there is anything to scroll, so the content never changes width: for text
-    /// and code that runs to the edge.
+    /// The right strip, whether or not there is anything to scroll, so the content never changes width, and the
+    /// bottom strip while the document is wider than the view: for text and code that runs to the edge.
     case always
+    /// Only the bottom strip, while the document is wider than the view: for rows that keep their text off the
+    /// right edge by themselves and scroll sideways.
+    case sideways
     /// The right strip while the document is taller than the view: for rows that run to the edge in a list
     /// that mostly fits, whose insets stay even until a scroller can show.
     case whileScrolling
@@ -47,64 +38,81 @@ package class ChromeScrollView: NSScrollView {
         didSet { tile() }
     }
 
-    /// Whether the right strip was kept clear while the document overflowed, at the last tile.
-    private var keptRoomForOverflow = false
-    /// Whether AppKit is tiling: it can tile again from inside, and only the outer tile insets the clip view.
+    /// The strips kept clear at the last tile.
+    private var keptStrips = KeptStrips(right: false, bottom: false)
+    /// Whether a tile is under way.
     private var isTiling = false
+    private var needsAnotherTile = false
+    private var isRetiling = false
+    /// Passes one tile takes at most: a document that follows the clip view settles in the second.
+    private static let tilePasses = 3
 
-    private var overflows: Bool {
-        (documentView?.frame.height ?? 0) > frame.height
+    private struct KeptStrips: Equatable {
+        let right: Bool
+        let bottom: Bool
+    }
+
+    /// The strips to keep clear for the document as it is now.
+    private var stripsNow: KeptStrips {
+        let document = documentView?.frame.size ?? .zero
+        let right: Bool
+        switch scrollerRoom {
+        case .none, .sideways: right = false
+        case .always: right = true
+        case .whileScrolling: right = document.height > frame.height
+        }
+        let shown = frame.width - clipInsets.left - clipInsets.right - (right ? ScrollerMetrics.strip : 0)
+        let roomBelow = scrollerRoom == .always || scrollerRoom == .sideways
+        let bottom = roomBelow && hasHorizontalScroller && document.width > shown
+        return KeptStrips(right: right, bottom: bottom)
     }
 
     /// `scrollWheel(with:)` only reads the position, which does not stand in the way of responsive scrolling.
     override package class var isCompatibleWithResponsiveScrolling: Bool { true }
 
     override package func scrollWheel(with event: NSEvent) {
-        let before = contentView.bounds.origin
         super.scrollWheel(with: event)
-        guard contentView.bounds.origin != before else { return }
-        (verticalScroller as? ChromeScroller)?.noteUserScrolled()
-        (horizontalScroller as? ChromeScroller)?.noteUserScrolled()
+        if event.scrollingDeltaY != 0 { (verticalScroller as? ChromeScroller)?.noteUserScrolled() }
+        if event.scrollingDeltaX != 0 { (horizontalScroller as? ChromeScroller)?.noteUserScrolled() }
     }
 
     override package func tile() {
+        // AppKit and the document's owners tile again from inside a tile: the pass under way takes that in.
         guard !isTiling else {
-            super.tile()
+            needsAnotherTile = true
             return
         }
-        let origin = contentView.bounds.origin
         isTiling = true
-        super.tile()
-        isTiling = false
-        let clip = clearedClipFrame(from: contentView.frame)
-        if clip != contentView.frame { contentView.frame = clip }
-        // `super.tile()` gave the clip view its full size for a moment, which pulls a view at its end back.
-        let kept = contentView.constrainBoundsRect(NSRect(origin: origin, size: contentView.bounds.size)).origin
-        if kept != contentView.bounds.origin {
-            contentView.setBoundsOrigin(kept)
-            reflectScrolledClipView(contentView)
+        let origin = contentView.bounds.origin
+        for _ in 0..<Self.tilePasses {
+            needsAnotherTile = false
+            super.tile()
+            // `super.tile()` gives the clip view its full size, and a document that follows it may grow for a moment.
+            clearClip()
+            if !needsAnotherTile, stripsNow == keptStrips { break }
         }
+        // The full size for a moment pulled a view at its end back.
+        let kept = contentView.constrainBoundsRect(NSRect(origin: origin, size: contentView.bounds.size)).origin
+        if kept != contentView.bounds.origin { contentView.setBoundsOrigin(kept) }
+        isTiling = false
+        reflectScrolledClipView(contentView)
         followContentWidth()
     }
 
-    /// The clip view's `frame` without the padding and what the scrollers need clear.
-    private func clearedClipFrame(from frame: NSRect) -> NSRect {
-        var clip = frame
+    /// Takes the padding and what the scrollers need clear off the clip view: the right strip first, as a document
+    /// that follows the clip view's width only then shows whether it is wider than the view.
+    private func clearClip() {
+        var clip = contentView.frame
         clip.origin.x += clipInsets.left
         clip.origin.y += clipInsets.top
         clip.size.width = max(0, clip.width - clipInsets.left - clipInsets.right)
         clip.size.height = max(0, clip.height - clipInsets.top - clipInsets.bottom)
-        switch scrollerRoom {
-        case .none:
-            break
-        case .always:
-            clip.size.width = max(0, clip.width - ScrollerMetrics.strip)
-            if hasHorizontalScroller { clip.size.height = max(0, clip.height - ScrollerMetrics.strip) }
-        case .whileScrolling:
-            keptRoomForOverflow = overflows
-            if keptRoomForOverflow { clip.size.width = max(0, clip.width - ScrollerMetrics.strip) }
-        }
-        return clip
+        if stripsNow.right { clip.size.width = max(0, clip.width - ScrollerMetrics.strip) }
+        if clip != contentView.frame { contentView.frame = clip }
+        keptStrips = stripsNow
+        guard keptStrips.bottom else { return }
+        clip.size.height = max(0, clip.height - ScrollerMetrics.strip)
+        contentView.frame = clip
     }
 
     private func followContentWidth() {
@@ -120,9 +128,11 @@ package class ChromeScrollView: NSScrollView {
 
     override package func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
-        // A document that grew or shrank past the view brings or drops the strip. Narrowed rows only get
-        // taller, so this does not flip back.
-        if scrollerRoom == .whileScrolling, overflows != keptRoomForOverflow { tile() }
+        // A document that grew or shrank past the view brings or drops a strip, once for each such change.
+        guard !isTiling, !isRetiling, stripsNow != keptStrips else { return }
+        isRetiling = true
+        tile()
+        isRetiling = false
     }
 
     override package init(frame: NSRect) {
@@ -131,6 +141,8 @@ package class ChromeScrollView: NSScrollView {
         horizontalScroller = ChromeScroller()
         // The scrollers hide themselves by what they have to scroll; AppKit's hiding would flip with the strips.
         autohidesScrollers = false
+        // AppKit's background view grows past the frame by what the clip view gives up.
+        clipsToBounds = true
     }
 
     @available(*, unavailable)
