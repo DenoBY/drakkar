@@ -269,6 +269,8 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
     /// A range of the result its code view asked to bring into sight, waiting for the layout.
     private var pendingSight: NSRange?
     private var isForwardingWheel = false
+    /// The number columns' ends in the strip the rows stop above, so the columns reach the footer.
+    private let gutterFoots = [MergeGutterFoot(), MergeGutterFoot()]
 
     var textView: CodeTextView { canvas.textView }
 
@@ -298,6 +300,7 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
             scroller.action = #selector(offsetScrollerMoved)
             addSubview(scroller)
         }
+        gutterFoots.forEach { addSubview($0, positioned: .below, relativeTo: footerLine) }
         wire()
         loadText()
         render()
@@ -579,6 +582,16 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
                 height: ScrollerMetrics.strip
             )
         }
+        for (side, foot) in zip([MergeEditorModel.Side.left, .right], gutterFoots) {
+            let span = columns.gutter(side).span
+            foot.isHidden = bottom == 0
+            foot.frame = NSRect(
+                x: span.lowerBound,
+                y: scroll.frame.maxY - ScrollerMetrics.strip,
+                width: span.upperBound - span.lowerBound,
+                height: ScrollerMetrics.strip
+            )
+        }
         placeOffsetKnobs()
         // A taller or shorter viewport moves the anchor the columns line up on.
         canvas.follow()
@@ -592,6 +605,18 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
             let caret = textView.caretFrame(at: range.location).map { $0.minY..<$0.maxY }
             if let rows = canvas.resultRows(of: range) ?? caret { showResultRows(rows) }
         }
+    }
+}
+
+/// The end of a number column below the rows, the colour of the column.
+final class MergeGutterFoot: Surface {
+    init() {
+        super.init(background: Theme.Color.surfaceChrome)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
     }
 }
 

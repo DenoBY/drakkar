@@ -273,6 +273,23 @@ struct MergeEditorSidewaysTests {
         #expect(try editor.shows(resultOffset: end))
     }
 
+    @Test("With code to scroll sideways the number columns reach the footer under the rows' strip; without, no ends")
+    func gutterFoots() throws {
+        let editor = try OpenEditor(Self.input)
+        defer { editor.window.close() }
+        let foots = OpenEditor.descendants(of: editor.dialog).compactMap { $0 as? MergeGutterFoot }
+        try #require(foots.count == 2)
+        let scrollers = OpenEditor.descendants(of: editor.dialog).compactMap { $0 as? ChromeScroller }
+            .filter { $0.frame.width > $0.frame.height }
+        let strip = try #require(scrollers.first).frame
+        for (side, foot) in zip([MergeEditorModel.Side.left, .right], foots) {
+            #expect(!foot.isHidden)
+            #expect(foot.frame.minY == strip.minY && foot.frame.maxY == strip.maxY)
+            let span = editor.columns.gutter(side).span
+            #expect(foot.frame.minX == span.lowerBound && foot.frame.maxX == span.upperBound)
+        }
+    }
+
     @Test("Lines that fit keep the code in place and the scrollers hidden")
     func shortLines() throws {
         let editor = try OpenEditor(
