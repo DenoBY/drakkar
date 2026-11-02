@@ -131,6 +131,25 @@ struct WorkspaceSettingsReadToolTests {
         #expect(settings["commands"] == "the user's own: they run without asking")
     }
 
+    @Test("A removal refuses no run_workspace_setup: the setup that still runs runs; beside a new text it is refused")
+    func removalRuns() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo mine", teardown: "echo down")
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        let run = {
+            await fixture.call(WorkspaceSettingsMCPTools.runWorkspaceSetup, ["workspace": .string(workspace.name)])
+        }
+
+        _ = await fixture.call(WorkspaceSettingsMCPTools.saveWorkspaceSettings, ["teardown": ""])
+        let ran = await run()
+        #expect(!ran.isError, "\(ran.text)")
+        #expect(ran.text.contains("mine"))
+
+        _ = await fixture.call(WorkspaceSettingsMCPTools.saveWorkspaceSettings, ["setup": "echo agent"])
+        let refused = await run()
+        #expect(refused.isError && refused.text.contains("waiting for the user's Allow"), "\(refused.text)")
+    }
+
     @Test("A removal in the project's file: the same, with the mix's new text saying the commands do not run")
     func removalWaitingInFile() async throws {
         let fixture = try await fixture { disk in
