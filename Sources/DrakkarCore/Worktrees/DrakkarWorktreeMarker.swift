@@ -73,8 +73,10 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     package var groupPortBase: Int?
     /// How many ports the block of the workspace of several repositories holds.
     package var groupPortCount: Int?
-    /// True once the worktree came back from the trash: the user wants it, so Drakkar no longer removes it by itself
-    /// when it is merged. Markers written before the field read as false.
+    /// True once the worktree came back from the trash.
+    ///
+    /// The user wants it, so Drakkar no longer removes it by itself when it is merged. Markers written before the
+    /// field read as false.
     package var cameBackFromTrash = false
 
     /// The marker format this version of Drakkar writes.

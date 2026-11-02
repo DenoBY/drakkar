@@ -33,7 +33,9 @@ extension NoticePresenter {
         var takenIn: Set<UUID> = []
         var rows: [NoticeHistoryRow] = []
         for (index, notice) in notices.enumerated() where !takenIn.contains(notice.id) {
-            let merge = notices[(index + 1)...].first { Self.isMerge($0, removedBy: notice) && !takenIn.contains($0.id) }
+            let merge = notices[(index + 1)...].first { older in
+                Self.isMerge(older, removedBy: notice) && !takenIn.contains(older.id)
+            }
             if let merge, let face = mergeRemovedFace(merge: merge, removal: notice) {
                 takenIn.insert(merge.id)
                 rows.append(row(of: notice, face: face, isMissed: notice.isMissed || merge.isMissed))

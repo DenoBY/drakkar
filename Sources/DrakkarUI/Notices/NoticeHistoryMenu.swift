@@ -27,10 +27,12 @@ private enum HistoryKey {
     static let escape: UInt16 = 53
 }
 
-/// The history behind the bell in the title bar: the unsolved problems pinned on top, then what Drakkar told,
-/// a group per project with the latest event's group first and the newest row first in each; Drakkar's own
-/// notices are the group APP. Rows that say the same one after another show as one with ×N, and a merge shows as
-/// one row with the removal of its workspace that followed (``NoticePresenter/historyRows(of:)``).
+/// The history behind the bell in the title bar.
+///
+/// The unsolved problems are pinned on top, then what Drakkar told, a group per project with the latest event's
+/// group first and the newest row first in each; Drakkar's own notices are the group APP. Rows that say the same
+/// one after another show as one with ×N, and a merge shows as one row with the removal of its workspace that
+/// followed (``NoticePresenter/historyRows(of:)``).
 ///
 /// Opening it zeroes the bell's count; closing it takes the rings off the missed rows. A link that leads
 /// somewhere closes it; after an Undo the row says `Undone` and the popover stays.

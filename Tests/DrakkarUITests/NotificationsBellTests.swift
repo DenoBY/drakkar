@@ -326,7 +326,8 @@ struct NoticeHistoryRowsTests {
         let deleted = NoticeContent.tasksDeleted([BacklogNotice.Item(task: task, index: 0)])
         let until = fixture.center.now + .seconds(120)
         for _ in 0..<2 {
-            fixture.center.post(deleted, category: nil, from: fixture.bench.store.noticeSource, in: nil, actionsLastUntil: until)
+            let source = fixture.bench.store.noticeSource
+            fixture.center.post(deleted, category: nil, from: source, in: nil, actionsLastUntil: until)
         }
         await fixture.settle()
         fixture.titleBar.showNotifications()
@@ -372,7 +373,10 @@ struct NoticeHistoryRowsTests {
         let fixture = try BellFixture()
         defer { fixture.remove() }
         fixture.postMerge("login", into: "main")
-        let failure = ProjectNotice.failure(title: "login merged into main · not removed", detail: "Delete it from Review.")
+        let failure = ProjectNotice.failure(
+            title: "login merged into main · not removed",
+            detail: "Delete it from Review."
+        )
         fixture.center.post(.project(failure), category: nil, from: fixture.bench.store.noticeSource, in: nil)
         await fixture.settle()
         fixture.titleBar.showNotifications()
