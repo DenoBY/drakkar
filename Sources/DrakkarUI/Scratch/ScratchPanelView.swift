@@ -12,8 +12,10 @@ import DrakkarTerminal
 /// Its frame reaches past the card by the resize strips. Every project window has one; the terminal goes to the
 /// one that shows the agent, and a view whose terminal left leaves it alone.
 final class ScratchPanelView: FlippedView {
-    /// Marks the control that shows and hides the panel: a press on it is no click outside, or the panel would
-    /// hide on the press and show again on the release. Set it as the control's `identifier`.
+    /// Marks the control that shows and hides the panel.
+    ///
+    /// Set it as the control's `identifier`: a press on it is no click outside, or the panel would hide on the press
+    /// and show again on the release.
     static let toggleIdentifier = NSUserInterfaceItemIdentifier("scratchToggle")
 
     /// Gives the keyboard to the project when what had it before the panel is gone.

@@ -23,7 +23,7 @@ struct LaunchEnvironment {
     /// False never asks macOS to make the app active: a scenario runs behind the user's apps, their keys
     /// stay there, and switching between them never takes the key from its window and closes its menus.
     var activatesApp = true
-    /// False keeps the speakers out of it: no notification sound and no terminal bell. Notices go on as ever.
+    /// False keeps the speakers out of it, notices going on as ever: no notification sound and no terminal bell.
     var playsSounds = true
     /// Variables set on the app's process before the shell environment is read, so the resolving shell
     /// and every pane's shell inherit them; empty for the user's launch.

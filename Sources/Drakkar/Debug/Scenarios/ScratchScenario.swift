@@ -452,6 +452,12 @@ enum ScratchScenario {
 
     // MARK: - The project's commands
 
+    private struct ProjectCommand {
+        let name: String
+        let key: String
+        let check: () -> Bool
+    }
+
     private static func projectCommands(_ run: ScratchRun) async throws {
         let (s, window, project) = (run.s, run.window, run.project)
         try await s.step("Press ⌘J") {
@@ -461,12 +467,12 @@ enum ScratchScenario {
             try s.requireTyping(into: try run.agent(), in: window)
         }
         let sidebarHidden = project.isSidebarHidden
-        let commands: [(name: String, key: String, check: () -> Bool)] = [
-            ("⌘B (sidebar)", "b", { project.isSidebarHidden != sidebarHidden }),
-            ("⌘2 (Sessions)", "2", { project.mode == .sessions }),
-            ("⌘3 (Backlog)", "3", { project.mode == .backlog }),
-            ("⌘5 (Files)", "5", { project.mode == .files }),
-            ("⌘1 (Workspaces)", "1", { project.mode == .workspaces }),
+        let commands = [
+            ProjectCommand(name: "⌘B (sidebar)", key: "b") { project.isSidebarHidden != sidebarHidden },
+            ProjectCommand(name: "⌘2 (Sessions)", key: "2") { project.mode == .sessions },
+            ProjectCommand(name: "⌘3 (Backlog)", key: "3") { project.mode == .backlog },
+            ProjectCommand(name: "⌘5 (Files)", key: "5") { project.mode == .files },
+            ProjectCommand(name: "⌘1 (Workspaces)", key: "1") { project.mode == .workspaces },
         ]
         for command in commands {
             let marker = "typed-after-\(command.key)"

@@ -3,7 +3,9 @@ import DrakkarCore
 import DrakkarState
 
 /// The header of the Scratch panel: the agent's mark and the panel's name, its status, the list of sessions, New
-/// and Hide. A drag moves the panel; a double click puts it back in its default place.
+/// and Hide.
+///
+/// A drag moves the panel; a double click puts it back in its default place.
 final class ScratchPanelHeader: Surface {
     /// What the header shows.
     struct Content {

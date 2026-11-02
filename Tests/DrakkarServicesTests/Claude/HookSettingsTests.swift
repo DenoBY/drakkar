@@ -37,7 +37,7 @@ struct HookSettingsTests {
         #expect(file["worktree"] == nil)
         #expect(file["permissions"] == nil)
         #expect(file["statusLine"] != nil)
-        let text = String(decoding: data, as: UTF8.self)
+        let text = try #require(String(bytes: data, encoding: .utf8))
         #expect(!text.contains("/reports"))
         #expect(!text.contains("asyncRewake"))
         #expect(!text.contains("mcp__"))

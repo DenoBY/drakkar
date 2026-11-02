@@ -108,6 +108,7 @@ extension ScratchScenario {
     /// - Parameters:
     ///   - run: The run.
     ///   - earlier: The sessions the agent left behind, oldest first.
+    /// - Throws: ``ScenarioCheckFailure`` when a step finds something else than it expects.
     static func history(_ run: ScratchRun, earlier: [String]) async throws {
         let (s, window) = (run.s, run.window)
         let agent = try run.agent()

@@ -84,7 +84,9 @@ extension AppStore {
     /// Starts the pane's agent, or marks the pane when the agent's program cannot be found.
     func startAgent(in pane: PaneModel, start: AgentStart) async {
         if pane === scratch.pane {
-            await startAgent(in: pane, start: start, prepare: { true }) {
+            await startAgent(in: pane, start: start) {
+                true
+            } place: {
                 guard pane === self.scratch.pane else { return nil }
                 return AgentStartPlace(
                     place: AgentLaunchPlace(
