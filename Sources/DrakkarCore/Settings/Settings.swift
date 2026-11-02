@@ -68,6 +68,8 @@ package struct Settings: Sendable, Hashable, Codable {
     package var reviewOpenMode: ReviewOpenMode = .diff
     /// Edits in the Files editor go to disk by themselves after a pause in typing.
     package var autosave = true
+    /// Rename in the Files tree asks the language servers what else must change.
+    package var updateReferencesOnRename = true
     package var shortcutsFollowKeyPosition = true
 
     // Keymap

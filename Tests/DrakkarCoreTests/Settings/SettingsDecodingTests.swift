@@ -11,6 +11,7 @@ struct SettingsDecodingTests {
     @Test("An empty object gives the defaults")
     func emptyObject() throws {
         #expect(try decode("{}") == Settings())
+        #expect(Settings().updateReferencesOnRename)
     }
 
     @Test("Saved settings decode back to the same value")
@@ -21,6 +22,7 @@ struct SettingsDecodingTests {
         settings.cursor = .bar
         settings.scrollbackLines = 500
         settings.keymap = ["newTab": "cmd+t"]
+        settings.updateReferencesOnRename = false
         let data = try JSONEncoder().encode(settings)
         #expect(try JSONDecoder().decode(Settings.self, from: data) == settings)
     }

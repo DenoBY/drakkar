@@ -87,48 +87,25 @@ package final class FilesSidebarView: FlippedView {
         let rows = store.rows
         controls.update(store.folds(of: rows), canLocate: store.active != nil, hidesExcluded: !store.showsExcluded)
         let loading = store.loadingFolders[store.copyPath] ?? []
-        var next: [TreeItem] = rows.flatMap { row -> [TreeItem] in
+        let next: [TreeItem] = rows.flatMap { row -> [TreeItem] in
             guard row.isFolder, row.isExpanded else { return [.row(row)] }
             if row.isUnreadable { return [.row(row), .unreadable(depth: row.depth + 1)] }
             guard loading.contains(row.path) else { return [.row(row)] }
             return [.row(row), .loading(depth: row.depth + 1)]
         }
-        if let folder = store.newFileFolder {
-            let parentIndex = next.firstIndex { item in
-                if case .row(let row) = item { return row.isFolder && row.path == folder }
-                return false
-            }
-            let depth: Int
-            let index: Int
-            if let parentIndex, case .row(let parent) = next[parentIndex] {
-                depth = parent.depth + 1
-                index = parentIndex + 1
-            } else {
-                depth = 0
-                index = 0
-            }
-            next.insert(.newFile(folder: folder, depth: depth), at: index)
-        }
         let activePath = store.active.flatMap { $0.copy == store.copyPath ? $0.path : nil }
         // Another tab shown, from the tree or elsewhere, brings the cursor to its file.
         if activePath != renderState.active { cursor = nil }
-        let editing = store.renaming != nil || store.newFileFolder != nil
         let state = RenderState(
             active: activePath,
-            renaming: store.renaming,
             menu: menuRow,
             current: currentID(in: rows, active: activePath),
-            hasKeyboard: hasKeyboard && !editing
+            hasKeyboard: hasKeyboard
         )
-        let editingRow = editing ? EditingRow(renaming: store.renaming, newFileFolder: store.newFileFolder) : nil
-        // Reloading while a name is typed would make its field again and lose the typing, as on
-        // every listing after a change on disk; the table catches up once the edit ends.
-        if next != items || state != renderState, editingRow == nil || editingRow != shownEditing {
+        if next != items || state != renderState {
             items = next
             renderState = state
-            shownEditing = editingRow
             table.reloadData()
-            focusEditingRow()
         }
         if let pendingReveal, pendingReveal.copy != store.copyPath || revealRow(pendingReveal.path) {
             self.pendingReveal = nil
@@ -146,7 +123,6 @@ package final class FilesSidebarView: FlippedView {
 
     private struct RenderState: Equatable {
         var active: String?
-        var renaming: String?
         var menu: String?
         /// Id of the row the keyboard is on.
         var current: String?
@@ -154,15 +130,6 @@ package final class FilesSidebarView: FlippedView {
     }
 
     private var renderState = RenderState()
-
-    /// The row whose name is being typed: a file renamed or the New file row of a folder.
-    private struct EditingRow: Equatable {
-        var renaming: String?
-        var newFileFolder: String?
-    }
-
-    /// The edited row when the table was last reloaded.
-    private var shownEditing: EditingRow?
 
     private var hasKeyboard: Bool {
         window?.firstResponder === table
@@ -199,18 +166,6 @@ package final class FilesSidebarView: FlippedView {
         scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
         scroll.reflectScrolledClipView(scroll.contentView)
         return true
-    }
-
-    private func focusEditingRow() {
-        guard store.renaming != nil || store.newFileFolder != nil else { return }
-        for index in items.indices {
-            guard let cell = table.view(atColumn: 0, row: index, makeIfNecessary: true) as? TreeCell,
-                let field = cell.field
-            else { continue }
-            table.scrollRowToVisible(index)
-            Task { @MainActor in field.beginEditing() }
-            return
-        }
     }
 
     override package func layout() {
@@ -362,7 +317,7 @@ package final class FilesSidebarView: FlippedView {
             CopyNotice.copy(store.absolutePath(row.path), as: row.isFolder ? .folderPath : .path, in: window)
         case .copyReference: CopyNotice.copy(Self.reference(row), as: .reference, in: window)
         case .reveal: TreeActions.reveal(store.absolutePath(row.path))
-        case .rename: store.beginRename(row.path)
+        case .rename: store.beginRename(row.path, isFolder: row.isFolder)
         case .delete: store.requestDelete(row)
         }
     }
@@ -373,20 +328,6 @@ package final class FilesSidebarView: FlippedView {
             return false
         }
         if let index { table.scrollRowToVisible(index) }
-    }
-
-    /// Ends a rename from the tree: the keyboard comes back to the tree, on the renamed row.
-    private func commitRename(_ row: FileTreeRow, to name: String) {
-        let parent = (row.path as NSString).deletingLastPathComponent
-        let target = parent.isEmpty ? name : parent + "/" + name
-        cursor = row.isFolder ? target + "/" : target
-        window?.makeFirstResponder(table)
-        Task { await store.rename(row.path, to: name) }
-    }
-
-    private func cancelEditing(_ cancel: () -> Void) {
-        window?.makeFirstResponder(table)
-        cancel()
     }
 
     private func showCopyMenu() {
@@ -554,8 +495,6 @@ private final class TreeTableView: NSTableView {
 /// A row of the tree table.
 private enum TreeItem: Equatable {
     case row(FileTreeRow)
-    /// The name field of New file….
-    case newFile(folder: String, depth: Int)
     /// Loading… under a folder whose first read from disk is slow.
     case loading(depth: Int)
     /// The lock line under an open folder that could not be read.
@@ -568,17 +507,7 @@ extension FilesSidebarView: NSTableViewDataSource, NSTableViewDelegate {
     }
 
     package func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        guard items.indices.contains(row) else { return FilesMetrics.treeRowHeight }
-        switch items[row] {
-        case .row(let item) where item.path == store.renaming && !item.isFolder:
-            return TreeCell.editingHeight
-        case .row(let item) where item.path == store.renaming:
-            return TreeCell.editingHeight
-        case .newFile:
-            return TreeCell.editingHeight
-        default:
-            return FilesMetrics.treeRowHeight
-        }
+        FilesMetrics.treeRowHeight
     }
 
     package func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
@@ -586,35 +515,20 @@ extension FilesSidebarView: NSTableViewDataSource, NSTableViewDelegate {
         let cell = TreeCell()
         switch items[row] {
         case .row(let item):
-            if item.path == store.renaming {
-                cell.showRename(item) { [weak self] name in
-                    self?.commitRename(item, to: name)
-                } cancel: { [weak self] in
-                    self?.cancelEditing { self?.store.cancelRename() }
-                }
-            } else {
-                let isCurrent = item.id == renderState.current
-                cell.show(
-                    item,
-                    isActive: !item.isFolder && item.path == renderState.active,
-                    highlight: isCurrent
-                        ? (renderState.hasKeyboard ? Theme.Color.surfaceSelected : Theme.Color.surfaceSelectedInactive)
-                        : nil,
-                    menuOpen: item.id == menuRow
-                )
-                cell.onMenu = { [weak self] point in
-                    guard let self else { return }
-                    self.showMenu(for: item, at: point)
-                }
-                cell.onPress = { [weak self] in self?.pressed(item) }
+            let isCurrent = item.id == renderState.current
+            cell.show(
+                item,
+                isActive: !item.isFolder && item.path == renderState.active,
+                highlight: isCurrent
+                    ? (renderState.hasKeyboard ? Theme.Color.surfaceSelected : Theme.Color.surfaceSelectedInactive)
+                    : nil,
+                menuOpen: item.id == menuRow
+            )
+            cell.onMenu = { [weak self] point in
+                guard let self else { return }
+                self.showMenu(for: item, at: point)
             }
-        case .newFile(let folder, let depth):
-            cell.showNewFile(depth: depth) { [weak store] name in
-                Task { await store?.createFile(named: name) }
-            } cancel: { [weak self] in
-                self?.cancelEditing { self?.store.cancelNewFile() }
-            }
-            _ = folder
+            cell.onPress = { [weak self] in self?.pressed(item) }
         case .loading(let depth):
             cell.showNote("Loading…", depth: depth)
         case .unreadable(let depth):
@@ -632,12 +546,10 @@ extension FilesSidebarView: NSTableViewDataSource, NSTableViewDelegate {
 ///
 /// To VoiceOver a row is a button named by its path and mark: `src/`, `.env · ignored`.
 final class TreeCell: Surface {
-    static let editingHeight = Scale.length(44)
     var onMenu: ((NSPoint) -> Void)?
-    /// What VoiceOver's press does; a note or a name field has none and is no button.
+    /// What VoiceOver's press does; a note has none and is no button.
     var onPress: (() -> Void)?
     private var spokenName: String?
-    private(set) var field: InlineRenameField?
     private let chevron = IconView(.chevronRight, size: FilesMetrics.treeChevron, color: Theme.Color.textMuted)
     private let icon = FileIconView(outlineSize: FilesMetrics.treeIcon)
     private let label = TextLabel("", font: FilesFonts.row, color: Theme.Color.textBody)
@@ -704,28 +616,6 @@ final class TreeCell: Surface {
         label.color = Theme.Color.textMuted
     }
 
-    func showRename(_ row: FileTreeRow, commit: @escaping (String) -> Void, cancel: @escaping () -> Void) {
-        depth = row.depth
-        let field = InlineRenameField(text: row.name, font: FilesFonts.row)
-        field.onCommit = commit
-        field.onCancel = cancel
-        install(field)
-    }
-
-    func showNewFile(depth: Int, commit: @escaping (String) -> Void, cancel: @escaping () -> Void) {
-        self.depth = depth
-        let field = InlineRenameField(text: "", font: FilesFonts.row)
-        field.onCommit = commit
-        field.onCancel = cancel
-        install(field)
-    }
-
-    private func install(_ field: InlineRenameField) {
-        [chevron, icon, label].forEach { $0.isHidden = true }
-        self.field = field
-        addSubview(field)
-    }
-
     static func color(of mark: GitMark?) -> RGBA? {
         switch mark {
         case .modified: Theme.Color.statusWorking
@@ -741,10 +631,6 @@ final class TreeCell: Surface {
         typealias Dims = FilesMetrics
         let height = Dims.treeRowHeight
         var x = Dims.treeLeftPadding + CGFloat(depth) * Dims.treeIndent
-        if let field {
-            field.frame = NSRect(x: x, y: 0, width: bounds.width - x - Dims.treeLeftPadding, height: bounds.height)
-            return
-        }
         chevron.frame = NSRect(
             x: x,
             y: (height - Dims.treeChevron) / 2,
@@ -787,12 +673,11 @@ final class TreeCell: Surface {
     }
 
     override func rightMouseDown(with event: NSEvent) {
-        guard field == nil else { return }
         let point = event.locationInWindow
         onMenu?(point)
     }
 
-    override func isAccessibilityElement() -> Bool { spokenName != nil && field == nil }
+    override func isAccessibilityElement() -> Bool { spokenName != nil }
 
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
 
@@ -800,7 +685,7 @@ final class TreeCell: Surface {
 
     /// Opens the file as a click does, or opens or closes the folder as its chevron does.
     override func accessibilityPerformPress() -> Bool {
-        guard field == nil, let onPress else { return false }
+        guard let onPress else { return false }
         onPress()
         return true
     }

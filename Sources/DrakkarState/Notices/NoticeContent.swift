@@ -153,6 +153,7 @@ package enum NoticeContent: Sendable, Hashable {
             // A failure with no place of its own, such as a stash a merge left, is told only here.
             case .gitInitialized, .removedMerged, .removedCopies, .failure: true
             case .done: false
+            case .fileRename(let outcome): outcome.tone == .error
             }
         case .review(let notice): Self.awaitsReaction(notice)
         case .agentFilesCarry(let carry): !carry.carry.conflicts.isEmpty
@@ -178,6 +179,7 @@ package enum NoticeContent: Sendable, Hashable {
     var defaultLifetime: NoticeLifetime {
         switch self {
         case .copied, .review(.rolledBack): .reply
+        case .project(.fileRename(let outcome)): outcome.lifetime
         default: .standard
         }
     }

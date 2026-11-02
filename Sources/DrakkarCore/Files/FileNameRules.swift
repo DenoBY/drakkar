@@ -11,6 +11,10 @@ package struct FileNameProblem: Sendable, Hashable {
 
     package var parts: [Part]
 
+    package init(parts: [Part]) {
+        self.parts = parts
+    }
+
     /// The sentence as plain text.
     package var text: String {
         parts.map { part in

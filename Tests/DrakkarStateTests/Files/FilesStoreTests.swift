@@ -148,7 +148,11 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
         }
     }
 
+    /// What every creation of a file fails with; `nil` lets them go through.
+    let failCreates = Mutex<ProjectFilesError?>(nil)
+
     func createFile(_ file: URL) async throws {
+        if let failure = failCreates.withLock({ $0 }) { throw failure }
         let path = file.path(percentEncoded: false)
         try contents.withLock {
             guard $0[path] == nil else { throw ProjectFilesError.alreadyExists(file.lastPathComponent) }
@@ -156,16 +160,26 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
         }
     }
 
+    /// What every move fails with; `nil` lets them go through.
+    let failMoves = Mutex<ProjectFilesError?>(nil)
+
     func move(_ source: URL, to destination: URL) async throws {
-        contents.withLock { files in
-            files[destination.path(percentEncoded: false)] = files.removeValue(
-                forKey: source.path(percentEncoded: false)
-            )
+        if let failure = failMoves.withLock({ $0 }) { throw failure }
+        let from = source.path(percentEncoded: false)
+        let to = destination.path(percentEncoded: false)
+        try contents.withLock { files in
+            let isTaken = files[to] != nil || files.keys.contains { $0.hasPrefix(to + "/") }
+            if isTaken, from.lowercased() != to.lowercased() {
+                throw ProjectFilesError.alreadyExists(destination.lastPathComponent)
+            }
+            for key in Array(files.keys) where key == from || key.hasPrefix(from + "/") {
+                files[to + key.dropFirst(from.count)] = files.removeValue(forKey: key)
+            }
         }
         modificationDates.withLock { dates in
-            dates[destination.path(percentEncoded: false)] = dates.removeValue(
-                forKey: source.path(percentEncoded: false)
-            )
+            for key in Array(dates.keys) where key == from || key.hasPrefix(from + "/") {
+                dates[to + key.dropFirst(from.count)] = dates.removeValue(forKey: key)
+            }
         }
     }
 

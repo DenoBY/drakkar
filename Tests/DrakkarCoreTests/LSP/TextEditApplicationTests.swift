@@ -57,11 +57,17 @@ struct TextEditApplicationTests {
         }
     }
 
-    @Test("A position past its line or the text is refused, not clamped")
+    @Test("A character past its line stands for the end of the line, in every encoding")
+    func pastTheLine() throws {
+        #expect(try apply([edit((0, 0), (0, 3), "x")], to: "ab\ncd\n") == "x\ncd\n")
+        #expect(try apply([edit((0, 99), (0, 99), "x")], to: "ab\ncd\n") == "abx\ncd\n")
+        #expect(try apply([edit((2, 0), (2, 5), "x")], to: "ab\ncd\n") == "ab\ncd\nx")
+        #expect(try apply([edit((0, 99), (0, 99), "Y")], to: "я👋", encoding: .utf8) == "я👋Y")
+        #expect(try apply([edit((0, 99), (0, 99), "Y")], to: "я👋", encoding: .utf32) == "я👋Y")
+    }
+
+    @Test("A line past the text is refused, not clamped")
     func outOfBounds() {
-        #expect(throws: TextEditFailure.outOfBounds(LSPPosition(line: 0, character: 3))) {
-            try apply([edit((0, 0), (0, 3), "x")], to: "ab\ncd\n")
-        }
         #expect(throws: TextEditFailure.outOfBounds(LSPPosition(line: 4, character: 0))) {
             try apply([edit((4, 0), (4, 0), "x")], to: "ab\ncd\n")
         }
@@ -119,9 +125,7 @@ struct TextEditApplicationTests {
         #expect(try apply([edit((1, 0), (1, 1), "X")], to: "a\r\nb\r\n") == "a\r\nX\r\n")
         #expect(try apply([edit((1, 0), (1, 1), "X")], to: "a\rb\n") == "a\rX\n")
         #expect(try apply([edit((2, 0), (2, 1), "X")], to: "a\r\rc") == "a\r\rX")
-        #expect(throws: TextEditFailure.outOfBounds(LSPPosition(line: 0, character: 2))) {
-            try apply([edit((0, 2), (0, 2), "X")], to: "a\r\nb")
-        }
+        #expect(try apply([edit((0, 2), (0, 2), "X")], to: "a\r\nb") == "aX\r\nb")
     }
 
     @Test("Text around an edit stays byte for byte: decomposed letters are not composed")

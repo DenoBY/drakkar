@@ -2,7 +2,7 @@ import Foundation
 
 /// Why a server's edits were not applied; the text is left as it was.
 package enum TextEditFailure: Error, Sendable, Hashable {
-    /// A position lies past the end of its line or the text, inside a character, or a range ends
+    /// A position lies on a line past the end of the text or inside a character, or a range ends
     /// before it starts: the server read another text than this one.
     case outOfBounds(LSPPosition)
     /// Two edits replace the same text.
@@ -13,10 +13,11 @@ package enum TextEditFailure: Error, Sendable, Hashable {
 package enum TextEditApplication {
     /// Replaces the ranges of `edits` in `text`, all of them or none.
     ///
-    /// Unlike `PositionEncoding.column(ofCharacter:in:)`, nothing is clamped: a position that does
-    /// not fit says the server's copy differs, and writing there would corrupt the file. The one
-    /// position past the last line that counts is `{line: lineCount, character: 0}`, the end of the
-    /// text. Lines end with `\n`, `\r\n` or `\r`, as the specification counts them.
+    /// A character past the end of its line stands for the end of the line, as the specification has
+    /// it. Nothing else is forgiven: a line past the text or a position inside a character says the
+    /// server's copy differs, and writing there would corrupt the file. The one position past the last
+    /// line that counts is `{line: lineCount, character: 0}`, the end of the text. Lines end with `\n`,
+    /// `\r\n` or `\r`, as the specification counts them.
     ///
     /// - Parameters:
     ///   - edits: The edits, positions in the text as it is; inserts at one place keep their order.
@@ -94,7 +95,7 @@ package enum TextEditApplication {
             counted += encoding.width(of: scalar)
             offset += scalar.utf16.count
         }
-        guard counted == position.character else { throw .outOfBounds(position) }
+        guard counted <= position.character else { throw .outOfBounds(position) }
         return offset
     }
 }

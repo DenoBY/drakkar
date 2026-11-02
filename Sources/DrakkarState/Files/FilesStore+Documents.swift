@@ -124,10 +124,13 @@ extension FilesStore {
     /// Reads a renamed file again when its new name shows it another way, as a picture or as text.
     ///
     /// A tab with edits not on disk keeps its text: reading the file again would lose them.
-    func renamed(_ document: EditorDocument, wasViewOnly: Bool) {
+    ///
+    /// - Returns: Whether the file is read again, which puts it on its new name's language server too.
+    @discardableResult
+    func renamed(_ document: EditorDocument, wasViewOnly: Bool) -> Bool {
         guard (document.pictureKind?.isViewOnly == true) != wasViewOnly, !document.isDirty,
             document.conflict == nil, document.diskMerge == nil
-        else { return }
+        else { return false }
         Task {
             await serialized(document) { [weak self] in
                 guard let self, self.tabs.contains(where: { $0 === document }) else { return }
@@ -140,6 +143,7 @@ extension FilesStore {
                 await self.load(document)
             }
         }
+        return true
     }
 
     /// True for bytes that read as a binary file, not as text in another encoding or too large.

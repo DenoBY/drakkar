@@ -40,7 +40,7 @@ extension FilesStore {
     /// Crashes within three minutes after which a server is no longer started by itself.
     package static var crashLimit: Int { ServerCrashes.limit }
 
-    private var servers: any LanguageServerProvider {
+    var servers: any LanguageServerProvider {
         if let languageServers { return languageServers }
         let root = project?.project.root ?? copyPath
         let provider = filesServices.languageServers(root)
@@ -318,7 +318,7 @@ extension FilesStore {
         return tabs.contains { $0.languageStatus.isOff }
     }
 
-    private var serversAllowed: Bool {
+    var serversAllowed: Bool {
         project?.languageServersAllowed ?? false
     }
 
@@ -343,6 +343,7 @@ extension FilesStore {
         countedCrashes = [:]
         // Crashes before Revoke do not count toward the limit after the next Start.
         serverCrashes = ServerCrashes()
+        renameWait?.finish()
         for document in tabs {
             guard let name = document.languageStatus.runningServerName else { continue }
             document.syncTask?.cancel()

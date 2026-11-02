@@ -46,6 +46,15 @@ final class FakeSession: LanguageServerSession, Sendable {
     let willRenames = Mutex<[[FileRename]]>([])
     /// The renames the server was told about, in order.
     let didRenames = Mutex<[[FileRename]]>([])
+    /// While true, `workspace/willRenameFiles` waits for ``willRenamePause`` or its task's cancel.
+    let holdsWillRename = Mutex(false)
+    let willRenamePause = HeldPauses()
+    /// Questions about a rename whose task was cancelled, as `$/cancelRequest` goes out.
+    let cancelledWillRenames = Mutex(0)
+    /// Where the server says it is in its life.
+    let stateAnswer = Mutex(LanguageServerState.ready)
+    /// The paths closed on the server, in order.
+    let closed = Mutex<[String]>([])
 
     init(key: LanguageServerKey, serial: Int, coloursDocuments: Bool = false) {
         self.key = key
@@ -71,7 +80,7 @@ final class FakeSession: LanguageServerSession, Sendable {
         capabilities.didRenameFilters = didRenameFilters.withLock { $0 }
         return capabilities
     }
-    func state() async -> LanguageServerState { .ready }
+    func state() async -> LanguageServerState { stateAnswer.withLock { $0 } }
     func isAlive() async -> Bool { alive.withLock { $0 } }
     func synchronize(path: String, text: String) async throws {
         guard alive.withLock({ $0 }) else { throw LSPError.notRunning }
@@ -79,7 +88,7 @@ final class FakeSession: LanguageServerSession, Sendable {
         texts.withLock { $0[path] = text }
     }
     func save(path: String) async throws {}
-    func close(path: String) async throws {}
+    func close(path: String) async throws { closed.withLock { $0.append(path) } }
     func completion(path: String, at position: BufferPosition, trigger: CompletionTriggerKind, character: String?)
         async throws -> CompletionList
     {
@@ -139,6 +148,11 @@ final class FakeSession: LanguageServerSession, Sendable {
     func willRenameFiles(_ renames: [FileRename]) async throws -> WorkspaceEdit {
         guard alive.withLock({ $0 }) else { throw LSPError.notRunning }
         willRenames.withLock { $0.append(renames) }
+        if holdsWillRename.withLock({ $0 }) { await willRenamePause.wait(.zero) }
+        if Task.isCancelled {
+            cancelledWillRenames.withLock { $0 += 1 }
+            throw CancellationError()
+        }
         return willRenameAnswer.withLock { $0 }
     }
     func didRenameFiles(_ renames: [FileRename]) async throws {
@@ -192,6 +206,9 @@ final class HeldPauses: Sendable {
 
     /// The pauses asked for, in order.
     var requested: [Duration] { state.withLock { $0.requested } }
+
+    /// True while a pause waits for ``release()``.
+    var isWaiting: Bool { state.withLock { !$0.waiting.isEmpty } }
 
     /// Returns once the test lets this pause go, or its restart is cancelled.
     func wait(_ pause: Duration) async {

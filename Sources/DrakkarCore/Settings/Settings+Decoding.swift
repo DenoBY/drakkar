@@ -13,7 +13,7 @@ extension Settings {
         case statusLineSegments, defaultFlow
         case worktreesFolder, branchPrefix, branchTypes, deleteBranchWhenMerged, fetchIntervalMinutes
         case agentsCanCreateWorkspaces
-        case reviewOpenMode, autosave, shortcutsFollowKeyPosition
+        case reviewOpenMode, autosave, updateReferencesOnRename, shortcutsFollowKeyPosition
         case keymap
     }
 
@@ -104,6 +104,7 @@ extension Settings {
         values.update(&agentsCanCreateWorkspaces, .agentsCanCreateWorkspaces)
         values.update(&reviewOpenMode, .reviewOpenMode)
         values.update(&autosave, .autosave)
+        values.update(&updateReferencesOnRename, .updateReferencesOnRename)
         values.update(&shortcutsFollowKeyPosition, .shortcutsFollowKeyPosition)
         values.update(&keymap, .keymap)
         let agentValues = try decoder.container(keyedBy: AgentKey.self)
@@ -150,6 +151,7 @@ extension Settings {
         try values.encode(agentsCanCreateWorkspaces, forKey: .agentsCanCreateWorkspaces)
         try values.encode(reviewOpenMode, forKey: .reviewOpenMode)
         try values.encode(autosave, forKey: .autosave)
+        try values.encode(updateReferencesOnRename, forKey: .updateReferencesOnRename)
         try values.encode(shortcutsFollowKeyPosition, forKey: .shortcutsFollowKeyPosition)
         try values.encode(keymap, forKey: .keymap)
         var agentValues = encoder.container(keyedBy: AgentKey.self)

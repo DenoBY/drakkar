@@ -2,11 +2,12 @@ import DrakkarCore
 import Foundation
 
 extension ProjectNotice {
-    /// The switches in Settings that tell about it.
-    var category: NoticeCategory {
+    /// The switches in Settings that tell about it; `nil` for a reply to the user's own action, which always shows.
+    var category: NoticeCategory? {
         switch self {
         case .removedMerged, .removedCopies: .projectChanged
         case .gitInitialized, .failure, .done: .gitReview
+        case .fileRename: nil
         }
     }
 }
@@ -16,7 +17,7 @@ extension ProjectStore {
     ///
     /// A member of a folder of several repositories has no window: it posts nothing, and tells what matters
     /// through its folder's store.
-    func post(_ content: NoticeContent, category: NoticeCategory) {
+    func post(_ content: NoticeContent, category: NoticeCategory?) {
         guard owner == nil, let app else { return }
         app.noticeCenter.post(content, category: category, from: noticeSource, in: app.projectNoticeWindow(of: self))
     }

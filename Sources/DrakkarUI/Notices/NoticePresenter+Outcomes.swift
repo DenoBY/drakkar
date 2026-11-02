@@ -59,6 +59,11 @@ extension NoticePresenter {
         case .removedCopies(let title, let detail, let undo):
             face = NoticeFace(mark: .dot(.done), title: title, text: detail)
             face.links = links(undoRemoval(undo, in: project, of: notice), of: notice, inHistory)
+        case .fileRename(let outcome):
+            let text = [outcome.text, outcome.note].compactMap(\.self).joined(separator: "\n")
+            face = NoticeFace(mark: Self.mark(of: outcome.tone), title: outcome.title, text: text)
+            face.tab = "Files"
+            face.alert = outcome.alert
         }
         if let project { face.onClick = showsProject(project) }
         return face
