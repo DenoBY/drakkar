@@ -14,7 +14,7 @@ import Foundation
 /// to type; a dropped final line break is a removal under the last line and a note in Review's diff;
 /// Rollback… in the tree's menu takes a file back; Rename… there opens a popup over the window, says in red when the
 /// name is taken and renames on disk with ↵, the tree's rows keeping their height; Esc leaves the name alone and the
-/// keyboard goes back to the tree; New file… on a folder creates a file on its typed path and opens it.
+/// keyboard goes back to the tree; New file… on a folder creates a file on its typed path and opens it, the keyboard in its editor.
 enum FilesEditorScenario {
     static let notes = "notes.txt"
     static let cart = "src/cart.py"
@@ -628,7 +628,8 @@ enum FilesEditorScenario {
                 rows.map { _ in heights },
                 "row heights"
             )
-            try s.check(window.firstResponder is NSTableView, "the keyboard in the tree", got: s.ui.focus(in: window))
+            let editor = try s.ui.editorText(in: window)
+            try s.check(window.firstResponder === editor, "the new file's editor focused", got: s.ui.focus(in: window))
         }
     }
 

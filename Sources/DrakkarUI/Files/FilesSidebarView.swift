@@ -124,7 +124,8 @@ package final class FilesSidebarView: FlippedView {
         render()
     }
 
-    /// Brings the keyboard back to the tree as Rename… or New file… closes, the cursor on what was renamed.
+    /// Brings the keyboard back to the tree as Rename… closes, the cursor on what was renamed, or as a form is left
+    /// with Esc; a file New file… made opens in its tab, which takes the keyboard.
     private func followNameForm() {
         let form = store.fileNameForm
         guard form !== shownNameForm else { return }
@@ -132,7 +133,8 @@ package final class FilesSidebarView: FlippedView {
         shownNameForm = form
         guard form == nil, let closed else { return }
         // Esc leaves a form typing; one still busy has applied its name.
-        if closed.isBusy, closed.kind != .new {
+        if closed.isBusy {
+            guard closed.kind != .new else { return }
             cursor = closed.kind == .directory ? closed.targetPath + "/" : closed.targetPath
         }
         window?.makeFirstResponder(table)
