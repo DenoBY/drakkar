@@ -383,12 +383,12 @@ func tabRowFit() {
     #expect(fit(169, meter: 60, background: 60) == expected(meter: true))
     // With the meter gone, nothing else stays either.
     #expect(fit(79, meter: 60, background: 60, panes: (60, 18)) == expected())
-    // Beside the work `2 panes` stays whole or goes, and whichever goes first is the work.
+    // Beside the work `2 panes` stays whole or goes first; the work going leaves it room.
     #expect(fit(170, background: 60, panes: (60, 18)) == expected(background: true, panes: .full))
     #expect(fit(169, background: 60, panes: (60, 18)) == expected(background: true))
     #expect(fit(110, background: 60, panes: (60, 18)) == expected(background: true))
     #expect(fit(100, background: 70, panes: (40, 18)) == expected(panes: .full))
-    // Without the work the count is cut down as before.
+    // Without the work the count may be cut down to a bare number.
     #expect(fit(100, panes: (60, 18)) == expected(panes: .short))
     #expect(fit(37, panes: (60, 18)) == expected())
 }

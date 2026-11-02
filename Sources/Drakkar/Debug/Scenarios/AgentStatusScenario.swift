@@ -421,14 +421,6 @@ enum AgentStatusScenario {
         await s.shot("monitor-deadline-done", of: window)
     }
 
-    /// Starts a stand-in for the claude of `pane` with a dev server in the background, and its registry file.
-    ///
-    /// The stand-in runs the server as Claude Code's Bash tool does, in a shell that `eval`s it; the registry
-    /// file gives Drakkar its pid. The server listens on the first free port of 127.0.0.1 from 18000, as a dev
-    /// server on its own port does, and ends with the stand-in.
-    ///
-    /// - Returns: The server's command, as `background_tasks` lists it.
-    @MainActor
     /// The labels on a tab's row reading `text`.
     private static func tabRowLabels(_ text: String, in window: NSWindow, s: ScenarioContext) -> [NSTextField] {
         let rows = s.ui.views(in: window).compactMap { $0 as? TabRowView }
@@ -445,6 +437,14 @@ enum AgentStatusScenario {
         try s.check(!saying.isEmpty, "a tab's row says waiting and \(work)", got: s.ui.summary(of: window))
     }
 
+    /// Starts a stand-in for the claude of `pane` with a dev server in the background, and its registry file.
+    ///
+    /// The stand-in runs the server as Claude Code's Bash tool does, in a shell that `eval`s it; the registry
+    /// file gives Drakkar its pid. The server listens on the first free port of 127.0.0.1 from 18000, as a dev
+    /// server on its own port does, and ends with the stand-in.
+    ///
+    /// - Returns: The server's command, as `background_tasks` lists it.
+    @MainActor
     private static func startServer(for pane: PaneModel, in repo: URL, s: ScenarioContext) throws -> String {
         let command = """
             /usr/bin/python3 -c 'import os, socket, time
