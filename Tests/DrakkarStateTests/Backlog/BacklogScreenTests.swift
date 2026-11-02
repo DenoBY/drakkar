@@ -142,16 +142,6 @@ struct BacklogScreenTests {
         #expect(screen.selected == 26)
     }
 
-    @Test("Deleting the selected task selects the row below, the last one the row above")
-    func deleteSelectsNeighbour() {
-        let screen = BacklogScreen()
-        screen.selected = 30
-        #expect(screen.selection(afterDeleting: 30, in: Self.tasks) == 26)
-        screen.selected = 18
-        #expect(screen.selection(afterDeleting: 18, in: Self.tasks) == 26)
-        #expect(screen.selection(afterDeleting: 31, in: Self.tasks) == 18)
-    }
-
     @Test("Nothing shown selects nothing until the task comes back; only folded Done shown selects its top row")
     func emptyAndFolded() {
         let screen = BacklogScreen()
@@ -191,6 +181,220 @@ struct BacklogScreenTests {
         screen.opened = nil
         screen.keepSelection(in: Self.tasks)
         #expect(screen.selected == 5)
+    }
+
+    @Test("A range runs from the row clicked first across groups, whichever way it goes")
+    func rangeAcrossGroups() {
+        let screen = BacklogScreen()
+        screen.selected = 30
+        screen.extend(to: 18, in: Self.tasks)
+        #expect(screen.selection == [30, 26, 18])
+        #expect(screen.cursor == 18)
+        #expect(screen.isSeveral)
+        screen.extend(to: 31, in: Self.tasks)
+        #expect(screen.selection == [31, 30])
+        #expect(screen.cursor == 31)
+    }
+
+    @Test("⌘ adds a row and takes it off, the cursor on the last still selected; the only one left stays")
+    func toggleAddsAndRemoves() {
+        let screen = BacklogScreen()
+        screen.selected = 31
+        screen.toggle(26, in: Self.tasks)
+        #expect(screen.selection == [31, 26])
+        #expect(screen.cursor == 26)
+        screen.toggle(30, in: Self.tasks)
+        #expect(screen.cursor == 30)
+        screen.toggle(30, in: Self.tasks)
+        #expect(screen.selection == [31, 26])
+        #expect(screen.cursor == 26)
+        screen.toggle(26, in: Self.tasks)
+        #expect(screen.selection == [31])
+        #expect(screen.cursor == 31)
+        #expect(!screen.isSeveral)
+        screen.toggle(31, in: Self.tasks)
+        #expect(screen.selection == [31])
+        #expect(screen.cursor == 31)
+    }
+
+    @Test("A range after ⌘ starts from the row ⌘ clicked, even one it took off")
+    func rangeFromToggledRow() {
+        let screen = BacklogScreen()
+        screen.selected = 31
+        screen.toggle(26, in: Self.tasks)
+        screen.toggle(26, in: Self.tasks)
+        screen.keepSelection(in: Self.tasks)
+        screen.extend(to: 18, in: Self.tasks)
+        #expect(screen.selection == [26, 18])
+    }
+
+    @Test("⇧↑↓ grow and shrink the range from where it started and stop at the ends")
+    func shiftArrowsExtendAndNarrow() {
+        let screen = BacklogScreen()
+        screen.selected = 30
+        screen.extendSelection(by: 1, in: Self.tasks)
+        #expect(screen.selection == [30, 26])
+        #expect(screen.cursor == 26)
+        screen.extendSelection(by: -1, in: Self.tasks)
+        #expect(screen.selection == [30])
+        screen.extendSelection(by: -1, in: Self.tasks)
+        #expect(screen.selection == [31, 30])
+        #expect(screen.cursor == 31)
+        screen.extendSelection(by: -1, in: Self.tasks)
+        #expect(screen.selection == [31, 30])
+        #expect(screen.cursor == 31)
+        screen.selected = 18
+        screen.extendSelection(by: 1, in: Self.tasks)
+        #expect(screen.selection == [18])
+    }
+
+    @Test("Writing selected leaves that one task, and the next range starts from it")
+    func writingSelectedLeavesOne() {
+        let screen = BacklogScreen()
+        screen.selected = 31
+        screen.extend(to: 26, in: Self.tasks)
+        screen.selected = 18
+        #expect(screen.selection == [18])
+        #expect(screen.cursor == 18)
+        screen.extend(to: 26, in: Self.tasks)
+        #expect(screen.selection == [26, 18])
+        screen.selected = nil
+        #expect(screen.selection.isEmpty)
+        #expect(screen.cursor == nil)
+    }
+
+    @Test("Select all takes every row, not the tasks of a folded group; ⇧↑ shrinks it from the end")
+    func selectAllLeavesFoldedOut() {
+        let screen = BacklogScreen()
+        screen.selected = 26
+        screen.selectAll(in: Self.tasks)
+        #expect(screen.selection == [31, 30, 26, 18])
+        #expect(screen.cursor == 18)
+        screen.extendSelection(by: -1, in: Self.tasks)
+        #expect(screen.selection == [31, 30, 26])
+    }
+
+    @Test("Collapse leaves the task under the cursor")
+    func collapseLeavesCursor() {
+        let screen = BacklogScreen()
+        screen.selected = 31
+        screen.extend(to: 26, in: Self.tasks)
+        screen.collapse()
+        #expect(screen.selection == [26])
+        #expect(screen.cursor == 26)
+        #expect(!screen.isSeveral)
+    }
+
+    @Test("The tasks selected come in the order of the rows, however they were picked, one line each")
+    func selectedInRowOrder() {
+        let screen = BacklogScreen()
+        screen.selected = 18
+        screen.toggle(31, in: Self.tasks)
+        screen.toggle(26, in: Self.tasks)
+        #expect(screen.selectedTasks(in: Self.tasks).map(\.number) == [31, 26, 18])
+        #expect(
+            screen.selectedLines(in: Self.tasks)
+                == "#31 Git log keeps the old branch\n#26 Status bar flickers\n#18 Fix reattach"
+        )
+    }
+
+    @Test("Folding a group takes its rows off; the cursor goes to the last still selected")
+    func foldingDropsRows() {
+        let screen = BacklogScreen()
+        screen.selected = 30
+        screen.extend(to: 18, in: Self.tasks)
+        screen.toggleFold(.inProgress)
+        screen.keepSelection(in: Self.tasks)
+        #expect(screen.selection == [30, 26])
+        #expect(screen.cursor == 26)
+    }
+
+    @Test("Folding the group of the one task selected moves it to the first row, and it stays there")
+    func foldingMovesOne() {
+        let screen = BacklogScreen()
+        screen.selected = 18
+        screen.toggleFold(.inProgress)
+        screen.keepSelection(in: Self.tasks)
+        #expect(screen.selection == [31])
+        #expect(screen.cursor == 31)
+        screen.toggleFold(.inProgress)
+        screen.keepSelection(in: Self.tasks)
+        #expect(screen.selection == [31])
+        screen.extend(to: 30, in: Self.tasks)
+        #expect(screen.selection == [31, 30])
+    }
+
+    @Test("With every group folded the card's top task is the one selected, for ⌘C and ⌘⌫")
+    func allFoldedSelectsShownTask() {
+        let screen = BacklogScreen()
+        screen.selected = 30
+        screen.folded = [.todo, .inProgress, .done]
+        screen.keepSelection(in: Self.tasks)
+        #expect(screen.rows(Self.tasks).isEmpty)
+        #expect(screen.cursor == 31)
+        #expect(screen.selectedTasks(in: Self.tasks).map(\.number) == [31])
+        #expect(screen.selectedLines(in: Self.tasks) == "#31 Git log keeps the old branch")
+        screen.selectAll(in: Self.tasks)
+        #expect(screen.selection == [31])
+    }
+
+    @Test("A filter keeps the selected rows it shows, the cursor on the last of them")
+    func filterKeepsVisible() {
+        let screen = BacklogScreen()
+        screen.selected = 31
+        screen.extend(to: 18, in: Self.tasks)
+        screen.label = .bug
+        screen.keepSelection(in: Self.tasks)
+        #expect(screen.selection == [31, 26, 18])
+        #expect(screen.cursor == 18)
+        screen.status = .todo
+        screen.keepSelection(in: Self.tasks)
+        #expect(screen.selection == [31, 26])
+        #expect(screen.cursor == 26)
+    }
+
+    @Test("A range whose start got hidden starts from the task under the cursor")
+    func hiddenStartMoves() {
+        let screen = BacklogScreen()
+        screen.selected = 18
+        screen.extend(to: 26, in: Self.tasks)
+        screen.status = .todo
+        screen.keepSelection(in: Self.tasks)
+        #expect(screen.selection == [26])
+        screen.clearFilters()
+        screen.keepSelection(in: Self.tasks)
+        screen.extend(to: 18, in: Self.tasks)
+        #expect(screen.selection == [26, 18])
+    }
+
+    @Test("A filter that shows nothing takes all off and brings back only the task under the cursor")
+    func emptyFilterReturnsOne() {
+        let screen = BacklogScreen()
+        screen.selected = 31
+        screen.extend(to: 26, in: Self.tasks)
+        screen.query = "nothing like it"
+        screen.keepSelection(in: Self.tasks)
+        #expect(screen.selection.isEmpty)
+        #expect(screen.cursor == nil)
+        screen.query = ""
+        screen.keepSelection(in: Self.tasks)
+        #expect(screen.selection == [26])
+        #expect(screen.cursor == 26)
+    }
+
+    @Test("After removal the row below the last removed is next, past selected rows, else the row above")
+    func selectionAfterRemoving() {
+        let screen = BacklogScreen()
+        screen.selected = 31
+        screen.toggle(26, in: Self.tasks)
+        #expect(screen.selection(afterRemoving: [31, 26], in: Self.tasks) == 18)
+        #expect(screen.selection(afterRemoving: [31], in: Self.tasks) == 30)
+        screen.selected = 30
+        screen.toggle(18, in: Self.tasks)
+        #expect(screen.selection(afterRemoving: [30, 18], in: Self.tasks) == 26)
+        screen.selectAll(in: Self.tasks)
+        #expect(screen.selection(afterRemoving: [31, 30, 26, 18], in: Self.tasks) == nil)
+        #expect(screen.selection(afterRemoving: [5], in: Self.tasks) == nil)
     }
 
     @Test("Times read as the list and the card say them")

@@ -119,8 +119,8 @@ struct BacklogStoreTests {
         #expect(storage.kept.last?.task(1)?.deletion == nil)
     }
 
-    @Test("A listed workspace holds its task; only one Start runs at a time")
-    func heldAndStarting() async throws {
+    @Test("A listed workspace holds its task")
+    func listedWorkspaceHolds() async throws {
         let storage = HeldBacklogStorage(saved: try Self.saved())
         let store = BacklogStore(root: "/projects/drakkar", storage: storage)
         store.isListed = { $0 == Self.workspace }
@@ -129,10 +129,18 @@ struct BacklogStoreTests {
         let task = try #require(store.task(1))
         #expect(store.isHeld(task))
         #expect(throws: BacklogError.self) { try store.move(1, to: .todo) }
-        #expect(store.beginStart(of: 2))
-        #expect(!store.beginStart(of: 2))
-        store.endStart(of: 2)
-        #expect(store.starting.isEmpty)
+    }
+
+    @Test("Tasks deleted one after another go back to their places when restored in the reverse order")
+    func restoresInReverse() async throws {
+        let store = BacklogStore(root: "/projects/drakkar", storage: nil)
+        await store.load()
+        for title in ["A", "B", "C", "D", "E"] { try store.add(title: title) }
+        let before = store.tasks.map(\.number)
+        let removed = try [before[1], before[2], before[4]].map { try store.delete($0) }
+        #expect(store.tasks.map(\.number) == [before[0], before[3]])
+        for item in removed.reversed() { store.restore(item.task, at: item.index) }
+        #expect(store.tasks.map(\.number) == before)
     }
 
     @Test("The app holds one backlog per root; a project's workspaces hold their tasks")

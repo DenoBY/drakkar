@@ -65,6 +65,212 @@ struct BacklogToolbarTests {
         return bench
     }
 
+    @Test(
+        "Closing a task over the whole area unfolds its group, on the same row; under a status filter it stays folded"
+    )
+    func closingUnfolds() async throws {
+        let folder = try BenchProject(name: "closing")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [nil, nil])
+        try bench.backlog?.move(2, to: .done)
+        let screen = bench.controller.screen
+
+        bench.controller.open(2)
+        screen.status = .done
+        bench.controller.closeOpened()
+        #expect(screen.folded == [.done])
+
+        screen.status = nil
+        bench.controller.open(2)
+        bench.controller.closeOpened()
+        #expect(screen.folded.isEmpty)
+        screen.keepSelection(in: bench.controller.tasks)
+        #expect(screen.selected == 2)
+    }
+
+    @Test("Moving the selected rows into folded Done selects the row below them, else the one above")
+    func moveToFoldedDone() async throws {
+        let folder = try BenchProject(name: "moving")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [nil, nil, nil, nil])
+        let screen = bench.controller.screen
+        let rows = screen.rows(bench.controller.tasks).map(\.number)
+
+        screen.selected = rows[0]
+        screen.toggle(rows[1], in: bench.controller.tasks)
+        bench.controller.move(bench.controller.selectedTasks.map(\.number), to: .done)
+        #expect(screen.selected == rows[2])
+        #expect(screen.selection == [rows[2]])
+
+        screen.selected = rows[3]
+        bench.controller.move([rows[3]], to: .done)
+        #expect(screen.selected == rows[2])
+    }
+
+    @Test("A task over the whole area stays the selected one when a move hides it")
+    func moveKeepsOpened() async throws {
+        let folder = try BenchProject(name: "opened")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [nil, nil])
+        let number = bench.controller.screen.rows(bench.controller.tasks)[0].number
+        bench.controller.open(number)
+        bench.controller.move([number], to: .done)
+        #expect(bench.controller.screen.selected == number)
+        #expect(bench.controller.screen.opened == number)
+    }
+
+    @Test("Deleting the selected rows selects the row below them, else the one above")
+    func deleteSelectsNeighbour() async throws {
+        let folder = try BenchProject(name: "deleting")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [nil, nil, nil, nil])
+        let screen = bench.controller.screen
+        let rows = screen.rows(bench.controller.tasks).map(\.number)
+
+        screen.selected = rows[1]
+        screen.extend(to: rows[2], in: bench.controller.tasks)
+        bench.controller.delete(bench.controller.selectedTasks.map(\.number), in: nil)
+        #expect(screen.selected == rows[3])
+        #expect(!screen.isSeveral)
+
+        bench.controller.delete([rows[3]], in: nil)
+        #expect(screen.selected == rows[0])
+    }
+
+    @Test(
+        "⌘C copies a line per selected task, in the order of the rows, to the mode's pasteboard; the notice counts them"
+    )
+    func copiesLines() async throws {
+        let folder = try BenchProject(name: "copying")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [nil, nil, nil])
+        let board = NSPasteboard(name: NSPasteboard.Name("BacklogToolbarTests.copiesLines"))
+        defer { board.releaseGlobally() }
+        bench.controller.pasteboard = { board }
+        let general = NSPasteboard.general.changeCount
+        let screen = bench.controller.screen
+        let rows = screen.rows(bench.controller.tasks)
+
+        screen.selected = rows[2].number
+        screen.toggle(rows[0].number, in: bench.controller.tasks)
+        bench.controller.copySelected(in: nil)
+        #expect(board.string(forType: .string) == "\(rows[0].copyLine)\n\(rows[2].copyLine)")
+        #expect(NSPasteboard.general.changeCount == general)
+
+        let several = CopyNotice.Kind.tasks(numbers: [31, 30, 29])
+        #expect(several.title == "Copied 3 tasks")
+        #expect(several.lead == "#31, #30, #29")
+        let one = CopyNotice.Kind.task(number: 31, title: "Git log keeps the old branch")
+        #expect(one.title == "Copied #31")
+        #expect(one.lead == "Git log keeps the old branch")
+    }
+
+    @Test("Moving the last task a status filter shows selects it again once the filter is cleared")
+    func movingLastShownKeepsTask() async throws {
+        let folder = try BenchProject(name: "moving")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [nil, nil])
+        let screen = bench.controller.screen
+        let moved = try #require(screen.rows(bench.controller.tasks).first)
+        bench.controller.move([screen.rows(bench.controller.tasks)[1].number], to: .done)
+        screen.status = .todo
+        screen.selected = moved.number
+        bench.controller.move([moved.number], to: .done)
+        #expect(screen.selected == nil)
+        screen.clearFilters()
+        screen.folded.remove(.done)
+        screen.keepSelection(in: bench.controller.tasks)
+        #expect(screen.selected == moved.number)
+    }
+
+    @Test("The list's keys: ⇧↓ extends, ↵ opens only one, ↓ past the end leaves one, Esc leaves one before the filters")
+    func listKeys() async throws {
+        let folder = try BenchProject(name: "keys")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [.bug, .bug, .bug])
+        let screen = bench.controller.screen
+        let rows = screen.rows(bench.controller.tasks).map(\.number)
+        bench.controller.select(rows[0])
+        bench.screen.focusList()
+        let list = try #require(bench.window.firstResponder as? NSView)
+        func press(_ key: UInt16, _ flags: NSEvent.ModifierFlags = []) throws {
+            list.keyDown(with: try #require(Self.keyEvent(key, flags, in: bench.window)))
+        }
+
+        try press(BacklogKey.down, .shift)
+        try press(BacklogKey.down, .shift)
+        #expect(screen.selection == Set(rows))
+        #expect(screen.selected == rows[2])
+        try press(BacklogKey.down, .shift)
+        #expect(screen.selection == Set(rows))
+        try press(BacklogKey.enter)
+        #expect(screen.opened == nil)
+        try press(BacklogKey.down)
+        #expect(screen.selection == [rows[2]])
+
+        bench.filters.label = .bug
+        #expect(list.tryToPerform(#selector(NSText.selectAll(_:)), with: nil))
+        #expect(screen.selection == Set(rows))
+        try press(BacklogKey.escape)
+        #expect(screen.selection == [rows[2]])
+        #expect(bench.filters.label == .bug)
+        try press(BacklogKey.escape)
+        #expect(bench.filters.label == nil)
+        try press(BacklogKey.enter)
+        #expect(screen.opened == rows[2])
+    }
+
+    @Test("Copy of the menu bar reaches the list that has the keys")
+    func menuCopyReachesList() async throws {
+        let folder = try BenchProject(name: "menu-copy")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [nil])
+        let board = NSPasteboard(name: NSPasteboard.Name("BacklogToolbarTests.menuCopyReachesList"))
+        defer { board.releaseGlobally() }
+        bench.controller.pasteboard = { board }
+        bench.controller.screen.keepSelection(in: bench.controller.tasks)
+        bench.screen.focusList()
+        let list = try #require(bench.window.firstResponder as? NSView)
+        #expect(list.tryToPerform(#selector(NSText.copy(_:)), with: nil))
+        #expect(board.string(forType: .string) == bench.controller.tasks.first?.copyLine)
+    }
+
+    private static func keyEvent(_ key: UInt16, _ flags: NSEvent.ModifierFlags, in window: NSWindow) -> NSEvent? {
+        NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: flags,
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            characters: "",
+            charactersIgnoringModifiers: "",
+            isARepeat: false,
+            keyCode: key
+        )
+    }
+
+    @Test("Several selected: the card says how many and lists their lines as ⌘C copies them, without the task's own")
+    func cardOfSeveral() async throws {
+        let folder = try BenchProject(name: "several")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [nil, nil, nil])
+        let screen = bench.controller.screen
+        let rows = screen.rows(bench.controller.tasks)
+        screen.selected = rows[0].number
+        screen.toggle(rows[2].number, in: bench.controller.tasks)
+        func texts() -> [String] {
+            subtree(bench.screen).compactMap { $0 as? SelectableText }.filter { !$0.isHiddenOrHasHiddenAncestor }
+                .map(\.string)
+        }
+        #expect(await eventually { texts().contains("2 tasks selected") })
+        #expect(texts().contains("\(rows[0].copyLine)\n\(rows[2].copyLine)"))
+        #expect(!texts().contains(rows[2].title))
+
+        screen.collapse()
+        #expect(await eventually { texts() == [rows[2].title] })
+    }
+
     @Test("Status and Label show once the backlog has tasks, and while a filter is set; Project does not")
     func chipsFollowTasks() async throws {
         let folder = try BenchProject(name: "chips")

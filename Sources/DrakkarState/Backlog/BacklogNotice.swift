@@ -20,6 +20,12 @@ package struct BacklogNotice: Identifiable, Sendable, Hashable {
         package var task: BacklogTask
         /// Where a deleted task stood in the backlog, for Undo; `nil` for the other changes.
         package var index: Int?
+
+        /// Creates the item of `task`, which stood at `index` if it was deleted.
+        package init(task: BacklogTask, index: Int? = nil) {
+            self.task = task
+            self.index = index
+        }
     }
 
     package let id = UUID()

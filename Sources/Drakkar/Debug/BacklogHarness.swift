@@ -8,7 +8,9 @@ import DrakkarUI
 /// backlog (the list, #31's card), backlog-wide (the card 560 wide), backlog-full (#31 over the whole area),
 /// backlog-edit (#31's title and description edited in the card), backlog-full-edit (the same over the whole
 /// area), backlog-progress (#18 in fix-reattach), backlog-main (#28 taken by the agent in main, Done open),
-/// backlog-menu (the right-click menu of #26), backlog-dialog (Add to Backlog over Workspaces),
+/// backlog-menu (the right-click menu of #26), backlog-many (#30, #29 and #27 selected), backlog-many-held (#29, #27
+/// and #18, which fix-reattach holds), backlog-many-menu (the right-click menu of #29 inside #30, #29 and #27),
+/// backlog-dialog (Add to Backlog over Workspaces),
 /// backlog-filter (the bug filter, its chip's menu open: the labels with their counts, bug ticked),
 /// backlog-empty (no tasks, no filter chips), multi-backlog (the folder of several repositories, the Project
 /// chip beside Status and Label, #34's `+3` beside the card) and multi-backlog-filter (the folder's Done and bug
@@ -44,7 +46,8 @@ enum BacklogHarness {
         let look = looks[state] ?? Look(selected: nil)
         screen.status = look.status
         screen.label = look.label
-        screen.selected = look.selected
+        screen.selected = look.several.first ?? look.selected
+        for number in look.several.dropFirst() { screen.toggle(number, in: backlog.tasks) }
         screen.opened = look.opened ? look.selected : nil
         screen.editing = look.edits ? look.selected : nil
         if look.unfolds { screen.folded = [] }
@@ -61,8 +64,10 @@ enum BacklogHarness {
 
     /// How a state shows the backlog.
     private struct Look {
-        /// The task selected, or `nil` for the first row, as on entering the Backlog.
+        /// The task selected, or `nil` for the first row, as on entering the Backlog; the row of ``menu``.
         var selected: Int?
+        /// The tasks selected, when more than one is.
+        var several: [Int] = []
         var opened = false
         var edits = false
         var unfolds = false
@@ -83,6 +88,9 @@ enum BacklogHarness {
         "backlog-progress": Look(selected: 18),
         "backlog-main": Look(selected: 28, unfolds: true),
         "backlog-menu": Look(selected: 26, menu: true),
+        "backlog-many": Look(several: [30, 29, 27]),
+        "backlog-many-held": Look(several: [29, 27, 18]),
+        "backlog-many-menu": Look(selected: 29, several: [30, 29, 27], menu: true),
         "backlog-filter": Look(selected: 31, chipMenu: "Label", label: .bug),
         "multi-backlog": Look(selected: 34),
         "multi-backlog-filter": Look(selected: nil, status: .done, label: .bug),

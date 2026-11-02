@@ -21,14 +21,12 @@ extension ProjectStore {
 
     /// Creates a workspace as ``newWorkspace(_:)`` does and returns how it went.
     ///
-    /// - Parameters:
-    ///   - request: Branch, base and what starts in the new tab.
-    ///   - quietWhenTaken: Shows nothing when the branch turns out taken: the caller tries another name.
+    /// - Parameter request: Branch, base and what starts in the new tab.
     /// - Returns: How the creation ended; `nil` when nothing was tried, or a dialog asks first.
     @discardableResult
-    func makeWorkspace(_ request: NewWorkspaceRequest, quietWhenTaken: Bool = false) async -> WorkspaceCreationResult? {
+    func makeWorkspace(_ request: NewWorkspaceRequest) async -> WorkspaceCreationResult? {
         guard case .git(let hasCommits) = repository else {
-            return await newWorkspaceOfSeveral(request, quietWhenTaken: quietWhenTaken)
+            return await newWorkspaceOfSeveral(request)
         }
         guard hasCommits else {
             dialog = .firstCommit(agent: request.agent, request: request)
@@ -38,7 +36,6 @@ extension ProjectStore {
         workspaceError = nil
         let result = await createWorkspace(request)
         guard case .failure(let failure) = result else { return result }
-        if quietWhenTaken, failure.isTakenBranch { return result }
         switch failure {
         case .notARepository:
             break
@@ -55,13 +52,10 @@ extension ProjectStore {
     }
 
     /// Creates a workspace of a folder of several repositories; nothing in a folder without any.
-    private func newWorkspaceOfSeveral(
-        _ request: NewWorkspaceRequest,
-        quietWhenTaken: Bool
-    ) async -> WorkspaceCreationResult? {
+    private func newWorkspaceOfSeveral(_ request: NewWorkspaceRequest) async -> WorkspaceCreationResult? {
         guard case .multiRepo = repository else { return nil }
         workspaceError = nil
-        return await newGroupWorkspace(request, quietWhenTaken: quietWhenTaken)
+        return await newGroupWorkspace(request)
     }
 
     /// Creates a workspace with the defaults for `agent`.

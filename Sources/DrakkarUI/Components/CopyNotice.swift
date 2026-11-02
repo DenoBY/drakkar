@@ -11,6 +11,10 @@ package enum CopyNotice {
         case folderPath
         case reference
         case hash
+        /// One backlog task, which the notice names by its number and title.
+        case task(number: Int, title: String)
+        /// Several backlog tasks, which the notice counts and lists by number.
+        case tasks(numbers: [Int])
 
         var title: String {
             switch self {
@@ -18,15 +22,31 @@ package enum CopyNotice {
             case .folderPath: "Copied the folder path"
             case .reference: "Copied the @path"
             case .hash: "Copied the hash"
+            case .task(let number, _): "Copied #\(number)"
+            case .tasks(let numbers): "Copied \(numbers.count) tasks"
+            }
+        }
+
+        /// What the second line shows in place of the copied text.
+        var lead: String? {
+            switch self {
+            case .path, .folderPath, .reference, .hash: nil
+            case .task(_, let title): title
+            case .tasks(let numbers): numbers.map { "#\($0)" }.joined(separator: ", ")
             }
         }
     }
 
-    /// Puts `text` on the general pasteboard and shows the notice in `window`.
-    package static func copy(_ text: String, as kind: Kind, in window: NSWindow?) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        NoticeStack.of(window)?.post(.copied(title: kind.title, detail: detail(for: text)), category: nil)
+    /// Puts `text` on `pasteboard` and shows the notice in `window`.
+    package static func copy(
+        _ text: String,
+        as kind: Kind,
+        in window: NSWindow?,
+        pasteboard: NSPasteboard = .general
+    ) {
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        NoticeStack.of(window)?.post(.copied(title: kind.title, detail: detail(for: kind.lead ?? text)), category: nil)
     }
 
     /// The second line at a notice `width` wide: `lead · paste with ⌘V` on one line, `lead` cut in the

@@ -5,25 +5,26 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The Backlog (⌘3) from the first task to Undo: ⇧⌘B adds a bug, the agent in main adds a feature through
-/// `backlog_add`, Start agent takes each to a workspace of its own, a merge into main finishes one, and a
-/// Delete of the other's workspace sends it back to Todo until Undo brings it back in progress.
+/// The Backlog (⌘3) from the first task to Undo: ⇧⌘B adds a bug, the agent in main adds the rest through
+/// `backlog_add`, several tasks are selected and copied, the agent takes two of them to workspaces of their own with
+/// `create_workspaces`, a merge into main finishes one, and a Delete of the other's workspace sends it back to Todo
+/// until Undo brings it back in progress.
 ///
 /// A task stays selected, its card beside the list: the first one added without a click, through Esc in the
 /// list, and the one Filter or the Label filter leaves when it hides the selected one. Esc in the list clears
 /// the filters.
 ///
-/// The first Start agent of a project that was never set up asks "Set up workspaces for shop?" first; the task
-/// goes in progress once Nothing to set up makes the workspace. The agent in main lists the backlog tools
-/// while it runs, as every agent gets them from the server's `tools/list`.
+/// The agent in main lists the backlog tools while it runs, as every agent gets them from the server's
+/// `tools/list`. ⌘C copies to a pasteboard of the scenario's own, ``BacklogMode/pasteboard``; the text of the card is
+/// selected and never copied, as that goes to the user's.
 enum BacklogScenario {
     static let bugTitle = "Git log keeps the old branch after checkout in a workspace"
     static let bugBody = "Steps: check out another branch in a workspace, open the Git log."
-    /// The branch Start agent makes for ``bugTitle`` with the bug label: three words, the type from the label.
+    /// The branch the agent asks for ``bugTitle``.
     static let bugBranch = "fix/git-log-keeps"
     static let featureTitle = "Export the orders as CSV"
     static let featureBranch = "feature/export-orders-csv"
-    static let question = "Set up workspaces for shop?"
+    static let ideaTitle = "A workspace from a GitHub issue"
 
     static let scenario = Scenario(
         block: .backlog,
@@ -31,6 +32,11 @@ enum BacklogScenario {
             "Sources/DrakkarUI/Backlog/",
             "Sources/DrakkarState/Backlog/",
             "Sources/DrakkarUI/Git/GitLogFilters.swift",
+            "Sources/DrakkarUI/Components/CopyNotice.swift",
+            "Sources/DrakkarUI/Files/MarkdownPreviewView.swift",
+            "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Create.swift",
+            "Sources/DrakkarState/Agents/ProjectStore+MergedChildren.swift",
+            "Sources/Drakkar/Debug/Scenarios/BacklogScenario+Selection.swift",
         ).adding(Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "Backlog ⌘3: empty, ⇧⌘B adds #1 bug with ⌘↵ add · Esc cancel, ↵ in the title moves to the description; "
@@ -39,11 +45,18 @@ enum BacklogScenario {
             + "no task count under the list; Filter Export hides #1, selects #2 and shows 1 of 2, Esc in Filter "
             + "clears it and the count; Label › bug hides #2, selects #1 and shows Label: bug and 1 of 2, Esc in the "
             + "list clears the filter and the count, #1 stays selected; ⌘⌫ on the selected #2 selects #1 below it, "
-            + "Undo brings #2 back; Start "
-            + "agent on #1 asks Set up workspaces for shop?, Nothing to set up makes fix/git-log-keeps and puts #1 "
-            + "in progress, the window stays in Backlog; the row menu's Start agent in new workspace takes #2 to "
-            + "feature/export-orders-csv; Merge into main from Review puts #1 in Done with the merge commit; Delete "
-            + "of #2's workspace puts #2 back in Todo, #1 stays done, Undo brings #2 back in progress"
+            + "Undo brings #2 back; no Start agent in the card or the menu, In progress in Move to off by an agent; "
+            + "with #3 from the agent, ⌘-click, ⇧-click, ⇧↑↓ and ⌘A select several, a click on the last one and Esc "
+            + "leave one, a second Esc clears the filters, ↵ opens nothing, also from Filter, a double click opens one; "
+            + "the card shows N tasks selected and the lines ⌘C copies in the list's order to the scenario's own "
+            + "pasteboard, Copied N tasks, Copied #N; the row menu says Copy N tasks and Delete N tasks, outside the "
+            + "selection it leaves one; Move to Done moves all, folding a group takes its rows off; ⌘⌫ deletes all with "
+            + "Tasks deleted: N, Undo brings them back in place; the card's title takes the keys and ⌘A selects it, Esc "
+            + "gives them back, a drag selects the description's text; the agent's create_workspaces takes #1 to "
+            + "fix/git-log-keeps and #2 to feature/export-orders-csv, the window stays in Backlog; with #2 held Move to "
+            + "says 1 of 2, Delete 1 of 2 tasks deletes only #3 and the card names the held one; Merge into main from "
+            + "Review puts #1 in Done with the merge commit; Delete of #2's workspace puts #2 back in Todo, #1 stays "
+            + "done, Undo brings #2 back in progress"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeGitRepository("shop")
@@ -51,6 +64,12 @@ enum BacklogScenario {
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
         let backlog = try s.found(project.rootBacklog, "the backlog of shop")
+        let mode = try s.found(s.app.delegate.hooks.backlog as? BacklogMode, "the Backlog mode")
+        // A pasteboard of its own: copies leave the user's clipboard alone.
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("dev.drakkar.scenarios.backlog"))
+        pasteboard.clearContents()
+        defer { pasteboard.releaseGlobally() }
+        mode.pasteboard = pasteboard
 
         try await s.step("Press ⌘3 (Backlog)") {
             try s.user.press("3", .command, in: window)
@@ -63,9 +82,19 @@ enum BacklogScenario {
         await s.shot("empty", of: window)
 
         try await addBug(backlog: backlog, window: window, s: s)
-        try await addByAgent(project: project, backlog: backlog, window: window, s: s)
-        try await startBug(project: project, backlog: backlog, window: window, s: s)
-        try await startFeature(project: project, backlog: backlog, window: window, s: s)
+        let pane = try await addByAgent(project: project, backlog: backlog, window: window, s: s)
+        let place = Place(
+            project: project,
+            backlog: backlog,
+            window: window,
+            pane: pane,
+            screen: mode.screen(of: project),
+            pasteboard: pasteboard
+        )
+        try await selectSeveral(place, s: s)
+        try await selectCardText(place, s: s)
+        try await takeByAgent(place, s: s)
+        try await selectHeld(place, s: s)
         try await mergeBug(project: project, backlog: backlog, repo: repo, window: window, s: s)
         try await deleteAndUndo(project: project, backlog: backlog, window: window, s: s)
     }
@@ -143,12 +172,14 @@ enum BacklogScenario {
     }
 
     /// The agent of the main checkout lists the backlog tools, then adds #2 with `backlog_add`.
+    ///
+    /// - Returns: The pane of the agent.
     private static func addByAgent(
         project: ProjectStore,
         backlog: BacklogStore,
         window: NSWindow,
         s: ScenarioContext
-    ) async throws {
+    ) async throws -> PaneModel {
         let newAgentTab = "New \(AgentKind.defaultAgent.name.capitalized) Tab"
         var agent: PaneModel?
         try await s.step("Choose File › \(newAgentTab)", within: .seconds(30)) {
@@ -215,6 +246,7 @@ enum BacklogScenario {
         try await filterHidesSelected(backlog: backlog, window: window, s: s)
         try await filterByLabel(backlog: backlog, window: window, s: s)
         try await deleteSelected(backlog: backlog, window: window, s: s)
+        return pane
     }
 
     /// Filter Export hides the selected #1: #2 is selected, `1 of 2` shows; Esc in Filter clears it.
@@ -328,88 +360,6 @@ enum BacklogScenario {
         }
     }
 
-    // MARK: - Start agent
-
-    /// Start agent in #1's card asks the setup question first; Nothing to set up makes `fix/git-log-keeps`.
-    private static func startBug(
-        project: ProjectStore,
-        backlog: BacklogStore,
-        window: NSWindow,
-        s: ScenarioContext
-    ) async throws {
-        try await s.step("Click the #1 row") {
-            try s.user.press(try row(1, in: window, s: s))
-        } expect: {
-            try s.check(try row(1, in: window, s: s).isAccessibilitySelected(), "#1 selected", got: "not selected")
-            let start = try s.ui.button("Start agent", in: window)
-            try s.check(start.isEnabled, "Start agent on", got: "off")
-            _ = try s.ui.label(bugTitle, in: window)
-        }
-        await s.shot("card", of: window)
-
-        try await s.step("Click Start agent", within: .seconds(30)) {
-            try s.user.press(try s.ui.button("Start agent", in: window))
-        } expect: {
-            // shop was never set up: the first workspace asks first.
-            let dialog = try s.ui.requireDialog(question, in: window)
-            _ = try s.ui.button("Nothing to set up", in: window, inside: dialog)
-            try s.check(project.workspaces.isEmpty, "no workspace before the answer", got: "one made")
-        }
-
-        try await s.step("Click Nothing to set up", within: .seconds(40)) {
-            let dialog = try s.ui.requireDialog(question, in: window)
-            try s.user.press(try s.ui.button("Nothing to set up", in: window, inside: dialog))
-        } expect: {
-            try s.check(s.ui.dialog(question, in: window) == nil, "the question closed", got: "still open")
-            let workspace = try s.found(
-                project.workspaces.first { $0.branch == bugBranch },
-                "a workspace on \(bugBranch)",
-                got: "workspaces: \(project.workspaces.map { $0.branch ?? $0.folderName })"
-            )
-            try s.check(!project.isPreparing(workspace), "\(bugBranch) made", got: "still being made")
-            let tab = try s.found(project.tab(for: workspace), "a tab of \(bugBranch)")
-            try s.check(tab.primaryKind == .defaultAgent, "an agent tab in it", got: "a \(tab.primaryKind) tab")
-            try requireTaken(1, by: workspace, in: project, backlog: backlog, s: s)
-            try s.check(backlog.starting.isEmpty, "no start under way", got: "\(backlog.starting)")
-            // The window stays in Backlog; the agent's tab opens in the background.
-            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
-            let label = try s.found(try row(1, in: window, s: s).accessibilityLabel(), "the label of #1's row")
-            try s.check(label.contains(workspace.name), "the row naming \(workspace.name)", got: label)
-            _ = try s.ui.button("Go to workspace", in: window)
-        }
-        await s.shot("started", of: window)
-    }
-
-    /// The row menu of #2: Start agent in new workspace makes `feature/export-orders-csv`.
-    private static func startFeature(
-        project: ProjectStore,
-        backlog: BacklogStore,
-        window: NSWindow,
-        s: ScenarioContext
-    ) async throws {
-        let item = "Start agent in new workspace"
-        try await s.step("Right-click the #2 row") {
-            try s.user.rightClick(try row(2, in: window, s: s))
-        } expect: {
-            _ = try s.ui.menuItem(item, in: window)
-            _ = try s.ui.menuItem("Delete", in: window)
-        }
-        await s.shot("row-menu", of: window)
-
-        try await s.step("Click \(item)", within: .seconds(40)) {
-            try s.user.press(try s.ui.menuItem(item, in: window))
-        } expect: {
-            let workspace = try s.found(
-                project.workspaces.first { $0.branch == featureBranch },
-                "a workspace on \(featureBranch)",
-                got: "workspaces: \(project.workspaces.map { $0.branch ?? $0.folderName })"
-            )
-            try s.check(!project.isPreparing(workspace), "\(featureBranch) made", got: "still being made")
-            try requireTaken(2, by: workspace, in: project, backlog: backlog, s: s)
-            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
-        }
-    }
-
     // MARK: - Merge
 
     /// #1's workspace commits; Go to workspace and Review's Merge into main put #1 in Done with the merge.
@@ -428,10 +378,8 @@ enum BacklogScenario {
         try await s.step("Click the #1 row") {
             try s.user.press(try row(1, in: window, s: s))
         } expect: {
-            try s.check(try row(1, in: window, s: s).isAccessibilitySelected(), "#1 selected", got: "not selected")
             // The card follows on the next pass: its Go to workspace is #1's once its title shows.
-            let card = try s.ui.label(bugTitle, in: window)
-            try s.check(UIProbe.isOnScreen(card), "#1's card", got: "another card")
+            try requireSelected(1, title: bugTitle, in: window, s: s)
             _ = try s.ui.button("Go to workspace", in: window)
         }
 
@@ -568,7 +516,7 @@ enum BacklogScenario {
 
     /// Fails unless task `number` is in progress in `workspace`.
     @MainActor
-    private static func requireTaken(
+    static func requireTaken(
         _ number: Int,
         by workspace: WorkspaceModel,
         in project: ProjectStore,
@@ -609,12 +557,17 @@ enum BacklogScenario {
             "the card of the selected task"
         )
         _ = try s.ui.label("#\(number)", in: window, inside: card)
-        _ = try s.ui.label(title, in: window, inside: card)
+        let titles = UIProbe.subtree(card).compactMap { $0 as? SelectableText }.filter(UIProbe.isOnScreen)
+        try s.check(
+            titles.contains { $0.string == title },
+            "“\(title)” in the card",
+            got: titles.map(\.string).joined(separator: " | ")
+        )
     }
 
     /// True while the list of tasks has the keyboard: the view that holds the rows.
     @MainActor
-    private static func listHasKeys(in window: NSWindow, s: ScenarioContext) -> Bool {
+    static func listHasKeys(in window: NSWindow, s: ScenarioContext) -> Bool {
         let rows = s.ui.views(in: window).filter {
             $0.accessibilityRole() == .row && $0.accessibilityLabel()?.hasPrefix("#") == true
         }
@@ -624,7 +577,7 @@ enum BacklogScenario {
 
     /// The `N of M` texts over the list: shown only while a filter narrows it.
     @MainActor
-    private static func counts(in window: NSWindow, s: ScenarioContext) -> [String] {
+    static func counts(in window: NSWindow, s: ScenarioContext) -> [String] {
         s.ui.views(in: window).compactMap { ($0 as? NSTextField)?.stringValue }.filter { text in
             let parts = text.components(separatedBy: " of ")
             return parts.count == 2 && parts.allSatisfy { !$0.isEmpty && $0.allSatisfy(\.isNumber) }
@@ -642,7 +595,7 @@ enum BacklogScenario {
 
     /// Filter by title or #number over the list.
     @MainActor
-    private static func query(in window: NSWindow, s: ScenarioContext) throws -> NSTextField {
+    static func query(in window: NSWindow, s: ScenarioContext) throws -> NSTextField {
         try s.found(
             s.ui.views(in: window).lazy.compactMap { $0 as? NSTextField }.first {
                 $0.accessibilityLabel() == "Filter by title or #number"
@@ -652,13 +605,13 @@ enum BacklogScenario {
     }
 
     /// True while the keyboard is in `field`: its field editor has it.
-    private static func isEditing(_ field: NSTextField, in window: NSWindow) -> Bool {
+    static func isEditing(_ field: NSTextField, in window: NSWindow) -> Bool {
         (window.firstResponder as? NSTextView)?.delegate === field
     }
 
     /// The heading of a status group of the list, such as Done.
     @MainActor
-    private static func heading(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> NSView {
+    static func heading(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> NSView {
         let headings = s.ui.views(in: window).filter { $0.accessibilityRole() == .disclosureTriangle }
         return try s.found(
             headings.first { $0.accessibilityLabel()?.caseInsensitiveCompare(name) == .orderedSame },

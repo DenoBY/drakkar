@@ -1,17 +1,8 @@
 import Foundation
 
-/// What kind of work a backlog task is; it picks the branch type of the workspace Start agent makes.
+/// What kind of work a backlog task is.
 package enum BacklogLabel: String, Sendable, Hashable, Codable, CaseIterable {
     case bug, feature, idea, chore
-
-    /// The branch type a workspace for a task with this label asks for: `fix` for a bug.
-    package var branchType: String {
-        switch self {
-        case .bug: "fix"
-        case .feature, .idea: "feature"
-        case .chore: "chore"
-        }
-    }
 }
 
 /// Where a backlog task stands.
@@ -65,6 +56,8 @@ package struct BacklogTask: Sendable, Hashable, Codable, Identifiable {
     /// The task's number in its project, never given to another task.
     package let number: Int
     package var title: String
+    /// The task's line on the clipboard: `#15 Show the Todo count`.
+    package var copyLine: String { "#\(number) \(title)" }
     /// The description, in Markdown.
     package var body: String
     package var label: BacklogLabel?

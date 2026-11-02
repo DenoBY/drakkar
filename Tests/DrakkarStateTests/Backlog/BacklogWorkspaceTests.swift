@@ -251,21 +251,25 @@ struct BacklogWorkspaceTests {
         #expect(backlog.task(1)?.projects == ["api", "web", "docs"])
     }
 
-    @Test("Start agent in a folder of several repositories takes the task's projects; without any it waits for them")
-    func groupStart() async throws {
+    @Test("A workspace of a folder of several repositories made for a task takes it, with the link of that workspace")
+    func groupTakesTask() async throws {
         let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"])
         let root = await disk.open(disk.repo("ivroshe"))
         let backlog = try #require(root.rootBacklog)
         await backlog.load()
         try backlog.add(title: "Show the Todo count on the project tab", label: .feature)
-        #expect(root.backlogStartRefusal(of: try #require(backlog.task(1))) == .pickProjects)
-        try backlog.setProjects(["web"], of: 1)
-        await root.startAgent(onBacklogTask: 1)
+        await root.newWorkspace(
+            NewWorkspaceRequest(
+                branchType: "feature",
+                branchName: "count",
+                agent: .shell,
+                projects: ["api", "web"].map { GroupProject(projectRoot: disk.repo("ivroshe/\($0)")) },
+                backlogTask: 1
+            )
+        )
         #expect(root.workspaceError == nil)
         let model = try #require(root.workspaces.first { $0.groupID != nil })
-        #expect(model.branch == "feature/show-todo-count")
-        #expect(root.workspaceGroup(of: model)?.members.map(\.project.lastPathComponent) == ["web"])
-        #expect(backlog.task(1)?.link == root.backlogLink(of: model))
         #expect(backlog.task(1)?.status == .inProgress)
+        #expect(backlog.task(1)?.link == root.backlogLink(of: model))
     }
 }

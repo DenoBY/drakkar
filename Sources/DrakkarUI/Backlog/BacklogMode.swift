@@ -8,6 +8,8 @@ package final class BacklogMode: WorkAreaProvider {
     /// One controller per project, shared by its work area and status bar.
     private let controllers = NSMapTable<ProjectStore, BacklogController>.weakToStrongObjects()
     private weak var hooks: WindowHooks?
+    /// The pasteboard ⌘C in the list copies tasks to; a scenario gives its own, to leave the user's alone.
+    package var pasteboard: NSPasteboard = .general
 
     /// Creates the provider for ``WindowHooks/backlog``; `hooks` open files, the Git log and workspaces.
     package init(hooks: WindowHooks) {
@@ -17,6 +19,7 @@ package final class BacklogMode: WorkAreaProvider {
     private func controller(for project: ProjectStore) -> BacklogController {
         if let controller = controllers.object(forKey: project) { return controller }
         let controller = BacklogController(project: project, hooks: hooks)
+        controller.pasteboard = { [weak self] in self?.pasteboard ?? .general }
         controllers.setObject(controller, forKey: project)
         return controller
     }
@@ -45,6 +48,8 @@ final class BacklogController {
     private(set) weak var project: ProjectStore?
     private weak var hooks: WindowHooks?
     let screen = BacklogScreen()
+    /// Gives the pasteboard to copy tasks to, read at each copy.
+    var pasteboard: () -> NSPasteboard = { .general }
 
     init(project: ProjectStore, hooks: WindowHooks?) {
         self.project = project
@@ -58,14 +63,17 @@ final class BacklogController {
         number.flatMap { backlog?.task($0) }
     }
 
+    /// The tasks selected, in the order of the rows.
+    var selectedTasks: [BacklogTask] { screen.selectedTasks(in: tasks) }
+
     /// The keymap the shown shortcuts come from.
     var keymap: [String: String] { project?.app?.settings.keymap ?? [:] }
 
     // MARK: - Showing
 
-    /// Selects a task, its card beside the list.
+    /// Leaves one task selected, its card beside the list.
     func select(_ number: Int?) {
-        guard number != screen.selected else { return }
+        guard number != screen.selected || screen.isSeveral else { return }
         screen.selected = number
     }
 
@@ -87,33 +95,14 @@ final class BacklogController {
         screen.selected = number
     }
 
-    /// Goes back to the list, on the same row: what Backlog in the bar and Esc do.
+    /// Goes back to the list, on the same row, its group unfolded: what Backlog in the bar and Esc do.
     func closeOpened() {
+        if screen.status == nil, let task = task(screen.opened) { screen.folded.remove(task.status) }
         screen.editing = nil
         screen.opened = nil
     }
 
-    // MARK: - Start agent
-
-    /// Why Start agent cannot start on `task`, `nil` when it can.
-    func startRefusal(of task: BacklogTask) -> BacklogStartRefusal? {
-        project?.backlogStartRefusal(of: task)
-    }
-
-    /// The tooltip of a Start agent that is off.
-    func startHint(for refusal: BacklogStartRefusal?) -> String? {
-        switch refusal {
-        case .pickProjects: "Pick projects first"
-        case .starting: "Creating its workspace…"
-        case .inProgress, .noRepository, nil: nil
-        }
-    }
-
-    /// Starts the default agent on a task in a new workspace; the window stays in Backlog.
-    func start(_ number: Int) {
-        guard let project, let task = task(number), task.status == .todo, startRefusal(of: task) == nil else { return }
-        Task { await project.startAgent(onBacklogTask: number) }
-    }
+    // MARK: - Where a task is worked on
 
     /// Shows where a task in progress is worked on: its workspace, or the agent's tab in main.
     func goTo(_ task: BacklogTask) {
@@ -134,8 +123,6 @@ final class BacklogController {
         case nil: return false
         }
     }
-
-    // MARK: - Where a task is worked on
 
     /// The name of the workspace a task is or was worked on in, `main` for a session in main; `nil` for none.
     func placeName(of task: BacklogTask) -> String? {
@@ -191,12 +178,28 @@ final class BacklogController {
         backlog?.isHeld(task) ?? false
     }
 
-    func move(_ number: Int, to status: BacklogStatus) {
-        try? backlog?.move(number, to: status)
+    /// Moves the tasks their workspaces do not hold to `status`.
+    ///
+    /// Selected rows the move hides leave the selection; when none shows any more, the row below the last of them
+    /// takes it, else the one above. An edit or a task over the whole area keeps its task.
+    func move(_ numbers: [Int], to status: BacklogStatus) {
+        guard let backlog else { return }
+        let moving = numbers.filter { number in
+            task(number).map { $0.status != status && !isHeld($0) } ?? false
+        }
+        guard !moving.isEmpty else { return }
+        let next = screen.selection(afterRemoving: Set(moving), in: backlog.tasks)
+        for number in moving { try? backlog.move(number, to: status) }
+        let rows = Set(screen.rows(backlog.tasks).map(\.number))
+        // No row left: `keepSelection` remembers the task for when the filters show it again.
+        if let next, screen.selection.isDisjoint(with: rows), screen.editing == nil, screen.opened == nil {
+            screen.selected = next
+        }
+        screen.keepSelection(in: backlog.tasks)
     }
 
-    func setLabel(_ label: BacklogLabel?, of number: Int) {
-        try? backlog?.setLabel(label, of: number)
+    func setLabel(_ label: BacklogLabel?, of numbers: [Int]) {
+        for number in numbers { try? backlog?.setLabel(label, of: number) }
     }
 
     /// Adds or takes off a project of a folder of several repositories, in the folder's order.
@@ -207,19 +210,35 @@ final class BacklogController {
         try? backlog?.setProjects(ordered, of: number)
     }
 
-    /// Deletes a task to the trash of this session: the notice's Undo puts it back where it was.
-    func delete(_ number: Int, in window: NSWindow?) {
+    /// Deletes the tasks their workspaces do not hold to the trash of this session: one notice, whose Undo puts them
+    /// back where they were.
+    ///
+    /// The held ones stay selected; with none, the row below the last deleted takes the selection, else the one above.
+    func delete(_ numbers: [Int], in window: NSWindow?) {
         guard let backlog else { return }
-        let next = screen.selection(afterDeleting: number, in: backlog.tasks)
-        guard let removed = try? backlog.delete(number) else { return }
+        let free = numbers.filter { number in task(number).map { !isHeld($0) } ?? false }
+        let next = screen.selection(afterRemoving: Set(free), in: backlog.tasks)
+        var items: [BacklogNotice.Item] = []
+        for number in free {
+            guard let removed = try? backlog.delete(number) else { continue }
+            items.append(BacklogNotice.Item(task: removed.task, index: removed.index))
+        }
+        guard !items.isEmpty else { return }
         screen.forget(missingFrom: backlog.tasks)
-        screen.selected = next
+        if free.count == numbers.count { screen.selected = next }
         screen.keepSelection(in: backlog.tasks)
-        NoticeStack.of(window)?.post(
-            .taskDeleted(removed.task, index: removed.index),
-            category: nil,
-            from: noticeSource
-        )
+        NoticeStack.of(window)?.post(.tasksDeleted(items), category: nil, from: noticeSource)
+    }
+
+    /// Puts the lines of the selected tasks on the pasteboard, in the order of the rows, with a notice.
+    func copySelected(in window: NSWindow?) {
+        let tasks = selectedTasks
+        guard let first = tasks.first else { return }
+        let kind: CopyNotice.Kind =
+            tasks.count == 1
+            ? .task(number: first.number, title: first.title)
+            : .tasks(numbers: tasks.map(\.number))
+        CopyNotice.copy(screen.selectedLines(in: self.tasks), as: kind, in: window, pasteboard: pasteboard())
     }
 
     /// Where the notices of the Backlog come from: its project, in the Backlog.
@@ -363,13 +382,8 @@ private final class BacklogArea: NSView {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let isReturn = event.keyCode == BacklogKey.enter || event.keyCode == BacklogKey.keypadEnter
         if flags == .command, isReturn {
-            if controller.screen.editing != nil {
-                (controller.screen.opened == nil ? list.taskView : full).saveEdit()
-            } else if let number = controller.screen.opened ?? controller.screen.selected {
-                controller.start(number)
-            } else {
-                return false
-            }
+            guard controller.screen.editing != nil else { return false }
+            (controller.screen.opened == nil ? list.taskView : full).saveEdit()
             return true
         }
         if flags == .command, event.shortcutCharacters == "f", controller.screen.opened == nil {
@@ -413,6 +427,20 @@ private final class BacklogStatusBar: SessionsBarView {
         rendering?.viewDidUnhide()
     }
 
+    /// The keys of the list: Open only for one task, Delete only for several that are not all held.
+    private var listHints: [KeyHint] {
+        let tasks = controller.selectedTasks
+        guard tasks.count > 1 else {
+            return [
+                KeyHint("↑↓", "select"), KeyHint("⇧↑↓", "extend"), KeyHint("↵", "open"), KeyHint("⌘C", "copy"),
+                KeyHint("⌘F", "filter"), KeyHint("Esc", "clear filters"),
+            ]
+        }
+        let delete = tasks.contains { !controller.isHeld($0) } ? [KeyHint("⌘⌫", "delete")] : []
+        return [KeyHint("↑↓", "select"), KeyHint("⇧↑↓", "extend"), KeyHint("⌘C", "copy")] + delete
+            + [KeyHint("⌘F", "filter"), KeyHint("Esc", "one task")]
+    }
+
     private func render() {
         let screen = controller.screen
         let editing = screen.editing != nil
@@ -426,14 +454,7 @@ private final class BacklogStatusBar: SessionsBarView {
         }
         show(
             left: [],
-            right: [
-                editing
-                    ? editHints
-                    : KeyHintLine.attributed([
-                        KeyHint("↑↓", "select"), KeyHint("↵", "open"), KeyHint("⌘↵", "start agent"),
-                        KeyHint("⌘F", "filter"), KeyHint("Esc", "clear filters"),
-                    ])
-            ]
+            right: [editing ? editHints : KeyHintLine.attributed(listHints)]
         )
     }
 }

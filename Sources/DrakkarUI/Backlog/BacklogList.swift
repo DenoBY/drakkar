@@ -50,6 +50,7 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
         scroll.tracksContentWidth = true
         scroll.documentView = rows
         rows.onResize = { [weak self] in self?.needsLayout = true }
+        rows.onTakesKeys = { [weak self] in self?.taskView.clearTextSelection() }
         [toolbar, scroll, empty, taskView, cardEdge].forEach(addSubview)
         cardEdge.onBegin = { [weak self] in
             guard let self else { return }
@@ -232,7 +233,7 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
         case #selector(NSResponder.moveDown(_:)):
             rows.moveSelection(by: 1)
         case #selector(NSResponder.insertNewline(_:)):
-            if let number = controller.screen.selected { controller.open(number) }
+            if !controller.screen.isSeveral, let number = controller.screen.selected { controller.open(number) }
         case #selector(NSResponder.cancelOperation(_:)):
             if query.stringValue.isEmpty {
                 focusList()
@@ -247,16 +248,25 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
     }
 }
 
-/// The groups and rows of the Backlog's list, and its keys: ↑↓ select, ↵ open, ⌘⌫ delete, Esc clears the
-/// filters.
+/// The groups and rows of the Backlog's list, and its keys: ↑↓ select, ⇧↑↓ extend, ↵ open, ⌘C copy, ⌘A select all,
+/// ⌘⌫ delete; Esc leaves one task of several, else clears the filters.
 private final class BacklogRows: NSView {
     var onResize: (() -> Void)?
+    /// Runs as the list takes the keyboard.
+    var onTakesKeys: (() -> Void)?
     private let controller: BacklogController
     private var headings: [BacklogStatus: GroupHeading] = [:]
     private var rowViews: [Int: BacklogRowView] = [:]
     private var groups: [BacklogGroup] = []
     private var loop: ObservationLoop?
     private var revealsSelection = false
+    private var hasKeys = false {
+        didSet { showKeys() }
+    }
+    /// While its menu is open the menu has the keys, and the rows it acts on stay lit.
+    private var isMenuOpen = false {
+        didSet { showKeys() }
+    }
 
     init(controller: BacklogController) {
         self.controller = controller
@@ -272,12 +282,32 @@ private final class BacklogRows: NSView {
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became {
+            hasKeys = true
+            onTakesKeys?()
+        }
+        return became
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { hasKeys = false }
+        return resigned
+    }
+
+    private func showKeys() {
+        for row in rowViews.values { row.hasKeys = hasKeys || isMenuOpen }
+    }
+
     private var lastSelected: Int?
 
     private func render() {
         let screen = controller.screen
         groups = screen.groups(controller.tasks)
         let shown = Set(groups.filter { !$0.isFolded }.flatMap(\.tasks).map(\.number))
+        let selection = screen.selection
         for (number, row) in rowViews where !shown.contains(number) {
             row.removeFromSuperview()
             rowViews[number] = nil
@@ -291,9 +321,18 @@ private final class BacklogRows: NSView {
             let heading = headings[group.status] ?? makeHeading(group.status)
             heading.show(name: group.status.name.uppercased(), count: group.tasks.count, isFolded: group.isFolded)
             guard !group.isFolded else { continue }
-            for task in group.tasks {
+            for (index, task) in group.tasks.enumerated() {
                 let row = rowViews[task.number] ?? makeRow(task.number)
-                row.show(task, look: look(of: task), isSelected: screen.selected == task.number)
+                let isSelected = selection.contains(task.number)
+                let above = index > 0 && selection.contains(group.tasks[index - 1].number)
+                let below = index + 1 < group.tasks.count && selection.contains(group.tasks[index + 1].number)
+                row.show(
+                    task,
+                    look: look(of: task),
+                    isSelected: isSelected,
+                    joinsAbove: isSelected && above,
+                    joinsBelow: isSelected && below
+                )
             }
         }
         if screen.selected != lastSelected {
@@ -327,9 +366,16 @@ private final class BacklogRows: NSView {
 
     private func makeRow(_ number: Int) -> BacklogRowView {
         let row = BacklogRowView()
-        row.onSelect = { [weak self] in
+        row.hasKeys = hasKeys || isMenuOpen
+        row.onSelect = { [weak self] modifiers in
             guard let self else { return }
-            controller.select(number)
+            if modifiers.contains(.command) {
+                controller.screen.toggle(number, in: controller.tasks)
+            } else if modifiers.contains(.shift) {
+                controller.screen.extend(to: number, in: controller.tasks)
+            } else {
+                controller.select(number)
+            }
             window?.makeFirstResponder(self)
         }
         row.onOpen = { [weak controller] in controller?.open(number) }
@@ -340,13 +386,18 @@ private final class BacklogRows: NSView {
     }
 
     private func showMenu(for number: Int, at event: NSEvent) {
-        guard let window, let task = controller.task(number) else { return }
-        controller.select(number)
+        guard let window, controller.task(number) != nil else { return }
+        // Inside the selection the menu acts on all of it; outside, on that row alone.
+        if !controller.screen.selection.contains(number) { controller.select(number) }
         window.makeFirstResponder(self)
         let row = rowViews[number]
         row?.isMenuOpen = true
-        BacklogMenus.rowMenu(for: task, controller: controller, window: window)
-            .show(in: window, anchor: nil, placement: .at(event.locationInWindow)) { row?.isMenuOpen = false }
+        isMenuOpen = true
+        BacklogMenus.rowMenu(for: controller.selectedTasks, controller: controller, window: window)
+            .show(in: window, anchor: nil, placement: .at(event.locationInWindow)) { [weak self] in
+                row?.isMenuOpen = false
+                self?.isMenuOpen = false
+            }
     }
 
     func contentHeight(width: CGFloat) -> CGFloat {
@@ -383,23 +434,44 @@ private final class BacklogRows: NSView {
 
     // MARK: - Keys
 
+    /// Moves to the next row, leaving one task; past either end several become the one at that end.
     func moveSelection(by offset: Int) {
-        guard let next = controller.screen.task(after: offset, in: controller.tasks) else { return }
+        let screen = controller.screen
+        guard let next = screen.task(after: offset, in: controller.tasks) else {
+            if screen.isSeveral { screen.collapse() }
+            return
+        }
         controller.select(next)
+    }
+
+    private func arrow(_ offset: Int, flags: NSEvent.ModifierFlags) {
+        if flags == .shift {
+            controller.screen.extendSelection(by: offset, in: controller.tasks)
+        } else {
+            moveSelection(by: offset)
+        }
+    }
+
+    private func escape() {
+        if controller.screen.isSeveral {
+            controller.screen.collapse()
+        } else {
+            controller.screen.clearFilters()
+        }
     }
 
     override func keyDown(with event: NSEvent) {
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         switch event.keyCode {
         case BacklogKey.down:
-            moveSelection(by: 1)
+            arrow(1, flags: flags)
         case BacklogKey.up:
-            moveSelection(by: -1)
+            arrow(-1, flags: flags)
         case BacklogKey.enter, BacklogKey.keypadEnter:
             guard flags.isEmpty else { return super.keyDown(with: event) }
-            if let number = controller.screen.selected { controller.open(number) }
+            if !controller.screen.isSeveral, let number = controller.screen.selected { controller.open(number) }
         case BacklogKey.escape:
-            controller.screen.clearFilters()
+            escape()
         case BacklogKey.delete where flags == .command:
             deleteSelected()
         default:
@@ -417,13 +489,21 @@ private final class BacklogRows: NSView {
     }
 
     private func deleteSelected() {
-        guard let task = controller.task(controller.screen.selected), !controller.isHeld(task) else { return }
-        controller.delete(task.number, in: window)
+        controller.delete(controller.selectedTasks.map(\.number), in: window)
     }
 
-    // Esc clears the filters; the task stays selected, its card beside the list.
+    // The task stays selected, its card beside the list.
     override func cancelOperation(_ sender: Any?) {
-        controller.screen.clearFilters()
+        escape()
+    }
+
+    // Copy and Select All of the menu bar reach the list when it has the keys.
+    @objc func copy(_ sender: Any?) {
+        controller.copySelected(in: window)
+    }
+
+    override func selectAll(_ sender: Any?) {
+        controller.screen.selectAll(in: controller.tasks)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -505,13 +585,20 @@ private final class GroupHeading: NSView {
 
 /// One task of the list: `#31`, its label, its projects, its title, its workspace with the agent's dot, its time.
 final class BacklogRowView: NSView {
-    var onSelect: (() -> Void)?
+    /// Runs on a click with the modifiers held: ⌘ and ⇧ add to the selection.
+    var onSelect: ((NSEvent.ModifierFlags) -> Void)?
     var onOpen: (() -> Void)?
     var onMenu: ((NSEvent) -> Void)?
     var isMenuOpen = false {
         didSet { needsDisplay = true }
     }
+    /// True while the list has the keys: its selected rows are lit, else dimmed.
+    var hasKeys = true {
+        didSet { if hasKeys != oldValue { needsDisplay = true } }
+    }
     private var isSelected = false
+    private var joinsAbove = false
+    private var joinsBelow = false
     private let number = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let label = BacklogChip()
     private var projectChips: [BacklogChip] = []
@@ -540,10 +627,19 @@ final class BacklogRowView: NSView {
 
     override var isFlipped: Bool { true }
 
-    func show(_ task: BacklogTask, look: BacklogRowLook, isSelected: Bool) {
+    /// Shows `task`; a row that joins the selected one above or below has no round corners there.
+    func show(
+        _ task: BacklogTask,
+        look: BacklogRowLook,
+        isSelected: Bool,
+        joinsAbove: Bool = false,
+        joinsBelow: Bool = false
+    ) {
         self.task = task
         self.look = look
         self.isSelected = isSelected
+        self.joinsAbove = joinsAbove
+        self.joinsBelow = joinsBelow
         let quiet = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
         number.stringValue = "#\(task.number)"
         number.color = quiet
@@ -584,9 +680,17 @@ final class BacklogRowView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard isSelected || isMenuOpen else { return }
-        Theme.Color.surfaceSelected.nsColor.setFill()
+        (hasKeys ? Theme.Color.surfaceSelected : Theme.Color.surfaceSelectedInactive).nsColor.setFill()
         let radius = DesignTokens.Radius.sm
-        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+        // The shape reaches past a joined edge, whose round corners the clip then cuts off.
+        var shape = bounds
+        if joinsAbove {
+            shape.origin.y -= radius
+            shape.size.height += radius
+        }
+        if joinsBelow { shape.size.height += radius }
+        NSBezierPath.clip(bounds)
+        NSBezierPath(roundedRect: shape, xRadius: radius, yRadius: radius).fill()
     }
 
     override func layout() {
@@ -695,15 +799,12 @@ final class BacklogRowView: NSView {
             rightMouseDown(with: event)
             return
         }
+        let modifiers = event.modifierFlags.intersection([.command, .shift])
         let point = convert(event.locationInWindow, from: nil)
-        if !more.isHidden, more.frame.contains(point) {
-            onOpen?()
-            return
-        }
-        if event.clickCount == 2 {
+        if modifiers.isEmpty, event.clickCount == 2 || (!more.isHidden && more.frame.contains(point)) {
             onOpen?()
         } else {
-            onSelect?()
+            onSelect?(modifiers)
         }
     }
 
@@ -726,7 +827,7 @@ final class BacklogRowView: NSView {
     }
 
     override func accessibilityPerformPress() -> Bool {
-        onSelect?()
+        onSelect?([])
         return true
     }
 

@@ -3,14 +3,21 @@ import DrakkarCore
 import DrakkarState
 
 /// The card of the selected task beside the list: `#31`, Status, Label and ✎; the projects; the title
-/// and the description; Start agent, or where the task is worked on.
+/// and the description; where the task is worked on.
 ///
 /// While the task is edited, Status and Label stay in the header without ✎, and Cancel and Save stand under the
-/// description's field in Start agent's place.
+/// description's field. While several tasks are selected it shows `3 tasks selected`, their lines as ⌘C copies
+/// them and which of them their workspaces hold.
 final class BacklogCard: BacklogTaskView {
     private let editButton = ChromeButton(icon: .pencil, style: .toolbar)
     private let projectsCaption = TextLabel("Projects", style: DesignTokens.Text.small, color: Theme.Color.textBody)
     private let placeBlock: BacklogPlaceBlock
+    private let severalTitle = SelectableText(font: BacklogType.cardTitle, color: Theme.Color.textPrimary)
+    private let severalLines = SelectableText(font: BacklogType.rowTitle, color: Theme.Color.textBody)
+    private let severalScroll = ChromeScrollView()
+    private let severalDocument = ClipWidthView()
+    private let heldNote = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
+    private var showsSeveral = false
 
     init(controller: BacklogController) {
         placeBlock = BacklogPlaceBlock(controller: controller)
@@ -25,7 +32,18 @@ final class BacklogCard: BacklogTaskView {
         editButton.toolTip = "Edit"
         editButton.setAccessibilityLabel("Edit")
         editButton.onPress = { [weak self] in self?.beginEdit() }
-        [editButton, projectsCaption, placeBlock].forEach(addSubview)
+        for text in [severalTitle, severalLines] {
+            text.onEscape = { [weak self] in self?.escape() }
+            text.onFocus = { [weak self] in self?.clearTextSelection() }
+        }
+        severalScroll.drawsBackground = false
+        severalScroll.hasVerticalScroller = true
+        severalScroll.autohidesScrollers = true
+        severalScroll.tracksContentWidth = true
+        severalScroll.documentView = severalDocument
+        severalDocument.addSubview(severalLines)
+        severalDocument.onResize = { [weak self] in self?.needsLayout = true }
+        [editButton, projectsCaption, placeBlock, severalTitle, severalScroll, heldNote].forEach(addSubview)
         setAccessibilityLabel("Task")
         startRendering()
     }
@@ -36,11 +54,65 @@ final class BacklogCard: BacklogTaskView {
         super.render()
         guard let task else { return }
         let editing = isEditing
-        editButton.isHidden = editing
-        projectsCaption.isHidden = !projects.isShown
+        let selected = controller.selectedTasks
+        showsSeveral = selected.count > 1 && !editing
+        editButton.isHidden = editing || showsSeveral
+        projectsCaption.isHidden = !projects.isShown || showsSeveral
         placeBlock.show(task, compact: false)
-        placeBlock.isHidden = editing || task.status == .todo
-        startButton.isHidden = startButton.isHidden || editing
+        placeBlock.isHidden = editing || task.status == .todo || showsSeveral
+        [numberLabel, statusSelect, labelSelect].forEach { $0.isHidden = showsSeveral }
+        if showsSeveral { [projects, titleText, preview, emptyDescription].forEach { $0.isHidden = true } }
+        severalTitle.isHidden = !showsSeveral
+        severalScroll.isHidden = !showsSeveral
+        heldNote.isHidden = true
+        guard showsSeveral else { return }
+        severalTitle.text = "\(selected.count) tasks selected"
+        severalLines.show(Self.lines(of: selected))
+        let held = selected.filter { controller.isHeld($0) }
+        heldNote.isHidden = held.isEmpty
+        heldNote.stringValue = Self.heldSentence(of: held)
+    }
+
+    /// `#31 title` per task, in the words ⌘C copies them, the titles in one column and wrapped within it.
+    private static func lines(of tasks: [BacklogTask]) -> NSAttributedString {
+        let numberFont = BacklogType.number
+        func width(_ text: String) -> CGFloat { (text as NSString).size(withAttributes: [.font: numberFont]).width }
+        let space = width(" ")
+        let widest = tasks.map { width("#\($0.number)") }.max() ?? 0
+        let indent = max(BacklogMetrics.lineTitleIndent, ceil(widest + space))
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.minimumLineHeight = BacklogMetrics.descriptionLine
+        paragraph.maximumLineHeight = BacklogMetrics.descriptionLine
+        paragraph.headIndent = indent
+        paragraph.paragraphSpacing = BacklogMetrics.lineGap
+        let number: [NSAttributedString.Key: Any] = [
+            .font: numberFont, .foregroundColor: Theme.Color.textMuted.nsColor, .paragraphStyle: paragraph,
+        ]
+        let title: [NSAttributedString.Key: Any] = [
+            .font: BacklogType.rowTitle, .foregroundColor: Theme.Color.textBody.nsColor, .paragraphStyle: paragraph,
+        ]
+        let text = NSMutableAttributedString()
+        for (index, task) in tasks.enumerated() {
+            let label = "#\(task.number)"
+            text.append(NSAttributedString(string: label, attributes: number))
+            // A space stretched to the column, where a tab would reach the pasteboard with a copied line.
+            var gap = number
+            gap[.kern] = indent - width(label) - space
+            text.append(NSAttributedString(string: " ", attributes: gap))
+            let end = index + 1 < tasks.count ? "\n" : ""
+            text.append(NSAttributedString(string: task.title + end, attributes: title))
+        }
+        return text
+    }
+
+    /// `#18 is held by its workspace: Move to and Delete skip it.`; empty for no tasks.
+    private static func heldSentence(of tasks: [BacklogTask]) -> String {
+        let numbers = tasks.map { "#\($0.number)" }.joined(separator: ", ")
+        switch tasks.count {
+        case 0: return ""
+        case 1: return "\(numbers) is held by its workspace: Move to and Delete skip it."
+        default: return "\(numbers) are held by their workspaces: Move to and Delete skip them."
+        }
     }
 
     override var labelPlacement: PopupMenu.Placement { .belowTrailing }
@@ -65,6 +137,10 @@ final class BacklogCard: BacklogTaskView {
         let left = Dims.cardSide
         let width = max(0, bounds.width - Dims.cardSide * 2)
         var y = Dims.cardTop
+        if showsSeveral {
+            layoutSeveral(x: left, top: y, width: width)
+            return
+        }
         let header = Dims.headerControl
         place(numberLabel, x: left, top: y, height: header, width: numberLabel.fittingWidth)
         let icon = Dims.headerIcon
@@ -103,25 +179,34 @@ final class BacklogCard: BacklogTaskView {
                 let buttonWidth = button.intrinsicContentSize.width
                 button.frame = NSRect(
                     x: buttonX,
-                    y: bottom - Dims.startHeight,
+                    y: bottom - Dims.editButtonHeight,
                     width: buttonWidth,
-                    height: Dims.startHeight
+                    height: Dims.editButtonHeight
                 )
                 buttonX += buttonWidth + Dims.headerGap
             }
-            bottom -= Dims.startHeight + Dims.cardGap
-        }
-        if !startButton.isHidden {
-            let buttonWidth = startButton.intrinsicContentSize.width
-            startButton.frame = NSRect(
-                x: left,
-                y: bottom - Dims.startHeight,
-                width: buttonWidth,
-                height: Dims.startHeight
-            )
-            bottom -= Dims.startHeight + Dims.cardGap
+            bottom -= Dims.editButtonHeight + Dims.cardGap
         }
         layoutText(x: left, top: y, width: width, bottom: bottom)
+    }
+
+    /// Lays out `3 tasks selected`, the lines under it down to the note on the held tasks.
+    private func layoutSeveral(x: CGFloat, top: CGFloat, width: CGFloat) {
+        typealias Dims = BacklogMetrics
+        let titleHeight = severalTitle.height(forWidth: width)
+        severalTitle.frame = NSRect(x: x, y: top, width: width, height: titleHeight)
+        let linesTop = top + titleHeight + Dims.cardGap
+        var bottom = bounds.height - Dims.cardBottom
+        if !heldNote.isHidden {
+            let height = heldNote.fittingHeight(width: width)
+            heldNote.frame = NSRect(x: x, y: bottom - height, width: width, height: height)
+            bottom -= height + Dims.cardGap
+        }
+        severalScroll.frame = NSRect(x: x, y: linesTop, width: width, height: max(0, bottom - linesTop))
+        let documentWidth = severalScroll.contentSize.width
+        let height = max(severalLines.height(forWidth: documentWidth), severalScroll.contentSize.height)
+        severalDocument.setFrameSize(NSSize(width: documentWidth, height: height))
+        severalLines.frame = severalDocument.bounds
     }
 }
 
@@ -193,7 +278,6 @@ final class BacklogFullView: BacklogTaskView {
         } else {
             goButton.title = "Go to workspace"
         }
-        startButton.isHidden = startButton.isHidden || editing
     }
 
     override func escape() {
@@ -224,7 +308,7 @@ final class BacklogFullView: BacklogTaskView {
         let control = Dims.barButton
         // The right end first: what is left goes to the facts, which shorten.
         var right = bounds.width - Dims.barRight
-        let buttons: [ChromeButton] = isEditing ? [saveButton, cancelButton] : [startButton, goButton, editButton]
+        let buttons: [ChromeButton] = isEditing ? [saveButton, cancelButton] : [goButton, editButton]
         for button in buttons where !button.isHidden {
             let width = button.intrinsicContentSize.width
             button.frame = NSRect(x: right - width, y: (barHeight - control) / 2, width: width, height: control)

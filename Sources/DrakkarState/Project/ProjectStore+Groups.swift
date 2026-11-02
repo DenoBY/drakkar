@@ -218,17 +218,12 @@ extension ProjectStore {
     /// Creates a workspace of this folder of several repositories with the projects `request.projects`
     /// names and shows what went wrong, as ``newWorkspace(_:)`` does for one repository.
     ///
-    /// - Parameters:
-    ///   - request: Branch, task, the agent and the projects with their bases.
-    ///   - quietWhenTaken: Shows nothing when the branch turns out taken: the caller tries another name.
+    /// - Parameter request: Branch, task, the agent and the projects with their bases.
     /// - Returns: How the creation ended.
     @discardableResult
-    func newGroupWorkspace(_ request: NewWorkspaceRequest, quietWhenTaken: Bool = false) async
-        -> WorkspaceCreationResult
-    {
+    func newGroupWorkspace(_ request: NewWorkspaceRequest) async -> WorkspaceCreationResult {
         let result = await createGroupWorkspace(request)
         guard case .failure(let failure) = result else { return result }
-        if quietWhenTaken, failure.isTakenBranch { return result }
         switch failure {
         case .refused(let card):
             workspaceError = card
