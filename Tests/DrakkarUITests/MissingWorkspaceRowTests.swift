@@ -39,7 +39,7 @@ struct MissingWorkspaceRowTests {
         #expect(links.frame.minY == 40)
         let buttons = links.subviews.compactMap { $0 as? ChromeButton }
         #expect(buttons.map(\.title) == ["Forget", "Show where it was"])
-        #expect(buttons.first?.frame.minX == 30)
+        #expect(buttons.first?.frame.minX == 22)
         let dot = try #require(row.subviews.first { $0 is StatusDotView })
         #expect(dot.frame.midY == CGFloat(13))
     }

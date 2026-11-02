@@ -6,8 +6,8 @@ import DrakkarState
 private enum RowMetrics {
     /// Left padding of a row and the dot's column (`grid-template-columns: 10px …; padding-left: 10px`).
     static let padding = Scale.length(10)
-    /// Gap between the dot column and the text.
-    static let dotGap = Scale.length(10)
+    /// Gap between the dot column and the text: with the label's own inset, 6 between the ring and the text.
+    static let dotGap = Scale.length(2)
     /// The `+a −d` chip.
     static let chipHeight = Scale.length(24)
     static let noteHeight = Scale.length(16)
@@ -16,8 +16,8 @@ private enum RowMetrics {
     static let renameBottom = Scale.length(8)
     static let renameDotTop = Scale.length(8)
     static let renameFieldPull = Scale.length(7)
-    /// A child workspace sits one step in: `padding-left: 30px` against 10.
-    static let childIndent = Scale.length(20)
+    /// A child workspace sits one step in: its ring at 22, in the column of its parent's tab glyphs.
+    static let childIndent = Scale.length(12)
     /// A row with links on a third line (a missing workspace): `padding: 4px 0`, the name on an 18-point
     /// line, 2 between the note and the links.
     static let blockPadding = Scale.length(4)
@@ -36,42 +36,45 @@ private enum RowMetrics {
 
 /// The grid of the rows under a workspace or main: tabs, `⑂ N agent worktrees` and copies.
 ///
-/// Left: a row of level L has a 10-point chevron slot and a 6-point gap (empty without a chevron), the
-/// icon in a 14-point column, a gap of 8, then the name; each level is 16 further in. Right: one status
-/// column 64 wide ending 10 from the edge, the dot at its start and the word after it, counts before it.
+/// Left: a row of level L has the icon in a 14-point column, a gap of 2, then the name; each level is 16
+/// further in, so a level's icon stands under its parent's text. The group's 10-point chevron ends 3 before
+/// the icon, its centre under the workspace's ring. Right: one status column 71 wide ending 10 from the
+/// edge, the dot at its start and the word after it, everything else before it.
 package enum SidebarGridMetrics {
     /// How far each level sits in from the one above.
     package static let levelStep = Scale.length(16)
-    /// Where the chevron slot of level 1 starts: tabs and the group under a workspace or main.
-    static let firstLevel = Scale.length(14)
+    /// Where level 0 would have its icon column; level 1, tabs and the group, is one step further.
+    static let firstLevel = Scale.length(6)
     static let chevronSlot: CGFloat = 10
+    /// Between the chevron and the icon column.
+    static let chevronGap: CGFloat = DesignTokens.Space.s3
     static let iconColumn = Scale.length(14)
     /// Between the icon column and the name.
-    static let nameGap = Scale.length(8)
-    /// The status column: `min-width: 64px`, 10 from the row's right edge.
-    package static let statusColumn = Scale.length(64)
+    static let nameGap = Scale.length(2)
+    /// The status column's least width, 10 from the row's right edge.
+    package static let statusColumn: CGFloat = DesignTokens.Size.statusColumn
     package static let rightPadding = Scale.length(10)
     /// Between the dot and the word.
     static let dotGap = Scale.length(6)
     /// Between `+N −M` and the dot.
     static let countsGap = Scale.length(8)
 
-    /// Left edge of the chevron slot of a row at `level`, 1 for a tab.
+    /// Left edge of the chevron slot of a row at `level`, 1 for a tab: 9, 25, 41.
     static func chevronX(level: Int) -> CGFloat {
-        firstLevel + CGFloat(level - 1) * levelStep
+        iconX(level: level) - (chevronSlot + chevronGap)
     }
 
-    /// Left edge of the icon column of a row at `level`: 30, 46, 62.
+    /// Left edge of the icon column of a row at `level`: 22, 38, 54.
     static func iconX(level: Int) -> CGFloat {
-        chevronX(level: level) + levelStep
+        firstLevel + CGFloat(level) * levelStep
     }
 
-    /// Left edge of the name of a row at `level`: 52, 68, 84.
+    /// Left edge of the name of a row at `level`: 38, 54, 70.
     static func nameX(level: Int) -> CGFloat {
         iconX(level: level) + iconColumn + nameGap
     }
 
-    /// Width of the status column around a dot and its word `content` wide: 64, or wider for a word
+    /// Width of the status column around a dot and its word `content` wide: 71, or wider for a word
     /// that does not fit, which moves only that row's dot left.
     static func statusWidth(_ content: CGFloat) -> CGFloat {
         max(statusColumn, content)

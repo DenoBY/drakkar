@@ -19,8 +19,8 @@ enum WorktreeRowMetrics {
     static let actionGapX = Scale.length(10)
     static let actionGapY = Scale.length(2)
     static let actionBottom = Scale.length(4)
-    /// Left edge of the links: under a copy's name, or under a workspace's name.
-    static let copyActionIndent = Scale.length(70)
+    /// Left edge of the links: under a copy's name, past its label's inset, or under a workspace's name.
+    static let copyActionIndent = SidebarGridMetrics.nameX(level: 2) + ContextMeterMetrics.labelInset
     static let workspaceActionIndent = WorkspaceRowContent.textX
     /// EXTERNAL's chevron sits left of the label (`margin-left: -14px` on `padding: 0 10px`), pulled in
     /// to stay inside the sidebar's clip.
@@ -159,7 +159,7 @@ final class CopyStateView: FlippedView {
         counts.isHidden = text.length == 0
     }
 
-    /// Width of the status column: the dot's place, its gap and the word, at least the grid's 64.
+    /// Width of the status column: the dot's place, its gap and the word, at least the grid's 71.
     private var columnWidth: CGFloat {
         SidebarGridMetrics.statusWidth(Metrics.dotMedium + SidebarGridMetrics.dotGap + word.fittingWidth)
     }

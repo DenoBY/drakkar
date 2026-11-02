@@ -313,6 +313,8 @@ extension DesignTokens {
     package enum Space {
         /// Gap between segments in a segmented control.
         package static var s2: Double { InterfaceScale.length(Base.s2) }
+        /// File icon to name in the trees of Files, Review and Commit; chevron to icon in the sidebar grid.
+        package static var s3: Double { InterfaceScale.length(Base.s3) }
         /// Icon to tight label.
         package static var s4: Double { InterfaceScale.length(Base.s4) }
         /// Label to field; dot to text.
@@ -335,6 +337,7 @@ extension DesignTokens {
         /// The scaled values at Interface font size 13, before `InterfaceScale`.
         package enum Base {
             package static let s2: Double = 2
+            package static let s3: Double = 3
             package static let s4: Double = 4
             package static let s6: Double = 6
             package static let s8: Double = 8
@@ -379,6 +382,8 @@ extension DesignTokens {
         package static var panelHeader: Double { InterfaceScale.length(Base.panelHeader) }
         /// Shortest a split pane can be dragged to: its header and a few terminal rows. Workspace rows are 44px (Metrics.workspaceRowHeight).
         package static var row: Double { InterfaceScale.length(Base.row) }
+        /// Least width of the sidebar's status column: the dot and its word, `needs you` and `unmerged` included.
+        package static var statusColumn: Double { InterfaceScale.length(Base.statusColumn) }
         /// Width of the thin scroller knob; its corners are fully round.
         package static let scrollerKnob: Double = 6
         /// Width of a scroller knob under the pointer or while dragged.
@@ -399,6 +404,7 @@ extension DesignTokens {
             package static let railButton: Double = 28
             package static let panelHeader: Double = 28
             package static let row: Double = 52
+            package static let statusColumn: Double = 71
         }
     }
 

@@ -27,17 +27,22 @@ struct SidebarGridTests {
         }
     }
 
-    @Test("Each level is 16 further in: icons at 30, 46 and 62, names at 52, 68 and 84")
+    @Test("Each level is 16 further in: chevrons at 9, 25 and 41, icons at 22, 38 and 54, names at 38, 54 and 70")
     func levels() {
-        #expect((1...3).map(SidebarGridMetrics.chevronX(level:)) == [14, 30, 46])
-        #expect((1...3).map(SidebarGridMetrics.iconX(level:)) == [30, 46, 62])
-        #expect((1...3).map(SidebarGridMetrics.nameX(level:)) == [52, 68, 84])
+        #expect((1...3).map(SidebarGridMetrics.chevronX(level:)) == [9, 25, 41])
+        #expect((1...3).map(SidebarGridMetrics.iconX(level:)) == [22, 38, 54])
+        #expect((1...3).map(SidebarGridMetrics.nameX(level:)) == [38, 54, 70])
     }
 
-    @Test("The status column is 64 wide, wider only for a word that does not fit")
+    @Test("The status column is 71 wide, wider only for a word that does not fit")
     func statusColumn() {
-        #expect(SidebarGridMetrics.statusWidth(40) == 64)
+        #expect(SidebarGridMetrics.statusWidth(40) == 71)
         #expect(SidebarGridMetrics.statusWidth(90) == 90)
+    }
+
+    @Test("The links under a copy start at the text of its name")
+    func copyLinks() {
+        #expect(WorktreeRowMetrics.copyActionIndent == 56)
     }
 
     @Test("The group's ⑂ stands in the tabs' glyph column, its copies' one step in; under a tab one more")
@@ -48,16 +53,16 @@ struct SidebarGridTests {
         copy.show(name: "agent-a19", state: .state(.clean), hint: "")
         // The chevron, then the ⑂ centred in its 14-point column.
         let groupIcons = frames(of: IconView.self, in: laidOut(group))
-        #expect(groupIcons.map(\.minX) == [14, 30.5])
-        #expect(frames(of: IconView.self, in: laidOut(copy)).first?.minX == 46.5)
+        #expect(groupIcons.map(\.minX) == [9, 22.5])
+        #expect(frames(of: IconView.self, in: laidOut(copy)).first?.minX == 38.5)
 
         group.tabIndent = SidebarGridMetrics.levelStep
         copy.tabIndent = SidebarGridMetrics.levelStep
-        #expect(frames(of: IconView.self, in: laidOut(group)).map(\.minX) == [30, 46.5])
-        #expect(frames(of: IconView.self, in: laidOut(copy)).first?.minX == 62.5)
+        #expect(frames(of: IconView.self, in: laidOut(group)).map(\.minX) == [25, 38.5])
+        #expect(frames(of: IconView.self, in: laidOut(copy)).first?.minX == 54.5)
     }
 
-    @Test("A copy's dot starts the status column 74 from the right; a long word moves only its own dot")
+    @Test("A copy's dot starts the status column 81 from the right; a long word moves only its own dot")
     func dotColumn() {
         let column = width - SidebarGridMetrics.rightPadding - SidebarGridMetrics.statusColumn
         func dotX(_ display: CopyStateDisplay) -> CGFloat? {
@@ -110,13 +115,13 @@ struct SidebarGridTests {
         }
     }
 
-    @Test("In Review's target list a copy's ⑂ sits at 30, its name at 52 and its state 8 from the right")
+    @Test("In Review's target list a copy's ⑂ sits at 22, its name at 38 and its state 8 from the right")
     func targetListColumns() {
         let row = AgentCopyRow(level: 1, rightPadding: 8)
         row.show(name: "fix/flaky-stale-lock", state: .state(.working), hint: nil)
         _ = laidOut(row)
-        #expect(frames(of: IconView.self, in: row).first?.minX == 30.5)
-        #expect(frames(of: TextLabel.self, in: row).first?.minX == 52)
+        #expect(frames(of: IconView.self, in: row).first?.minX == 22.5)
+        #expect(frames(of: TextLabel.self, in: row).first?.minX == 38)
         let state = row.subviews.compactMap { $0 as? CopyStateView }.first
         #expect(state?.frame.maxX == width - 8)
     }
