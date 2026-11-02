@@ -147,11 +147,17 @@ final class OptionToggle: NSControl {
     var isOn = false {
         didSet { needsDisplay = true }
     }
+    /// The shortcut Settings › Keymap gives the toggle, which its tooltip names.
+    var keys: String? {
+        didSet { toolTip = keys.map { "\(hint) (\($0))" } ?? hint }
+    }
     private let label: String
+    private let hint: String
     private let fontSize: CGFloat
 
     init(_ label: String, hint: String, fontSize: CGFloat) {
         self.label = label
+        self.hint = hint
         self.fontSize = fontSize
         super.init(frame: .zero)
         toolTip = hint
@@ -186,6 +192,11 @@ final class OptionToggle: NSControl {
     }
 
     override func mouseDown(with event: NSEvent) {
+        toggle()
+    }
+
+    /// Flips the option as a click does.
+    func toggle() {
         isOn.toggle()
         onToggle?(isOn)
     }
@@ -222,7 +233,7 @@ extension Icon {
 }
 
 /// A one-line text field without its own chrome, for the panels' query rows.
-final class PlainField: NSTextField {
+class PlainField: NSTextField {
     /// Keys the panel handles before the field: ↑ ↓ ↵ ⇥ Esc.
     var onCommand: ((Selector) -> Bool)?
 

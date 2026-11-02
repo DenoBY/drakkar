@@ -23,6 +23,11 @@ package final class FindBar: Surface, NSTextFieldDelegate {
             if replaceKeys != oldValue { updateReplaceTip() }
         }
     }
+    /// Settings › Keymap, for the keys of the find options.
+    var keymap: [String: String] {
+        get { field.keymap }
+        set { field.keymap = newValue }
+    }
     var showsReplace = false {
         didSet {
             if showsReplace, !allowsReplace {
@@ -52,7 +57,7 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         cornerRadius: DesignTokens.Radius.sm
     )
     private let searchIcon = IconView(.search, size: FilesMetrics.tabIcon, color: Theme.Color.textMuted)
-    private let field = NSTextField()
+    private let field = FindQueryField(font: FilesFonts.findField, placeholder: "")
     private let matchCase = OptionToggle("Aa", hint: "Match case", fontSize: FilesMetrics.findBarOptionFont)
     private let words = OptionToggle("W", hint: "Whole words", fontSize: FilesMetrics.findBarOptionFont)
     private let regex = OptionToggle(
@@ -115,6 +120,7 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         for toggle in [matchCase, words, regex] {
             toggle.onToggle = { [weak self] _ in self?.onChange?() }
         }
+        field.toggles = [.matchCase: matchCase, .wholeWords: words, .regex: regex]
         close.iconSize = FilesMetrics.tabCloseIcon
         close.toolTip = "Close find (Esc)"
         close.onPress = { [weak self] in self?.onClose?() }

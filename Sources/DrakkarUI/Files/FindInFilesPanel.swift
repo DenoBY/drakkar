@@ -8,7 +8,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
     private let store: FilesStore
     private let search: FileSearch
     private let searchIcon = IconView(.search, size: FilesMetrics.panelIcon, color: Theme.Color.textMuted)
-    private let field = PlainField(font: FilesFonts.findPanelField, placeholder: "Text to find")
+    private let field = FindQueryField(font: FilesFonts.findPanelField, placeholder: "Text to find")
     private let matchCase = OptionToggle("Aa", hint: "Match case", fontSize: FilesMetrics.findPanelOptionFont)
     private let words = OptionToggle("W", hint: "Whole words", fontSize: FilesMetrics.findPanelOptionFont)
     private let regex = OptionToggle(
@@ -67,6 +67,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
         for toggle in [matchCase, words, regex] {
             toggle.onToggle = { [weak self] _ in self?.queryChanged() }
         }
+        field.toggles = [.matchCase: matchCase, .wholeWords: words, .regex: regex]
         if case .folder(let folder) = search.scope {
             scope.selectedIndex = 1
             folderField.stringValue = folder + "/"
@@ -215,6 +216,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
     }
 
     private func render() {
+        field.keymap = store.project?.app?.settings.keymap ?? [:]
         let hits = search.hits
         let copy = search.searchedCopy.map(store.name(of:)) ?? ""
         copyLabel.stringValue = copy

@@ -159,11 +159,12 @@ final class FilesWorkArea: FlippedView {
 
     // MARK: - Render
 
-    /// The shortcuts Settings › Keymap gives Open file, Find in files and Replace, where they show.
+    /// The shortcuts Settings › Keymap gives Open file, Find in files, Replace and the find options, where they show.
     private func showKeys() {
         let keymap = store.project?.app?.settings.keymap ?? [:]
         noFile.showKeys(keymap: keymap)
         findBar.replaceKeys = Keymap.keys(ofCommand: "replaceInFile", in: keymap)
+        findBar.keymap = keymap
     }
 
     private func render() {

@@ -34,6 +34,7 @@ enum Scenarios {
         ("files-wide-line", FilesWideLineScenario.scenario),
         ("files-image-viewer", FilesImageViewerScenario.scenario),
         ("files-compare", FilesCompareScenario.scenario),
+        ("find-toggle-keys", FindToggleKeysScenario.scenario),
         ("sessions", SessionsScenario.scenario),
         ("settings", SettingsScenario.scenario),
         ("agent-copies", AgentCopiesScenario.scenario),
