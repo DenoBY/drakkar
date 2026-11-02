@@ -11,10 +11,74 @@ extension ScratchScenario {
     /// What the transcript of a session of the history asks, which titles it.
     static let oldTitle = "Flush DNS cache on macOS"
 
+    // MARK: - The filter field
+
+    /// A filter field with the cursor gets it back when the panel hides, though its field editor left it as soon as
+    /// the panel's terminal took the keyboard.
+    static func filterFieldGetsKeyboardBack(_ run: ScratchRun) async throws {
+        let (s, window, project) = (run.s, run.window, run.project)
+        try await s.step("Press ⌘2 (Sessions)") {
+            try s.user.press("2", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .sessions, "the mode")
+            _ = try s.ui.drawnRow(oldTitle, inListLabeled: "Sessions", in: window)
+        }
+        try await s.step("Press ⌘F: the cursor in the filter field") {
+            try s.user.press("f", .command, in: window)
+        } expect: {
+            try requireEditingFilter(run)
+        }
+        try await s.step("Press ⌘J over the filter field") {
+            try s.user.press("j", .command, in: window)
+        } expect: {
+            try run.requireOpen()
+            try s.requireTyping(into: try run.agent(), in: window)
+        }
+        try await s.step("Press ⌘J: the cursor is back in the filter field") {
+            try s.user.press("j", .command, in: window)
+        } expect: {
+            try run.requireHidden()
+            try requireEditingFilter(run)
+        }
+        let typed = "typed-in-filter"
+        try await s.step("Type: it reaches the filter field") {
+            s.user.type(typed, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(try filterField(run).stringValue, typed, "the filter's text")
+        }
+        try await s.step("Press Esc: the filter is empty") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(try filterField(run).stringValue, "", "the filter's text")
+            _ = try s.ui.drawnRow(oldTitle, inListLabeled: "Sessions", in: window)
+        }
+        try await s.step("Press ⌘1 (Workspaces)") {
+            try s.user.press("1", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try s.requireTyping(into: run.projectAgent, in: window)
+        }
+    }
+
+    /// The text filter of Sessions.
+    private static func filterField(_ run: ScratchRun) throws -> NSTextField {
+        let field = run.s.ui.views(in: run.window).lazy.compactMap { $0 as? NSTextField }.first {
+            $0.placeholderAttributedString?.string == "Filter by title or branch"
+        }
+        return try run.s.found(field, "the filter field of Sessions")
+    }
+
+    /// Fails unless the keyboard is in the filter field: its field editor has it.
+    private static func requireEditingFilter(_ run: ScratchRun) throws {
+        let field = try filterField(run)
+        let editing = (run.window.firstResponder as? NSTextView)?.delegate === field
+        try run.s.check(editing, "the filter field focused", got: run.s.ui.focus(in: run.window))
+    }
+
     // MARK: - New
 
-    /// New without a question while the agent is free, with one while it is busy; over the question ⌘W keeps the panel
-    /// and ⌘↩ answers.
+    /// New without a question while the agent is free, with one while it is busy; over the question ⌘W and ⌘J keep the
+    /// panel, Cancel gives the keyboard back to the agent and ⌘↩ answers.
     ///
     /// - Returns: The sessions it left behind, oldest first.
     static func newSession(_ run: ScratchRun) async throws -> [String] {
@@ -72,6 +136,14 @@ extension ScratchScenario {
             try run.requireOpen()
         }
 
+        try await s.step("Press ⌘J over the question: nothing closes") {
+            try s.user.press("j", .command, in: window)
+        } expect: {
+            _ = try s.ui.requireDialog(newQuestion, in: window)
+            try s.check(run.scratch.windowID != nil, "the panel kept", got: "hidden")
+            try run.requireOpen()
+        }
+
         try await s.step("Click Cancel: the agent goes on") {
             let dialog = try s.ui.requireDialog(newQuestion, in: window)
             try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
@@ -80,6 +152,14 @@ extension ScratchScenario {
             try s.check(run.scratch.pane === agent, "the same agent", got: "another")
             try s.requireTyping(into: agent, in: window)
             try run.requireOpen()
+        }
+
+        let typedAfterQuestion = "typed-after-question"
+        try await s.step("Type: it reaches the agent in the panel") {
+            s.user.type("\(typedAfterQuestion)\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: agent)
+            try s.check(screen.contains(typedAfterQuestion), "what was typed at the agent", got: s.tail(screen))
         }
 
         try await s.step("Click New again") {

@@ -9,9 +9,10 @@ import Foundation
 ///
 /// ⌘J opens it over a project that does not change, the keyboard in its terminal from the first key, and
 /// without the tools of Drakkar. Esc goes to the agent; ⌘J, − and ⌘W hide it and the keyboard goes back where it
-/// was, also in Files, whose file tab stays. A hidden agent goes on: its status is on the rail, its notice opens the
-/// panel. A click outside hides it and lands on what is under it. Over a dialog the panel keeps out of the keys. The
-/// project's commands work under it and the typing stays in it. New and the history ask only while the agent is busy.
+/// was, also in Files, whose file tab stays, and in a filter field. A hidden agent goes on: its status is on the rail,
+/// its notice opens the panel. A click outside hides it and lands on what is under it. Under a dialog the panel keeps
+/// out of the keys and neither ⌘W nor ⌘J hides it. The project's commands work under it and the typing stays in it.
+/// New and the history ask only while the agent is busy.
 /// Its place and size outlive hiding. In a second window it moves there, terminal and all, and closing that window only
 /// hides it; with no project window left the agent goes on, and the next one shows it. `/exit`, an exit while starting,
 /// no program and no folder each show what can be done about it.
@@ -38,10 +39,10 @@ enum ScratchScenario {
         summary:
             "⌘J opens Scratch over an unchanged project, the keyboard in its terminal from the first key, no tools of "
             + "Drakkar in its start; Esc reaches the agent and keeps the panel; ⌘J, − and ⌘W hide it, the keyboard "
-            + "back where it was, in Files the file tab stays; hidden it works on with a dot on the rail, its notice "
-            + "opens it; a click outside hides it and lands under it; under a dialog ⌘↩ answers and ⌘W keeps the "
-            + "panel; ⌘B and the modes change the project while typing stays in Scratch; New and the history ask only "
-            + "when busy; "
+            + "back where it was, in Files the file tab stays, a filter field types again; hidden it works on with a "
+            + "dot on the rail, its notice opens it; a click outside hides it and lands under it; under a dialog ⌘↩ "
+            + "answers, ⌘W and ⌘J keep the panel; ⌘B and the modes change the project while typing stays in Scratch; "
+            + "New and the history ask only when busy; "
             + "place and size outlive hiding; a second window takes the panel and its terminal, closing it only hides; "
             + "with no project window left the agent goes on; /exit, an exit while starting, no program and no folder "
             + "each say so and offer the way out"
@@ -54,6 +55,7 @@ enum ScratchScenario {
         try await clickOutside(run)
         try await closeKey(run)
         try await closeKeyInFiles(run)
+        try await filterFieldGetsKeyboardBack(run)
         try await projectCommands(run)
         let earlier = try await newSession(run)
         try await history(run, earlier: earlier)
@@ -504,7 +506,7 @@ enum ScratchScenario {
     }
 
     /// What the project does for the keyboard under the panel waits until the panel hides: Sessions gets ⌘F neither
-    /// before nor after, its filter field and a new tab get the keyboard only then.
+    /// before nor after, its list and a new tab get the keyboard only then.
     private static func focusAskedUnder(_ run: ScratchRun) async throws {
         let (s, window, project) = (run.s, run.window, run.project)
         try await s.step("Press ⌘J") {
