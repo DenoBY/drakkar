@@ -156,6 +156,8 @@ struct BacklogToolbarTests {
         bench.controller.copySelected(in: nil)
         #expect(board.string(forType: .string) == "\(rows[0].copyLine)\n\(rows[2].copyLine)")
         #expect(NSPasteboard.general.changeCount == general)
+        #expect(screen.selection == [rows[2].number])
+        #expect(screen.cursor == rows[2].number)
 
         let several = CopyNotice.Kind.tasks(numbers: [31, 30, 29])
         #expect(several.title == "Copied 3 tasks")

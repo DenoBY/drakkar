@@ -49,7 +49,7 @@ enum BacklogScenario {
             + "with #3 from the agent, ⌘-click, ⇧-click, ⇧↑↓ and ⌘A select several, a click on the last one and Esc "
             + "leave one, a second Esc clears the filters, ↵ opens nothing, also from Filter, a double click opens one; "
             + "the card shows N tasks selected and the lines ⌘C copies in the list's order to the scenario's own "
-            + "pasteboard, Copied N tasks, Copied #N; the row menu says Copy N tasks and Delete N tasks, outside the "
+            + "pasteboard, leaving the last one selected, Copied N tasks, Copied #N; the row menu says Copy N tasks and Delete N tasks, outside the "
             + "selection it leaves one; Move to Done moves all, folding a group takes its rows off; ⌘⌫ deletes all with "
             + "Tasks deleted: N, Undo brings them back in place; the card's title takes the keys and ⌘A selects it, Esc "
             + "gives them back, a drag selects the description's text; the agent's create_workspaces takes #1 to "

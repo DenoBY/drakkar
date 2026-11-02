@@ -231,14 +231,17 @@ final class BacklogController {
     }
 
     /// Puts the lines of the selected tasks on the pasteboard, in the order of the rows, with a notice.
+    ///
+    /// Several tasks copied leave the last of them selected.
     func copySelected(in window: NSWindow?) {
         let tasks = selectedTasks
-        guard let first = tasks.first else { return }
+        guard let first = tasks.first, let last = tasks.last else { return }
         let kind: CopyNotice.Kind =
             tasks.count == 1
             ? .task(number: first.number, title: first.title)
             : .tasks(numbers: tasks.map(\.number))
         CopyNotice.copy(screen.selectedLines(in: self.tasks), as: kind, in: window, pasteboard: pasteboard())
+        if tasks.count > 1 { screen.selected = last.number }
     }
 
     /// Where the notices of the Backlog come from: its project, in the Backlog.

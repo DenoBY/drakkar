@@ -115,6 +115,12 @@ extension BacklogScenario {
                 saw = true
             }
             try requireCopied(lines(of: [3, 1]), place)
+            try requireOne(1, place, s: s)
+        }
+
+        try await s.step("⌘-click the #3 row after the copy") {
+            try click(3, holding: .command, place, s: s)
+        } expect: {
             try requireSeveral([3, 1], place, s: s)
         }
 
@@ -310,6 +316,7 @@ extension BacklogScenario {
             try leavingUsersPasteboard { try s.user.press(try s.ui.menuItem("Copy 2 tasks", in: window)) }
         } expect: {
             try requireCopied(lines(of: [3, 2]), place)
+            try requireOne(2, place, s: s)
             try s.check(!hasMenuOpen(in: window, s: s), "the menu closed", got: "still open")
         }
 
