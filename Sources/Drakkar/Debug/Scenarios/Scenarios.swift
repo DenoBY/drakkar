@@ -28,6 +28,7 @@ enum Scenarios {
         ("review-notes-kept", ReviewNotesKeptScenario.scenario),
         ("agent-files", AgentFilesScenario.scenario),
         ("tabs", TabsScenario.scenario),
+        ("project-switch-focus", ProjectSwitchFocusScenario.scenario),
         ("flow-sets", FlowSetsScenario.scenario),
         ("second-launch", SecondLaunchScenario.scenario),
         ("welcome-recent", WelcomeRecentScenario.scenario),

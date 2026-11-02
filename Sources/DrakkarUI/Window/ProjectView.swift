@@ -110,6 +110,11 @@ package final class ProjectView: FlippedView {
     /// The Workspaces area, for menu commands on tabs and panes.
     package var workspacesArea: WorkspacesArea { workspaces }
 
+    /// Gives the keyboard to the active tab's terminal when the project is in the Workspaces mode.
+    package func focusWorkspaces() {
+        if project.mode == .workspaces { workspaces.focusActiveTab() }
+    }
+
     /// Width right of the rail, which the side panel and the work area share.
     private var panelsWidth: CGFloat {
         bounds.width - DesignTokens.Size.rail

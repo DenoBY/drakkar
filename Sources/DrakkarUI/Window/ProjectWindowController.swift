@@ -21,6 +21,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private let root = RootView()
     private let titleBar: TitleBarView
     private var projectViews: [URL: ProjectView] = [:]
+    private var shownProjectID: URL?
     private var presentedDialog: (ProjectDialog, DialogView)?
     /// "Run this setup?" on screen and the question it answers.
     private var presentedSetup: RunSetupSheet?
@@ -128,6 +129,11 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         root.projectViews = Array(projectViews.values)
         root.needsLayout = true
         window?.title = selected?.project.name ?? "Drakkar"
+        // Before the dialogs: a dialog of the project shown takes the keyboard from the terminal.
+        if shownProjectID != selected?.id {
+            shownProjectID = selected?.id
+            projectView?.focusWorkspaces()
+        }
         updateDialog(selected)
         updateSetupApproval(selected)
         if store.historyToOpen == model.id {
