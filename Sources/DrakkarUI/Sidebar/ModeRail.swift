@@ -50,6 +50,7 @@ package final class ModeRail: Surface {
             app.scratch.toggle(in: window)
         }
         gitLog.onPick = { [weak project] in project?.toggleGitLog() }
+        scratch.identifier = ScratchPanelView.toggleIdentifier
         addSubview(scratch)
         addSubview(gitLog)
         loop = ObservationLoop { [weak self] in self?.render() }
