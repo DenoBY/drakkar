@@ -104,14 +104,16 @@ extension ProjectStore {
     /// projects and starts its agent.
     ///
     /// Another question still waiting for the same commands no longer asks about them. An answer to a
-    /// question no longer pending approves nothing.
+    /// question no longer pending approves nothing, nor does one about a project's commands replaced since it
+    /// was asked.
     ///
     /// - Parameter folder: The workspace's folder, as ``GroupSetupApproval/workspace`` names it.
     package func approveGroupSetup(at folder: URL) async {
         guard let question = takeGroupQuestion(at: folder) else { return }
         for project in question.projects {
             let commands = project.commands
-            projectStore(at: project.root)?.updatePreferences { entry in
+            guard let store = projectStore(at: project.root), store.holdsTexts(of: commands) else { continue }
+            store.updatePreferences { entry in
                 entry.skippedCommands.removeAll { $0 == commands }
                 if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
             }

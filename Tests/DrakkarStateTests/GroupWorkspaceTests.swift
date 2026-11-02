@@ -402,6 +402,26 @@ struct GroupWorkspaceTests {
         #expect(tab.orderedPanes.map(\.kind) == [.claude])
     }
 
+    @Test("Run on the folder's question does not approve a project's text replaced since it was asked")
+    func runDoesNotApproveReplacedText() async throws {
+        let (disk, root) = try await plainRoot()
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        api.updatePreferences { $0.setupCommand = "exit 3" }
+        var asked = request(disk, ["api"], in: "ivroshe")
+        asked.agent = .claude
+        await root.newWorkspace(asked)
+        let model = try groupModel(in: root)
+        api.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "true", teardown: nil)
+        }
+        await root.runFailedSetupAgain(in: model.path)
+        let shown = try #require(root.groupSetupApproval?.projects.first).commands
+
+        #expect(await api.allowWorkspaceCommands(shown: shown, edited: [.setup: "true # mine"]))
+        await root.approveGroupSetup(at: model.path)
+        #expect(!disk.app.preferences(for: disk.repo("ivroshe/api")).approvedCommands.contains(shown))
+    }
+
     @Test(
         "Run again for a project whose commands wait for Allow asks the folder's Run this setup? first; Run runs them"
     )

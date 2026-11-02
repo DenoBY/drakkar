@@ -198,21 +198,29 @@ struct SidebarGridTests {
     }
 
     @Test(
-        "The context meter stays while the name keeps three letters: from 208 at 81%, 210 at 53%, 215 at 100%",
-        arguments: [(81, 208.0), (53, 210.0), (100, 215.0)]
+        "The bar stays while the whole name fits, from 230 at 81%; the share while the name keeps three letters, from 179",
+        arguments: [(81, 230.0, 179.0), (53, 232.0, 181.0), (100, 237.0, 186.0)]
     )
-    func meterGivesWay(percent: Int, rowWidth: CGFloat) throws {
-        let kept = agentRow(context: percent, rowWidth: rowWidth)
-        let name = try #require(label("claude", in: kept))
-        #expect(meter(in: kept) != nil)
-        #expect(name.frame.width >= 21)
+    func meterGivesWay(percent: Int, withBar: CGFloat, withShare: CGFloat) throws {
+        let whole = agentRow(context: percent, rowWidth: withBar)
+        #expect(showsBar(whole))
+        let wholeName = try #require(label("claude", in: whole))
+        #expect(wholeName.frame.width >= wholeName.fittingSize.width)
+
+        let shareOnly = agentRow(context: percent, rowWidth: withBar - 1)
+        #expect(meter(in: shareOnly) != nil && !showsBar(shareOnly))
+        #expect(statusHint(shareOnly) == "idle")
+
+        let kept = agentRow(context: percent, rowWidth: withShare)
+        #expect(meter(in: kept) != nil && !showsBar(kept))
+        #expect(try #require(label("claude", in: kept)).frame.width >= 21)
         #expect(statusHint(kept) == "idle")
 
-        let gone = agentRow(context: percent, rowWidth: rowWidth - 1)
+        let gone = agentRow(context: percent, rowWidth: withShare - 1)
         #expect(meter(in: gone) == nil)
         #expect(statusHint(gone) == "idle · Context \(percent)% full")
-        let wholeName = try #require(label("claude", in: gone))
-        #expect(wholeName.frame.width >= wholeName.fittingSize.width)
+        let name = try #require(label("claude", in: gone))
+        #expect(name.frame.width >= name.fittingSize.width)
     }
 
     @Test("The background work stands 8 before the dot, in caption, with only the word after the dot")
@@ -269,14 +277,82 @@ struct SidebarGridTests {
         #expect(statusHint(agentRow(rowWidth: 140)) == "idle")
     }
 
-    @Test("A tab without a status column has no tooltip to carry its hidden panes")
-    func shellTabHasNoHint() {
+    @Test("A tab without a status column says 2 panes over the row while it hides them, nothing while it shows them")
+    func shellTabHint() {
         let row = TabRowView()
         row.show(tab: tab(first: .shell), title: "shell", isCurrent: false, context: nil)
         row.frame = NSRect(x: 0, y: 0, width: 100, height: 26)
         row.layoutSubtreeIfNeeded()
         #expect(label("2 panes", in: row) == nil)
+        #expect(row.toolTip == "2 panes")
         #expect(statusHint(row) == nil)
+
+        row.frame = NSRect(x: 0, y: 0, width: width, height: 26)
+        row.layoutSubtreeIfNeeded()
+        #expect(label("2 panes", in: row) != nil)
+        #expect(row.toolTip == nil)
+        #expect(statusHint(row) == nil)
+    }
+
+    @Test("A tab with a status column keeps its hints there, none over the row")
+    func agentTabHasNoRowHint() {
+        #expect(agentRow(shells: 1, rowWidth: 140).toolTip == nil)
+    }
+
+    /// True when the row's meter shows its bar.
+    private func showsBar(_ row: NSView) -> Bool {
+        meter(in: row)?.subviews.contains { !($0 is NSTextField) && !$0.isHidden } == true
+    }
+
+    @Test(
+        "A row of the default sidebar, 256 wide, keeps the share and the work without the bar; 24 more bring it back",
+        arguments: [(81, 252.0, 280.0), (53, 254.0, 282.0), (100, 259.0, 287.0)]
+    )
+    func barGivesWayToTheWork(percent: Int, least: CGFloat, withBar: CGFloat) throws {
+        let row = agentRow(.waiting(agents: 1), context: percent, rowWidth: least)
+        let shown = try #require(meter(in: row))
+        #expect(!showsBar(row))
+        #expect(shown.toolTip == "Context \(percent)% full")
+        let name = try #require(label("claude", in: row))
+        let work = try #require(label("1 agent", in: row))
+        #expect(name.frame.width >= name.fittingSize.width)
+        #expect(name.frame.maxX <= shown.frame.minX && shown.frame.maxX <= work.frame.minX)
+        #expect(statusHint(row) == "waiting · 1 agent")
+
+        let narrower = agentRow(.waiting(agents: 1), context: percent, rowWidth: least - 1)
+        #expect(label("1 agent", in: narrower) == nil && showsBar(narrower))
+        #expect(!showsBar(agentRow(.waiting(agents: 1), context: percent, rowWidth: withBar)))
+        #expect(showsBar(agentRow(.waiting(agents: 1), context: percent, rowWidth: withBar + 1)))
+    }
+
+    @Test("The share keeps its level's colour without the bar")
+    func shareColourWithoutTheBar() {
+        let row = agentRow(.waiting(agents: 1), context: 81, rowWidth: 256)
+        #expect(!showsBar(row))
+        #expect(label("81%", in: row)?.textColor == Theme.Color.statusError.nsColor)
+    }
+
+    @Test("On a wide row the bar stands beside everything else")
+    func barOnAWideRow() {
+        let row = agentRow(.waiting(agents: 1), context: 81, shells: 1, rowWidth: 500)
+        #expect(showsBar(row))
+        #expect(label("81%", in: row) != nil && label("1 agent", in: row) != nil && label("2 panes", in: row) != nil)
+    }
+
+    @Test("A long name sends the work to the tooltip; the bar stays, as going would not show the name whole")
+    func longNameKeepsTheBar() {
+        let row = agentRow(.waiting(agents: 1), title: "a tab with a rather long name", context: 81, rowWidth: width)
+        #expect(label("1 agent", in: row) == nil)
+        #expect(showsBar(row))
+        #expect(statusHint(row) == "waiting · 1 agent")
+    }
+
+    @Test("A very narrow row has no share, in the tooltip instead; the name stays")
+    func veryNarrowRow() throws {
+        let row = agentRow(.waiting(agents: 1), context: 81, rowWidth: 170)
+        #expect(meter(in: row) == nil)
+        #expect(try #require(label("claude", in: row)).frame.width > 0)
+        #expect(statusHint(row) == "waiting · 1 agent · Context 81% full")
     }
 
     /// Rows of one group at `rowWidth`, the last one's tab indent `tabIndent`.

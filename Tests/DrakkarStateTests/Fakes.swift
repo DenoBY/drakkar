@@ -413,6 +413,8 @@ final class FakeWorktrees: WorktreeManager, Sendable {
     /// Makes `fullSetup` run until cancelled, then end as `.cancelled` with this output; `nil` for
     /// `fullSetupResult`.
     let fullSetupRunsUntilStopped = Mutex<String?>(nil)
+    /// Makes `setup` and `fullSetup` refuse what the real manager refuses: no command, or one not approved.
+    let checksApproval = Mutex(false)
 
     init(git: FakeGit) {
         self.git = git
@@ -441,6 +443,7 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         preferences: ProjectPreferences,
         projects: [String]?
     ) async -> SetupOutcome? {
+        if let refusal = refusal(of: \.setup, in: project, preferences: preferences) { return refusal.outcome }
         setupRuns.withLock { $0.append(workspace) }
         if let endless = setupRunsUntilStopped.withLock({ $0 }) { return await Self.runUntilStopped(endless.output) }
         return setupResult.withLock { $0 }
@@ -452,9 +455,22 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         preferences: ProjectPreferences,
         projects: [String]?
     ) async -> SetupOutcome? {
+        if let refusal = refusal(of: \.fullSetup, in: project, preferences: preferences) { return refusal.outcome }
         fullSetupRuns.withLock { $0.append(workspace) }
         if let output = fullSetupRunsUntilStopped.withLock({ $0 }) { return await Self.runUntilStopped(output) }
         return fullSetupResult.withLock { $0 }
+    }
+
+    /// What ``checksApproval`` refuses `command` with; `nil` when it runs.
+    private func refusal(
+        of command: KeyPath<ProjectWorkspaceSettings, String?>,
+        in project: URL,
+        preferences: ProjectPreferences
+    ) -> (outcome: SetupOutcome?, Void)? {
+        guard checksApproval.withLock({ $0 }) else { return nil }
+        let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
+        guard let text = settings[keyPath: command] else { return (nil, ()) }
+        return settings.approvalNeeded(for: text, preferences: preferences).map { ($0, ()) }
     }
 
     private static func runUntilStopped(_ output: String) async -> SetupOutcome {
