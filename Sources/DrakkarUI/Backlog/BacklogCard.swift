@@ -372,7 +372,9 @@ private final class BacklogPlaceBlock: NSView {
 
     private var boxHeight: CGFloat {
         typealias Dims = BacklogMetrics
-        let lines = 1 + (branch.isHidden ? 0 : 1) + (go.isHidden && closed.isHidden ? 0 : 1)
+        // A workspace's link shares the branch's line; `main` has no branch, so its link gets its own.
+        let secondLine = !branch.isHidden || !go.isHidden || !closed.isHidden
+        let lines = secondLine ? 2 : 1
         return Dims.boxPadding.height * 2 + Dims.boxLine * CGFloat(lines) + Dims.boxGap * CGFloat(lines - 1)
     }
 
@@ -442,16 +444,13 @@ private final class BacklogPlaceBlock: NSView {
         box.place(word, x: statusX + Metrics.dotLarge + DesignTokens.Space.s6, top: y, height: line, width: wordWidth)
         y += line + Dims.boxGap
         if !branch.isHidden {
-            box.place(
-                branch,
-                x: padding.width + Dims.boxIndent,
-                top: y,
-                height: line,
-                width: max(0, inner - Dims.boxIndent)
-            )
-            y += line + Dims.boxGap
-        }
-        if !go.isHidden {
+            let branchX = padding.width + Dims.boxIndent
+            let linkWidth = go.isHidden ? 0 : go.intrinsicContentSize.width
+            let linkX = padding.width + inner - linkWidth
+            let branchEnd = go.isHidden ? linkX : linkX - DesignTokens.Space.s8
+            box.place(branch, x: branchX, top: y, height: line, width: max(0, branchEnd - branchX))
+            if !go.isHidden { go.frame = NSRect(x: linkX, y: y, width: linkWidth, height: line) }
+        } else if !go.isHidden {
             go.frame = NSRect(x: padding.width, y: y, width: go.intrinsicContentSize.width, height: line)
         }
         if !closed.isHidden { box.place(closed, x: padding.width, top: y, height: line, width: closed.fittingWidth) }
