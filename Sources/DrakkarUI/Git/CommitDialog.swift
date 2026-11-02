@@ -9,6 +9,8 @@ private enum CommitMetrics {
     /// Files and diff side by side; 1 more for the divider under them.
     static let splitHeight = Scale.length(300)
     static let firstCommitSplitHeight = Scale.length(240)
+    /// The shortest the files and the diff get in a short window: the diff's header and a few rows.
+    static let splitMinHeight = Scale.length(120)
     static let listWidth = Scale.length(320)
     /// Space around the file tree: `padding: 6px`.
     static let listInset = Scale.length(6)
@@ -18,6 +20,8 @@ private enum CommitMetrics {
     static let messageTop = Scale.length(12)
     static let messageHeight = Scale.length(100)
     static let firstCommitMessageHeight = Scale.length(72)
+    /// The shortest the message gets in a short window: two lines.
+    static let messageMinHeight = Scale.length(56)
     /// A taller window gives the message a quarter of the extra height, up to this.
     static let messageMaxHeight = Scale.length(180)
     static let messageInset = Scale.size(width: 10, height: 8)
@@ -48,24 +52,42 @@ package struct CommitLayout: Equatable {
     /// The shares for a body `width` wide and `spare` points taller than it asks for.
     ///
     /// The message gets a quarter of the spare height, up to 180 points tall, the files and the diff the
-    /// rest; the tree keeps its share of the default width, at most 480 points.
+    /// rest. A body shorter than it asks for takes the lack from both by what each can give, down to their
+    /// shortest; the tree keeps its share of the default width, at most 480 points.
     ///
     /// - Parameters:
     ///   - width: The body's width.
-    ///   - spare: Height beyond the body's own, 0 at the default size.
+    ///   - spare: Height beyond the body's own, 0 at the default size, below 0 in a short window.
     ///   - isFirstCommit: The first-commit variant, narrower and shorter by default.
     package init(width: CGFloat, spare: CGFloat, isFirstCommit: Bool) {
         let split = isFirstCommit ? CommitMetrics.firstCommitSplitHeight : CommitMetrics.splitHeight
         let message = isFirstCommit ? CommitMetrics.firstCommitMessageHeight : CommitMetrics.messageHeight
-        let spare = max(0, spare)
-        let messageExtra = min((spare / 4).rounded(), max(0, CommitMetrics.messageMaxHeight - message))
-        splitHeight = split + spare - messageExtra
-        messageHeight = message + messageExtra
+        if spare < 0 {
+            let room = Self.shrinkRoom(isFirstCommit: isFirstCommit)
+            let taken = min(-spare, room.split + room.message)
+            let total = room.split + room.message
+            let fromMessage = total > 0 ? (taken * room.message / total).rounded() : 0
+            splitHeight = split - (taken - fromMessage)
+            messageHeight = message - fromMessage
+        } else {
+            let messageExtra = min((spare / 4).rounded(), max(0, CommitMetrics.messageMaxHeight - message))
+            splitHeight = split + spare - messageExtra
+            messageHeight = message + messageExtra
+        }
         listWidth = DialogSizing.leadingPane(
             CommitMetrics.listWidth,
             defaultWidth: isFirstCommit ? CommitMetrics.firstCommitWidth : CommitMetrics.width,
             bodyWidth: width
         )
+    }
+}
+
+extension CommitLayout {
+    /// How much the files with the diff and the message can each give up in a short window.
+    static func shrinkRoom(isFirstCommit: Bool) -> (split: CGFloat, message: CGFloat) {
+        let split = isFirstCommit ? CommitMetrics.firstCommitSplitHeight : CommitMetrics.splitHeight
+        let message = isFirstCommit ? CommitMetrics.firstCommitMessageHeight : CommitMetrics.messageHeight
+        return (max(0, split - CommitMetrics.splitMinHeight), max(0, message - CommitMetrics.messageMinHeight))
     }
 }
 
@@ -538,11 +560,24 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         return height
     }
 
+    // A short window shrinks the files, the diff and the message, which scroll on their own, not the whole body.
+    var fitsShorterHeight: Bool { true }
+    var opensAtFullHeight: Bool { true }
+
+    func shortestHeight(forWidth width: CGFloat) -> CGFloat {
+        let room = CommitLayout.shrinkRoom(isFirstCommit: store.isFirstCommit)
+        return height(forWidth: width) - room.split - room.message
+    }
+
     override func layout() {
         super.layout()
         let width = bounds.width
         let barHeight = barHeight(forWidth: width)
-        let shares = CommitLayout(width: width, spare: spareHeight, isFirstCommit: store.isFirstCommit)
+        let shares = CommitLayout(
+            width: width,
+            spare: bounds.height - height(forWidth: width),
+            isFirstCommit: store.isFirstCommit
+        )
         let splitHeight = shares.splitHeight
         let messageHeight = shares.messageHeight
         let listWidth = shares.listWidth

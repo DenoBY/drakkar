@@ -33,6 +33,11 @@ struct DialogSizingTests {
 
     @Test("Commit gives the message a quarter of the extra height up to 180, the files and the diff the rest")
     func commitHeights() {
+        let short = CommitLayout(width: 918, spare: -90, isFirstCommit: false)
+        #expect(short.splitHeight < 300 && short.messageHeight < 100)
+        #expect(short.splitHeight + short.messageHeight == 310)
+        let shortest = CommitLayout(width: 918, spare: -1000, isFirstCommit: false)
+        #expect(shortest.splitHeight == 120 && shortest.messageHeight == 56)
         let regular = CommitLayout(width: 918, spare: 0, isFirstCommit: false)
         #expect(regular.splitHeight == 300)
         #expect(regular.messageHeight == 100)
