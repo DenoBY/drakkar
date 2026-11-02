@@ -505,9 +505,12 @@ enum LanguageServerScenario {
     /// - Parameters:
     ///   - root: The scenario's root.
     ///   - servers: The name the stand-in goes by, which decides what it does, by language.
+    ///   - script: The stand-in's program.
+    /// - Throws: The file error when the stand-in or `lsp.json` cannot be written.
     static func installServer(
         root: URL,
-        servers: [String: String] = ["python": "pyright-langserver", "php": "intelephense"]
+        servers: [String: String] = ["python": "pyright-langserver", "php": "intelephense"],
+        script: String = script
     ) throws {
         let manager = FileManager.default
         let bin = root.appending(path: "bin", directoryHint: .isDirectory)
