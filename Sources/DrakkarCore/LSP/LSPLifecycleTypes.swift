@@ -48,6 +48,9 @@ package struct InitializeParams: Sendable, Hashable, Codable {
             "configuration": true,
             "workspaceFolders": true,
             "symbol": ["symbolKind": [:]],
+            // Registrations are acknowledged and dropped, so only what `initialize` declares counts.
+            "fileOperations": ["dynamicRegistration": false, "willRename": true, "didRename": true],
+            "workspaceEdit": ["documentChanges": true, "resourceOperations": ["rename"]],
         ],
         "textDocument": [
             "synchronization": ["didSave": true],
@@ -138,6 +141,10 @@ package struct ServerCapabilities: Sendable, Hashable, Decodable {
     package var hasImplementation = false
     /// Names of the semantic token types and modifiers, when the server colours whole documents.
     package var semanticTokensLegend: SemanticTokensLegend?
+    /// What the server wants to be asked about before a rename, by the old path.
+    package var willRenameFilters: [FileOperationFilter] = []
+    /// What the server wants to be told about after a rename, by the old path.
+    package var didRenameFilters: [FileOperationFilter] = []
 
     package init() {}
 
@@ -181,6 +188,13 @@ package struct ServerCapabilities: Sendable, Hashable, Decodable {
                 tokenModifiers: (legend["tokenModifiers"]?.arrayValue ?? []).compactMap(\.stringValue)
             )
         }
+        let fileOperations = json["workspace"]?["fileOperations"]
+        willRenameFilters = Self.filters(fileOperations?["willRename"])
+        didRenameFilters = Self.filters(fileOperations?["didRename"])
+    }
+
+    private static func filters(_ registration: LSPAny?) -> [FileOperationFilter] {
+        (registration?["filters"]?.arrayValue ?? []).compactMap(FileOperationFilter.init(json:))
     }
 
     private static func characters(_ value: LSPAny?) -> [String] {
