@@ -29,12 +29,8 @@ enum ScrollersScenario {
             )
             return repo
         }
-        // With "Show scroll bars: Always" on this Mac the knob would not hide at rest.
-        UserDefaults.standard.setVolatileDomain(
-            UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-                .merging(["AppleShowScrollBars": "Automatic"]) { $1 },
-            forName: UserDefaults.argumentDomain
-        )
+        // Whatever this Mac's own setting: the setting is pinned in this process only.
+        setShowScrollBars("Automatic")
         let window = try await s.openProject(repo)
 
         try await s.step("Press ⌘5 (Files)") {
@@ -120,6 +116,61 @@ enum ScrollersScenario {
             )
         }
         await s.shot("editor", of: window)
+
+        try await s.step("Turn on Show scroll bars: Always") {
+            setShowScrollBars("Always")
+        } expect: {
+            let scroll = try s.found(try s.ui.editorText(in: window).enclosingScrollView, "the editor's scroll view")
+            try requireKnobAtRest(in: scroll, s: s)
+        }
+        try await waitPastFade()
+        try await s.step("Leave the mouse and the wheel alone for a moment") {
+        } expect: {
+            let scroll = try s.found(try s.ui.editorText(in: window).enclosingScrollView, "the editor's scroll view")
+            try requireKnobAtRest(in: scroll, s: s)
+        }
+        await s.shot("always", of: window)
+
+        try await s.step("Turn Show scroll bars back to Automatic") {
+            setShowScrollBars("Automatic")
+        } expect: {
+            let scroll = try s.found(try s.ui.editorText(in: window).enclosingScrollView, "the editor's scroll view")
+            let scroller = try s.found(scroll.verticalScroller as? ChromeScroller, "the editor's scroller")
+            try s.check(!scroller.isShown, "the knob hidden at rest again", got: "shown")
+        }
+    }
+
+    /// Waits past the time a scroller fades in, which a knob kept at rest must outlast.
+    private static func waitPastFade() async throws {
+        try await Task.sleep(for: ScrollerMetrics.fadeDelay + .milliseconds(500))
+    }
+
+    /// Sets the system's "Show scroll bars" for this process only, as the system tells a running app of a change.
+    private static func setShowScrollBars(_ value: String) {
+        let defaults = UserDefaults.standard
+        defaults.setVolatileDomain(
+            defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+                .merging(["AppleShowScrollBars": value]) { _, new in new },
+            forName: UserDefaults.argumentDomain
+        )
+        NotificationCenter.default.post(name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
+    }
+
+    /// Fails unless the vertical knob shows thin at rest in its usual place, the text as wide as before and the
+    /// horizontal scroller, with nothing to scroll, still hidden.
+    private static func requireKnobAtRest(in scroll: NSScrollView, s: ScenarioContext) throws {
+        let strip = CGFloat(DesignTokens.Space.s12)
+        let scroller = try s.found(scroll.verticalScroller as? ChromeScroller, "the editor's scroller")
+        try s.check(scroller.isShown, "the knob visible at rest", got: "hidden")
+        try s.check(!scroller.isWide, "the thin knob alone", got: "wide")
+        try s.check(scroller.frame.width == strip, "the same strip", got: "\(scroller.frame.width)")
+        try s.check(
+            scroll.contentSize.width == scroll.frame.width - strip,
+            "the text as wide as before",
+            got: "\(scroll.contentSize.width) of \(scroll.frame.width)"
+        )
+        let across = try s.found(scroll.horizontalScroller as? ChromeScroller, "the editor's sideways scroller")
+        try s.check(!across.isScrollable && !across.isShown, "nothing to scroll sideways, hidden", got: "shown")
     }
 
     private static func treeScroller(in window: NSWindow, s: ScenarioContext) throws -> ChromeScroller {
