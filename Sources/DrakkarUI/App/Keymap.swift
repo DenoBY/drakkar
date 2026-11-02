@@ -17,19 +17,21 @@ package struct KeyCommand: Sendable, Hashable, Identifiable {
         switch group {
         case TreeCommand.group: .tree
         case ViewerZoomCommand.group: .viewer
+        case FindOptionCommand.group: .find
         default: .window
         }
     }
 }
 
-/// Where a shortcut acts: the window's menu, a tree while it has the keyboard, or the picture viewer
-/// of Files while it has the keyboard.
+/// Where a shortcut acts: the window's menu, a tree while it has the keyboard, the picture viewer of
+/// Files while it has the keyboard, or the query field of a search while it has the keyboard.
 ///
 /// ⌘C Copy path of a tree does not clash with Edit › Copy: the tree takes the press first.
 package enum KeyScope: Sendable {
     case window
     case tree
     case viewer
+    case find
 }
 
 /// A key of the app menu that Settings › Keymap does not change, as Edit › Copy's ⌘C.
@@ -134,6 +136,29 @@ package enum ViewerZoomCommand: String, CaseIterable, Sendable {
         case .zoomIn: command("Zoom in", "⌘+", "zoomInViewer:")
         case .zoomOut: command("Zoom out", "⌘-", "zoomOutViewer:")
         case .fit: command("Fit", "⌘0", "fitViewer:")
+        }
+    }
+
+    private func command(_ name: String, _ keys: String, _ selector: String) -> KeyCommand {
+        KeyCommand(id: rawValue, name: name, group: Self.group, defaultKeys: keys, selector: selector)
+    }
+}
+
+/// How a search matches (⌘F of the editor, Find in files), by key while its query field has the keyboard.
+package enum FindOptionCommand: String, CaseIterable, Sendable {
+    case matchCase = "findMatchCase"
+    case wholeWords = "findWholeWords"
+    case regex = "findRegex"
+
+    /// The Settings › Keymap heading of the search options.
+    package static let group = "SEARCH"
+
+    /// The Settings › Keymap row of the command.
+    package var command: KeyCommand {
+        switch self {
+        case .matchCase: command("Match case", "⌥C", "toggleFindMatchCase:")
+        case .wholeWords: command("Whole words", "⌥W", "toggleFindWholeWords:")
+        case .regex: command("Regex", "⌥X", "toggleFindRegex:")
         }
     }
 
@@ -251,11 +276,11 @@ package struct Shortcut: Sendable, Hashable {
     }
 }
 
-/// The commands that Settings › Keymap lists: the app menu's, then the trees', then the viewer's.
+/// The commands that Settings › Keymap lists: the app menu's, then the trees', the viewer's and the search's.
 package enum Keymap {
     package static let commands: [KeyCommand] =
         menuCommands + TreeCommand.allCases.map(\.command) + TreeFoldCommand.allCases.map(\.command)
-        + ViewerZoomCommand.allCases.map(\.command)
+        + ViewerZoomCommand.allCases.map(\.command) + FindOptionCommand.allCases.map(\.command)
 
     private static let menuCommands: [KeyCommand] = [
         KeyCommand(id: "settings", name: "Settings", group: "WINDOW", defaultKeys: "⌘,", selector: "openSettings:"),
@@ -579,6 +604,18 @@ package enum Keymap {
 
     /// The shortcut of a viewer zoom command as its tooltip shows it, as `⌘+`; `nil` when it has none.
     package static func keys(of command: ViewerZoomCommand, in keymap: [String: String]) -> String? {
+        keys(of: command.command, in: keymap, fixed: [])
+    }
+
+    /// The search option whose shortcut `event` presses.
+    package static func findOption(pressedBy event: NSEvent, in keymap: [String: String]) -> FindOptionCommand? {
+        guard let pressed = Shortcut(event: event) else { return nil }
+        let shortcuts = shortcuts(in: keymap, fixed: [])
+        return FindOptionCommand.allCases.first { shortcuts[$0.rawValue] == pressed }
+    }
+
+    /// The shortcut of a search option as its tooltip shows it, as `⌥C`; `nil` when it has none.
+    package static func keys(of command: FindOptionCommand, in keymap: [String: String]) -> String? {
         keys(of: command.command, in: keymap, fixed: [])
     }
 
