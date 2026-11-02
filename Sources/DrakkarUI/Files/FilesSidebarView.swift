@@ -686,7 +686,7 @@ final class TreeCell: Surface {
             height: badge
         )
         linkArrow.frame = linkBadge.bounds
-        x += slot + Dims.treeGap
+        x += slot + FileIcon.nameGap
         let available = bounds.width - x - Dims.tabRightPadding
         guard !target.isHidden else {
             place(label, x: x, height: height, width: available)

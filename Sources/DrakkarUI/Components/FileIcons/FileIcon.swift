@@ -24,6 +24,9 @@ package enum FileIconContent: Equatable {
 package enum FileIcon {
     /// The icon slot of a file row.
     package static let slot: CGFloat = 16
+    /// From the slot to the file or folder name in the Files, Review and Commit trees; a link's badge ends at the
+    /// name's frame, so the name's own inset keeps it off the text.
+    package static var nameGap: CGFloat { DesignTokens.Space.s3 }
     /// The line icons' size in tree rows, as before the type icons.
     package static let outline: CGFloat = 14
 
