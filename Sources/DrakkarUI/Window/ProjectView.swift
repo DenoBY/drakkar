@@ -115,6 +115,12 @@ package final class ProjectView: FlippedView {
         if project.mode == .workspaces { workspaces.focusActiveTab() }
     }
 
+    /// Where the work area starts across the view: past the rail and the side panel when it is shown.
+    package var workAreaLeft: CGFloat {
+        let panel = PanelLimits.sidebarWidth(wantedSidebarWidth, totalWidth: panelsWidth)
+        return DesignTokens.Size.rail + (sidebar.isHidden ? 0 : panel)
+    }
+
     /// Width right of the rail, which the side panel and the work area share.
     private var panelsWidth: CGFloat {
         bounds.width - DesignTokens.Size.rail
@@ -187,7 +193,7 @@ package final class ProjectView: FlippedView {
         sidebar.frame = NSRect(x: railWidth, y: 0, width: width, height: height)
         let thickness = Metrics.resizeHandleThickness
         sidebarEdge.frame = NSRect(x: railWidth + width - (thickness + 1) / 2, y: 0, width: thickness, height: height)
-        let areaX = railWidth + (sidebar.isHidden ? 0 : width)
+        let areaX = workAreaLeft
         let areaWidth = bounds.width - areaX
         let logHeight: CGFloat = gitLog == nil ? 0 : PanelLimits.gitLogHeight(wantedLogHeight, areaHeight: height)
         gitLog?.frame = NSRect(x: areaX, y: height - logHeight, width: areaWidth, height: logHeight)

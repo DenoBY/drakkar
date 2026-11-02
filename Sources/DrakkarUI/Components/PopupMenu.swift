@@ -87,6 +87,9 @@ package struct MenuItem {
     /// Red text and icon: Delete.
     package var isDestructive = false
     package var isEnabled = true
+    /// Colour of a disabled row in place of the disabled text colour: a line that tells something rather than a
+    /// choice that is off, such as No earlier sessions.
+    package var disabledColor: RGBA?
     /// Picked by ↵ while no row is highlighted, in place of the first enabled row; the first ↓ or ↑
     /// highlights it, so the keyboard starts where ↵ would go.
     package var isReturnDefault = false
@@ -1065,7 +1068,7 @@ final class MenuRowView: Surface {
         self.item = item
         self.entryIndex = entryIndex
         // A disabled row is one colour from icon to shortcut, so it reads as one thing that cannot run.
-        let disabled = item.isEnabled ? nil : Theme.Color.textDisabled
+        let disabled = item.isEnabled ? nil : item.disabledColor ?? Theme.Color.textDisabled
         disclosure =
             item.showsDisclosure
             ? IconView(

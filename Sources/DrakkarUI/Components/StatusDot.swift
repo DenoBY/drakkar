@@ -165,6 +165,12 @@ package final class StatusWordView: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
+    /// Draws the halo around a working dot.
+    package var showsHalo: Bool {
+        get { dot.showsHalo }
+        set { dot.showsHalo = newValue }
+    }
+
     /// Shows `status` with its word, or `word` instead when given.
     ///
     /// - Parameters:

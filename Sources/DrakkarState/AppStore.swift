@@ -119,6 +119,8 @@ package final class AppStore {
     /// Sizes the user dragged resizable dialogs to, by dialog, the same in every project; a dialog not
     /// listed opens at its default size.
     package internal(set) var dialogSizes: [String: DialogSize] = [:]
+    /// Where the user put the Scratch panel, the same in every window; `nil` for its default place.
+    package internal(set) var scratchPanelFrame: ScratchPanelFrame?
     /// Workspaces of folders of several repositories, open or not.
     package internal(set) var workspaceGroups: [WorkspaceGroup] = []
     /// Roots, normalized, of the projects whose language servers the user answered with Not now.
@@ -561,6 +563,16 @@ package final class AppStore {
     package func resizeGitLog(to height: Double?) {
         guard gitLogHeight != height else { return }
         gitLogHeight = height
+        scheduleSave()
+    }
+
+    /// Keeps where the user put the Scratch panel and how large they dragged it, for every window and the next
+    /// launch.
+    ///
+    /// - Parameter frame: The panel's frame in the window; `nil` goes back to the default place.
+    package func moveScratchPanel(to frame: ScratchPanelFrame?) {
+        guard scratchPanelFrame != frame else { return }
+        scratchPanelFrame = frame
         scheduleSave()
     }
 
@@ -1271,7 +1283,8 @@ package final class AppStore {
                 gitCommitFilesShare: gitCommitFilesShare,
                 pushCommitsWidth: pushCommitsWidth,
                 sessionPromptsWidth: sessionPromptsWidth,
-                dialogs: dialogSizes
+                dialogs: dialogSizes,
+                scratchPanel: scratchPanelFrame
             ),
             workspaceGroups: workspaceGroups,
             scratch: scratch.saved
@@ -1343,6 +1356,7 @@ package final class AppStore {
         pushCommitsWidth = state.panels.pushCommitsWidth
         sessionPromptsWidth = state.panels.sessionPromptsWidth
         dialogSizes = state.panels.dialogs
+        scratchPanelFrame = state.panels.scratchPanel
         workspaceGroups = state.workspaceGroups
         scratch.restore(state.scratch)
         // Tabs of a project removed from Welcome wait for Open folder only while its folder is

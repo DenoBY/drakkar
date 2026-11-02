@@ -109,7 +109,8 @@ final class DialogResizeZone: NSView {
         fatalError("init(coder:) is not supported")
     }
 
-    private var cursor: NSCursor {
+    /// The cursor over the zone.
+    var cursor: NSCursor {
         let position: NSCursor.FrameResizePosition =
             switch (edges.contains(.left), edges.contains(.right), edges.contains(.top), edges.contains(.bottom)) {
             case (true, _, true, _): .topLeft
