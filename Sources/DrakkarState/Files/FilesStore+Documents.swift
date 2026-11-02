@@ -42,13 +42,23 @@ extension FilesStore {
     /// Runs a save or a disk check after the one in flight, so two never interleave: an older
     /// write cannot land after a newer one, and a reload cannot undo a save.
     func serialized(_ document: EditorDocument, _ work: @escaping @MainActor () async -> Void) async {
-        let previous = document.operation
+        await serialized([document], work)
+    }
+
+    /// Runs work that needs several documents at rest: after what is in flight in any of them, and before
+    /// whatever comes for any of them next.
+    func serialized<Value: Sendable>(
+        _ documents: [EditorDocument],
+        _ work: @escaping @MainActor () async -> Value
+    ) async -> Value {
+        let previous = documents.compactMap(\.operation)
         let task = Task { @MainActor in
-            await previous?.value
-            await work()
+            for operation in previous { await operation.value }
+            return await work()
         }
-        document.operation = task
-        await task.value
+        let done = Task { _ = await task.value }
+        for document in documents { document.operation = done }
+        return await task.value
     }
 
     // MARK: - Loading
@@ -124,10 +134,13 @@ extension FilesStore {
     /// Reads a renamed file again when its new name shows it another way, as a picture or as text.
     ///
     /// A tab with edits not on disk keeps its text: reading the file again would lose them.
-    func renamed(_ document: EditorDocument, wasViewOnly: Bool) {
+    ///
+    /// - Returns: Whether the file is read again, which puts it on its new name's language server too.
+    @discardableResult
+    func renamed(_ document: EditorDocument, wasViewOnly: Bool) -> Bool {
         guard (document.pictureKind?.isViewOnly == true) != wasViewOnly, !document.isDirty,
             document.conflict == nil, document.diskMerge == nil
-        else { return }
+        else { return false }
         Task {
             await serialized(document) { [weak self] in
                 guard let self, self.tabs.contains(where: { $0 === document }) else { return }
@@ -140,6 +153,7 @@ extension FilesStore {
                 await self.load(document)
             }
         }
+        return true
     }
 
     /// True for bytes that read as a binary file, not as text in another encoding or too large.

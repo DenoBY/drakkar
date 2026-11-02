@@ -12,8 +12,9 @@ import Foundation
 /// ticked; a click on an empty spot of either panel keeps it open; code nested
 /// in code — a template string in JSX — is coloured by what it is; ⇧⌘O in a project without files says what
 /// to type; a dropped final line break is a removal under the last line and a note in Review's diff;
-/// Rollback… in the tree's menu takes a file back; Rename… there edits the name in place, `↵ rename · Esc cancel`
-/// under the field, and ↵ renames the file on disk.
+/// Rollback… in the tree's menu takes a file back; Rename… there opens a popup over the window, says in red when the
+/// name is taken and renames on disk with ↵, the tree's rows keeping their height; Esc leaves the name alone and the
+/// keyboard goes back to the tree; New file… on a folder creates a file on its typed path and opens it, the keyboard in its editor.
 enum FilesEditorScenario {
     static let notes = "notes.txt"
     static let cart = "src/cart.py"
@@ -71,7 +72,8 @@ enum FilesEditorScenario {
         ),
         summary:
             "Files: the tree is the disk, ignored in its colour, the eye shows excluded; edit and ⌘S; "
-            + "⇧⌘O opens by name or path:line; ⇧⌘F opens a match; Rename… in the tree renames on disk"
+            + "⇧⌘O opens by name or path:line; ⇧⌘F opens a match; Rename… and New file… of the tree: popup, "
+            + "taken name in red, ↵ on disk, the tree's rows keep their height"
     ) { s in
         let repo = try await s.prepare(
             "Make shop: src/, notes.txt, ignored .env, logs/, build/ and node_modules/, empty drafts/ and dust/"
@@ -451,7 +453,7 @@ enum FilesEditorScenario {
             _ = try s.ui.treeRow(dotenv, in: window)
         }
 
-        try await renameInTree(repo: repo, window: window, s: s)
+        try await renameInTree(repo: repo, window: window, project: project, s: s)
 
         try await s.step("Right-click \(dotenv) in the tree again") {
             try s.user.rightClick(try s.ui.treeRow(dotenv, in: window))
@@ -463,11 +465,18 @@ enum FilesEditorScenario {
         try await openFileWithoutFiles(s: s)
     }
 
-    /// Rename… in the tree's menu turns notes.txt into a field with `↵ rename · Esc cancel` under it; a new
-    /// name and ↵ rename the file on disk, its text kept.
-    private static func renameInTree(repo: URL, window: NSWindow, s: ScenarioContext) async throws {
+    /// Rename… in the tree's menu opens a popup over the window, the name selected and Rename off, while the tree's
+    /// rows keep their height; a taken name is said in red and ↵ leaves the popup open; a free name and ↵ rename the
+    /// file on disk, its text kept, and the keyboard is back in the tree on the renamed row. Esc takes a rename back.
+    /// New file… on a folder opens the popup with the folder in its title.
+    private static func renameInTree(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws
+    {
         let renamed = "todo.txt"
+        let taken = ".gitignore"
         let text = try s.disk.read(notes, in: repo)
+        let title = "Rename file '\(notes)'"
+        let rowHeights = s.ui.treeRows(in: window).map(\.frame.height)
+        try s.check(Set(rowHeights).count == 1, "the tree's rows of one height", got: "\(rowHeights)")
         try await s.step("Right-click \(notes) in the tree") {
             try s.user.rightClick(try s.ui.treeRow("\(notes) · modified", in: window))
         } expect: {
@@ -477,24 +486,150 @@ enum FilesEditorScenario {
         try await s.step("Click Rename…") {
             try s.user.press(try s.ui.menuItem("Rename…", in: window))
         } expect: {
-            try s.check(window.firstResponder is NSTextView, "the name field focused", got: s.ui.focus(in: window))
-            _ = try s.ui.label("↵ rename · Esc cancel", in: window)
+            let dialog = try s.ui.requireDialog(title, in: window)
+            let field = try s.found(window.firstResponder as? NSTextView, "the name field focused")
+            try ScenarioCheckFailure.requireEqual(field.string, notes, "the name field")
+            try ScenarioCheckFailure.requireEqual(
+                field.selectedRange(),
+                NSRange(location: 0, length: (notes as NSString).length),
+                "the name selected"
+            )
+            _ = try s.ui.label("↵ rename · Esc cancel", in: window, inside: dialog)
+            let rename = try s.ui.button("Rename", in: window, inside: dialog)
+            try s.check(!rename.isEnabled, "Rename off while the name is the same", got: "on")
+            try ScenarioCheckFailure.requireEqual(s.ui.treeRows(in: window).map(\.frame.height), rowHeights, "row heights")
         }
         await s.shot("tree-rename", of: window)
 
-        try await s.step("Type \(renamed) and press Return") {
+        try await s.step("Type \(taken), which is taken") {
+            s.user.type(taken, in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            _ = try s.ui.label("\(taken) already exists", in: window, inside: dialog)
+            let rename = try s.ui.button("Rename", in: window, inside: dialog)
+            try s.check(!rename.isEnabled, "Rename off for a taken name", got: "on")
+        }
+        await s.shot("tree-rename-taken", of: window)
+
+        try await s.step("Press Return on the taken name") {
+            s.user.type("\n", in: window)
+        } expect: {
+            _ = try s.ui.requireDialog(title, in: window)
+            _ = try s.disk.read(notes, in: repo)
+        }
+
+        try await s.step("Select the name, type \(renamed) and press Return") {
+            try s.user.press("a", .command, in: window)
             s.user.type("\(renamed)\n", in: window)
         } expect: {
             try s.check(!s.disk.exists(repo.appending(path: notes)), "\(notes) gone from disk", got: "still there")
             try ScenarioCheckFailure.requireEqual(try s.disk.read(renamed, in: repo), text, "\(renamed) on disk")
-            let rows = s.ui.treeRowNames(in: window)
-            let shown = rows.contains { $0 == renamed || $0.hasPrefix("\(renamed) · ") }
-            try s.check(shown, "a tree row \(renamed)", got: "\(rows)")
-            try s.check(
-                s.ui.labels("↵ rename · Esc cancel", in: window).isEmpty,
-                "the name field closed",
-                got: "still open"
+            try s.check(s.ui.dialog(title, in: window) == nil, "the popup closed", got: "still open")
+            let rows = s.ui.treeRows(in: window)
+            let row = rows.first { $0.accessibilityLabel()?.hasPrefix(renamed) == true }
+            let shown = try s.found(row, "a tree row \(renamed)")
+            try ScenarioCheckFailure.requireEqual(
+                rows.map(\.frame.height),
+                rows.map { _ in rowHeights[0] },
+                "row heights"
             )
+            try s.check(window.firstResponder is NSTableView, "the keyboard in the tree", got: s.ui.focus(in: window))
+            try ScenarioCheckFailure.requireEqual(
+                (shown as? Surface)?.background,
+                Theme.Color.surfaceSelected,
+                "the renamed row lit"
+            )
+        }
+
+        let renamedTitle = "Rename file '\(renamed)'"
+        try await s.step("Right-click \(renamed) in the tree") {
+            let row = s.ui.treeRows(in: window).first { $0.accessibilityLabel()?.hasPrefix(renamed) == true }
+            try s.user.rightClick(try s.found(row, "a tree row \(renamed)"))
+        } expect: {
+            _ = try s.ui.menuItem("Rename…", in: window)
+        }
+
+        try await s.step("Click Rename…") {
+            try s.user.press(try s.ui.menuItem("Rename…", in: window))
+        } expect: {
+            _ = try s.ui.requireDialog(renamedTitle, in: window)
+            try s.check(window.firstResponder is NSTextView, "the name field focused", got: s.ui.focus(in: window))
+        }
+
+        try await s.step("Type another name and press Esc") {
+            s.user.type("other.txt", in: window)
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(s.ui.dialog(renamedTitle, in: window) == nil, "the popup closed", got: "still open")
+            try s.check(!s.disk.exists(repo.appending(path: "other.txt")), "no other.txt on disk", got: "it is there")
+            _ = try s.disk.read(renamed, in: repo)
+            try s.check(window.firstResponder is NSTableView, "the keyboard in the tree", got: s.ui.focus(in: window))
+        }
+
+        try await newFileInTree(repo: repo, window: window, project: project, heights: rowHeights[0], s: s)
+    }
+
+    /// New file… on `src/` titles the popup with the folder, an empty field and Create off; a taken name is said in red
+    /// and `deep/new.py` creates the folder and the file, which opens in a tab.
+    private static func newFileInTree(
+        repo: URL,
+        window: NSWindow,
+        project: ProjectStore,
+        heights: CGFloat,
+        s: ScenarioContext
+    ) async throws {
+        let mode = try s.ui.files(of: project)
+        let folder = "src"
+        let taken = "cart.py"
+        let created = "deep/new.py"
+        try await s.step("Right-click \(folder)/ in the tree") {
+            try s.user.rightClick(try s.ui.treeRow("\(folder)/", in: window))
+        } expect: {
+            _ = try s.ui.menuItem("New file…", in: window)
+        }
+
+        try await s.step("Click New file…") {
+            try s.user.press(try s.ui.menuItem("New file…", in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog("New file", in: window)
+            _ = try s.ui.label(folder, in: window, inside: dialog)
+            _ = try s.ui.label("↵ create · Esc cancel", in: window, inside: dialog)
+            let field = try s.found(window.firstResponder as? NSTextView, "the name field focused")
+            try ScenarioCheckFailure.requireEqual(field.string, "", "the name field")
+            try s.check(
+                (try? s.ui.checkbox("Update references", in: window, inside: dialog)) == nil,
+                "no Update references",
+                got: "it is there"
+            )
+            let create = try s.ui.button("Create", in: window, inside: dialog)
+            try s.check(!create.isEnabled, "Create off while the field is empty", got: "on")
+        }
+        await s.shot("tree-new-file", of: window)
+
+        try await s.step("Type \(taken), which is taken") {
+            s.user.type(taken, in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog("New file", in: window)
+            _ = try s.ui.label("\(taken) already exists in \(folder)", in: window, inside: dialog)
+            let create = try s.ui.button("Create", in: window, inside: dialog)
+            try s.check(!create.isEnabled, "Create off for a taken name", got: "on")
+        }
+
+        try await s.step("Select the name, type \(created) and press Return") {
+            try s.user.press("a", .command, in: window)
+            s.user.type("\(created)\n", in: window)
+        } expect: {
+            try s.check(s.ui.dialog("New file", in: window) == nil, "the popup closed", got: "still open")
+            try ScenarioCheckFailure.requireEqual(try s.disk.read("\(folder)/\(created)", in: repo), "", "the new file")
+            try ScenarioCheckFailure.requireEqual(mode.active?.path, "\(folder)/\(created)", "the open file")
+            let rows = s.ui.treeRows(in: window)
+            try ScenarioCheckFailure.requireEqual(
+                rows.map(\.frame.height),
+                rows.map { _ in heights },
+                "row heights"
+            )
+            let editor = try s.ui.editorText(in: window)
+            try s.check(window.firstResponder === editor, "the new file's editor focused", got: s.ui.focus(in: window))
         }
     }
 

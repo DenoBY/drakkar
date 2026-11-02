@@ -69,6 +69,8 @@ private final class SteppedSession: LanguageServerSession, Sendable {
     func references(path: String, at position: BufferPosition) async throws -> [LSPLocation] { [] }
     func implementations(path: String, at position: BufferPosition) async throws -> [LSPLocation]? { nil }
     func workspaceSymbols(matching query: String) async throws -> [WorkspaceSymbol]? { nil }
+    func willRenameFiles(_ renames: [FileRename]) async throws -> WorkspaceEdit { WorkspaceEdit() }
+    func didRenameFiles(_ renames: [FileRename]) async throws {}
     func stop() async {}
 }
 

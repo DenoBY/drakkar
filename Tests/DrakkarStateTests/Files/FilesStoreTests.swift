@@ -116,6 +116,15 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
         return contents.withLock { $0[path]?.count }
     }
 
+    /// When files last changed, by absolute path; a file without an entry changed long ago.
+    let modificationDates = Mutex<[String: Date]>([:])
+
+    func modificationDate(of file: URL) async throws -> Date? {
+        let path = file.path(percentEncoded: false)
+        guard contents.withLock({ $0[path] != nil }) else { return nil }
+        return modificationDates.withLock { $0[path] } ?? .distantPast
+    }
+
     func snapshot(_ file: URL, readingAtMost limit: Int) async throws -> DiskSnapshot {
         let path = file.path(percentEncoded: false)
         if let size = reportedSizes.withLock({ $0[path] }), size > limit { return .tooLarge(bytes: size) }
@@ -125,6 +134,7 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
     }
 
     func write(_ data: Data, to file: URL, ifUnchangedFrom expected: DiskSnapshot) async throws -> WriteOutcome {
+        writeTargets.withLock { $0.append(file.path(percentEncoded: false)) }
         let delay = writeDelay.withLock { $0 }
         if delay > .zero { try await Task.sleep(for: delay) }
         while writesHeld.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
@@ -139,7 +149,11 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
         }
     }
 
+    /// What every creation of a file fails with; `nil` lets them go through.
+    let failCreates = Mutex<ProjectFilesError?>(nil)
+
     func createFile(_ file: URL) async throws {
+        if let failure = failCreates.withLock({ $0 }) { throw failure }
         let path = file.path(percentEncoded: false)
         try contents.withLock {
             guard $0[path] == nil else { throw ProjectFilesError.alreadyExists(file.lastPathComponent) }
@@ -147,12 +161,39 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
         }
     }
 
+    /// What every move fails with; `nil` lets them go through.
+    let failMoves = Mutex<ProjectFilesError?>(nil)
+    /// While true, a move does its part on disk and waits before it returns, as a slow disk.
+    let movesHeld = Mutex(false)
+    /// Moves that did their part on disk, the refused ones too.
+    let moves = Mutex(0)
+    /// The files each write was asked for, in order, before it waits or compares.
+    let writeTargets = Mutex<[String]>([])
+
     func move(_ source: URL, to destination: URL) async throws {
-        contents.withLock { files in
-            files[destination.path(percentEncoded: false)] = files.removeValue(
-                forKey: source.path(percentEncoded: false)
-            )
+        if let failure = failMoves.withLock({ $0 }) {
+            moves.withLock { $0 += 1 }
+            while movesHeld.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
+            throw failure
         }
+        let from = source.path(percentEncoded: false)
+        let to = destination.path(percentEncoded: false)
+        try contents.withLock { files in
+            let isTaken = files[to] != nil || files.keys.contains { $0.hasPrefix(to + "/") }
+            if isTaken, from.lowercased() != to.lowercased() {
+                throw ProjectFilesError.alreadyExists(destination.lastPathComponent)
+            }
+            for key in Array(files.keys) where key == from || key.hasPrefix(from + "/") {
+                files[to + key.dropFirst(from.count)] = files.removeValue(forKey: key)
+            }
+        }
+        modificationDates.withLock { dates in
+            for key in Array(dates.keys) where key == from || key.hasPrefix(from + "/") {
+                dates[to + key.dropFirst(from.count)] = dates.removeValue(forKey: key)
+            }
+        }
+        moves.withLock { $0 += 1 }
+        while movesHeld.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
     }
 
     func trash(_ item: URL) async throws {

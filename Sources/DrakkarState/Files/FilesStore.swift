@@ -60,10 +60,8 @@ package final class FilesStore {
     }
     /// The latest file whose row the tree should scroll to, once the row is listed.
     package internal(set) var treeReveal: TreeReveal?
-    /// The tree row being renamed: a path in the shown copy.
-    package internal(set) var renaming: String?
-    /// The folder of the New file row in the shown copy, `""` for the root.
-    package internal(set) var newFileFolder: String?
+    /// Rename… or New file… while its form is open.
+    package internal(set) var fileNameForm: FileNameForm?
     /// The file or folder Delete… asks about.
     package internal(set) var deleteRequest: DeleteRequest?
     /// Find in files: query, scope and results.
@@ -108,6 +106,8 @@ package final class FilesStore {
     /// Places before each Go to definition; ``navigate(back:)`` walks them.
     @ObservationIgnored var history: [EditorLocation] = []
     @ObservationIgnored var historyIndex = 0
+    /// Ends the wait of a rename for its language servers early, as Revoke does.
+    @ObservationIgnored var renameWait: AsyncStream<Void>.Continuation?
 
     static let log = Logger(subsystem: "dev.drakkar", category: "files")
     /// Wait after the last change on disk before listing again: a checkout touches many files.

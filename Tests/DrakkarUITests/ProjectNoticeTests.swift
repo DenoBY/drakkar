@@ -69,6 +69,33 @@ struct ProjectNoticeTests {
         #expect(face.title == "ws merged into main · removed")
     }
 
+    @Test("A rename's outcome says where it comes from, what moved, why a server had no part and what failed")
+    func fileRenameOutcome() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let outcome = FileRenameOutcome(
+            tone: .error,
+            title: "Updated 5 references in 2 files, 1 file failed",
+            text: "conn.py → link.py",
+            note: "pyright did not answer in 5 s",
+            alert: "tests/test_conn.py: changed on disk"
+        )
+        let notice = try #require(fixture.post(.project(.fileRename(outcome))))
+        let face = fixture.presenter.face(of: notice)
+        #expect(face.mark == .dot(.error))
+        #expect(face.title == outcome.title)
+        #expect(face.project == "drakkar")
+        #expect(face.tab == "Files")
+        #expect(face.text == "conn.py → link.py\npyright did not answer in 5 s")
+        #expect(face.alert == "tests/test_conn.py: changed on disk")
+        let waiting = FileRenameOutcome(tone: .waiting, title: "Renamed conn.py", text: "conn.py → link.py")
+        let yellow = try #require(fixture.post(.project(.fileRename(waiting))))
+        #expect(fixture.presenter.face(of: yellow).mark == .dot(.waiting))
+        #expect(yellow.lifetime == .standard)
+        let done = FileRenameOutcome(tone: .done, title: "Updated 1 reference in 1 file", text: "conn.py → link.py")
+        #expect(try #require(fixture.post(.project(.fileRename(done)))).lifetime == .reply)
+    }
+
     @Test("A click on the notice's text shows its project again; on its own project it changes nothing")
     func clickSelectsProject() throws {
         let fixture = try Fixture()

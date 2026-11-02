@@ -57,6 +57,17 @@ final class BranchNameProblemLine: FlippedView {
         needsLayout = true
     }
 
+    /// Shows `sentence`, its runs in fonts of their own, or nothing without one.
+    func show(_ sentence: NSAttributedString?) {
+        dot.isHidden = sentence == nil
+        problemLabel.isHidden = true
+        useFree.isHidden = true
+        suggestion = nil
+        sentenceLabel.isHidden = sentence == nil
+        sentenceLabel.attributedStringValue = sentence ?? NSAttributedString()
+        needsLayout = true
+    }
+
     private func suggest(_ free: String) {
         suggestion = free
         useFree.title = "Use \(free)"

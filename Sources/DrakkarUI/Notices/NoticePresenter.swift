@@ -127,7 +127,7 @@ package final class NoticePresenter {
         }
     }
 
-    private static func mark(of tone: NoticeMessage.Tone) -> NoticeMark {
+    static func mark(of tone: NoticeMessage.Tone) -> NoticeMark {
         switch tone {
         case .done: .dot(.done)
         case .waiting: .dot(.waiting)

@@ -132,6 +132,10 @@ package final class DialogView: Surface {
     package var hintBesideLeadingButtons = false {
         didSet { needsLayout = true }
     }
+    /// Puts the title's accessory at the right end of the title row instead of right after the title.
+    package var accessoryAtEnd = false {
+        didSet { needsLayout = true }
+    }
 
     private let titleRow = Surface()
     private let titleLabel: TextLabel
@@ -230,6 +234,16 @@ package final class DialogView: Surface {
         host.present(self, scrim: true, dismissOnOutsideClick: nil, focus: focus ?? self)
         // On screen whole at once: until the next layout pass its rows and buttons would have no frames.
         layoutSubtreeIfNeeded()
+    }
+
+    /// Shows `title` in the title row instead of the plain title, for a name in a font of its own.
+    package func showTitle(_ title: NSAttributedString) {
+        let line = NSMutableAttributedString(attributedString: title)
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        line.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: line.length))
+        titleLabel.attributedStringValue = line
+        needsLayout = true
     }
 
     /// Removes the dialog without running any action.
@@ -470,14 +484,15 @@ package final class DialogView: Surface {
         super.layout()
         let inset = DesignTokens.Space.s16
         titleRow.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Metrics.dialogTitleHeight)
-        let titleWidth = titleLabel.fittingWidth
+        let titleWidth = min(titleLabel.fittingWidth, bounds.width - inset * 2)
         titleRow.place(titleLabel, x: inset, height: Metrics.dialogTitleHeight, width: titleWidth)
         if let titleAccessory {
             let size = titleAccessory.fittingSize
+            let width = min(size.width, bounds.width - inset * 2 - titleWidth)
             titleAccessory.frame = NSRect(
-                x: inset + titleWidth + DesignTokens.Space.s6,
+                x: accessoryAtEnd ? bounds.width - inset - width : inset + titleWidth + DesignTokens.Space.s6,
                 y: (Metrics.dialogTitleHeight - size.height) / 2,
-                width: min(size.width, bounds.width - inset * 2 - titleWidth),
+                width: width,
                 height: size.height
             )
         }
