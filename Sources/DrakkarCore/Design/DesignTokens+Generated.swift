@@ -143,7 +143,7 @@ extension DesignTokens {
         package static let dragGhostFill = RGBA(hex: 0x3A3D40)
         /// Border of that copy and the rule inside it.
         package static let dragGhostBorder = RGBA(hex: 0x5C6166)
-        /// Thin scroller knob: while the user scrolls, at rest with Show scroll bars: Always, and always in the Markdown preview. No track.
+        /// Thin scroller knob: while the user scrolls and at rest with Show scroll bars: Always; always on a wide block in the Markdown preview. No track.
         package static let scrollerKnob = RGBA(hex: 0xFFFFFF, alpha: 0.27)
         /// Scroller knob under the pointer or while dragged.
         package static let scrollerKnobHover = RGBA(hex: 0xFFFFFF, alpha: 0.45)

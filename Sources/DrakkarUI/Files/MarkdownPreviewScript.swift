@@ -76,9 +76,9 @@ enum MarkdownPreviewScript {
             """
     }
 
-    /// The rules that set the text flush with the view's edges over `background`.
+    /// The rules that set the text flush with the view's edges over `background`, clear of the scroller's strip.
     private static func flushCSS(_ background: RGBA) -> String {
-        "\nhtml, body { background: \(background.css); }\n#md-root, body.split #md-root { max-width: none; padding: 0; }"
+        "\nhtml, body { background: \(background.css); }\n#md-root, body.split #md-root { max-width: none; padding: 0 \(Int(DesignTokens.Space.s12))px 0 0; }"
     }
 
     /// The script, run in the app's content world when the page has loaded.
@@ -206,6 +206,9 @@ enum MarkdownPreviewScript {
                   }
                 },
                 scrollToLine(line) { scrollTo(topOf(line)); },
+                scrollToPosition(position) {
+                  window.scrollTo(0, position * (document.documentElement.scrollHeight - window.innerHeight));
+                },
                 topLine() { return lineAt(window.scrollY); },
                 anchor(id) {
                   const target = document.getElementById(id) || document.getElementsByName(id)[0];
@@ -253,12 +256,30 @@ enum MarkdownPreviewScript {
                 clearFind
               };
 
+              // The page has no scroller of its own: the app's lies over it and shows where the page is.
+              let shownScroller = '';
+              const reportScroller = (byUser) => {
+                const whole = document.documentElement.scrollHeight;
+                const max = whole - window.innerHeight;
+                const proportion = whole > 0 ? window.innerHeight / whole : 1;
+                const position = max > 0 ? window.scrollY / max : 0;
+                const shown = `${proportion} ${position}`;
+                if (shown === shownScroller && !byUser) return;
+                shownScroller = shown;
+                post({ kind: 'scroller', proportion, position, byUser });
+              };
+              new ResizeObserver(() => reportScroller(false)).observe(document.documentElement);
+              window.addEventListener('resize', () => reportScroller(false), { passive: true });
+              reportScroller(false);
+
               window.addEventListener('scroll', () => {
                 if (expectedTop !== null && Math.abs(window.scrollY - expectedTop) < 2) {
                   expectedTop = null;
+                  reportScroller(false);
                   return;
                 }
                 expectedTop = null;
+                reportScroller(true);
                 post({ kind: 'scroll', line: lineAt(window.scrollY) });
               }, { passive: true });
               // The pasteboard is written by the app: the page has no clipboard access of its own.

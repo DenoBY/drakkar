@@ -45,6 +45,8 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     private var pendingSplit: Bool?
     private var shown: MarkdownPage?
     private let messages = MessageRelay()
+    /// The page's scroller: a page draws its own by WebKit's rules, which take width and cannot fade.
+    private let scroller = ChromeScroller(frame: NSRect(x: 0, y: 0, width: 10, height: 100))
     private let navigation = NavigationGuard()
     private static let log = Logger(subsystem: "dev.drakkar", category: "markdown")
 
@@ -101,6 +103,9 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
         wantsLayer = true
         layer?.backgroundColor = background.nsColor.cgColor
         addSubview(webView)
+        scroller.target = self
+        scroller.action = #selector(scrollerMoved)
+        addSubview(scroller)
     }
 
     @available(*, unavailable)
@@ -115,6 +120,12 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     package override func layout() {
         super.layout()
         webView.frame = Self.wholePoints(bounds, of: self)
+        scroller.frame = NSRect(
+            x: bounds.maxX - ScrollerMetrics.strip,
+            y: 0,
+            width: ScrollerMetrics.strip,
+            height: bounds.height
+        )
         controlsMoved()
     }
 
@@ -217,6 +228,15 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
         call("drakkar.scrollToLine(line)", ["line": line])
     }
 
+    @objc private func scrollerMoved() {
+        call("drakkar.scrollToPosition(position)", ["position": scroller.doubleValue])
+    }
+
+    /// The wheel over the scroller scrolls the page under it.
+    package override func scrollWheel(with event: NSEvent) {
+        webView.scrollWheel(with: event)
+    }
+
     /// Scrolls to the heading or named element `id`.
     func scroll(toAnchor id: String) {
         guard isLoaded else { return }
@@ -316,7 +336,7 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
         Task { _ = await evaluate(body, arguments) }
     }
 
-    func evaluate(_ body: String, _ arguments: [String: Any]) async -> Any? {
+    package func evaluate(_ body: String, _ arguments: [String: Any]) async -> Any? {
         do {
             return try await webView.callAsyncJavaScript(
                 body,
@@ -335,6 +355,8 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
         switch kind {
         case "scroll":
             if let line = message["line"] as? Double { owner?.previewScrolled(toLine: line) }
+        case "scroller":
+            pageScrolled(message)
         case "copy":
             guard let text = message["text"] as? String else { return }
             NSPasteboard.general.clearContents()
@@ -347,6 +369,15 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
         default:
             break
         }
+    }
+
+    /// Shows where the page is on the scroller, for a moment when the user moved it.
+    private func pageScrolled(_ message: [String: Any]) {
+        guard let proportion = message["proportion"] as? Double, let position = message["position"] as? Double
+        else { return }
+        scroller.knobProportion = proportion
+        scroller.doubleValue = position
+        if message["byUser"] as? Bool == true { scroller.noteUserScrolled() }
     }
 
     // MARK: - Menu

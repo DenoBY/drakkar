@@ -34,7 +34,7 @@ package enum MarkdownStylesheet {
         static let ruleGap = length(22)
         static let missingHeight = length(30)
         static let emptyRise = length(72)
-        /// The thin knob of ``ChromeScroller``, an inset off the edge of its track.
+        /// The knob of a wide block, as thin as the app's scroller and an inset off the edge of its track.
         static let knob = Int(DesignTokens.Size.scrollerKnob)
         static let knobInset = Int(DesignTokens.Size.scrollerInset)
 
@@ -167,6 +167,7 @@ package enum MarkdownStylesheet {
             body.empty #md-empty { display: flex; }
             #md-empty .title { \(Text.body.css) color: \(Color.textBody.css); }
             #md-empty .hint { \(Text.small.css) color: \(Color.textMuted.css); }
+            html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; width: 0; height: 0; }
             ::-webkit-scrollbar { width: \(Metrics.knob + 2 * Metrics.knobInset)px;
               height: \(Metrics.knob + 2 * Metrics.knobInset)px; background: transparent; }
             ::-webkit-scrollbar-thumb { border-radius: \(Metrics.knob)px; border: \(Metrics.knobInset)px solid transparent;
