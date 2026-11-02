@@ -164,8 +164,8 @@ final class ScenarioRun {
             // After the app delegate, which hears the same notification and counts the app behind.
             Task { @MainActor in
                 store.isActive = true
-                if let self, store.keyWindowID != self.keyWindowBeforeActivation {
-                    store.keyWindowID = self.keyWindowBeforeActivation
+                if let kept = self?.keyWindowBeforeActivation, store.keyWindowID != kept {
+                    store.keyWindowID = kept
                 }
             }
         }
