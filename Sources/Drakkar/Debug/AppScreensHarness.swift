@@ -12,7 +12,7 @@ import os
 /// Run with `DRAKKAR_HARNESS=app` and `DRAKKAR_HARNESS_STATE=<state>`: firstrun, firstrun-missing,
 /// welcome, rename, newgroup, renamegroup, search, notices, notices-flows (claude's flow changes),
 /// settings-<page> (general, appearance, terminal,
-/// agents, notifications, git, languages, keymap), settings-select, settings-recording,
+/// agents, scratch, notifications, git, languages, keymap), settings-select, settings-recording,
 /// settings-key-search (the shortcuts filtered by the keys in `DRAKKAR_HARNESS_QUERY`, ⌘K without it),
 /// settings-search (the query in
 /// `DRAKKAR_HARNESS_QUERY`, `font` without it),

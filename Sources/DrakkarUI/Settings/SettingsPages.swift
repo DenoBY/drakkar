@@ -235,6 +235,7 @@ struct SettingsPageView: View {
             case .appearance: appearance
             case .terminal: terminal
             case .agents: agents
+            case .scratch: scratch
             case .notifications: NotificationsPage(model: model)
             case .flows: EmptyView()
             case .git: git
@@ -262,6 +263,9 @@ struct SettingsPageView: View {
         switch model.page {
         case .agents:
             "Programs Drakkar starts in workspaces. Paths are found in your login shell PATH; choose another to override."
+        case .scratch:
+            "A \(AgentKind.defaultAgent.name) you can ask from anywhere, away from your projects. A live session keeps "
+                + "its settings; New and the next launch use these."
         case .notifications:
             "In window: the stack at the bottom right. macOS: a banner while Drakkar is in the background. The sound "
                 + "plays with either. Everything also stays in the history under the bell in the title bar until you quit."
@@ -538,6 +542,27 @@ struct SettingsPageView: View {
                 }
             }
         }
+    }
+
+    // MARK: - Scratch
+
+    private var scratch: some View {
+        SettingsGroup {
+            SettingsRow(.scratchFolder, hint: scratchFolderHint, highlighted: lit(.scratchFolder)) {
+                ScratchFolderControl(model: model)
+            }
+            SettingsRow(.scratchMode, highlighted: lit(.scratchMode)) {
+                ScratchModeControl(model: model, isOpen: menuBinding(SettingsKey.scratchMode.rawValue))
+            }
+        }
+    }
+
+    /// The hint under Folder, with the files the default agent reads in a folder.
+    private var scratchFolderHint: String {
+        let agent = AgentKind.defaultAgent
+        let rules = model.app.agents[agent]?.program.map { ": its \($0.folderRules)" } ?? ""
+        return "\(agent.name) starts here. Add rules and skills to this folder\(rules). New sessions use it; earlier "
+            + "ones keep their folder."
     }
 
     // MARK: - Workspaces & Git

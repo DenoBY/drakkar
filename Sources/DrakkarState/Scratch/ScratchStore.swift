@@ -274,12 +274,22 @@ package final class ScratchStore {
         }
     }
 
+    /// The value of ``ScratchSettings/folder`` that names `folder`.
+    ///
+    /// - Parameter folder: The folder new sessions are to start in.
+    /// - Returns: `nil` for the default folder, which the settings do not name.
+    package func folderSetting(naming folder: URL) -> String? {
+        guard PathKey.normalized(folder) != PathKey.normalized(defaultFolder) else { return nil }
+        return folder.standardizedFileURL.path(percentEncoded: false)
+    }
+
     /// A new session in the folder the settings name now.
     private var newTarget: ScratchTarget {
         ScratchTarget(start: .new(sessionID: UUID()), folder: folderFromSettings)
     }
 
-    private var folderFromSettings: URL {
+    /// The folder new sessions start in as the settings name it now.
+    package var folderFromSettings: URL {
         let setting = app?.settings.scratch.folder?.trimmingCharacters(in: .whitespaces) ?? ""
         guard !setting.isEmpty else { return defaultFolder }
         let home = FileManager.default.homeDirectoryForCurrentUser

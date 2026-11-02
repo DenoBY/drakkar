@@ -39,6 +39,7 @@ enum SettingsKey: String, CaseIterable {
     case theme, uiSize, font, termSize, preview
     case shell, scrollback, cursor, option, copy
     case agentPath, statusLine, statusLineShow
+    case scratchFolder, scratchMode
     case notifyNeedsYou, notifyFinished, notifyProject, notifyTerminal, notifyGit, notifyApp, dock
     case flowList, flowProjects, flowLines
     case worktrees, branchTypes, deleteBranch, agentWorkspaces, fetch, review
@@ -152,6 +153,23 @@ enum SettingsKey: String, CaseIterable {
             )
         case .statusLineShow:
             row(.agents, "STATUS LINE", "Show", words: StatusLineSegment.allCases.map(\.label) + ["usage", "tokens"])
+        case .scratchFolder:
+            row(
+                .scratch,
+                nil,
+                "Folder",
+                words: [
+                    "Change…", "Use default", "working directory", "rules", "skills", AgentKind.defaultAgent.name,
+                    AgentKind.defaultAgent.productName,
+                ]
+            )
+        case .scratchMode:
+            row(
+                .scratch,
+                nil,
+                "Permission mode",
+                words: AgentPermissionMode.allCases.flatMap { [$0.label, $0.explanation] } + ["unsafe"]
+            )
         case .notifyNeedsYou: notice(.needsYou)
         case .notifyFinished: notice(.finished)
         case .notifyProject: notice(.projectChanged)

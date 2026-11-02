@@ -7,7 +7,8 @@ import Foundation
 enum SettingsScenario {
     /// The pages walked, as the list names them; Flows has a scenario of its own.
     static let pages = [
-        "General", "Appearance", "Terminal", "Agents", "Notifications", "Workspaces & Git", "Languages", "Keymap",
+        "General", "Appearance", "Terminal", "Agents", "Scratch", "Notifications", "Workspaces & Git", "Languages",
+        "Keymap",
     ]
     /// General › CLOSING › Close pane.
     static let closePane = "Ask before closing a pane or tab with a running program"
@@ -27,10 +28,11 @@ enum SettingsScenario {
             "Sources/DrakkarUI/Settings/SettingsStatusLine.swift",
             "Sources/DrakkarUI/Settings/SettingsWorkspaces.swift",
             "Sources/DrakkarUI/Settings/SettingsNotificationsPage.swift",
+            "Sources/DrakkarUI/Settings/SettingsScratch.swift",
             "Sources/DrakkarState/App/LanguageServersStore.swift",
             "Sources/DrakkarState/App/UpdateChecker.swift",
         ),
-        summary: "Settings: ⌘, walks eight pages by their titles; a switch flipped is saved and outlives the window"
+        summary: "Settings: ⌘, walks nine pages by their titles; a switch flipped is saved and outlives the window"
     ) { s in
         let repo = try await s.prepare("Make the repository shop") { try await s.disk.makeRepository("shop") }
         let projectWindow = try await s.openProject(repo)
