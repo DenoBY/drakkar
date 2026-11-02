@@ -360,8 +360,11 @@ final class FilesWorkArea: FlippedView {
     private func presentNameDialog() {
         let form = store.fileNameForm
         guard form !== nameDialog?.form else { return }
+        let closed = nameDialog?.form
         nameDialog?.dialog.close()
         nameDialog = nil
+        // Closing gives the tree the keyboard back, and the tree would keep it over the tab of the file just made.
+        if let closed, closed.isBusy, closed.kind == .new { window?.makeFirstResponder(nil) }
         guard let form, let window else { return }
         let (dialog, focus) = FileNameDialog.make(form)
         nameDialog = (form, dialog)
