@@ -111,14 +111,14 @@ package final class SidebarView: Surface {
 /// Sidebar content that keeps the sidebar's side padding itself, for the scrollers of its own to reach the divider.
 protocol SidebarPaddedContent: NSView {}
 
-/// The status bar: where the active tab runs, its branch when it is not the title bar's, agents by status,
+/// The status bar: where the active tab runs, its branch when it is not the title bar's, agents that need the user,
 /// panes with the focused one's grid, and the shell.
 package final class StatusBarView: Surface {
     private weak var project: ProjectStore?
     private let location = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let branch = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    /// Working, needs you and errors: one label each, so the bar's gap stands between them.
-    private let counts = (0..<3).map { _ in
+    /// Needs you and errors: one label each, so the bar's gap stands between them.
+    private let counts = (0..<2).map { _ in
         TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     }
     /// Where the copy is, `drakkar/.worktrees/ws-3` or `~/.drakkar/worktrees/drakkar-1a2b3c4d/ws-3`;
@@ -266,9 +266,9 @@ package final class StatusBarView: Surface {
     private func countItems(_ counts: AgentCounts) -> [NSAttributedString] {
         let font = DesignTokens.Text.monoSmall.nsFont
         var items: [NSAttributedString] = []
-        func add(_ color: RGBA, _ words: String, glyph: String = "●") {
+        func add(_ color: RGBA, _ words: String) {
             let text = NSMutableAttributedString(
-                string: glyph + " ",
+                string: "● ",
                 attributes: [.font: font, .foregroundColor: color.nsColor]
             )
             text.append(
@@ -279,9 +279,6 @@ package final class StatusBarView: Surface {
             )
             items.append(text)
         }
-        if counts.working > 0 { add(Theme.Color.statusWorking, "\(counts.working) working") }
-        // The ring of the dot: the agents' turns are over, their background subagents work.
-        if counts.waiting > 0 { add(Theme.Color.statusWorking, "\(counts.waiting) waiting", glyph: "○") }
         if counts.needsYou > 0 { add(Theme.Color.statusWaiting, "\(counts.needsYou) needs you") }
         if counts.failures.count == 1, let word = counts.failures.first {
             add(Theme.Color.statusError, "1 \(word)")

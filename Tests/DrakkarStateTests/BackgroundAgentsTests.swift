@@ -64,8 +64,6 @@ struct BackgroundAgentsTests {
         stopWithTwoRunning(agent)
         #expect(agent.pane.status == .waiting(agents: 2))
         #expect(agent.pane.statusWord == "waiting · 2 agents")
-        #expect(agent.project.counts.waiting == 1)
-        #expect(agent.project.counts.working == 0)
 
         agent.send(.subagentStop, subagent: "a1")
         #expect(agent.pane.statusWord == "waiting · 1 agent")

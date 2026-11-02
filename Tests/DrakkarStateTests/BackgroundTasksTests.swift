@@ -78,8 +78,6 @@ struct BackgroundTasksTests {
         try agent.post(Payload.stop(Payload.shells(["b1"])))
         #expect(agent.pane.status == .waiting(agents: 0, tasks: BackgroundTaskCounts(shells: 1)))
         #expect(agent.pane.statusWord == "waiting · 1 shell")
-        #expect(agent.project.counts.waiting == 1)
-        #expect(agent.project.counts.working == 0)
         #expect(agent.pane.displayStatus.isBusy)
         #expect(agent.tab.closingInterrupts)
         #expect(agent.harness.store.isAnyAgentWorking)

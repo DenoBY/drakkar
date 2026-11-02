@@ -46,7 +46,7 @@ struct ShellAgentTests {
         store.handle(
             ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID, sessionTitle: "Fix login")
         )
-        #expect(setup.project.counts.working == 1)
+        #expect(pane.displayStatus == .working)
         #expect(pane.sessionTitle == "Fix login")
         #expect(
             pane.persistedState

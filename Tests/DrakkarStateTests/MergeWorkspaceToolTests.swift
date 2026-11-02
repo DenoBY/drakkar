@@ -438,7 +438,6 @@ struct MergeWorkspaceToolTests {
         #expect(pane.displayStatus == .idle)
         #expect(pane.statusWord == "merged")
         #expect(project.title(of: tab) == fixture.workspace.name)
-        #expect(project.counts.working == 0)
         // No notice of its own: the strip says it. It does not come back after a restart, nor does ↵ restart it.
         #expect(fixture.review.notice == nil)
         #expect(tab.savedLayout == nil)
