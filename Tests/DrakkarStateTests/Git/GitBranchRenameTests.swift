@@ -309,7 +309,7 @@ struct GitBranchRenameTests {
         #expect(!pushed)
         #expect(result.title == "Renamed to feature/b here only")
         #expect(result.detail == "Was feature/a · origin still has feature/a")
-        #expect(result.alert?.contains("pre-receive hook declined") == true)
+        #expect(result.alert == "The remote refused the push: pushes are off")
         #expect(try await fixture.upstream(of: "feature/b") == "refs/heads/feature/a")
         #expect(try await fixture.branches(in: fixture.remote) == ["feature/a", "main"])
 
