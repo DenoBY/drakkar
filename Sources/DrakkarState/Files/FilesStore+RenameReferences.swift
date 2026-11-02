@@ -9,6 +9,8 @@ struct ReferenceServer {
         case running(any LanguageServerSession)
         /// Not running yet: it starts with the question, which needs the file's first line.
         case cold(firstLine: String)
+        /// Not running, and it crashed too often: it stays stopped.
+        case crashedRepeatedly
     }
 
     /// Short name: `pyright`.
@@ -84,6 +86,13 @@ struct PreparedEdit {
         var to: String
         var overwrite: Bool
         var ignoreIfExists: Bool
+
+        /// True when one holds the other, in any case as the Mac's disk goes: neither can replace the other.
+        var overlaps: Bool {
+            let source = from.lowercased()
+            let target = to.lowercased()
+            return source.hasPrefix(target + "/") || target.hasPrefix(source + "/")
+        }
     }
 
     /// One step of the edit.
@@ -148,7 +157,12 @@ struct ReferenceUpdates {
             return FileRenameOutcome(tone: .error, title: title, text: text, note: note, alert: alert)
         }
         if !notes.isEmpty {
-            return FileRenameOutcome(tone: .waiting, title: references > 0 ? updated : notUpdated, text: text, note: note)
+            return FileRenameOutcome(
+                tone: .waiting,
+                title: references > 0 ? updated : notUpdated,
+                text: text,
+                note: note
+            )
         }
         return references > 0 ? FileRenameOutcome(tone: .done, title: updated, text: text) : nil
     }
@@ -209,10 +223,24 @@ extension FilesStore {
         }
         let name = Self.shortName(executable)
         guard let session = await servers.runningSession(forFile: plan.oldPath, firstLine: firstLine) else {
-            return .servers([ReferenceServer(name: name, source: .cold(firstLine: firstLine))])
+            let language = await servers.language(forFile: plan.oldPath, firstLine: firstLine)
+            // Only the user's click on the status starts a server that crashed too often.
+            let source: ReferenceServer.Source =
+                crashedRepeatedly(language, of: plan) ? .crashedRepeatedly : .cold(firstLine: firstLine)
+            return .servers([ReferenceServer(name: name, source: source)])
         }
         guard await Self.wantsQuestion(session, about: plan) else { return .unavailable(Self.cannotUpdate(name)) }
         return .servers([ReferenceServer(name: name, source: .running(session))])
+    }
+
+    /// Whether a tab of the copy says that the server of `language` over what is renamed crashed too often.
+    private func crashedRepeatedly(_ language: String?, of plan: RenamePlan) -> Bool {
+        tabs.contains { document in
+            guard case .crashedRepeatedly = document.languageStatus, document.copy == plan.copy,
+                let key = document.server?.key, key.language == language
+            else { return false }
+            return plan.oldPath.hasPrefix(key.root.hasSuffix("/") ? key.root : key.root + "/")
+        }
     }
 
     private func referenceServers(ofFolder plan: RenamePlan) async -> ReferenceServers {
@@ -227,7 +255,9 @@ extension FilesStore {
     }
 
     private static func wantsQuestion(_ session: any LanguageServerSession, about plan: RenamePlan) async -> Bool {
-        await session.capabilities().willRenameFilters.contains { $0.matches(path: plan.oldPath, isFolder: plan.isFolder) }
+        await session.capabilities().willRenameFilters.contains {
+            $0.matches(path: plan.oldPath, isFolder: plan.isFolder)
+        }
     }
 
     // MARK: - Asking
@@ -276,6 +306,8 @@ extension FilesStore {
         switch question.server.source {
         case .running(let running):
             session = running
+        case .crashedRepeatedly:
+            return .notStarted
         case .cold(let firstLine):
             // Re-check after await: Revoke may have come since the servers were picked.
             guard serversAllowed else { return .notStarted }
@@ -352,10 +384,11 @@ extension FilesStore {
     ///
     /// A path counts by where its links lead, so a link out of the copy, such as a copy's `.claude`, is refused.
     func prepared(_ answer: ReferenceEdit, of plan: RenamePlan) -> PreparedEdit {
-        // Its own folder's links count, not its own: a link that is renamed stays a link to the same file.
+        // Its folder goes by where links lead, itself by its name: a link that is renamed stays a link to the same
+        // file, whose edits stay that file's. A folder at the copy's root is no place inside the copy.
         let folder = (plan.oldPath as NSString).deletingLastPathComponent
-        let resolved = Self.normalizedAsFarAsItExists(folder) + "/" + plan.oldName
-        let old = locate(URL(filePath: resolved))?.path ?? plan.path
+        let parent = locate(URL(filePath: Self.normalizedAsFarAsItExists(folder)))
+        let old = parent.map { $0.path + "/" + plan.oldName } ?? plan.path
         let place = { [self] (uri: DocumentURI) -> String? in
             guard let path = uri.path else { return nil }
             let found = locate(URL(filePath: Self.normalizedAsFarAsItExists(path)))
@@ -382,7 +415,8 @@ extension FilesStore {
                 )
             case .unsupported(let kind, let uri):
                 let file = uri.map { Self.shownName(of: $0, in: plan.copy) } ?? "A file"
-                let reason = kind == "edit" ? "has edits that could not be read" : "needs a \(kind), which is not supported"
+                let reason =
+                    kind == "edit" ? "has edits that could not be read" : "needs a \(kind), which is not supported"
                 return .refused(file: file, reason: reason)
             }
         }
@@ -522,6 +556,8 @@ extension FilesStore {
             do {
                 try await moveItem(rename.from, to: rename.to, isFolder: isFolder, in: copy, moves: &moves)
             } catch ProjectFilesError.alreadyExists where rename.overwrite {
+                // The Trash would take the source with its folder, or a part of the source away from it.
+                guard !rename.overlaps else { return (rename.to, EditRefusal.taken) }
                 try await filesServices.files.trash(copy.appending(path: rename.to))
                 try await moveItem(rename.from, to: rename.to, isFolder: isFolder, in: copy, moves: &moves)
             }

@@ -134,6 +134,7 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
     }
 
     func write(_ data: Data, to file: URL, ifUnchangedFrom expected: DiskSnapshot) async throws -> WriteOutcome {
+        writeTargets.withLock { $0.append(file.path(percentEncoded: false)) }
         let delay = writeDelay.withLock { $0 }
         if delay > .zero { try await Task.sleep(for: delay) }
         while writesHeld.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
@@ -162,9 +163,19 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
 
     /// What every move fails with; `nil` lets them go through.
     let failMoves = Mutex<ProjectFilesError?>(nil)
+    /// While true, a move does its part on disk and waits before it returns, as a slow disk.
+    let movesHeld = Mutex(false)
+    /// Moves that did their part on disk, the refused ones too.
+    let moves = Mutex(0)
+    /// The files each write was asked for, in order, before it waits or compares.
+    let writeTargets = Mutex<[String]>([])
 
     func move(_ source: URL, to destination: URL) async throws {
-        if let failure = failMoves.withLock({ $0 }) { throw failure }
+        if let failure = failMoves.withLock({ $0 }) {
+            moves.withLock { $0 += 1 }
+            while movesHeld.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
+            throw failure
+        }
         let from = source.path(percentEncoded: false)
         let to = destination.path(percentEncoded: false)
         try contents.withLock { files in
@@ -181,6 +192,8 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
                 dates[to + key.dropFirst(from.count)] = dates.removeValue(forKey: key)
             }
         }
+        moves.withLock { $0 += 1 }
+        while movesHeld.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
     }
 
     func trash(_ item: URL) async throws {

@@ -53,6 +53,8 @@ final class FakeSession: LanguageServerSession, Sendable {
     let cancelledWillRenames = Mutex(0)
     /// Where the server says it is in its life.
     let stateAnswer = Mutex(LanguageServerState.ready)
+    /// How many times it was asked where it is in its life.
+    let stateRequests = Mutex(0)
     /// The paths closed on the server, in order.
     let closed = Mutex<[String]>([])
 
@@ -80,7 +82,10 @@ final class FakeSession: LanguageServerSession, Sendable {
         capabilities.didRenameFilters = didRenameFilters.withLock { $0 }
         return capabilities
     }
-    func state() async -> LanguageServerState { stateAnswer.withLock { $0 } }
+    func state() async -> LanguageServerState {
+        stateRequests.withLock { $0 += 1 }
+        return stateAnswer.withLock { $0 }
+    }
     func isAlive() async -> Bool { alive.withLock { $0 } }
     func synchronize(path: String, text: String) async throws {
         guard alive.withLock({ $0 }) else { throw LSPError.notRunning }

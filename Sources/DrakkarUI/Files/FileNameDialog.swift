@@ -13,6 +13,8 @@ private enum FileNameDialogMetrics {
     static let explanationIndent = Metrics.checkboxSize + DesignTokens.Space.s8
     /// How far the folder of New file reaches into the title row.
     static let folderMaxWidth = Scale.length(200)
+    static let spinnerDiameter = Scale.length(11)
+    static let spinnerLine = Scale.length(1.5)
     static var titleName: NSFont {
         NSFontManager.shared.convert(DesignTokens.Text.code.resized(to: Scale.font(13)), toHaveTrait: .boldFontMask)
     }
@@ -100,8 +102,8 @@ private final class FileNameFolder: FlippedView {
 
 /// A ring with a brighter arc going round it, still when the user asked for less motion.
 private final class FileNameSpinner: NSView {
-    private static let diameter: CGFloat = 11
-    private static let lineWidth: CGFloat = 1.5
+    private static let diameter = FileNameDialogMetrics.spinnerDiameter
+    private static let lineWidth = FileNameDialogMetrics.spinnerLine
     private static let period = 0.8
     private static let animationKey = "spin"
     private let ring = CAShapeLayer()

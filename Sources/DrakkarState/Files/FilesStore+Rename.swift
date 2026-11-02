@@ -29,16 +29,16 @@ struct RenamePlan {
 }
 
 /// What a rename moved so far, for the servers and the tree.
-struct RenameMoves {
+struct RenameMoves: Sendable {
     /// One item that moved on disk.
-    struct Item {
+    struct Item: Sendable {
         var rename: FileRename
         var oldPath: String
         var isFolder: Bool
     }
 
     /// A tab that moved with its file.
-    struct Tab {
+    struct Tab: Sendable {
         /// The absolute path of its file before the first move.
         let oldPath: String
         /// True when the tab reads its file again, which puts it on its new name's server by itself.
@@ -230,7 +230,9 @@ extension FilesStore {
 
     /// Moves a file or folder on disk with the tabs and open folders under it.
     ///
-    /// The servers forget the old paths first; when the disk refuses, they hear of them again.
+    /// It goes in the disk queue of every tab under it: a save or disk check of the old path while the file moves
+    /// would bring the old file back or report it deleted. One that comes meanwhile, as an autosave, waits and
+    /// finds the new path, or the old one when the disk refused.
     func moveItem(
         _ path: String,
         to target: String,
@@ -238,15 +240,34 @@ extension FilesStore {
         in copy: URL,
         moves: inout RenameMoves
     ) async throws {
-        let isUnder = { (document: EditorDocument) in
-            document.copy == copy && (document.path == path || document.path.hasPrefix(path + "/"))
+        let earlier = moves
+        let outcome: Result<RenameMoves, any Error> = await serialized(tabs(under: path, in: copy)) { [self] in
+            var moves = earlier
+            do {
+                try await moveNow(path, to: target, isFolder: isFolder, in: copy, moves: &moves)
+                return .success(moves)
+            } catch {
+                return .failure(error)
+            }
         }
-        let moving = tabs.filter(isUnder)
-        for document in moving {
-            document.syncTask?.cancel()
-            // A write in flight lands first: it would bring the old path back.
-            await document.operation?.value
-        }
+        moves = try outcome.get()
+    }
+
+    private func tabs(under path: String, in copy: URL) -> [EditorDocument] {
+        tabs.filter { $0.copy == copy && ($0.path == path || $0.path.hasPrefix(path + "/")) }
+    }
+
+    /// Does the move of ``moveItem(_:to:isFolder:in:moves:)``: the servers forget the old paths first; when the disk
+    /// refuses, they hear of them again.
+    private func moveNow(
+        _ path: String,
+        to target: String,
+        isFolder: Bool,
+        in copy: URL,
+        moves: inout RenameMoves
+    ) async throws {
+        let moving = tabs(under: path, in: copy)
+        for document in moving { document.syncTask?.cancel() }
         let closed = await closeOnServers(moving, moves: &moves)
         let source = copy.appending(path: path)
         let destination = copy.appending(path: target)
@@ -257,7 +278,7 @@ extension FilesStore {
             throw error
         }
         // Re-check after await: tabs may have changed while the file moved.
-        for document in tabs where isUnder(document) {
+        for document in tabs(under: path, in: copy) {
             let oldPath = Self.serverPath(of: document)
             let wasViewOnly = document.pictureKind?.isViewOnly == true
             document.path = target + document.path.dropFirst(path.count)

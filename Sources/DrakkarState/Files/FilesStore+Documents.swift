@@ -42,13 +42,23 @@ extension FilesStore {
     /// Runs a save or a disk check after the one in flight, so two never interleave: an older
     /// write cannot land after a newer one, and a reload cannot undo a save.
     func serialized(_ document: EditorDocument, _ work: @escaping @MainActor () async -> Void) async {
-        let previous = document.operation
+        await serialized([document], work)
+    }
+
+    /// Runs work that needs several documents at rest: after what is in flight in any of them, and before
+    /// whatever comes for any of them next.
+    func serialized<Value: Sendable>(
+        _ documents: [EditorDocument],
+        _ work: @escaping @MainActor () async -> Value
+    ) async -> Value {
+        let previous = documents.compactMap(\.operation)
         let task = Task { @MainActor in
-            await previous?.value
-            await work()
+            for operation in previous { await operation.value }
+            return await work()
         }
-        document.operation = task
-        await task.value
+        let done = Task { _ = await task.value }
+        for document in documents { document.operation = done }
+        return await task.value
     }
 
     // MARK: - Loading

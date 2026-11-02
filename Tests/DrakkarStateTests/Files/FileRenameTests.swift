@@ -372,6 +372,46 @@ struct FileRenameTests {
         #expect(files.text(url(project, "c.py")) == "x = 1\n")
     }
 
+    @Test("A server that crashed too often is not started for a rename: only a click on its status starts it")
+    func crashedServerStaysStopped() async throws {
+        let fixture = try await imported()
+        let (store, project, document, session) = (fixture.store, fixture.project, fixture.document, fixture.session)
+        await session.stop()
+        let crashed = LanguageStatus.crashedRepeatedly("pyright", reason: "exited")
+        document.languageStatus = crashed
+        let starts = servers.starts.withLock { $0 }
+
+        let form = try typed(store, "b.py", "c.py")
+        #expect(form.updatesReferences)
+        await form.apply()
+        #expect(servers.starts.withLock { $0 } == starts)
+        let result = try #require(outcome(project))
+        #expect(result.tone == .waiting)
+        #expect(result.title == "Renamed b.py, references not updated")
+        #expect(result.note == "pyright did not start")
+        #expect(result.lifetime == .standard)
+        #expect(files.text(url(project, "c.py")) == "x = 1\n")
+
+        // The tab's own file goes the same way, and the tab keeps saying so.
+        try await renamed(store, "a.py", to: "z.py")
+        #expect(servers.starts.withLock { $0 } == starts)
+        #expect(outcome(project)?.note == "pyright did not start")
+        #expect(document.path == "z.py")
+        #expect(document.languageStatus == crashed)
+    }
+
+    @Test("A server that crashed too often does not hold back a server of another language")
+    func crashedServerOfAnotherLanguage() async throws {
+        let fixture = try await imported()
+        let (store, document, session) = (fixture.store, fixture.document, fixture.session)
+        await session.stop()
+        document.languageStatus = .crashedRepeatedly("pyright", reason: "exited")
+        files.put(url(fixture.project, "m.rs"), "y\n")
+        let starts = servers.starts.withLock { $0 }
+        try await renamed(store, "m.rs", to: "n.rs")
+        #expect(servers.starts.withLock { $0 } == starts + 1)
+    }
+
     @Test("A server that starts for the rename is asked, and its edits go in")
     func coldServerAnswers() async throws {
         let (store, project) = await makeStore()
@@ -432,10 +472,11 @@ struct FileRenameTests {
         let fixture = try await imported()
         let (store, project, session) = (fixture.store, fixture.project, fixture.session)
         session.stateAnswer.withLock { $0 = .indexing(percent: nil, message: "") }
+        let looks = session.stateRequests.withLock { $0 }
         let form = try typed(store, "b.py", "c.py")
         let applying = Task { await form.apply() }
         #expect(await eventually { budget.isWaiting })
-        try await Task.sleep(for: FilesStore.readinessCheck * 3)
+        #expect(await eventually { session.stateRequests.withLock { $0 } >= looks + 3 })
         budget.release()
         await applying.value
         #expect(session.willRenames.withLock { $0 }.isEmpty)
@@ -449,10 +490,11 @@ struct FileRenameTests {
         let (store, project, document, session) = (fixture.store, fixture.project, fixture.document, fixture.session)
         session.stateAnswer.withLock { $0 = .indexing(percent: nil, message: "") }
         session.willRenameAnswer.withLock { $0 = WorkspaceEdit(changes: [importEdit(project, "a.py")]) }
+        let looks = session.stateRequests.withLock { $0 }
         let form = try typed(store, "b.py", "c.py")
         let applying = Task { await form.apply() }
         #expect(await eventually { budget.isWaiting })
-        try await Task.sleep(for: FilesStore.readinessCheck * 3)
+        #expect(await eventually { session.stateRequests.withLock { $0 } >= looks + 3 })
         #expect(session.willRenames.withLock { $0 }.isEmpty)
         session.stateAnswer.withLock { $0 = .ready }
         await applying.value
@@ -531,6 +573,87 @@ struct FileRenameTests {
     }
 
     // MARK: - The disk and the tabs
+
+    /// A rename of the tab's file whose move has done its part on disk and is held before it returns.
+    private func renameHeldInMove(_ store: FilesStore, document: EditorDocument) async throws -> Task<Void, Never> {
+        files.movesHeld.withLock { $0 = true }
+        let form = try typed(store, document.path, "c.py")
+        let applying = Task { await form.apply() }
+        #expect(await eventually { files.moves.withLock { $0 } == 1 })
+        return applying
+    }
+
+    @Test("An autosave that fires while the file moves waits and writes under the new name")
+    func saveDuringMove() async throws {
+        let fixture = try await imported()
+        let (store, project) = (fixture.store, fixture.project)
+        let tab = try await openTab(store, project, "b.py", "x = 1\n")
+        store.edited(tab, text: "x = 2\n")
+        let applying = try await renameHeldInMove(store, document: tab)
+        let saving = Task { await store.save(tab) }
+        files.movesHeld.withLock { $0 = false }
+        await applying.value
+        await saving.value
+        #expect(files.text(url(project, "b.py")) == nil)
+        #expect(files.text(url(project, "c.py")) == "x = 2\n")
+        #expect(files.writeTargets.withLock { $0 } == [url(project, "c.py").path(percentEncoded: false)])
+        #expect(tab.conflict == nil)
+        #expect(!tab.isDirty && tab.saveState == .saved)
+    }
+
+    @Test("A write in flight lands before the file moves, and nothing stays under the old name")
+    func writeBeforeMove() async throws {
+        let fixture = try await imported()
+        let (store, project) = (fixture.store, fixture.project)
+        let tab = try await openTab(store, project, "b.py", "x = 1\n")
+        store.edited(tab, text: "x = 2\n")
+        files.writesHeld.withLock { $0 = true }
+        let saving = Task { await store.save(tab) }
+        #expect(await eventually { !files.writeTargets.withLock { $0 }.isEmpty })
+        let form = try typed(store, "b.py", "c.py")
+        let applying = Task { await form.apply() }
+        #expect(await eventually { store.fileNameForm?.isBusy == true && !indicator.requested.isEmpty })
+        #expect(files.moves.withLock { $0 } == 0)
+        files.writesHeld.withLock { $0 = false }
+        await saving.value
+        await applying.value
+        #expect(files.moves.withLock { $0 } == 1)
+        #expect(files.text(url(project, "b.py")) == nil)
+        #expect(files.text(url(project, "c.py")) == "x = 2\n")
+        #expect(tab.conflict == nil)
+        #expect(!tab.isDirty)
+    }
+
+    @Test("A save during a move the disk refuses writes under the old name")
+    func saveDuringRefusedMove() async throws {
+        let fixture = try await imported()
+        let (store, project) = (fixture.store, fixture.project)
+        let tab = try await openTab(store, project, "b.py", "x = 1\n")
+        store.edited(tab, text: "x = 2\n")
+        files.failMoves.withLock { $0 = .failed("permission denied") }
+        let applying = try await renameHeldInMove(store, document: tab)
+        let saving = Task { await store.save(tab) }
+        files.movesHeld.withLock { $0 = false }
+        await applying.value
+        await saving.value
+        #expect(files.text(url(project, "b.py")) == "x = 2\n")
+        #expect(tab.path == "b.py")
+        #expect(tab.conflict == nil)
+    }
+
+    @Test("A look at the disk while the file moves finds it under the new name, with no conflict")
+    func diskCheckDuringMove() async throws {
+        let fixture = try await imported()
+        let (store, project) = (fixture.store, fixture.project)
+        let tab = try await openTab(store, project, "b.py", "x = 1\n")
+        let applying = try await renameHeldInMove(store, document: tab)
+        let checking = Task { await store.checkDisk(tab) }
+        files.movesHeld.withLock { $0 = false }
+        await applying.value
+        await checking.value
+        #expect(tab.conflict == nil)
+        #expect(tab.path == "c.py")
+    }
 
     @Test("A refused move applies nothing, says why under the field and puts the tabs back on the server")
     func moveRefused() async throws {
@@ -783,6 +906,40 @@ struct FileRenameTests {
         #expect(result.alert == lines.joined(separator: "\n"))
     }
 
+    @Test("A renamed link stays a link: an edit of its target goes to the target's tab, by the tab's text")
+    func renamedLink() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "drakkar-rename-\(UUID().uuidString)/project", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let real = root.appending(path: "real.py")
+        try Data("import b\n".utf8).write(to: real)
+        try FileManager.default.createSymbolicLink(at: root.appending(path: "link.py"), withDestinationURL: real)
+
+        let harness = Harness(root: root)
+        harness.settings.current.withLock { $0.autosave = false }
+        servers.setUp.withLock { $0 = hearsEverything }
+        let (store, project) = await makeStore(harness: harness)
+        files.put(url(project, "link.py"), "import b\n")
+        let tab = try await openTab(store, project, "real.py", "import b\n")
+        let session = try #require(servers.session(of: "python"))
+        store.edited(tab, text: "\nimport b\n")
+        let change = LSPTextEdit(
+            range: LSPRange(start: LSPPosition(line: 1, character: 7), end: LSPPosition(line: 1, character: 8)),
+            newText: "c"
+        )
+        session.willRenameAnswer.withLock {
+            $0 = WorkspaceEdit(changes: [.text(uri: uri(project, "real.py"), edits: [change])])
+        }
+        try await renamed(store, "link.py", to: "alias.py")
+        #expect(tab.path == "real.py")
+        #expect(tab.buffer == "\nimport c\n")
+        #expect(tab.isDirty)
+        #expect(files.text(url(project, "real.py")) == "import b\n")
+        #expect(files.text(url(project, "alias.py")) == "import b\n")
+        #expect(outcome(project)?.title == "Updated 1 reference in 1 file")
+    }
+
     @Test("A server's rename goes in order with the tab, and later edits use the new name")
     func serverRename() async throws {
         let fixture = try await imported()
@@ -838,6 +995,32 @@ struct FileRenameTests {
         try await renamed(store, "d.py", to: "e.py")
         #expect(files.text(url(project, "t_c.py")) == "one\n")
         #expect(files.trashed.withLock { $0 } == [url(project, "t_c.py").path(percentEncoded: false)])
+    }
+
+    @Test("A server's rename with overwrite between a folder and what it holds trashes nothing and fails")
+    func serverRenameOverlap() async throws {
+        let fixture = try await imported()
+        let (store, project, session) = (fixture.store, fixture.project, fixture.session)
+        files.put(url(project, "pkg/a.py"), "one\n")
+        files.put(url(project, "pkg/sub/b.py"), "two\n")
+        let ontoFolder = FileRename(oldUri: uri(project, "pkg/a.py"), newUri: uri(project, "pkg"))
+        session.willRenameAnswer.withLock {
+            $0 = WorkspaceEdit(changes: [.rename(ontoFolder, overwrite: true, ignoreIfExists: true)])
+        }
+        try await renamed(store, "b.py", to: "c.py")
+        #expect(files.trashed.withLock { $0 }.isEmpty)
+        #expect(files.text(url(project, "pkg/a.py")) == "one\n")
+        #expect(outcome(project)?.tone == .error)
+        #expect(outcome(project)?.alert == "Could not apply the edits: pkg already exists")
+
+        let intoItself = FileRename(oldUri: uri(project, "pkg"), newUri: uri(project, "pkg/sub"))
+        session.willRenameAnswer.withLock {
+            $0 = WorkspaceEdit(changes: [.rename(intoItself, overwrite: true, ignoreIfExists: false)])
+        }
+        try await renamed(store, "c.py", to: "d.py")
+        #expect(files.trashed.withLock { $0 }.isEmpty)
+        #expect(files.text(url(project, "pkg/sub/b.py")) == "two\n")
+        #expect(outcome(project)?.alert == "Could not apply the edits: pkg/sub already exists")
     }
 
     @Test("A create or delete from a server is not applied and is named")
