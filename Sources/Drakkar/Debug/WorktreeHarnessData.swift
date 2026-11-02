@@ -13,6 +13,11 @@ nonisolated enum DemoWorktreeCopies {
     )
     private static let codex = AgentWorktreeOwner(agent: "codex", displayName: "Codex")
 
+    /// True for the harness state with wide numbers on the copies under a tab.
+    private static let underTab = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS_STATE"] == "tabrows-copies"
+    /// The session of the agent that asked for the main checkout's copies in that state.
+    static let tabSession = "demo-tab-session"
+
     /// The copies of the demo `drakkar` project, after its main checkout and workspaces; `many` adds
     /// thirty copies under docs-update, two of them with work, so the open group scrolls.
     static func entries(project: URL, root: URL, many: Bool = false) -> [ClassifiedWorktree] {
@@ -23,7 +28,20 @@ nonisolated enum DemoWorktreeCopies {
                 worktree: Worktree(path: path, head: nil, branch: "worktree-\(name)", lockReason: lock),
                 kind: .agent(owner),
                 parent: parent,
-                lock: lock.map { WorktreeLock(reason: $0, agents: AgentAdapters.registry) }
+                lock: lock.map { WorktreeLock(reason: $0, agents: AgentAdapters.registry) },
+                marker: underTab && parent == project ? marker(name, parent: parent) : nil
+            )
+        }
+        func marker(_ name: String, parent: URL) -> DrakkarWorktreeMarker {
+            DrakkarWorktreeMarker(
+                id: UUID(),
+                projectRoot: project.path(percentEncoded: false),
+                name: name,
+                branch: "worktree-\(name)",
+                base: "main",
+                parent: parent.path(percentEncoded: false),
+                createdBy: .subagent,
+                sessionID: tabSession
             )
         }
         func external(_ path: URL, branch: String, lock: String? = nil) -> ClassifiedWorktree {
@@ -53,7 +71,7 @@ nonisolated enum DemoWorktreeCopies {
 
     /// Lines of each copy, by folder name.
     static let numbers: [String: (Int, Int)] = [
-        "agent-31c0": (18, 2), "agent-7c02": (24, 3), "agent-e9b1": (40, 6), "agent-0f3d": (7, 0),
+        "agent-31c0": underTab ? (327, 31) : (18, 2), "agent-7c02": (24, 3), "agent-e9b1": (40, 6), "agent-0f3d": (7, 0),
         "fix-typo": (4, 4), "wip-auth": (31, 0), "agent-c004": (4, 0), "agent-c017": (1, 2),
     ]
 

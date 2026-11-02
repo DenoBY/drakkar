@@ -901,4 +901,119 @@ extension WorkspaceSettingsTests {
         #expect(question.runs == .fullSetup && question.commands.teardown == "make mine")
         #expect(harness.worktrees.fullSetupRuns.withLock { $0 }.isEmpty)
     }
+
+    // MARK: - Run and Allow never approve what the user did not see
+
+    /// A project with its setup allowed against `.drakkar/setup.sh`, the script changed since.
+    private func allowedProjectWithChangedScript(_ harness: Harness, root: URL) async throws -> ProjectStore {
+        let project = await harness.open()
+        project.updatePreferences { entry in
+            entry.setupCommand = "sh .drakkar/setup.sh"
+            entry.commandsCheckScripts = true
+        }
+        let allowed = try #require(project.workspaceSettings().approvable)
+        project.updatePreferences { $0.approvedCommands = [allowed] }
+        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        return project
+    }
+
+    @Test("Allow of an agent's new text does not pass a script changed since: the set asks, naming the script")
+    func allowNewTextKeepsScriptsChecked() async throws {
+        let root = try projectFolder(scripts: ["setup.sh": "echo one\n"])
+        let harness = Harness(root: root)
+        let project = try await allowedProjectWithChangedScript(harness, root: root)
+        let approvedBefore = harness.store.preferences(for: root).approvedCommands
+        project.updatePreferences { entry in
+            entry.pendingCommands = .waiting(.fullSetup, as: "true", by: .agent(.claude), besides: nil)
+        }
+
+        let shown = try #require(project.workspaceSettings().pending).commands
+        #expect(await project.allowWorkspaceCommands(shown: shown))
+
+        let saved = harness.store.preferences(for: root)
+        #expect(saved.fullSetupCommand == "true" && saved.pendingCommands == nil && saved.commandsCheckScripts)
+        #expect(saved.approvedCommands == approvedBefore)
+        let after = project.workspaceSettings()
+        #expect(!after.runsWithoutAsking && after.changedScripts == [".drakkar/setup.sh"])
+    }
+
+    @Test("Allow with an edit beside an agent's text does not pass a script changed since; the agent's text stays checked")
+    func allowEditKeepsScriptsChecked() async throws {
+        let root = try projectFolder(scripts: ["setup.sh": "echo one\n"])
+        let harness = Harness(root: root)
+        let project = try await allowedProjectWithChangedScript(harness, root: root)
+        let approvedBefore = harness.store.preferences(for: root).approvedCommands
+        project.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: nil,
+                teardown: "make agent-down",
+                fullSetup: "make agent-full",
+                waiting: [.teardown, .fullSetup]
+            )
+        }
+
+        let shown = try #require(project.workspaceSettings().pending).commands
+        #expect(await project.allowWorkspaceCommands(shown: shown, edited: [.teardown: "make my-down"]))
+
+        let saved = harness.store.preferences(for: root)
+        #expect(saved.fullSetupCommand == "make agent-full" && saved.commandsCheckScripts)
+        #expect(saved.approvedCommands == approvedBefore)
+        #expect(!project.workspaceSettings().runsWithoutAsking)
+    }
+
+    @Test("Done over the text a question showed closes it and runs the user's; the replaced text stays unapproved")
+    func doneClosesQuestion() async throws {
+        let harness = Harness(root: try projectFolder())
+        let project = await harness.open()
+        let root = project.project.root
+        project.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "make agent", teardown: nil)
+        }
+        let (workspace, asked) = try await askQuestion(in: project, harness)
+
+        let shown = project.workspaceSettings()
+        #expect(project.saveWorkspaceSettings(setup: "make mine", teardown: nil, copy: [".env"], shown: shown))
+        #expect(project.setupApproval == nil)
+        #expect(await eventually { harness.worktrees.setupRuns.withLock { $0 } == [workspace] })
+        #expect(!harness.store.preferences(for: root).approvedCommands.contains(asked))
+    }
+
+    @Test("Run on a question whose text was replaced does not approve it: an agent saving it again still waits")
+    func runDoesNotApproveReplacedText() async throws {
+        let harness = Harness(root: try projectFolder())
+        let project = await harness.open()
+        let root = project.project.root
+        project.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "make agent", teardown: nil)
+        }
+        let (workspace, asked) = try await askQuestion(in: project, harness)
+        project.updatePreferences { entry in
+            entry.pendingCommands = nil
+            entry.setupCommand = "make mine"
+        }
+
+        let question = try #require(project.setupApproval)
+        await project.approveSetup(hash: question.hash)
+        #expect(harness.worktrees.setupRuns.withLock { $0 } == [workspace])
+        #expect(!harness.store.preferences(for: root).approvedCommands.contains(asked))
+    }
+
+    @Test("Run on a question that showed the same text with older scripts approves what it showed")
+    func runApprovesShownTextWithOlderScripts() async throws {
+        let root = try projectFolder(scripts: ["setup.sh": "echo one\n"])
+        let harness = Harness(root: root)
+        let project = await harness.open()
+        project.updatePreferences { entry in
+            entry.setupCommand = "sh .drakkar/setup.sh"
+            entry.commandsCheckScripts = true
+        }
+        let (_, asked) = try await askQuestion(in: project, harness)
+        try write(".drakkar/setup.sh", "echo two\n", in: root)
+
+        await project.approveSetup(hash: try #require(project.setupApproval).hash)
+        #expect(harness.store.preferences(for: root).approvedCommands == [asked])
+        #expect(project.setupApproval?.changedFiles == [".drakkar/setup.sh"])
+        #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
+    }
 }
