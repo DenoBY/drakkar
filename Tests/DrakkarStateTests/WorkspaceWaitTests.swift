@@ -102,7 +102,6 @@ struct WorkspaceWaitTests {
         creator.send(.stop)
         #expect(creator.pane.displayStatus == .waiting(agents: 0, workspaces: 1))
         #expect(creator.pane.statusWord == "waiting · 1 workspace")
-        #expect(creator.project.counts.waiting == 1)
         #expect(creator.project.unseenEvent(of: creator.tab) == nil)
         // Quit stops nothing of its own: its child works in a tab of its own. Closing its tab asks, as the
         // child's report would miss it.

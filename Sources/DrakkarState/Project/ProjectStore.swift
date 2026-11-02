@@ -371,13 +371,11 @@ package final class ProjectStore: Identifiable {
         AgentStatus.rollup(mainTabs.map(\.status))
     }
 
-    /// Agents by status, for the status bar.
+    /// Agents that need the user, for the status bar.
     package var counts: AgentCounts {
         var counts = AgentCounts()
         for pane in tabs.flatMap(\.orderedPanes) where pane.kind.isAgent {
             let status = pane.displayStatus
-            if status == .working { counts.working += 1 }
-            if status.isWaiting { counts.waiting += 1 }
             if status == .needsYou { counts.needsYou += 1 }
             if status.isFailure { counts.failures.append(pane.statusWord) }
         }
