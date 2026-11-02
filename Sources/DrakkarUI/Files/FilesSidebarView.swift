@@ -602,7 +602,7 @@ final class TreeCell: Surface {
         icon.content = row.isFolder ? .folder : FileIconContent(fileName: row.name)
         icon.outlineColor = Theme.Color.textMuted
         label.stringValue = row.name
-        label.font = row.isFolder ? FilesFonts.folder : FilesFonts.row
+        label.font = FilesFonts.row
         let markColor = Self.color(of: row.showsIgnored ? .ignored : row.mark)
         label.color = markColor ?? (isActive ? Theme.Color.textPrimary : Theme.Color.textBody)
         linkBadge.isHidden = row.link == nil
