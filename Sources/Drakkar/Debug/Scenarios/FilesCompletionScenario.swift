@@ -9,13 +9,14 @@ import Foundation
 /// `completionItem/resolve`; arrows fill the row they land on, on one line and with the popup's width
 /// unchanged. The answer for a row the selection already left is dropped, and that row is asked about again
 /// when selected again. A row already answered asks nothing, and inserting it takes the auto-import from
-/// that answer without another request.
+/// that answer without another request. Letters typed after the list opened still replace the rest of the
+/// word the server named when asked. A row whose answer comes after the caret left its word inserts nothing.
 ///
 /// The server is a stand-in that writes every question and answer to `<root>/bin/resolve.log`, and answers
-/// about `alpha_lag` the first time only after a second and a half.
+/// about `alpha_lag` the first time and about `cold_item` always only after a second and a half.
 enum FilesCompletionScenario {
     private static let file = "app.py"
-    private static let source = "value = 1\n"
+    private static let source = "value = 1\none\n"
     private static let oneDetail = "def alpha_one() -> int"
     private static let twoDetail = "def alpha_two(\n    name: str,\n) -> str"
     private static let twoRow = "def alpha_two( name: str, ) -> str"
@@ -163,6 +164,59 @@ enum FilesCompletionScenario {
             )
             try requireLogged(in: log, answers)
         }
+
+        try await s.step("Go to the start of “one” and type “b”, in the middle of a word") {
+            s.user.pressInFocus(String(Arrow.up), .command, in: window)
+            for _ in 0..<2 { s.user.pressInFocus(String(Arrow.down), [], in: window) }
+            s.user.pressInFocus(String(Arrow.left), .command, in: window)
+            s.user.type("b", in: window)
+        } expect: {
+            try requireSelected("beta_one", in: window, s: s)
+        }
+
+        try await s.step("Type “et” with the list open and press Return") {
+            s.user.type("et", in: window)
+            s.user.type("\n", in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                try s.ui.editorText(in: window).string,
+                "import os\nvalue = 1\nbeta_one\nalpha_one",
+                "the rest of the word replaced, not left behind"
+            )
+        }
+
+        let typed = "import os\nvalue = 1\nbeta_one\nalpha_one\ncold"
+        try await s.step("Go to the end of the file and type “cold” on a new line") {
+            s.user.pressInFocus(String(Arrow.down), .command, in: window)
+            s.user.type("\ncold", in: window)
+        } expect: {
+            try requireSelected("cold_item", in: window, s: s)
+            try s.check(
+                logged(log).contains("asked cold_item"),
+                "the server asked",
+                got: logged(log).joined(separator: ", ")
+            )
+        }
+
+        var insertedAnswerAt: Date?
+        try await s.step("Press Return, then ↑ before the server answers") {
+            s.user.type("\n", in: window)
+            s.user.pressInFocus(String(Arrow.up), [], in: window)
+        } expect: {
+            try s.check(
+                logged(log).contains("answered cold_item"),
+                "the server's late answer",
+                got: logged(log).joined(separator: ", ")
+            )
+            let seen = insertedAnswerAt ?? .now
+            insertedAnswerAt = seen
+            try s.check(Date.now.timeIntervalSince(seen) > 0.5, "half a second since the answer", got: "less")
+            try ScenarioCheckFailure.requireEqual(
+                try s.ui.editorText(in: window).string,
+                typed,
+                "the text, with nothing inserted where the caret went"
+            )
+        }
     }
 
     private static func logged(_ log: URL) -> [String] {
@@ -215,6 +269,7 @@ enum FilesCompletionScenario {
         DETAILS = {'alpha_one': 'def alpha_one() -> int',
                    'alpha_two': 'def alpha_two(\n    name: str,\n) -> str',
                    'alpha_lag': 'def alpha_lag() -> None'}
+        docs = {}
 
 
         def read():
@@ -255,18 +310,41 @@ enum FilesCompletionScenario {
                     'textDocumentSync': {'openClose': True, 'change': 1},
                     'completionProvider': {'resolveProvider': True},
                 }}})
+            elif method == 'textDocument/didOpen':
+                docs[params['textDocument']['uri']] = params['textDocument']['text']
+            elif method == 'textDocument/didChange':
+                docs[params['textDocument']['uri']] = params['contentChanges'][-1]['text']
             elif method == 'textDocument/completion':
-                send({'id': ident, 'result': {'isIncomplete': False, 'items': [
-                    {'label': label, 'kind': 3, 'sortText': str(order), 'data': {'label': label}}
-                    for order, label in enumerate(DETAILS)
-                ]}})
+                row = params['position']['line']
+                caret = params['position']['character']
+                line = docs.get(params['textDocument']['uri'], '').split('\n')[row]
+                start = caret
+                while start > 0 and (line[start - 1].isalnum() or line[start - 1] == '_'):
+                    start -= 1
+                end = caret
+                while end < len(line) and (line[end].isalnum() or line[end] == '_'):
+                    end += 1
+                typed = line[start:caret]
+                if typed.startswith('b'):
+                    span = lambda last: {'start': {'line': row, 'character': start},
+                                         'end': {'line': row, 'character': last}}
+                    items = [{'label': 'beta_one', 'kind': 3, 'textEdit': {
+                        'newText': 'beta_one', 'insert': span(caret), 'replace': span(end)}}]
+                elif typed.startswith('c'):
+                    items = [{'label': 'cold_item', 'kind': 3}]
+                else:
+                    items = [{'label': label, 'kind': 3, 'sortText': str(order), 'data': {'label': label}}
+                             for order, label in enumerate(DETAILS)]
+                send({'id': ident, 'result': {'isIncomplete': False, 'items': items}})
             elif method == 'completionItem/resolve':
                 label = params['label']
                 note('asked ' + label)
+                if label == 'cold_item':
+                    time.sleep(1.5)
                 if label == 'alpha_lag' and not os.path.exists(LOG + '.lagged'):
                     open(LOG + '.lagged', 'w').close()
                     time.sleep(1.5)
-                params['detail'] = DETAILS[label]
+                params['detail'] = DETAILS.get(label, 'def %s()' % label)
                 if label == 'alpha_one':
                     params['additionalTextEdits'] = [IMPORT]
                 note('answered ' + label)

@@ -150,9 +150,13 @@ final class EditorLanguageController {
 
     func selectionChanged() {
         if hintParen != nil, !isCaretInHintScope() { closeHint() }
-        guard isCompletionOpen, let pane else { return }
-        let caret = pane.caret
-        if caret.line != askedLine || caret.column < wordStart { closeCompletion() }
+        guard isCompletionOpen else { return }
+        if !isCaretInWord(line: askedLine, start: wordStart) { closeCompletion() }
+    }
+
+    private func isCaretInWord(line: Int, start: Int) -> Bool {
+        guard let caret = pane?.caret else { return false }
+        return caret.line == line && caret.column >= start
     }
 
     private static func isWordCharacter(_ text: String) -> Bool {
@@ -249,11 +253,17 @@ final class EditorLanguageController {
         guard ranked.indices.contains(selected) else { return }
         let entry = ranked[selected]
         let answer = rowResolver.itemForInsertion(row: entry.index, item: entry.item)
+        // Read before closing, which forgets them; a list that answers later may change them too.
+        let asked = asked ?? currentLine()
+        let line = askedLine
+        let start = wordStart
         closeCompletion()
         ranker.recordPick(entry.item.label)
-        let asked = asked ?? currentLine()
         Task { [weak self] in
-            self?.insert(await answer.value, asked: asked)
+            let item = await answer.value
+            // Re-check after await: the caret may have left the word while the server answered.
+            guard let self, self.isCaretInWord(line: line, start: start) else { return }
+            self.insert(item, asked: asked)
         }
     }
 
