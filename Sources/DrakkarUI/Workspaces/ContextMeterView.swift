@@ -22,6 +22,14 @@ final class ContextMeterView: Surface {
     private let fill = Surface()
     private let label = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.statusWaiting)
     private var meter: ContextMeter?
+    /// False on a row too narrow for the bar: the share alone stays, with its tooltip.
+    var showsBar = true {
+        didSet {
+            guard showsBar != oldValue else { return }
+            track.isHidden = !showsBar
+            needsLayout = true
+        }
+    }
 
     init() {
         super.init()
@@ -54,8 +62,11 @@ final class ContextMeterView: Surface {
     /// The width from the bar to the end of the share's text.
     var fittingWidth: CGFloat {
         typealias Dims = ContextMeterMetrics
-        return Dims.barWidth + Dims.textGap + label.fittingWidth - Dims.labelInset * 2
+        return Dims.barWidth + Dims.textGap + shareWidth
     }
+
+    /// The width of the share's text.
+    var shareWidth: CGFloat { label.fittingWidth - ContextMeterMetrics.labelInset * 2 }
 
     override func isAccessibilityElement() -> Bool { meter != nil }
 
@@ -70,7 +81,7 @@ final class ContextMeterView: Surface {
         track.frame = NSRect(x: 0, y: (height - Dims.barHeight) / 2, width: Dims.barWidth, height: Dims.barHeight)
         let share = CGFloat(min(max(meter?.percent ?? 0, 0), 100)) / 100
         fill.frame = NSRect(x: 0, y: 0, width: (Dims.barWidth * share).rounded(), height: Dims.barHeight)
-        let labelX = Dims.barWidth + Dims.textGap - Dims.labelInset
+        let labelX = (showsBar ? Dims.barWidth + Dims.textGap : 0) - Dims.labelInset
         place(label, x: labelX, height: height, width: max(0, bounds.width - labelX + Dims.labelInset))
     }
 }
