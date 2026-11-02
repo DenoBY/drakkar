@@ -147,7 +147,12 @@ struct FileRenameTests {
     ) async throws -> EditorDocument {
         files.put(url(project, path), text)
         let document = store.open(path, in: project.main.path)
-        try #require(await eventually { document.server != nil })
+        // A start sets the status last: a test that sets it earlier would see it overwritten.
+        try #require(
+            await eventually {
+                if case .ready = document.languageStatus { document.server != nil } else { false }
+            }
+        )
         return document
     }
 
@@ -605,6 +610,8 @@ struct FileRenameTests {
         let (store, project) = (fixture.store, fixture.project)
         let tab = try await openTab(store, project, "b.py", "x = 1\n")
         store.edited(tab, text: "x = 2\n")
+        // The save below stands for the timer, which on a busy machine could fire before the move.
+        tab.saveTask?.cancel()
         let applying = try await renameHeldInMove(store, document: tab)
         let saving = Task { await store.save(tab) }
         files.movesHeld.withLock { $0 = false }
@@ -617,10 +624,23 @@ struct FileRenameTests {
         #expect(!tab.isDirty && tab.saveState == .saved)
     }
 
+    @Test("An edit waiting for its autosave when the file moves still reaches the disk, under the new name")
+    func autosaveAfterMove() async throws {
+        let fixture = try await imported()
+        let (store, project) = (fixture.store, fixture.project)
+        let tab = try await openTab(store, project, "b.py", "x = 1\n")
+        store.edited(tab, text: "x = 2\n")
+        try await renamed(store, "b.py", to: "c.py")
+        #expect(await eventually { files.text(url(project, "c.py")) == "x = 2\n" })
+        #expect(await eventually { !tab.isDirty && tab.saveState == .saved })
+        #expect(files.text(url(project, "b.py")) == nil)
+        #expect(tab.conflict == nil)
+    }
+
     @Test("A write in flight lands before the file moves, and nothing stays under the old name")
     func writeBeforeMove() async throws {
         let fixture = try await imported()
-        let (store, project) = (fixture.store, fixture.project)
+        let (store, project, session) = (fixture.store, fixture.project, fixture.session)
         let tab = try await openTab(store, project, "b.py", "x = 1\n")
         store.edited(tab, text: "x = 2\n")
         files.writesHeld.withLock { $0 = true }
@@ -628,7 +648,8 @@ struct FileRenameTests {
         #expect(await eventually { !files.writeTargets.withLock { $0 }.isEmpty })
         let form = try typed(store, "b.py", "c.py")
         let applying = Task { await form.apply() }
-        #expect(await eventually { store.fileNameForm?.isBusy == true && !indicator.requested.isEmpty })
+        #expect(await eventually { form.stage == .applying })
+        #expect(session.willRenames.withLock { $0.count } == 1)
         #expect(files.moves.withLock { $0 } == 0)
         files.writesHeld.withLock { $0 = false }
         await saving.value
@@ -858,9 +879,9 @@ struct FileRenameTests {
         session.willRenameAnswer.withLock { $0 = WorkspaceEdit(changes: [importEdit(project, "d.py")]) }
         files.writesHeld.withLock { $0 = true }
         let form = try typed(store, "b.py", "c.py")
-        let reads = files.bytesRead.withLock { $0 }
         let applying = Task { await form.apply() }
-        #expect(await eventually { store.fileNameForm == nil && files.bytesRead.withLock { $0 } > reads })
+        let path = url(project, "d.py").path(percentEncoded: false)
+        #expect(await eventually { files.writeTargets.withLock { $0 }.contains(path) })
         files.put(url(project, "d.py"), "import b  # theirs\n")
         files.writesHeld.withLock { $0 = false }
         await applying.value
