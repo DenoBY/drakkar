@@ -27,7 +27,7 @@ extension MarkdownPreviewOwner {
 
 /// The rendered Markdown file: a web view that runs none of the document's scripts, loads nothing
 /// from the network and no file by itself; images come from the copy through the app.
-final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemValidation {
+package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemValidation {
     weak var owner: (any MarkdownPreviewOwner)?
     private let webView: PreviewWebView
     private let directory: String
@@ -36,7 +36,8 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
     private let base: URL
     /// The background of a page set flush with the view's edges; `nil` for the page with its margins.
     private let flushBackground: RGBA?
-    private(set) var isLoaded = false
+    /// True once the first page finished loading.
+    package private(set) var isLoaded = false
     private var isSplit = true
     /// The page to show once the first load finished, the line to scroll it to and whether it is split.
     private var pending: MarkdownPage?
@@ -111,19 +112,19 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
     }
 
-    override func layout() {
+    package override func layout() {
         super.layout()
         webView.frame = Self.wholePoints(bounds, of: self)
         controlsMoved()
     }
 
     // The whole points depend on where the preview sits in the window, not only on its size.
-    override func setFrameOrigin(_ newOrigin: NSPoint) {
+    package override func setFrameOrigin(_ newOrigin: NSPoint) {
         super.setFrameOrigin(newOrigin)
         needsLayout = true
     }
 
-    override func viewDidMoveToWindow() {
+    package override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         needsLayout = true
     }
@@ -175,7 +176,7 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
     }
 
     /// The view that takes the keyboard: ⌘F, ⌘G and text selection.
-    var focusView: NSView { webView }
+    package var focusView: NSView { webView }
 
     // MARK: - Content
 
@@ -226,6 +227,12 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
     func clearSelection() {
         guard isLoaded else { return }
         call("window.getSelection()?.removeAllRanges()", [:])
+    }
+
+    /// The text selected on the page; `nil` before the page loaded.
+    package func selectedText() async -> String? {
+        guard isLoaded else { return nil }
+        return await evaluate("return window.getSelection()?.toString() ?? ''", [:]) as? String
     }
 
     /// The source line at the top, fractional; `nil` before the page loaded.
@@ -344,17 +351,17 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
 
     // MARK: - Menu
 
-    func saveFile(_ sender: Any?) {
+    package func saveFile(_ sender: Any?) {
         owner?.previewWantsSave()
     }
 
-    func findInFile(_ sender: Any?) {
+    package func findInFile(_ sender: Any?) {
         owner?.previewWantsFind()
     }
 
-    func replaceInFile(_ sender: Any?) {}
+    package func replaceInFile(_ sender: Any?) {}
 
-    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    package func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         // Replace edits the source: it works in Editor and Split, not over the preview.
         menuItem.action != #selector(replaceInFile(_:))
     }

@@ -186,7 +186,8 @@ enum Scenarios {
 
     /// The notice center, the stack of a window, what its notices show and the sounds they play.
     ///
-    /// Copied posts there too; no scenario copies, as the pasteboard is the user's.
+    /// Copied posts there too; a scenario copies only where it can give a pasteboard of its own, as the general one
+    /// is the user's.
     static let notices = [
         "Sources/DrakkarState/Notices/",
         "Sources/DrakkarUI/Notices/",
