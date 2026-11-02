@@ -37,6 +37,68 @@ struct ProjectFilesTests {
         #expect(try await files.size(of: link) == 12)
     }
 
+    @Test("The date of a file is its own, its target's through a link; a missing file has none")
+    func modificationDate() async throws {
+        let folder = try await TempRepository(initialise: false)
+        try folder.write("real/data.txt", "x")
+        let file = folder.url.appending(path: "real/data.txt")
+        let date = Date(timeIntervalSince1970: 1_000_000_000)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path(percentEncoded: false))
+        #expect(try await files.modificationDate(of: file) == date)
+        #expect(try await files.modificationDate(of: folder.url.appending(path: "none.txt")) == nil)
+        let link = folder.url.appending(path: "data.txt")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        #expect(try await files.modificationDate(of: link) == date)
+    }
+
+    @Test("A date moves on when the file is written")
+    func modificationDateAfterWrite() async throws {
+        let folder = try await TempRepository(initialise: false)
+        try folder.write("a.txt", "one")
+        let file = folder.url.appending(path: "a.txt")
+        let old = Date(timeIntervalSince1970: 1_000_000_000)
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: file.path(percentEncoded: false))
+        let outcome = try await files.write(Data("two".utf8), to: file, ifUnchangedFrom: .bytes(Data("one".utf8)))
+        #expect(outcome == .written)
+        #expect(try #require(try await files.modificationDate(of: file)) > old)
+    }
+
+    @Test("A change of case only renames a file on disk, and keeps what it holds")
+    func moveChangingCaseOfFile() async throws {
+        let folder = try await TempRepository(initialise: false)
+        try folder.write("conn.py", "x = 1\n")
+        try await files.move(folder.url.appending(path: "conn.py"), to: folder.url.appending(path: "Conn.py"))
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.url.path(percentEncoded: false))
+        #expect(names.contains("Conn.py"))
+        #expect(!names.contains("conn.py"))
+        #expect(try String(contentsOf: folder.url.appending(path: "Conn.py"), encoding: .utf8) == "x = 1\n")
+    }
+
+    @Test("A change of case only renames a folder on disk, with what is inside")
+    func moveChangingCaseOfFolder() async throws {
+        let folder = try await TempRepository(initialise: false)
+        try folder.write("daemon/conn.py", "x = 1\n")
+        try await files.move(folder.url.appending(path: "daemon"), to: folder.url.appending(path: "Daemon"))
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.url.path(percentEncoded: false))
+        #expect(names.contains("Daemon"))
+        #expect(!names.contains("daemon"))
+        #expect(
+            try String(contentsOf: folder.url.appending(path: "Daemon/conn.py"), encoding: .utf8) == "x = 1\n"
+        )
+    }
+
+    @Test("A destination taken by another file is refused and both stay")
+    func moveOntoAnotherFile() async throws {
+        let folder = try await TempRepository(initialise: false)
+        try folder.write("a.txt", "a")
+        try folder.write("b.txt", "b")
+        await #expect(throws: ProjectFilesError.alreadyExists("b.txt")) {
+            try await files.move(folder.url.appending(path: "a.txt"), to: folder.url.appending(path: "b.txt"))
+        }
+        #expect(try String(contentsOf: folder.url.appending(path: "a.txt"), encoding: .utf8) == "a")
+        #expect(try String(contentsOf: folder.url.appending(path: "b.txt"), encoding: .utf8) == "b")
+    }
+
     @Test("A plain folder is walked; excluded folders are not entered, whatever their case")
     func plainFolder() async throws {
         let folder = try await TempRepository(initialise: false)

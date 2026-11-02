@@ -36,6 +36,16 @@ final class FakeSession: LanguageServerSession, Sendable {
     let implementationAnswer = Mutex<[LSPLocation]?>(nil)
     /// What `workspace/symbol` answers; `nil` for a server without it.
     let symbolAnswer = Mutex<[WorkspaceSymbol]?>(nil)
+    /// What the server wants to be asked about before a rename.
+    let willRenameFilters = Mutex<[FileOperationFilter]>([])
+    /// What the server wants to be told about after a rename.
+    let didRenameFilters = Mutex<[FileOperationFilter]>([])
+    /// What `workspace/willRenameFiles` answers.
+    let willRenameAnswer = Mutex(WorkspaceEdit())
+    /// The renames the server was asked about, in order.
+    let willRenames = Mutex<[[FileRename]]>([])
+    /// The renames the server was told about, in order.
+    let didRenames = Mutex<[[FileRename]]>([])
 
     init(key: LanguageServerKey, serial: Int, coloursDocuments: Bool = false) {
         self.key = key
@@ -57,6 +67,8 @@ final class FakeSession: LanguageServerSession, Sendable {
                 tokenModifiers: ["declaration"]
             )
         }
+        capabilities.willRenameFilters = willRenameFilters.withLock { $0 }
+        capabilities.didRenameFilters = didRenameFilters.withLock { $0 }
         return capabilities
     }
     func state() async -> LanguageServerState { .ready }
@@ -123,6 +135,15 @@ final class FakeSession: LanguageServerSession, Sendable {
     }
     func workspaceSymbols(matching query: String) async throws -> [WorkspaceSymbol]? {
         symbolAnswer.withLock { $0 }
+    }
+    func willRenameFiles(_ renames: [FileRename]) async throws -> WorkspaceEdit {
+        guard alive.withLock({ $0 }) else { throw LSPError.notRunning }
+        willRenames.withLock { $0.append(renames) }
+        return willRenameAnswer.withLock { $0 }
+    }
+    func didRenameFiles(_ renames: [FileRename]) async throws {
+        guard alive.withLock({ $0 }) else { throw LSPError.notRunning }
+        didRenames.withLock { $0.append(renames) }
     }
     func stop() async { alive.withLock { $0 = false } }
 

@@ -65,6 +65,34 @@ enum FakeLanguageServer {
             return {'start': {'line': line, 'character': start}, 'end': {'line': line, 'character': end}}
 
 
+        def say(uri, words):
+            send({'method': 'textDocument/publishDiagnostics', 'params': {
+                'uri': uri, 'diagnostics': [{'range': span(0, 0, 1), 'message': words}]}})
+
+
+        def will_rename(ident, file):
+            old = file['oldUri']
+            if old.endswith('slow.fake'):
+                # Says it started, so a test can cancel while it works, and says so when the cancel comes.
+                say(old, 'renaming')
+                while True:
+                    late = read()
+                    if late is None:
+                        break
+                    if late.get('method') == '$/cancelRequest' and late['params']['id'] == ident:
+                        say(old, 'cancelled')
+                        break
+                send({'id': ident, 'error': {'code': -32800, 'message': 'cancelled'}})
+            elif old.endswith('nothing.fake'):
+                send({'id': ident, 'result': None})
+            elif old.endswith('garbage.fake'):
+                send({'id': ident, 'result': 'nonsense'})
+            else:
+                # Echoes both URIs as it read them.
+                send({'id': ident, 'result': {'changes': {
+                    old: [{'range': span(0, 0, 3), 'newText': file['newUri']}]}}})
+
+
         while True:
             message = read()
             if message is None:
@@ -75,14 +103,18 @@ enum FakeLanguageServer {
             if method == 'initialize':
                 sys.stderr.write('fake server starting\n')
                 sys.stderr.flush()
-                send({'id': ident, 'result': {'capabilities': {
+                capabilities = {
                     'textDocumentSync': {'openClose': True, 'change': 2, 'save': True},
                     'completionProvider': {'triggerCharacters': ['.'], 'resolveProvider': True},
                     'signatureHelpProvider': {'triggerCharacters': ['(']},
                     'definitionProvider': True,
                     'semanticTokensProvider': {'full': True, 'legend': {
                         'tokenTypes': ['function', 'keyword'], 'tokenModifiers': ['declaration']}},
-                }}})
+                }
+                if not os.environ.get('FAKE_NO_RENAME'):
+                    filters = {'filters': [{'scheme': 'file', 'pattern': {'glob': '**/*.fake', 'matches': 'file'}}]}
+                    capabilities['workspace'] = {'fileOperations': {'willRename': filters, 'didRename': filters}}
+                send({'id': ident, 'result': {'capabilities': capabilities}})
             elif method == 'initialized':
                 if os.environ.get('FAKE_STOP_READING'):
                     # A wedged server: alive, but never reads stdin again, so the pipe fills up.
@@ -155,6 +187,11 @@ enum FakeLanguageServer {
             elif method == 'textDocument/signatureHelp':
                 send({'id': ident, 'result': {'signatures': [
                     {'label': 'f(a, b)', 'parameters': [{'label': 'a'}, {'label': 'b'}]}], 'activeParameter': 1}})
+            elif method == 'workspace/willRenameFiles':
+                will_rename(ident, params['files'][0])
+            elif method == 'workspace/didRenameFiles':
+                file = params['files'][0]
+                say(file['newUri'], 'renamed from ' + file['oldUri'])
             elif method == 'shutdown':
                 send({'id': ident, 'result': None})
             elif method == 'exit':

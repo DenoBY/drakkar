@@ -88,6 +88,128 @@ private func waitFor<T: Sendable>(
     }
 }
 
+/// Waits for the first diagnostic with exactly these words.
+private func waitForWords(_ words: String, in events: AsyncStream<LanguageServerEvent>) async throws {
+    _ = try await waitFor(events) { event in
+        if case .diagnostics(_, let params, _) = event, params.diagnostics.first?.message == words { true } else { nil }
+    }
+}
+
+@Suite(.serialized)
+struct LanguageServerRenameTests {
+    @Test("A server's rename filters reach its capabilities")
+    func filters() async throws {
+        let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
+        defer { sandbox.remove() }
+        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let session = try await pool.session(forFile: sandbox.root + "/main.fake", firstLine: "")
+        let expected = [FileOperationFilter(scheme: "file", glob: "**/*.fake", kind: .file)]
+        let capabilities = await session.capabilities()
+        #expect(capabilities.willRenameFilters == expected)
+        #expect(capabilities.didRenameFilters == expected)
+        await pool.stopAll()
+    }
+
+    @Test("willRenameFiles sends percent-encoded URIs and reads the edit the server answers with")
+    func willRename() async throws {
+        let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
+        defer { sandbox.remove() }
+        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let session = try await pool.session(forFile: sandbox.root + "/main.fake", firstLine: "")
+        let old = sandbox.root + "/my file.fake"
+        let new = sandbox.root + "/my other.fake"
+        let edit = try await session.willRenameFiles([FileRename(oldPath: old, newPath: new)])
+        let range = LSPRange(start: LSPPosition(line: 0, character: 0), end: LSPPosition(line: 0, character: 3))
+        #expect(
+            edit.changes == [
+                .text(
+                    uri: DocumentURI(path: old),
+                    edits: [LSPTextEdit(range: range, newText: DocumentURI(path: new).rawValue)]
+                )
+            ]
+        )
+        #expect(DocumentURI(path: new).rawValue.hasSuffix("/my%20other.fake"))
+        await pool.stopAll()
+    }
+
+    @Test("A null answer is an empty edit; one that is no edit at all is a protocol violation")
+    func oddAnswers() async throws {
+        let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
+        defer { sandbox.remove() }
+        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let session = try await pool.session(forFile: sandbox.root + "/main.fake", firstLine: "")
+        let root = sandbox.root
+        let empty = try await session.willRenameFiles([
+            FileRename(oldPath: root + "/nothing.fake", newPath: root + "/x.fake")
+        ])
+        #expect(empty.isEmpty)
+        await #expect(throws: LSPError.self) {
+            try await session.willRenameFiles([FileRename(oldPath: root + "/garbage.fake", newPath: root + "/x.fake")])
+        }
+        await pool.stopAll()
+    }
+
+    @Test("Cancelling the wait sends $/cancelRequest for that request and throws CancellationError")
+    func cancelling() async throws {
+        let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
+        defer { sandbox.remove() }
+        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let events = pool.events
+        let slow = sandbox.root + "/slow.fake"
+        let session = try await pool.session(forFile: slow, firstLine: "")
+        try await session.synchronize(path: slow, text: "one\n")
+        try await waitForWords("opened", in: events)
+        let waiting = Task {
+            try await session.willRenameFiles([FileRename(oldPath: slow, newPath: sandbox.root + "/x.fake")])
+        }
+        try await waitForWords("renaming", in: events)
+        waiting.cancel()
+        await #expect(throws: CancellationError.self) { try await waiting.value }
+        try await waitForWords("cancelled", in: events)
+        await pool.stopAll()
+    }
+
+    @Test("didRenameFiles tells the server both URIs")
+    func didRename() async throws {
+        let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
+        defer { sandbox.remove() }
+        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let events = pool.events
+        let old = sandbox.root + "/a b.fake"
+        let new = sandbox.root + "/c.fake"
+        let session = try await pool.session(forFile: new, firstLine: "")
+        // Open at the new path: the server's words only come through for a document open here.
+        try await session.synchronize(path: new, text: "one\n")
+        try await session.didRenameFiles([FileRename(oldPath: old, newPath: new)])
+        try await waitForWords("renamed from " + DocumentURI(path: old).rawValue, in: events)
+        await pool.stopAll()
+    }
+
+    @Test("A server without rename filters is not asked and not told")
+    func withoutFilters() async throws {
+        let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"], env: ["FAKE_NO_RENAME": "1"])
+        defer { sandbox.remove() }
+        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let events = pool.events
+        let file = sandbox.root + "/main.fake"
+        let session = try await pool.session(forFile: file, firstLine: "")
+        #expect(await session.capabilities().willRenameFilters.isEmpty)
+        try await session.synchronize(path: file, text: "one\n")
+        try await waitForWords("opened", in: events)
+        let rename = FileRename(oldPath: sandbox.root + "/old.fake", newPath: file)
+        // Asked, the fake server would echo the URIs back as an edit.
+        #expect(try await session.willRenameFiles([rename]).isEmpty)
+        try await session.didRenameFiles([rename])
+        // Told, the server would say so before it says the next document opened: it reads in order.
+        try await session.synchronize(path: sandbox.root + "/next.fake", text: "two\n")
+        let first = try await waitFor(events) { event in
+            if case .diagnostics(_, let params, _) = event { params.diagnostics.first?.message } else { nil }
+        }
+        #expect(first == "opened")
+        await pool.stopAll()
+    }
+}
+
 @Suite(.serialized)
 struct LanguageServerPoolTests {
     @Test(

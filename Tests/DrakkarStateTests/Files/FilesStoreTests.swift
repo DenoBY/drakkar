@@ -116,6 +116,15 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
         return contents.withLock { $0[path]?.count }
     }
 
+    /// When files last changed, by absolute path; a file without an entry changed long ago.
+    let modificationDates = Mutex<[String: Date]>([:])
+
+    func modificationDate(of file: URL) async throws -> Date? {
+        let path = file.path(percentEncoded: false)
+        guard contents.withLock({ $0[path] != nil }) else { return nil }
+        return modificationDates.withLock { $0[path] } ?? .distantPast
+    }
+
     func snapshot(_ file: URL, readingAtMost limit: Int) async throws -> DiskSnapshot {
         let path = file.path(percentEncoded: false)
         if let size = reportedSizes.withLock({ $0[path] }), size > limit { return .tooLarge(bytes: size) }
@@ -150,6 +159,11 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
     func move(_ source: URL, to destination: URL) async throws {
         contents.withLock { files in
             files[destination.path(percentEncoded: false)] = files.removeValue(
+                forKey: source.path(percentEncoded: false)
+            )
+        }
+        modificationDates.withLock { dates in
+            dates[destination.path(percentEncoded: false)] = dates.removeValue(
                 forKey: source.path(percentEncoded: false)
             )
         }

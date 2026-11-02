@@ -65,6 +65,15 @@ package protocol LanguageServerSession: Sendable {
     /// - Returns: `nil` when the server cannot search.
     func workspaceSymbols(matching query: String) async throws -> [WorkspaceSymbol]?
 
+    /// Asks what must change across the project for files to be renamed; nothing has moved yet.
+    ///
+    /// Cancelling the calling task sends `$/cancelRequest`.
+    /// - Returns: The changes, empty when the server has none or wants no such questions.
+    /// - Throws: `LSPError`, or `CancellationError` when the task was cancelled.
+    func willRenameFiles(_ renames: [FileRename]) async throws -> WorkspaceEdit
+    /// Tells the server that files were renamed, if it wants to know.
+    func didRenameFiles(_ renames: [FileRename]) async throws
+
     /// Shuts the server down without waiting for it to exit.
     func stop() async
 }
@@ -336,6 +345,21 @@ package actor LanguageServer: LanguageServerSession {
         guard serverCapabilities.hasWorkspaceSymbol else { return nil }
         let result = try await request("workspace/symbol", WorkspaceSymbolParams(query: query))
         return WorkspaceSymbol.symbols(from: result)
+    }
+
+    package func willRenameFiles(_ renames: [FileRename]) async throws -> WorkspaceEdit {
+        guard !serverCapabilities.willRenameFilters.isEmpty else { return WorkspaceEdit() }
+        let result = try await request("workspace/willRenameFiles", RenameFilesParams(files: renames))
+        if result.isNull { return WorkspaceEdit() }
+        guard let edit = WorkspaceEdit(json: result) else {
+            throw LSPError.protocolViolation("workspace/willRenameFiles answered with something other than an edit")
+        }
+        return edit
+    }
+
+    package func didRenameFiles(_ renames: [FileRename]) throws {
+        guard !serverCapabilities.didRenameFilters.isEmpty else { return }
+        try notify("workspace/didRenameFiles", RenameFilesParams(files: renames))
     }
 
     package func signatureHelp(

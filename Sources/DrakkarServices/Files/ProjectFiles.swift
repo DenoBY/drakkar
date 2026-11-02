@@ -138,6 +138,10 @@ package protocol ProjectFiles: Sendable {
     ///
     /// - Throws: ``ProjectFilesError/failed(_:)`` when the file is there but its size cannot be read.
     func size(of file: URL) async throws -> Int?
+    /// Returns when a file last changed, its links followed; `nil` when there is no file.
+    ///
+    /// - Throws: ``ProjectFilesError/failed(_:)`` when the file is there but its date cannot be read.
+    func modificationDate(of file: URL) async throws -> Date?
     /// Reads what is on disk now: the bytes, that the file is missing, or only its size when it is
     /// larger than `limit`, as a dump of gigabytes would be.
     ///
@@ -354,10 +358,19 @@ package struct SystemProjectFiles: ProjectFiles {
 
     @concurrent
     package func size(of file: URL) async throws -> Int? {
-        let target = try Self.target(of: file)
+        (try Self.attributes(of: file)?[.size] as? NSNumber)?.intValue
+    }
+
+    @concurrent
+    package func modificationDate(of file: URL) async throws -> Date? {
+        try Self.attributes(of: file)?[.modificationDate] as? Date
+    }
+
+    /// The attributes of the file a path stands for; `nil` when there is no file.
+    private static func attributes(of file: URL) throws -> [FileAttributeKey: Any]? {
+        let target = try target(of: file)
         do {
-            let attributes = try FileManager.default.attributesOfItem(atPath: target.path(percentEncoded: false))
-            return (attributes[.size] as? NSNumber)?.intValue
+            return try FileManager.default.attributesOfItem(atPath: target.path(percentEncoded: false))
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             return nil
         } catch {
