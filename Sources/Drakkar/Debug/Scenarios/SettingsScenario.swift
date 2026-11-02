@@ -18,6 +18,7 @@ enum SettingsScenario {
             "Sources/DrakkarUI/Settings/SettingsWindowController.swift",
             "Sources/DrakkarUI/Settings/SettingsModel.swift",
             "Sources/DrakkarUI/Settings/SettingsPages.swift",
+            "Sources/DrakkarUI/Settings/SettingsAgentHomeSheet.swift",
             "Sources/DrakkarUI/Settings/SettingsCatalog.swift",
             "Sources/DrakkarUI/Settings/SettingsControls.swift",
             "Sources/DrakkarUI/Settings/SettingsMenu.swift",

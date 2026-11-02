@@ -250,6 +250,13 @@ struct UserInput {
         try viewAt(point, in: window).mouseMoved(with: try mouseEvent(.mouseMoved, at: point, in: window))
     }
 
+    /// Brings the mouse into the view at `point` of `window`, which a tracking area reports.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when nothing in the window is at `point`.
+    func enter(at point: NSPoint, in window: NSWindow) throws(ScenarioCheckFailure) {
+        try viewAt(point, in: window).mouseEntered(with: try mouseEvent(.mouseMoved, at: point, in: window))
+    }
+
     /// Scrolls whatever scrolls at `point` of `window` by `delta`, right and down positive, as a mouse
     /// wheel does, delivered as ``drag(at:by:in:)`` delivers its press; the event's location is `point`.
     ///

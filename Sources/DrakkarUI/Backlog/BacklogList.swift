@@ -46,8 +46,6 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
         ([queryBox] + filters.all + [shown, newTask]).forEach(toolbar.addSubview)
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.tracksContentWidth = true
         scroll.documentView = rows
         rows.onResize = { [weak self] in self?.needsLayout = true }
         rows.onTakesKeys = { [weak self] in self?.taskView.clearTextSelection() }

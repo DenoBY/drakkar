@@ -42,3 +42,26 @@ func stackShrinksOnlyItsList() {
     let short = Stack(commits: 3).body
     #expect(short.height(forWidth: 500) == short.shortestHeight(forWidth: 500))
 }
+
+@MainActor
+@Test("A box's list runs to the box's edge for its scroller; its rows give up the strip only while they scroll")
+func boxListMakesRoomWhileScrolling() throws {
+    let stack = Stack(commits: 8)
+    let box = stack.box
+    let list = try #require(box.subviews.compactMap { $0 as? NSScrollView }.first)
+    let needed = box.height(forWidth: 400)
+
+    box.frame = NSRect(x: 0, y: 0, width: 400, height: needed)
+    box.layoutSubtreeIfNeeded()
+    #expect(list.frame.minX == 0 && list.frame.width == 400)
+    #expect(list.documentView?.frame.width == 380)
+
+    box.frame = NSRect(x: 0, y: 0, width: 400, height: needed - 48)
+    box.layoutSubtreeIfNeeded()
+    #expect(list.documentView?.frame.width == 380 - ScrollerMetrics.strip)
+    #expect(list.documentView?.subviews.first?.frame.width == 380 - ScrollerMetrics.strip)
+
+    box.frame = NSRect(x: 0, y: 0, width: 400, height: needed)
+    box.layoutSubtreeIfNeeded()
+    #expect(list.documentView?.frame.width == 380)
+}

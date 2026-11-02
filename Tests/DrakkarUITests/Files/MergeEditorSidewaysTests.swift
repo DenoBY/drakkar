@@ -244,15 +244,20 @@ struct MergeEditorSidewaysTests {
         try #require(scrollers.count == 3)
         for (column, scroller) in zip(MergeEditorLayout.Column.allCases, scrollers) {
             #expect(scroller.frame.minX == editor.columns.codeX(column))
-            #expect(scroller.frame.width == editor.columns.codeWidth(column))
+            let room = column == .right ? ScrollerMetrics.strip : 0
+            #expect(scroller.frame.width == editor.columns.codeWidth(column) - room)
+            #expect(scroller.isScrollable)
         }
+        // The rows stop above the strip the scrollers take clicks in.
+        let clip = try #require(editor.canvas.enclosingScrollView?.contentView)
+        #expect(clip.convert(clip.bounds, to: scrollers[0].superview).maxY <= scrollers[0].frame.minY)
         try editor.wheel(by: NSSize(width: 40, height: 0))
         for scroller in scrollers {
-            #expect(!scroller.isHidden && scroller.alphaValue == 1)
+            #expect(scroller.isShown)
             #expect(scroller.doubleValue == scrollers[0].doubleValue && scroller.doubleValue > 0)
         }
         // The knob is drawn across its middle.
-        let knob = scrollers[0].rect(for: .knob)
+        let knob = scrollers[0].knobFrame
         let rep = try #require(scrollers[0].bitmapImageRepForCachingDisplay(in: scrollers[0].bounds))
         scrollers[0].cacheDisplay(in: scrollers[0].bounds, to: rep)
         let scale = CGFloat(rep.pixelsWide) / scrollers[0].bounds.width
@@ -267,6 +272,23 @@ struct MergeEditorSidewaysTests {
         #expect(scrollers.allSatisfy { $0.doubleValue == 1 })
         let end = Self.lineStart + Self.long.utf16.count
         #expect(try editor.shows(resultOffset: end))
+    }
+
+    @Test("With code to scroll sideways the number columns reach the footer under the rows' strip; without, no ends")
+    func gutterFoots() throws {
+        let editor = try OpenEditor(Self.input)
+        defer { editor.window.close() }
+        let foots = OpenEditor.descendants(of: editor.dialog).compactMap { $0 as? MergeGutterFoot }
+        try #require(foots.count == 2)
+        let scrollers = OpenEditor.descendants(of: editor.dialog).compactMap { $0 as? ChromeScroller }
+            .filter { $0.frame.width > $0.frame.height }
+        let strip = try #require(scrollers.first).frame
+        for (side, foot) in zip([MergeEditorModel.Side.left, .right], foots) {
+            #expect(!foot.isHidden)
+            #expect(foot.frame.minY == strip.minY && foot.frame.maxY == strip.maxY)
+            let span = editor.columns.gutter(side).span
+            #expect(foot.frame.minX == span.lowerBound && foot.frame.maxX == span.upperBound)
+        }
     }
 
     @Test("Lines that fit keep the code in place and the scrollers hidden")
@@ -286,7 +308,7 @@ struct MergeEditorSidewaysTests {
         #expect(editor.offset == 0)
         let scrollers = OpenEditor.descendants(of: editor.dialog).compactMap { $0 as? ChromeScroller }
             .filter { $0.frame.width > $0.frame.height }
-        #expect(scrollers.count == 3 && scrollers.allSatisfy(\.isHidden))
+        #expect(scrollers.count == 3 && scrollers.allSatisfy { !$0.isScrollable && !$0.isShown })
     }
 
     @Test("⌘→ in the result brings the code to the end of the long line")

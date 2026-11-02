@@ -294,8 +294,7 @@ final class PictureViewer: FlippedView {
 
     /// The scale that fits the picture into the view now.
     ///
-    /// An SVG fits up to 400%. A PDF fits its width beside the vertical scroller, which its pages taller
-    /// than the view always show.
+    /// An SVG fits up to 400%. A PDF fits its width: its pages taller than the view scroll.
     private var fitScale: CGFloat {
         guard kind == .pdf else {
             return PictureZoom.fitScale(
@@ -305,12 +304,7 @@ final class PictureViewer: FlippedView {
                 upTo: kind == .svg ? PictureZoom.largestSVGFit : PictureZoom.largest
             )
         }
-        let scroller = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
-        return PictureZoom.fitWidthScale(
-            of: contentSize.width,
-            in: bounds.width - scroller,
-            margin: FilesMetrics.viewerMargin
-        )
+        return PictureZoom.fitWidthScale(of: contentSize.width, in: bounds.width, margin: FilesMetrics.viewerMargin)
     }
 
     /// The scale shown now.

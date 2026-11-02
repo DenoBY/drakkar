@@ -81,8 +81,10 @@ final class DrawnList: NSView {
         get { canvas.onHover }
         set { canvas.onHover = newValue }
     }
-    /// The width the rows, the header and the footer get: the list's, less a legacy scroller.
-    var rowWidth: CGFloat { scroll.contentSize.width }
+    /// The rows' room from the sides of the list: they stop short of them while the scroller stays at the edge.
+    var sideInset: CGFloat = 0 {
+        didSet { scroll.clipInsets = NSEdgeInsets(top: 0, left: sideInset, bottom: 0, right: sideInset) }
+    }
     private let scroll = ChromeScrollView()
     private let document = FlippedView()
     private let selection: Surface
@@ -104,12 +106,8 @@ final class DrawnList: NSView {
         super.init(frame: .zero)
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        // Rows end before a legacy scroller, not under it.
-        scroll.tracksContentWidth = true
         scroll.documentView = document
         selection.isHidden = true
-        canvas.autoresizingMask = [.width, .height]
         document.addSubview(selection)
         document.addSubview(canvas)
         addSubview(scroll)
@@ -164,8 +162,6 @@ final class DrawnList: NSView {
         }
         old?.removeFromSuperview()
         if let new {
-            // Follows the document's width as a legacy scroller comes and goes, as the canvas does.
-            new.autoresizingMask = .width
             // Under the canvas, which stays the document's last view; the frames do not overlap.
             document.addSubview(new, positioned: .below, relativeTo: canvas)
         }

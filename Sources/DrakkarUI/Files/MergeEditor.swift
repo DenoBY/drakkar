@@ -262,15 +262,15 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
     /// The scrollers of the code's sideways offset, under the left, middle and right columns; they move together.
     private let offsetScrollers = MergeEditorLayout.Column.allCases.map { _ in
         // A scroller takes its direction from the frame it starts with.
-        ChromeScroller(frame: NSRect(x: 0, y: 0, width: 100, height: 10))
+        ChromeScroller(frame: NSRect(x: 0, y: 0, width: 100, height: ScrollerMetrics.strip))
     }
-    private var isPointingAtScrollers = false
     /// True while the current conflict is brought into sight, which moves the caret and the code itself.
     private var isRevealing = false
     /// A range of the result its code view asked to bring into sight, waiting for the layout.
     private var pendingSight: NSRange?
     private var isForwardingWheel = false
-    private var fadeTask: Task<Void, Never>?
+    /// The number columns' ends in the strip the rows stop above, so the columns reach the footer.
+    private let gutterFoots = [MergeGutterFoot(), MergeGutterFoot()]
 
     var textView: CodeTextView { canvas.textView }
 
@@ -290,20 +290,16 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         scroll.drawsBackground = true
         scroll.backgroundColor = Theme.Color.surfaceTerminal.nsColor
         scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.tracksContentWidth = true
         scroll.documentView = canvas
         scroll.contentView.postsBoundsChangedNotifications = true
         footerLine.dividers = [.bottom]
         [toolbar, header, scroll, footerLine].forEach(addSubview)
         for scroller in offsetScrollers {
-            // A scroll view enables its own scrollers; one on its own stays disabled and draws no knob.
-            scroller.isEnabled = true
             scroller.target = self
             scroller.action = #selector(offsetScrollerMoved)
-            scroller.isHidden = true
             addSubview(scroller)
         }
+        gutterFoots.forEach { addSubview($0, positioned: .below, relativeTo: footerLine) }
         wire()
         loadText()
         render()
@@ -329,11 +325,8 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         canvas.onTake = { [weak self] side, index in self?.perform { $0.apply(side, at: index) } }
         canvas.onIgnore = { [weak self] side, index in self?.perform { $0.ignore(side, at: index) } }
         canvas.onUndoMerge = { [weak self] index in self?.perform { $0.undoMerge(at: index) } }
-        canvas.onResize = { [weak self] in self?.needsLayout = true }
-        canvas.onOffset = { [weak self] in
-            self?.placeOffsetKnobs()
-            self?.showOffsetScrollers()
-        }
+        canvas.onOffset = { [weak self] in self?.placeOffsetKnobs() }
+        canvas.onWheelOffset = { [weak self] in self?.offsetScrollers.forEach { $0.noteUserScrolled() } }
         canvas.onExpand = { [weak self] gap in
             guard let self else { return }
             model.expand(gap: gap)
@@ -533,15 +526,11 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
     // MARK: Sideways
 
     @objc private func offsetScrollerMoved(_ scroller: NSScroller) {
-        let page = canvas.columns.codeWidth(.result)
-        switch scroller.hitPart {
-        case .decrementPage: canvas.scroll(toOffset: canvas.offset - page)
-        case .incrementPage: canvas.scroll(toOffset: canvas.offset + page)
-        default: canvas.scroll(toOffset: scroller.doubleValue * canvas.maxOffset)
-        }
+        canvas.scroll(toOffset: scroller.doubleValue * canvas.maxOffset)
+        offsetScrollers.forEach { $0.noteUserScrolled() }
     }
 
-    /// Puts the scrollers' knobs where the offset is; with nothing to scroll they hide.
+    /// Puts the scrollers' knobs where the offset is; with nothing to scroll they hide by themselves.
     private func placeOffsetKnobs() {
         let limit = canvas.maxOffset
         let columns = canvas.columns
@@ -549,76 +538,14 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
             let shown = columns.codeWidth(column)
             scroller.knobProportion = shown + limit > 0 ? shown / (shown + limit) : 1
             scroller.doubleValue = limit > 0 ? canvas.offset / limit : 0
-            if limit == 0 { scroller.isHidden = true }
         }
-    }
-
-    /// Shows the scrollers while the code moves or the pointer is over them; a moment after, they fade.
-    private func showOffsetScrollers() {
-        guard canvas.maxOffset > 0 else { return }
-        fadeTask?.cancel()
-        // A fade under way must not hide them when it ends: its task is no longer the current one.
-        fadeTask = nil
-        NSAnimationContext.runAnimationGroup { context in
-            // A zero-length animation ends a fade under way.
-            context.duration = 0
-            for scroller in offsetScrollers {
-                scroller.isHidden = false
-                scroller.animator().alphaValue = 1
-            }
-        }
-        guard !isPointingAtScrollers else { return }
-        fadeTask = Task { [weak self] in
-            try? await Task.sleep(for: MergeEditorMetrics.scrollerFadeDelay)
-            guard !Task.isCancelled else { return }
-            self?.fadeOffsetScrollers()
-        }
-    }
-
-    private func fadeOffsetScrollers() {
-        let task = fadeTask
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = MergeEditorMetrics.scrollerFade
-            offsetScrollers.forEach { $0.animator().alphaValue = 0 }
-        } completionHandler: { [weak self] in
-            // Faded out, they take no clicks or cursor from the rows under them.
-            Task { @MainActor in
-                guard let self, self.fadeTask == task else { return }
-                self.offsetScrollers.forEach { $0.isHidden = true }
-            }
-        }
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
-        for scroller in offsetScrollers {
-            addTrackingArea(
-                NSTrackingArea(
-                    rect: scroller.frame,
-                    options: [.mouseEnteredAndExited, .activeInKeyWindow],
-                    owner: self
-                )
-            )
-        }
-    }
-
-    // The scrollers come up under the pointer even while faded out.
-    override func mouseEntered(with event: NSEvent) {
-        isPointingAtScrollers = true
-        showOffsetScrollers()
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        isPointingAtScrollers = false
-        showOffsetScrollers()
     }
 
     // The wheel over a scroller goes on as over the rows under it. The scroll view may hand an event it has no
     // use for back up the chain, here: that one goes on up.
     override func scrollWheel(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        guard !isForwardingWheel, offsetScrollers.contains(where: { !$0.isHidden && $0.frame.contains(point) })
+        guard !isForwardingWheel, offsetScrollers.contains(where: { $0.isScrollable && $0.frame.contains(point) })
         else { return super.scrollWheel(with: event) }
         isForwardingWheel = true
         defer { isForwardingWheel = false }
@@ -636,22 +563,36 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         let top = Dims.toolbarHeight + Dims.headerHeight
         scroll.frame = NSRect(x: 0, y: top, width: width, height: max(0, bounds.height - top))
         footerLine.frame = NSRect(x: 0, y: bounds.height - 1, width: width, height: 1)
+        canvas.setFrameSize(NSSize(width: scroll.contentSize.width, height: canvas.frame.height))
+        // The sideways scrollers lie in this strip and take clicks there: the rows stop above it.
+        let bottom = canvas.maxOffset > 0 ? ScrollerMetrics.strip : 0
+        if scroll.clipInsets.bottom != bottom {
+            scroll.clipInsets = NSEdgeInsets(top: 0, left: 0, bottom: bottom, right: 0)
+        }
         let content = scroll.contentSize
         canvas.frame = NSRect(x: 0, y: 0, width: content.width, height: max(canvas.rows.height, content.height))
-        // The rows' height may have brought or hidden the scroller: the titles follow the canvas.
         let columns = canvas.columns
         header.columns = columns
-        let scrollerHeight = Theme.Size.scrollerSlot + Theme.Size.scrollerInset * 2
         for (column, scroller) in zip(MergeEditorLayout.Column.allCases, offsetScrollers) {
             scroller.frame = NSRect(
                 x: columns.codeX(column),
-                y: scroll.frame.maxY - scrollerHeight,
-                width: columns.codeWidth(column),
-                height: scrollerHeight
+                y: scroll.frame.maxY - ScrollerMetrics.strip,
+                // The last one stops at the vertical scroller.
+                width: columns.codeWidth(column) - (column == .right ? ScrollerMetrics.strip : 0),
+                height: ScrollerMetrics.strip
+            )
+        }
+        for (side, foot) in zip([MergeEditorModel.Side.left, .right], gutterFoots) {
+            let span = columns.gutter(side).span
+            foot.isHidden = bottom == 0
+            foot.frame = NSRect(
+                x: span.lowerBound,
+                y: scroll.frame.maxY - ScrollerMetrics.strip,
+                width: span.upperBound - span.lowerBound,
+                height: ScrollerMetrics.strip
             )
         }
         placeOffsetKnobs()
-        updateTrackingAreas()
         // A taller or shorter viewport moves the anchor the columns line up on.
         canvas.follow()
         if !hasRevealed, window != nil, content.height > 0 {
@@ -667,11 +608,24 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
     }
 }
 
+/// The end of a number column below the rows, the colour of the column.
+final class MergeGutterFoot: Surface {
+    init() {
+        super.init(background: Theme.Color.surfaceChrome)
+        dividers = [.left, .right]
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+}
+
 // MARK: - Canvas
 
 /// The rows: the read-only columns drawn, the result a code view between them, each column's rows one under
 /// another; the line numbers in the gutters, the gutters' buttons and each column's fold strips on top.
-private final class MergeEditorCanvas: ClipWidthView {
+private final class MergeEditorCanvas: FlippedView {
     var onTake: ((MergeEditorModel.Side, Int) -> Void)?
     var onIgnore: ((MergeEditorModel.Side, Int) -> Void)?
     /// `×` on a conflict Resolve simple joined.
@@ -679,6 +633,8 @@ private final class MergeEditorCanvas: ClipWidthView {
     var onExpand: ((Int) -> Void)?
     /// Runs when the code moves sideways.
     var onOffset: (() -> Void)?
+    /// Runs when the wheel moves the code sideways, not when it moves by itself to follow the caret.
+    var onWheelOffset: (() -> Void)?
     let textView = CodeTextView.make()
     /// How far the code of the three columns is scrolled sideways, one offset for all three.
     ///
@@ -981,7 +937,9 @@ private final class MergeEditorCanvas: ClipWidthView {
     var maxOffset: CGFloat {
         let columns = columns
         let shown = min(columns.codeWidth(.left), columns.codeWidth(.result), columns.codeWidth(.right))
-        return max(0, ceil(max(widestSide, widestResult)) + MergeEditorMetrics.codePadding * 2 - shown)
+        // The bands run under the vertical scroller to the edge; the end of a line scrolls clear of it.
+        let padding = MergeEditorMetrics.codePadding * 2 + ScrollerMetrics.strip
+        return max(0, ceil(max(widestSide, widestResult)) + padding - shown)
     }
 
     /// Width of the result's longest line.
@@ -1281,6 +1239,7 @@ private final class MergeEditorCanvas: ClipWidthView {
         guard wheelTarget == .code else { return super.scrollWheel(with: event) }
         let step = event.hasPreciseScrollingDeltas ? deltaX : deltaX * MergeEditorMetrics.row
         scroll(toOffset: offset - step)
+        onWheelOffset?()
     }
 
     // MARK: Drawing

@@ -7,14 +7,14 @@ import Testing
 @testable import DrakkarUI
 
 @MainActor
-@Suite("Git lists beside their scroller")
+@Suite("Git lists under their scroller")
 struct ClipWidthGitTests {
     /// Every view under `view`, depth first.
     private func descendants(of view: NSView) -> [NSView] {
         view.subviews.flatMap { [$0] + descendants(of: $0) }
     }
 
-    @Test("Commit's file rows end before the scroller, not under it")
+    @Test("Commit's file rows keep the list's width and their text off the scroller")
     func commitFiles() async throws {
         let project = try BenchProject(name: "shop")
         defer { project.remove() }
@@ -40,11 +40,13 @@ struct ClipWidthGitTests {
             descendants(of: dialog).compactMap { $0 as? NSScrollView }.first { $0.documentView is CheckTree }
         )
         let list = try #require(scroll.documentView)
-        #expect(scroll.contentSize.width < scroll.frame.width)
-        #expect(list.frame.width == scroll.contentSize.width)
+        #expect(list.frame.height > scroll.frame.height)
+        #expect(list.frame.width == scroll.frame.width)
+        let row = try #require(list.subviews.first)
+        #expect(scroll.frame.width - (row.frame.maxX - ReviewMetrics.fileRowPadding) >= ScrollerMetrics.strip)
     }
 
-    @Test("New branch's From rows end before the scroller, not under it")
+    @Test("New branch's scroller lies at the edge of the list, off the text of the From rows")
     func newBranchBases() async throws {
         let project = try BenchProject(name: "shop")
         defer { project.remove() }
@@ -64,8 +66,11 @@ struct ClipWidthGitTests {
             }
         )
         let list = try #require(scroll.documentView)
-        #expect(scroll.contentSize.width < scroll.frame.width)
+        let box = try #require(scroll.superview)
+        #expect(scroll.frame.width == box.bounds.width)
         #expect(list.frame.width == scroll.contentSize.width)
-        #expect(list.subviews.allSatisfy { $0.frame.maxX <= scroll.contentSize.width })
+        #expect(list.subviews.allSatisfy { $0.frame.maxX <= list.frame.width })
+        let textEnd = scroll.contentView.frame.maxX - DesignTokens.Space.s8
+        #expect(scroll.frame.width - textEnd >= ScrollerMetrics.strip)
     }
 }

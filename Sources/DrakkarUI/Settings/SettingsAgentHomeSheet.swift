@@ -37,9 +37,12 @@ struct AgentHomeSheet: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, DesignTokens.Space.s20)
                 .chromeScrollers()
             }
             .frame(height: AgentHomeSheetMetrics.listHeight)
+            // The list reaches the sheet's sides, so the scroller lies at its edge, off the rows.
+            .padding(.horizontal, -DesignTokens.Space.s20)
             HStack(spacing: DesignTokens.Space.s10) {
                 Spacer()
                 Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)

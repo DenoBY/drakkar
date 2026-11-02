@@ -187,7 +187,14 @@ private final class PullRequestForm: FlippedView, DialogBody {
         descriptionView.textContainer?.widthTracksTextView = true
         descriptionScroll.drawsBackground = false
         descriptionScroll.hasVerticalScroller = true
-        descriptionScroll.autohidesScrollers = true
+        descriptionScroll.scrollerRoom = .always
+        let border = descriptionBox.borderWidth
+        descriptionScroll.clipInsets = NSEdgeInsets(
+            top: DesignTokens.Space.s8 - border,
+            left: DesignTokens.Space.s10 - border,
+            bottom: DesignTokens.Space.s8 - border,
+            right: 0
+        )
         descriptionScroll.documentView = descriptionView
         descriptionBox.addSubview(descriptionScroll)
         draft.onChange = { [weak self] _ in self?.onDraft?() }
@@ -343,11 +350,10 @@ private final class PullRequestForm: FlippedView, DialogBody {
         // The description takes the room of a taller window.
         let descriptionHeight = ReviewMetrics.descriptionHeight + spareHeight
         descriptionBox.frame = NSRect(x: fieldX, y: y, width: fieldWidth, height: descriptionHeight)
-        descriptionScroll.frame = NSRect(
-            x: DesignTokens.Space.s10,
-            y: DesignTokens.Space.s8,
-            width: fieldWidth - DesignTokens.Space.s10 * 2,
-            height: descriptionHeight - DesignTokens.Space.s8 * 2
+        // The scroller lies at the box's edge, inside its border; the clip view keeps the text at the padding.
+        descriptionScroll.frame = descriptionBox.bounds.insetBy(
+            dx: descriptionBox.borderWidth,
+            dy: descriptionBox.borderWidth
         )
         descriptionView.frame.size.width = descriptionScroll.contentSize.width
         y += descriptionHeight + gap

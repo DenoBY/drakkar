@@ -170,8 +170,8 @@ final class RollbackTree: Surface, DialogBody {
         )
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
-        scrollView.tracksContentWidth = true
+        let padding = ReviewMetrics.rollbackTreePadding
+        scrollView.clipInsets = NSEdgeInsets(top: 0, left: padding, bottom: 0, right: padding)
         scrollView.documentView = list
         addSubview(scrollView)
         list.onToggle = { [weak self] paths in
@@ -203,7 +203,7 @@ final class RollbackTree: Surface, DialogBody {
     override package func layout() {
         super.layout()
         let padding = ReviewMetrics.rollbackTreePadding
-        scrollView.frame = bounds.insetBy(dx: padding, dy: padding)
+        scrollView.frame = bounds.insetBy(dx: 0, dy: padding)
         list.frame = NSRect(x: 0, y: 0, width: scrollView.contentSize.width, height: list.fittingHeight)
     }
 

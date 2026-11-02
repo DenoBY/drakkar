@@ -99,7 +99,7 @@ package final class ReviewFileList: Surface {
         wireAgentFiles()
         agentScrollView.drawsBackground = false
         agentScrollView.hasVerticalScroller = true
-        agentScrollView.autohidesScrollers = true
+        agentScrollView.clipInsets = Self.scrollClipInsets
         agentScrollView.documentView = agentTree
         agentTree.countsFolderFiles = false
         agentTree.listLabel = "Synced files"
@@ -111,7 +111,7 @@ package final class ReviewFileList: Surface {
         tree.onFoldsChange = { [weak controls] folds in controls?.update(folds) }
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
+        scrollView.clipInsets = Self.scrollClipInsets
         scrollView.documentView = tree
         scrollView.tracksContentWidth = true
         noFiles.isHidden = true
@@ -290,11 +290,19 @@ package final class ReviewFileList: Surface {
         tree.showMenu(forRow: path)
     }
 
+    /// The rows' left edge: the sidebar's padding and the list's own.
+    static let rowsLeft = Metrics.sidebarPadding + ReviewMetrics.filesPadding
+    /// The rows' distance from the right edge.
+    static let rowsRight = Metrics.sidebarTrailingPadding + ReviewMetrics.filesPadding
+    private static var scrollClipInsets: NSEdgeInsets {
+        NSEdgeInsets(top: 0, left: rowsLeft, bottom: 0, right: rowsRight)
+    }
+
     override package func layout() {
         super.layout()
-        let padding = ReviewMetrics.filesPadding
+        let padding = Self.rowsLeft
         let rowHeight = ReviewMetrics.fileRowHeight
-        let inner = bounds.width - padding * 2
+        let inner = bounds.width - padding - Self.rowsRight
         let textInset = padding + ReviewMetrics.fileRowPadding
         let headerTop = ReviewMetrics.filesTop
         let headerWidth = header.fittingWidth
@@ -310,9 +318,9 @@ package final class ReviewFileList: Surface {
         )
         let top = headerTop + rowHeight + ReviewMetrics.filesHeaderBottom
         place(noFiles, x: textInset, top: top, height: ReviewMetrics.noFilesHeight, width: inner - textInset)
-        let room = max(0, bounds.height - top - padding)
+        let room = max(0, bounds.height - top - ReviewMetrics.filesPadding)
         guard shows.agentFiles else {
-            scrollView.frame = NSRect(x: padding, y: top, width: inner, height: room)
+            scrollView.frame = NSRect(x: 0, y: top, width: bounds.width, height: room)
             tree.resize(width: scrollView.contentSize.width)
             return
         }
@@ -323,8 +331,8 @@ package final class ReviewFileList: Surface {
     /// most half the list's height beside CHANGED FILES; CHANGED FILES scrolls in what the section leaves.
     private func layoutAgentFiles(top: CGFloat, room: CGFloat) {
         typealias Dims = ReviewMetrics
-        let padding = Dims.filesPadding
-        let inner = bounds.width - padding * 2
+        let padding = Self.rowsLeft
+        let inner = bounds.width - padding - Self.rowsRight
         let sectionTop = shows.files ? Dims.agentFilesGap : 0
         let rowsGap = agentFilesOpen ? Dims.filesHeaderBottom : 0
         let head = sectionTop + Dims.fileRowHeight + rowsGap
@@ -333,14 +341,14 @@ package final class ReviewFileList: Surface {
         let agentRows = agentFilesOpen ? min(agentTree.contentHeight, cap) : 0
         let section = head + agentRows
         let filesHeight = shows.files ? min(tree.contentHeight, max(0, room - section)) : 0
-        scrollView.frame = NSRect(x: padding, y: top, width: inner, height: filesHeight)
+        scrollView.frame = NSRect(x: 0, y: top, width: bounds.width, height: filesHeight)
         tree.resize(width: scrollView.contentSize.width)
         let headerTop = top + filesHeight + sectionTop
         agentHeader.frame = NSRect(x: padding, y: headerTop, width: inner, height: Dims.fileRowHeight)
         let rowsTop = headerTop + Dims.fileRowHeight + rowsGap
         // A panel too low for the section cuts its rows, never the row of SYNCED FILES.
         let rowsHeight = max(0, min(agentRows, top + room - rowsTop))
-        agentScrollView.frame = NSRect(x: padding, y: rowsTop, width: inner, height: rowsHeight)
+        agentScrollView.frame = NSRect(x: 0, y: rowsTop, width: bounds.width, height: rowsHeight)
         agentTree.resize(width: agentScrollView.contentSize.width)
     }
 }

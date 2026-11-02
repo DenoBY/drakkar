@@ -4,7 +4,7 @@ import DrakkarState
 
 /// The Files sidebar: its header row with `Project | Changes` and the tree buttons, the copy picker under it (only
 /// with workspaces, on its own row), and the tree of the copy.
-package final class FilesSidebarView: FlippedView {
+package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
     private let store: FilesStore
     private let actions: FilesActions
     private let copyButton = CopyPickerButton()
@@ -59,7 +59,12 @@ package final class FilesSidebarView: FlippedView {
         table.onKey = { [weak self] event in self?.handleKey(event) ?? false }
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
+        scroll.clipInsets = NSEdgeInsets(
+            top: 0,
+            left: Metrics.sidebarPadding,
+            bottom: 0,
+            right: Metrics.sidebarTrailingPadding
+        )
         scroll.documentView = table
         [filter, controls, copyButton, scroll].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -191,19 +196,21 @@ package final class FilesSidebarView: FlippedView {
         super.layout()
         typealias Dims = FilesMetrics
         let headerHeight: CGFloat = DesignTokens.Size.panelHeader
+        let left = Metrics.sidebarPadding
+        let right = bounds.width - Metrics.sidebarTrailingPadding
         let filterSize = filter.fittingSize
         filter.frame = NSRect(
-            x: 0,
+            x: left,
             y: (headerHeight - filterSize.height) / 2,
             width: filterSize.width,
             height: filterSize.height
         )
         let controlsWidth = controls.width
-        controls.frame = NSRect(x: bounds.width - controlsWidth, y: 0, width: controlsWidth, height: headerHeight)
+        controls.frame = NSRect(x: right - controlsWidth, y: 0, width: controlsWidth, height: headerHeight)
         var top = headerHeight
         if !copyButton.isHidden {
             top += Dims.pickerRowGap
-            copyButton.frame = NSRect(x: 0, y: top, width: bounds.width, height: Dims.pickerRowHeight)
+            copyButton.frame = NSRect(x: left, y: top, width: right - left, height: Dims.pickerRowHeight)
             top += Dims.pickerRowHeight
         }
         top += Dims.treeHeaderGap

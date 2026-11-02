@@ -68,7 +68,6 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         scroll.backgroundColor = Theme.Color.surfaceTerminal.nsColor
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
-        scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
         scroll.documentView = codeView
         gutter = CodeGutter(scrollView: scroll, codeView: codeView)
@@ -80,7 +79,10 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         codeView.commands = self
         codeView.drawsGuides = true
         codeView.indentUnit = document.format.indentUnit
-        [scroll, changeMap].forEach(addSubview)
+        addSubview(scroll)
+        // Under the scrollers, left of the vertical one, over the code.
+        scroll.addSubview(changeMap, positioned: .below, relativeTo: scroll.verticalScroller)
+        codeView.controlsOnTop = [changeMap]
         changeMap.onClick = { [weak self] y, change in self?.mapClicked(y: y, change: change) }
         codeView.postsFrameChangedNotifications = true
         scroll.contentView.postsFrameChangedNotifications = true
@@ -314,9 +316,14 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         super.layout()
         let mapWidth = FilesMetrics.changeMapWidth
         let source = layoutMarkdown()
-        scroll.frame = NSRect(x: 0, y: 0, width: max(0, source - mapWidth), height: bounds.height)
+        scroll.frame = NSRect(x: 0, y: 0, width: source, height: bounds.height)
         if !scroll.isHidden, scroll.frame.width > 0 { codeLaidOut = true }
-        changeMap.frame = NSRect(x: max(0, source - mapWidth), y: 0, width: mapWidth, height: bounds.height)
+        let mapX = max(0, source - ScrollerMetrics.strip - mapWidth)
+        let map = NSRect(x: mapX, y: 0, width: mapWidth, height: bounds.height)
+        if changeMap.frame != map {
+            changeMap.frame = map
+            window?.invalidateCursorRects(for: codeView)
+        }
         fitCodeView()
         updateChangeMap()
     }
@@ -339,14 +346,16 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         if codeView.frame.size != size { codeView.setFrameSize(size) }
     }
 
-    /// Width of the longest line with the padding on both sides.
+    /// Width of the longest line with the padding on both sides, the change map and the scroller's strip: the
+    /// caret line and the margin run under them to the edge, but the end of a line scrolls clear of them.
     ///
     /// TextKit 2 lays out only the lines near the visible ones, so the longest line is counted in
     /// columns; a laid-out line wider than its columns, such as one with CJK or emoji, widens it.
     private var codeWidth: CGFloat {
         let counted = CGFloat(lines.widestColumns) * CodeTextView.columnWidth
         let laidOut = codeView.textLayoutManager?.usageBoundsForTextContainer.maxX ?? 0
-        return ceil(max(counted, laidOut) + codeView.textContainerInset.width * 2)
+        let overlays = ScrollerMetrics.strip + FilesMetrics.changeMapWidth
+        return ceil(max(counted, laidOut) + codeView.textContainerInset.width * 2 + overlays)
     }
 
     // MARK: - Text delegate

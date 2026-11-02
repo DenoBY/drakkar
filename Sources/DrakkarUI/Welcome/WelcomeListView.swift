@@ -12,7 +12,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
     private let search = WelcomeSearchField(placeholder: "Search projects")
     private let openButton = WelcomeOpenButton(title: "Open folder", shortcut: nil)
     private let scroll = ChromeScrollView()
-    private let list = ClipWidthView()
+    private let list = FlippedView()
     private let noMatch = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private var rows: [(row: WelcomeRow, view: any WelcomeListRow)] = []
     private var openMenuRow: NSView?
@@ -29,10 +29,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         [search, openButton].forEach(bar.addSubview)
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.tracksContentWidth = true
         scroll.documentView = list
-        list.onResize = { [weak self] in self?.needsLayout = true }
         list.addSubview(noMatch)
         [scroll, bar].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -106,10 +103,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
             height: Dims.primaryHeight
         )
         scroll.frame = NSRect(x: 0, y: barHeight, width: bounds.width, height: max(0, bounds.height - barHeight))
-        let width = scroll.contentSize.width
-        layoutList(width: width)
-        // Rows that brought or hid the scroller are laid out again for the clip's new width.
-        if scroll.contentSize.width != width { layoutList(width: scroll.contentSize.width) }
+        layoutList(width: scroll.contentSize.width)
     }
 
     private func layoutList(width: CGFloat) {

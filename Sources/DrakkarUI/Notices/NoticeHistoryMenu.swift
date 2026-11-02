@@ -40,7 +40,7 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
     private let store: AppStore
     private let presenter: NoticePresenter
     private let scrollView = ChromeScrollView()
-    private let content = ClipWidthView()
+    private let content = FlippedView()
     /// What the popover shows, top to bottom.
     private var items: [Item] = []
     /// The rows on show, by notice or problem, kept while they look the same.
@@ -87,10 +87,9 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         dropShadow = DesignTokens.Shadow.menu
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
-        scrollView.tracksContentWidth = true
         scrollView.documentView = content
-        content.onResize = { [weak self] in self?.layoutContent() }
+        let side = HistoryMetrics.padding - borderWidth
+        scrollView.clipInsets = NSEdgeInsets(top: 0, left: side, bottom: 0, right: side)
         addSubview(scrollView)
     }
 
@@ -262,9 +261,9 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         return TimeInterval(seconds) + TimeInterval(attoseconds) / 1e18
     }
 
-    /// Stacks the rows at the clip view's width and sizes the popover to them.
+    /// Stacks the rows and sizes the popover to them.
     private func layoutContent() {
-        let width = content.frame.width > 0 ? content.frame.width : HistoryMetrics.width - HistoryMetrics.padding * 2
+        let width = HistoryMetrics.width - HistoryMetrics.padding * 2
         var y: CGFloat = 0
         for item in items {
             switch item {
@@ -286,7 +285,8 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
                 y += height
             }
         }
-        if content.frame.height != y { content.setFrameSize(NSSize(width: width, height: y)) }
+        let size = NSSize(width: width, height: y)
+        if content.frame.size != size { content.setFrameSize(size) }
         fitHeight()
         scrollView.tile()
     }
@@ -301,7 +301,7 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
 
     override func layout() {
         super.layout()
-        scrollView.frame = bounds.insetBy(dx: HistoryMetrics.padding, dy: HistoryMetrics.padding)
+        scrollView.frame = bounds.insetBy(dx: borderWidth, dy: HistoryMetrics.padding)
     }
 
     // MARK: - Keys

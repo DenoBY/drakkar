@@ -65,10 +65,7 @@ final class DiffChangeMapView: NSView {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        Theme.Color.surfaceTerminal.nsColor.setFill()
-        bounds.fill()
-        Theme.Color.borderDivider.nsColor.setFill()
-        NSRect(x: 0, y: 0, width: 1, height: bounds.height).fill()
+        // No fill or line of its own: only the marks show, and the rows' bands run on under them.
         // Removals have no rows of their own and are the easiest to miss, so they are drawn last, on top.
         for change in [DiffChange.added, .modified, .removed] {
             Self.color(change).setFill()
@@ -78,7 +75,7 @@ final class DiffChangeMapView: NSView {
                     mapHeight: bounds.height,
                     minimumHeight: metrics.changeMapMinimumMark
                 )
-                let x = 1 + metrics.changeMapInset
+                let x = metrics.changeMapInset
                 NSRect(
                     x: x,
                     y: range.lowerBound,

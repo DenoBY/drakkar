@@ -91,7 +91,7 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
         scroll.drawsBackground = true
         scroll.backgroundColor = Theme.Color.surfaceTerminal.nsColor
         scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
+        scroll.scrollerRoom = .always
         scroll.borderType = .noBorder
         scroll.documentView = textView
         gutter = CodeGutter(scrollView: scroll, codeView: textView)

@@ -17,6 +17,8 @@ package enum Metrics {
     package static let resizeHandleThickness: CGFloat = 5
     /// Padding inside the sidebar.
     package static let sidebarPadding = Scale.length(12)
+    /// Padding from the sidebar's divider, which takes a point of the panel's width.
+    package static let sidebarTrailingPadding = sidebarPadding - 1
     /// Height of the inner tab strip above the panes.
     package static let tabStripHeight = Scale.length(36)
     /// Height of a pane header (`✻ claude  path  ● status`).

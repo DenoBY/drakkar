@@ -15,7 +15,7 @@ final class BacklogCard: BacklogTaskView {
     private let severalTitle = SelectableText(font: BacklogType.cardTitle, color: Theme.Color.textPrimary)
     private let severalLines = SelectableText(font: BacklogType.rowTitle, color: Theme.Color.textBody)
     private let severalScroll = ChromeScrollView()
-    private let severalDocument = ClipWidthView()
+    private let severalDocument = FlippedView()
     private let heldNote = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private var showsSeveral = false
 
@@ -38,11 +38,10 @@ final class BacklogCard: BacklogTaskView {
         }
         severalScroll.drawsBackground = false
         severalScroll.hasVerticalScroller = true
-        severalScroll.autohidesScrollers = true
-        severalScroll.tracksContentWidth = true
+        let side = BacklogMetrics.cardSide
+        severalScroll.clipInsets = NSEdgeInsets(top: 0, left: side, bottom: 0, right: side)
         severalScroll.documentView = severalDocument
         severalDocument.addSubview(severalLines)
-        severalDocument.onResize = { [weak self] in self?.needsLayout = true }
         [editButton, projectsCaption, placeBlock, severalTitle, severalScroll, heldNote].forEach(addSubview)
         setAccessibilityLabel("Task")
         startRendering()
@@ -202,7 +201,7 @@ final class BacklogCard: BacklogTaskView {
             heldNote.frame = NSRect(x: x, y: bottom - height, width: width, height: height)
             bottom -= height + Dims.cardGap
         }
-        severalScroll.frame = NSRect(x: x, y: linesTop, width: width, height: max(0, bottom - linesTop))
+        severalScroll.frame = NSRect(x: 0, y: linesTop, width: bounds.width, height: max(0, bottom - linesTop))
         let documentWidth = severalScroll.contentSize.width
         let height = max(severalLines.height(forWidth: documentWidth), severalScroll.contentSize.height)
         severalDocument.setFrameSize(NSSize(width: documentWidth, height: height))

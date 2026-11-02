@@ -4,8 +4,8 @@ import SwiftUI
 extension View {
     /// Gives the SwiftUI `ScrollView` this content lies in the app's ``ChromeScroller``s.
     ///
-    /// The system overlay scroller widens under the pointer and a mouse makes it a wide track; ours stays
-    /// thin in every scroller style. Apply it to the content inside the `ScrollView`.
+    /// They lie over the content and take no width from it in every scroller style, so the content's own padding
+    /// keeps its text off their strip. Apply it to the content inside the `ScrollView`.
     func chromeScrollers() -> some View {
         background(ChromeScrollersArea())
     }

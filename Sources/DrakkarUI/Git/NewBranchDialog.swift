@@ -70,7 +70,7 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
         cornerRadius: DesignTokens.Radius.md
     )
     private let listScroll = ChromeScrollView()
-    private let listContent = ClipWidthView()
+    private let listContent = FlippedView()
     private var listRows: [BaseRow] = []
     /// What the rows of the From list show; nil until the list first opens.
     private var builtRows: BaseRows?
@@ -95,10 +95,9 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
         checkout.onChange = { [weak store] on in store?.checkout = on }
         listScroll.drawsBackground = false
         listScroll.hasVerticalScroller = true
-        listScroll.autohidesScrollers = true
-        listScroll.tracksContentWidth = true
         listScroll.documentView = listContent
-        listContent.onResize = { [weak self] in self?.needsLayout = true }
+        let side = NewBranchMetrics.listPadding
+        listScroll.clipInsets = NSEdgeInsets(top: 0, left: side, bottom: 0, right: side)
         list.addSubview(listScroll)
         [nameLabel, field, message, fromLabel, picker, list, checkout, error].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -212,8 +211,7 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
             // The list takes the room of a taller window.
             let listHeight = listHeight + spareHeight
             list.frame = NSRect(x: x, y: y, width: width, height: listHeight)
-            let padding = NewBranchMetrics.listPadding
-            listScroll.frame = list.bounds.insetBy(dx: padding, dy: padding)
+            listScroll.frame = list.bounds.insetBy(dx: 0, dy: NewBranchMetrics.listPadding)
             listContent.frame = NSRect(
                 x: 0,
                 y: 0,

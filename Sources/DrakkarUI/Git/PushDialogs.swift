@@ -18,7 +18,7 @@ private enum PushMetrics {
     /// A row of the list: two lines in `padding: 4px 8px`, at least 44 tall.
     static let commitRow = Scale.length(44)
     static let filesHeader = Scale.length(30)
-    /// The tree's room inside the files: `padding: 4px 6px 6px`, nothing on the right beside a legacy scroller.
+    /// The tree's room inside the files: `padding: 4px 6px 6px`.
     static let filesPadding = Scale.size(width: 6, height: 4)
     static let filesBottom = Scale.length(6)
     /// Push rejected: `padding: 14px 16px 0`, 12 between parts, incoming rows 28 in a `4px 10px` box.
@@ -167,11 +167,9 @@ private final class PushBody: FlippedView, DialogBody {
         commits.dividers = [.right]
         commitScroll.drawsBackground = false
         commitScroll.hasVerticalScroller = true
-        commitScroll.tracksContentWidth = true
         commitScroll.documentView = commitList
         commitList.addSubview(message)
         commitList.onStep = { [weak store] step in store?.step(by: step) }
-        commitList.onResize = { [weak self] in self?.needsLayout = true }
         commits.addSubview(commitScroll)
         filesHeader.dividers = [.bottom]
         [filesWhat, filesCount, filesTotals, controls].forEach(filesHeader.addSubview)
@@ -181,8 +179,6 @@ private final class PushBody: FlippedView, DialogBody {
         tree.onFoldsChange = { [weak controls] folds in controls?.update(folds) }
         fileScroll.drawsBackground = false
         fileScroll.hasVerticalScroller = true
-        fileScroll.autohidesScrollers = true
-        fileScroll.tracksContentWidth = true
         fileScroll.documentView = fileList
         files.addSubview(filesHeader)
         files.addSubview(fileScroll)
@@ -420,7 +416,6 @@ private final class PushBody: FlippedView, DialogBody {
     private func layoutList(width listWidth: CGFloat, height: CGFloat) {
         let padding = PushMetrics.listPadding
         commitScroll.frame = NSRect(x: 0, y: 0, width: listWidth - 1, height: height)
-        // A scroller that takes room (a mouse attached) narrows the rows instead of covering them.
         let clipWidth = commitScroll.contentSize.width
         let rowWidth = clipWidth - padding * 2
         var y = padding
@@ -465,9 +460,6 @@ private final class PushBody: FlippedView, DialogBody {
         let button = TreeControlsMetrics.button
         controls.frame = NSRect(x: controlsX, y: (lineHeight - button) / 2, width: controlsWidth, height: button)
         fileScroll.frame = NSRect(x: 0, y: headerHeight, width: filesWidth, height: max(0, height - headerHeight))
-        // A legacy scroller takes its own room; an overlay one or none leaves the rows the full width.
-        let scrollerShown = fileScroll.verticalScroller.map { !$0.isHidden } ?? false
-        fileList.besideScroller = fileScroll.scrollerStyle == .legacy && scrollerShown
         fileList.resize(width: fileScroll.contentSize.width)
     }
 
@@ -493,12 +485,9 @@ private final class PushBody: FlippedView, DialogBody {
 }
 
 /// The rows of the Push list; ↑ and ↓ move the selection while it has the keyboard.
-private final class CommitList: FlippedView, ClipWidthDocument {
+private final class CommitList: FlippedView {
     /// Runs with -1 for ↑ and 1 for ↓.
     var onStep: ((Int) -> Void)?
-    /// Runs when the clip view narrows or widens after the dialog laid the rows out, as when the
-    /// scroller starts taking room: the dialog lays them out again.
-    var onResize: (() -> Void)?
 
     private enum Key {
         static let down: UInt16 = 125
@@ -506,11 +495,6 @@ private final class CommitList: FlippedView, ClipWidthDocument {
     }
 
     override var acceptsFirstResponder: Bool { true }
-
-    func resize(width: CGFloat) {
-        setFrameSize(NSSize(width: width, height: frame.height))
-        onResize?()
-    }
 
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
@@ -591,7 +575,7 @@ private final class PushListRow: ClickableSurface {
 
 /// The files of the selection as a tree in the files' padding; a click folds a folder and leaves the keyboard
 /// with the commits.
-private final class PushFilesView: FlippedView, ClipWidthDocument {
+private final class PushFilesView: FlippedView {
     let tree = ChangedFilesTree()
 
     override init(frame: NSRect) {
@@ -600,7 +584,7 @@ private final class PushFilesView: FlippedView, ClipWidthDocument {
         addSubview(tree)
         tree.onResize = { [weak self] in
             guard let self else { return }
-            resize(width: frame.width)
+            resize(width: self.frame.width)
         }
     }
 
@@ -609,15 +593,9 @@ private final class PushFilesView: FlippedView, ClipWidthDocument {
         fatalError("init(coder:) is not supported")
     }
 
-    /// True while a legacy scroller stands right of the files, which keeps the rows clear of it itself.
-    var besideScroller = false
-
     func resize(width: CGFloat) {
         let padding = PushMetrics.filesPadding
-        // Beside a scroller the counts keep clear of it by the rows' own room; without one they keep the
-        // padding from the dialog's edge, as on the left.
-        let right = besideScroller ? 0 : padding.width
-        tree.resize(width: max(0, width - padding.width - right))
+        tree.resize(width: max(0, width - padding.width * 2))
         tree.setFrameOrigin(NSPoint(x: padding.width, y: padding.height))
         setFrameSize(NSSize(width: width, height: padding.height + tree.frame.height + PushMetrics.filesBottom))
     }

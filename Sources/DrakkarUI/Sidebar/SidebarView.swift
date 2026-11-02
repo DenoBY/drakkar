@@ -39,10 +39,13 @@ package final class SidebarView: Surface {
         workspaces.onNewWorkspaceWithOptions = onNewWorkspaceWithOptions
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        // A legacy scroller ("Show scroll bars: Always") takes its width from the rows, so their right
-        // ends (counts, a copy's state) keep the sidebar's padding instead of running under it.
         scroll.tracksContentWidth = true
+        scroll.clipInsets = NSEdgeInsets(
+            top: 0,
+            left: Metrics.sidebarPadding,
+            bottom: 0,
+            right: Metrics.sidebarTrailingPadding
+        )
         scroll.documentView = workspaces
         addSubview(scroll)
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -56,7 +59,18 @@ package final class SidebarView: Surface {
     private func render() {
         guard let project else { return }
         let content = sidebarContent(for: project.mode, project: project)
-        if scroll.documentView !== content { scroll.documentView = content }
+        if scroll.documentView !== content {
+            scroll.documentView = content
+            scroll.clipInsets =
+                content is SidebarPaddedContent
+                ? NSEdgeInsets()
+                : NSEdgeInsets(
+                    top: 0,
+                    left: Metrics.sidebarPadding,
+                    bottom: 0,
+                    right: Metrics.sidebarTrailingPadding
+                )
+        }
         scroll.isHidden = content == nil
         needsLayout = true
     }
@@ -76,12 +90,9 @@ package final class SidebarView: Surface {
     override package func layout() {
         super.layout()
         let padding = Metrics.sidebarPadding
-        scroll.frame = NSRect(
-            x: padding,
-            y: padding,
-            width: bounds.width - padding * 2,
-            height: max(0, bounds.height - padding * 2)
-        )
+        // The scrollers lie at the divider; only the content keeps the padding. Content with scrollers of its
+        // own pads itself, so those reach the divider too.
+        scroll.frame = NSRect(x: 0, y: padding, width: bounds.width - 1, height: max(0, bounds.height - padding * 2))
         if let document = scroll.documentView {
             let documentWidth = scroll.contentSize.width
             // The new width first: wrapping cards and links measure their height at it.
@@ -96,6 +107,9 @@ package final class SidebarView: Surface {
         }
     }
 }
+
+/// Sidebar content that keeps the sidebar's side padding itself, for the scrollers of its own to reach the divider.
+protocol SidebarPaddedContent: NSView {}
 
 /// The status bar: where the active tab runs, its branch when it is not the title bar's, agents by status,
 /// panes with the focused one's grid, and the shell.

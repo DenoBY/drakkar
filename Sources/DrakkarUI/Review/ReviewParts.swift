@@ -563,6 +563,10 @@ package final class DialogBox: Surface, DialogBody {
             listScroll.hasVerticalScroller = true
             listScroll.hasHorizontalScroller = false
             listScroll.documentView = listDocument
+            // The scroller lies at the box's edge. The box's padding is narrower than its strip, so the rows
+            // also make room for it once they scroll.
+            listScroll.clipInsets = NSEdgeInsets(top: 0, left: padding.left, bottom: 0, right: padding.right)
+            listScroll.scrollerRoom = .whileScrolling
             addSubview(listScroll)
         }
         listScroll.isHidden = list == nil
@@ -599,17 +603,11 @@ package final class DialogBox: Surface, DialogBody {
             view.frame = NSRect(x: padding.left, y: y, width: width, height: height)
             y += height
         }
-        listScroll.frame = NSRect(x: padding.left, y: y, width: width, height: shown)
-        // A scroller that takes room (a mouse attached) narrows the rows instead of covering them; it shows
-        // only once the list is laid out, so its room is taken from the start.
-        let rowWidth = NSScrollView.contentSize(
-            forFrameSize: listScroll.frame.size,
-            horizontalScrollerClass: nil,
-            verticalScrollerClass: listed > shown + 0.5 ? ChromeScroller.self : nil,
-            borderType: .noBorder,
-            controlSize: .regular,
-            scrollerStyle: listScroll.scrollerStyle
-        ).width
+        listScroll.frame = NSRect(x: 0, y: y, width: bounds.width, height: shown)
+        // The height first: it decides whether the rows make room for the scroller.
+        listDocument.setFrameSize(NSSize(width: listDocument.frame.width, height: listed))
+        listScroll.tile()
+        let rowWidth = listScroll.contentSize.width
         listDocument.frame = NSRect(x: 0, y: 0, width: rowWidth, height: listed)
         var rowTop: CGFloat = 0
         for (view, height) in rows[list.rows] {

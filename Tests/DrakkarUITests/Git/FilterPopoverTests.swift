@@ -375,14 +375,15 @@ struct FilterPopoverTests {
         let hint = try #require(document.subviews.first { $0 !== search && $0 !== canvas && $0.frame.minY > 0 })
         #expect(hint.frame.minY == canvas.frame.maxY)
         #expect(shown.popover.frame.height == min(262, document.frame.height + 12))
-        // A legacy scroller that comes in narrows the document; the search and the hint narrow with it.
+        // The scroller lies at the popover's edge; the rows keep their padding, whatever the system's style.
         let scroll = try #require(document.enclosingScrollView)
         let width = document.frame.width
+        #expect(width == 268)
+        #expect(scroll.convert(scroll.bounds, to: shown.popover).maxX == 280 - shown.popover.borderWidth)
         scroll.scrollerStyle = .legacy
-        scroll.autohidesScrollers = false
         scroll.tile()
-        #expect(document.frame.width < width)
-        #expect(search.frame.width == document.frame.width && hint.frame.width == document.frame.width)
+        #expect(document.frame.width == width)
+        #expect(search.frame.width == width && hint.frame.width == width)
         withExtendedLifetime(shown.window) {}
     }
 

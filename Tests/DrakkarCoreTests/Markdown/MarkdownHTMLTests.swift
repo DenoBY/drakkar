@@ -187,9 +187,12 @@ struct MarkdownHTMLTests {
         #expect(css.contains("body { font-family: system-ui, -apple-system, sans-serif;"))
     }
 
-    @Test("The preview's scroller is the app's: a 6-point knob, white at 27 %, 2 points off the edge")
+    @Test("The page draws no scroller of its own; a wide block's is a 6-point knob, white at 27 %, 2 points in")
     func scroller() {
         let css = MarkdownStylesheet.css
+        #expect(
+            css.contains("html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; width: 0; height: 0; }")
+        )
         #expect(css.contains("::-webkit-scrollbar { width: 10px;"))
         #expect(css.contains("border-radius: 6px; border: 2px solid transparent;"))
         #expect(css.contains("background-color: rgba(255, 255, 255, 0.27); }"))

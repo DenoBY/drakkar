@@ -236,17 +236,15 @@ final class GitHarness {
         press(prefix: "Commit ")
     }
 
-    /// Scrolls the lists of the Git log to their ends with legacy scrollers ("Show scroll bars:
-    /// Automatic" with a mouse): the knob must leave no trace at its first place, and the branch
-    /// tree must stay as wide as its clip view.
+    /// Scrolls the lists of the Git log to their ends, and shows their scrollers: the knob must leave no
+    /// trace at its first place, and the branch tree must stay as wide as its clip view.
     private func scrollLists() async {
         let scrolls = views(of: ChromeScrollView.self, in: NSApp.windows.first(where: \.isVisible)?.contentView)
-        for scroll in scrolls { scroll.scrollerStyle = .legacy }
-        await settle()
         for scroll in scrolls {
             let maxY = max((scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.height, 0)
             scroll.contentView.scroll(to: NSPoint(x: 0, y: maxY))
             scroll.reflectScrolledClipView(scroll.contentView)
+            (scroll.verticalScroller as? ChromeScroller)?.noteUserScrolled()
         }
     }
 

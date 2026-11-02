@@ -56,7 +56,7 @@ extension EditorPane {
             }
             addSubview(control)
             modeSwitch = control
-            codeView.controlsOnTop = [control]
+            codeView.controlsOnTop = [changeMap, control]
             needsLayout = true
         }
         modeSwitch?.mode = mode
@@ -69,7 +69,7 @@ extension EditorPane {
     private func removeMarkdown() {
         modeSwitch?.removeFromSuperview()
         modeSwitch = nil
-        codeView.controlsOnTop = []
+        codeView.controlsOnTop = [changeMap]
         previewRender?.cancel()
         preview?.removeFromSuperview()
         preview = nil
@@ -282,10 +282,10 @@ extension EditorPane {
             let size = modeSwitch.fittingSize
             // Over the code the switch keeps clear of the scroller: off it straight onto the switch, the
             // cursor stayed the scroller's or the text's.
-            let scroller = NSScroller.scrollerWidth(for: .regular, scrollerStyle: scroll.scrollerStyle)
             let right =
                 markdownMode == .editor
-                ? Dims.changeMapWidth + scroller + Dims.markdownSwitchScrollerGap : Dims.markdownSwitchRight
+                ? Dims.changeMapWidth + ScrollerMetrics.strip + Dims.markdownSwitchScrollerGap
+                : Dims.markdownSwitchRight
             let frame = NSRect(
                 x: width - right - size.width,
                 y: Dims.markdownSwitchTop,

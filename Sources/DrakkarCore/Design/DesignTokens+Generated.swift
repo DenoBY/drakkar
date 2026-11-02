@@ -143,11 +143,11 @@ extension DesignTokens {
         package static let dragGhostFill = RGBA(hex: 0x3A3D40)
         /// Border of that copy and the rule inside it.
         package static let dragGhostBorder = RGBA(hex: 0x5C6166)
-        /// Scroller knob at rest, in the app and in the Markdown preview. No track.
+        /// Thin scroller knob: while the user scrolls and at rest with Show scroll bars: Always; always on a wide block in the Markdown preview. No track.
         package static let scrollerKnob = RGBA(hex: 0xFFFFFF, alpha: 0.27)
-        /// Scroller knob under the mouse.
+        /// Scroller knob under the pointer or while dragged.
         package static let scrollerKnobHover = RGBA(hex: 0xFFFFFF, alpha: 0.45)
-        /// Scroller track, shown only under the mouse.
+        /// Scroller track, shown only under the pointer or while dragged.
         package static let scrollerSlot = RGBA(hex: 0xFFFFFF, alpha: 0.05)
         /// Keywords, None, def.
         package static let syntaxKeyword = RGBA(hex: 0xCC7832)
@@ -379,11 +379,11 @@ extension DesignTokens {
         package static var panelHeader: Double { InterfaceScale.length(Base.panelHeader) }
         /// Shortest a split pane can be dragged to: its header and a few terminal rows. Workspace rows are 44px (Metrics.workspaceRowHeight).
         package static var row: Double { InterfaceScale.length(Base.row) }
-        /// Width of a scroller knob at rest; its corners are fully round.
+        /// Width of the thin scroller knob; its corners are fully round.
         package static let scrollerKnob: Double = 6
-        /// Width of a scroller knob under the mouse.
+        /// Width of a scroller knob under the pointer or while dragged.
         package static let scrollerKnobHover: Double = 8
-        /// Width of the scroller track under the mouse.
+        /// Width of the scroller track under the pointer or while dragged.
         package static let scrollerSlot: Double = 9
         /// Gap between a scroller knob or track and the edge of its view.
         package static let scrollerInset: Double = 2

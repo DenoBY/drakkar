@@ -537,18 +537,10 @@ package final class DialogView: Surface {
         )
         footerLine.frame = NSRect(x: 0, y: frame.maxY, width: bounds.width, height: 1)
         bodyScroll.frame = frame
-        // Half a point of slack: heights measured at fractional widths round differently.
-        let scrolls = needed(forWidth: frame.width) > frame.height + 0.5
-        // A legacy scroller takes its strip off the width once the body scrolls.
-        let width = NSScrollView.contentSize(
-            forFrameSize: frame.size,
-            horizontalScrollerClass: nil,
-            verticalScrollerClass: scrolls ? ChromeScroller.self : nil,
-            borderType: .noBorder,
-            controlSize: .regular,
-            scrollerStyle: bodyScroll.scrollerStyle
-        ).width
+        let width = frame.width
         let needed = needed(forWidth: width)
+        // Half a point of slack: heights measured at fractional widths round differently.
+        let scrolls = needed > frame.height + 0.5
         footerLine.isHidden = !scrolls
         bodyScroll.verticalScrollElasticity = scrolls ? .allowed : .none
         bodyDocument.frame = NSRect(

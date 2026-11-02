@@ -83,7 +83,8 @@ enum FilesWideLineScenario {
             let clip = try Self.scrollView(of: editor).contentView
             let end = try Self.frame(of: marker + ")", in: editor).maxX
             try s.check(
-                clip.bounds.minX > 0 && clip.bounds.maxX >= end,
+                // Clear of the scroller's strip at the edge.
+                clip.bounds.minX > 0 && clip.bounds.maxX - CGFloat(DesignTokens.Space.s12) >= end,
                 "the editor scrolled to \(marker) at \(end) points",
                 got: "shows \(clip.bounds.minX)…\(clip.bounds.maxX)"
             )

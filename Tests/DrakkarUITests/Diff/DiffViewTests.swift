@@ -129,18 +129,17 @@ func accessory() {
     #expect(note.isHidden)
 }
 
-@Test("Scrolls sideways only when a line is cut off, also with scrollers that take room")
+@Test("Scrolls sideways only when a line does not clear the scroller's strip; the view keeps its whole width")
 func horizontalScrolling() throws {
     let view = DiffView()
     view.frame = NSRect(x: 0, y: 0, width: 800, height: 400)
     let scrollView = try #require(view.subviews.compactMap { $0 as? NSScrollView }.first)
-    scrollView.scrollerStyle = .legacy
     view.layoutSubtreeIfNeeded()
     view.mode = .wholeFile
     var lines = (1...100).map { "\tstep(\($0))" }
     view.document = DiffDocument(diff: GitParser.unifiedDiff(text)[0], newFileLines: lines)
     let clip = scrollView.contentView
-    #expect(clip.bounds.width < 790)
+    #expect(clip.bounds.width == scrollView.frame.width)
     #expect(scrollView.documentView?.frame.width == clip.bounds.width)
     #expect(scrollView.horizontalScrollElasticity == .none)
 
@@ -160,7 +159,10 @@ func changeMapOnlyOutsideChanges() throws {
         view.mode = mode
         view.layoutSubtreeIfNeeded()
         #expect(view.changeMapWidth > 0)
-        #expect(scrollView.frame.width == 800 - view.changeMapWidth)
+        #expect(scrollView.frame.width == 800)
+        let map = try #require(scrollView.subviews.first { String(describing: type(of: $0)) == "DiffChangeMapView" })
+        #expect(!map.isHidden)
+        #expect(map.frame.maxX == 800 - CGFloat(DesignTokens.Space.s12))
     }
     view.mode = .changes
     #expect(scrollView.frame.width == 800)

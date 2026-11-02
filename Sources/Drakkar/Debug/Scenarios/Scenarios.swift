@@ -37,6 +37,8 @@ enum Scenarios {
         ("files-rename-references", FilesRenameReferencesScenario.scenario),
         ("files-completion", FilesCompletionScenario.scenario),
         ("files-wide-line", FilesWideLineScenario.scenario),
+        ("scrollers", ScrollersScenario.scenario),
+        ("markdown-scroller", MarkdownScrollerScenario.scenario),
         ("files-image-viewer", FilesImageViewerScenario.scenario),
         ("files-compare", FilesCompareScenario.scenario),
         ("find-toggle-keys", FindToggleKeysScenario.scenario),

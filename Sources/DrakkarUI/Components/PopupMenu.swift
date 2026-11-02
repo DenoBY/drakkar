@@ -333,9 +333,9 @@ package final class PopupMenu: Surface, OverlayMenu {
         dropShadow = DesignTokens.Shadow.menu
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
         scrollView.documentView = list
-        scrollView.tracksContentWidth = true
+        let side = DesignTokens.Space.s6 - borderWidth
+        scrollView.clipInsets = NSEdgeInsets(top: 0, left: side, bottom: 0, right: side)
         scrollView.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(
             self,
@@ -838,9 +838,9 @@ package final class PopupMenu: Surface, OverlayMenu {
             top += MenuMetrics.searchHeight
         }
         scrollView.frame = NSRect(
-            x: padding,
+            x: borderWidth,
             y: top,
-            width: bounds.width - padding * 2,
+            width: bounds.width - borderWidth * 2,
             height: max(0, bounds.height - top - padding - hintsHeight - footnoteHeight)
         )
         if let footnote {

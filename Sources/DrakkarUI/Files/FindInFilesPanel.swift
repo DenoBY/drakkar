@@ -86,7 +86,8 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
         mask.onPress = { [weak self] in self?.showMasks() }
         resultsScroll.drawsBackground = false
         resultsScroll.hasVerticalScroller = true
-        resultsScroll.autohidesScrollers = true
+        let side = DesignTokens.Space.s6 - borderWidth
+        resultsScroll.clipInsets = NSEdgeInsets(top: 0, left: side, bottom: 0, right: side)
         resultsScroll.documentView = results
         results.onPick = { [weak self] index, open in
             self?.select(index)
@@ -572,7 +573,12 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
         footer.frame = NSRect(x: 0, y: footerTop, width: width, height: Dims.panelFooter)
         empty.frame = NSRect(x: 0, y: bodyTop, width: width, height: footerTop - bodyTop)
         let pad = DesignTokens.Space.s6
-        resultsScroll.frame = NSRect(x: pad, y: bodyTop + pad, width: width - pad * 2, height: Dims.findList - pad * 2)
+        resultsScroll.frame = NSRect(
+            x: borderWidth,
+            y: bodyTop + pad,
+            width: width - borderWidth * 2,
+            height: Dims.findList - pad * 2
+        )
         results.frame = NSRect(
             x: 0,
             y: 0,
