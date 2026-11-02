@@ -400,10 +400,10 @@ struct WorkspaceSettingsView: View {
         if let pending, WorkspaceSettingsForm.allowBoxField(pending) == command {
             let edited = form.editedWaitingCommands
             SettingsAllowBox(
-                head: WorkspaceSettingsForm.allowHead(pending, edited: Set(edited.keys)),
+                head: WorkspaceSettingsForm.allowHead(pending, edited: edited),
                 allow: form.allowCommands
             ) {
-                ForEach(WorkspaceSettingsForm.allowCommands(pending, edited: edited), id: \.command, content: allowRow)
+                ForEach(WorkspaceSettingsForm.allowBoxCommands(pending, edited: edited), id: \.command, content: allowRow)
             }
         }
     }
@@ -420,10 +420,10 @@ struct WorkspaceSettingsView: View {
         }
     }
 
-    /// A command of the Allow box: its label and text, or what stands in for them.
+    /// A command of the Allow box: its label and text, or one line when it goes.
     @ViewBuilder
     private func allowRow(_ command: AllowCommand) -> some View {
-        Text(command.label)
+        Text(command.text == nil ? WorkspaceSettingsForm.removedCommandLine(command.label) : command.label)
             .font(fonts.font(DesignTokens.Text.caption))
             .foregroundStyle(Theme.Color.textMuted.color)
             .padding(.top, DesignTokens.Space.s4)
@@ -434,8 +434,6 @@ struct WorkspaceSettingsView: View {
                 .foregroundStyle(Theme.Color.textPrimary.color)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-        } else {
-            AllowBoxCaption(text: WorkspaceSettingsForm.clearedCommandText)
         }
         if command.isEdited { AllowBoxCaption(text: WorkspaceSettingsForm.yourEditCaption) }
     }

@@ -117,6 +117,45 @@ struct WorkspaceSettingsReadToolTests {
         #expect(settings["commands"]?.stringValue?.hasPrefix("waiting for the user's Allow") == true)
     }
 
+    @Test("A removal on this Mac: the answer gives the command still running and names it apart; it runs on")
+    func removalWaiting() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo mine")
+        let saved = await fixture.call(WorkspaceSettingsMCPTools.saveWorkspaceSettings, ["setup": ""])
+        #expect(!saved.isError, "\(saved.text)")
+        #expect(saved.text.contains("keeps running until the user's Allow"))
+        let settings = try #require(try await fixture.read()["settings"])
+        #expect(settings["setup"] == "echo mine")
+        #expect(settings["waiting_for_allow"]?["commands"] == ["setup"])
+        #expect(settings["waiting_for_allow"]?["removed"] == ["setup"])
+        #expect(settings["commands"] == "the user's own: they run without asking")
+    }
+
+    @Test("A removal in the project's file: the same, with the mix's new text saying the commands do not run")
+    func removalWaitingInFile() async throws {
+        let fixture = try await fixture { disk in
+            let config = #"{"setup": "true", "teardown": "true --down"}"#
+            try disk.write(WorkspaceConfig.relativePath, config, in: disk.repo())
+        }
+        let running = try #require(fixture.project.workspaceSettings().approvable)
+        fixture.project.updatePreferences { $0.approvedCommands = [running] }
+
+        let saved = await fixture.call(WorkspaceSettingsMCPTools.saveWorkspaceSettings, ["teardown": ""])
+        #expect(!saved.isError, "\(saved.text)")
+        let settings = try #require(try await fixture.read()["settings"])
+        #expect(settings["teardown"] == "true --down")
+        #expect(settings["waiting_for_allow"]?["commands"] == ["teardown"])
+        #expect(settings["waiting_for_allow"]?["removed"] == ["teardown"])
+        #expect(settings["waiting_for_allow"]?["removed_note"]?.stringValue?.contains("stays in the file") == true)
+        #expect(settings["commands"]?.stringValue?.hasPrefix("allowed by the user") == true)
+
+        _ = await fixture.call(WorkspaceSettingsMCPTools.saveWorkspaceSettings, ["setup": "true --new"])
+        let mix = try #require(try await fixture.read()["settings"])
+        #expect(mix["waiting_for_allow"]?["commands"] == ["setup", "teardown"])
+        #expect(mix["waiting_for_allow"]?["removed"] == ["teardown"])
+        #expect(mix["commands"]?.stringValue?.hasPrefix("waiting for the user's Allow") == true)
+    }
+
     @Test("A synced path the agent saved while git sees it waits for Allow beside the commands, until ignored")
     func syncWaitingForAllow() async throws {
         let fixture = try await fixture { disk in try disk.write(".env", "text\n", in: disk.repo()) }

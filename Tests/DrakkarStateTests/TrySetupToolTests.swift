@@ -74,6 +74,18 @@ struct TrySetupToolTests {
         #expect(fixture.project.tabs.count == tabs)
     }
 
+    @Test("A removal waiting for Allow refuses nothing: the trial runs the setup that still runs")
+    func removalWaitingRuns() async throws {
+        let fixture = try await fixture()
+        setUp(fixture.project, setup: "echo mine")
+        fixture.project.updatePreferences { entry in
+            entry.pendingCommands = .waiting(.setup, as: nil, removing: "echo mine", by: .agent(.claude), besides: nil)
+        }
+        let trial = await fixture.trial()
+        #expect(!trial.isError, "\(trial.text)")
+        #expect(try json(trial)["setup"]?["output"]?.stringValue?.hasPrefix("mine") == true)
+    }
+
     @Test("Commands waiting for the user's Allow are refused, and nothing is made")
     func refusedWithoutAllow() async throws {
         let fixture = try await fixture()
