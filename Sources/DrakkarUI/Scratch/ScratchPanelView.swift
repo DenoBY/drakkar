@@ -140,19 +140,28 @@ final class ScratchPanelView: FlippedView {
 
     private func showHeader() {
         let scratch = store.scratch
-        let starting = scratch.screen == .starting || scratch.pane?.isStarting == true
         header.show(
             ScratchPanelHeader.Content(
                 kind: scratch.pane?.kind ?? .defaultAgent,
                 status: scratch.status,
                 word: scratch.statusWord,
-                isStarting: starting,
+                isStarting: isStarting,
                 title: currentTitle,
                 canStartNew: scratch.canStartNew,
                 hideTip: Keymap.tip("Hide \(ScratchStore.name)", command: "scratch", in: store.settings.keymap)
             )
         )
         loadHistoryTitle()
+    }
+
+    /// True until the agent reports in, unless the start already failed: a pane that found no program stays marked
+    /// as starting.
+    private var isStarting: Bool {
+        switch store.scratch.screen {
+        case .starting: true
+        case .running: store.scratch.pane?.isStarting == true
+        case .agentMissing, .didNotStart, .ended: false
+        }
     }
 
     /// The name of the current session: as the agent calls it now, else as its history does.
@@ -282,7 +291,8 @@ final class ScratchPanelView: FlippedView {
             if view.isDescendant(of: self) || overlay.map(view.isDescendant(of:)) == true { return true }
             // Only a field the gate let through takes its editor, which may be in no view yet.
             if (view as? NSText)?.isFieldEditor == true { return true }
-            focusToReturn = view
+            // A view asks late, from a mode it is no longer on screen in.
+            if !view.isHiddenOrHasHiddenAncestor { focusToReturn = view }
         }
         settleFocus()
         return false
