@@ -385,7 +385,7 @@ extension WorkspaceSettingsToolBroker {
 
     /// The refusal of commands of `project` that do not run without asking, with how the user allows them.
     static func notAllowed(in project: ProjectStore) -> String {
-        "Not run: the commands are \(commandsState(of: project.workspaceSettings(), in: project)). "
+        "Not run: the commands are \(commandsState(of: project.workspaceSettings())). "
             + "Tell the user; Drakkar runs only commands the user allowed."
     }
 

@@ -93,7 +93,7 @@ struct TrySetupToolTests {
         #expect(nothing.isError && nothing.text.hasPrefix("repo has no setup command"), "\(nothing.text)")
     }
 
-    @Test("A script changed since the Allow is refused naming it and Run this setup?, not an Allow that is not there")
+    @Test("A script changed since the Allow is refused naming it and both places the user allows it")
     func refusedAfterScriptChanged() async throws {
         let fixture = try await fixture()
         let repo = fixture.disk.repo()
@@ -114,8 +114,7 @@ struct TrySetupToolTests {
         let trial = await fixture.trial()
         #expect(trial.isError)
         #expect(trial.text.contains(".drakkar/setup.sh changed since the user allowed them"), "\(trial.text)")
-        #expect(trial.text.contains("Workspace settings has no Allow for this"), "\(trial.text)")
-        #expect(trial.text.contains("Run this setup?"), "\(trial.text)")
+        #expect(trial.text.contains("the user's Allow in Workspace settings or Run this setup?"), "\(trial.text)")
         #expect(!trial.text.contains("waiting for the user's Allow"), "\(trial.text)")
         #expect(fixture.project.workspaces.isEmpty && fixture.project.creatingWorkspaces.isEmpty)
     }

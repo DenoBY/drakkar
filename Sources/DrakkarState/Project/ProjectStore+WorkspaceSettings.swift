@@ -38,6 +38,9 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     /// The commands as shown while any, saved by someone other than the user, waits for Allow; `setup`,
     /// `fullSetup` and `teardown` show the one that waits in place of the user's.
     package var pending: WorkspaceCommandsAwaitingAllow?
+    /// The files of `.drakkar/` changed since the user allowed the commands, which then run only once allowed
+    /// again; empty while the commands wait for Allow, were skipped or may run.
+    package var changedScripts: [String] = []
     /// The synced lines an agent saved while git saw them, in the order of ``sync``: each waits for the
     /// user's Allow while git still sees it (``CopyListFacts/awaitsAllow(_:)``).
     package var pendingSync: [String] = []
@@ -193,6 +196,9 @@ extension ProjectStore {
             )
         case .checked, .preferences:
             break
+        }
+        if let approvable, snapshot.pending == nil, !snapshot.isApproved, !snapshot.isSkipped {
+            snapshot.changedScripts = approvable.changedFiles(since: preferences.approvedCommands)
         }
         return snapshot
     }
@@ -385,6 +391,29 @@ extension ProjectStore {
         if keptInDrakkar { setupCommand = commands.setup }
         workspaceConfigRevision += 1
         if let question = setupApprovals.first(where: { $0.commands == commands }) {
+            await approveSetup(hash: question.hash)
+        }
+        return true
+    }
+
+    /// Allow in Workspace settings after the scripts of `.drakkar/` changed: approves the commands exactly
+    /// as the card showed them, with the scripts as they are now.
+    ///
+    /// A "Run this setup?" for the same commands is answered with Run.
+    ///
+    /// - Parameter shown: ``WorkspaceSettingsSnapshot/approvable`` as the card showed it.
+    /// - Returns: False, nothing allowed, when the commands or the scripts changed since they were shown.
+    @discardableResult
+    package func allowChangedScripts(shown: WorkspaceCommands) async -> Bool {
+        let settings = workspaceSettings()
+        guard !settings.changedScripts.isEmpty, settings.approvable == shown else {
+            // The card shows what the refused Allow did not approve.
+            workspaceConfigRevision += 1
+            return false
+        }
+        updatePreferences { $0.approvedCommands.append(shown) }
+        workspaceConfigRevision += 1
+        if let question = setupApprovals.first(where: { $0.commands == shown }) {
             await approveSetup(hash: question.hash)
         }
         return true

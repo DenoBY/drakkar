@@ -291,6 +291,42 @@ extension WorkspaceSettingsTests {
         #expect(!project.workspaceSettings().isApproved)
     }
 
+    @Test("Allow after the scripts changed names them, refuses a stale card and approves the scripts as they are")
+    func allowChangedScripts() async throws {
+        let root = try projectFolder(scripts: ["setup.sh": "echo one\n"])
+        let harness = Harness(root: root)
+        let project = await harness.open()
+        project.updatePreferences {
+            $0.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: "sh .drakkar/setup.sh",
+                teardown: nil
+            )
+        }
+        let waiting = try #require(project.workspaceSettings().pending).commands
+        #expect(project.workspaceSettings().changedScripts.isEmpty)
+        #expect(await project.allowWorkspaceCommands(shown: waiting))
+        #expect(project.workspaceSettings().changedScripts.isEmpty)
+
+        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        let stale = try #require(project.workspaceSettings().approvable)
+        #expect(project.workspaceSettings().changedScripts == [".drakkar/setup.sh"])
+        #expect(!project.workspaceSettings().isApproved)
+
+        try write(".drakkar/lib.sh", "echo lib\n", in: root)
+        let revision = project.workspaceConfigRevision
+        #expect(!(await project.allowChangedScripts(shown: stale)))
+        #expect(project.workspaceConfigRevision == revision + 1)
+        #expect(project.workspaceSettings().changedScripts == [".drakkar/lib.sh", ".drakkar/setup.sh"])
+
+        let shown = try #require(project.workspaceSettings().approvable)
+        #expect(await project.allowChangedScripts(shown: shown))
+        let settings = project.workspaceSettings()
+        #expect(settings.runsWithoutAsking && settings.changedScripts.isEmpty)
+        #expect(harness.store.preferences(for: root).approvedCommands.last == shown)
+        #expect(!(await project.allowChangedScripts(shown: shown)))
+    }
+
     @Test("Waiting commands ask Run this setup? as the agent's, Run setup now asks again, and Allow answers it")
     func waitingCommandsAsk() async throws {
         let harness = Harness(root: try projectFolder())

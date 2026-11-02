@@ -57,7 +57,8 @@ enum WorkspaceSettingsScenario {
             + "This Mac keeps it out again; CLAUDE.md and .claude/ git ignores show sync with claude, docs/ "
             + "switched to sync stays so in state.json, × on CLAUDE.md and Done remember it removed, SUGGESTED "
             + "in Add file or folder brings it back as sync; a workspace's docs/ edit is carried to main on Merge "
-            + "with synced files updated: 1 in the merged notice; todo.txt the user syncs says Visible to git, agent.env claude syncs says "
+            + "with synced files updated: 1 in the merged notice; a script changed since the Allow shows the box "
+            + "naming it, Allow lets the setup run again; todo.txt the user syncs says Visible to git, agent.env claude syncs says "
             + "Waits for you: git sees it, the link Ignore on this Mac under todo.txt puts it in .git/info/exclude "
             + "and its warning goes; seed.sql copied says Visible to git: workspaces show it as uncommitted, .env* "
             + "with .env.example tracked says 1 file visible to git, Ignore on this Mac puts /seed.sql and only "
@@ -141,7 +142,43 @@ enum WorkspaceSettingsScenario {
         try await syncedMerge(project: project, repo: repo, window: window, s: s)
         try await visibleToGitRows(project: project, repo: repo, workspace: workspace, window: window, s: s)
         try await visibleToGitCopyRows(project: project, repo: repo, window: window, s: s)
+        try await allowChangedScripts(project: project, repo: repo, window: window, s: s)
         try await allowEditedSetup(project: project, workspace: workspace, window: window, s: s)
+    }
+
+    /// A script of `.drakkar/` changes after the setup was allowed: the box on the sheet names it, and Allow
+    /// lets the setup run again without asking.
+    private static func allowChangedScripts(
+        project: ProjectStore,
+        repo: URL,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let head = "The scripts changed since you allowed them. The commands run only after you allow them:"
+        try await s.prepare("An agent fixing its setup changes serve.sh") {
+            try s.disk.write("#!/bin/sh\necho serve again\n", to: ".drakkar/serve.sh", in: repo)
+        }
+        try await openSheet(in: window, s: s)
+        try await s.step("Look at the box") {
+        } expect: {
+            try requireSheet(head, in: window, s: s)
+            try requireSheet("Changed since you approved: .drakkar/serve.sh", in: window, s: s)
+            try s.check(!project.workspaceSettings().runsWithoutAsking, "the setup not allowed", got: "allowed")
+        }
+        await s.shot("scripts-changed", of: window)
+
+        try await s.step("Click Allow") {
+            try s.user.press(try s.ui.accessibleButton("Allow", in: window))
+        } expect: {
+            try s.check(!s.ui.showsText(head, in: window), "the yellow box gone", got: "still there")
+            try s.check(project.workspaceSettings().runsWithoutAsking, "the setup allowed", got: "not allowed")
+        }
+
+        try await s.step("Click Done") {
+            try s.user.press(try s.ui.accessibleButton("Done", in: window))
+        } expect: {
+            try s.check(!s.ui.showsText("Only you see these settings.", in: window), "the sheet closed", got: "open")
+        }
     }
 
     /// Esc with the caret in the Setup editor closes the sheet as Cancel does: the typed line is not kept.

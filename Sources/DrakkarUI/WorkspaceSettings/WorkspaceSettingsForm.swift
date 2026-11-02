@@ -498,6 +498,22 @@ final class WorkspaceSettingsForm {
         }
     }
 
+    /// Every command of `commands`, for the box over commands whose scripts changed.
+    static func allowCommands(_ commands: WorkspaceCommands) -> [AllowCommand] {
+        fieldOrder.compactMap { command in
+            let text = command.pick(setup: commands.setup, teardown: commands.teardown, fullSetup: commands.fullSetup)
+            return text.map { AllowCommand(command: command, label: label(of: command), text: $0) }
+        }
+    }
+
+    /// The head of the box over commands allowed before the scripts of `.drakkar/` changed.
+    static let changedScriptsHead = "The scripts changed since you allowed them. The commands run only after you allow them:"
+
+    /// The line naming the files of `.drakkar/` changed since the user allowed the commands.
+    static func changedScriptsNote(_ files: [String]) -> String {
+        "Changed since you approved: " + files.joined(separator: ", ")
+    }
+
     /// The head of the box over the commands that wait for Allow: `The agent changed the setup and
     /// teardown. They run only after you allow them:`, or where they moved from.
     ///
@@ -542,6 +558,12 @@ final class WorkspaceSettingsForm {
         guard let pending = snapshot.pending, !isOverridden else { return }
         // A refusal means they changed since they were shown; the card reloads with the change.
         Task { await allow(commands: pending.commands, sync: []) }
+    }
+
+    /// Allow of the box over commands whose scripts changed: approves them as the box shows them.
+    func allowChangedScripts() {
+        guard let project, let commands = snapshot.approvable, !isOverridden else { return }
+        Task { await project.allowChangedScripts(shown: commands) }
     }
 
     /// Allow of the project's box, here or on the folder's item: its commands as the box shows them

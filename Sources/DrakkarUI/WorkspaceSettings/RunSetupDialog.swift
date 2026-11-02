@@ -93,7 +93,7 @@ enum RunSetupDialog {
         if !approval.changedFiles.isEmpty {
             parts.append(
                 TextLabel(
-                    "Changed since you approved: " + approval.changedFiles.joined(separator: ", "),
+                    WorkspaceSettingsForm.changedScriptsNote(approval.changedFiles),
                     style: DesignTokens.Text.monoSmall,
                     color: Theme.Color.statusWaiting
                 )

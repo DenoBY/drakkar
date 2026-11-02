@@ -247,6 +247,7 @@ struct WorkspaceSettingsView: View {
     private var projectContent: some View {
         VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.bodyInsets.top) {
             storedIn.zIndex(1)
+            changedScriptsBox
             allowBox(over: .setup)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
                 field(
@@ -412,25 +413,41 @@ struct WorkspaceSettingsView: View {
                 head: WorkspaceSettingsForm.allowHead(pending, edited: Set(edited.keys)),
                 allow: form.allowCommands
             ) {
-                ForEach(WorkspaceSettingsForm.allowCommands(pending, edited: edited), id: \.command) { command in
-                    Text(command.label)
-                        .font(fonts.font(DesignTokens.Text.caption))
-                        .foregroundStyle(Theme.Color.textMuted.color)
-                        .padding(.top, DesignTokens.Space.s4)
-                    if let text = command.text {
-                        Text(text)
-                            .font(fonts.mono)
-                            .lineSpacing(WorkspaceSettingsMetrics.fieldLine - DesignTokens.Text.small.lineHeight)
-                            .foregroundStyle(Theme.Color.textPrimary.color)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
-                    } else {
-                        AllowBoxCaption(text: WorkspaceSettingsForm.clearedCommandText)
-                    }
-                    if command.isEdited { AllowBoxCaption(text: WorkspaceSettingsForm.yourEditCaption) }
-                }
+                ForEach(WorkspaceSettingsForm.allowCommands(pending, edited: edited), id: \.command, content: allowRow)
             }
         }
+    }
+
+    /// The box over commands allowed before the scripts of `.drakkar/` changed, with the files that did.
+    @ViewBuilder
+    private var changedScriptsBox: some View {
+        if !form.isOverridden, let commands = form.snapshot.approvable, !form.snapshot.changedScripts.isEmpty {
+            SettingsAllowBox(head: WorkspaceSettingsForm.changedScriptsHead, allow: form.allowChangedScripts) {
+                ForEach(WorkspaceSettingsForm.allowCommands(commands), id: \.command, content: allowRow)
+                AllowBoxCaption(text: WorkspaceSettingsForm.changedScriptsNote(form.snapshot.changedScripts))
+                    .padding(.top, DesignTokens.Space.s4)
+            }
+        }
+    }
+
+    /// A command of the Allow box: its label and text, or what stands in for them.
+    @ViewBuilder
+    private func allowRow(_ command: AllowCommand) -> some View {
+        Text(command.label)
+            .font(fonts.font(DesignTokens.Text.caption))
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .padding(.top, DesignTokens.Space.s4)
+        if let text = command.text {
+            Text(text)
+                .font(fonts.mono)
+                .lineSpacing(WorkspaceSettingsMetrics.fieldLine - DesignTokens.Text.small.lineHeight)
+                .foregroundStyle(Theme.Color.textPrimary.color)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        } else {
+            AllowBoxCaption(text: WorkspaceSettingsForm.clearedCommandText)
+        }
+        if command.isEdited { AllowBoxCaption(text: WorkspaceSettingsForm.yourEditCaption) }
     }
 
     // MARK: - Fields

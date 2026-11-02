@@ -110,7 +110,7 @@ private final class GroupSetupBox: Surface, DialogBody {
         if !project.changedFiles.isEmpty {
             parts.append(
                 TextLabel(
-                    "Changed since you approved: " + project.changedFiles.joined(separator: ", "),
+                    WorkspaceSettingsForm.changedScriptsNote(project.changedFiles),
                     style: DesignTokens.Text.monoSmall,
                     color: Theme.Color.statusWaiting
                 )
