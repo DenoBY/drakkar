@@ -161,7 +161,8 @@ enum FlowSetsScenario {
                 approval,
                 "the approval of the line the set left"
             )
-            _ = try s.notice(setDeleted, saying: "Settings › Flows", in: settings)
+            let notice = try s.notice(setDeleted, saying: "Settings › Flows", in: settings)
+            _ = try s.ui.button("Undo", in: settings, inside: notice)
         }
         await s.shot("set-deleted", of: settings)
 
@@ -274,7 +275,8 @@ enum FlowSetsScenario {
                 "\(skillFile) in the scenario's Trash",
                 got: trashed.joined(separator: ", ")
             )
-            _ = try s.notice(fileDeleted, saying: "Settings › Flows · Moved to the Trash.", in: settings)
+            let notice = try s.notice(fileDeleted, saying: "Settings › Flows · Moved to the Trash.", in: settings)
+            _ = try s.ui.button("Undo", in: settings, inside: notice)
             try s.check(s.ui.accessibleButtons(skillFile, in: settings).isEmpty, "no tab \(skillFile)", got: "a tab")
         }
         await s.shot("file-deleted", of: settings)
@@ -297,7 +299,8 @@ enum FlowSetsScenario {
             try s.user.press("\u{7f}", [], in: settings)
         } expect: {
             try requireNoFile(file, s: s)
-            _ = try s.notice(fileDeleted, in: settings)
+            let notice = try s.notice(fileDeleted, in: settings)
+            _ = try s.ui.button("Undo", in: settings, inside: notice)
         }
 
         try await s.step("Click Undo") {
