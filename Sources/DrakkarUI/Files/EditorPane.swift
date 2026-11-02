@@ -31,8 +31,10 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     private var editedRange: NSRange?
     private(set) var loaded = false
     private var applyingReplacement = false
+    /// True while a save's cleanup reports its change, which is not typing.
+    private var applyingCleanup = false
     /// The pane's own undo history, so a reload clears it without touching other panes and fields.
-    private let undo = UndoManager()
+    private let undo = EditorUndoManager()
     private var loop: ObservationLoop?
     /// Language features: completion, definition, signature help; set by the work area.
     var language: EditorLanguageController?
@@ -92,6 +94,9 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
             )
         }
         loop = ObservationLoop { [weak self] in self?.render() }
+        for change in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+            NotificationCenter.default.addObserver(self, selector: #selector(undoneOrRedone), name: change, object: undo)
+        }
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(scrolled),
@@ -134,6 +139,11 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
 
     private func load(_ replacement: TextReplacement) {
         guard let storage = codeView.textStorage else { return }
+        if loaded, let cleanup = replacement.cleanup {
+            apply(cleanup, to: storage)
+            document.replacementLoaded(replacement)
+            return
+        }
         applyingReplacement = true
         defer { applyingReplacement = false }
         let selection = codeView.selectedRange()
@@ -170,6 +180,29 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         document.replacementLoaded(replacement)
         renderPreview(after: nil)
         reportVisibleLines()
+    }
+
+    /// Applies what a save cleaned up in place, undone with the step before it: the caret and the scroll stay.
+    private func apply(_ cleanup: TextCleanup, to storage: NSTextStorage) {
+        guard !codeView.hasMarkedText(), document.diskMerge == nil, storage.string == cleanup.base else { return }
+        let selections = codeView.selectedRanges.map(\.rangeValue)
+        // The typing after it does not join the typing before.
+        codeView.breakUndoCoalescing()
+        let edits = cleanup.editsToApply
+        let ranges = edits.map { NSValue(range: $0.range) }
+        undo.recordJoinedToPrevious {
+            guard codeView.shouldChangeText(inRanges: ranges, replacementStrings: edits.map(\.text)) else { return }
+            storage.beginEditing()
+            for edit in edits.reversed() { storage.replaceCharacters(in: edit.range, with: edit.text) }
+            storage.endEditing()
+            applyingCleanup = true
+            codeView.didChangeText()
+            applyingCleanup = false
+        }
+        codeView.breakUndoCoalescing()
+        codeView.selectedRanges = selections.map { NSValue(range: cleanup.moved($0)) }
+        // The range noted for the colours covers one edit, in the old text.
+        coloring.reset(storage, language: document.language, semantic: document.semanticTokens)
     }
 
     private func show(_ reveal: TextReveal) {
@@ -318,16 +351,26 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     }
 
     func textDidChange(_ notification: Notification) {
+        textChanged(fromHistory: undo.isUndoing || undo.isRedoing)
+    }
+
+    /// Takes the text after Undo or Redo: `NSTextView` changes it without sending `textDidChange`.
+    @objc private func undoneOrRedone() {
+        textChanged(fromHistory: true)
+    }
+
+    private func textChanged(fromHistory: Bool) {
         guard let storage = codeView.textStorage else { return }
         let text = storage.string
         lines.rebuild(text)
+        reportCaret()
         gutter.lines = lines
         needsLayout = true
         updateChangeMap()
         let edited = editedRange.map { NSIntersectionRange($0, NSRange(location: 0, length: storage.length)) }
         editedRange = nil
         if !applyingReplacement || loaded {
-            store.edited(document, text: text)
+            store.edited(document, text: text, fromHistory: fromHistory)
         }
         // After the store: it moves the server's colours onto the new text.
         coloring.apply(to: storage, language: document.language, semantic: document.semanticTokens, edited: edited)
@@ -336,13 +379,23 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         // diagnostics change.
         updateMarks()
         owner?.paneTextChanged()
-        language?.textChanged()
+        // Only typing asks the server for completions: the character before the caret says nothing after Undo or a cleanup.
+        if fromHistory || applyingCleanup {
+            language?.definitionLink.textChanged()
+        } else {
+            language?.textChanged()
+        }
         renderPreview(after: FilesMetrics.markdownRenderDelay)
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
         gutter.needsDisplay = true
         language?.selectionChanged()
+        reportCaret()
+    }
+
+    /// Tells the store where the caret is; an edit reports it again, as the selection moves before the lines are counted.
+    private func reportCaret() {
         let selection = codeView.selectedRange()
         store.caretMoved(document, to: lines.position(of: selection.location), selection: selection.length)
     }

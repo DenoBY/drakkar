@@ -33,6 +33,7 @@ enum Scenarios {
         ("second-launch", SecondLaunchScenario.scenario),
         ("welcome-recent", WelcomeRecentScenario.scenario),
         ("files-editor", FilesEditorScenario.scenario),
+        ("files-editorconfig", FilesEditorConfigScenario.scenario),
         ("files-rename-references", FilesRenameReferencesScenario.scenario),
         ("files-completion", FilesCompletionScenario.scenario),
         ("files-wide-line", FilesWideLineScenario.scenario),
