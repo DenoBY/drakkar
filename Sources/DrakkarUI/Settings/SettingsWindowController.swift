@@ -66,14 +66,14 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
     }
 
     package func windowDidResignKey(_ notification: Notification) {
-        model.recording = nil
+        model.stopKeyRecording()
     }
 
     package func windowWillClose(_ notification: Notification) {
         // A field or editor of Settings › Flows being typed in saves before the window goes.
         window?.makeFirstResponder(nil)
         model.openMenu = nil
-        model.recording = nil
+        model.stopKeyRecording()
         // Its notices go to the history, their Undo with them.
         model.app.noticeCenter.windowClosed(.settings)
     }

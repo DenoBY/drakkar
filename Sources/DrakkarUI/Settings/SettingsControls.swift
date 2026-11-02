@@ -14,6 +14,10 @@ enum SettingsMetrics {
     /// Search fields: 28 tall, 13-point magnifier, 12.5-point text.
     static let searchHeight = Scale.length(28)
     static let searchIcon: CGFloat = 13
+    /// The keyboard button by the Keymap search, as tall and wide as the field, and × in the field.
+    static let keySearchIcon: CGFloat = 15
+    static let clearKeysIcon: CGFloat = 11
+    static let clearKeysButton = Scale.length(16)
     static let fieldFont = Scale.font(12.5)
     /// The page: `padding: 20px 28px 28px`, `gap: 24px` between groups, rows `gap: 12px`.
     static let pageInsets = EdgeInsets(

@@ -99,6 +99,12 @@ struct UserInput {
         }
     }
 
+    /// Posts a key press to the app's event queue, the one path a local event monitor sees, as the keyboard does.
+    func postKey(_ key: String, _ modifiers: NSEvent.ModifierFlags, in window: NSWindow) {
+        guard let event = keyEvent(.keyDown, characters: key, modifiers: modifiers, in: window) else { return }
+        NSApp.postEvent(event, atStart: false)
+    }
+
     private func keyEvent(
         _ type: NSEvent.EventType,
         characters: String,
