@@ -417,8 +417,7 @@ private final class BacklogRows: NSView {
     }
 
     private func deleteSelected() {
-        guard let task = controller.task(controller.screen.selected), !controller.isHeld(task) else { return }
-        controller.delete(task.number, in: window)
+        controller.delete(controller.selectedTasks.map(\.number), in: window)
     }
 
     // Esc clears the filters; the task stays selected, its card beside the list.

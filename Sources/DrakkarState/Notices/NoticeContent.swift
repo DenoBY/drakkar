@@ -129,8 +129,9 @@ package enum NoticeContent: Sendable, Hashable {
     case languageServer(LanguageServerNotice)
     /// The user deleted something on Settings › Flows; Undo brings it back.
     case flowDeleted(FlowDeletion)
-    /// The user deleted a task in Backlog; Undo puts it back at `index`.
-    case taskDeleted(BacklogTask, index: Int)
+    /// The user deleted tasks in Backlog, one after another in the order of the items; Undo puts them back in the
+    /// reverse order, as each index counts the tasks left by the deletes before it.
+    case tasksDeleted([BacklogNotice.Item])
     /// Words only, such as `File not found` or `Updating 3 projects…`.
     case message(NoticeMessage)
     /// Changes of one agent's tab folded into one notice.
@@ -140,7 +141,7 @@ package enum NoticeContent: Sendable, Hashable {
     /// state or a terminal's notification.
     package var awaitsReaction: Bool {
         switch self {
-        case .agent, .backlog, .flow, .workspace, .terminal, .flowDeleted, .taskDeleted, .burst, .update:
+        case .agent, .backlog, .flow, .workspace, .terminal, .flowDeleted, .tasksDeleted, .burst, .update:
             true
         case .teardown(let notice):
             switch notice.kind {
@@ -242,7 +243,7 @@ package enum NoticeContent: Sendable, Hashable {
     var isBacklogDeletion: Bool {
         switch self {
         case .backlog(let notice): notice.change == .deleted
-        case .taskDeleted: true
+        case .tasksDeleted: true
         case .burst(let burst): burst.members.contains { $0.content.isBacklogDeletion }
         default: false
         }

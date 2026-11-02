@@ -109,12 +109,15 @@ package final class NoticePresenter {
             }
             face.links = links([undo], of: notice, inHistory)
             return face
-        case .taskDeleted(let task, let index):
-            var face = NoticeFace(mark: .dot(.done), title: "Task deleted", text: task.title)
+        case .tasksDeleted(let items):
+            let words = notice.content.bannerWords
+            var face = NoticeFace(mark: .dot(.done), title: words.title, text: words.detail)
             let root = notice.source.project
             let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
                 guard let root else { return }
-                store.restoreTask(task, at: index, inBacklogOf: root)
+                for item in items.reversed() {
+                    if let index = item.index { store.restoreTask(item.task, at: index, inBacklogOf: root) }
+                }
             }
             face.links = links([undo], of: notice, inHistory)
             return face

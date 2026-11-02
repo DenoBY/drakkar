@@ -8,6 +8,8 @@ package final class BacklogMode: WorkAreaProvider {
     /// One controller per project, shared by its work area and status bar.
     private let controllers = NSMapTable<ProjectStore, BacklogController>.weakToStrongObjects()
     private weak var hooks: WindowHooks?
+    /// The pasteboard ⌘C in the list copies tasks to; a scenario gives its own, to leave the user's alone.
+    package var pasteboard: NSPasteboard = .general
 
     /// Creates the provider for ``WindowHooks/backlog``; `hooks` open files, the Git log and workspaces.
     package init(hooks: WindowHooks) {
@@ -17,6 +19,7 @@ package final class BacklogMode: WorkAreaProvider {
     private func controller(for project: ProjectStore) -> BacklogController {
         if let controller = controllers.object(forKey: project) { return controller }
         let controller = BacklogController(project: project, hooks: hooks)
+        controller.pasteboard = { [weak self] in self?.pasteboard ?? .general }
         controllers.setObject(controller, forKey: project)
         return controller
     }
@@ -45,6 +48,8 @@ final class BacklogController {
     private(set) weak var project: ProjectStore?
     private weak var hooks: WindowHooks?
     let screen = BacklogScreen()
+    /// Gives the pasteboard to copy tasks to, read at each copy.
+    var pasteboard: () -> NSPasteboard = { .general }
 
     init(project: ProjectStore, hooks: WindowHooks?) {
         self.project = project
@@ -57,6 +62,9 @@ final class BacklogController {
     func task(_ number: Int?) -> BacklogTask? {
         number.flatMap { backlog?.task($0) }
     }
+
+    /// The tasks selected, in the order of the rows.
+    var selectedTasks: [BacklogTask] { screen.selectedTasks(in: tasks) }
 
     /// The keymap the shown shortcuts come from.
     var keymap: [String: String] { project?.app?.settings.keymap ?? [:] }
@@ -170,12 +178,27 @@ final class BacklogController {
         backlog?.isHeld(task) ?? false
     }
 
-    func move(_ number: Int, to status: BacklogStatus) {
-        try? backlog?.move(number, to: status)
+    /// Moves the tasks their workspaces do not hold to `status`.
+    ///
+    /// Selected rows the move hides leave the selection; when none shows any more, the row below the last of them
+    /// takes it, else the one above. An edit or a task over the whole area keeps its task.
+    func move(_ numbers: [Int], to status: BacklogStatus) {
+        guard let backlog else { return }
+        let moving = numbers.filter { number in
+            task(number).map { $0.status != status && !isHeld($0) } ?? false
+        }
+        guard !moving.isEmpty else { return }
+        let next = screen.selection(afterRemoving: Set(moving), in: backlog.tasks)
+        for number in moving { try? backlog.move(number, to: status) }
+        let rows = Set(screen.rows(backlog.tasks).map(\.number))
+        if screen.selection.isDisjoint(with: rows), screen.editing == nil, screen.opened == nil {
+            screen.selected = next
+        }
+        screen.keepSelection(in: backlog.tasks)
     }
 
-    func setLabel(_ label: BacklogLabel?, of number: Int) {
-        try? backlog?.setLabel(label, of: number)
+    func setLabel(_ label: BacklogLabel?, of numbers: [Int]) {
+        for number in numbers { try? backlog?.setLabel(label, of: number) }
     }
 
     /// Adds or takes off a project of a folder of several repositories, in the folder's order.
@@ -186,19 +209,35 @@ final class BacklogController {
         try? backlog?.setProjects(ordered, of: number)
     }
 
-    /// Deletes a task to the trash of this session: the notice's Undo puts it back where it was.
-    func delete(_ number: Int, in window: NSWindow?) {
+    /// Deletes the tasks their workspaces do not hold to the trash of this session: one notice, whose Undo puts them
+    /// back where they were.
+    ///
+    /// The held ones stay selected; with none, the row below the last deleted takes the selection, else the one above.
+    func delete(_ numbers: [Int], in window: NSWindow?) {
         guard let backlog else { return }
-        let next = screen.selection(afterDeleting: number, in: backlog.tasks)
-        guard let removed = try? backlog.delete(number) else { return }
+        let free = numbers.filter { number in task(number).map { !isHeld($0) } ?? false }
+        let next = screen.selection(afterRemoving: Set(free), in: backlog.tasks)
+        var items: [BacklogNotice.Item] = []
+        for number in free {
+            guard let removed = try? backlog.delete(number) else { continue }
+            items.append(BacklogNotice.Item(task: removed.task, index: removed.index))
+        }
+        guard !items.isEmpty else { return }
         screen.forget(missingFrom: backlog.tasks)
-        screen.selected = next
+        if free.count == numbers.count { screen.selected = next }
         screen.keepSelection(in: backlog.tasks)
-        NoticeStack.of(window)?.post(
-            .taskDeleted(removed.task, index: removed.index),
-            category: nil,
-            from: noticeSource
-        )
+        NoticeStack.of(window)?.post(.tasksDeleted(items), category: nil, from: noticeSource)
+    }
+
+    /// Puts the lines of the selected tasks on the pasteboard, in the order of the rows, with a notice.
+    func copySelected(in window: NSWindow?) {
+        let tasks = selectedTasks
+        guard let first = tasks.first else { return }
+        let kind: CopyNotice.Kind =
+            tasks.count == 1
+            ? .task(number: first.number, title: first.title)
+            : .tasks(numbers: tasks.map(\.number))
+        CopyNotice.copy(screen.selectedLines(in: self.tasks), as: kind, in: window, pasteboard: pasteboard())
     }
 
     /// Where the notices of the Backlog come from: its project, in the Backlog.

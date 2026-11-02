@@ -608,7 +608,7 @@ final class WindowHarness {
         let push = GitActionReport(title: "Pushed main to origin/main", detail: "2 commits")
         center.post(.gitAction(push), category: nil, from: project.noticeSource, in: nil)
         center.post(
-            .taskDeleted(task, index: 0),
+            .tasksDeleted([BacklogNotice.Item(task: task, index: 0)]),
             category: nil,
             from: project.noticeSource,
             in: nil,

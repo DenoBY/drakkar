@@ -131,6 +131,18 @@ struct BacklogStoreTests {
         #expect(throws: BacklogError.self) { try store.move(1, to: .todo) }
     }
 
+    @Test("Tasks deleted one after another go back to their places when restored in the reverse order")
+    func restoresInReverse() async throws {
+        let store = BacklogStore(root: "/projects/drakkar", storage: nil)
+        await store.load()
+        for title in ["A", "B", "C", "D", "E"] { try store.add(title: title) }
+        let before = store.tasks.map(\.number)
+        let removed = try [before[1], before[2], before[4]].map { try store.delete($0) }
+        #expect(store.tasks.map(\.number) == [before[0], before[3]])
+        for item in removed.reversed() { store.restore(item.task, at: item.index) }
+        #expect(store.tasks.map(\.number) == before)
+    }
+
     @Test("The app holds one backlog per root; a project's workspaces hold their tasks")
     func onePerRoot() async throws {
         let harness = Harness(repository: FakeRepository(workspaces: ["fix"]))

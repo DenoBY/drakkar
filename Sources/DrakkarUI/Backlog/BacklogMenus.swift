@@ -42,7 +42,7 @@ enum BacklogMenus {
             )
         }
         var delete = MenuItem("Delete", icon: .trash, key: "⌘⌫") { [weak controller, weak window] in
-            controller?.delete(number, in: window)
+            controller?.delete([number], in: window)
         }
         delete.iconColor = Theme.Color.textMuted
         if held {
@@ -79,8 +79,7 @@ enum BacklogMenus {
         let number = task.number
         return BacklogStatus.allCases.map { status in
             var item = MenuItem(status.name) { [weak controller] in
-                guard status != task.status else { return }
-                controller?.move(number, to: status)
+                controller?.move([number], to: status)
             }
             item.tick = task.status == status
             if status == .inProgress, task.status != .inProgress {
@@ -98,7 +97,7 @@ enum BacklogMenus {
         let choices: [BacklogLabel?] = BacklogLabel.allCases + [nil]
         return choices.map { label in
             var item = MenuItem(label?.rawValue ?? "No label") { [weak controller] in
-                controller?.setLabel(label, of: number)
+                controller?.setLabel(label, of: [number])
             }
             if let label {
                 item.monoTitle = true

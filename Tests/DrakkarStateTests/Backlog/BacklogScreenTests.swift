@@ -142,16 +142,6 @@ struct BacklogScreenTests {
         #expect(screen.selected == 26)
     }
 
-    @Test("Deleting the selected task selects the row below, the last one the row above")
-    func deleteSelectsNeighbour() {
-        let screen = BacklogScreen()
-        screen.selected = 30
-        #expect(screen.selection(afterDeleting: 30, in: Self.tasks) == 26)
-        screen.selected = 18
-        #expect(screen.selection(afterDeleting: 18, in: Self.tasks) == 26)
-        #expect(screen.selection(afterDeleting: 31, in: Self.tasks) == 18)
-    }
-
     @Test("Nothing shown selects nothing until the task comes back; only folded Done shown selects its top row")
     func emptyAndFolded() {
         let screen = BacklogScreen()

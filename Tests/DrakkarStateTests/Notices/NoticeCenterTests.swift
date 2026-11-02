@@ -385,6 +385,20 @@ struct NoticeCenterTests {
         #expect(center.missedCount == 0)
     }
 
+    @Test("The user's delete of several tasks says how many and names them; of one, it only names it")
+    func tasksDeletedWords() {
+        let items = ["First", "Second", "Third"].enumerated().map { index, title in
+            BacklogNotice.Item(task: BacklogTask(number: index + 1, title: title, createdAt: Date()), index: index)
+        }
+        let several = NoticeContent.tasksDeleted(items)
+        #expect(several.bannerWords.title == "Tasks deleted: 3")
+        #expect(several.bannerWords.detail == "First, Second, Third")
+        #expect(several.isBacklogDeletion)
+        let one = NoticeContent.tasksDeleted(Array(items.prefix(1)))
+        #expect(one.bannerWords.title == "Task deleted")
+        #expect(one.bannerWords.detail == "First")
+    }
+
     // MARK: - History
 
     @Test("Undo in the history works for two minutes, then no longer")
