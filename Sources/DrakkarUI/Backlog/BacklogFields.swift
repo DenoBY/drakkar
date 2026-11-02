@@ -303,6 +303,110 @@ package final class DescriptionField: Surface, NSTextViewDelegate {
     }
 }
 
+/// Text to read and select with the mouse, such as a task's title: a double click takes a word, ⌘A all of it and
+/// ⌘C the selected part, a text view's own. Leaving the keyboard takes the selection off.
+///
+/// A text view and not a selectable `NSTextField`, which wraps differently once it has the keyboard and paints
+/// the selection in the system's colour.
+package final class SelectableText: NSTextView {
+    /// Runs on Esc.
+    var onEscape: (() -> Void)?
+    /// Runs as the view takes the keyboard.
+    var onFocus: (() -> Void)?
+    private let textFont: NSFont
+    private let color: RGBA
+    /// The text views of TextKit 1 do not keep their storage alive.
+    private let ownedStorage: NSTextStorage
+    /// The text last shown: the storage swaps fonts for glyphs they lack, so it does not compare equal to it.
+    private var shown = NSAttributedString()
+
+    /// Creates the view; `font` and `color` are those of ``text``.
+    init(font: NSFont, color: RGBA) {
+        textFont = font
+        self.color = color
+        ownedStorage = NSTextStorage()
+        let manager = NSLayoutManager()
+        ownedStorage.addLayoutManager(manager)
+        let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        container.lineFragmentPadding = 0
+        manager.addTextContainer(container)
+        super.init(frame: .zero, textContainer: container)
+        isEditable = false
+        isSelectable = true
+        isRichText = false
+        drawsBackground = false
+        textContainerInset = .zero
+        isVerticallyResizable = false
+        isHorizontallyResizable = false
+        writingToolsBehavior = .none
+        selectedTextAttributes = [.backgroundColor: Theme.Color.termSelection.nsColor]
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// The text in the view's font and colour; setting the text it shows keeps the selection.
+    package var text: String {
+        get { string }
+        set { show(NSAttributedString(string: newValue, attributes: [.font: textFont, .foregroundColor: color.nsColor])) }
+    }
+
+    /// Shows `text`, its own fonts and colours kept; the text it shows already keeps the selection.
+    func show(_ text: NSAttributedString) {
+        guard text != shown else { return }
+        shown = text
+        ownedStorage.setAttributedString(text)
+    }
+
+    /// The height of the text wrapped to `width`.
+    func height(forWidth width: CGFloat) -> CGFloat {
+        guard let manager = layoutManager, let container = textContainer else { return 0 }
+        let tracked = container.size.width
+        container.size.width = width
+        manager.ensureLayout(for: container)
+        let height = ceil(manager.usedRect(for: container).height)
+        container.size.width = tracked
+        return height
+    }
+
+    override package func keyDown(with event: NSEvent) {
+        // Esc becomes `cancelOperation` only in the active app.
+        if event.keyCode == BacklogKey.escape {
+            onEscape?()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    override package func cancelOperation(_ sender: Any?) {
+        onEscape?()
+    }
+
+    override package func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became { onFocus?() }
+        return became
+    }
+
+    override package func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { setSelectedRange(NSRange(location: 0, length: 0)) }
+        return resigned
+    }
+
+    override package func mouseMoved(with event: NSEvent) {
+        // NSTextView sets the I-beam on every move, also under a menu or dialog on top.
+        if receivesMouse(at: event.locationInWindow) { super.mouseMoved(with: event) }
+    }
+
+    override package func isAccessibilityElement() -> Bool { true }
+    override package func accessibilityRole() -> NSAccessibility.Role? { .staticText }
+    override package func accessibilityValue() -> String? { string }
+}
+
 /// A chip of a label or a project: mono 11 in a `border-control` frame, no fill.
 package final class BacklogChip: Surface {
     private let label = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)

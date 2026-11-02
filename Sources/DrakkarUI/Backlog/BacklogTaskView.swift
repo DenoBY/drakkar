@@ -16,7 +16,7 @@ class BacklogTaskView: Panel, MarkdownPreviewOwner {
     let labelSelect: BacklogSelect
     let cancelButton = ChromeButton("Cancel", style: .secondary)
     let saveButton = ChromeButton("Save", style: .primary)
-    let titleLabel: TextLabel
+    let titleText: SelectableText
     let titleField = SpellingField(font: BacklogType.titleField)
     let titleError = TextLabel("A task needs a title", style: DesignTokens.Text.small, color: Theme.Color.statusError)
     let descriptionField = DescriptionField(
@@ -37,7 +37,7 @@ class BacklogTaskView: Panel, MarkdownPreviewOwner {
         self.controller = controller
         statusSelect = BacklogSelect(title: selectTitles ? "Status" : "")
         labelSelect = BacklogSelect(title: selectTitles ? "Label" : "")
-        titleLabel = TextLabel("", font: titleFont, color: Theme.Color.textPrimary).wraps()
+        titleText = SelectableText(font: titleFont, color: Theme.Color.textPrimary)
         preview = MarkdownPreviewView(directory: "", links: .fileLines, flush: background) { _ in nil }
         projects = BacklogProjectsRow(controller: controller)
         super.init(fill: background)
@@ -49,6 +49,8 @@ class BacklogTaskView: Panel, MarkdownPreviewOwner {
         saveButton.onPress = { [weak self] in self?.saveEdit() }
         statusSelect.onPress = { [weak self] in self?.showStatusMenu() }
         labelSelect.onPress = { [weak self] in self?.showLabelMenu() }
+        titleText.onEscape = { [weak self] in self?.escape() }
+        titleText.onFocus = { [weak self] in self?.clearTextSelection() }
         titleField.field.setAccessibilityLabel("Title")
         descriptionField.editor.setAccessibilityLabel("Description")
         titleField.onChange = { [weak self] text in self?.titleChanged(text) }
@@ -57,7 +59,7 @@ class BacklogTaskView: Panel, MarkdownPreviewOwner {
         descriptionField.onEscape = { [weak self] in self?.cancelEdit() }
         titleError.isHidden = true
         [
-            numberLabel, statusSelect, labelSelect, cancelButton, saveButton, titleLabel, titleField, titleError,
+            numberLabel, statusSelect, labelSelect, cancelButton, saveButton, titleText, titleField, titleError,
             descriptionField, emptyDescription, preview, projects,
         ].forEach(addSubview)
     }
@@ -91,7 +93,7 @@ class BacklogTaskView: Panel, MarkdownPreviewOwner {
         }
         numberLabel.stringValue = "#\(task.number)"
         showSelects(of: task)
-        if titleLabel.stringValue != task.title { titleLabel.stringValue = task.title }
+        titleText.text = task.title
         if task.body != shownBody {
             shownBody = task.body
             if !task.body.isEmpty {
@@ -100,7 +102,7 @@ class BacklogTaskView: Panel, MarkdownPreviewOwner {
             }
         }
         projects.show(task, isHeld: task.status == .inProgress)
-        [titleLabel, preview, emptyDescription].forEach { $0.isHidden = editing }
+        [titleText, preview, emptyDescription].forEach { $0.isHidden = editing }
         if !editing {
             preview.isHidden = task.body.isEmpty
             emptyDescription.isHidden = !task.body.isEmpty
@@ -271,8 +273,8 @@ class BacklogTaskView: Panel, MarkdownPreviewOwner {
             )
             return
         }
-        let titleHeight = titleLabel.fittingHeight(width: width)
-        titleLabel.frame = NSRect(x: x, y: y, width: width, height: titleHeight)
+        let titleHeight = titleText.height(forWidth: width)
+        titleText.frame = NSRect(x: x, y: y, width: width, height: titleHeight)
         y += titleHeight + Dims.cardGap
         if !preview.isHidden {
             preview.frame = NSRect(x: x, y: y, width: width, height: max(0, bottom - y))

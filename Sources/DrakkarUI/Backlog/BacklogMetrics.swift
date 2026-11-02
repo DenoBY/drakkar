@@ -74,6 +74,9 @@ enum BacklogMetrics {
     static let editButtonHeight = Scale.length(30)
     /// The + of the projects: 20 square.
     static let plusButton = Scale.length(20)
+    /// The lines of several tasks: a column of 32 and a 6 gap before the title, 6 between tasks.
+    static let lineTitleIndent = Scale.length(38)
+    static let lineGap = Scale.length(6)
 
     // MARK: Text and edit
 

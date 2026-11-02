@@ -228,6 +228,27 @@ struct BacklogToolbarTests {
         )
     }
 
+    @Test("Several selected: the card says how many and lists their lines as ⌘C copies them, without the task's own")
+    func cardOfSeveral() async throws {
+        let folder = try BenchProject(name: "several")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [nil, nil, nil])
+        let screen = bench.controller.screen
+        let rows = screen.rows(bench.controller.tasks)
+        screen.selected = rows[0].number
+        screen.toggle(rows[2].number, in: bench.controller.tasks)
+        func texts() -> [String] {
+            subtree(bench.screen).compactMap { $0 as? SelectableText }.filter { !$0.isHiddenOrHasHiddenAncestor }
+                .map(\.string)
+        }
+        #expect(await eventually { texts().contains("2 tasks selected") })
+        #expect(texts().contains("\(rows[0].copyLine)\n\(rows[2].copyLine)"))
+        #expect(!texts().contains(rows[2].title))
+
+        screen.collapse()
+        #expect(await eventually { texts() == [rows[2].title] })
+    }
+
     @Test("Status and Label show once the backlog has tasks, and while a filter is set; Project does not")
     func chipsFollowTasks() async throws {
         let folder = try BenchProject(name: "chips")
