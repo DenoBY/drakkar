@@ -3,7 +3,7 @@ import DrakkarCore
 import DrakkarState
 
 /// What the card and the task over the whole area share: the title and the description, read as text and
-/// Markdown or edited together, the selects of the status and the label, the projects and Start agent.
+/// Markdown or edited together, the selects of the status and the label, the projects.
 ///
 /// Edit turns the title into a one-line field and the description into its Markdown source, both checked for
 /// spelling; ⌘↵ or Save saves, Esc or Cancel cancels and ⌘Z brings the text back; an empty title is not saved.
@@ -14,7 +14,6 @@ class BacklogTaskView: Panel, MarkdownPreviewOwner {
     let numberLabel = TextLabel("", font: BacklogType.number, color: Theme.Color.textMuted)
     let statusSelect: BacklogSelect
     let labelSelect: BacklogSelect
-    let startButton = ChromeButton("Start agent", style: .primary)
     let cancelButton = ChromeButton("Cancel", style: .secondary)
     let saveButton = ChromeButton("Save", style: .primary)
     let titleLabel: TextLabel
@@ -43,11 +42,9 @@ class BacklogTaskView: Panel, MarkdownPreviewOwner {
         projects = BacklogProjectsRow(controller: controller)
         super.init(fill: background)
         preview.owner = self
-        startButton.toolTip = "Start agent (⌘↵)"
         cancelButton.toolTip = "Cancel (Esc)"
         saveButton.toolTip = "Save (⌘↵)"
         cancelButton.textColor = Theme.Color.textPrimary
-        startButton.onPress = { [weak self] in self?.startAgent() }
         cancelButton.onPress = { [weak self] in self?.cancelEdit() }
         saveButton.onPress = { [weak self] in self?.saveEdit() }
         statusSelect.onPress = { [weak self] in self?.showStatusMenu() }
@@ -60,8 +57,8 @@ class BacklogTaskView: Panel, MarkdownPreviewOwner {
         descriptionField.onEscape = { [weak self] in self?.cancelEdit() }
         titleError.isHidden = true
         [
-            numberLabel, statusSelect, labelSelect, startButton, cancelButton, saveButton, titleLabel, titleField,
-            titleError, descriptionField, emptyDescription, preview, projects,
+            numberLabel, statusSelect, labelSelect, cancelButton, saveButton, titleLabel, titleField, titleError,
+            descriptionField, emptyDescription, preview, projects,
         ].forEach(addSubview)
     }
 
@@ -102,10 +99,6 @@ class BacklogTaskView: Panel, MarkdownPreviewOwner {
                 preview.show(page, split: false, line: nil)
             }
         }
-        let refusal = controller.startRefusal(of: task)
-        startButton.isHidden = task.status != .todo || refusal == .noRepository
-        startButton.isEnabled = refusal == nil
-        startButton.toolTip = controller.startHint(for: refusal) ?? "Start agent (⌘↵)"
         projects.show(task, isHeld: task.status == .inProgress)
         [titleLabel, preview, emptyDescription].forEach { $0.isHidden = editing }
         if !editing {
@@ -199,11 +192,6 @@ class BacklogTaskView: Panel, MarkdownPreviewOwner {
     func afterEdit() {}
 
     // MARK: - Actions
-
-    private func startAgent() {
-        guard let task else { return }
-        controller.start(task.number)
-    }
 
     private func showStatusMenu() {
         guard let task, let window else { return }

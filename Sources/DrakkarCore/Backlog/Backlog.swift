@@ -6,7 +6,7 @@ package enum BacklogError: Error, Sendable, Hashable {
     case noTask(Int)
     /// A task needs a title.
     case emptyTitle
-    /// A task goes in progress only through Start agent or an agent, never by hand.
+    /// A task goes in progress only through an agent, never by hand.
     case notByHand
     /// The task is in progress in a workspace the project lists; it leaves it by Merge or Delete.
     case heldByWorkspace(BacklogWorkspace)
@@ -31,9 +31,9 @@ package enum BacklogEvent: Sendable, Hashable {
     case batchPurged(UUID)
     /// The project `name` was added to the workspace of a folder of several repositories.
     case projectAdded(name: String, workspace: String)
-    /// The task numbered `task` is worked on in `link` now: the workspace Start agent or an agent made for
-    /// it is there. Unlike ``Backlog/take(_:link:listed:)`` it waits for the saved backlog; like it, it
-    /// leaves alone a task another listed workspace holds.
+    /// The task numbered `task` is worked on in `link` now: the workspace an agent made for it is there. Unlike
+    /// ``Backlog/take(_:link:listed:)`` it waits for the saved backlog; like it, it leaves alone a task another
+    /// listed workspace holds.
     case taken(task: Int, link: BacklogLink)
     /// The agent in the main checkout's pane `pane` went on in session `to` (`/clear`, `/resume`, a fork): its
     /// tasks follow it. A task linked to session `from` follows too, for a pane restored on launch under a new
@@ -173,8 +173,7 @@ package struct Backlog: Sendable, Hashable {
         return (tasks.remove(at: index), index)
     }
 
-    /// Puts a task in progress in a workspace or an agent's session in main: Start agent, or an agent
-    /// that takes it.
+    /// Puts a task in progress in a workspace or an agent's session in main, for an agent that takes it.
     ///
     /// The Undo of an earlier Delete is forgotten: the task is worked on anew.
     ///

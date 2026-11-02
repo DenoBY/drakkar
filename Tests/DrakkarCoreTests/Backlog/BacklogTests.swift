@@ -52,7 +52,7 @@ struct BacklogTests {
         }
     }
 
-    @Test("In progress is reached only through Start agent or an agent, never by hand")
+    @Test("In progress is reached only through an agent, never by hand")
     func notByHand() throws {
         var backlog = Backlog()
         try backlog.add(title: "Task", at: Self.now)

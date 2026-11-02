@@ -153,12 +153,8 @@ final class BacklogToolBroker {
         }
         // Read before any change: the call changes all it asks for or nothing.
         let head = update.status == .done && caller.workspace.isMain ? await self.head(of: caller) : nil
-        // Re-check after await: Start agent may have begun on the task meanwhile.
         // Read after the await: the user may have put the task in Done meanwhile.
         let wasDone = backlog.task(update.number)?.status == .done
-        if update.status == .inProgress, caller.project.isStartingBacklogTask(update.number) {
-            return .error(Self.startingMessage(update.number))
-        }
         let link =
             caller.workspace.isMain
             ? caller.project.backlogLink(of: caller.pane) : caller.project.backlogLink(of: caller.workspace)
@@ -258,11 +254,6 @@ final class BacklogToolBroker {
         return .success(known.filter(named.contains))
     }
 
-    /// Why an agent cannot take task `number`: Start agent is making its workspace.
-    static func startingMessage(_ number: Int) -> String {
-        "Drakkar is creating a workspace for task #\(number) (Start agent); the task goes in progress there."
-    }
-
     /// One sentence for the agent on why a change was refused.
     static func message(_ error: BacklogError) -> String {
         switch error {
@@ -283,9 +274,8 @@ final class BacklogToolBroker {
 }
 
 extension AgentWorkspaceBroker {
-    /// Why `create_workspaces` refuses the backlog tasks its tasks name: a number with no task, a task Start
-    /// agent is making a workspace for or in progress in another workspace, or one named twice; `nil` when
-    /// every one can go in progress.
+    /// Why `create_workspaces` refuses the backlog tasks its tasks name: a number with no task, a task in progress
+    /// in another workspace, or one named twice; `nil` when every one can go in progress.
     func backlogRefusal(of tasks: [WorkspaceTaskArguments], in project: ProjectStore) async -> String? {
         let numbers = tasks.compactMap(\.backlogTask)
         guard !numbers.isEmpty else { return nil }
@@ -295,7 +285,6 @@ extension AgentWorkspaceBroker {
         for number in numbers {
             guard seen.insert(number).inserted else { return "Task #\(number) is named by two tasks; give it to one." }
             guard let task = backlog.task(number) else { return BacklogToolBroker.message(.noTask(number)) }
-            if project.isStartingBacklogTask(number) { return BacklogToolBroker.startingMessage(number) }
             if backlog.isHeld(task), let workspace = task.link?.workspace {
                 return BacklogToolBroker.message(.heldByWorkspace(workspace))
             }

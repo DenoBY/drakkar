@@ -1,18 +1,6 @@
 import DrakkarCore
 import Foundation
 
-/// Why Start agent cannot start on a backlog task now.
-package enum BacklogStartRefusal: Sendable, Hashable {
-    /// The folder holds no repository: Start agent is not offered, the backlog still works.
-    case noRepository
-    /// A folder of several repositories whose task names no project to take.
-    case pickProjects
-    /// A workspace is being made for the task.
-    case starting
-    /// The task is in progress already.
-    case inProgress
-}
-
 extension ProjectStore {
     /// The backlog of this project's root; a member of a folder of several repositories has the folder's.
     package var rootBacklog: BacklogStore? {
@@ -49,91 +37,6 @@ extension ProjectStore {
     /// Hands an event of a workspace or a Delete to the backlog of this project's root.
     func recordInBacklog(_ event: BacklogEvent) {
         rootBacklog?.record(event)
-    }
-
-    // MARK: - Start agent
-
-    /// Why Start agent cannot start on `task` now, `nil` when it can.
-    package func backlogStartRefusal(of task: BacklogTask) -> BacklogStartRefusal? {
-        guard repository.hasRepositories else { return .noRepository }
-        if isStartingBacklogTask(task.number) { return .starting }
-        if task.status == .inProgress { return .inProgress }
-        if repository.isMultiRepo, backlogProjects(of: task).isEmpty { return .pickProjects }
-        return nil
-    }
-
-    /// True while Start agent makes a workspace for task `number`, also while "Set up workspaces for …?" asks
-    /// before it: no one else takes the task meanwhile.
-    package func isStartingBacklogTask(_ number: Int) -> Bool {
-        if rootBacklog?.starting.contains(number) == true { return true }
-        guard case .setUpWorkspaces(let question)? = (owner ?? self).dialog else { return false }
-        return question.request.backlogTask == number
-    }
-
-    /// Starts the default agent on a backlog task in a new workspace from main (Start agent).
-    ///
-    /// The workspace is named after the task's title (``BacklogNaming``), `-2`, `-3` when the name is taken
-    /// in any project it goes to; the branch type comes from the label. The agent gets the title and the
-    /// description as its first prompt in a tab that opens in the background. The task goes in progress once
-    /// the workspace is made, also when "Set up workspaces?" asks first; a creation that fails leaves it in
-    /// Todo and shows why, as New workspace does. While the workspace is made or the question asks, the task
-    /// is starting (``isStartingBacklogTask(_:)``): a second Start does nothing and agents cannot take it. A
-    /// workspace made for the task links it only when no other listed workspace holds it by then.
-    ///
-    /// - Parameter number: The task's number.
-    package func startAgent(onBacklogTask number: Int) async {
-        guard let backlog = rootBacklog else { return }
-        await backlog.load()
-        guard let task = backlog.task(number), backlogStartRefusal(of: task) == nil, backlog.beginStart(of: number)
-        else { return }
-        defer { backlog.endStart(of: number) }
-        let type = BacklogNaming.branchType(
-            for: task.label,
-            offered: app?.settings.branchTypes ?? BranchName.defaultTypes
-        )
-        let projects = backlogProjects(of: task)
-        let roots =
-            repository.isMultiRepo
-            ? chosenProjects(of: NewWorkspaceRequest(projects: projects)).map(\.project.path) : [project.root]
-        var taken: [URL: Set<String>] = [:]
-        for root in roots { taken[root] = await takenBranches(in: root) }
-        let name = BacklogNaming.name(fromTitle: task.title)
-        for attempt in 1...Self.backlogNameAttempts {
-            let candidate = BacklogNaming.name(name, attempt: attempt)
-            let branch = BranchName.compose(type: type, name: candidate)
-            if nameConflict(candidate, branch: branch, in: roots, chosen: [], takenBranches: taken) != nil { continue }
-            let request = NewWorkspaceRequest(
-                branchType: type,
-                branchName: candidate,
-                agent: .defaultAgent,
-                projects: projects,
-                task: Self.backlogPrompt(of: task),
-                createdBy: .user,
-                startsWithTask: true,
-                backlogTask: number
-            )
-            // A branch made meanwhile, in any project, sends the start on to the next name.
-            guard case .failure(let failure)? = await makeWorkspace(request, quietWhenTaken: true),
-                failure.isTakenBranch
-            else { return }
-        }
-        notice = .failure(title: "Workspace not created", detail: "Every name for \(name) is taken.")
-    }
-
-    /// How many names Start agent tries, `name` to `name-N`.
-    private static let backlogNameAttempts = 50
-
-    /// The first prompt of the agent Start agent starts: the title, then the description.
-    static func backlogPrompt(of task: BacklogTask) -> String {
-        let body = task.body.trimmingCharacters(in: .whitespacesAndNewlines)
-        return body.isEmpty ? task.title : "\(task.title)\n\n\(body)"
-    }
-
-    /// The projects of this folder of several repositories a task's chips name, in the folder's order.
-    private func backlogProjects(of task: BacklogTask) -> [GroupProject] {
-        repository.projects.filter { !$0.isRoot && task.projects.contains($0.name) }.map {
-            GroupProject(projectRoot: $0.path)
-        }
     }
 
     /// Puts the backlog task a new workspace was made for in progress there.

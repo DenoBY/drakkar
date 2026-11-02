@@ -94,27 +94,7 @@ final class BacklogController {
         screen.opened = nil
     }
 
-    // MARK: - Start agent
-
-    /// Why Start agent cannot start on `task`, `nil` when it can.
-    func startRefusal(of task: BacklogTask) -> BacklogStartRefusal? {
-        project?.backlogStartRefusal(of: task)
-    }
-
-    /// The tooltip of a Start agent that is off.
-    func startHint(for refusal: BacklogStartRefusal?) -> String? {
-        switch refusal {
-        case .pickProjects: "Pick projects first"
-        case .starting: "Creating its workspace…"
-        case .inProgress, .noRepository, nil: nil
-        }
-    }
-
-    /// Starts the default agent on a task in a new workspace; the window stays in Backlog.
-    func start(_ number: Int) {
-        guard let project, let task = task(number), task.status == .todo, startRefusal(of: task) == nil else { return }
-        Task { await project.startAgent(onBacklogTask: number) }
-    }
+    // MARK: - Where a task is worked on
 
     /// Shows where a task in progress is worked on: its workspace, or the agent's tab in main.
     func goTo(_ task: BacklogTask) {
@@ -135,8 +115,6 @@ final class BacklogController {
         case nil: return false
         }
     }
-
-    // MARK: - Where a task is worked on
 
     /// The name of the workspace a task is or was worked on in, `main` for a session in main; `nil` for none.
     func placeName(of task: BacklogTask) -> String? {
@@ -364,13 +342,8 @@ private final class BacklogArea: NSView {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let isReturn = event.keyCode == BacklogKey.enter || event.keyCode == BacklogKey.keypadEnter
         if flags == .command, isReturn {
-            if controller.screen.editing != nil {
-                (controller.screen.opened == nil ? list.taskView : full).saveEdit()
-            } else if let number = controller.screen.opened ?? controller.screen.selected {
-                controller.start(number)
-            } else {
-                return false
-            }
+            guard controller.screen.editing != nil else { return false }
+            (controller.screen.opened == nil ? list.taskView : full).saveEdit()
             return true
         }
         if flags == .command, event.shortcutCharacters == "f", controller.screen.opened == nil {
@@ -431,8 +404,8 @@ private final class BacklogStatusBar: SessionsBarView {
                 editing
                     ? editHints
                     : KeyHintLine.attributed([
-                        KeyHint("↑↓", "select"), KeyHint("↵", "open"), KeyHint("⌘↵", "start agent"),
-                        KeyHint("⌘F", "filter"), KeyHint("Esc", "clear filters"),
+                        KeyHint("↑↓", "select"), KeyHint("↵", "open"), KeyHint("⌘F", "filter"),
+                        KeyHint("Esc", "clear filters"),
                     ])
             ]
         )

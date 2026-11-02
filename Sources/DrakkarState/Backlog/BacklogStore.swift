@@ -14,8 +14,6 @@ package final class BacklogStore {
     package private(set) var backlog = Backlog()
     /// True once the saved backlog is read.
     package private(set) var isLoaded = false
-    /// The tasks whose workspace Start agent is creating; not saved.
-    package private(set) var starting: Set<Int> = []
     /// Tells whether the project lists the workspace at a normalized path: such a workspace holds its task.
     ///
     /// ``AppStore`` fills it.
@@ -171,18 +169,6 @@ package final class BacklogStore {
             return
         }
         if backlog.apply(event, listed: isListed) { save() }
-    }
-
-    /// Marks the start of a task's workspace by Start agent.
-    ///
-    /// - Returns: False while one is being created for the task already.
-    package func beginStart(of number: Int) -> Bool {
-        starting.insert(number).inserted
-    }
-
-    /// Ends the start ``beginStart(of:)`` marked, created or not.
-    package func endStart(of number: Int) {
-        starting.remove(number)
     }
 
     /// Writes what waits to be kept, such as after an agent's change or before the app quits.

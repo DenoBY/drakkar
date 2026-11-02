@@ -70,8 +70,8 @@ enum BacklogMetrics {
     static let boxGap = Scale.length(6)
     static let boxIndent = Scale.length(22)
     static let boxLine = Scale.length(18)
-    /// Start agent in the card: 30 tall.
-    static let startHeight = Scale.length(30)
+    /// Cancel and Save in the card: 30 tall.
+    static let editButtonHeight = Scale.length(30)
     /// The + of the projects: 20 square.
     static let plusButton = Scale.length(20)
 

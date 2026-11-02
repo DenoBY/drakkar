@@ -414,14 +414,6 @@ package enum WorkspaceCreationFailure: Error {
         case .refused(let error): [error.explanation, error.gitMessage].compactMap(\.self).joined(separator: " ")
         }
     }
-
-    /// True when the branch the request names exists already, here or in a project of the workspace.
-    var isTakenBranch: Bool {
-        switch self {
-        case .branchName(.taken), .branchName(.takenIn): true
-        default: false
-        }
-    }
 }
 
 /// A workspace that could not be created; the card takes the place of its row.

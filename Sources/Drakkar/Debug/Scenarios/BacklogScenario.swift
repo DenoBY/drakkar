@@ -370,7 +370,6 @@ enum BacklogScenario {
             let tab = try s.found(project.tab(for: workspace), "a tab of \(bugBranch)")
             try s.check(tab.primaryKind == .defaultAgent, "an agent tab in it", got: "a \(tab.primaryKind) tab")
             try requireTaken(1, by: workspace, in: project, backlog: backlog, s: s)
-            try s.check(backlog.starting.isEmpty, "no start under way", got: "\(backlog.starting)")
             // The window stays in Backlog; the agent's tab opens in the background.
             try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
             let label = try s.found(try row(1, in: window, s: s).accessibilityLabel(), "the label of #1's row")

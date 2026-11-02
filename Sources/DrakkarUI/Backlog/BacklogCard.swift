@@ -3,10 +3,10 @@ import DrakkarCore
 import DrakkarState
 
 /// The card of the selected task beside the list: `#31`, Status, Label and ✎; the projects; the title
-/// and the description; Start agent, or where the task is worked on.
+/// and the description; where the task is worked on.
 ///
 /// While the task is edited, Status and Label stay in the header without ✎, and Cancel and Save stand under the
-/// description's field in Start agent's place.
+/// description's field.
 final class BacklogCard: BacklogTaskView {
     private let editButton = ChromeButton(icon: .pencil, style: .toolbar)
     private let projectsCaption = TextLabel("Projects", style: DesignTokens.Text.small, color: Theme.Color.textBody)
@@ -40,7 +40,6 @@ final class BacklogCard: BacklogTaskView {
         projectsCaption.isHidden = !projects.isShown
         placeBlock.show(task, compact: false)
         placeBlock.isHidden = editing || task.status == .todo
-        startButton.isHidden = startButton.isHidden || editing
     }
 
     override var labelPlacement: PopupMenu.Placement { .belowTrailing }
@@ -103,23 +102,13 @@ final class BacklogCard: BacklogTaskView {
                 let buttonWidth = button.intrinsicContentSize.width
                 button.frame = NSRect(
                     x: buttonX,
-                    y: bottom - Dims.startHeight,
+                    y: bottom - Dims.editButtonHeight,
                     width: buttonWidth,
-                    height: Dims.startHeight
+                    height: Dims.editButtonHeight
                 )
                 buttonX += buttonWidth + Dims.headerGap
             }
-            bottom -= Dims.startHeight + Dims.cardGap
-        }
-        if !startButton.isHidden {
-            let buttonWidth = startButton.intrinsicContentSize.width
-            startButton.frame = NSRect(
-                x: left,
-                y: bottom - Dims.startHeight,
-                width: buttonWidth,
-                height: Dims.startHeight
-            )
-            bottom -= Dims.startHeight + Dims.cardGap
+            bottom -= Dims.editButtonHeight + Dims.cardGap
         }
         layoutText(x: left, top: y, width: width, bottom: bottom)
     }
@@ -193,7 +182,6 @@ final class BacklogFullView: BacklogTaskView {
         } else {
             goButton.title = "Go to workspace"
         }
-        startButton.isHidden = startButton.isHidden || editing
     }
 
     override func escape() {
@@ -224,7 +212,7 @@ final class BacklogFullView: BacklogTaskView {
         let control = Dims.barButton
         // The right end first: what is left goes to the facts, which shorten.
         var right = bounds.width - Dims.barRight
-        let buttons: [ChromeButton] = isEditing ? [saveButton, cancelButton] : [startButton, goButton, editButton]
+        let buttons: [ChromeButton] = isEditing ? [saveButton, cancelButton] : [goButton, editButton]
         for button in buttons where !button.isHidden {
             let width = button.intrinsicContentSize.width
             button.frame = NSRect(x: right - width, y: (barHeight - control) / 2, width: width, height: control)

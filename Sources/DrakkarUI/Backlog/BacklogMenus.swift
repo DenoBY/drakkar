@@ -8,8 +8,8 @@ enum BacklogMenus {
     /// Why a task its workspace holds cannot move or go: the note of the items it turns off.
     static let heldNote = "delete its workspace"
 
-    /// The right-click menu of a task's row: Open, Start agent in Todo (or where it is worked on), Move to ›,
-    /// Label ›, Delete.
+    /// The right-click menu of a task's row: Open, where it is worked on while in progress, Move to ›, Label ›,
+    /// Delete.
     static func rowMenu(for task: BacklogTask, controller: BacklogController, window: NSWindow?) -> PopupMenu {
         let number = task.number
         var open = MenuItem("Open", icon: .markdownEditor, key: "↵") { [weak controller] in controller?.open(number) }
@@ -56,45 +56,25 @@ enum BacklogMenus {
         return menu
     }
 
-    /// Start agent in new workspace for a task in Todo, Go to workspace or Go to session for one in progress;
-    /// `nil` for a done task, as its card offers no Start agent either, and in a folder without git.
+    /// Go to workspace or Go to session for a task in progress; `nil` for any other.
     private static func workItem(for task: BacklogTask, controller: BacklogController) -> MenuItem? {
-        let number = task.number
-        switch task.status {
-        case .done:
-            return nil
-        case .todo:
-            let refusal = controller.startRefusal(of: task)
-            if refusal == .noRepository { return nil }
-            let start = { [weak controller] in controller?.start(number) }
-            var item = MenuItem(
-                "Start agent in new workspace",
-                glyph: AgentKind.defaultAgent.mark,
-                key: "⌘↵",
-                action: { start() }
-            )
-            item.iconColor = AgentKind.defaultAgent.markColor
-            item.isEnabled = refusal == nil
-            item.hint = controller.startHint(for: refusal)
-            return item
-        case .inProgress:
-            let isMain: Bool
-            if case .mainSession? = task.link { isMain = true } else { isMain = false }
-            let go = { [weak controller] in controller?.goTo(task) }
-            var item = MenuItem(
-                isMain ? "Go to session" : "Go to workspace",
-                icon: isMain ? .terminal : .workspaces,
-                action: { go() }
-            )
-            item.iconColor = Theme.Color.textMuted
-            item.isEnabled = controller.canGo(to: task)
-            if isMain, !item.isEnabled { item.note = "session closed" }
-            return item
-        }
+        guard task.status == .inProgress else { return nil }
+        let isMain: Bool
+        if case .mainSession? = task.link { isMain = true } else { isMain = false }
+        let go = { [weak controller] in controller?.goTo(task) }
+        var item = MenuItem(
+            isMain ? "Go to session" : "Go to workspace",
+            icon: isMain ? .terminal : .workspaces,
+            action: { go() }
+        )
+        item.iconColor = Theme.Color.textMuted
+        item.isEnabled = controller.canGo(to: task)
+        if isMain, !item.isEnabled { item.note = "session closed" }
+        return item
     }
 
-    /// Move to › and the Status select: Todo, In progress (only through Start agent or an agent), Done; the
-    /// current one ticked, with no fill: the ✓ is enough.
+    /// Move to › and the Status select: Todo, In progress (only through an agent), Done; the current one ticked,
+    /// with no fill: the ✓ is enough.
     static func statusEntries(for task: BacklogTask, controller: BacklogController) -> [MenuEntry] {
         let number = task.number
         return BacklogStatus.allCases.map { status in
@@ -105,7 +85,7 @@ enum BacklogMenus {
             item.tick = task.status == status
             if status == .inProgress, task.status != .inProgress {
                 item.isEnabled = false
-                item.note = "Start agent"
+                item.note = "by an agent"
                 item.noteColor = Theme.Color.textDisabled
             }
             return .item(item)
