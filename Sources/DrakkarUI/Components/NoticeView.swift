@@ -2,15 +2,16 @@ import AppKit
 import DrakkarCore
 
 /// Sizes of the notice: `padding: 10px 8px 10px 14px`, an 8-point mark column, × 22, 18-point lines under the
-/// title; a history row is `padding: 6px 8px 7px` with no frame.
+/// title; a history row is `padding: 8px` with no frame, a pinned one `padding: 6px 8px 7px`.
 private enum NoticeMetrics {
     static let paddingTop = Scale.length(10)
     static let paddingLeft = Scale.length(14)
     static let paddingRight = Scale.length(8)
     static let paddingBottom = Scale.length(10)
-    static let rowPaddingTop = Scale.length(6)
+    static let rowPaddingVertical = Scale.length(8)
     static let rowPaddingSide = Scale.length(8)
-    static let rowPaddingBottom = Scale.length(7)
+    static let pinnedPaddingTop = Scale.length(6)
+    static let pinnedPaddingBottom = Scale.length(7)
     static let close: CGFloat = 22
     static let closeIcon: CGFloat = 12
     /// The title line of a notice in the stack, as tall as ×.
@@ -29,9 +30,8 @@ private enum NoticeMetrics {
     static let linkGap = Scale.length(12)
     /// Between Undo and the time it has left.
     static let timeLeftGap = Scale.length(4)
-    /// The box of the agent's mark and of `>_`, which the ring of a missed row goes round.
-    static let glyphBox: CGFloat = 12
-    static let terminalIcon: CGFloat = 12
+    /// `>_`, as wide as a dot with its ring.
+    static let terminalIcon: CGFloat = 14
     /// A text field draws its text this far in, so a link on its own line starts here to line up.
     static let labelInset: CGFloat = 2
     static let fadeDuration: TimeInterval = 0.4
@@ -41,13 +41,13 @@ private enum NoticeMetrics {
 /// links.
 ///
 /// In a window's stack it has a frame and × (`Dismiss`); as a row of the history it has no frame, the time
-/// on the right, and a ring round its mark while it is missed.
+/// on the right, and a ring round its dot while it is missed.
 package final class NoticeView: Surface {
     /// Where the notice is drawn.
     package enum Style: Equatable {
         /// In a window's stack at the bottom right.
         case stack
-        /// A row of the history: `time` on the right (`now`, `3m`), a ring round the mark while `isMissed`;
+        /// A row of the history: `time` on the right (`now`, `3m`), a ring round its dot while `isMissed`;
         /// a pinned problem has a red fill and no time.
         case historyRow(time: String?, isMissed: Bool, isPinned: Bool)
     }
@@ -219,19 +219,20 @@ package final class NoticeView: Surface {
 
     private var padding: Padding {
         typealias Dims = NoticeMetrics
-        return isRow
-            ? Padding(
-                top: Dims.rowPaddingTop,
+        if case .historyRow(_, _, let isPinned) = style {
+            return Padding(
+                top: isPinned ? Dims.pinnedPaddingTop : Dims.rowPaddingVertical,
                 left: Dims.rowPaddingSide,
                 right: Dims.rowPaddingSide,
-                bottom: Dims.rowPaddingBottom
+                bottom: isPinned ? Dims.pinnedPaddingBottom : Dims.rowPaddingVertical
             )
-            : Padding(
-                top: Dims.paddingTop,
-                left: Dims.paddingLeft,
-                right: Dims.paddingRight,
-                bottom: Dims.paddingBottom
-            )
+        }
+        return Padding(
+            top: Dims.paddingTop,
+            left: Dims.paddingLeft,
+            right: Dims.paddingRight,
+            bottom: Dims.paddingBottom
+        )
     }
 
     private var titleLineHeight: CGFloat {
@@ -423,14 +424,11 @@ package final class NoticeView: Surface {
 /// The mark before a notice's title, with the ring of a missed history row: 1.5 points of the mark's colour
 /// past a 1.5-point gap, as on tabs.
 private final class NoticeMarkView: NSView {
-    /// The view is this wide and tall, so the ring round a 12-point glyph fits inside it.
-    static let side: CGFloat = 12 + 2 * (Metrics.unseenRingGap + Metrics.unseenRingWidth)
-
-    private let ring: RGBA?
+    /// The view is this wide and tall, so a dot's ring fits inside it.
+    static let side: CGFloat = Metrics.dotLarge + 2 * (Metrics.unseenRingGap + Metrics.unseenRingWidth)
 
     init(_ mark: NoticeMark, isMissed: Bool) {
         let content: NSView
-        var ringColor: RGBA?
         switch mark {
         case .dot(let style), .pulsingDot(let style):
             let dot = StatusDotView(style, diameter: Metrics.dotLarge)
@@ -438,15 +436,12 @@ private final class NoticeMarkView: NSView {
             if isMissed { dot.unseenRing = style }
             content = dot
         case .agent(let agent):
-            let glyph = TextLabel(agent.mark, style: DesignTokens.Text.small, color: agent.markColor)
+            let glyph = TextLabel(agent.mark, style: DesignTokens.Text.heading, color: agent.markColor)
             glyph.alignment = .center
             content = glyph
-            ringColor = agent.markColor
         case .terminal:
             content = IconView(.terminal, size: NoticeMetrics.terminalIcon, color: Theme.Color.textMuted)
-            ringColor = Theme.Color.textMuted
         }
-        ring = isMissed ? ringColor : nil
         super.init(frame: NSRect(x: 0, y: 0, width: Self.side, height: Self.side))
         addSubview(content)
         let size = content is TextLabel ? content.fittingSize : content.intrinsicContentSize
@@ -467,15 +462,4 @@ private final class NoticeMarkView: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ring else { return }
-        let box = NoticeMetrics.glyphBox
-        let rect = NSRect(x: (bounds.width - box) / 2, y: (bounds.height - box) / 2, width: box, height: box)
-        let inset = -(Metrics.unseenRingGap + Metrics.unseenRingWidth / 2)
-        let path = NSBezierPath(ovalIn: rect.insetBy(dx: inset, dy: inset))
-        path.lineWidth = Metrics.unseenRingWidth
-        ring.nsColor.setStroke()
-        path.stroke()
-    }
 }

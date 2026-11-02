@@ -165,8 +165,20 @@ extension GitWorktreeManager {
                 // The folder is back where git's entry points; repair only fixes relative paths.
                 Self.trashLog.error("worktree repair failed: \(String(describing: error), privacy: .private)")
             }
+            await noteCameBack(record.original)
         }
         return failures
+    }
+
+    /// Records in the worktree's marker that it came back from the trash.
+    private func noteCameBack(_ path: URL) async {
+        do {
+            guard var marker = try await markers.read(in: path) else { return }
+            marker.cameBackFromTrash = true
+            try await markers.write(marker, in: path)
+        } catch {
+            Self.trashLog.error("Marking a restored worktree failed: \(String(describing: error), privacy: .private)")
+        }
     }
 
     package func purge(_ trashed: [TrashedWorktree], teardown: TeardownAtPurge) async -> PurgeResult {

@@ -34,7 +34,7 @@ extension ProjectStore {
     /// and is now wholly in its parent's branch, or whose changes are there (``hold(of:in:)``), shows
     /// "merged". When it is also clean, on its own branch
     /// and its tabs hold only agents that do not work, Drakkar removes it as Delete would, with Undo
-    /// (SEC-5's exception to GIT-3).
+    /// (SEC-5's exception to GIT-3); once the user brought it back from the trash, it stays.
     func scheduleMergeChecks(after refreshed: [WorkspaceModel]) {
         // A project's worktrees and branches decide the workspaces of its folder, which the folder's store checks.
         owner?.scheduleGroupMergeChecks(after: refreshed)
@@ -124,7 +124,7 @@ extension ProjectStore {
             child.markMerged(tip: merged.head, commit: merged.mergeCommit)
             noteMergedInBacklog(child, commit: merged.mergeCommit)
         }
-        guard merged.isClean, merged.isOwnBranch, onlyIdleAgents(in: child) else { return }
+        guard merged.isClean, merged.isOwnBranch, onlyIdleAgents(in: child), !child.cameBackFromTrash else { return }
         await removeMerged(merged)
     }
 
@@ -243,7 +243,7 @@ extension ProjectStore {
         await refreshGit()
         let undo = DeleteUndo(batch: batch, name: child.name)
         guard result.stopped else {
-            notice = .removedMerged(title: "\(child.name) merged into \(into) · removed", undo: undo)
+            notice = .removedMerged(title: "\(child.name) merged into \(into) · removed", into: into, undo: undo)
             return
         }
         // Nothing in the batch: nothing went to the trash.
@@ -319,7 +319,9 @@ extension ProjectStore {
             merged.workspace.markMerged(tip: merged.head, commit: merged.mergeCommit)
         }
         noteMergedInBacklog(row, commit: worktrees.lazy.compactMap(\.mergeCommit).first, wholeGroup: true)
-        guard worktrees.allSatisfy({ $0.isClean && $0.isOwnBranch }), onlyIdleAgents(in: row) else { return }
+        guard worktrees.allSatisfy({ $0.isClean && $0.isOwnBranch && !$0.workspace.cameBackFromTrash }),
+            onlyIdleAgents(in: row)
+        else { return }
         await removeMergedGroup(row, into: worktrees[0].target)
     }
 
@@ -352,7 +354,7 @@ extension ProjectStore {
         }
         let title = "\(row.name) merged into \(into) · removed"
         if case .deleted(_, _, _, _, let undo?)? = told {
-            notice = .removedMerged(title: title, undo: undo)
+            notice = .removedMerged(title: title, into: into, undo: undo)
         } else {
             notice = .done(title: title, detail: "")
         }

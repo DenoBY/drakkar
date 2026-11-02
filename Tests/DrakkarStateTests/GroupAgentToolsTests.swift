@@ -581,7 +581,7 @@ struct GroupAgentToolsTests {
         #expect(!fixture.disk.exists(group.folder))
         for member in group.members { #expect(!fixture.disk.exists(member.worktree)) }
         #expect(fixture.disk.app.workspaceGroups.isEmpty)
-        guard case .removedMerged(let title, let undo) = fixture.root.notice else {
+        guard case .removedMerged(let title, _, let undo) = fixture.root.notice else {
             Issue.record("expected the removal notice, got \(String(describing: fixture.root.notice))")
             return
         }
@@ -590,6 +590,15 @@ struct GroupAgentToolsTests {
         await fixture.root.undoMergedRemoval(undo)
         #expect(fixture.disk.exists(group.folder))
         for member in group.members { #expect(fixture.disk.exists(member.worktree)) }
+        #expect(fixture.disk.app.workspaceGroups.map(\.id) == [group.id])
+
+        // Merged, clean and idle as before, but the user brought it back: it stays.
+        fixture.root.notice = nil
+        await fixture.root.refreshGit()
+        for store in fixture.root.members { await store.refreshGit() }
+        try await Task.sleep(for: .seconds(1))
+        #expect(fixture.root.notice == nil)
+        #expect(fixture.disk.exists(group.folder))
         #expect(fixture.disk.app.workspaceGroups.map(\.id) == [group.id])
     }
 

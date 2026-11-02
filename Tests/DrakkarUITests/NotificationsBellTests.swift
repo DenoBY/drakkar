@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import Foundation
 import Testing
 
 @testable import DrakkarState
@@ -83,7 +84,7 @@ struct NotificationsBellTests {
         #expect(bell.toolTip == "Notifications")
     }
 
-    @Test("Missed notices show their count in the body colour; the bell grows leftwards, its right edge stays")
+    @Test("Missed notices turn the bell orange with their count; it grows leftwards, its right edge stays")
     func missedCount() async throws {
         let fixture = try BellFixture()
         defer { fixture.remove() }
@@ -93,7 +94,7 @@ struct NotificationsBellTests {
         let bell = try #require(fixture.bell)
         #expect(fixture.center.missedCount == 2)
         #expect(bell.title == "2")
-        #expect(bell.textColor == Theme.Color.textBody)
+        #expect(bell.textColor == Theme.Color.accentText)
         #expect(bell.frame.width > Scale.length(28))
         #expect(abs(bell.frame.maxX - (BellFixture.width - DesignTokens.Space.s8)) <= 0.5)
 
@@ -182,7 +183,7 @@ struct NotificationsBellTests {
     }
 
     /// The words of every label under `view`, top to bottom in its document.
-    private static func texts(in view: NSView) -> [String] {
+    static func texts(in view: NSView) -> [String] {
         var labels: [(y: CGFloat, text: String)] = []
         func walk(_ view: NSView) {
             if let label = view as? NSTextField, !label.stringValue.isEmpty, let superview = label.superview {
@@ -270,7 +271,192 @@ struct TitleBarLiveButtonsTests {
     }
 }
 
+@MainActor
+@Suite("The rows of the history behind the bell")
+struct NoticeHistoryRowsTests {
+    @Test("A long history opens at its top, with a line between the rows of a group and none under a header")
+    func longHistoryOpensAtTheTop() async throws {
+        let fixture = try BellFixture()
+        defer { fixture.remove() }
+        for number in 0..<30 { fixture.postMissed("Build \(number)") }
+        await fixture.settle()
+        fixture.titleBar.showNotifications()
+        await fixture.settle()
+        let menu = try fixture.openMenu()
+        let scroll = try #require(menu.subviews.compactMap { $0 as? NSScrollView }.first)
+        let content = try #require(scroll.documentView)
+        #expect(content.frame.height > scroll.contentSize.height)
+        #expect(scroll.contentView.bounds.minY == 0)
+
+        let lines = content.subviews.filter { $0 is Surface && !($0 is NoticeView) }
+        #expect(lines.count == 29)
+        let rows = content.subviews.compactMap { $0 as? NoticeView }.sorted { $0.frame.minY < $1.frame.minY }
+        #expect(rows.count == 30)
+        for line in lines {
+            #expect(line.frame.height == 1)
+            #expect(rows.contains { $0.frame.maxY == line.frame.minY })
+            #expect(rows.contains { $0.frame.minY == line.frame.maxY })
+        }
+    }
+
+    @Test("The same row twice in a row shows as one with ×2, its time the newest and its ring from either")
+    func repeatsFold() async throws {
+        let fixture = try BellFixture()
+        defer { fixture.remove() }
+        let source = fixture.tabSource()
+        fixture.postFinished(from: source)
+        fixture.postFinished(from: source)
+        fixture.postMissed("Build finished")
+        fixture.postFinished(from: source)
+        await fixture.settle()
+        fixture.titleBar.showNotifications()
+        await fixture.settle()
+        let rows = try fixture.shownRows()
+        // Something else came between the third and the first two: they stay apart.
+        #expect(rows.map(\.face.title) == ["claude finished", "Build finished", "claude finished"])
+        #expect(!NotificationsBellTests.texts(in: rows[0]).contains("×2"))
+        #expect(NotificationsBellTests.texts(in: rows[2]).contains("×2"))
+    }
+
+    @Test("A row with Undo stays a row of its own, however alike")
+    func undoDoesNotFold() async throws {
+        let fixture = try BellFixture()
+        defer { fixture.remove() }
+        let task = BacklogTask(number: 7, title: "Show the count", createdAt: Date())
+        let deleted = NoticeContent.tasksDeleted([BacklogNotice.Item(task: task, index: 0)])
+        let until = fixture.center.now + .seconds(120)
+        for _ in 0..<2 {
+            let source = fixture.bench.store.noticeSource
+            fixture.center.post(deleted, category: nil, from: source, in: nil, actionsLastUntil: until)
+        }
+        await fixture.settle()
+        fixture.titleBar.showNotifications()
+        await fixture.settle()
+        #expect(try fixture.shownRows().count == 2)
+    }
+
+    @Test("A merge and the removal of its workspace show as one row, with the removal's time and Undo")
+    func mergeTakenIn() async throws {
+        let fixture = try BellFixture()
+        defer { fixture.remove() }
+        let batch = UUID()
+        fixture.app.trash.keep([fixture.trashed(batch: batch)], batch: batch)
+        fixture.postMerge("login", into: "main")
+        fixture.postRemoval("login", into: "main", batch: batch)
+        await fixture.settle()
+        fixture.titleBar.showNotifications()
+        await fixture.settle()
+        let rows = try fixture.shownRows()
+        #expect(rows.count == 1)
+        let shown = NotificationsBellTests.texts(in: rows[0])
+        #expect(shown.contains("Merged login into main"))
+        #expect(shown.contains { $0.contains("2 commits, 5 files · workspace deleted") })
+        #expect(rows[0].face.actions.map(\.title) == ["Undo", "View in Git log"])
+    }
+
+    @Test("A merge of another workspace or target stays its own row beside a removal")
+    func otherMergeStays() async throws {
+        let fixture = try BellFixture()
+        defer { fixture.remove() }
+        fixture.postMerge("login", into: "develop")
+        fixture.postMerge("signup", into: "main")
+        fixture.postRemoval("login", into: "main", batch: UUID())
+        await fixture.settle()
+        fixture.titleBar.showNotifications()
+        await fixture.settle()
+        let titles = try fixture.shownRows().map(\.face.title)
+        #expect(titles == ["login merged into main · removed", "Merged signup into main", "Merged login into develop"])
+    }
+
+    @Test("A failed removal stays its own row beside the merge")
+    func notRemovedStays() async throws {
+        let fixture = try BellFixture()
+        defer { fixture.remove() }
+        fixture.postMerge("login", into: "main")
+        let failure = ProjectNotice.failure(
+            title: "login merged into main · not removed",
+            detail: "Delete it from Review."
+        )
+        fixture.center.post(.project(failure), category: nil, from: fixture.bench.store.noticeSource, in: nil)
+        await fixture.settle()
+        fixture.titleBar.showNotifications()
+        await fixture.settle()
+        #expect(try fixture.shownRows().count == 2)
+    }
+}
+
 extension BellFixture {
+    /// The open history.
+    func openMenu() throws -> NoticeHistoryMenu {
+        let host = try #require(OverlayHost.of(window))
+        return try #require(host.subviews.compactMap { $0 as? NoticeHistoryMenu }.first)
+    }
+
+    /// The rows of the open history, top to bottom.
+    func shownRows() throws -> [NoticeView] {
+        let scroll = try #require(try openMenu().subviews.compactMap { $0 as? NSScrollView }.first)
+        let content = try #require(scroll.documentView)
+        return content.subviews.compactMap { $0 as? NoticeView }.sorted { $0.frame.minY < $1.frame.minY }
+    }
+
+    /// A record of a workspace in the trash; Undo is only offered, never run.
+    func trashed(batch: UUID) -> TrashedWorktree {
+        TrashedWorktree(
+            entry: "entry",
+            originalPath: "/tmp/login",
+            trashFolder: "/tmp/.trash",
+            projectRoot: "/tmp",
+            commonDir: "/tmp/.git",
+            gitdirID: "login",
+            branch: "login",
+            branchTip: nil,
+            deleteBranch: nil,
+            deletedAt: Date(),
+            batch: batch,
+            sequence: 0
+        )
+    }
+
+    /// A source of a tab of the project.
+    func tabSource() -> NoticeSource {
+        var source = bench.store.noticeSource
+        source.tab = UUID()
+        source.tabTitle = "files-ignored-color"
+        return source
+    }
+
+    /// Posts `claude finished` of the tab of `source` into the history.
+    func postFinished(from source: NoticeSource) {
+        let state = AgentStateNotice(kind: .finished, place: "drakkar", body: "Finished")
+        center.post(.agent(state), category: .finished, from: source, in: nil)
+    }
+
+    /// Posts the notice of a merge of `name` into the history.
+    func postMerge(_ name: String, into target: String) {
+        let merged = ReviewNotice.merged(
+            name: name,
+            target: target,
+            commits: 2,
+            files: 5,
+            workspaceDeleted: false,
+            stash: nil,
+            undo: nil,
+            agentFiles: 0,
+            deletesAfterTurn: false
+        )
+        center.post(.review(merged), category: nil, from: bench.store.noticeSource, in: nil)
+    }
+
+    /// Posts the notice of the removal of the merged workspace `name` into the history.
+    func postRemoval(_ name: String, into target: String, batch: UUID) {
+        let removal = ProjectNotice.removedMerged(
+            title: "\(name) merged into \(target) · removed",
+            into: target,
+            undo: DeleteUndo(batch: batch, name: name)
+        )
+        center.post(.project(removal), category: nil, from: bench.store.noticeSource, in: nil)
+    }
+
     /// The view a click at the middle of `view` lands on.
     func hit(on view: NSView) throws -> NSView? {
         try hit(at: middle(of: view))

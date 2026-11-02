@@ -46,6 +46,7 @@ enum Scenarios {
         ("tab-rows", TabRowsScenario.scenario),
         ("language-server", LanguageServerScenario.scenario),
         ("workspace-settings", WorkspaceSettingsScenario.scenario),
+        ("notice-history", NoticeHistoryScenario.scenario),
         ("merge-tool", MergeToolScenario.scenario),
         ("agent-status", AgentStatusScenario.scenario),
         ("agent-waits-workspaces", WorkspaceWaitScenario.scenario),

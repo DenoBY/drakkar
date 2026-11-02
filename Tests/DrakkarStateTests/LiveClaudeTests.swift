@@ -384,7 +384,7 @@ struct LiveClaudeTests {
         )
         await project.refreshGit()
         #expect(await eventuallyOnDisk { project.notice != nil })
-        guard case .removedMerged(let title, let undo) = project.notice else {
+        guard case .removedMerged(let title, _, let undo) = project.notice else {
             Issue.record("expected the removal notice, got \(String(describing: project.notice))")
             return
         }

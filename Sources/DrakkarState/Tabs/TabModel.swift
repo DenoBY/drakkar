@@ -259,6 +259,8 @@ package final class WorkspaceModel: Identifiable {
     /// The marker id of the workspace it was made from; `nil` for one made from the main checkout or
     /// before markers kept it.
     var markerParentID: UUID?
+    /// True once it came back from the trash: Drakkar no longer removes it by itself when it is merged.
+    private(set) var cameBackFromTrash = false
     /// The id of its own marker, `nil` until the inventory lists it.
     var markerID: UUID?
     /// The branch its marker says it was made on, `nil` without a marker.
@@ -449,6 +451,7 @@ package final class WorkspaceModel: Identifiable {
         if markerID != marker.id { markerID = marker.id }
         if markerBranch != marker.branch { markerBranch = marker.branch }
         if markerParentID != marker.parentID { markerParentID = marker.parentID }
+        if cameBackFromTrash != marker.cameBackFromTrash { cameBackFromTrash = marker.cameBackFromTrash }
         update(origin: WorkspaceOrigin(marker: marker))
     }
 

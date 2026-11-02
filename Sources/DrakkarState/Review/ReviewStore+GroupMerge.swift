@@ -930,6 +930,7 @@ extension ReviewStore {
         // An agent's workspace goes once merged and idle (``ProjectStore/scheduleMergeChecks(after:)``).
         answered.deletesByItself =
             !deleteAfter && workspace.createdBy == .agent && answered.isMerged && !answered.deleted
+            && project?.groupMembers(of: workspace).contains { $0.worktree.cameBackFromTrash } != true
         return answered
     }
 

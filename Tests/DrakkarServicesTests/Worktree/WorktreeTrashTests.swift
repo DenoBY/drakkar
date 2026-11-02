@@ -117,6 +117,8 @@ struct WorktreeTrashTests {
         #expect(try await fixture.inventoryPaths() == ["repo", workspace.path.lastPathComponent])
         let status = try await TempRepository.client.status(in: workspace.path)
         #expect(status.branch == branch)
+        let marker = try await fixture.manager.markers.read(in: workspace.path)
+        #expect(marker?.cameBackFromTrash == true)
     }
 
     @Test("Purge erases the folder, drops git's entry and deletes the branch as chosen")

@@ -73,6 +73,11 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     package var groupPortBase: Int?
     /// How many ports the block of the workspace of several repositories holds.
     package var groupPortCount: Int?
+    /// True once the worktree came back from the trash.
+    ///
+    /// The user wants it, so Drakkar no longer removes it by itself when it is merged. Markers written before the
+    /// field read as false.
+    package var cameBackFromTrash = false
 
     /// The marker format this version of Drakkar writes.
     package static let currentVersion = 1
@@ -138,6 +143,7 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         groupID = try container.decodeIfPresent(UUID.self, forKey: .groupID)
         task = try container.decodeIfPresent(String.self, forKey: .task)
         createdBy = try container.decodeIfPresent(WorkspaceCreator.self, forKey: .createdBy) ?? .user
+        cameBackFromTrash = try container.decodeIfPresent(Bool.self, forKey: .cameBackFromTrash) ?? false
         agentName = try container.decodeIfPresent(String.self, forKey: .agentName)
         sessionID = try container.decodeIfPresent(String.self, forKey: .sessionID)
         paneID = try container.decodeIfPresent(String.self, forKey: .paneID)

@@ -27,7 +27,7 @@ extension AppStore: NoticeDomain {
             if case .agentSaved(let change) = notice.kind { canRevertWorkspaceSettings(change) } else { true }
         case .teardown(let notice):
             notice.kind != .failed || failedTeardownEntries.contains { $0.recordFile == notice.entry.recordFile }
-        case .project(.removedMerged(_, let undo)), .project(.removedCopies(_, _, let undo)):
+        case .project(.removedMerged(_, _, let undo)), .project(.removedCopies(_, _, let undo)):
             trash.holds(undo.batch)
         case .review(let notice):
             Self.trashUndo(of: notice).map(trash.holds) ?? true

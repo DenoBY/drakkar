@@ -84,7 +84,7 @@ enum MergedChildScenario {
     }
 
     /// The project window and the parent workspace whose claude makes the children.
-    private struct Place {
+    struct Place {
         let repo: URL
         let window: NSWindow
         let project: ProjectStore
@@ -92,7 +92,7 @@ enum MergedChildScenario {
     }
 
     /// A child workspace with its tab and claude.
-    private struct Child {
+    struct Child {
         let workspace: WorkspaceModel
         let tab: TabModel
         let agent: PaneModel
@@ -100,7 +100,7 @@ enum MergedChildScenario {
 
     /// The parent's claude calls `create_workspaces` for `name`: a child workspace with the skill as the
     /// parent has it and a tab of its own claude, laid out in the strip.
-    private static func makeChild(_ name: String, in place: Place, s: ScenarioContext) async throws -> Child {
+    static func makeChild(_ name: String, in place: Place, s: ScenarioContext) async throws -> Child {
         let (window, project) = (place.window, place.project)
         var made: Child?
         try await s.step("claude calls create_workspaces for \(name)", within: .seconds(30)) {

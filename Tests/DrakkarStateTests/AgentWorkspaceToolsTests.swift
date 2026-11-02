@@ -561,7 +561,7 @@ struct AgentWorkspaceToolsTests {
         #expect(!project.workspaces.contains { $0 === child })
         #expect(!fixture.disk.exists(path))
         #expect(project.tabs(for: child).isEmpty)
-        guard case .removedMerged(let title, let undo) = project.notice else {
+        guard case .removedMerged(let title, _, let undo) = project.notice else {
             Issue.record("expected the removal notice, got \(String(describing: project.notice))")
             return
         }
@@ -577,6 +577,16 @@ struct AgentWorkspaceToolsTests {
         )
         #expect(project.tabs(for: restored).contains { $0 === tab })
         #expect(tab.agentPane?.status == .stopped)
+
+        // Merged, clean and idle as before, but the user brought it back: it stays, here and after a relaunch.
+        project.notice = nil
+        project.scheduleMergeChecks(after: [restored])
+        await project.refreshGit()
+        try await Task.sleep(for: .seconds(1))
+        #expect(project.notice == nil)
+        #expect(fixture.disk.exists(path))
+        #expect(project.workspaces.contains { $0 === restored })
+        #expect(restored.isMerged)
     }
 
     @Test("Of a child's two retired agents one resumes in the parent; its Delete and Undo touch only that one")

@@ -107,7 +107,9 @@ struct TrashEndToEndTests {
         #expect(try await disk.git("status", "--porcelain", in: path).isEmpty)
         #expect(try await tip("feature/undo", in: repo, disk: disk) == head)
         let restored = try #require(try await WorktreeMarkerStore(git: disk.client).read(in: path))
-        #expect(restored == marker)
+        var expected = marker
+        expected.cameBackFromTrash = true
+        #expect(restored == expected)
         let model = try #require(project.workspaces.first { PathKey.normalized($0.path) == PathKey.normalized(path) })
         #expect(model.kind == .workspace)
         #expect(model.branch == "feature/undo")

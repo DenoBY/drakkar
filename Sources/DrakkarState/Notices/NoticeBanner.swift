@@ -78,7 +78,7 @@ extension NoticeContent {
         switch notice {
         case .gitInitialized(let branch): ("Initialized git", "Branch \(branch) · nothing committed yet")
         case .failure(let title, let detail), .done(let title, let detail): (title, detail)
-        case .removedMerged(let title, _): (title, nil)
+        case .removedMerged(let title, _, _): (title, nil)
         case .removedCopies(let title, let detail, _): (title, detail)
         case .fileRename(let outcome): (outcome.title, outcome.text)
         }

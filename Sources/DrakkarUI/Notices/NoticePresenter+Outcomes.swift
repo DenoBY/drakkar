@@ -53,7 +53,7 @@ extension NoticePresenter {
             face = NoticeFace(mark: .dot(.error), title: title, text: detail)
         case .done(let title, let detail):
             face = NoticeFace(mark: .dot(.done), title: title, text: detail)
-        case .removedMerged(let title, let undo):
+        case .removedMerged(let title, _, let undo):
             face = NoticeFace(mark: .dot(.done), title: title)
             face.links = links(undoRemoval(undo, in: project, of: notice), of: notice, inHistory)
         case .removedCopies(let title, let detail, let undo):
@@ -195,14 +195,44 @@ extension NoticePresenter {
                 outcome
         else { return NoticeFace(mark: .dot(.done), title: "") }
         var text = Self.mergedDetail(commits: commits, files: files, deleted: deleted, later: later, stash: stash)
-        // The agent files the merge carried; none, no words.
-        if agentFiles > 0 { text += " · synced files updated: \(agentFiles)" }
+        text += Self.carriedDetail(agentFiles)
         // A workspace the merge deleted comes back with the same Undo as after Delete; the merge stays.
         if let review, let undo { actions.append(undoDelete(undo, review: review, of: notice)) }
-        if let project {
-            actions.append(open("View in Git log", of: notice) { project.isGitLogOpen = true })
-        }
+        if let project { actions.append(viewInGitLog(project, of: notice)) }
         return NoticeFace(mark: .dot(.done), title: "Merged \(name) into \(target)", text: text)
+    }
+
+    /// The agent files a merge carried, after its detail; none, no words.
+    private static func carriedDetail(_ agentFiles: Int) -> String {
+        agentFiles > 0 ? " · synced files updated: \(agentFiles)" : ""
+    }
+
+    private func viewInGitLog(_ project: ProjectStore, of notice: Notice) -> NoticeAction {
+        open("View in Git log", of: notice) { project.isGitLogOpen = true }
+    }
+
+    /// The one history row of a merge and of the removal of its workspace that followed: what `Merged … into
+    /// main` shows when the merge deleted the workspace, its Undo that of the removal.
+    ///
+    /// - Parameters:
+    ///   - merge: The notice of the merge.
+    ///   - removal: The notice of the removal.
+    /// - Returns: The row's face; `nil` for notices of other kinds.
+    func mergeRemovedFace(merge: Notice, removal: Notice) -> NoticeFace? {
+        guard
+            case .review(.merged(_, _, let commits, let files, _, let stash, _, let agentFiles, _)) = merge.content,
+            case .project(.removedMerged(_, _, let undo)) = removal.content
+        else { return nil }
+        let project = project(of: merge)
+        var face = face(of: merge, inHistory: true)
+        let deleted = !removal.isUndone
+        face.text =
+            Self.mergedDetail(commits: commits, files: files, deleted: deleted, later: false, stash: stash)
+            + Self.carriedDetail(agentFiles)
+        face.links =
+            links(undoRemoval(undo, in: project, of: removal), of: removal, true)
+            + links(project.map { [viewInGitLog($0, of: merge)] } ?? [], of: merge, true)
+        return face
     }
 
     /// `ws-3 deleted` with Show full output of a failed teardown and Undo.
