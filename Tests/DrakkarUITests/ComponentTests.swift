@@ -352,6 +352,45 @@ func paneCountFit() {
     #expect(fit(37) == .hidden)
 }
 
+@Test("A tab row gives way in order: the background work, the meter, the name; 2 panes is never bare beside the work")
+func tabRowFit() {
+    func fit(
+        _ available: CGFloat,
+        meter: CGFloat = 0,
+        background: CGFloat = 0,
+        panes: (CGFloat, CGFloat) = (0, 0)
+    ) -> TabRowFit {
+        TabRowFit.choose(
+            available: available,
+            name: 50,
+            minName: 20,
+            meter: meter,
+            background: background,
+            panesFull: panes.0,
+            panesShort: panes.1
+        )
+    }
+    func expected(meter: Bool = false, background: Bool = false, panes: CountFit = .hidden) -> TabRowFit {
+        TabRowFit(showsMeter: meter, showsBackground: background, panes: panes)
+    }
+    // The meter goes as a whole when it leaves the name less than `minName`.
+    #expect(fit(80, meter: 60) == expected(meter: true))
+    #expect(fit(79, meter: 60) == expected())
+    // The background work needs the whole name beside it, past the meter.
+    #expect(fit(170, meter: 60, background: 60) == expected(meter: true, background: true))
+    #expect(fit(169, meter: 60, background: 60) == expected(meter: true))
+    // With the meter gone, nothing else stays either.
+    #expect(fit(79, meter: 60, background: 60, panes: (60, 18)) == expected())
+    // Beside the work `2 panes` stays whole or goes, and whichever goes first is the work.
+    #expect(fit(170, background: 60, panes: (60, 18)) == expected(background: true, panes: .full))
+    #expect(fit(169, background: 60, panes: (60, 18)) == expected(background: true))
+    #expect(fit(110, background: 60, panes: (60, 18)) == expected(background: true))
+    #expect(fit(100, background: 70, panes: (40, 18)) == expected(panes: .full))
+    // Without the work the count is cut down as before.
+    #expect(fit(100, panes: (60, 18)) == expected(panes: .short))
+    #expect(fit(37, panes: (60, 18)) == expected())
+}
+
 @Test("A narrow row drops its optional text before the name is cut")
 func optionalTextFit() {
     #expect(OptionalTextFit.keeps(name: 80, others: 30, optional: 60, available: 170))

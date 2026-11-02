@@ -157,4 +157,86 @@ struct SidebarGridTests {
         #expect(dot.minX == column)
         #expect(claudeCount.maxX == column - Grid.countsGap)
     }
+
+    /// A tab row of one agent pane `status`, named `title`, laid out `rowWidth` wide.
+    private func agentRow(
+        _ status: AgentStatus = .idle,
+        title: String = "claude",
+        context: Int? = nil,
+        isCurrent: Bool = false,
+        rowWidth: CGFloat
+    ) -> TabRowView {
+        let folder = URL(filePath: "/tmp/repo", directoryHint: .isDirectory)
+        let tab = TabModel(workspacePath: folder)
+        let pane = PaneModel(kind: .claude, directory: folder)
+        pane.status = status
+        tab.add(pane, beside: nil, axis: .sideBySide)
+        let row = TabRowView()
+        row.show(tab: tab, title: title, isCurrent: isCurrent, context: context.flatMap(ContextMeter.init(percent:)))
+        row.frame = NSRect(x: 0, y: 0, width: rowWidth, height: 26)
+        row.layoutSubtreeIfNeeded()
+        return row
+    }
+
+    /// The visible text label of `row` reading `text`.
+    private func label(_ text: String, in row: NSView) -> NSTextField? {
+        func all(_ view: NSView) -> [NSView] { view.subviews + view.subviews.flatMap(all) }
+        return all(row).compactMap { $0 as? NSTextField }.first { $0.stringValue == text && !$0.isHidden }
+    }
+
+    private func meter(in row: NSView) -> ContextMeterView? {
+        row.subviews.compactMap { $0 as? ContextMeterView }.first { !$0.isHidden }
+    }
+
+    /// The tooltip of the status column of `row`.
+    private func statusHint(_ row: NSView) -> String? {
+        row.subviews.compactMap { $0 as? StatusWordView }.first?.toolTip
+    }
+
+    @Test(
+        "The context meter stays while the name keeps three letters: from 208 at 81%, 210 at 53%, whatever its level",
+        arguments: [(81, 208.0), (53, 210.0)]
+    )
+    func meterGivesWay(percent: Int, rowWidth: CGFloat) throws {
+        let kept = agentRow(context: percent, rowWidth: rowWidth)
+        let name = try #require(label("claude", in: kept))
+        #expect(meter(in: kept) != nil)
+        #expect(name.frame.width >= 21)
+        #expect(statusHint(kept) == "idle")
+
+        let gone = agentRow(context: percent, rowWidth: rowWidth - 1)
+        #expect(meter(in: gone) == nil)
+        #expect(statusHint(gone) == "idle · Context \(percent)% full")
+        let wholeName = try #require(label("claude", in: gone))
+        #expect(wholeName.frame.width >= wholeName.fittingSize.width)
+    }
+
+    @Test("The background work stands 8 before the dot, in caption, with only the word after the dot")
+    func backgroundWorkBeforeTheDot() throws {
+        typealias Grid = SidebarGridMetrics
+        let row = agentRow(.waiting(agents: 1), rowWidth: width)
+        let column = width - Grid.rightPadding - Grid.statusColumn
+        let work = try #require(label("1 agent", in: row))
+        #expect(work.frame.maxX == column - Grid.countsGap)
+        #expect(work.font == DesignTokens.Text.caption.nsFont)
+        #expect(label("waiting", in: row) != nil)
+        #expect(label("waiting · 1 agent", in: row) == nil)
+        #expect(statusHint(row) == "waiting · 1 agent")
+    }
+
+    @Test("The background work goes as soon as the name would be cut; its tooltip stays")
+    func backgroundWorkGivesWay() {
+        let row = agentRow(.waiting(agents: 1), title: "a tab with a rather long name", rowWidth: width)
+        #expect(label("1 agent", in: row) == nil)
+        #expect(label("waiting", in: row) != nil)
+        #expect(statusHint(row) == "waiting · 1 agent")
+    }
+
+    @Test("On the selected row the background work is body text; muted fails on the selection")
+    func backgroundWorkOnTheSelection() throws {
+        let plain = try #require(label("1 agent", in: agentRow(.waiting(agents: 1), rowWidth: width)))
+        let lit = try #require(label("1 agent", in: agentRow(.waiting(agents: 1), isCurrent: true, rowWidth: width)))
+        #expect(plain.textColor == Theme.Color.textMuted.nsColor)
+        #expect(lit.textColor == Theme.Color.textBody.nsColor)
+    }
 }

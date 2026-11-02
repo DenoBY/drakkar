@@ -83,7 +83,7 @@ enum AgentStatusScenario {
         }
         try await s.step("Look at the tab row, the status bar and the dots") {
         } expect: {
-            _ = try s.ui.label("waiting · 2 agents", in: window)
+            try tabRow(says: "2 agents", in: window, s: s)
             _ = try s.ui.label("○ 1 waiting", in: window)
             let rings = s.ui.views(in: window).compactMap { $0 as? StatusDotView }.filter { $0.style == .workingRing }
             // The tab in the strip, its row, the YOUR BRANCH row and the project tab; the rail's Workspaces has
@@ -123,7 +123,7 @@ enum AgentStatusScenario {
         }
         try await s.step("Look at the tab row") {
         } expect: {
-            _ = try s.ui.label("waiting · 1 agent", in: window)
+            try tabRow(says: "1 agent", in: window, s: s)
             try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.waiting(agents: 1), "the agent's status")
         }
 
@@ -139,7 +139,7 @@ enum AgentStatusScenario {
         await waitForServerCheck()
         try await s.step("Look at the tab row while a2 waits for its tests") {
         } expect: {
-            _ = try s.ui.label("waiting · 1 agent", in: window)
+            try tabRow(says: "1 agent", in: window, s: s)
             try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.waiting(agents: 1), "the agent's status")
             let finished = s.ui.labels("claude finished", in: window)
             try s.check(finished.isEmpty, "no Finished while a2 waits", got: "\(finished.count) notices")
@@ -156,7 +156,7 @@ enum AgentStatusScenario {
         }
         try await s.step("Look at the tab row, the status bar and the dots while the shell runs") {
         } expect: {
-            _ = try s.ui.label("waiting · 1 shell", in: window)
+            try tabRow(says: "1 shell", in: window, s: s)
             _ = try s.ui.label("○ 1 waiting", in: window)
             try ScenarioCheckFailure.requireEqual(
                 agent.status,
@@ -363,7 +363,7 @@ enum AgentStatusScenario {
                 AgentStatus.done,
                 "the event of tab 2"
             )
-            let waiting = s.ui.labels("waiting · 1 shell", in: window) + s.ui.labels("○ 1 waiting", in: window)
+            let waiting = tabRowLabels("1 shell", in: window, s: s) + s.ui.labels("○ 1 waiting", in: window)
             try s.check(waiting.isEmpty, "nothing waits for the server", got: "\(waiting.count) labels")
         }
         await s.shot("server-done", of: window)
@@ -400,7 +400,7 @@ enum AgentStatusScenario {
         }
         try await s.step("Look at tab 1's row while a3's monitor runs") {
         } expect: {
-            _ = try s.ui.label("waiting · 1 agent", in: window)
+            try tabRow(says: "1 agent", in: window, s: s)
             try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.waiting(agents: 1), "the agent's status")
             let notices = s.app.store.notices.filter { $0.tabID == first.id }
             try s.check(notices.isEmpty, "no notice of tab 1", got: "\(notices.map(\.body))")
@@ -415,7 +415,7 @@ enum AgentStatusScenario {
                 sawDeadlineFinished = true
             }
             try ScenarioCheckFailure.requireEqual(agent.displayStatus, AgentStatus.done, "the status of tab 1")
-            let waiting = s.ui.labels("waiting · 1 agent", in: window)
+            let waiting = tabRowLabels("1 agent", in: window, s: s)
             try s.check(waiting.isEmpty, "nothing waits for the monitor", got: "\(waiting.count) labels")
         }
         await s.shot("monitor-deadline-done", of: window)
@@ -429,6 +429,22 @@ enum AgentStatusScenario {
     ///
     /// - Returns: The server's command, as `background_tasks` lists it.
     @MainActor
+    /// The labels on a tab's row reading `text`.
+    private static func tabRowLabels(_ text: String, in window: NSWindow, s: ScenarioContext) -> [NSTextField] {
+        let rows = s.ui.views(in: window).compactMap { $0 as? TabRowView }
+        return s.ui.labels(text, in: window).filter { label in rows.contains { label.isDescendant(of: $0) } }
+    }
+
+    /// Checks a tab's row says `waiting` by its dot and `work` before it.
+    private static func tabRow(says work: String, in window: NSWindow, s: ScenarioContext) throws {
+        let rows = s.ui.views(in: window).compactMap { $0 as? TabRowView }
+        let saying = rows.filter { row in
+            !s.ui.labels(work, in: window).filter { $0.isDescendant(of: row) }.isEmpty
+                && !s.ui.labels("waiting", in: window).filter { $0.isDescendant(of: row) }.isEmpty
+        }
+        try s.check(!saying.isEmpty, "a tab's row says waiting and \(work)", got: s.ui.summary(of: window))
+    }
+
     private static func startServer(for pane: PaneModel, in repo: URL, s: ScenarioContext) throws -> String {
         let command = """
             /usr/bin/python3 -c 'import os, socket, time

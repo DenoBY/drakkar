@@ -474,6 +474,54 @@ package enum CountFit: Equatable {
     }
 }
 
+/// What a tab row keeps on a narrow sidebar besides its status, which always stays.
+///
+/// They give way in order: the background work, the context meter, the name. Widths include the gap before
+/// each; a width of 0 means the row has no such thing.
+package struct TabRowFit: Equatable {
+    package var showsMeter: Bool
+    package var showsBackground: Bool
+    package var panes: CountFit
+
+    package init(showsMeter: Bool, showsBackground: Bool, panes: CountFit) {
+        self.showsMeter = showsMeter
+        self.showsBackground = showsBackground
+        self.panes = panes
+    }
+
+    /// Chooses what stays on a row with `available` points from the name's start to the status column.
+    ///
+    /// The meter goes as a whole once it leaves the name less than `minName`, about three letters, and takes
+    /// the rest with it. The background work stays only while the whole name fits; beside it `2 panes` is
+    /// never cut down to a bare `2`.
+    package static func choose(
+        available: CGFloat,
+        name: CGFloat,
+        minName: CGFloat,
+        meter: CGFloat,
+        background: CGFloat,
+        panesFull: CGFloat,
+        panesShort: CGFloat
+    ) -> TabRowFit {
+        guard meter == 0 || available - meter >= min(minName, name) else {
+            return TabRowFit(showsMeter: false, showsBackground: false, panes: .hidden)
+        }
+        let room = available - meter
+        let hasPanes = panesFull > 0
+        guard background > 0 else {
+            let panes =
+                hasPanes
+                ? CountFit.choose(available: room, name: name, minName: minName, full: panesFull, short: panesShort)
+                : .hidden
+            return TabRowFit(showsMeter: meter > 0, showsBackground: false, panes: panes)
+        }
+        let showsBackground = name + background <= room
+        let before = name + (showsBackground ? background : 0)
+        let panes: CountFit = hasPanes && before + panesFull <= room ? .full : .hidden
+        return TabRowFit(showsMeter: meter > 0, showsBackground: showsBackground, panes: panes)
+    }
+}
+
 /// A row that stands under a workspace and moves in with it when that workspace is a child.
 @MainActor
 protocol DepthIndented: AnyObject {
@@ -481,7 +529,7 @@ protocol DepthIndented: AnyObject {
     var depthIndent: CGFloat { get set }
 }
 
-/// A tab row under YOUR BRANCH: `❯ shell  2 panes`, `✻ claude  ▬ 53%  ● working`.
+/// A tab row under YOUR BRANCH: `❯ shell  2 panes`, `✻ claude  ▬ 53%  1 agent  ● waiting`.
 package final class TabRowView: Surface, DepthIndented {
     var onOpen: (() -> Void)?
     var depthIndent: CGFloat = 0 {
@@ -489,19 +537,27 @@ package final class TabRowView: Surface, DepthIndented {
     }
     private let glyph = TextLabel("", font: Typography.glyph, color: Theme.Color.textMuted)
     private let name = TextLabel("", font: Typography.row, color: Theme.Color.textBody)
+    /// The first letters of the name: how much of it the row keeps showing.
+    private let nameStart = TextLabel("", font: Typography.row, color: Theme.Color.textBody)
     private let trailing = StatusWordView(diameter: Metrics.dotMedium)
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    /// What the agent waits on, before the dot: `1 agent · 1 shell`.
+    private let backgroundWork = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     /// The tab's context meter, before the status word.
     private let contextMeter = ContextMeterView()
+    private var context: ContextMeter?
     private var countText = ""
     private var shortCountText = ""
+    /// The whole status word, for the status column's tooltip.
+    private var statusWord = ""
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
         glyph.alignment = .center
         showsPointingHand = true
         contextMeter.isHidden = true
-        [glyph, name, trailing, count, contextMeter].forEach(addSubview)
+        backgroundWork.isHidden = true
+        [glyph, name, trailing, count, backgroundWork, contextMeter].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -512,23 +568,30 @@ package final class TabRowView: Surface, DepthIndented {
     /// Shows `tab` named `title`; `context` is its meter, `nil` under 50%; `unseen`, an event of its
     /// agent the user has not seen, rings the dot in its colour.
     func show(tab: TabModel, title: String, isCurrent: Bool, context: ContextMeter?, unseen: AgentStatus? = nil) {
-        contextMeter.isHidden = context == nil
+        self.context = context
         if let context { contextMeter.show(context) }
         glyph.stringValue = tab.primaryKind.mark
         glyph.color = tab.primaryKind.markColor
         name.stringValue = title
+        nameStart.stringValue = String(title.prefix(3))
         background = isCurrent ? Theme.Color.surfaceSelected : nil
+        let quiet = isCurrent ? Theme.Color.textBody : Theme.Color.textMuted
+        count.color = quiet
+        backgroundWork.color = quiet
         let panes = tab.orderedPanes.count
         countText = panes > 1 ? "\(panes) panes" : ""
         shortCountText = panes > 1 ? "\(panes)" : ""
         if let pane = tab.statusPane {
             trailing.isHidden = false
             let status = pane.displayStatus
-            let color =
-                status.isFailure ? Theme.Color.textBody : (isCurrent ? Theme.Color.textBody : Theme.Color.textMuted)
-            trailing.show(status, word: pane.statusWord, color: color, unseen: unseen)
+            let parts = pane.statusParts
+            statusWord = parts.joined
+            backgroundWork.stringValue = parts.background ?? ""
+            trailing.show(status, word: parts.word, color: status.isFailure ? Theme.Color.textBody : quiet, unseen: unseen)
         } else {
             trailing.isHidden = true
+            statusWord = ""
+            backgroundWork.stringValue = ""
         }
         needsLayout = true
     }
@@ -538,59 +601,94 @@ package final class TabRowView: Surface, DepthIndented {
         typealias Grid = SidebarGridMetrics
         let height = bounds.height
         place(glyph, x: depthIndent + Grid.iconX(level: 1), height: height, width: Grid.iconColumn)
-        let gap = DesignTokens.Space.s8
+        let gap = Grid.countsGap
         let hasStatus = !trailing.isHidden
         var right = bounds.width - Grid.rightPadding
         if hasStatus {
             // The dot starts the status column, so the dots of tabs and copies stand one under another.
             let width = Grid.statusWidth(trailing.intrinsicContentSize.width)
             trailing.frame = NSRect(x: right - width, y: 0, width: width, height: height)
-            right -= width + Grid.countsGap
+            right -= width + gap
         }
-        // The meter and the status keep their place in a narrow sidebar: the count and the name give way.
-        let meterWidth = contextMeter.isHidden ? 0 : contextMeter.fittingWidth + gap
         let nameX = depthIndent + Grid.nameX(level: 1)
-        count.isHidden = true
-        if !countText.isEmpty {
-            // "2 panes" stands 8 before the dot, as `+N −M` on a copy's row; without a status it is the
-            // word of the status column, where `working` starts after the dot.
-            let dotSlot = Metrics.dotMedium + Grid.dotGap
-            func taken(_ width: CGFloat) -> CGFloat {
-                hasStatus ? width + gap : Grid.statusWidth(dotSlot + width) + gap
-            }
-            let probe = TextLabel(String(name.stringValue.prefix(3)), font: Typography.row, color: Theme.Color.textBody)
-            count.stringValue = countText
-            let full = count.fittingWidth
-            count.stringValue = shortCountText
-            let short = count.fittingWidth
-            let fit = CountFit.choose(
-                available: right - meterWidth - nameX,
-                name: name.fittingWidth,
-                minName: probe.fittingWidth,
-                full: taken(full),
-                short: taken(short)
-            )
-            if fit != .hidden {
-                let width = fit == .full ? full : short
-                count.stringValue = fit == .full ? countText : shortCountText
-                let x = hasStatus ? right - width : right - Grid.statusWidth(dotSlot + width) + dotSlot
-                place(count, x: x, height: height, width: width)
-                count.isHidden = false
-                right -= taken(width)
-            }
+        // Only the status keeps its place in a narrow sidebar: the rest gives way, see `TabRowFit`.
+        let meterWidth = context == nil ? 0 : contextMeter.fittingWidth + gap
+        let backgroundWidth = backgroundWork.stringValue.isEmpty ? 0 : backgroundWork.fittingWidth + gap
+        let panes = paneWidths(hasStatus: hasStatus)
+        let fit = TabRowFit.choose(
+            available: right - nameX,
+            name: name.fittingWidth,
+            minName: nameStart.fittingWidth,
+            meter: meterWidth,
+            background: backgroundWidth,
+            panesFull: panes.full,
+            panesShort: panes.short
+        )
+        backgroundWork.isHidden = !fit.showsBackground
+        if fit.showsBackground {
+            place(backgroundWork, x: right - (backgroundWidth - gap), height: height, width: backgroundWidth - gap)
+            right -= backgroundWidth
         }
-        if !contextMeter.isHidden {
-            let width = contextMeter.fittingWidth
+        right = placeCount(fit.panes, right: right, hasStatus: hasStatus)
+        contextMeter.isHidden = !fit.showsMeter
+        if fit.showsMeter {
             let meterHeight = ContextMeterMetrics.height
             contextMeter.frame = NSRect(
-                x: right - width,
+                x: right - (meterWidth - gap),
                 y: (height - meterHeight) / 2,
-                width: width,
+                width: meterWidth - gap,
                 height: meterHeight
             )
             right -= meterWidth
         }
         place(name, x: nameX, height: height, width: max(0, right - nameX))
+        updateStatusHint(showsMeter: fit.showsMeter)
+    }
+
+    /// The room `2 panes` and `2` take with their gaps: 0 without a count, and without a status the word's
+    /// place in the status column.
+    private func paneWidths(hasStatus: Bool) -> (full: CGFloat, short: CGFloat) {
+        guard !countText.isEmpty else { return (0, 0) }
+        count.stringValue = countText
+        let full = count.fittingWidth
+        count.stringValue = shortCountText
+        let short = count.fittingWidth
+        return (paneRoom(full, hasStatus: hasStatus), paneRoom(short, hasStatus: hasStatus))
+    }
+
+    private func paneRoom(_ width: CGFloat, hasStatus: Bool) -> CGFloat {
+        typealias Grid = SidebarGridMetrics
+        let gap = Grid.countsGap
+        return hasStatus ? width + gap : Grid.statusWidth(Metrics.dotMedium + Grid.dotGap + width) + gap
+    }
+
+    /// Places the count as `fit` says, 8 before the dot; without a status it is the word of the status
+    /// column, where `working` starts after the dot.
+    ///
+    /// - Returns: Where the next thing to the left ends.
+    private func placeCount(_ fit: CountFit, right: CGFloat, hasStatus: Bool) -> CGFloat {
+        typealias Grid = SidebarGridMetrics
+        guard fit != .hidden else {
+            count.isHidden = true
+            return right
+        }
+        count.stringValue = fit == .full ? countText : shortCountText
+        let width = count.fittingWidth
+        let dotSlot = Metrics.dotMedium + Grid.dotGap
+        let x = hasStatus ? right - width : right - Grid.statusWidth(dotSlot + width) + dotSlot
+        place(count, x: x, height: bounds.height, width: width)
+        count.isHidden = false
+        return right - paneRoom(width, hasStatus: hasStatus)
+    }
+
+    /// The whole status word over the status column, with the context share while its meter is hidden.
+    private func updateStatusHint(showsMeter: Bool) {
+        guard !trailing.isHidden else {
+            trailing.toolTip = nil
+            return
+        }
+        let share = showsMeter ? nil : context.map(ContextMeterView.hint)
+        trailing.toolTip = [statusWord, share].compactMap(\.self).joined(separator: " · ")
     }
 
     override package func mouseUp(with event: NSEvent) {
