@@ -65,7 +65,9 @@ struct BacklogToolbarTests {
         return bench
     }
 
-    @Test("Closing a task over the whole area unfolds its group, on the same row; under a status filter it stays folded")
+    @Test(
+        "Closing a task over the whole area unfolds its group, on the same row; under a status filter it stays folded"
+    )
     func closingUnfolds() async throws {
         let folder = try BenchProject(name: "closing")
         defer { folder.remove() }
@@ -135,7 +137,9 @@ struct BacklogToolbarTests {
         #expect(screen.selected == rows[0])
     }
 
-    @Test("⌘C copies a line per selected task, in the order of the rows, to the mode's pasteboard; the notice counts them")
+    @Test(
+        "⌘C copies a line per selected task, in the order of the rows, to the mode's pasteboard; the notice counts them"
+    )
     func copiesLines() async throws {
         let folder = try BenchProject(name: "copying")
         defer { folder.remove() }

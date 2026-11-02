@@ -81,6 +81,21 @@ package final class NoticePresenter {
         }
     }
 
+    /// Undo puts the tasks back last deleted first: each index holds with the ones deleted before it gone.
+    private func deletedTasksFace(_ items: [BacklogNotice.Item], of notice: Notice, inHistory: Bool) -> NoticeFace {
+        let words = notice.content.bannerWords
+        var face = NoticeFace(mark: .dot(.done), title: words.title, text: words.detail)
+        let root = notice.source.project
+        let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
+            guard let root else { return }
+            for item in items.reversed() {
+                if let index = item.index { store.restoreTask(item.task, at: index, inBacklogOf: root) }
+            }
+        }
+        face.links = links([undo], of: notice, inHistory)
+        return face
+    }
+
     /// The notices of Drakkar itself and the replies to the user's own actions.
     private func appFace(of notice: Notice, inHistory: Bool) -> NoticeFace {
         switch notice.content {
@@ -110,17 +125,7 @@ package final class NoticePresenter {
             face.links = links([undo], of: notice, inHistory)
             return face
         case .tasksDeleted(let items):
-            let words = notice.content.bannerWords
-            var face = NoticeFace(mark: .dot(.done), title: words.title, text: words.detail)
-            let root = notice.source.project
-            let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
-                guard let root else { return }
-                for item in items.reversed() {
-                    if let index = item.index { store.restoreTask(item.task, at: index, inBacklogOf: root) }
-                }
-            }
-            face.links = links([undo], of: notice, inHistory)
-            return face
+            return deletedTasksFace(items, of: notice, inHistory: inHistory)
         case .message(let message):
             var face = NoticeFace(mark: Self.mark(of: message.tone), title: message.title, text: message.detail)
             face.alert = message.alert

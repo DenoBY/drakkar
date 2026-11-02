@@ -29,8 +29,8 @@ enum BacklogMenus {
             entries.append(.item(open))
             if let work = workItem(for: task, controller: controller) { entries.append(.item(work)) }
         }
-        var copy = MenuItem(isSeveral ? "Copy \(tasks.count) tasks" : "Copy", icon: .copy, key: "⌘C") {
-            [weak controller, weak window] in
+        let copyTitle = isSeveral ? "Copy \(tasks.count) tasks" : "Copy"
+        var copy = MenuItem(copyTitle, icon: .copy, key: "⌘C") { [weak controller, weak window] in
             controller?.copySelected(in: window)
         }
         copy.iconColor = Theme.Color.textMuted

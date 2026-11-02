@@ -303,8 +303,10 @@ package final class DescriptionField: Surface, NSTextViewDelegate {
     }
 }
 
-/// Text to read and select with the mouse, such as a task's title: a double click takes a word, ⌘A all of it and
-/// ⌘C the selected part, a text view's own. Leaving the keyboard takes the selection off.
+/// Text to read and select with the mouse, such as a task's title.
+///
+/// A double click takes a word, ⌘A all of it and ⌘C the selected part, a text view's own. Leaving the keyboard takes
+/// the selection off.
 ///
 /// A text view and not a selectable `NSTextField`, which wraps differently once it has the keyboard and paints
 /// the selection in the system's colour.
@@ -352,7 +354,9 @@ package final class SelectableText: NSTextView {
     /// The text in the view's font and colour; setting the text it shows keeps the selection.
     package var text: String {
         get { string }
-        set { show(NSAttributedString(string: newValue, attributes: [.font: textFont, .foregroundColor: color.nsColor])) }
+        set {
+            show(NSAttributedString(string: newValue, attributes: [.font: textFont, .foregroundColor: color.nsColor]))
+        }
     }
 
     /// Shows `text`, its own fonts and colours kept; the text it shows already keeps the selection.

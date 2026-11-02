@@ -288,8 +288,10 @@ package final class BacklogScreen {
         if kept.isEmpty || !rows.contains(where: { $0 == anchor }) { anchor = next }
     }
 
-    /// The task selected once the rows `numbers` leave the list: the nearest row below the last of them, else above
-    /// it, that is neither among them nor selected. Call it before they leave.
+    /// The task selected once the rows `numbers` leave the list.
+    ///
+    /// It is the nearest row below the last of them, else above it, that is neither among them nor selected. Call it
+    /// before they leave.
     ///
     /// - Returns: The row's number; `nil` when no such row shows.
     package func selection(afterRemoving numbers: Set<Int>, in tasks: [BacklogTask]) -> Int? {
