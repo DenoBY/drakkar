@@ -269,7 +269,7 @@ package final class DiffView: NSView {
         scrollView.backgroundColor = Theme.Color.surfaceTerminal.nsColor
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = true
-        scrollView.autohidesScrollers = true
+        scrollView.scrollerRoom = .always
         scrollView.borderType = .noBorder
         scrollView.documentView = content
         scrollView.contentView.postsBoundsChangedNotifications = true
@@ -313,7 +313,8 @@ package final class DiffView: NSView {
     override package func layout() {
         super.layout()
         placeScrollAndMap()
-        sticky.frame = NSRect(x: 0, y: 0, width: scrollView.frame.width, height: metrics.rowHeight)
+        // Only over the code: the scroller's strip stays uncovered, its knob whole.
+        sticky.frame = NSRect(x: 0, y: 0, width: scrollView.contentSize.width, height: metrics.rowHeight)
         updateContentSize()
         updateStickyHeader()
     }
@@ -709,7 +710,6 @@ package final class DiffView: NSView {
         // A document that fits must not slide sideways under a trackpad swipe either.
         scrollView.horizontalScrollElasticity = width > clip.width ? .automatic : .none
         if content.frame.size != NSSize(width: width, height: height) {
-            // May show or hide a scroller and so resize the clip view, which sizes the document again.
             content.setFrameSize(NSSize(width: width, height: height))
         }
         changeMap.documentHeight = content.layout.totalHeight

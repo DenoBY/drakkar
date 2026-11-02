@@ -61,7 +61,7 @@ struct ReviewTargetLook: Equatable {
 
 /// The sidebar of the Review mode: the target chip with its `+N −M` as its header row, and CHANGED FILES down to
 /// the bottom.
-final class ReviewSidebarView: FlippedView {
+final class ReviewSidebarView: FlippedView, SidebarPaddedContent {
     private let store: ReviewStore
     private weak var project: ProjectStore?
     private let chip = ReviewTargetChip()
@@ -115,15 +115,16 @@ final class ReviewSidebarView: FlippedView {
         super.layout()
         typealias Dims = ReviewMetrics
         let countsWidth = counts.fittingWidth
-        let countsRight = Dims.targetChipPadding
+        let left = Metrics.sidebarPadding
+        let countsRight = Metrics.sidebarTrailingPadding + Dims.targetChipPadding
         place(
             counts,
             x: bounds.width - countsRight - countsWidth,
             height: Dims.targetChipHeight,
             width: countsWidth
         )
-        let chipWidth = max(0, bounds.width - countsRight - countsWidth - DesignTokens.Space.s6)
-        chip.frame = NSRect(x: 0, y: 0, width: chipWidth, height: Dims.targetChipHeight)
+        let chipWidth = max(0, bounds.width - left - countsRight - countsWidth - DesignTokens.Space.s6)
+        chip.frame = NSRect(x: left, y: 0, width: chipWidth, height: Dims.targetChipHeight)
         let top = Dims.targetChipHeight + Dims.targetChipBottom
         fileList.frame = NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
     }

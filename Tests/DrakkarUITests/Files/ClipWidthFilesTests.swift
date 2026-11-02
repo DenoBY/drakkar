@@ -7,7 +7,7 @@ import Testing
 @testable import DrakkarUI
 
 @MainActor
-@Suite("Files lists beside their scroller")
+@Suite("Files lists at their scroll view's width")
 struct ClipWidthFilesTests {
     /// Every view under `view`, depth first.
     private func descendants(of view: NSView) -> [NSView] {
@@ -45,7 +45,7 @@ struct ClipWidthFilesTests {
         }
     }
 
-    @Test("The Merge editor's rows stay as wide as its clip view when unfolding brings the scroller")
+    @Test("The Merge editor's rows stay clear of the scroller and as wide as its clip view when unfolded")
     func mergeEditor() throws {
         let host = FlippedView()
         let window = Bench.window(with: host, size: NSSize(width: 1400, height: 900))
@@ -66,7 +66,7 @@ struct ClipWidthFilesTests {
         Bench.settle(window)
         let scroll = try innerScroll(in: dialog)
         let canvas = try #require(scroll.documentView)
-        #expect(scroll.contentSize.width == scroll.frame.width)
+        #expect(scroll.contentSize.width == scroll.frame.width - ScrollerMetrics.strip)
         #expect(canvas.frame.width == scroll.contentSize.width)
 
         let unfold = try #require(
@@ -75,9 +75,9 @@ struct ClipWidthFilesTests {
         )
         #expect(unfold.accessibilityPerformPress())
         Bench.settle(window)
-        #expect(scroll.contentSize.width < scroll.frame.width)
+        #expect(scroll.contentSize.width == scroll.frame.width - ScrollerMetrics.strip)
         #expect(canvas.frame.width == scroll.contentSize.width)
-        // The result's column, its code view inside, and the column titles follow the narrower rows.
+        // The result's column, its code view inside, and the column titles follow the rows' width.
         let columns = MergeEditorColumns(width: scroll.contentSize.width, maxNumber: base.count)
         let code = try #require(descendants(of: canvas).compactMap { $0 as? CodeTextView }.first)
         let column = try #require(code.superview)
@@ -90,7 +90,7 @@ struct ClipWidthFilesTests {
         #expect(result.frame.minX == columns.codeX(.result) + MergeEditorMetrics.headerLeft)
     }
 
-    @Test("Open file's rows stay as wide as the list when fewer matches hide its scroller")
+    @Test("Open file's rows keep their width when fewer matches hide its scroller, their text off it")
     func quickOpen() async throws {
         let project = try BenchProject(name: "shop")
         defer { project.remove() }
@@ -109,16 +109,17 @@ struct ClipWidthFilesTests {
         let list = try #require(scroll.documentView)
         try await wait { list.frame.height > scroll.frame.height + 1 }
         Bench.settle(window)
-        #expect(scroll.contentSize.width < scroll.frame.width)
-        #expect(list.frame.width == scroll.contentSize.width)
+        let width: CGFloat = panel.frame.width - DesignTokens.Space.s6 * 2
+        #expect(scroll.frame.width == panel.frame.width - panel.borderWidth * 2)
+        #expect(list.frame.width == width)
+        #expect(DesignTokens.Space.s6 - panel.borderWidth + DesignTokens.Space.s8 >= ScrollerMetrics.strip)
 
         let field = try #require(descendants(of: panel).compactMap { $0 as? PlainField }.first)
         field.stringValue = "README"
         panel.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
         try await wait { list.frame.height < FilesMetrics.panelRow * 3 }
         Bench.settle(window)
-        #expect(scroll.contentSize.width == scroll.frame.width)
-        #expect(list.frame.width == scroll.contentSize.width)
+        #expect(list.frame.width == width)
         panel.close()
         withExtendedLifetime(actions) {}
     }

@@ -145,12 +145,10 @@ final class GitLogPanel: FlippedView {
         for scroll in [treeScroll, tableScroll] {
             scroll.drawsBackground = false
             scroll.hasVerticalScroller = true
-            scroll.autohidesScrollers = true
         }
         tableScroll.hasHorizontalScroller = true
+        tableScroll.scrollerRoom = .always
         treeScroll.documentView = tree
-        // Names that do not fit truncate; the column never scrolls sideways.
-        treeScroll.tracksContentWidth = true
         tableScroll.documentView = table
         tree.onClickBranch = { [weak self] row, modifiers in self?.click(row, modifiers: modifiers) }
         tree.onMenu = { [weak self] row in self?.showMenu(of: row) }
@@ -1261,7 +1259,7 @@ extension GitLogPanel: NSTextFieldDelegate {
 }
 
 /// The branches column: Local and Remote, folders, branches; a click filters the log.
-package final class BranchTree: FlippedView, ClipWidthDocument {
+package final class BranchTree: FlippedView {
     struct Row: Equatable {
         var title: String
         var depth: Int
@@ -1605,8 +1603,6 @@ private final class CommitDetails: FlippedView {
         for scroll in [filesScroll, messageScroll] {
             scroll.drawsBackground = false
             scroll.hasVerticalScroller = true
-            scroll.autohidesScrollers = true
-            scroll.tracksContentWidth = true
         }
         filesScroll.documentView = files
         messageScroll.documentView = message
@@ -1675,7 +1671,7 @@ private final class CommitDetails: FlippedView {
 }
 
 /// The files of a commit as a tree whose chevrons line up with FILES above, as under CHANGED FILES.
-private final class CommitFilesView: FlippedView, ClipWidthDocument {
+private final class CommitFilesView: FlippedView {
     let tree = ChangedFilesTree()
 
     override init(frame: NSRect) {
@@ -1704,7 +1700,7 @@ private final class CommitFilesView: FlippedView, ClipWidthDocument {
 
 /// The message of a commit and where it stands: subject, blank line and body; hash, author, email and date;
 /// the branches that hold it.
-private final class CommitMessageView: FlippedView, ClipWidthDocument {
+private final class CommitMessageView: FlippedView {
     let branches = CommitBranchesLine()
     private let text = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps()
     private let meta = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted).wraps()

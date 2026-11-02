@@ -294,8 +294,6 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         listScroll.drawsBackground = true
         listScroll.backgroundColor = Theme.Color.surfaceSidebar.nsColor
         listScroll.hasVerticalScroller = true
-        listScroll.autohidesScrollers = true
-        listScroll.tracksContentWidth = true
         listScroll.documentView = list
         diffHeader.dividers = [.bottom]
         diffPath.font = DesignTokens.Text.monoSmall.resized(to: CommitMetrics.diffHeaderFont)
@@ -381,7 +379,15 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         messageView.delegate = self
         messageScroll.drawsBackground = false
         messageScroll.hasVerticalScroller = true
-        messageScroll.autohidesScrollers = true
+        messageScroll.scrollerRoom = .always
+        let inset = CommitMetrics.messageInset
+        let border = messageBox.borderWidth
+        messageScroll.clipInsets = NSEdgeInsets(
+            top: inset.height - border,
+            left: inset.width - border,
+            bottom: inset.height - border,
+            right: 0
+        )
         messageScroll.documentView = messageView
     }
 
@@ -571,8 +577,8 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         let x = DesignTokens.Space.s16
         var y = barHeight + splitHeight + 1 + CommitMetrics.messageTop
         messageBox.frame = NSRect(x: x, y: y, width: innerWidth, height: messageHeight)
-        let inset = CommitMetrics.messageInset
-        messageScroll.frame = messageBox.bounds.insetBy(dx: inset.width, dy: inset.height)
+        // The scroller lies at the box's edge, inside its border; the clip view keeps the text at the padding.
+        messageScroll.frame = messageBox.bounds.insetBy(dx: messageBox.borderWidth, dy: messageBox.borderWidth)
         messageView.frame.size.width = messageScroll.contentSize.width
         messageView.textContainer?.containerSize = NSSize(
             width: messageScroll.contentSize.width,

@@ -275,6 +275,7 @@ package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
         list.itemActions = { [weak self] index in self?.painter.actions(index) ?? [] }
         list.onAction = { [weak self] id, _ in self?.disclose(id) }
         list.onHover = { [weak self] id in self?.hover(id) }
+        list.sideInset = FilterMetrics.popoverPadding - borderWidth
         addSubview(list)
         searchField.font = Typography.row
         searchField.textColor = Theme.Color.textPrimary.nsColor
@@ -393,9 +394,7 @@ package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
         case .hint(let text):
             range = nil
             let hint = HintRow(text)
-            // The list's own width, less a legacy scroller, once it is laid out.
-            let rowWidth = list.rowWidth > 0 ? list.rowWidth : width - Dims.popoverPadding * 2
-            return (hint, hint.height(forWidth: rowWidth))
+            return (hint, hint.height(forWidth: width - Dims.popoverPadding * 2))
         case nil:
             range = nil
             return nil
@@ -411,8 +410,7 @@ package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
 
     override package func layout() {
         super.layout()
-        let padding = FilterMetrics.popoverPadding
-        list.frame = bounds.insetBy(dx: padding, dy: padding)
+        list.frame = bounds.insetBy(dx: borderWidth, dy: FilterMetrics.popoverPadding)
     }
 
     package func controlTextDidChange(_ notification: Notification) {

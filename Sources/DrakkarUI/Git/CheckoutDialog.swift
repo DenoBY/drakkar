@@ -86,6 +86,7 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
         list.drawItem = { [weak self] index, rect, isSelected, view in
             self?.painter.draw(index, in: rect, isSelected: isSelected, view: view)
         }
+        list.sideInset = CheckoutMetrics.listSide
         list.onPick = { [weak self] id, _ in self?.pick(id) }
         list.itemValue = { [weak self] index in self?.painter.spokenValue(index) }
         empty.isHidden = true
@@ -222,19 +223,14 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
         // The matches take the room of a taller window.
         let listArea = CheckoutMetrics.listHeight + spareHeight
         let listHeight = listArea - CheckoutMetrics.listBottom
-        list.frame = NSRect(
-            x: CheckoutMetrics.listSide,
-            y: listTop,
-            width: width - CheckoutMetrics.listSide * 2,
-            height: listHeight
-        )
+        list.frame = NSRect(x: 0, y: listTop, width: width, height: listHeight)
         // Where the list would put a line of its own: the empty list shows the reason instead.
         place(
             empty,
             x: CheckoutMetrics.listSide + DesignTokens.Space.s8,
             top: listTop,
             height: CheckoutMetrics.groupRow,
-            width: list.frame.width
+            width: width - CheckoutMetrics.listSide * 2
         )
         let noteTop = listTop + listArea
         let barHeight = noteHeight(width)

@@ -41,12 +41,9 @@ final class PromptsColumn: Panel {
         [title, count, previous, next].forEach(head.addSubview)
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.tracksContentWidth = true
         scroll.documentView = rows
         rows.onPick = { [weak self] index in self?.onPick?(index) }
         rows.onOpen = { [weak self] index in self?.onOpen?(index) }
-        rows.onResize = { [weak self] in self?.needsLayout = true }
         [head, scroll].forEach(addSubview)
     }
 
@@ -101,7 +98,7 @@ final class PromptsColumn: Panel {
 }
 
 /// The prompt rows, drawn: number, two lines of text, time and result, match badge.
-private final class PromptRows: ClipWidthView {
+private final class PromptRows: FlippedView {
     var onPick: ((Int) -> Void)?
     var onOpen: ((Int) -> Void)?
     private var outline: [PromptOutline] = []

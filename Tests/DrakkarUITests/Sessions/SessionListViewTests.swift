@@ -47,8 +47,8 @@ struct SessionListViewTests {
         return [SessionGroup(day: .today, rows: rows)]
     }
 
-    @Test("The rows stay as wide as the list when its scroller shows or hides")
-    func rowsFollowTheScroller() throws {
+    @Test("The rows keep the list's whole width, whether they scroll or not, and their text stays off the scroller")
+    func rowsKeepTheirWidth() throws {
         let list = SessionListView(actions: Self.noActions)
         list.frame = NSRect(x: 0, y: 0, width: 700, height: 400)
         let scroll = try #require(list.subviews.lazy.compactMap { $0 as? NSScrollView }.first)
@@ -57,12 +57,12 @@ struct SessionListViewTests {
 
         list.show(groups(60), selectedID: nil, renamingID: nil, query: "")
         list.layoutSubtreeIfNeeded()
-        #expect(scroll.contentSize.width < scroll.frame.width)
-        #expect(canvas.frame.width == scroll.contentSize.width)
+        #expect(canvas.frame.height > scroll.frame.height)
+        #expect(canvas.frame.width == scroll.frame.width)
+        #expect(SessionListMetrics.listSide + SessionListMetrics.rowPadding >= ScrollerMetrics.strip)
 
         list.show(groups(1), selectedID: nil, renamingID: nil, query: "")
         list.layoutSubtreeIfNeeded()
-        #expect(scroll.contentSize.width == scroll.frame.width)
-        #expect(canvas.frame.width == scroll.contentSize.width)
+        #expect(canvas.frame.width == scroll.frame.width)
     }
 }

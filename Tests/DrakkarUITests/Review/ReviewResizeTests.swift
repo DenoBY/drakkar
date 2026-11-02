@@ -50,8 +50,8 @@ struct ReviewResizeTests {
         list.layoutSubtreeIfNeeded()
         let rows = treeRows(of: list)
         #expect(rows.map(ObjectIdentifier.init) == before)
-        // The rows end at the clip view, before a legacy scroller, not under it.
-        let inner = 400 - ReviewMetrics.filesPadding * 2
+        // The rows end at the clip view, inside the sidebar's padding, with the scroller over that padding.
+        let inner = 400 - ReviewFileList.rowsLeft - ReviewFileList.rowsRight
         let clip = list.subviews.compactMap { $0 as? NSScrollView }.first?.contentSize.width ?? 0
         #expect(clip > inner / 2 && clip <= inner)
         #expect(rows.allSatisfy { $0.accessibilityFrameInParentSpace().width == clip })

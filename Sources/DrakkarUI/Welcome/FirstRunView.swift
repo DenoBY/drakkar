@@ -54,7 +54,6 @@ package final class FirstRunView: FlippedView {
         nothingFound.stringValue = "No \(product) projects found yet."
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
         scroll.documentView = content
         addSubview(scroll)
         let note = NSMutableAttributedString(

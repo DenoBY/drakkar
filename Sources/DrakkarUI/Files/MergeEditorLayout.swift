@@ -72,9 +72,6 @@ enum MergeEditorMetrics {
     /// Where the columns' rows line up while they scroll, and where a conflict brought into sight stands: a quarter
     /// down the rows on screen.
     static let anchor: CGFloat = 0.25
-    /// The scrollers of the code's sideways offset: how long they stay after the code stops, and their fade.
-    static let scrollerFadeDelay = Duration.milliseconds(900)
-    static let scrollerFade: TimeInterval = 0.4
     /// The `synced file` tag after the folder: 18 high, `padding: 0 6px`, 10 after the title.
     static let tagHeight = Scale.length(18)
     static let tagPadding = Scale.length(6)

@@ -225,7 +225,13 @@ package final class DescriptionField: Surface, NSTextViewDelegate {
         }
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
+        scroll.scrollerRoom = .always
+        scroll.clipInsets = NSEdgeInsets(
+            top: insets.height - borderWidth,
+            left: insets.width - borderWidth,
+            bottom: bottomRoom - scrollBottom,
+            right: 0
+        )
         scroll.documentView = textView
         addSubview(scroll)
         if let noteLabel { addSubview(noteLabel) }
@@ -257,16 +263,16 @@ package final class DescriptionField: Surface, NSTextViewDelegate {
 
     override package func layout() {
         super.layout()
-        let frame = NSRect(
-            x: insets.width,
-            y: insets.height,
-            // The scroller takes the right padding's place when the text is longer than the field.
-            width: max(0, bounds.width - insets.width * 2),
-            height: max(0, bounds.height - insets.height - bottomRoom)
+        // The scroller lies at the box's edge, inside its border; the clip view keeps the text at the padding.
+        scroll.frame = NSRect(
+            x: borderWidth,
+            y: borderWidth,
+            width: max(0, bounds.width - borderWidth * 2),
+            height: max(0, bounds.height - borderWidth - scrollBottom)
         )
-        scroll.frame = frame
-        textView.minSize = NSSize(width: 0, height: frame.height)
-        textView.frame.size.width = scroll.contentSize.width
+        let content = scroll.contentSize
+        textView.minSize = NSSize(width: 0, height: content.height)
+        textView.frame.size.width = content.width
         if let noteLabel {
             let size = noteLabel.fittingSize
             let inset = BacklogMetrics.noteInset
@@ -281,7 +287,7 @@ package final class DescriptionField: Surface, NSTextViewDelegate {
             placeholderLabel.frame = NSRect(
                 x: insets.width - 2,
                 y: insets.height,
-                width: frame.width,
+                width: content.width,
                 height: placeholderLabel.fittingSize.height
             )
         }
@@ -289,6 +295,11 @@ package final class DescriptionField: Surface, NSTextViewDelegate {
 
     override package func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(textView)
+    }
+
+    /// What the scroll view leaves at the bottom of the box: the note's row, which the scroller stays above.
+    private var scrollBottom: CGFloat {
+        noteLabel == nil ? borderWidth : bottomRoom
     }
 
     package func textDidChange(_ notification: Notification) {

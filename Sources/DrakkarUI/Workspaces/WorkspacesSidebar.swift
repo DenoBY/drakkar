@@ -615,7 +615,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     // MARK: - Layout
 
-    /// Takes the clip view's width: narrower while a legacy scroller shows.
+    /// Takes the clip view's width.
     func resize(width: CGFloat) {
         guard frame.width != width else { return }
         setFrameSize(NSSize(width: width, height: frame.height))

@@ -537,6 +537,7 @@ struct SettingsSelect: View {
                 } action: {
                     listHeight = $0
                 }
+                .padding(.horizontal, DesignTokens.Space.s6)
                 .chromeScrollers()
             }
             .frame(
@@ -557,9 +558,11 @@ struct SettingsSelect: View {
                             trailing: DesignTokens.Space.s8
                         )
                     )
+                    .padding(.horizontal, DesignTokens.Space.s6)
             }
         }
-        .padding(DesignTokens.Space.s6)
+        // The sides belong to the rows: the scroller lies at the menu's edge.
+        .padding(.vertical, DesignTokens.Space.s6)
         .frame(width: listWidth ?? max(width, SettingsMetrics.menuMinWidth), alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).fill(Theme.Color.surfaceChrome.color))

@@ -52,7 +52,6 @@ package final class TranscriptView: NSView {
         scrollView.drawsBackground = true
         scrollView.backgroundColor = Theme.Color.surfaceTerminal.nsColor
         scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
         scrollView.documentView = canvas
         scrollView.contentView.postsBoundsChangedNotifications = true
         addSubview(scrollView)

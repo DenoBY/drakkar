@@ -103,9 +103,9 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
         clearHint.isHidden = true
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
         scrollView.documentView = content
-        scrollView.tracksContentWidth = true
+        let side = DesignTokens.Space.s6 - borderWidth
+        scrollView.clipInsets = NSEdgeInsets(top: 0, left: side, bottom: 0, right: side)
         scrollView.onScroll = { [weak self] in self?.updateSticky() }
         listArea.clipsToBounds = true
         [scrollView, sticky].forEach(listArea.addSubview)
@@ -331,7 +331,12 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
         let inset = PickerMetrics.dividerInset
         divider.frame = NSRect(x: padding + inset, y: y, width: inner - inset * 2, height: 1)
         y += 1 + PickerMetrics.dividerMargin
-        listArea.frame = NSRect(x: padding, y: y, width: inner, height: max(0, bounds.height - y - padding))
+        listArea.frame = NSRect(
+            x: borderWidth,
+            y: y,
+            width: bounds.width - borderWidth * 2,
+            height: max(0, bounds.height - y - padding)
+        )
         scrollView.frame = listArea.bounds
         updateSticky()
     }
@@ -348,7 +353,12 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
             top = min(0, next.top - offset - PickerMetrics.headerHeight)
         }
         sticky.show(current.title)
-        sticky.frame = NSRect(x: 0, y: top, width: scrollView.contentSize.width, height: PickerMetrics.headerHeight)
+        sticky.frame = NSRect(
+            x: scrollView.clipInsets.left,
+            y: top,
+            width: scrollView.contentSize.width,
+            height: PickerMetrics.headerHeight
+        )
         sticky.isHidden = false
     }
 

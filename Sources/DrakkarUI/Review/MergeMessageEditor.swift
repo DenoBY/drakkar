@@ -79,7 +79,15 @@ final class MergeMessageEditor: FlippedView, DialogBody, NSTextViewDelegate {
         bodyView.delegate = self
         bodyScroll.drawsBackground = false
         bodyScroll.hasVerticalScroller = true
-        bodyScroll.autohidesScrollers = true
+        bodyScroll.scrollerRoom = .always
+        let inset = MergeMessageMetrics.inset
+        let border = bodyBox.borderWidth
+        bodyScroll.clipInsets = NSEdgeInsets(
+            top: inset.height - border,
+            left: inset.width - border,
+            bottom: inset.height - border,
+            right: 0
+        )
         bodyScroll.documentView = bodyView
     }
 
@@ -143,11 +151,8 @@ final class MergeMessageEditor: FlippedView, DialogBody, NSTextViewDelegate {
         title.frame = NSRect(x: 0, y: y, width: width, height: Dims.titleHeight)
         y += Dims.titleHeight + Dims.gap
         bodyBox.frame = NSRect(x: 0, y: y, width: width, height: Dims.bodyHeight)
-        bodyScroll.frame = NSRect(
-            x: Dims.inset.width,
-            y: Dims.inset.height,
-            width: width - Dims.inset.width * 2,
-            height: Dims.bodyHeight - Dims.inset.height * 2
-        )
+        // The scroller lies at the box's edge, inside its border; the clip view keeps the text at the padding.
+        bodyScroll.frame = bodyBox.bounds.insetBy(dx: bodyBox.borderWidth, dy: bodyBox.borderWidth)
+        bodyView.frame.size.width = bodyScroll.contentSize.width
     }
 }

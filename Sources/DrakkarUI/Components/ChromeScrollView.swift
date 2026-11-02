@@ -1,68 +1,5 @@
 import AppKit
 
-/// A scroller in the quiet overlay look in every scroller style: a thin rounded knob, no track.
-///
-/// Shows the pointing hand over itself. With the system setting "Show scroll bars: Always" it stays
-/// visible (legacy style) but is drawn the same subtle way.
-final class ChromeScroller: NSScroller {
-    private var isHovered = false
-
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .pointingHand)
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
-        let options: NSTrackingArea.Options = [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect]
-        addTrackingArea(NSTrackingArea(rect: .zero, options: options, owner: self))
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        isHovered = true
-        needsDisplay = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        isHovered = false
-        needsDisplay = true
-    }
-
-    /// A scroll invalidates only the old and new `rect(for: .knob)`, but the knob is drawn an inset
-    /// off the edge, past that rect: the strip outside it kept the old knob as a thin line.
-    override func setNeedsDisplay(_ invalidRect: NSRect) {
-        super.setNeedsDisplay(bounds)
-    }
-
-    override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {
-        guard isHovered else { return }
-        Theme.Color.scrollerSlot.nsColor.setFill()
-        let width = Theme.Size.scrollerSlot
-        NSBezierPath(roundedRect: thin(slotRect, width: width), xRadius: width / 2, yRadius: width / 2).fill()
-    }
-
-    override func drawKnob() {
-        let width = isHovered ? Theme.Size.scrollerKnobHover : Theme.Size.scrollerKnob
-        let rect = thin(self.rect(for: .knob), width: width)
-        (isHovered ? Theme.Color.scrollerKnobHover : Theme.Color.scrollerKnob).nsColor.setFill()
-        NSBezierPath(roundedRect: rect, xRadius: width / 2, yRadius: width / 2).fill()
-    }
-
-    /// `rect` narrowed to `width` across the scroller, kept an inset off the trailing/bottom edge.
-    private func thin(_ rect: NSRect, width: CGFloat) -> NSRect {
-        let inset = Theme.Size.scrollerInset
-        var result = rect
-        if bounds.height >= bounds.width {
-            result.origin.x = bounds.maxX - width - inset
-            result.size.width = width
-        } else {
-            result.origin.y = bounds.minY + inset
-            result.size.height = width
-        }
-        return result
-    }
-}
-
 /// A document view that lays its rows out again for a new width, which a plain frame change does not.
 protocol ClipWidthDocument: NSView {
     func resize(width: CGFloat)
@@ -70,8 +7,7 @@ protocol ClipWidthDocument: NSView {
 
 /// A document view that takes a new clip width: it lays itself out again and asks its owner to as well.
 package class ClipWidthView: FlippedView, ClipWidthDocument {
-    /// Runs when the clip view narrows or widens after the owner laid the rows out, as when the scroller
-    /// shows or hides.
+    /// Runs when the clip view narrows or widens after the owner laid the rows out.
     var onResize: (() -> Void)?
 
     func resize(width: CGFloat) {
@@ -81,16 +17,97 @@ package class ClipWidthView: FlippedView, ClipWidthDocument {
     }
 }
 
-/// The scroll view of the app: its scrollers show the pointing hand, not the cursor of the content below.
+/// What a scroll view keeps clear of its scrollers.
+package enum ScrollerRoom {
+    /// Nothing: the content's own padding keeps its text off the strip, and the scroller lies over the rest.
+    case none
+    /// The strips, whether or not there is anything to scroll, so the content never changes width: for text
+    /// and code that runs to the edge.
+    case always
+    /// The right strip while the document is taller than the view: for rows that run to the edge in a list
+    /// that mostly fits, whose insets stay even until a scroller can show.
+    case whileScrolling
+}
+
+/// The scroll view of the app: its ``ChromeScroller``s lie over the content and show as they do over a terminal.
 package class ChromeScrollView: NSScrollView {
-    /// Keeps the document as wide as the clip view, also when the scroller shows or hides later.
-    ///
-    /// A legacy scroller takes its width from the content, so rows keep equal left and right insets
-    /// and a row's highlight ends with its rounded corner before the scroller, not cut under it.
+    /// Keeps the document as wide as the clip view when the clip view changes.
     package var tracksContentWidth = false
 
+    /// What the content keeps clear of the scrollers: covered text and clicks that move the content instead.
+    package var scrollerRoom = ScrollerRoom.none {
+        didSet { tile() }
+    }
+
+    /// The content's padding inside the scroll view.
+    ///
+    /// The clip view stops short of its sides while the scrollers stay at the edge. The document is laid out at
+    /// ``contentSize``, as if the scroll view were that much smaller.
+    package var clipInsets = NSEdgeInsets() {
+        didSet { tile() }
+    }
+
+    /// Whether the right strip was kept clear while the document overflowed, at the last tile.
+    private var keptRoomForOverflow = false
+    /// Whether AppKit is tiling: it can tile again from inside, and only the outer tile insets the clip view.
+    private var isTiling = false
+
+    private var overflows: Bool {
+        (documentView?.frame.height ?? 0) > frame.height
+    }
+
+    /// `scrollWheel(with:)` only reads the position, which does not stand in the way of responsive scrolling.
+    override package class var isCompatibleWithResponsiveScrolling: Bool { true }
+
+    override package func scrollWheel(with event: NSEvent) {
+        let before = contentView.bounds.origin
+        super.scrollWheel(with: event)
+        guard contentView.bounds.origin != before else { return }
+        (verticalScroller as? ChromeScroller)?.noteUserScrolled()
+        (horizontalScroller as? ChromeScroller)?.noteUserScrolled()
+    }
+
     override package func tile() {
+        guard !isTiling else {
+            super.tile()
+            return
+        }
+        let origin = contentView.bounds.origin
+        isTiling = true
         super.tile()
+        isTiling = false
+        let clip = clearedClipFrame(from: contentView.frame)
+        if clip != contentView.frame { contentView.frame = clip }
+        // `super.tile()` gave the clip view its full size for a moment, which pulls a view at its end back.
+        let kept = contentView.constrainBoundsRect(NSRect(origin: origin, size: contentView.bounds.size)).origin
+        if kept != contentView.bounds.origin {
+            contentView.setBoundsOrigin(kept)
+            reflectScrolledClipView(contentView)
+        }
+        followContentWidth()
+    }
+
+    /// The clip view's `frame` without the padding and what the scrollers need clear.
+    private func clearedClipFrame(from frame: NSRect) -> NSRect {
+        var clip = frame
+        clip.origin.x += clipInsets.left
+        clip.origin.y += clipInsets.top
+        clip.size.width = max(0, clip.width - clipInsets.left - clipInsets.right)
+        clip.size.height = max(0, clip.height - clipInsets.top - clipInsets.bottom)
+        switch scrollerRoom {
+        case .none:
+            break
+        case .always:
+            clip.size.width = max(0, clip.width - ScrollerMetrics.strip)
+            if hasHorizontalScroller { clip.size.height = max(0, clip.height - ScrollerMetrics.strip) }
+        case .whileScrolling:
+            keptRoomForOverflow = overflows
+            if keptRoomForOverflow { clip.size.width = max(0, clip.width - ScrollerMetrics.strip) }
+        }
+        return clip
+    }
+
+    private func followContentWidth() {
         guard tracksContentWidth, contentSize.width > 0, let document = documentView else { return }
         let width = contentSize.width
         guard document.frame.width != width else { return }
@@ -101,11 +118,19 @@ package class ChromeScrollView: NSScrollView {
         }
     }
 
+    override package func reflectScrolledClipView(_ clipView: NSClipView) {
+        super.reflectScrolledClipView(clipView)
+        // A document that grew or shrank past the view brings or drops the strip. Narrowed rows only get
+        // taller, so this does not flip back.
+        if scrollerRoom == .whileScrolling, overflows != keptRoomForOverflow { tile() }
+    }
+
     override package init(frame: NSRect) {
         super.init(frame: frame)
         verticalScroller = ChromeScroller()
         horizontalScroller = ChromeScroller()
-        autohidesScrollers = true
+        // The scrollers hide themselves by what they have to scroll; AppKit's hiding would flip with the strips.
+        autohidesScrollers = false
     }
 
     @available(*, unavailable)
@@ -115,7 +140,7 @@ package class ChromeScrollView: NSScrollView {
 }
 
 extension NSView {
-    /// `rect` (default: the visible part) without the strips under the scroll view's scrollers.
+    /// `rect` (default: the visible part) without the strips the scroll view's scrollers take clicks in.
     ///
     /// The scrollers set their own cursor; the I-beam of the content must not extend under them.
     package func rectClear(ofScrollersIn rect: NSRect? = nil) -> NSRect {
@@ -123,6 +148,7 @@ extension NSView {
         guard let scroll = enclosingScrollView else { return result }
         for scroller in [scroll.verticalScroller, scroll.horizontalScroller] {
             guard let scroller, !scroller.isHidden, scroller.superview != nil else { continue }
+            if let chrome = scroller as? ChromeScroller, !chrome.isScrollable { continue }
             let strip = convert(scroller.bounds, from: scroller)
             if scroller.bounds.height > scroller.bounds.width {
                 result.size.width = min(result.width, max(strip.minX - result.minX, 0))

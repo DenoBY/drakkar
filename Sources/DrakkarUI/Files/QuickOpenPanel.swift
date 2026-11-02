@@ -60,8 +60,8 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         if store.quickOpenIncludesExcluded { store.loadIgnoredFiles(in: store.active?.copy ?? store.copyPath) }
         listScroll.drawsBackground = false
         listScroll.hasVerticalScroller = true
-        listScroll.autohidesScrollers = true
-        listScroll.tracksContentWidth = true
+        let side = DesignTokens.Space.s6 - borderWidth
+        listScroll.clipInsets = NSEdgeInsets(top: 0, left: side, bottom: 0, right: side)
         listScroll.documentView = list
         list.onPick = { [weak self] index in
             self?.selected = index
@@ -294,9 +294,9 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         let listTop = header + DesignTokens.Space.s6
         let listHeight = bounds.height - listTop - DesignTokens.Space.s6 - Dims.panelFooter
         listScroll.frame = NSRect(
-            x: DesignTokens.Space.s6,
+            x: borderWidth,
             y: listTop,
-            width: bounds.width - DesignTokens.Space.s6 * 2,
+            width: bounds.width - borderWidth * 2,
             height: listHeight
         )
         list.frame = NSRect(

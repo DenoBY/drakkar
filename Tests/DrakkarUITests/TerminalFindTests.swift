@@ -51,7 +51,7 @@ func scrollerGeometry() {
     #expect(half.knobLength == 100)
     #expect(half.knobTop == 50)
     let tiny = TerminalScrollerGeometry(bar: TerminalScrollbar(total: 100_000, offset: 0, length: 40), track: 200)
-    #expect(tiny.knobLength == TerminalScrollerMetrics.minKnob)
+    #expect(tiny.knobLength == ScrollerMetrics.minKnob)
     let fits = TerminalScrollerGeometry(bar: TerminalScrollbar(total: 40, offset: 0, length: 40), track: 200)
     #expect(!fits.isScrollable)
 }
@@ -75,12 +75,12 @@ func scrollerRows() {
 )
 func scrollerVisibility() {
     let now = ContinuousClock.now
-    var visibility = TerminalScrollerVisibility()
+    var visibility = ScrollerVisibility()
     #expect(visibility.look(at: now, scrollable: true) == .hidden)
     visibility.scrolledAt = now
     #expect(visibility.look(at: now + .milliseconds(900), scrollable: true) == .thin)
     #expect(visibility.look(at: now + .milliseconds(1100), scrollable: true) == .hidden)
-    #expect(visibility.fadesAt == now + TerminalScrollerMetrics.fadeDelay)
+    #expect(visibility.fadesAt == now + ScrollerMetrics.fadeDelay)
     visibility.isHovered = true
     #expect(visibility.look(at: now + .seconds(5), scrollable: true) == .wide)
     #expect(visibility.look(at: now, scrollable: false) == .hidden)
