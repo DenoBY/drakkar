@@ -261,6 +261,55 @@ extension WorkspaceSettingsTests {
         #expect(settings.approvable == nil && settings.changedScripts.isEmpty)
     }
 
+    @Test("Allow with an edit answers Run this setup?, approving the user's text and not the agent's they replaced")
+    func allowWithEditAnswersQuestion() async throws {
+        let harness = Harness(root: try projectFolder())
+        let project = await harness.open()
+        project.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: "make agent",
+                teardown: nil,
+                waiting: [.setup]
+            )
+        }
+        let settings = project.workspaceSettings()
+        let asked = try #require(settings.approvable)
+        harness.worktrees.createSetup.withLock {
+            $0 = .needsApproval(command: "make agent", commands: asked, origin: .agent(.claude))
+        }
+        await project.newWorkspace(agent: .claude)
+        let workspace = project.workspaces[0]
+        #expect(project.setupApproval != nil)
+
+        let shown = try #require(settings.pending).commands
+        #expect(await project.allowWorkspaceCommands(shown: shown, edited: [.setup: "make mine"]))
+        #expect(project.setupApproval == nil)
+        #expect(harness.worktrees.setupRuns.withLock { $0 } == [workspace.path])
+        let saved = harness.store.preferences(for: project.project.root)
+        #expect(saved.setupCommand == "make mine")
+        #expect(!saved.approvedCommands.contains(asked))
+    }
+
+    @Test("Allow with an edit leaves Run this setup? open while what it leaves still waits to be approved")
+    func allowWithEditLeavesQuestion() async throws {
+        let root = try projectFolder(scripts: ["setup.sh": "echo one\n"])
+        let harness = Harness(root: root)
+        let project = try await allowedProject(harness)
+        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        let settings = project.workspaceSettings()
+        let running = try #require(settings.approvable)
+        harness.worktrees.createSetup.withLock {
+            $0 = .needsApproval(command: "sh .drakkar/setup.sh", commands: running, origin: .thisMac)
+        }
+        await project.newWorkspace(agent: .claude)
+        #expect(project.setupApproval != nil)
+
+        let shown = try #require(settings.pending).commands
+        #expect(await project.allowWorkspaceCommands(shown: shown, edited: [.teardown: "make my down"]))
+        #expect(project.setupApproval != nil)
+    }
+
     // MARK: - Save as…
 
     @Test(

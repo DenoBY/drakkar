@@ -715,6 +715,49 @@ struct WorkspaceSettingsToolTests {
         let agent: String
     }
 
+    // MARK: - Allow in the project's file
+
+    @Test("Allow in the file does not approve a command the box did not show; Run this setup? is left to ask")
+    func allowLeavesUnseenCommand() async throws {
+        let config = #"{"setup": "make up", "teardown": "make down"}"#
+        let fixture = try await fixture(root: try projectFolder(config: config))
+        let first = try #require(fixture.project.workspaceSettings().approvable)
+        fixture.project.updatePreferences { $0.approvedCommands = [first] }
+        _ = await fixture.save(["teardown": "make stop"])
+        try write(
+            WorkspaceConfig.relativePath,
+            #"{"setup": "make hand", "teardown": "make stop"}"#,
+            in: fixture.root
+        )
+
+        let pending = try #require(fixture.project.workspaceSettings().pending)
+        #expect(pending.waiting == [.teardown] && pending.commands.setup == "make hand")
+        #expect(await fixture.project.allowWorkspaceCommands(shown: pending.commands))
+        let after = fixture.project.workspaceSettings()
+        #expect(after.pending == nil && !after.isApproved && !after.runsWithoutAsking)
+    }
+
+    @Test("Allow in the file approves the set when the others were approved before or are the user's own text")
+    func allowApprovesKnownCommands() async throws {
+        let config = #"{"setup": "make up", "teardown": "make down"}"#
+        let fixture = try await fixture(root: try projectFolder(config: config))
+        let first = try #require(fixture.project.workspaceSettings().approvable)
+        fixture.project.updatePreferences { $0.approvedCommands = [first] }
+        _ = await fixture.save(["teardown": "make stop"])
+        let approved = try #require(fixture.project.workspaceSettings().pending)
+        #expect(await fixture.project.allowWorkspaceCommands(shown: approved.commands))
+        #expect(fixture.project.workspaceSettings().isApproved)
+
+        fixture.project.updatePreferences { entry in
+            entry.approvedCommands = []
+            entry.setupCommand = "make up"
+        }
+        _ = await fixture.save(["teardown": "make halt"])
+        let own = try #require(fixture.project.workspaceSettings().pending)
+        #expect(await fixture.project.allowWorkspaceCommands(shown: own.commands))
+        #expect(fixture.project.workspaceSettings().isApproved)
+    }
+
     // MARK: - A command removed from the project's file
 
     /// A file not in the form Drakkar writes, so any rewrite shows in its bytes.

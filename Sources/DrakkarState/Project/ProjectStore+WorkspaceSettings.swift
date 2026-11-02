@@ -339,8 +339,10 @@ extension ProjectStore {
     /// so a changed script does not pass under a removal. Commands kept in Drakkar become the project's
     /// setup, full setup and teardown; a new text is then checked against the scripts of `.drakkar/` it was
     /// allowed with. In `.drakkar/workspace.json` a new text is already there, and a removal leaves the file
-    /// now (``allowRemovalsInFile(_:running:isApproved:)``). A "Run this setup?" about what ran is answered
-    /// with Run when a new text was allowed or what ran was approved.
+    /// now (``allowRemovalsInFile(_:running:isApproved:approvesNewText:)``). A command of the file the box does
+    /// not show, neither approved before nor the user's own, is not approved by it: the set then asks
+    /// "Run this setup?", which shows them all. A "Run this setup?" about what ran is answered with Run when a
+    /// new text was allowed or what ran was approved.
     ///
     /// - Parameter shown: ``WorkspaceSettingsSnapshot/pending`` as the card showed it.
     /// - Returns: False, nothing allowed, when the commands or the scripts changed since they were shown,
@@ -353,12 +355,18 @@ extension ProjectStore {
         }
         let running = settings.approvable
         let keptInDrakkar = settings.source == .drakkar
+        let approvesNewText = pending.hasNewText && (keptInDrakkar || !hasCommandUnseen(by: pending))
         if !keptInDrakkar, !pending.removals.isEmpty {
             guard let running else { return false }
-            return await allowRemovalsInFile(pending, running: running, isApproved: settings.isApproved)
+            return await allowRemovalsInFile(
+                pending,
+                running: running,
+                isApproved: settings.isApproved,
+                approvesNewText: approvesNewText
+            )
         }
         let commands = pending.commands
-        let approves = pending.hasNewText || (running != nil && settings.isApproved)
+        let approves = approvesNewText || (running != nil && settings.isApproved)
         updatePreferences { entry in
             if keptInDrakkar {
                 entry.setupCommand = commands.setup
@@ -379,6 +387,22 @@ extension ProjectStore {
         return true
     }
 
+    /// True when `.drakkar/workspace.json` holds a command the box over `pending` does not show that the user
+    /// has not seen as such: not approved in any set and not their own text on this Mac.
+    private func hasCommandUnseen(by pending: WorkspaceCommandsAwaitingAllow) -> Bool {
+        let kept = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
+        return PendingWorkspaceCommands.Command.allCases.contains { command in
+            guard !pending.waiting.contains(command),
+                let text = WorkspaceConfig.normalizedCommand(Self.text(of: command, in: pending.commands))
+            else { return false }
+            let isOwn = WorkspaceConfig.normalizedCommand(kept[keyPath: Self.own(command)]) == text
+            let wasApproved = kept.approvedCommands.contains { approved in
+                WorkspaceConfig.normalizedCommand(Self.text(of: command, in: approved)) == text
+            }
+            return !isOwn && !wasApproved
+        }
+    }
+
     /// Allow of what waits to go from `.drakkar/workspace.json`: takes it out of the file, while the file
     /// holds what ran, and approves what is left when a new text was allowed or what ran was approved.
     ///
@@ -386,7 +410,8 @@ extension ProjectStore {
     private func allowRemovalsInFile(
         _ pending: WorkspaceCommandsAwaitingAllow,
         running: WorkspaceCommands,
-        isApproved: Bool
+        isApproved: Bool,
+        approvesNewText: Bool
     ) async -> Bool {
         let change = { (command: PendingWorkspaceCommands.Command) -> WorkspaceConfigChange<String> in
             pending.removals.contains(command) ? .clear : .unchanged
@@ -417,7 +442,7 @@ extension ProjectStore {
             workspaceConfigRevision += 1
             return false
         }
-        let approves = pending.hasNewText || isApproved
+        let approves = approvesNewText || isApproved
         // The file's text as written, newline and all: what the next read compares exactly.
         let commands = pending.commands
         updatePreferences { entry in
@@ -470,7 +495,8 @@ extension ProjectStore {
     /// of `.drakkar/` as they are now. With no new text left unedited nothing new is approved: Allow only
     /// saves them, and takes away what waits to go; what is left stays approved if what ran was. An edit of
     /// a command that does not wait, or one that matches the shown text, as a cleared field over a removal
-    /// does, is not the box's and is left to Done.
+    /// does, is not the box's and is left to Done. A "Run this setup?" about what ran is answered with Run once
+    /// what Allow leaves may run, approving only that: not the text the user replaced.
     ///
     /// - Parameters:
     ///   - shown: ``WorkspaceSettingsSnapshot/pending`` as the card showed it.
@@ -526,6 +552,10 @@ extension ProjectStore {
         setupCommand = commands.setup
         workspaceConfigRevision += 1
         if typed[.setup] != nil { promoteSharedDatabaseStrips() }
+        let after = workspaceSettings()
+        if after.runsWithoutAsking, let question = setupApprovals.first(where: { $0.commands == settings.approvable }) {
+            await answerSetup(hash: question.hash, approving: after.approvable)
+        }
         return true
     }
 
@@ -564,12 +594,20 @@ extension ProjectStore {
     ///
     /// - Parameter hash: ``SetupApproval/hash`` of the question answered.
     package func approveSetup(hash: String) async {
+        guard let question = setupApprovals.first(where: { $0.hash == hash }) else { return }
+        await answerSetup(hash: hash, approving: question.commands)
+    }
+
+    /// Answers "Run this setup?" with Run, approving `commands`: what the question showed, or what took its place
+    /// when Allow saved the user's edit; `nil` when what runs now needs no approval.
+    private func answerSetup(hash: String, approving commands: WorkspaceCommands?) async {
         guard let index = setupApprovals.firstIndex(where: { $0.hash == hash }) else { return }
         let pending = setupApprovals.remove(at: index)
-        let commands = pending.commands
-        updatePreferences { entry in
-            entry.skippedCommands.removeAll { $0 == commands }
-            if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
+        if let commands {
+            updatePreferences { entry in
+                entry.skippedCommands.removeAll { $0 == commands }
+                if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
+            }
         }
         await withTaskGroup(of: Void.self) { group in
             for waiter in pending.waiting {
