@@ -7,7 +7,8 @@ package struct AppState: Sendable, Hashable, Codable {
     ///
     /// Version 2 added `projectPreferences`, version 3 `closedProjects`; older files load without them.
     /// `panels` and `workspaceGroups` came without a new version: an older Drakkar that drops them only
-    /// resets the sizes and forgets which workspaces are of several repositories. The `links` of linked
+    /// resets the sizes and forgets which workspaces are of several repositories; `Project.lastOpened` too:
+    /// such a Drakkar only forgets when projects were opened. The `links` of linked
     /// workspaces, gone from Drakkar, are not read: their members open as workspaces of their own.
     package static let currentVersion = 3
 

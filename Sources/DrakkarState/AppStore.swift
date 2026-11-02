@@ -201,7 +201,8 @@ package final class AppStore {
     @ObservationIgnored var busyProcessCheckInterval = Duration.seconds(5)
     /// The agent panes whose background shells are being checked for servers.
     @ObservationIgnored var serverProbedPanes: Set<UUID> = []
-    /// The current time for the deadlines of background tasks; tests move it on instead of waiting.
+    /// The current time for the deadlines of background tasks and when a project opens; tests move it on
+    /// instead of waiting.
     @ObservationIgnored var now: () -> Date = { Date() }
     /// The longest wait between checks of the deadlines of an agent's background tasks: the wall clock the
     /// deadlines go by can jump, such as after the Mac slept.
@@ -434,6 +435,7 @@ package final class AppStore {
             root = folder
         }
         if let existing = project(at: root) {
+            noteOpened(root)
             select(existing)
             return existing
         }
@@ -627,6 +629,7 @@ package final class AppStore {
             entry.name = known.name
             entry.group = known.group
         }
+        entry.lastOpened = now()
         knownProjects.removeAll { PathKey.normalized($0.root) == PathKey.normalized(project.root) }
         knownProjects.insert(entry, at: 0)
     }

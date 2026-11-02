@@ -62,6 +62,11 @@ extension AppStore {
         groups.first { $0.name == name }?.isCollapsed ?? false
     }
 
+    /// Notes that the user opened the listed project at `root` just now.
+    func noteOpened(_ root: URL) {
+        updateKnownProject(root) { $0.lastOpened = now() }
+    }
+
     /// Renames a project in the Welcome list only; the folder and open tabs keep their names.
     package func renameKnownProject(_ root: URL, to name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
