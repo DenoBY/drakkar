@@ -339,6 +339,148 @@ struct ScratchStoreTests {
         #expect(fixture.scratch.pane === pane)
     }
 
+    // MARK: - The window
+
+    @Test("The command shows the hidden window, gives the shown one the keyboard, and hides the one that has it")
+    func commandStates() async throws {
+        let fixture = try await fixture()
+        let scratch = fixture.scratch
+        #expect(!scratch.isShown)
+
+        scratch.toggle()
+        #expect(scratch.isShown)
+        #expect(scratch.wantsKeyboard)
+        let pane = try await fixture.started()
+        scratch.keyboardRequestHandled()
+        scratch.windowKeyChanged(true)
+
+        // The user clicks a project: the window stays, and the command brings the keyboard back first.
+        scratch.windowKeyChanged(false)
+        #expect(scratch.isShown)
+        #expect(!scratch.wantsKeyboard)
+        scratch.toggle()
+        #expect(scratch.isShown)
+        #expect(scratch.wantsKeyboard)
+        scratch.keyboardRequestHandled()
+        scratch.windowKeyChanged(true)
+
+        scratch.toggle()
+        #expect(!scratch.isShown)
+        #expect(!scratch.isKey)
+        #expect(!scratch.wantsKeyboard)
+        #expect(scratch.pane === pane)
+
+        scratch.toggle()
+        #expect(scratch.isShown)
+        #expect(scratch.pane === pane)
+    }
+
+    @Test("The rail's icon hides the shown window at once, wherever the keyboard is")
+    func railSwitch() async throws {
+        let fixture = try await fixture()
+        let scratch = fixture.scratch
+        scratch.switchShown()
+        #expect(scratch.isShown)
+        let pane = try await fixture.started()
+        scratch.keyboardRequestHandled()
+
+        scratch.switchShown()
+        #expect(!scratch.isShown)
+        #expect(!scratch.wantsKeyboard)
+        #expect(scratch.pane === pane)
+    }
+
+    @Test("Nothing hides the window while something over it holds it; the command still gives it the keyboard")
+    func heldWindow() async throws {
+        let fixture = try await fixture()
+        let scratch = fixture.scratch
+        var held = true
+        scratch.holdsWindow = { held }
+        scratch.show()
+        _ = try await fixture.started()
+        scratch.keyboardRequestHandled()
+        scratch.windowKeyChanged(true)
+
+        scratch.toggle()
+        #expect(scratch.isShown)
+        scratch.switchShown()
+        #expect(scratch.isShown)
+        scratch.hide()
+        #expect(scratch.isShown)
+
+        scratch.windowKeyChanged(false)
+        scratch.toggle()
+        #expect(scratch.isShown)
+        #expect(scratch.wantsKeyboard)
+
+        held = false
+        scratch.hide()
+        #expect(!scratch.isShown)
+    }
+
+    @Test("Only the window with the keyboard, with Drakkar in front, counts as seen")
+    func windowVisibility() async throws {
+        let fixture = try await fixture()
+        let scratch = fixture.scratch
+        scratch.show()
+        _ = try await fixture.started()
+        #expect(!scratch.isVisible)
+
+        scratch.windowKeyChanged(true)
+        #expect(scratch.isVisible)
+        fixture.app.isActive = false
+        #expect(!scratch.isVisible)
+        fixture.app.isActive = true
+        #expect(scratch.isVisible)
+        scratch.windowKeyChanged(false)
+        #expect(!scratch.isVisible)
+
+        scratch.windowKeyChanged(true)
+        scratch.hide()
+        #expect(!scratch.isVisible)
+    }
+
+    @Test("Hidden, the agent leaves a notice and a dot; the window taking the keyboard takes them off")
+    func windowTakesOffTheDot() async throws {
+        let fixture = try await fixture()
+        let scratch = fixture.scratch
+        scratch.show()
+        let pane = try await fixture.started()
+        scratch.keyboardRequestHandled()
+        scratch.windowKeyChanged(true)
+        let session = pane.sessionID
+        try fixture.post(Hook.prompt(session))
+        try fixture.post(Hook.stop(session, tasks: "[]"))
+        #expect(!stackHolds(fixture))
+        #expect(scratch.unseenEvent == nil)
+
+        scratch.hide()
+        try fixture.post(Hook.prompt(session))
+        try fixture.post(Hook.stop(session, tasks: "[]"))
+        #expect(stackHolds(fixture))
+        #expect(scratch.unseenEvent == .done)
+
+        scratch.show()
+        #expect(scratch.unseenEvent == .done)
+        scratch.keyboardRequestHandled()
+        scratch.windowKeyChanged(true)
+        #expect(scratch.unseenEvent == nil)
+        #expect(!stackHolds(fixture))
+    }
+
+    @Test("The window's frame is saved under its own key; the frame of the panel it replaced is not read")
+    func savedFrame() throws {
+        let frame = ScratchPanelFrame(x: 100, y: 200, width: 760, height: 520)
+        let sizes = try JSONDecoder().decode(
+            PanelSizes.self,
+            from: JSONEncoder().encode(PanelSizes(scratchWindow: frame))
+        )
+        #expect(sizes.scratchWindow == frame)
+
+        let old = #"{"scratchPanel": {"x": 10, "y": 48, "width": 760, "height": 648}}"#
+        #expect(try JSONDecoder().decode(PanelSizes.self, from: Data(old.utf8)).scratchWindow == nil)
+    }
+
     // MARK: - What did not start
 
     @Test("A folder that is gone tells its path; Try again starts once it is back")
@@ -423,6 +565,20 @@ struct ScratchStoreTests {
         #expect(fixture.scratch.screen == .didNotStart(.terminalRefused))
         fixture.scratch.paneStarted(pane)
         #expect(fixture.scratch.screen == .running)
+    }
+
+    @Test("Shown again, the window looks again for a program that was not found")
+    func missingProgramLooksAgain() async throws {
+        let fixture = try await fixture()
+        fixture.harness.locator.missing.withLock { $0 = true }
+        fixture.scratch.show()
+        #expect(await eventually { fixture.scratch.pane?.agentMissing != nil })
+        let first = fixture.scratch.pane
+        fixture.scratch.hide()
+
+        fixture.harness.locator.missing.withLock { $0 = false }
+        fixture.scratch.show()
+        #expect(await eventually { fixture.scratch.pane !== first && fixture.scratch.pane?.agentMissing == nil })
     }
 
     @Test("A program not found shows its own state, and choosing it starts the agent")
@@ -567,7 +723,7 @@ struct ScratchStoreTests {
         #expect(!fixture.scratch.isVisible)
     }
 
-    @Test("In the background the agent posts a banner, whose click opens the panel and its window")
+    @Test("In the background the agent posts a banner, whose click brings the window forward")
     func bannerOpensPanel() async throws {
         let fixture = try await fixture()
         let pane = try await fixture.openPanel()
@@ -583,19 +739,19 @@ struct ScratchStoreTests {
 
         fixture.app.isActive = true
         fixture.app.open(BannerNotification.Activation(tabID: banner.tabID, notice: banner.notice))
-        #expect(fixture.scratch.windowID == fixture.window.id)
-        #expect(fixture.app.windowToFocus == fixture.window.id)
+        #expect(fixture.scratch.isShown)
+        #expect(fixture.scratch.wantsKeyboard)
     }
 
-    @Test("A banner of an earlier run, which brings only its tab, opens the panel too")
+    @Test("A banner of an earlier run, which brings only its tab, shows the window too")
     func bannerOfEarlierRun() async throws {
         let fixture = try await fixture()
         fixture.app.open(BannerNotification.Activation(tabID: NoticeSource.scratchTab.uuidString, notice: UUID()))
-        #expect(fixture.scratch.windowID == fixture.window.id)
+        #expect(fixture.scratch.isShown)
         _ = try await fixture.started()
     }
 
-    @Test("Go to on a notice opens the panel; without a project window it opens nothing")
+    @Test("Go to on a notice shows the window, without a project window too")
     func goToNotice() async throws {
         let fixture = try await fixture()
         let pane = try await fixture.openPanel()
@@ -607,12 +763,12 @@ struct ScratchStoreTests {
             fixture.app.noticeCenter.stack(in: .project(fixture.window.id)).first { $0.source.isScratch }
         )
         fixture.app.goToTab(of: notice)
-        #expect(fixture.scratch.windowID == fixture.window.id)
+        #expect(fixture.scratch.isShown)
 
         fixture.scratch.hide()
         fixture.app.closeWindow(fixture.window)
         fixture.app.showTab(id: NoticeSource.scratchTab.uuidString)
-        #expect(fixture.scratch.windowID == nil)
+        #expect(fixture.scratch.isShown)
     }
 
     @Test("A resumed session's old news makes no notice until it works")

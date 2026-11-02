@@ -321,6 +321,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         screens?.showAbout()
     }
 
+    /// Shows or hides the Scratch window (⌘J), from every window of the app.
+    @objc func toggleScratch(_ sender: Any?) {
+        store?.scratch.toggle()
+    }
+
     // MARK: - One Drakkar per data folder
 
     /// Takes the data folder for this Drakkar; when another one holds it, hands that one the folders

@@ -119,8 +119,8 @@ package final class AppStore {
     /// Sizes the user dragged resizable dialogs to, by dialog, the same in every project; a dialog not
     /// listed opens at its default size.
     package internal(set) var dialogSizes: [String: DialogSize] = [:]
-    /// Where the user put the Scratch panel, the same in every window; `nil` for its default place.
-    package internal(set) var scratchPanelFrame: ScratchPanelFrame?
+    /// Where the user left the Scratch window; `nil` for its default frame.
+    package internal(set) var scratchWindowFrame: ScratchPanelFrame?
     /// Workspaces of folders of several repositories, open or not.
     package internal(set) var workspaceGroups: [WorkspaceGroup] = []
     /// Roots, normalized, of the projects whose language servers the user answered with Not now.
@@ -566,13 +566,13 @@ package final class AppStore {
         scheduleSave()
     }
 
-    /// Keeps where the user put the Scratch panel and how large they dragged it, for every window and the next
-    /// launch.
+    /// Keeps where the user left the Scratch window and how large they made it, for the next time it shows and
+    /// the next launch.
     ///
-    /// - Parameter frame: The panel's frame in the window; `nil` goes back to the default place.
-    package func moveScratchPanel(to frame: ScratchPanelFrame?) {
-        guard scratchPanelFrame != frame else { return }
-        scratchPanelFrame = frame
+    /// - Parameter frame: The window's frame on the screens; `nil` goes back to the default frame.
+    package func moveScratchWindow(to frame: ScratchPanelFrame?) {
+        guard scratchWindowFrame != frame else { return }
+        scratchWindowFrame = frame
         scheduleSave()
     }
 
@@ -1284,7 +1284,7 @@ package final class AppStore {
                 pushCommitsWidth: pushCommitsWidth,
                 sessionPromptsWidth: sessionPromptsWidth,
                 dialogs: dialogSizes,
-                scratchPanel: scratchPanelFrame
+                scratchWindow: scratchWindowFrame
             ),
             workspaceGroups: workspaceGroups,
             scratch: scratch.saved
@@ -1356,7 +1356,7 @@ package final class AppStore {
         pushCommitsWidth = state.panels.pushCommitsWidth
         sessionPromptsWidth = state.panels.sessionPromptsWidth
         dialogSizes = state.panels.dialogs
-        scratchPanelFrame = state.panels.scratchPanel
+        scratchWindowFrame = state.panels.scratchWindow
         workspaceGroups = state.workspaceGroups
         scratch.restore(state.scratch)
         // Tabs of a project removed from Welcome wait for Open folder only while its folder is

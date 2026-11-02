@@ -474,13 +474,6 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         }
     }
 
-    /// Shows or hides the Scratch panel in this window (⌘J); a dialog over the panel keeps it, or closing that dialog
-    /// would give the keyboard back to a hidden terminal.
-    @objc package func toggleScratch(_ sender: Any?) {
-        if scratchPanel.isOpen, let window, OverlayHost.of(window)?.isPresenting == true { return }
-        store.scratch.toggle(in: model)
-    }
-
     /// Shows or hides the Git log (⌘9).
     @objc package func toggleGitLog(_ sender: Any?) {
         project?.toggleGitLog()

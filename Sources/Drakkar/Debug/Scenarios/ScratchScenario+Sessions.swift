@@ -352,7 +352,7 @@ extension ScratchScenario {
         } expect: {
             try run.requireOpen()
             try ScenarioCheckFailure.requireEqual(try run.cardFrame(), resized, "the panel's frame")
-            let saved = try s.found(s.app.store.scratchPanelFrame, "the frame kept for the next launch")
+            let saved = try s.found(s.app.store.scratchWindowFrame, "the frame kept for the next launch")
             try ScenarioCheckFailure.requireEqual(saved.width, resized.width, "the width kept")
         }
 
@@ -372,7 +372,7 @@ extension ScratchScenario {
             try s.user.doubleClick(at: try headerSpot(run), in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(try run.cardFrame(), start, "the panel's frame")
-            try ScenarioCheckFailure.requireEqual(s.app.store.scratchPanelFrame, nil, "the frame kept")
+            try ScenarioCheckFailure.requireEqual(s.app.store.scratchWindowFrame, nil, "the frame kept")
         }
 
         try await smallestWindow(run, defaultFrame: start)

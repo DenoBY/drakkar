@@ -45,10 +45,7 @@ package final class ModeRail: Surface {
             button.onPick = { [weak project] in project?.pick(mode) }
             addSubview(button)
         }
-        scratch.onPick = { [weak project] in
-            guard let project, let app = project.app, let window = app.window(of: project) else { return }
-            app.scratch.toggle(in: window)
-        }
+        scratch.onPick = { [weak project] in project?.app?.scratch.switchShown() }
         gitLog.onPick = { [weak project] in project?.toggleGitLog() }
         scratch.identifier = ScratchPanelView.toggleIdentifier
         addSubview(scratch)
@@ -88,12 +85,11 @@ package final class ModeRail: Surface {
     }
 
     private func renderScratch(of project: ProjectStore, keymap: [String: String]) {
-        let window = project.app?.window(of: project)
         let store = project.app?.scratch
-        let isOpenHere = window != nil && store?.windowID == window?.id
-        scratch.selection = isOpenHere ? .on : .off
+        let isShown = store?.isShown == true
+        scratch.selection = isShown ? .on : .off
         scratch.toolTip = Keymap.tip(scratch.name, command: scratch.command, in: keymap)
-        if let store, !isOpenHere {
+        if let store, !isShown {
             scratch.show(
                 dot: Self.scratchDot(store.status, unseen: store.unseenEvent),
                 unseen: store.unseenEvent?.dotStyle
@@ -103,7 +99,7 @@ package final class ModeRail: Surface {
         }
     }
 
-    /// The dot of the Scratch icon while the panel is elsewhere: an agent at rest with nothing unseen wears none.
+    /// The dot of the Scratch icon while the window is hidden: an agent at rest with nothing unseen wears none.
     static func scratchDot(_ status: AgentStatus, unseen: AgentStatus?) -> DotStyle {
         let isAtRest = status == .idle || status == .stopped || status == .done
         return isAtRest && unseen == nil ? .hidden : status.dotStyle

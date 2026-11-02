@@ -117,13 +117,14 @@ package struct PanelSizes: Sendable, Hashable, Codable {
     package var sessionPromptsWidth: Double?
     /// Sizes of the resizable dialogs by dialog, such as `commit`; a dialog not listed opens at its default size.
     package var dialogs: [String: DialogSize]
-    /// Where the user put the Scratch panel and how large they dragged it; `nil` keeps its default place.
-    package var scratchPanel: ScratchPanelFrame?
+    /// Where the user left the Scratch window and how large they made it; `nil` keeps its default frame.
+    package var scratchWindow: ScratchPanelFrame?
 
-    // `reviewFilesWidth` of the Review tab's column is gone with the tab and ignored when read.
+    // `reviewFilesWidth` of the Review tab's column is gone with the tab and ignored when read, as is
+    // `scratchPanel`, a frame inside a project window, which says nothing of where a window goes on the screens.
     private enum CodingKeys: String, CodingKey {
         case sidebarWidth, gitLogHeight, gitTreeWidth, gitDetailsWidth, gitCommitFilesShare, pushCommitsWidth
-        case sessionPromptsWidth, dialogs, scratchPanel
+        case sessionPromptsWidth, dialogs, scratchWindow
     }
 
     package init(
@@ -135,7 +136,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         pushCommitsWidth: Double? = nil,
         sessionPromptsWidth: Double? = nil,
         dialogs: [String: DialogSize] = [:],
-        scratchPanel: ScratchPanelFrame? = nil
+        scratchWindow: ScratchPanelFrame? = nil
     ) {
         self.sidebarWidth = sidebarWidth
         self.gitLogHeight = gitLogHeight
@@ -145,7 +146,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         self.pushCommitsWidth = pushCommitsWidth
         self.sessionPromptsWidth = sessionPromptsWidth
         self.dialogs = dialogs
-        self.scratchPanel = scratchPanel
+        self.scratchWindow = scratchWindow
     }
 
     package init(from decoder: any Decoder) throws {
@@ -160,7 +161,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         sessionPromptsWidth = try? container.decodeIfPresent(Double.self, forKey: .sessionPromptsWidth)
         let dialogs = try? container.decodeIfPresent([String: ReadableSize].self, forKey: .dialogs)
         self.dialogs = (dialogs ?? nil)?.compactMapValues(\.size) ?? [:]
-        scratchPanel = try? container.decodeIfPresent(ScratchPanelFrame.self, forKey: .scratchPanel)
+        scratchWindow = try? container.decodeIfPresent(ScratchPanelFrame.self, forKey: .scratchWindow)
     }
 
     /// A dialog's size, or `nil` when this Drakkar cannot read it: one bad size costs only its dialog.

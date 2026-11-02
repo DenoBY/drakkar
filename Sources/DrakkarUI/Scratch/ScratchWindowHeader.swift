@@ -2,11 +2,11 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The header of the Scratch panel: the agent's mark and the panel's name, its status, the list of sessions, New
-/// and Hide.
+/// The header of the Scratch window, which is also its title bar: room for the window's buttons, the agent's mark
+/// and the window's name, its status, the list of sessions and New.
 ///
-/// A drag moves the panel; a double click puts it back in its default place.
-final class ScratchPanelHeader: Surface {
+/// A drag on its free space moves the window. A double click does nothing: the window neither zooms nor minimizes.
+final class ScratchWindowHeader: Surface {
     /// What the header shows.
     struct Content {
         var kind: AgentKind
@@ -16,43 +16,29 @@ final class ScratchPanelHeader: Surface {
         var isStarting: Bool
         var title: String
         var canStartNew: Bool
-        var hideTip: String
     }
 
     let history = ScratchHistoryButton()
     var onHistory: (() -> Void)?
     var onNew: (() -> Void)?
-    var onHide: (() -> Void)?
-    var onDragBegan: (() -> Void)?
-    /// How far the mouse is from the press, in points: right and down are positive.
-    var onDrag: ((NSSize) -> Void)?
-    var onDragEnded: (() -> Void)?
-    var onReset: (() -> Void)?
 
     private let mark = TextLabel("", style: DesignTokens.Text.small)
     private let name = TextLabel(ScratchStore.name, style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
     private let status = StatusWordView(diameter: Metrics.dotSmall)
-    private let new = ChromeButton("New", icon: .plus, style: .toolbar)
-    private let hide = ChromeButton(icon: .minus, style: .toolbar)
-    private var pressPoint: NSPoint?
-    private var isDragging = false
+    private let new = FirstClickButton("New", icon: .plus, style: .toolbar)
 
     init() {
-        super.init(background: Theme.Color.surfaceSidebar)
-        new.iconSize = ScratchPanelMetrics.newIcon
-        new.leadingPadding = ScratchPanelMetrics.headerButtonPadding
-        new.iconTitleGap = ScratchPanelMetrics.headerButtonGap
+        super.init(background: Theme.Color.surfaceTitlebar)
+        dividers = [.bottom]
+        new.iconSize = ScratchWindowMetrics.newIcon
+        new.leadingPadding = ScratchWindowMetrics.headerButtonPadding
+        new.iconTitleGap = ScratchWindowMetrics.headerButtonGap
         new.textFont = DesignTokens.Text.small.nsFont
         new.textColor = Theme.Color.textBody
         new.hoverTextColor = Theme.Color.textPrimary
-        hide.iconSize = ScratchPanelMetrics.hideIcon
-        hide.textColor = Theme.Color.textBody
-        hide.hoverTextColor = Theme.Color.textPrimary
-        hide.setAccessibilityLabel("Hide \(ScratchStore.name)")
         new.onPress = { [weak self] in self?.onNew?() }
-        hide.onPress = { [weak self] in self?.onHide?() }
         history.onPress = { [weak self] in self?.onHistory?() }
-        [mark, name, status, history, new, hide].forEach(addSubview)
+        [mark, name, status, history, new].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -72,7 +58,6 @@ final class ScratchPanelHeader: Surface {
         status.showsHalo = !content.isStarting && content.status == .working
         history.show(title: content.title)
         new.isEnabled = content.canStartNew
-        hide.toolTip = content.hideTip
         needsLayout = true
     }
 
@@ -86,10 +71,11 @@ final class ScratchPanelHeader: Surface {
 
     override func layout() {
         super.layout()
-        typealias Dims = ScratchPanelMetrics
-        let height = bounds.height
+        typealias Dims = ScratchWindowMetrics
+        // The divider takes the last point of the height.
+        let height = bounds.height - 1
         let gap = DesignTokens.Space.s8
-        let buttonTop = (height - Dims.headerButtonHeight) / 2
+        let buttonTop = ((height - Dims.headerButtonHeight) / 2).rounded()
         var x = Dims.headerLeft
         for label in [mark, name] {
             let width = label.fittingWidth
@@ -101,66 +87,37 @@ final class ScratchPanelHeader: Surface {
         status.frame = NSRect(x: x, y: 0, width: statusWidth, height: height)
         x += statusWidth + gap
         var right = bounds.width - Dims.headerRight
-        hide.frame = NSRect(
-            x: right - Dims.headerButtonHeight,
-            y: buttonTop,
-            width: Dims.headerButtonHeight,
-            height: Dims.headerButtonHeight
-        )
-        right -= Dims.headerButtonHeight + gap
         let newWidth = new.intrinsicContentSize.width
         new.frame = NSRect(x: right - newWidth, y: buttonTop, width: newWidth, height: Dims.headerButtonHeight)
         right -= newWidth + gap
-        // The list gives way to the status and the buttons, down to a width that still reads as a control.
+        // The list gives way to the status and New, down to a width that still reads as a control.
         let width = max(Dims.historyMinWidth, min(history.fittingWidth, right - x))
         history.frame = NSRect(x: right - width, y: buttonTop, width: width, height: Dims.headerButtonHeight)
     }
 
-    // MARK: - Dragging
+    // MARK: - Mouse
 
-    // A drag must not move the window behind the panel.
+    // The header moves the window itself, so a press on a control in it never does.
     override var mouseDownCanMoveWindow: Bool { false }
 
+    // A drag moves the window that does not have the keyboard too.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 2 {
-            pressPoint = nil
-            onReset?()
-            return
-        }
-        pressPoint = event.locationInWindow
-        isDragging = false
-        onDragBegan?()
+        guard event.clickCount == 1 else { return }
+        window?.performDrag(with: event)
     }
+}
 
-    override func mouseDragged(with event: NSEvent) {
-        guard let pressPoint else { return }
-        let point = event.locationInWindow
-        // Window points grow upwards; the offset grows downwards, as the panel's flipped coordinates do.
-        let offset = NSSize(width: point.x - pressPoint.x, height: pressPoint.y - point.y)
-        if !isDragging {
-            guard abs(offset.width) + abs(offset.height) >= ScratchPanelMetrics.dragThreshold else { return }
-            isDragging = true
-        }
-        NSCursor.closedHand.set()
-        onDrag?(offset)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard pressPoint != nil else { return }
-        pressPoint = nil
-        if isDragging {
-            NSCursor.openHand.set()
-            onDragEnded?()
-        }
-    }
+/// A button of the header, which a click reaches while another window has the keyboard.
+private final class FirstClickButton: ChromeButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 /// The header's list of sessions: the current one's name and a chevron; lit while its menu is open.
 package final class ScratchHistoryButton: ChromeButton {
     private let label = TextLabel("", style: DesignTokens.Text.small)
-    private let chevron = IconView(.chevronDown, size: ScratchPanelMetrics.historyChevron, color: Theme.Color.textBody)
+    private let chevron = IconView(.chevronDown, size: ScratchWindowMetrics.historyChevron, color: Theme.Color.textBody)
 
     init() {
         super.init(style: .toolbar)
@@ -181,7 +138,7 @@ package final class ScratchHistoryButton: ChromeButton {
 
     /// The width that shows the whole name, up to its limit.
     var fittingWidth: CGFloat {
-        typealias Dims = ScratchPanelMetrics
+        typealias Dims = ScratchWindowMetrics
         return min(label.fittingWidth, Dims.historyTitleWidth) + Dims.headerButtonGap + Dims.historyChevron
             + Dims.headerButtonPadding * 2
     }
@@ -189,6 +146,9 @@ package final class ScratchHistoryButton: ChromeButton {
     override package var isOn: Bool {
         didSet { paint(bright: isOn) }
     }
+
+    // A click reaches it while another window has the keyboard.
+    override package func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override package func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
@@ -208,7 +168,7 @@ package final class ScratchHistoryButton: ChromeButton {
 
     override package func layout() {
         super.layout()
-        typealias Dims = ScratchPanelMetrics
+        typealias Dims = ScratchWindowMetrics
         let side = Dims.historyChevron
         let padding = Dims.headerButtonPadding
         chevron.frame = NSRect(
@@ -242,7 +202,7 @@ final class ScratchAgentRow: FlippedView {
     }
 
     override var fittingSize: NSSize {
-        NSSize(width: 0, height: ScratchPanelMetrics.agentRowHeight)
+        NSSize(width: 0, height: ScratchWindowMetrics.agentRowHeight)
     }
 
     override func layout() {
@@ -258,14 +218,14 @@ final class ScratchAgentRow: FlippedView {
     }
 }
 
-/// The menu of the sessions of the Scratch panel.
+/// The menu of the sessions of the Scratch window.
 enum ScratchHistoryMenu {
     /// Makes the menu: the current session ticked, the others with room for the tick, then a line when there is
     /// none to go to.
     ///
     /// - Parameters:
     ///   - rows: The sessions, the current one first.
-    ///   - currentTitle: The name of the current session as the panel's header shows it.
+    ///   - currentTitle: The name of the current session as the window's header shows it.
     ///   - now: The time their ages count from.
     ///   - calendar: The calendar of those ages.
     ///   - pick: Runs when a session is picked.
@@ -304,8 +264,31 @@ enum ScratchHistoryMenu {
         let close = KeyHint("Esc", "close")
         return PopupMenu(
             entries,
-            width: ScratchPanelMetrics.menuWidth,
+            width: ScratchWindowMetrics.menuWidth,
             keyHints: hasEarlier ? [KeyHint("↵", "resume"), close] : [close]
         )
     }
+}
+
+/// When a session of the Scratch history was last written, as its menu row shows it.
+enum ScratchHistoryTime {
+    /// `now`, `5m`, `2h` today, `Yesterday`, then `Oct 28`, with the year when it is not this year; `now` for a
+    /// session without a transcript yet.
+    static func when(_ date: Date?, now: Date, calendar: Calendar) -> String {
+        guard let date else { return "now" }
+        let seconds = Int(now.timeIntervalSince(date))
+        switch SessionDates.day(of: date, now: now, calendar: calendar) {
+        case .today:
+            if seconds < 60 { return "now" }
+            return seconds < 3600 ? "\(seconds / 60)m" : "\(seconds / 3600)h"
+        case .yesterday:
+            return "Yesterday"
+        case .thisWeek, .earlier:
+            let parts = calendar.dateComponents([.day, .month, .year], from: date)
+            let text = "\(months[((parts.month ?? 1) - 1) % 12]) \(parts.day ?? 1)"
+            return parts.year == calendar.component(.year, from: now) ? text : "\(text) \(parts.year ?? 0)"
+        }
+    }
+
+    private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 }

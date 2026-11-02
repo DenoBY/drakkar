@@ -32,8 +32,8 @@ final class ScratchPanelView: FlippedView {
     )
     /// Rounds the header and the terminal inside the card: the card's shadow keeps it from clipping them itself.
     private let clip = Surface(cornerRadius: DesignTokens.Radius.lg - 1)
-    private let header = ScratchPanelHeader()
-    private let content = ScratchPanelBody()
+    private let header = ScratchWindowHeader()
+    private let content = ScratchWindowBody()
     private let grips: [DialogResizeZone]
     private var loop: ObservationLoop?
     private var moveMonitor: Any?
@@ -91,23 +91,7 @@ final class ScratchPanelView: FlippedView {
 
     private func wire() {
         header.onNew = { [weak self] in self?.askForNew() }
-        header.onHide = { [weak self] in self?.store.scratch.hide() }
         header.onHistory = { [weak self] in self?.showHistory() }
-        header.onDragBegan = { [weak self] in
-            guard let self else { return }
-            dragStart = cardFrame
-        }
-        header.onDrag = { [weak self] offset in
-            guard let self else { return }
-            drag(to: geometry.moved(dragStart, by: offset))
-        }
-        header.onDragEnded = { [weak self] in self?.endDrag() }
-        header.onReset = { [weak self] in
-            guard let self else { return }
-            draggedFrame = nil
-            store.moveScratchPanel(to: nil)
-            superview?.needsLayout = true
-        }
         for grip in grips {
             grip.onBegin = { [weak self] in
                 guard let self else { return }
@@ -133,7 +117,7 @@ final class ScratchPanelView: FlippedView {
         }
         if !open, scratch.windowID != nil { showedLast = false }
         // Other windows follow a drag that ended in one of them.
-        _ = store.scratchPanelFrame
+        _ = store.scratchWindowFrame
         superview?.needsLayout = true
         showHeader()
         updateBody()
@@ -143,14 +127,13 @@ final class ScratchPanelView: FlippedView {
     private func showHeader() {
         let scratch = store.scratch
         header.show(
-            ScratchPanelHeader.Content(
+            ScratchWindowHeader.Content(
                 kind: scratch.pane?.kind ?? .defaultAgent,
                 status: scratch.status,
                 word: scratch.statusWord,
                 isStarting: isStarting,
                 title: currentTitle,
-                canStartNew: scratch.canStartNew,
-                hideTip: Keymap.tip("Hide \(ScratchStore.name)", command: "scratch", in: store.settings.keymap)
+                canStartNew: scratch.canStartNew
             )
         )
         loadHistoryTitle()
@@ -378,7 +361,7 @@ final class ScratchPanelView: FlippedView {
             case let grip as DialogResizeZone: return grip.cursor
             case let terminal as TerminalView: return terminal.cursor
             case let button as ChromeButton: return button.isEnabled ? .pointingHand : .arrow
-            case is ScratchPanelHeader: return .openHand
+            case is ScratchWindowHeader: return .openHand
             case is ScratchPanelView: return .arrow
             default: continue
             }
@@ -415,7 +398,7 @@ final class ScratchPanelView: FlippedView {
         let limits = geometry
         cardFrame =
             draggedFrame.map(limits.fit)
-            ?? store.scratchPanelFrame.map { limits.fit(NSRect($0)) }
+            ?? store.scratchWindowFrame.map { limits.fit(NSRect($0)) }
             ?? limits.defaultFrame(workAreaLeft: workAreaLeft)
         let overhang = ScratchPanelMetrics.gripOverhang
         frame = cardFrame.insetBy(dx: -overhang, dy: -overhang)
@@ -428,22 +411,22 @@ final class ScratchPanelView: FlippedView {
 
     private func endDrag() {
         guard let draggedFrame else { return }
-        store.moveScratchPanel(to: draggedFrame.scratchPanelFrame)
+        store.moveScratchWindow(to: draggedFrame.savedFrame)
         self.draggedFrame = nil
     }
 
     override func layout() {
         super.layout()
-        typealias Dims = ScratchPanelMetrics
-        let overhang = Dims.gripOverhang
+        let overhang = ScratchPanelMetrics.gripOverhang
+        let headerHeight = ScratchWindowMetrics.headerHeight
         card.frame = bounds.insetBy(dx: overhang, dy: overhang)
         clip.frame = card.bounds.insetBy(dx: card.borderWidth, dy: card.borderWidth)
-        header.frame = NSRect(x: 0, y: 0, width: clip.bounds.width, height: Dims.headerHeight)
+        header.frame = NSRect(x: 0, y: 0, width: clip.bounds.width, height: headerHeight)
         content.frame = NSRect(
             x: 0,
-            y: Dims.headerHeight,
+            y: headerHeight,
             width: clip.bounds.width,
-            height: max(0, clip.bounds.height - Dims.headerHeight)
+            height: max(0, clip.bounds.height - headerHeight)
         )
         layoutGrips()
     }

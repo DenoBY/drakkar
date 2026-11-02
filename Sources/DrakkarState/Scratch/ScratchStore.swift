@@ -78,8 +78,16 @@ package final class ScratchStore {
 
     /// The agent's pane; a new one with each start, `nil` before the first and while one is prepared.
     package private(set) var pane: PaneModel?
-    /// The window that shows the panel; `nil` while it is hidden.
+    /// True while the Scratch window is on screen, on whichever desktop.
+    package private(set) var isShown = false
+    /// True while the Scratch window has the keyboard; the UI keeps it current.
+    package private(set) var isKey = false
+    /// True when the Scratch window is to come forward with the keyboard; the UI takes it from there.
+    package private(set) var wantsKeyboard = false
+    /// The project window whose panel shows the agent; `nil` while none does.
     package private(set) var windowID: UUID?
+    /// Answers whether something over the Scratch window must be dealt with before it hides; the UI sets it.
+    @ObservationIgnored package var holdsWindow: (() -> Bool)?
     /// True while the start the panel asked for is prepared, before its pane exists.
     package private(set) var isPreparing = false
     /// The event the user did not see: done, needs you or error; `nil` when there is none.
@@ -103,10 +111,13 @@ package final class ScratchStore {
 
     // MARK: - Reading
 
-    /// Whether the user can see the panel: open in the key window of Drakkar in front.
+    /// Whether the user looks at the agent, with Drakkar in front: the Scratch window has the keyboard, or the panel
+    /// is open in the key window.
     package var isVisible: Bool {
-        guard let app, let windowID else { return false }
-        return app.isActive && app.keyWindowID == windowID
+        guard let app, app.isActive else { return false }
+        if isKey { return true }
+        guard let windowID else { return false }
+        return app.keyWindowID == windowID
     }
 
     /// What the panel shows under its header.
@@ -187,6 +198,42 @@ package final class ScratchStore {
 
     // MARK: - Showing
 
+    /// Brings the Scratch window forward with the keyboard, and starts the agent if it never ran.
+    package func show() {
+        let wasHidden = !isShown
+        if wasHidden { isShown = true }
+        wantsKeyboard = true
+        if pane == nil, startFailure == nil, !isPreparing {
+            begin(.continueCurrent)
+        } else if wasHidden, case .agentMissing = screen {
+            // Whether the program was installed meanwhile is looked at again each time the window shows.
+            retry()
+        }
+        app?.visibilityChanged()
+    }
+
+    /// Answers the command (⌘J): hidden shows the window, shown without the keyboard gives it the keyboard, and
+    /// with the keyboard hides it.
+    package func toggle() {
+        if isKey { hide() } else { show() }
+    }
+
+    /// Answers the rail's icon, a plain switch: hides the window whenever it is shown, else shows it.
+    package func switchShown() {
+        if isShown { hide() } else { show() }
+    }
+
+    /// The window came forward as ``show()`` asked.
+    package func keyboardRequestHandled() {
+        if wantsKeyboard { wantsKeyboard = false }
+    }
+
+    /// The Scratch window took the keyboard or lost it.
+    package func windowKeyChanged(_ hasKeyboard: Bool) {
+        if isKey != hasKeyboard { isKey = hasKeyboard }
+        app?.visibilityChanged()
+    }
+
     /// Shows the panel in `window`, from another window too, and starts the agent if it never ran.
     package func open(in window: WindowModel) {
         windowID = window.id
@@ -194,9 +241,13 @@ package final class ScratchStore {
         app?.visibilityChanged()
     }
 
-    /// Hides the panel; the agent goes on.
+    /// Hides the window and the panel, unless something over the window holds it there; the agent goes on.
     package func hide() {
+        guard holdsWindow?() != true else { return }
         if windowID != nil { windowID = nil }
+        if isShown { isShown = false }
+        if isKey { isKey = false }
+        keyboardRequestHandled()
     }
 
     /// Hides the panel when `window` shows it, else shows it there.
@@ -430,13 +481,8 @@ private struct ScratchTarget {
 }
 
 extension AppStore {
-    /// Shows the Scratch panel after a click on its notification: in the window that showed it last, else the
-    /// key or first one; without a project window the click only brings Drakkar forward.
+    /// Shows the Scratch window after a click on its notification, whatever other windows are open.
     package func showScratch() {
-        let window =
-            windows.first { $0.id == scratch.windowID } ?? windows.first { $0.id == keyWindowID } ?? windows.first
-        guard let window else { return }
-        scratch.open(in: window)
-        windowToFocus = window.id
+        scratch.show()
     }
 }

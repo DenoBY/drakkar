@@ -1,6 +1,7 @@
 import Foundation
 
-/// Where the user put the Scratch panel and how large they dragged it, in points from the top left of the window.
+/// Where the user left the Scratch window and how large they made it: its frame on the screens, in points from
+/// the bottom left of the main screen, as `NSWindow` counts.
 package struct ScratchPanelFrame: Sendable, Hashable, Codable {
     package var x: Double
     package var y: Double

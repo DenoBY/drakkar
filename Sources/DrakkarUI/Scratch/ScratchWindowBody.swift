@@ -31,8 +31,8 @@ struct ScratchMessage: Equatable {
     var actions: [Action] = []
 }
 
-/// The body of the Scratch panel: the agent's terminal, the empty terminal before it, or a message.
-final class ScratchPanelBody: FlippedView {
+/// The body of the Scratch window: the agent's terminal, the empty terminal before it, or a message.
+final class ScratchWindowBody: FlippedView {
     /// What the body shows.
     enum Shown {
         /// An empty terminal: nothing runs yet.
@@ -124,7 +124,7 @@ final class ScratchPanelBody: FlippedView {
 
     override func layout() {
         super.layout()
-        typealias Dims = ScratchPanelMetrics
+        typealias Dims = ScratchWindowMetrics
         caret.frame = NSRect(origin: NSPoint(x: Dims.caretX, y: Dims.caretY), size: Dims.caretSize)
         let ownsTerminal = terminal?.superview === self
         scroller.isHidden = !ownsTerminal || messageView != nil
@@ -153,7 +153,7 @@ final class ScratchPanelBody: FlippedView {
         terminal?.frame = lastScreenFrame.frame.insetBy(dx: border, dy: border)
     }
 
-    // Under a message the last screen is for reading: only the panel takes clicks there.
+    // Under a message the last screen is for reading: only the body takes clicks there.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
         if messageView != nil, let terminal, hit === terminal { return self }
@@ -161,7 +161,7 @@ final class ScratchPanelBody: FlippedView {
     }
 }
 
-/// A message of the Scratch panel: a title, a line under it and what can be done about it.
+/// A message of the Scratch window: a title, a line under it and what can be done about it.
 final class ScratchMessageView: FlippedView {
     let message: ScratchMessage
     private let title: TextLabel
@@ -171,7 +171,7 @@ final class ScratchMessageView: FlippedView {
     private let buttons: [ChromeButton]
 
     init(_ message: ScratchMessage, run: @escaping (ScratchMessage.Action) -> Void) {
-        typealias Dims = ScratchPanelMetrics
+        typealias Dims = ScratchWindowMetrics
         self.message = message
         title = TextLabel(message.title, style: DesignTokens.Text.heading, color: Theme.Color.textPrimary)
         note = message.note.map { TextLabel($0, style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps() }
@@ -202,18 +202,18 @@ final class ScratchMessageView: FlippedView {
     }
 
     private func outputHeight(width: CGFloat) -> CGFloat {
-        typealias Dims = ScratchPanelMetrics
+        typealias Dims = ScratchWindowMetrics
         guard let output else { return 0 }
         return output.fittingHeight(width: width - Dims.messageBoxInsetX * 2 - 2) + Dims.messageBoxInsetY * 2 + 2
     }
 
     private func noteWidth(in width: CGFloat) -> CGFloat {
-        min(ScratchPanelMetrics.messageNoteWidth, width)
+        min(ScratchWindowMetrics.messageNoteWidth, width)
     }
 
     /// The height of the message when it is `width` wide.
     func fittingHeight(width: CGFloat) -> CGFloat {
-        typealias Dims = ScratchPanelMetrics
+        typealias Dims = ScratchWindowMetrics
         let inner = max(0, width - Dims.messageInsetX * 2)
         var height = Dims.messageInsetY * 2 + DesignTokens.Text.heading.lineHeight
         if let note { height += Dims.messageGap + note.fittingHeight(width: noteWidth(in: inner)) }
@@ -224,7 +224,7 @@ final class ScratchMessageView: FlippedView {
 
     override func layout() {
         super.layout()
-        typealias Dims = ScratchPanelMetrics
+        typealias Dims = ScratchWindowMetrics
         let inner = max(0, bounds.width - Dims.messageInsetX * 2)
         var y = Dims.messageInsetY
         let titleHeight = DesignTokens.Text.heading.lineHeight

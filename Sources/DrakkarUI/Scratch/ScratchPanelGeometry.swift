@@ -1,8 +1,6 @@
 import AppKit
-import DrakkarCore
-import DrakkarState
 
-/// Sizes of the Scratch panel and what it shows.
+/// Sizes of the Scratch panel's resize strips.
 enum ScratchPanelMetrics {
     /// How far the resize strips reach past the panel's edge, and as far inside it.
     static let gripOverhang: CGFloat = 3
@@ -10,39 +8,6 @@ enum ScratchPanelMetrics {
     static let gripCorner: CGFloat = 12
     /// The edge strips stop this far from the corners.
     static let gripInset: CGFloat = 8
-    /// How far the mouse travels before a press on the header counts as a drag.
-    static let dragThreshold: CGFloat = 3
-    static let headerHeight = Scale.length(28)
-    static let headerLeft = Scale.length(12)
-    static let headerRight = Scale.length(2)
-    /// More room before the status than the header's usual gap.
-    static let statusExtraGap = Scale.length(4)
-    static let headerButtonHeight = Scale.length(24)
-    static let headerButtonPadding = Scale.length(8)
-    static let headerButtonGap = Scale.length(4)
-    static let historyTitleWidth = Scale.length(200)
-    static let historyMinWidth = Scale.length(60)
-    static let historyChevron: CGFloat = 10
-    static let newIcon: CGFloat = 12
-    static let hideIcon: CGFloat = 14
-    static let menuWidth = Scale.length(340)
-    /// The message that stands in for the terminal.
-    static let messageInsetX = Scale.length(28)
-    static let messageInsetY = Scale.length(24)
-    static let messageGap = Scale.length(10)
-    static let messageActionsExtraGap = Scale.length(4)
-    static let messageNoteWidth = Scale.length(480)
-    static let messageBoxInsetX = Scale.length(12)
-    static let messageBoxInsetY = Scale.length(10)
-    static let primaryPadding = Scale.length(12)
-    static let actionGap = Scale.length(12)
-    /// The caret of the empty terminal before the program starts.
-    static let caretX: CGFloat = 18
-    static let caretY: CGFloat = 16
-    static let caretSize = NSSize(width: 8, height: 16)
-    /// The agent's row in a confirmation.
-    static let agentRowHeight = DesignTokens.Size.controlSm
-    static var messageBoxFont: NSFont { DesignTokens.Text.monoSmall.resized(to: Scale.font(12)) }
 }
 
 /// Where the Scratch panel may be in a window: under the title bar, right of the rail, above the status bar.
@@ -113,39 +78,4 @@ struct ScratchPanelGeometry: Equatable {
         }
         return NSRect(x: left, y: top, width: right - left, height: bottom - top)
     }
-}
-
-extension NSRect {
-    /// This rect as it is saved.
-    var scratchPanelFrame: ScratchPanelFrame {
-        ScratchPanelFrame(x: minX, y: minY, width: width, height: height)
-    }
-
-    /// The rect of a saved frame.
-    init(_ frame: ScratchPanelFrame) {
-        self.init(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
-    }
-}
-
-/// When a session of the Scratch history was last written, as its menu row shows it.
-enum ScratchHistoryTime {
-    /// `now`, `5m`, `2h` today, `Yesterday`, then `Oct 28`, with the year when it is not this year; `now` for a
-    /// session without a transcript yet.
-    static func when(_ date: Date?, now: Date, calendar: Calendar) -> String {
-        guard let date else { return "now" }
-        let seconds = Int(now.timeIntervalSince(date))
-        switch SessionDates.day(of: date, now: now, calendar: calendar) {
-        case .today:
-            if seconds < 60 { return "now" }
-            return seconds < 3600 ? "\(seconds / 60)m" : "\(seconds / 3600)h"
-        case .yesterday:
-            return "Yesterday"
-        case .thisWeek, .earlier:
-            let parts = calendar.dateComponents([.day, .month, .year], from: date)
-            let text = "\(months[((parts.month ?? 1) - 1) % 12]) \(parts.day ?? 1)"
-            return parts.year == calendar.component(.year, from: now) ? text : "\(text) \(parts.year ?? 0)"
-        }
-    }
-
-    private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 }

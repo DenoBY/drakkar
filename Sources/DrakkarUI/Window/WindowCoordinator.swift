@@ -13,6 +13,8 @@ package final class WindowCoordinator {
     private var showsWelcome = false
     /// Welcome and the first run, shown while no project window is open.
     package var welcome: WelcomeWindowController?
+    /// The Scratch window, which outlives every project window.
+    private var scratchWindow: ScratchWindowController?
     private var loop: ObservationLoop?
     /// Where the last Install in terminal typed its command, for See the pane.
     private var lastInstall = InstallTarget()
@@ -43,6 +45,7 @@ package final class WindowCoordinator {
 
     /// Starts following the store's windows.
     package func start() {
+        scratchWindow = ScratchWindowController(store: store, pool: pool, hooks: hooks)
         loop = ObservationLoop { [weak self] in self?.sync() }
     }
 

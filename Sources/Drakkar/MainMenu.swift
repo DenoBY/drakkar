@@ -90,7 +90,7 @@ enum MainMenu {
                     ),
                     .separator(),
                     item("Hide Sidebar", #selector(ProjectWindowController.toggleProjectSidebar(_:)), "b"),
-                    item("Scratch", #selector(ProjectWindowController.toggleScratch(_:)), "j"),
+                    item("Scratch", #selector(AppDelegate.toggleScratch(_:)), "j"),
                     item("Git Log", #selector(ProjectWindowController.toggleGitLog(_:)), "9"),
                     item("Notifications", #selector(ProjectWindowController.showNotifications(_:))),
                     item(
