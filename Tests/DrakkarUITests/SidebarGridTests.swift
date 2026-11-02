@@ -194,8 +194,8 @@ struct SidebarGridTests {
     }
 
     @Test(
-        "The context meter stays while the name keeps three letters: from 208 at 81%, 210 at 53%, whatever its level",
-        arguments: [(81, 208.0), (53, 210.0)]
+        "The context meter stays while the name keeps three letters: from 208 at 81%, 210 at 53%, 215 at 100%",
+        arguments: [(81, 208.0), (53, 210.0), (100, 215.0)]
     )
     func meterGivesWay(percent: Int, rowWidth: CGFloat) throws {
         let kept = agentRow(context: percent, rowWidth: rowWidth)
@@ -311,6 +311,11 @@ struct SidebarGridTests {
         #expect(underTab[0].spokenState == "+327 −31  unmerged")
         let name = try #require(nameFrame(underTab[0]))
         #expect(name.width > WorktreeRowMetrics.minCopyName)
+
+        // One point more leaves the name its 33.
+        let barely = group(displays, tabIndent: SidebarGridMetrics.levelStep, rowWidth: 257)
+        #expect(labelEnd("+327", in: barely[0]) != nil)
+        #expect(labelEnd("+13", in: barely[1]) != nil)
 
         let underWorkspace = group(displays, rowWidth: 256)
         #expect(labelEnd("+327", in: underWorkspace[0]) != nil)

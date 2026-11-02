@@ -7,10 +7,10 @@ import Foundation
 
 /// What a claude out of sight shows in its tab row, the status bar, the dots and the notices.
 ///
-/// An agent that ends its turn while its background subagents run waits for them: `waiting · N agents`
+/// An agent that ends its turn while its background subagents run waits for them: `N agents ● waiting`
 /// with a blue ring, no notice; a subagent's question needs the user at once and its notice tells the
 /// question; a subagent waiting for its own background shell still counts as an agent, though only the shell
-/// is listed; a background shell keeps it waiting the same way (`waiting · 1 shell`); one "Finished" when
+/// is listed; a background shell keeps it waiting the same way (`1 shell ● waiting`); one "Finished" when
 /// the last is done. That finish rings the status dot of its tab in the
 /// strip and of its row, not of the Workspaces item or the shown project's tab, until a click opens the tab; a failure does the same, and Go
 /// to tab takes its ring off. An agent in sight that asks to run a command shows only `needs you` in its
@@ -35,18 +35,18 @@ enum AgentStatusScenario {
             "Sources/DrakkarServices/Process/ServerProbe.swift",
         ).adding(Scenarios.tabs, Scenarios.agentNotices),
         summary:
-            "A claude tab out of sight stops with two background agents: waiting · 2 agents, a blue ring, ○ 1 waiting, "
+            "A claude tab out of sight stops with two background agents: 2 agents ● waiting, a blue ring, ○ 1 waiting, "
             + "no notice; one agent asks three questions — needs you at once, the notice says claude asks you · the first +2; "
             + "it ends its turn waiting for its own tests in a background shell, and the agent stops with only that shell "
-            + "listed — waiting · 1 agent, no Finished; "
-            + "the last one done, the agent stops with a background shell — waiting · 1 shell, a blue ring, "
+            + "listed — 1 agent ● waiting, no Finished; "
+            + "the last one done, the agent stops with a background shell — 1 shell ● waiting, a blue ring, "
             + "○ 1 waiting, no Finished; the shell done — one Finished that rings its tab in the strip and its row, not the Workspaces item, × keeps "
             + "the rings, a click on the tab takes them off; a failure gives claude failed · rate limit, Go to tab takes its "
             + "rings off; the claude in sight asks to run cd <repo> && swift test — its header says needs you, "
             + "without the command; tab 1 fails on a server error out of sight and works again — its rings go by themselves; ⇧⌘[ "
             + "goes back to tab 1; tab 2 stops with only a dev server running in the background, a real process "
             + "that listens on a port — done, one Finished, nothing waits; ⇧⌘] goes to tab 2, and tab 1 stops waiting "
-            + "for the 3 s monitor its finished background agent a3 armed — waiting · 1 agent, no Finished; past its "
+            + "for the 3 s monitor its finished background agent a3 armed — 1 agent ● waiting, no Finished; past its "
             + "deadline — done, one Finished"
     ) { s in
         let repo = try await s.prepare("Make the repository backend on main") {
