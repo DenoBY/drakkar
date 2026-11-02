@@ -352,7 +352,7 @@ func paneCountFit() {
     #expect(fit(37) == .hidden)
 }
 
-@Test("A tab row gives way in order: the bar, the background work, the share, the name; 2 panes is never bare beside the work")
+@Test("A tab row gives way: the bar, the background work, the share, the name; 2 panes is never bare beside the work")
 func tabRowFit() {
     func fit(
         _ available: CGFloat,

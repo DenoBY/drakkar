@@ -71,7 +71,8 @@ nonisolated enum DemoWorktreeCopies {
 
     /// Lines of each copy, by folder name.
     static let numbers: [String: (Int, Int)] = [
-        "agent-31c0": underTab ? (327, 31) : (18, 2), "agent-7c02": (24, 3), "agent-e9b1": (40, 6), "agent-0f3d": (7, 0),
+        "agent-31c0": underTab ? (327, 31) : (18, 2), "agent-7c02": (24, 3), "agent-e9b1": (40, 6),
+        "agent-0f3d": (7, 0),
         "fix-typo": (4, 4), "wip-auth": (31, 0), "agent-c004": (4, 0), "agent-c017": (1, 2),
     ]
 

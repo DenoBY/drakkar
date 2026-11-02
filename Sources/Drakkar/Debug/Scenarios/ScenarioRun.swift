@@ -142,8 +142,9 @@ final class ScenarioRun {
         end()
     }
 
-    /// Keeps the app counted as the one in front and the window the scenario looks at as the key one, as every
-    /// scenario expects: macOS may make a run active for a moment, as when the app in front quits. Going behind
+    /// Keeps the app counted as the one in front and the window the scenario looks at as the key one.
+    ///
+    /// Every scenario expects both: macOS may make a run active for a moment, as when the app in front quits. Going behind
     /// again would send its notices to the history instead of the window, and with the window no longer key a
     /// click on a tab would not count as the user seeing it.
     private func keepCountedInFront(_ app: ScenarioApp) {

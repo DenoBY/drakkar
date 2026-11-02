@@ -277,7 +277,7 @@ struct SidebarGridTests {
         #expect(statusHint(agentRow(rowWidth: 140)) == "idle")
     }
 
-    @Test("A tab without a status column says 2 panes over the row while it hides them, and nothing while it shows them")
+    @Test("A tab without a status column says 2 panes over the row while it hides them, nothing while it shows them")
     func shellTabHint() {
         let row = TabRowView()
         row.show(tab: tab(first: .shell), title: "shell", isCurrent: false, context: nil)

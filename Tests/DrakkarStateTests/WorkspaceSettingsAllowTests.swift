@@ -765,7 +765,11 @@ extension WorkspaceSettingsTests {
         let harness = Harness(root: try projectFolder())
         let project = await harness.open()
         project.updatePreferences { entry in
-            entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "make up", teardown: "make down")
+            entry.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: "make up",
+                teardown: "make down"
+            )
         }
         let (workspace, _) = try await askQuestion(in: project, harness)
 
@@ -786,7 +790,11 @@ extension WorkspaceSettingsTests {
         let harness = Harness(root: try projectFolder())
         let project = await harness.open()
         project.updatePreferences { entry in
-            entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "make up", teardown: "make down")
+            entry.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: "make up",
+                teardown: "make down"
+            )
         }
         let (workspace, asked) = try await askQuestion(in: project, harness)
 
@@ -937,7 +945,7 @@ extension WorkspaceSettingsTests {
         #expect(!after.runsWithoutAsking && after.changedScripts == [".drakkar/setup.sh"])
     }
 
-    @Test("Allow with an edit beside an agent's text does not pass a script changed since; the agent's text stays checked")
+    @Test("Allow with an edit beside an agent's text does not pass a changed script; the agent's text stays checked")
     func allowEditKeepsScriptsChecked() async throws {
         let root = try projectFolder(scripts: ["setup.sh": "echo one\n"])
         let harness = Harness(root: root)
