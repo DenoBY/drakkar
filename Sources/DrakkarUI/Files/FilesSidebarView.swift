@@ -669,11 +669,10 @@ final class TreeCell: Surface {
         chevron.isHidden = !row.isFolder || row.isLoop
         chevron.icon = row.isExpanded ? .chevronDown : .chevronRight
         icon.content = row.isFolder ? .folder : FileIconContent(fileName: row.name)
-        icon.outlineColor = row.isDimmed ? Theme.Color.statusIdle : Theme.Color.textMuted
-        icon.isIgnored = row.isDimmed
+        icon.outlineColor = Theme.Color.textMuted
         label.stringValue = row.name
         label.font = row.isFolder ? FilesFonts.folder : FilesFonts.row
-        let markColor = row.isDimmed ? Theme.Color.textMuted : Self.color(of: row.mark)
+        let markColor = Self.color(of: row.showsIgnored ? .ignored : row.mark)
         label.color = markColor ?? (isActive ? Theme.Color.textPrimary : Theme.Color.textBody)
         linkBadge.isHidden = row.link == nil
         target.isHidden = row.link == nil
@@ -732,7 +731,7 @@ final class TreeCell: Surface {
         case .modified: Theme.Color.statusWorking
         case .added: Theme.Color.statusDone
         case .untracked, .conflicted: Theme.Color.statusError
-        case .ignored: Theme.Color.textMuted
+        case .ignored: Theme.Color.ignored
         case nil: nil
         }
     }

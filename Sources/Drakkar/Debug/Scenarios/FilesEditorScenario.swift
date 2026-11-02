@@ -4,8 +4,8 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The Files mode: the tree is the folder on disk, what git ignores in grey, excluded folders (`build`,
-/// `node_modules`) hidden until the eye shows them, grey too, and no empty folders; a file opened from the tree,
+/// The Files mode: the tree is the folder on disk, what git ignores in olive, excluded folders (`build`,
+/// `node_modules`) hidden until the eye shows them, olive too, and no empty folders; a file opened from the tree,
 /// edited and saved with ⌘S; ⇧⌘O opens a file by part of its name, or by a pasted absolute `path:line:column` on that
 /// line; ⇧⌘F finds a line, a click picks the match and
 /// Return opens the file on that line; both find what git ignores and skip excluded folders until Include excluded is
@@ -41,7 +41,7 @@ enum FilesEditorScenario {
         ("const", .keyword), ("banner", .function), ("h1", .markupTag), ("title", .markupAttribute),
         ("\"hi\"", .string), ("`Hello", .string), ("${name", nil), ("name.toUpperCase", nil), ("`}", .string),
     ]
-    /// Ignored by `.gitignore`: `.env` and `logs/` shown grey, `build/` and `node_modules/` excluded besides, so
+    /// Ignored by `.gitignore`: `.env` and `logs/` shown olive, `build/` and `node_modules/` excluded besides, so
     /// hidden in the tree until the eye is pressed.
     static let ignored: [String: String] = [
         ".env": "TOKEN=secret\n", "build/out.log": "built\n", "logs/app.log": "started\n",
@@ -70,7 +70,7 @@ enum FilesEditorScenario {
             "Sources/DrakkarCore/Highlight/",
         ),
         summary:
-            "Files: the tree is the disk, ignored in grey, the eye shows excluded; edit and ⌘S; "
+            "Files: the tree is the disk, ignored in its colour, the eye shows excluded; edit and ⌘S; "
             + "⇧⌘O opens by name or path:line; ⇧⌘F opens a match; Rename… in the tree renames on disk"
     ) { s in
         let repo = try await s.prepare(
@@ -103,9 +103,9 @@ enum FilesEditorScenario {
             try ScenarioCheckFailure.requireEqual(
                 s.ui.treeRowNames(in: window).sorted(),
                 byDefault.sorted(),
-                "the tree's rows: ignored in grey, excluded hidden"
+                "the tree's rows: ignored in its colour, excluded hidden"
             )
-            try requireDimmed(shown.ignored, in: mode, s: s)
+            try requireIgnored(shown.ignored, in: mode, s: s)
         }
         await s.shot("files", of: window)
 
@@ -115,7 +115,7 @@ enum FilesEditorScenario {
             let names = s.ui.treeRowNames(in: window)
             let expected = byDefault + shown.excluded.map { "\($0) · excluded" }
             try ScenarioCheckFailure.requireEqual(names.sorted(), expected.sorted(), "the tree's rows with excluded")
-            try requireDimmed(shown.ignored + shown.excluded, in: mode, s: s)
+            try requireIgnored(shown.ignored + shown.excluded, in: mode, s: s)
             // The eye is a toggle: pressed now, it says it hides them.
             _ = try s.ui.treeButton("Hide excluded folders", in: window)
         }
@@ -545,7 +545,7 @@ enum FilesEditorScenario {
         await s.shot("opened-pasted-path", of: window)
     }
 
-    /// Open file finds what git ignores (`logs/app.log`), grey and counted as ignored, and leaves out excluded
+    /// Open file finds what git ignores (`logs/app.log`), olive and counted as ignored, and leaves out excluded
     /// folders (`node_modules`) until ⇧⌘O again ticks Include excluded; ⇧⌘O once more clears it.
     private static func openFileIgnoredAndExcluded(
         window: NSWindow,
@@ -567,7 +567,7 @@ enum FilesEditorScenario {
         try await s.step("Type “app.log”") {
             s.user.type("app.log", in: window)
         } expect: {
-            // The rows are drawn; the footer counts the ignored one, drawn grey with its chip.
+            // The rows are drawn; the footer counts the ignored one, drawn in its colour with its chip.
             _ = try s.ui.label("1 file · 1 ignored", in: window)
             let listed = mode.ignoredFiles[copy] ?? []
             try s.check(listed.contains(ignored), "\(ignored) among the ignored files", got: "\(listed)")
@@ -748,9 +748,9 @@ enum FilesEditorScenario {
     private struct RootEntries {
         /// Shown as they are.
         var visible: [String]
-        /// Ignored by git, shown grey.
+        /// Ignored by git, shown in the ignored colour.
         var ignored: [String]
-        /// Shown, grey, only with the eye pressed.
+        /// Shown, in the ignored colour, only with the eye pressed.
         var excluded: [String]
     }
 
@@ -774,12 +774,12 @@ enum FilesEditorScenario {
         )
     }
 
-    /// Fails unless the tree's rows `names` (`logs/`, `.env`) are drawn grey.
-    private static func requireDimmed(_ names: [String], in mode: FilesStore, s: ScenarioContext) throws {
+    /// Fails unless the tree's rows `names` (`logs/`, `.env`) are drawn in the ignored colour.
+    private static func requireIgnored(_ names: [String], in mode: FilesStore, s: ScenarioContext) throws {
         let rows = Dictionary(mode.rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for name in names {
             let row = try s.found(rows[name], "the row \(name)")
-            try s.check(row.isDimmed, "\(name) grey", got: "drawn in full colour")
+            try s.check(row.showsIgnored, "\(name) in the ignored colour", got: "drawn as an ordinary row")
         }
     }
 }

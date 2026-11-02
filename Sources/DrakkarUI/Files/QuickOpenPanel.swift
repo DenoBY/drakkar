@@ -6,7 +6,7 @@ import DrakkarState
 ///
 /// ↵ opens the file in a file tab, on the line a pasted `path:77` names; ⌥↵ opens a changed file in
 /// Review for its copy; ⇥ switches between this tab's copy and all copies; ⇧⌘O again ticks or clears
-/// Include excluded. Files git ignores are listed anyway, grey and last.
+/// Include excluded. Files git ignores are listed anyway, last, in the ignored colour.
 package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
     private let store: FilesStore
     private weak var actions: (any FilesActions)?
@@ -311,7 +311,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
 }
 
 /// The rows of Open file, drawn: icon, name with the matched letters, folder, copy.
-private final class QuickList: FlippedView {
+final class QuickList: FlippedView {
     var onPick: ((Int) -> Void)?
     private var matches: [QuickOpenMatch] = []
     private var selected = 0
@@ -348,8 +348,7 @@ private final class QuickList: FlippedView {
             FileIcon.draw(
                 FileIconContent(fileName: candidate.name),
                 in: NSRect(x: x, y: rect.minY + (row - slot) / 2, width: slot, height: slot),
-                outlineColor: Theme.Color.textMuted,
-                isIgnored: candidate.mark == .ignored
+                outlineColor: Theme.Color.textMuted
             )
             x += slot + DesignTokens.Space.s8
             let name = Self.name(candidate, matches: match.nameMatches, isSelected: isSelected)
@@ -399,13 +398,13 @@ private final class QuickList: FlippedView {
         }
     }
 
-    private static func name(_ candidate: QuickOpenCandidate, matches: [Int], isSelected: Bool) -> NSAttributedString {
+    static func name(_ candidate: QuickOpenCandidate, matches: [Int], isSelected: Bool) -> NSAttributedString {
         let color: RGBA =
             switch candidate.mark {
             case .modified: Theme.Color.statusWorking
             case .added: Theme.Color.statusDone
             case .untracked, .conflicted: Theme.Color.statusError
-            case .ignored: Theme.Color.textMuted
+            case .ignored: Theme.Color.ignored
             case nil: isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
             }
         let text = NSMutableAttributedString(

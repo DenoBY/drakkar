@@ -218,7 +218,6 @@ final class CheckTree: FlippedView {
                 trailing: counts.label(),
                 stretchesName: true
             )
-            view.dimsIcon = GitColors.dimsIcon(file.kind)
             view.toolTip = file.deletedHint
             if let hint = conflicted[file.path] {
                 view.showConflict(hint: hint) { [weak self] in self?.onResolve?(file.path) }
@@ -370,11 +369,6 @@ private final class CheckTreeRow: Surface {
     }
     /// The highlight of the current row.
     var currentColor = Theme.Color.surfaceSelected
-    /// Dims the type icon, as for a deleted file.
-    var dimsIcon: Bool {
-        get { icon?.isIgnored ?? false }
-        set { icon?.isIgnored = newValue }
-    }
     private let depth: Int
     private let chevron: IconView?
     private let box = TickBox()

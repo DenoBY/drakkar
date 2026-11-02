@@ -42,7 +42,7 @@ struct FileTreeTests {
         isListed: true
     )
 
-    @Test("Project shows the disk: folders first, ignored entries dimmed, a read chain of single folders joined")
+    @Test("Project shows the disk: folders first, ignored entries marked, a read chain of single folders joined")
     func projectRows() {
         let rows = tree.rows(filter: .project, expanded: ["daemon"], showsExcluded: true)
         #expect(
@@ -76,7 +76,7 @@ struct FileTreeTests {
         #expect(tree.rows(filter: .changes, expanded: [], showsExcluded: true).first?.isExpanded == false)
     }
 
-    @Test("Excluded folders hide by name whatever git says or their case; ignored ones show grey")
+    @Test("Excluded folders hide by name whatever git says or their case; ignored ones show")
     func excludedFolders() {
         let disk = FileTree(
             contents: [
@@ -98,7 +98,7 @@ struct FileTreeTests {
                 "CLAUDE.md",
             ]
         )
-        #expect(rows.first { $0.id == ".claude/" }?.isDimmed == true)
+        #expect(rows.first { $0.id == ".claude/" }?.showsIgnored == true)
         #expect(rows.first { $0.id == ".claude/" }?.word == "ignored")
         #expect(rows.first { $0.id == ".claude/" }?.opensWithExpandAll == true)
 
@@ -107,12 +107,12 @@ struct FileTreeTests {
         #expect(shownAgain == [".idea/", ".idea/workspace.xml", "Vendor/", "CLAUDE.md"])
         #expect(all.first { $0.id == ".idea/workspace.xml" }?.isExcluded == true)
         let vendor = all.first { $0.id == "Vendor/" }
-        #expect(vendor?.isDimmed == true)
+        #expect(vendor?.showsIgnored == true)
         #expect(vendor?.word == "excluded")
         #expect(vendor?.opensWithExpandAll == false)
     }
 
-    @Test("In an excluded folder a file new to git stays grey and excluded; a modified or added one takes its colour")
+    @Test("In an excluded folder a new file stays ignored and excluded; a modified or added one takes its colour")
     func changesInExcludedFolder() {
         let disk = FileTree(
             contents: ["": Self.folder(".idea/"), ".idea": Self.folder("added.xml", "misc.xml", "workspace.xml")],
@@ -122,12 +122,12 @@ struct FileTreeTests {
         )
         let rows = disk.rows(filter: .project, expanded: [".idea"], showsExcluded: true)
         let untracked = rows.first { $0.id == ".idea/workspace.xml" }
-        #expect(untracked?.isDimmed == true)
+        #expect(untracked?.showsIgnored == true)
         #expect(untracked?.word == "excluded")
         let modified = rows.first { $0.id == ".idea/misc.xml" }
-        #expect(modified?.isDimmed == false)
+        #expect(modified?.showsIgnored == false)
         #expect(modified?.word == "modified")
-        #expect(rows.first { $0.id == ".idea/added.xml" }?.isDimmed == false)
+        #expect(rows.first { $0.id == ".idea/added.xml" }?.showsIgnored == false)
     }
 
     @Test("Expand all opens git's folders and the ignored ones with their subfolders, never an excluded one")

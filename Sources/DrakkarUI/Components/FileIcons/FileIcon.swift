@@ -20,14 +20,12 @@ package enum FileIconContent: Equatable {
 /// Draws file-type icons.
 ///
 /// A type icon fills the 16-point slot; a line icon keeps its own smaller size, centred in it.
-/// Selection never changes an icon; an ignored file's type icon is drawn at 45 %.
+/// Selection never changes an icon.
 package enum FileIcon {
     /// The icon slot of a file row.
     package static let slot: CGFloat = 16
     /// The line icons' size in tree rows, as before the type icons.
     package static let outline: CGFloat = 14
-    /// Opacity of an ignored file's type icon.
-    static let ignoredOpacity: CGFloat = 0.45
 
     /// Draws `content` centred in `rect` of the current flipped context.
     /// - Parameters:
@@ -35,13 +33,11 @@ package enum FileIcon {
     ///   - rect: The slot, usually ``slot`` square.
     ///   - outlineSize: Size of a line icon; a type icon is always ``slot``.
     ///   - outlineColor: Stroke colour of a line icon; a type icon keeps its own colours.
-    ///   - isIgnored: Dims a type icon; a line icon shows it by `outlineColor`.
     package static func draw(
         _ content: FileIconContent,
         in rect: NSRect,
         outlineSize: CGFloat = outline,
-        outlineColor: RGBA,
-        isIgnored: Bool = false
+        outlineColor: RGBA
     ) {
         switch content {
         case .outline(let icon):
@@ -57,7 +53,7 @@ package enum FileIcon {
                 in: centred(slot, in: rect, scale: scale),
                 from: .zero,
                 operation: .sourceOver,
-                fraction: isIgnored ? ignoredOpacity : 1,
+                fraction: 1,
                 respectFlipped: true,
                 hints: nil
             )
@@ -122,10 +118,6 @@ package final class FileIconView: NSView {
     package var outlineColor: RGBA {
         didSet { if outlineColor != oldValue { needsDisplay = true } }
     }
-    /// True for an ignored or a deleted file: its type icon at 45 %.
-    package var isIgnored = false {
-        didSet { if isIgnored != oldValue { needsDisplay = true } }
-    }
     private let outlineSize: CGFloat
 
     /// Creates a slot; `outlineSize` is the size of a line icon in it.
@@ -163,8 +155,7 @@ package final class FileIconView: NSView {
             content,
             in: bounds,
             outlineSize: outlineSize,
-            outlineColor: outlineColor,
-            isIgnored: isIgnored
+            outlineColor: outlineColor
         )
     }
 }

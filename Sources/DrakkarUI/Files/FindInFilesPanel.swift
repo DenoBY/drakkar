@@ -656,13 +656,12 @@ final class HitList: FlippedView {
         )
     }
 
-    private static func file(_ hit: SearchHit, isSelected: Bool) -> NSAttributedString {
-        NSAttributedString(
+    static func file(_ hit: SearchHit, isSelected: Bool) -> NSAttributedString {
+        let color =
+            hit.isIgnored ? Theme.Color.ignored : isSelected ? Theme.Color.textBody : Theme.Color.textMuted
+        return NSAttributedString(
             string: "\((hit.path as NSString).lastPathComponent) \(hit.line)",
-            attributes: [
-                .font: FilesFonts.monoSmall,
-                .foregroundColor: (isSelected ? Theme.Color.textBody : Theme.Color.textMuted).nsColor,
-            ]
+            attributes: [.font: FilesFonts.monoSmall, .foregroundColor: color.nsColor]
         )
     }
 
@@ -843,7 +842,6 @@ private final class HitPreview: FlippedView {
         lines = preview.lines
         self.query = query
         icon.content = FileIconContent(fileName: hit.path)
-        icon.isIgnored = hit.isIgnored
         // Colours and matches are worked out here, once per hit; drawing only paints.
         let language = SyntaxLanguage.forPath(hit.path)
         rendered = lines.enumerated().map { offset, line in

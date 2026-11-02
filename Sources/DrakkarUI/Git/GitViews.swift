@@ -67,11 +67,6 @@ enum GitColors {
         )
     }
 
-    /// True when a file's type icon is dimmed like an ignored file's: the file is deleted.
-    static func dimsIcon(_ kind: FileChangeKind) -> Bool {
-        kind == .deleted
-    }
-
     /// The icon of a changed file: by its type, but the plain grey outline for a deleted one, so every
     /// deleted file reads as grey as its struck-out name, a coloured type icon too.
     static func icon(_ name: String, kind: FileChangeKind) -> FileIconContent {
