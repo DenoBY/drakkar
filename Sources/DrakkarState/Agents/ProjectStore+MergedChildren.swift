@@ -243,7 +243,7 @@ extension ProjectStore {
         await refreshGit()
         let undo = DeleteUndo(batch: batch, name: child.name)
         guard result.stopped else {
-            notice = .removedMerged(title: "\(child.name) merged into \(into) · removed", undo: undo)
+            notice = .removedMerged(title: "\(child.name) merged into \(into) · removed", into: into, undo: undo)
             return
         }
         // Nothing in the batch: nothing went to the trash.
@@ -352,7 +352,7 @@ extension ProjectStore {
         }
         let title = "\(row.name) merged into \(into) · removed"
         if case .deleted(_, _, _, _, let undo?)? = told {
-            notice = .removedMerged(title: title, undo: undo)
+            notice = .removedMerged(title: title, into: into, undo: undo)
         } else {
             notice = .done(title: title, detail: "")
         }

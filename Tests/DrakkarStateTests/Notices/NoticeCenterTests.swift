@@ -72,7 +72,7 @@ struct NoticeCenterTests {
             case .copied(let title, _): title
             case .agent(let agent): "\(agent.kind)"
             case .burst: "burst"
-            case .project(.removedMerged(let title, _)): title
+            case .project(.removedMerged(let title, _, _)): title
             default: "other"
             }
         }
@@ -80,7 +80,7 @@ struct NoticeCenterTests {
 
     /// A message that offers an action, as a Delete's Undo.
     private func undoNotice(_ title: String = "ws-3 deleted") -> NoticeContent {
-        .project(.removedMerged(title: title, undo: DeleteUndo(batch: UUID(), name: "ws-3")))
+        .project(.removedMerged(title: title, into: "main", undo: DeleteUndo(batch: UUID(), name: "ws-3")))
     }
 
     private func message(_ title: String) -> NoticeContent {

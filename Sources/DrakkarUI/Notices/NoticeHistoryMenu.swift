@@ -3,7 +3,8 @@ import DrakkarCore
 import DrakkarState
 
 /// Sizes of the history popover: as wide as a notice, `padding: 6px`, at most 470 tall; a group header 28 tall
-/// and 4 below what is above it; 2 under a pinned problem; the empty state `padding: 28px 16px; gap: 4px`.
+/// and 4 below what is above it; 2 under a pinned problem; a 1-point line between the rows of a group, in line
+/// with their text; the empty state `padding: 28px 16px; gap: 4px`.
 private enum HistoryMetrics {
     static let width = Metrics.noticeWidth
     static let maxHeight = Scale.length(470)
@@ -11,6 +12,8 @@ private enum HistoryMetrics {
     static let headerHeight = Scale.length(28)
     static let headerGap = DesignTokens.Space.s4
     static let pinnedGap = DesignTokens.Space.s2
+    static let lineHeight: CGFloat = 1
+    static let lineInset = DesignTokens.Space.s8
     static let emptyTop = DesignTokens.Space.s28
     static let emptySide = DesignTokens.Space.s16
     static let emptyGap = DesignTokens.Space.s4
@@ -26,7 +29,8 @@ private enum HistoryKey {
 
 /// The history behind the bell in the title bar: the unsolved problems pinned on top, then what Drakkar told,
 /// a group per project with the latest event's group first and the newest row first in each; Drakkar's own
-/// notices are the group APP.
+/// notices are the group APP. Rows that say the same one after another show as one with ×N, and a merge shows as
+/// one row with the removal of its workspace that followed (``NoticePresenter/historyRows(of:)``).
 ///
 /// Opening it zeroes the bell's count; closing it takes the rings off the missed rows. A link that leads
 /// somewhere closes it; after an Undo the row says `Undone` and the popover stays.
@@ -40,6 +44,8 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
     /// The rows on show, by notice or problem, kept while they look the same.
     private var rows: [String: NoticeView] = [:]
     private var headers: [String: MenuHeaderView] = [:]
+    /// The lines between rows, by the row under them.
+    private var lines: [String: Surface] = [:]
     private var empty: EmptyHistoryView?
     private var loop: ObservationLoop?
     private var ticker: Task<Void, Never>?
@@ -50,12 +56,14 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
     private enum Item {
         case row(key: String, view: NoticeView, isPinned: Bool)
         case header(String, view: MenuHeaderView)
+        case line(Surface)
         case empty(EmptyHistoryView)
 
         var view: NSView {
             switch self {
             case .row(_, let view, _): view
             case .header(_, let view): view
+            case .line(let view): view
             case .empty(let view): view
             }
         }
@@ -137,6 +145,7 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         var items: [Item] = []
         var rows: [String: NoticeView] = [:]
         var headers: [String: MenuHeaderView] = [:]
+        var lines: [String: Surface] = [:]
         var changed = false
     }
 
@@ -151,6 +160,7 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         for view in order where view.superview !== content { content.addSubview(view) }
         rows = pass.rows
         headers = pass.headers
+        lines = pass.lines
         items = pass.items
         if pass.changed { layoutContent() }
     }
@@ -184,13 +194,20 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
             let header = headers[group.name] ?? Self.header(group.name)
             pass.headers[group.name] = header
             pass.items.append(.header(group.name, view: header))
-            for notice in group.notices {
-                let age = ShortAge.text(since: Date(timeIntervalSinceNow: -Self.seconds(now - notice.updatedAt)))
-                let style = NoticeView.Style.historyRow(time: age, isMissed: notice.isMissed, isPinned: false)
-                let face = presenter.face(of: notice, inHistory: true)
-                addRow(notice.id.uuidString, face, style: style, isPinned: false, to: &pass)
+            for (index, row) in presenter.historyRows(of: group.notices).enumerated() {
+                if index > 0 { addLine(above: row.key, to: &pass) }
+                let age = ShortAge.text(since: Date(timeIntervalSinceNow: -Self.seconds(now - row.updatedAt)))
+                let style = NoticeView.Style.historyRow(time: age, isMissed: row.isMissed, isPinned: false)
+                addRow(row.key, row.face, style: style, isPinned: false, to: &pass)
             }
         }
+    }
+
+    /// Adds the line above the row `key`.
+    private func addLine(above key: String, to pass: inout Pass) {
+        let line = lines[key] ?? Surface(background: Theme.Color.borderDivider)
+        pass.lines[key] = line
+        pass.items.append(.line(line))
     }
 
     /// Adds the row `key`: the view on show when it is drawn the same way, else a new one.
@@ -257,6 +274,10 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
                 y += HistoryMetrics.headerGap
                 view.frame = NSRect(x: 0, y: y, width: width, height: HistoryMetrics.headerHeight)
                 y += HistoryMetrics.headerHeight
+            case .line(let view):
+                let inset = HistoryMetrics.lineInset
+                view.frame = NSRect(x: inset, y: y, width: width - inset * 2, height: HistoryMetrics.lineHeight)
+                y += HistoryMetrics.lineHeight
             case .empty(let view):
                 let height = view.fittingHeight(width: width)
                 view.frame = NSRect(x: 0, y: y, width: width, height: height)

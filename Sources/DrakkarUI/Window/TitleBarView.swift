@@ -524,7 +524,7 @@ package final class TitleBarView: Surface {
         NoticeStack.of(window)?.presenter ?? ownPresenter
     }
 
-    /// The bell: the missed count in the body colour, both red while a problem is unsolved, the tooltip
+    /// The bell: orange with the missed count, red while a problem is unsolved, the tooltip
     /// naming the problems.
     private func renderBell() {
         let center = store.noticeCenter
@@ -535,7 +535,7 @@ package final class TitleBarView: Surface {
             bellButton.textColor = Theme.Color.statusError
             bellButton.hoverTextColor = nil
         } else if missed > 0 {
-            bellButton.textColor = Theme.Color.textBody
+            bellButton.textColor = Theme.Color.accentText
             bellButton.hoverTextColor = nil
         } else {
             bellButton.textColor = nil
