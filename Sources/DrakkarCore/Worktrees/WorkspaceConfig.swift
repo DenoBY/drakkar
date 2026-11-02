@@ -223,8 +223,10 @@ package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
     package private(set) var teardown: String?
     /// The full setup while it waits; `nil` both when it does not and when it clears the user's.
     package private(set) var fullSetup: String?
-    /// The text each removal was saved over, normalized. In `.drakkar/workspace.json` a removal holds only
-    /// while the file still has this text: Allow must not take away a command someone wrote there since.
+    /// The text each removal was saved over, normalized.
+    ///
+    /// In `.drakkar/workspace.json` a removal holds only while the file still has this text: Allow must not
+    /// take away a command someone wrote there since.
     private var removedTexts: [Command: String]
 
     /// The commands that wait, never none.
@@ -361,7 +363,13 @@ package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
     /// `pending` with `command` waiting as `text`, now by `author`; the other commands wait as they did,
     /// by the authors they had.
     ///
-    /// - Parameter removed: With no `text`, what the command goes over (``removedText(of:)``).
+    /// - Parameters:
+    ///   - command: The command that waits.
+    ///   - text: Its new text, `nil` when it waits to go.
+    ///   - removed: With no `text`, what the command goes over (``removedText(of:)``).
+    ///   - author: Who saved it.
+    ///   - pending: What waits already.
+    /// - Returns: All of it, this command included.
     package static func waiting(
         _ command: Command,
         as text: String?,
@@ -401,8 +409,10 @@ package struct WorkspaceCommandsAwaitingAllow: Sendable, Hashable {
     /// The author of the pair as one (``PendingWorkspaceCommands/by``): the project file only when
     /// every command that waits moved from it.
     package var by: PendingWorkspaceCommands.Author
-    /// The commands as the box shows them, with the fingerprints of `.drakkar/`: the user's own beside
-    /// those that wait, none for one that waits to go. Allow applies them only while they are still exactly these.
+    /// The commands as the box shows them, with the fingerprints of `.drakkar/`.
+    ///
+    /// The user's own stand beside those that wait, none for one that waits to go. Allow applies them only
+    /// while they are still exactly these.
     package var commands: WorkspaceCommands
     /// The commands that wait; the others in ``commands`` are the user's own.
     package var waiting: Set<PendingWorkspaceCommands.Command> = [.setup, .teardown]

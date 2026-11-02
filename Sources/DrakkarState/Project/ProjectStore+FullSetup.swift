@@ -35,8 +35,10 @@ package enum FullSetupBlock: Sendable, Hashable {
 }
 
 extension WorkspaceSettingsSnapshot {
-    /// True when the commands may run without asking: the user's own, or allowed exactly as they are
-    /// now, with no new text waiting for Allow and not skipped. A command waiting to go still runs.
+    /// True when the commands may run without asking.
+    ///
+    /// They are the user's own, or allowed exactly as they are now, with no new text waiting for Allow and
+    /// not skipped. A command waiting to go still runs.
     package var runsWithoutAsking: Bool {
         !waitsForNewText && !isSkipped && (approvable == nil || isApproved)
     }

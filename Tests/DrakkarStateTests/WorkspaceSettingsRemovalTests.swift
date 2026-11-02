@@ -110,7 +110,9 @@ extension WorkspaceSettingsTests {
         let project = try await allowedProject(harness)
         let shown = project.workspaceSettings()
 
-        #expect(project.saveWorkspaceSettings(setup: "make up", teardown: shown.teardown, copy: shown.copy, shown: shown))
+        #expect(
+            project.saveWorkspaceSettings(setup: "make up", teardown: shown.teardown, copy: shown.copy, shown: shown)
+        )
         let saved = harness.store.preferences(for: root)
         #expect(saved.setupCommand == "make up" && saved.teardownCommand == "make down")
         #expect(saved.pendingCommands?.removes(.teardown) == true)
@@ -126,7 +128,9 @@ extension WorkspaceSettingsTests {
         let project = try await allowedProject(harness)
         let shown = project.workspaceSettings()
 
-        #expect(project.saveWorkspaceSettings(setup: shown.setup, teardown: shown.teardown, copy: shown.copy, shown: shown))
+        #expect(
+            project.saveWorkspaceSettings(setup: shown.setup, teardown: shown.teardown, copy: shown.copy, shown: shown)
+        )
         let saved = harness.store.preferences(for: root)
         #expect(saved.teardownCommand == "make down" && saved.pendingCommands?.removes(.teardown) == true)
         #expect(project.workspaceSettings().runsWithoutAsking)
@@ -152,7 +156,12 @@ extension WorkspaceSettingsTests {
         let harness = Harness(root: root)
         let project = try await allowedProject(harness)
         project.updatePreferences { entry in
-            entry.pendingCommands = .waiting(.setup, as: "make agent", by: .agent(.claude), besides: entry.pendingCommands)
+            entry.pendingCommands = .waiting(
+                .setup,
+                as: "make agent",
+                by: .agent(.claude),
+                besides: entry.pendingCommands
+            )
         }
         var settings = project.workspaceSettings()
         #expect(settings.setup == "make agent" && settings.teardown == "make down")
@@ -165,7 +174,9 @@ extension WorkspaceSettingsTests {
         #expect(settings.changedScripts.isEmpty)
     }
 
-    @Test("Run this setup? asks about the new text with the command still running; Allow of what the box shows answers it")
+    @Test(
+        "Run this setup? asks about the new text with the command still running; Allow of what the box shows answers it"
+    )
     func questionAboutRunningSet() async throws {
         let harness = Harness(root: try projectFolder())
         let project = await harness.open()
@@ -196,7 +207,9 @@ extension WorkspaceSettingsTests {
         #expect(project.workspaceSettings().isApproved)
     }
 
-    @Test("With a changed script the scripts' box shows beside the removal, and Allow of the removal does not approve it")
+    @Test(
+        "With a changed script the scripts' box shows beside the removal, and Allow of the removal does not approve it"
+    )
     func removalWithChangedScript() async throws {
         let root = try projectFolder(scripts: ["setup.sh": "echo one\n"])
         let harness = Harness(root: root)
@@ -220,15 +233,47 @@ extension WorkspaceSettingsTests {
         #expect(!settings.isApproved && settings.changedScripts == [".drakkar/setup.sh"])
     }
 
+    @Test("Allow of the last command's removal leaves nothing checked, so a changed script shows no box")
+    func allowLastRemoval() async throws {
+        let root = try projectFolder(scripts: ["setup.sh": "echo one\n"])
+        let harness = Harness(root: root)
+        let project = await harness.open()
+        project.updatePreferences { entry in
+            entry.teardownCommand = "make down"
+            entry.commandsCheckScripts = true
+        }
+        let running = try #require(project.workspaceSettings().approvable)
+        project.updatePreferences { entry in
+            entry.approvedCommands = [running]
+            entry.pendingCommands = .waiting(
+                .teardown,
+                as: nil,
+                removing: "make down",
+                by: .agent(.claude),
+                besides: nil
+            )
+        }
+        #expect(await project.allowWorkspaceCommands(shown: try #require(project.workspaceSettings().pending).commands))
+        #expect(!harness.store.preferences(for: root).commandsCheckScripts)
+
+        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        let settings = project.workspaceSettings()
+        #expect(settings.approvable == nil && settings.changedScripts.isEmpty)
+    }
+
     // MARK: - Save as…
 
-    @Test("Save as… writes the command waiting to go, keeps the approval and the removal, and the file's Allow takes it")
+    @Test(
+        "Save as… writes the command waiting to go, keeps the approval and the removal, and the file's Allow takes it"
+    )
     func saveAsKeepsRemoval() async throws {
         let root = try projectFolder(scripts: ["setup.sh": "echo one\n"])
         let harness = Harness(root: root)
         let project = try await allowedProject(harness)
         #expect(await project.saveWorkspaceFile())
-        let config = try WorkspaceConfig.decode(try Data(contentsOf: root.appending(path: WorkspaceConfig.relativePath)))
+        let config = try WorkspaceConfig.decode(
+            try Data(contentsOf: root.appending(path: WorkspaceConfig.relativePath))
+        )
         #expect(config.teardown == "make down")
 
         let settings = project.workspaceSettings()

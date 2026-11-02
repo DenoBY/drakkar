@@ -195,7 +195,12 @@ struct ProjectWorkspaceSettingsTests {
     func oldRemovalOfNothing() throws {
         let folder = try TempFolder()
         var entry = ProjectPreferences(root: folder.url, setupCommand: "make up")
-        entry.pendingCommands = PendingWorkspaceCommands(by: .projectFile, setup: nil, teardown: nil, waiting: [.teardown])
+        entry.pendingCommands = PendingWorkspaceCommands(
+            by: .projectFile,
+            setup: nil,
+            teardown: nil,
+            waiting: [.teardown]
+        )
         let nothing = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
         #expect(nothing.awaiting == nil && nothing.commandSource == .preferences && nothing.setup == "make up")
 
@@ -204,7 +209,12 @@ struct ProjectWorkspaceSettingsTests {
         #expect(left.awaiting?.waiting == [.setup] && left.setup == "make new")
 
         entry.teardownCommand = "make down"
-        entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: nil, teardown: nil, waiting: [.teardown])
+        entry.pendingCommands = PendingWorkspaceCommands(
+            by: .agent(.claude),
+            setup: nil,
+            teardown: nil,
+            waiting: [.teardown]
+        )
         let unrecorded = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
         #expect(unrecorded.awaiting?.removals == [.teardown] && unrecorded.teardown == "make down")
     }

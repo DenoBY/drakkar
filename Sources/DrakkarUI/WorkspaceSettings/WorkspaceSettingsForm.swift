@@ -474,9 +474,10 @@ final class WorkspaceSettingsForm {
 
     // MARK: - Allow
 
-    /// The commands that wait for Allow in the order of their fields, each with its label and the text
-    /// Allow applies: the user's edit (``editedWaitingCommands``) in place of the waiting one; `nil` text for
-    /// one that clears the user's. A cleared field over a removal is no edit: it says what the box says.
+    /// The commands that wait for Allow in the order of their fields, each with its label and text.
+    ///
+    /// The text is what Allow applies: the user's edit (``editedWaitingCommands``) in place of the waiting one;
+    /// `nil` for one that clears the user's. A cleared field over a removal is no edit: it says what the box says.
     static func allowCommands(
         _ pending: WorkspaceCommandsAwaitingAllow,
         edited: [PendingWorkspaceCommands.Command: String] = [:]
@@ -539,7 +540,8 @@ final class WorkspaceSettingsForm {
         let cleared = edits.values.contains { WorkspaceConfig.normalizedCommand($0) == nil }
         let replaced = edits.keys.contains(where: removals.contains)
         guard cleared || !removals.isEmpty else {
-            return "\(what) \(named.count > 1 ? "They run only after you allow them:" : "It runs only after you allow it:")"
+            return
+                "\(what) \(named.count > 1 ? "They run only after you allow them:" : "It runs only after you allow it:")"
         }
         let note = untouched.isEmpty ? editNote(clears: cleared, replaces: replaced, count: waiting.count) : nil
         let end = allowBoxCommands(pending, edited: edited).isEmpty ? "." : ":"
@@ -574,7 +576,9 @@ final class WorkspaceSettingsForm {
     }
 
     /// The first sentence of the head: who changed and removed what.
-    private static func whatWaits(changed: String?, removed: String?, by author: PendingWorkspaceCommands.Author) -> String {
+    private static func whatWaits(changed: String?, removed: String?, by author: PendingWorkspaceCommands.Author)
+        -> String
+    {
         let file = WorkspaceConfig.relativePath
         switch (author, changed, removed) {
         case (.agent, let changed?, let removed?): return "The agent changed the \(changed) and removed the \(removed)."

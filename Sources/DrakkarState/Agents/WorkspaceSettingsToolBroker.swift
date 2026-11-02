@@ -333,12 +333,14 @@ final class WorkspaceSettingsToolBroker {
         let written = WorkspaceSettingsFields(after)
         let marked = waiting.filter { after.pendingLines.contains($0.path) }
         guard previous != written else { return Saved(undo: nil, note: Self.unchanged, waiting: marked) }
-        let removes = after.pendingCommands.map { pending in
-            PendingWorkspaceCommands.Command.allCases.contains(where: pending.removes)
-        } == true
+        let removes =
+            after.pendingCommands.map { pending in
+                PendingWorkspaceCommands.Command.allCases.contains(where: pending.removes)
+            } == true
+        let newText = after.pendingCommands?.hasNewText == true
         let note =
-            listFile.map { Self.savedBeside(copyListFile: $0, removes: removes) }
-            ?? Self.savedOnThisMac(waits: !marked.isEmpty, removes: removes)
+            listFile.map { Self.savedBeside(copyListFile: $0, removes: removes, newText: newText) }
+            ?? Self.savedOnThisMac(waits: !marked.isEmpty, removes: removes, newText: newText)
         return Saved(undo: .preferences(previous: previous, written: written), note: note, waiting: marked)
     }
 
@@ -379,7 +381,11 @@ final class WorkspaceSettingsToolBroker {
         let removed = Set(PendingWorkspaceCommands.Command.allCases.filter { changes[$0] == .clear })
         let restored = Set(
             PendingWorkspaceCommands.Command.allCases.filter { command in
-                let sent = command.pick(setup: arguments.setup, teardown: arguments.teardown, fullSetup: arguments.fullSetup)
+                let sent = command.pick(
+                    setup: arguments.setup,
+                    teardown: arguments.teardown,
+                    fullSetup: arguments.fullSetup
+                )
                 guard case .set = sent else { return false }
                 return changes[command] == .unchanged && known?.removes(command) == true
             }
@@ -467,7 +473,11 @@ final class WorkspaceSettingsToolBroker {
                 pendingLinesBefore: kept.pendingLines,
                 pendingLinesWritten: pendingLinesWritten
             ),
-            note: Self.savedToFile(waits: !marked.isEmpty, removes: !removed.isEmpty),
+            note: Self.savedToFile(
+                waits: !marked.isEmpty,
+                removes: !removed.isEmpty,
+                newText: pendingWritten?.hasNewText == true
+            ),
             waiting: marked
         )
     }
@@ -666,23 +676,29 @@ final class WorkspaceSettingsToolBroker {
     }
 
     /// The answer of a save on this Mac; `waits` when entries of the copy list wait for the user's Allow.
-    private static func savedOnThisMac(waits: Bool, removes: Bool) -> String {
-        "Saved on this Mac. \(appliesNow(waits: waits))" + (removes ? " \(removedRunsUntilAllow)" : "")
+    private static func savedOnThisMac(waits: Bool, removes: Bool, newText: Bool) -> String {
+        "Saved on this Mac. \(appliesNow(waits: waits))" + (removes ? " \(removedNote(newText: newText))" : "")
     }
-    private static func savedBeside(copyListFile file: String, removes: Bool) -> String {
+    private static func savedBeside(copyListFile file: String, removes: Bool, newText: Bool) -> String {
         "Saved on this Mac. The copy list is read from \(file); edit that file to change it. The commands wait for "
-            + "the user's Allow." + (removes ? " \(removedRunsUntilAllow)" : "")
+            + "the user's Allow." + (removes ? " \(removedNote(newText: newText))" : "")
     }
     /// The answer of a save to the project's file; `waits` when entries of the copy list wait for the user's
     /// Allow, `removes` when a command the file holds waits to go.
-    private static func savedToFile(waits: Bool, removes: Bool) -> String {
+    private static func savedToFile(waits: Bool, removes: Bool, newText: Bool) -> String {
         "Saved to \(WorkspaceConfig.relativePath). \(appliesNow(waits: waits))"
             + (removes
-                ? " \(removedRunsUntilAllow) A removed command stays in the file until then, so there is nothing to "
+                ? " \(removedNote(newText: newText)) A removed command stays in the file until then, so there is nothing to "
                     + "commit for it yet."
                 : "")
     }
-    private static let removedRunsUntilAllow = "A command you removed keeps running until the user's Allow."
+    /// What a removal means until Allow: beside a new text nothing runs, as the commands are allowed as one set.
+    static func removedNote(newText: Bool) -> String {
+        newText
+            ? "A command you removed stays until the user's Allow, and with a new text waiting the commands do "
+                + "not run until then."
+            : "A command you removed keeps running until the user's Allow."
+    }
     private static func appliesNow(waits: Bool) -> String {
         waits
             ? "The copy list applies now, but for its entries in waiting; those and the commands wait for the user's "

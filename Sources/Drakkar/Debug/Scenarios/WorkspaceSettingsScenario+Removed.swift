@@ -12,10 +12,12 @@ extension WorkspaceSettingsScenario {
     private static let changedAndRemoved =
         "The agent changed the setup and removed the teardown. This applies only after you allow it:"
 
-    /// In a project of its own: claude removes the teardown with `save_workspace_settings`; its field still has
-    /// it, a workspace deleted meanwhile runs it when the trash is emptied, and after Allow the next one does not.
-    /// Then, in `.drakkar/workspace.json`, claude changes the setup and removes the teardown: git sees the
-    /// changed setup, the teardown stays in the file, and Allow takes it out.
+    /// Runs the removals in a project of its own.
+    ///
+    /// claude removes the teardown with `save_workspace_settings`; its field still has it, a workspace deleted
+    /// meanwhile runs it when the trash is emptied, and after Allow the next one does not. Then, in
+    /// `.drakkar/workspace.json`, claude changes the setup and removes the teardown: git sees the changed setup,
+    /// the teardown stays in the file, and Allow takes it out.
     static func removedCommands(s: ScenarioContext) async throws {
         let repo = try await s.prepare("Make halt, a repository of its own") {
             try await s.disk.makeGitRepository("halt")
@@ -43,7 +45,12 @@ extension WorkspaceSettingsScenario {
         }
 
         try await s.prepare("That claude calls save_workspace_settings with an empty teardown") {
-            let reply = try await callTool(WorkspaceSettingsMCPTools.saveWorkspaceSettings, ["teardown": ""], as: pane, s: s)
+            let reply = try await callTool(
+                WorkspaceSettingsMCPTools.saveWorkspaceSettings,
+                ["teardown": ""],
+                as: pane,
+                s: s
+            )
             try s.check(reply.contains("keeps running until the user's Allow"), "that it keeps running", got: reply)
         }
         try await openSheet(in: window, s: s)
@@ -123,7 +130,11 @@ extension WorkspaceSettingsScenario {
                 as: pane,
                 s: s
             )
-            try s.check(reply.contains("nothing to commit for it yet"), "that the removal is not in the file", got: reply)
+            try s.check(
+                reply.contains("nothing to commit for it yet"),
+                "that the removal is not in the file",
+                got: reply
+            )
         }
         try await s.step("Look at the file and git status") {
         } expect: {

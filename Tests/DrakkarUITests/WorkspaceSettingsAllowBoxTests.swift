@@ -170,7 +170,9 @@ struct WorkspaceSettingsAllowBoxTests {
                 + "This applies only after you allow it:"
         )
         #expect(
-            WorkspaceSettingsForm.allowHead(removal([.setup, .teardown], removed: [.setup, .teardown], by: .projectFile))
+            WorkspaceSettingsForm.allowHead(
+                removal([.setup, .teardown], removed: [.setup, .teardown], by: .projectFile)
+            )
                 == "The setup and teardown were removed from .drakkar/workspace.json. "
                 + "This applies only after you allow it."
         )

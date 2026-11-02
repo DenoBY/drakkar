@@ -146,7 +146,8 @@ struct WorkspaceSettingsReadToolTests {
         #expect(settings["teardown"] == "true --down")
         #expect(settings["waiting_for_allow"]?["commands"] == ["teardown"])
         #expect(settings["waiting_for_allow"]?["removed"] == ["teardown"])
-        #expect(settings["waiting_for_allow"]?["removed_note"]?.stringValue?.contains("stays in the file") == true)
+        let note = settings["waiting_for_allow"]?["removed_note"]?.stringValue
+        #expect(note?.contains("keeps running") == true && note?.contains("stays in the file") == true)
         #expect(settings["commands"]?.stringValue?.hasPrefix("allowed by the user") == true)
 
         _ = await fixture.call(WorkspaceSettingsMCPTools.saveWorkspaceSettings, ["setup": "true --new"])
@@ -154,6 +155,8 @@ struct WorkspaceSettingsReadToolTests {
         #expect(mix["waiting_for_allow"]?["commands"] == ["setup", "teardown"])
         #expect(mix["waiting_for_allow"]?["removed"] == ["teardown"])
         #expect(mix["commands"]?.stringValue?.hasPrefix("waiting for the user's Allow") == true)
+        let mixed = mix["waiting_for_allow"]?["removed_note"]?.stringValue
+        #expect(mixed?.contains("do not run until then") == true && mixed?.contains("keeps running") == false)
     }
 
     @Test("A synced path the agent saved while git sees it waits for Allow beside the commands, until ignored")

@@ -188,11 +188,11 @@ struct WorkspaceConfigTests {
             besides: nil
         )
         let data = try JSONEncoder().encode(pending)
-        #expect(String(decoding: data, as: UTF8.self).contains("removedTexts"))
+        #expect(String(bytes: data, encoding: .utf8)?.contains("removedTexts") == true)
         #expect(try JSONDecoder().decode(PendingWorkspaceCommands.self, from: data) == pending)
 
         let plain = PendingWorkspaceCommands.waiting(.setup, as: "make up", by: .projectFile, besides: nil)
-        #expect(!String(decoding: try JSONEncoder().encode(plain), as: UTF8.self).contains("removedTexts"))
+        #expect(String(bytes: try JSONEncoder().encode(plain), encoding: .utf8)?.contains("removedTexts") == false)
 
         let old = #"{"by": {"projectFile": {}}, "waiting": ["setup", "teardown"], "setup": "make up"}"#
         let read = try JSONDecoder().decode(PendingWorkspaceCommands.self, from: Data(old.utf8))

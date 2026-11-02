@@ -403,7 +403,11 @@ struct WorkspaceSettingsView: View {
                 head: WorkspaceSettingsForm.allowHead(pending, edited: edited),
                 allow: form.allowCommands
             ) {
-                ForEach(WorkspaceSettingsForm.allowBoxCommands(pending, edited: edited), id: \.command, content: allowRow)
+                ForEach(
+                    WorkspaceSettingsForm.allowBoxCommands(pending, edited: edited),
+                    id: \.command,
+                    content: allowRow
+                )
             }
         }
     }
@@ -477,7 +481,10 @@ struct WorkspaceSettingsView: View {
                             TextEditor(text: text)
                                 .scrollContentBackground(.hidden)
                                 .scrollDisabled(true)
-                                .padding(.horizontal, WorkspaceSettingsMetrics.fieldInsets.leading - DesignTokens.Space.s4)
+                                .padding(
+                                    .horizontal,
+                                    WorkspaceSettingsMetrics.fieldInsets.leading - DesignTokens.Space.s4
+                                )
                                 .padding(.vertical, WorkspaceSettingsMetrics.fieldInsets.top)
                         }
                 }

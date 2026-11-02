@@ -104,7 +104,7 @@ extension WorkspaceSettingsForm {
     /// The label over the files of a project's copied lines in its box, under the synced lines.
     static let copyCaption = "Copy"
 
-    /// A command that clears the user's, in one line of a box on the folder's item: `Teardown · removed`.
+    /// A command that clears the user's, in one line of a box: `Teardown · removed`.
     static func removedCommandLine(_ label: String) -> String {
         "\(label) · \(clearedCommandText)"
     }

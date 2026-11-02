@@ -203,10 +203,8 @@ extension WorkspaceSettingsToolBroker {
         object["by"] = .string(author(pending.by))
         if !pending.removals.isEmpty {
             object["removed"] = .array(names.filter(pending.removals.contains).map { .string(toolName(of: $0)) })
-            object["removed_note"] =
-                settings.source == .repoFile
-                ? "a removed command stays in the file and keeps running until the user's Allow"
-                : "a removed command keeps running until the user's Allow"
+            let stays = settings.source == .repoFile ? " It stays in the file until then." : ""
+            object["removed_note"] = .string(removedNote(newText: pending.hasNewText) + stays)
         }
         return object
     }

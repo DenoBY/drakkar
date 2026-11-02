@@ -53,9 +53,10 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     /// The agents' copy-list files read when the project has no `.drakkar/workspace.json` list
     /// (``AgentRegistry/copyListFiles``).
     package var copyListFiles: [String] = AgentAdapters.registry.copyListFiles
-    /// The commands with the fingerprints of `.drakkar/` that run only once approved: the
-    /// repository's, those with a new text waiting for Allow and those the user allowed; `nil` for the
-    /// user's own. A command waiting to go is among them: it still runs.
+    /// The commands with the fingerprints of `.drakkar/` that run only once approved.
+    ///
+    /// They are the repository's, those with a new text waiting for Allow and those the user allowed; `nil`
+    /// for the user's own. A command waiting to go is among them: it still runs.
     package var approvable: WorkspaceCommands?
     /// Who wrote ``approvable``, for "Run this setup?".
     package var origin: SetupOrigin = .repository
@@ -307,10 +308,11 @@ extension ProjectStore {
         return true
     }
 
-    /// The commands the user allowed, when Done edits some of them and they may carry the approval over
-    /// to the new ones: approved with the scripts of `.drakkar/` as they are now, shown as they are kept
-    /// now, and no new text waiting for Allow, so those left are approved and the others are the user's text.
-    /// One waiting to go runs until then, approved with the others.
+    /// The commands the user allowed, when Done edits some of them and they may carry the approval over.
+    ///
+    /// They are approved with the scripts of `.drakkar/` as they are now, shown as they are kept now, and no
+    /// new text waits for Allow, so those left are approved and the others are the user's text. One waiting
+    /// to go runs until then, approved with the others.
     private static func allowedCommands(
         _ current: WorkspaceSettingsSnapshot,
         shown: WorkspaceSettingsSnapshot,
@@ -362,7 +364,9 @@ extension ProjectStore {
                 entry.setupCommand = commands.setup
                 entry.teardownCommand = commands.teardown
                 entry.fullSetupCommand = commands.fullSetup
-                if pending.hasNewText { entry.commandsCheckScripts = true }
+                // With the last command gone nothing is left to check against the scripts.
+                let anyLeft = [commands.setup, commands.teardown, commands.fullSetup].contains { $0 != nil }
+                entry.commandsCheckScripts = pending.hasNewText || (entry.commandsCheckScripts && anyLeft)
             }
             entry.pendingCommands = nil
             guard approves else { return }

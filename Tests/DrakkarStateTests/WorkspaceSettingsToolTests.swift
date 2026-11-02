@@ -715,7 +715,6 @@ struct WorkspaceSettingsToolTests {
         let agent: String
     }
 
-
     // MARK: - A command removed from the project's file
 
     /// A file not in the form Drakkar writes, so any rewrite shows in its bytes.
@@ -749,14 +748,18 @@ struct WorkspaceSettingsToolTests {
         #expect(fixture.project.workspaceSettings().pending == nil)
     }
 
-    @Test("Removing again changes nothing; sending the file's text back stops the removal; other text waits as a change")
+    @Test(
+        "Removing again changes nothing; sending the file's text back stops the removal; other text waits as a change"
+    )
     func removalAgainAndBack() async throws {
         let fixture = try await fixture(root: try projectFolder(config: Self.looseFile))
         let before = try fileBytes(of: fixture)
         #expect(try json(await fixture.save(["teardown": ""]))["note"]?.stringValue?.hasPrefix("Saved") == true)
         #expect(try json(await fixture.save(["teardown": ""]))["note"] == "Nothing changed.")
 
-        #expect(try json(await fixture.save(["teardown": "make down"]))["note"]?.stringValue?.hasPrefix("Saved") == true)
+        #expect(
+            try json(await fixture.save(["teardown": "make down"]))["note"]?.stringValue?.hasPrefix("Saved") == true
+        )
         #expect(fixture.preferences.pendingCommands == nil)
         #expect(try fileBytes(of: fixture) == before)
         #expect(try json(await fixture.save(["teardown": "make down"]))["note"] == "Nothing changed.")
@@ -772,7 +775,8 @@ struct WorkspaceSettingsToolTests {
     func mixInFile() async throws {
         let config = #"{"setup": "make up", "teardown": "make down\n"}"#
         let fixture = try await fixture(root: try projectFolder(config: config))
-        _ = await fixture.save(["setup": "make new", "teardown": ""])
+        let saved = await fixture.save(["setup": "make new", "teardown": ""])
+        #expect(saved.text.contains("do not run until then") && !saved.text.contains("keeps running"))
         var file = try WorkspaceConfig.decode(try fileBytes(of: fixture))
         #expect(file.setup == "make new" && file.teardown == "make down\n")
 
