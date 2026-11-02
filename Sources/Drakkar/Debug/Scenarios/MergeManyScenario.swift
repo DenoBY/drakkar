@@ -114,9 +114,8 @@ enum MergeManyScenario {
             s.user.type("Check the totals", in: window)
             try s.user.press(try s.ui.button("Save", in: window))
         } expect: {
-            let label = try notesLabel(in: window, s: s)
-            try s.check(!label.stringValue.contains("No notes yet"), "a note", got: label.stringValue)
-            // With a note, Send and Copy and Clear want room too: Copy and Clear fold into ⋯.
+            // With a note, Send and Copy and Clear want room too: Copy and Clear fold into ⋯ and the label
+            // goes. The ⋯ shows only with a note.
             _ = try more(in: window, s: s)
             try requireFooterFits(in: window, s: s)
         }
@@ -303,7 +302,10 @@ enum MergeManyScenario {
     /// The notes label of Review's footer: `● No notes yet · …` or `● 1 note in 1 file`.
     private static func notesLabel(in window: NSWindow, s: ScenarioContext) throws -> NSTextField {
         try s.found(
-            s.ui.views(in: window).compactMap { $0 as? NSTextField }.first { $0.stringValue.hasPrefix("● ") },
+            s.ui.views(in: window).compactMap { $0 as? NSTextField }.first {
+                // Not the status bar's `● 1 needs you`.
+                $0.stringValue.hasPrefix("● ") && $0.stringValue.contains("note")
+            },
             "the notes label of the footer",
             got: s.ui.summary(of: window)
         )
