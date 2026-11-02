@@ -12,6 +12,8 @@ import os
 /// agent's pane is in no project: it counts for as long as it is that agent's current one.
 @MainActor
 package final class TerminalPool {
+    /// Answers a program ringing the terminal bell.
+    package var ringBell: () -> Void = { NSSound.beep() }
     private let app: TerminalApp
     private let store: AppStore
     private var terminals: [UUID: Entry] = [:]
@@ -176,7 +178,7 @@ package final class TerminalPool {
         case .openURL(let link):
             if let url = URL(string: link), ["http", "https"].contains(url.scheme) { NSWorkspace.shared.open(url) }
         case .bell:
-            NSSound.beep()
+            ringBell()
         default:
             // Payloads such as paths are user data; only the kind is public.
             let kind = String(describing: event).prefix { $0 != "(" }

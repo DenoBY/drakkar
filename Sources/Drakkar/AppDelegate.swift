@@ -145,6 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         git.install(in: hooks)
         let pool = TerminalPool(app: terminalApp, store: store)
+        if !environment.playsSounds { pool.ringBell = {} }
         hooks.sessions = SessionsMode()
         hooks.backlog = BacklogMode(hooks: hooks)
         let welcome = WelcomeStore(
@@ -185,7 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             coordinator?.installInTerminal(command)
         }
         screens.settingsModel.showInstallPane = { [weak coordinator] in coordinator?.showInstallPane() }
-        screens.settingsModel.playSound = { [sounds] in sounds.play($0) }
+        screens.settingsModel.playSound = environment.playSound { [sounds] in sounds.play($0) }
         screens.settingsModel.flowsFolder = folder.url.appending(
             path: FileFlowStore.folderName,
             directoryHint: .isDirectory
@@ -492,8 +493,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             integrationReady = false
             shellLog.error("Shell integration files not written: \(String(describing: error), privacy: .private)")
         }
+        let play = environment.playSound { sounds.play($0) }
         let playSound: @Sendable (NotificationSound) -> Void = { sound in
-            Task { @MainActor in sounds.play(sound) }
+            Task { @MainActor in play(sound) }
         }
         let adapters = AgentAdapterSet([
             ClaudeAdapter(
