@@ -90,6 +90,22 @@ package nonisolated struct TextFormat: Sendable, Hashable {
         return (data, next)
     }
 
+    /// Takes what `.editorconfig` asks a save to write: the indentation and the line endings.
+    ///
+    /// `cr` is left out: the editor reads a file of those as one line.
+    mutating func followForSave(_ settings: EditorConfigSettings) {
+        indentUnit = settings.indentUnit(guessed: indentUnit)
+        let ending: LineEnding? =
+            switch settings.endOfLine {
+            case .lf: .lf
+            case .crlf: .crlf
+            case .cr, nil: nil
+            }
+        guard let ending else { return }
+        lineEnding = ending
+        mixedEndings = nil
+    }
+
     /// The terminator of every line of a text, in order.
     private static func endings(of text: String) -> [LineEnding] {
         var endings: [LineEnding] = []

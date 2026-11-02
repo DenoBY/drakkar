@@ -92,6 +92,9 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
             )
         }
         loop = ObservationLoop { [weak self] in self?.render() }
+        for change in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+            NotificationCenter.default.addObserver(self, selector: #selector(undoneOrRedone), name: change, object: undo)
+        }
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(scrolled),
@@ -134,6 +137,11 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
 
     private func load(_ replacement: TextReplacement) {
         guard let storage = codeView.textStorage else { return }
+        if loaded, let cleanup = replacement.cleanup {
+            apply(cleanup, to: storage)
+            document.replacementLoaded(replacement)
+            return
+        }
         applyingReplacement = true
         defer { applyingReplacement = false }
         let selection = codeView.selectedRange()
@@ -170,6 +178,24 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         document.replacementLoaded(replacement)
         renderPreview(after: nil)
         reportVisibleLines()
+    }
+
+    /// Applies what a save cleaned up in place, one undo step: the caret and the scroll stay.
+    private func apply(_ cleanup: TextCleanup, to storage: NSTextStorage) {
+        guard !codeView.hasMarkedText(), storage.string == cleanup.base else { return }
+        let selections = codeView.selectedRanges.map(\.rangeValue)
+        // The typing before stays its own step, and the typing after does not join this one.
+        codeView.breakUndoCoalescing()
+        let ranges = cleanup.edits.map { NSValue(range: $0.range) }
+        guard codeView.shouldChangeText(inRanges: ranges, replacementStrings: cleanup.edits.map(\.text)) else { return }
+        storage.beginEditing()
+        for edit in cleanup.edits.reversed() { storage.replaceCharacters(in: edit.range, with: edit.text) }
+        storage.endEditing()
+        codeView.didChangeText()
+        codeView.breakUndoCoalescing()
+        codeView.selectedRanges = selections.map { NSValue(range: cleanup.moved($0)) }
+        // The range noted for the colours covers one edit, in the old text.
+        coloring.reset(storage, language: document.language, semantic: document.semanticTokens)
     }
 
     private func show(_ reveal: TextReveal) {
@@ -318,16 +344,26 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     }
 
     func textDidChange(_ notification: Notification) {
+        textChanged(fromHistory: undo.isUndoing || undo.isRedoing)
+    }
+
+    /// Takes the text after Undo or Redo: `NSTextView` changes it without sending `textDidChange`.
+    @objc private func undoneOrRedone() {
+        textChanged(fromHistory: true)
+    }
+
+    private func textChanged(fromHistory: Bool) {
         guard let storage = codeView.textStorage else { return }
         let text = storage.string
         lines.rebuild(text)
+        reportCaret()
         gutter.lines = lines
         needsLayout = true
         updateChangeMap()
         let edited = editedRange.map { NSIntersectionRange($0, NSRange(location: 0, length: storage.length)) }
         editedRange = nil
         if !applyingReplacement || loaded {
-            store.edited(document, text: text)
+            store.edited(document, text: text, fromHistory: fromHistory)
         }
         // After the store: it moves the server's colours onto the new text.
         coloring.apply(to: storage, language: document.language, semantic: document.semanticTokens, edited: edited)
@@ -343,6 +379,11 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     func textViewDidChangeSelection(_ notification: Notification) {
         gutter.needsDisplay = true
         language?.selectionChanged()
+        reportCaret()
+    }
+
+    /// Tells the store where the caret is; an edit reports it again, as the selection moves before the lines are counted.
+    private func reportCaret() {
         let selection = codeView.selectedRange()
         store.caretMoved(document, to: lines.position(of: selection.location), selection: selection.length)
     }

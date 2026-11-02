@@ -83,6 +83,11 @@ package final class EditorDocument: Identifiable {
     /// The bytes on disk when the file was last read or written; a write goes through only
     /// while the disk still holds them.
     @ObservationIgnored var savedSnapshot: DiskSnapshot = .missing
+    /// What `.editorconfig` last said about the file; read again with every save.
+    @ObservationIgnored var editorConfig = EditorConfigSettings()
+    /// The text came from Undo or Redo, so a save writes it as it is until the next typed edit: cleaning it would
+    /// take back what ⌘Z just restored and clear Redo, and ⌘Z could never get past a cleanup.
+    @ObservationIgnored var savesAsIs = false
     /// The pending automatic save.
     @ObservationIgnored var saveTask: Task<Void, Never>?
     /// The save or disk check running now; the next one waits for it, so they never overlap.
@@ -170,7 +175,17 @@ package final class EditorDocument: Identifiable {
         moveSemanticTokens(to: text)
         moveUnusedMembers(to: text)
         buffer = text
+        savesAsIs = false
         replacement = TextReplacement(id: replacementCount, text: text, isUndoable: undoable)
+    }
+
+    /// Puts the text a save cleaned up in the editor, as one undo step that keeps the caret.
+    ///
+    /// A replacement the editor has not loaded yet is about another text: the cleaned one goes in its place, whole.
+    func replace(with cleanup: TextCleanup) {
+        let pending = replacement
+        replace(with: cleanup.text, undoable: pending?.isUndoable ?? true)
+        if pending == nil { replacement?.cleanup = cleanup }
     }
 
     /// Moves the semantic colours with a change of the text, until the server colours the new one.
@@ -232,6 +247,11 @@ package struct TextReplacement: Sendable, Hashable {
     /// True for the user's Take and Apply, one undo step; a reload from disk is none, as undoing it
     /// would put the old text back and autosave would write it over the agent's edit.
     package var isUndoable = false
+    /// The edits to apply when only a save's cleanup changed the text, keeping the caret and the undo history.
+    ///
+    /// A text on screen other than their base, as after a key pressed since, skips them: the store has that text,
+    /// and the next save cleans it.
+    package var cleanup: TextCleanup?
 }
 
 /// A place the editor selects and scrolls to.

@@ -68,6 +68,7 @@ extension FilesStore {
             await readPicture(document)
             return
         }
+        let settings = await filesServices.files.editorConfig(for: document.url)
         let snapshot: DiskSnapshot
         do {
             snapshot = try await filesServices.files.snapshot(document.url, readingAtMost: TextFormat.maximumBytes)
@@ -77,7 +78,12 @@ extension FilesStore {
         }
         document.fileSize = snapshot.size
         switch Self.version(of: snapshot, name: document.name) {
-        case .text(let text, let format):
+        case .text(let text, var format):
+            if settings.asksForOtherCharset {
+                Self.log.warning("\(document.name) is asked to be \(settings.charset ?? ""), but is kept in UTF-8")
+            }
+            format.indentUnit = settings.indentUnit(guessed: format.indentUnit)
+            document.editorConfig = settings
             document.format = format
             document.savedText = text
             document.savedSnapshot = snapshot
@@ -191,10 +197,17 @@ extension FilesStore {
     }
 
     /// Takes the editor's text after an edit; it is saved after a pause in typing.
-    package func edited(_ document: EditorDocument, text: String) {
+    ///
+    /// - Parameters:
+    ///   - document: The file edited.
+    ///   - text: The whole text now.
+    ///   - fromHistory: True when Undo or Redo made the edit.
+    package func edited(_ document: EditorDocument, text: String, fromHistory: Bool = false) {
+        if fromHistory { document.savesAsIs = true }
         // Text the store put in the editor itself, as a reload from disk: its state is set already and
         // only a running server was told, which the typing path below would not respect.
         guard text != document.buffer else { return }
+        if !fromHistory { document.savesAsIs = false }
         moveDiagnostics(of: document, to: text)
         document.moveSemanticTokens(to: text)
         document.moveUnusedMembers(to: text)
@@ -237,13 +250,15 @@ extension FilesStore {
 
     /// Writes the buffer if the disk holds `expected`; anything else raises the banner.
     private func write(_ document: EditorDocument, over expected: DiskSnapshot) async {
-        guard document.content == .text, document.diskMerge == nil else { return }
+        guard canWrite(document), !isOnDisk(document, over: expected) else { return }
+        let settings = await filesServices.files.editorConfig(for: document.url)
+        // Re-check after await: Merge… may have opened, or an edit undone.
+        guard canWrite(document) else { return }
+        document.editorConfig = settings
+        document.format.followForSave(settings)
+        cleanUp(document, by: settings)
+        guard !isOnDisk(document, over: expected) else { return }
         let text = document.buffer
-        guard text != document.savedText || expected != document.savedSnapshot else {
-            document.isDirty = false
-            document.saveState = .saved
-            return
-        }
         let encoded = document.format.encode(text, previous: document.savedText)
         let slow = showSavingIfSlow(document)
         let outcome: WriteOutcome
@@ -269,6 +284,37 @@ extension FilesStore {
             if document.saveState == .saving { document.saveState = .unsaved }
             raiseConflict(document, snapshot: snapshot)
         }
+    }
+
+    private func canWrite(_ document: EditorDocument) -> Bool {
+        document.content == .text && document.diskMerge == nil
+    }
+
+    /// Returns whether a write would change nothing, and marks the tab saved when so.
+    private func isOnDisk(_ document: EditorDocument, over expected: DiskSnapshot) -> Bool {
+        guard document.buffer == document.savedText, expected == document.savedSnapshot else { return false }
+        document.isDirty = false
+        document.saveState = .saved
+        return true
+    }
+
+    /// Makes the changes `.editorconfig` asks of a save in the buffer and the editor, so the file on disk and the
+    /// text on screen stay the same.
+    private func cleanUp(_ document: EditorDocument, by settings: EditorConfigSettings) {
+        guard !document.savesAsIs,
+            let cleanup = TextCleanup(
+                of: document.buffer,
+                trimsTrailingWhitespace: settings.trimsTrailingWhitespace == true,
+                endsWithLineBreak: settings.insertsFinalNewline == true,
+                caret: document.caret,
+                selectionLength: document.selectionLength
+            )
+        else { return }
+        moveDiagnostics(of: document, to: cleanup.text)
+        document.replace(with: cleanup)
+        countConflicts(in: document)
+        textChanged(document, startingServer: false)
+        bufferChanged(document)
     }
 
     /// Says Saving… once a write has run for ``savingIndicatorDelay``; the caller cancels the
@@ -330,6 +376,7 @@ extension FilesStore {
         document.savedText = text
         document.savedSnapshot = snapshot
         document.format = format
+        document.format.indentUnit = document.editorConfig.indentUnit(guessed: format.indentUnit)
         document.replace(with: text)
         countConflicts(in: document)
         document.saveState = .saved
@@ -369,7 +416,8 @@ extension FilesStore {
         guard let conflict = document.conflict, case .changed(let text) = conflict.kind else { return }
         document.savedText = text
         document.savedSnapshot = conflict.snapshot
-        if case .text(_, let format) = Self.version(of: conflict.snapshot, name: document.name) {
+        if case .text(_, var format) = Self.version(of: conflict.snapshot, name: document.name) {
+            format.indentUnit = document.editorConfig.indentUnit(guessed: format.indentUnit)
             document.format = format
         }
         document.replace(with: text, undoable: true)

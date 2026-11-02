@@ -76,6 +76,23 @@ struct UserInput {
         }
     }
 
+    /// Lets the app's event loop turn once, as a real key does: `window.sendEvent` goes past it, and only the loop
+    /// ends the undo step of what was typed. Wait for ``UndoManager/groupingLevel`` 0 in `expect`.
+    func endEvent() {
+        let event = NSEvent.otherEvent(
+            with: .applicationDefined,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            subtype: 0,
+            data1: 0,
+            data2: 0
+        )
+        if let event { NSApp.postEvent(event, atStart: false) }
+    }
+
     /// Presses a key combination whose menu item may be off where the press goes, such as ⇧⌘← (Focus Pane ›
     /// Left) in the editor: as the keyboard does, an item that is off passes the press on to the focused view.
     ///
