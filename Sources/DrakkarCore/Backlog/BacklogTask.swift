@@ -65,6 +65,8 @@ package struct BacklogTask: Sendable, Hashable, Codable, Identifiable {
     /// The task's number in its project, never given to another task.
     package let number: Int
     package var title: String
+    /// The task's line on the clipboard: `#15 Show the Todo count`.
+    package var copyLine: String { "#\(number) \(title)" }
     /// The description, in Markdown.
     package var body: String
     package var label: BacklogLabel?

@@ -28,7 +28,7 @@ package struct BacklogGroup: Sendable, Hashable {
     package var isFolded: Bool
 }
 
-/// What the Backlog mode of a project shows: its filters, the selected task, the task over the whole area and
+/// What the Backlog mode of a project shows: its filters, the selected tasks, the task over the whole area and
 /// the task being edited.
 ///
 /// The tasks themselves are the root's ``BacklogStore``; this is only how the window looks at them.
@@ -42,8 +42,12 @@ package final class BacklogScreen {
     package var project: String?
     /// The text of Filter by title or #number.
     package var query = ""
-    /// The task whose card shows beside the list.
-    package var selected: Int?
+    /// The task whose card shows beside the list while one is selected, and the row the arrow keys move from.
+    package private(set) var cursor: Int?
+    /// The tasks selected, ``cursor`` among them; empty only while nothing is shown.
+    package private(set) var selection: Set<Int> = []
+    /// The row a range starts from: the last one clicked, or the first of Select All.
+    @ObservationIgnored private var anchor: Int?
     /// The task shown over the whole work area, the list hidden.
     package var opened: Int?
     /// The task whose title and description are being edited.
@@ -55,6 +59,15 @@ package final class BacklogScreen {
 
     /// Creates the look of a project's backlog: every task, Done folded; ``keepSelection(in:)`` picks the task.
     package init() {}
+
+    /// The task under the cursor; setting it leaves that one task selected.
+    package var selected: Int? {
+        get { cursor }
+        set {
+            settle(cursor: newValue, selection: newValue.map { [$0] } ?? [])
+            anchor = newValue
+        }
+    }
 
     /// True while any filter or the text narrows the list.
     package var isFiltered: Bool {
@@ -154,12 +167,85 @@ package final class BacklogScreen {
 
     // MARK: - Selection
 
-    /// The task the arrow keys reach after the selected one, `offset` rows on, among the rows shown.
+    /// Returns the rows of the list: the tasks of the groups that are not folded, in their order.
+    package func rows(_ tasks: [BacklogTask]) -> [BacklogTask] {
+        groups(tasks).filter { !$0.isFolded }.flatMap(\.tasks)
+    }
+
+    private func rowNumbers(_ tasks: [BacklogTask]) -> [Int] {
+        rows(tasks).map(\.number)
+    }
+
+    /// True while more than one task is selected.
+    package var isSeveral: Bool { selection.count > 1 }
+
+    /// Returns the tasks selected, in the order of the rows.
     ///
-    /// - Returns: The next task's number; the first row when none is selected; `nil` past either end.
+    /// With no selected row to show, as while every group is folded, it is the task of the card.
+    package func selectedTasks(in tasks: [BacklogTask]) -> [BacklogTask] {
+        let selectedRows = rows(tasks).filter { selection.contains($0.number) }
+        return selectedRows.isEmpty ? tasks.filter { $0.number == cursor } : selectedRows
+    }
+
+    /// Returns what ⌘C copies: a ``BacklogTask/copyLine`` per selected task, with no newline at the end.
+    package func selectedLines(in tasks: [BacklogTask]) -> String {
+        selectedTasks(in: tasks).map(\.copyLine).joined(separator: "\n")
+    }
+
+    /// Adds a row to the selection or takes it off (⌘-click); the last one selected stays.
+    ///
+    /// The row clicked starts the next range. The cursor goes to it, or off it to the last row still selected.
+    package func toggle(_ number: Int, in tasks: [BacklogTask]) {
+        anchor = number
+        if !selection.contains(number) {
+            settle(cursor: number, selection: selection.union([number]))
+            return
+        }
+        let others = rowNumbers(tasks).filter { $0 != number && selection.contains($0) }
+        guard let last = others.last else { return }
+        settle(cursor: last, selection: Set(others))
+    }
+
+    /// Selects the rows from the start of the range to `number`, across groups (⇧-click).
+    package func extend(to number: Int, in tasks: [BacklogTask]) {
+        let rows = rowNumbers(tasks)
+        guard let end = rows.firstIndex(of: number) else { return }
+        let start = anchor.flatMap(rows.firstIndex(of:)) ?? end
+        anchor = rows[start]
+        settle(cursor: number, selection: Set(rows[min(start, end)...max(start, end)]))
+    }
+
+    /// Moves the end of the range `offset` rows on (⇧↑↓), growing or shrinking it; past either end nothing moves.
+    package func extendSelection(by offset: Int, in tasks: [BacklogTask]) {
+        let rows = rowNumbers(tasks)
+        guard let cursor, let index = rows.firstIndex(of: cursor), rows.indices.contains(index + offset) else { return }
+        extend(to: rows[index + offset], in: tasks)
+    }
+
+    /// Selects every row of the list (⌘A); the tasks of folded groups are not among them.
+    package func selectAll(in tasks: [BacklogTask]) {
+        let rows = rowNumbers(tasks)
+        guard let first = rows.first, let last = rows.last else { return }
+        anchor = first
+        settle(cursor: last, selection: Set(rows))
+    }
+
+    /// Leaves selected only the task under the cursor.
+    package func collapse() {
+        selected = cursor
+    }
+
+    private func settle(cursor next: Int?, selection kept: Set<Int>) {
+        if cursor != next { cursor = next }
+        if selection != kept { selection = kept }
+    }
+
+    /// The task the arrow keys reach after the one under the cursor, `offset` rows on, among the rows shown.
+    ///
+    /// - Returns: The next task's number; the first row when the cursor is on none; `nil` past either end.
     package func task(after offset: Int, in tasks: [BacklogTask]) -> Int? {
-        let rows = groups(tasks).filter { !$0.isFolded }.flatMap(\.tasks).map(\.number)
-        guard let selected, let index = rows.firstIndex(of: selected) else { return rows.first }
+        let rows = rowNumbers(tasks)
+        guard let cursor, let index = rows.firstIndex(of: cursor) else { return rows.first }
         let next = index + offset
         return rows.indices.contains(next) ? rows[next] : nil
     }
@@ -171,37 +257,52 @@ package final class BacklogScreen {
         if let editing, !numbers.contains(editing) { self.editing = nil }
     }
 
-    /// Keeps a task selected while the filters show any: the selected one while they show it, else the first.
+    /// Keeps what is selected on what the list shows.
     ///
-    /// A folded group keeps its selected task. The task being edited or over the whole area stays selected while
-    /// it exists, even hidden by a filter: a new card would end the edit. While the filters show nothing, nothing
-    /// is selected, and the task selected before comes back with them.
+    /// A row a folded group or a filter hides leaves the selection; the cursor then goes to the last row still
+    /// selected, else to the first row. While every group is folded, the top task of the first group is selected:
+    /// the card shows it. The task being edited or over the whole area stays the one selected while it exists,
+    /// even hidden by a filter: a new card would end the edit. While the filters show nothing, nothing is selected,
+    /// and the task under the cursor before comes back with them.
     package func keepSelection(in tasks: [BacklogTask]) {
-        let next = selection(in: tasks)
-        if selected != next { selected = next }
-    }
-
-    private func selection(in tasks: [BacklogTask]) -> Int? {
-        if let selected, selected == editing || selected == opened, tasks.contains(where: { $0.number == selected }) {
-            return selected
+        if let cursor, cursor == editing || cursor == opened, tasks.contains(where: { $0.number == cursor }) {
+            selected = cursor
+            return
         }
-        let shown = visible(tasks)
-        if shown.isEmpty {
-            if let selected { hiddenSelection = selected }
-            return nil
+        let shown = groups(tasks)
+        guard let top = shown.first?.tasks.first?.number else {
+            if let cursor { hiddenSelection = cursor }
+            selected = nil
+            return
         }
-        let held = selected ?? hiddenSelection
+        let held = cursor ?? hiddenSelection
         hiddenSelection = nil
-        if let held, shown.contains(where: { $0.number == held }) { return held }
-        let shownGroups = groups(tasks)
-        let rows = shownGroups.filter { !$0.isFolded }.flatMap(\.tasks)
-        return (rows.first ?? shownGroups.flatMap(\.tasks).first)?.number
+        let rows = rowNumbers(tasks)
+        guard let first = rows.first else {
+            selected = top
+            return
+        }
+        let kept = selection.intersection(rows)
+        let next = rows.first { $0 == held } ?? rows.last(where: kept.contains) ?? first
+        settle(cursor: next, selection: kept.union([next]))
+        if kept.isEmpty || !rows.contains(where: { $0 == anchor }) { anchor = next }
     }
 
     /// The task selected once `number` is deleted: the row below it, else the one above; others keep theirs.
     package func selection(afterDeleting number: Int, in tasks: [BacklogTask]) -> Int? {
         guard selected == number else { return selected }
         return task(after: 1, in: tasks) ?? task(after: -1, in: tasks)
+    }
+
+    /// The task selected once the rows `numbers` leave the list: the nearest row below the last of them, else above
+    /// it, that is neither among them nor selected. Call it before they leave.
+    ///
+    /// - Returns: The row's number; `nil` when no such row shows.
+    package func selection(afterRemoving numbers: Set<Int>, in tasks: [BacklogTask]) -> Int? {
+        let rows = rowNumbers(tasks)
+        guard let last = rows.lastIndex(where: numbers.contains) else { return nil }
+        let leaving = numbers.union(selection)
+        return rows[(last + 1)...].first { !leaving.contains($0) } ?? rows[..<last].last { !leaving.contains($0) }
     }
 }
 

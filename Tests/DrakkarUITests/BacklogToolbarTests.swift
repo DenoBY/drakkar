@@ -65,6 +65,27 @@ struct BacklogToolbarTests {
         return bench
     }
 
+    @Test("Closing a task over the whole area unfolds its group, on the same row; under a status filter it stays folded")
+    func closingUnfolds() async throws {
+        let folder = try BenchProject(name: "closing")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [nil, nil])
+        try bench.backlog?.move(2, to: .done)
+        let screen = bench.controller.screen
+
+        bench.controller.open(2)
+        screen.status = .done
+        bench.controller.closeOpened()
+        #expect(screen.folded == [.done])
+
+        screen.status = nil
+        bench.controller.open(2)
+        bench.controller.closeOpened()
+        #expect(screen.folded.isEmpty)
+        screen.keepSelection(in: bench.controller.tasks)
+        #expect(screen.selected == 2)
+    }
+
     @Test("Status and Label show once the backlog has tasks, and while a filter is set; Project does not")
     func chipsFollowTasks() async throws {
         let folder = try BenchProject(name: "chips")

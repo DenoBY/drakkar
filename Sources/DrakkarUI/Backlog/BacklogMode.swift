@@ -87,8 +87,9 @@ final class BacklogController {
         screen.selected = number
     }
 
-    /// Goes back to the list, on the same row: what Backlog in the bar and Esc do.
+    /// Goes back to the list, on the same row, its group unfolded: what Backlog in the bar and Esc do.
     func closeOpened() {
+        if screen.status == nil, let task = task(screen.opened) { screen.folded.remove(task.status) }
         screen.editing = nil
         screen.opened = nil
     }
