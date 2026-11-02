@@ -612,6 +612,7 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
 final class MergeGutterFoot: Surface {
     init() {
         super.init(background: Theme.Color.surfaceChrome)
+        dividers = [.left, .right]
     }
 
     @available(*, unavailable)
