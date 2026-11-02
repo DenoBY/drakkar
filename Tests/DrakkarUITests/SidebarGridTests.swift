@@ -158,12 +158,13 @@ struct SidebarGridTests {
         #expect(claudeCount.maxX == column - Grid.countsGap)
     }
 
-    /// A tab row of one agent pane `status`, named `title`, laid out `rowWidth` wide.
+    /// A tab row of one agent pane `status` and `shells` shell panes, named `title`, laid out `rowWidth` wide.
     private func agentRow(
         _ status: AgentStatus = .idle,
         title: String = "claude",
         context: Int? = nil,
         isCurrent: Bool = false,
+        shells: Int = 0,
         rowWidth: CGFloat
     ) -> TabRowView {
         let folder = URL(filePath: "/tmp/repo", directoryHint: .isDirectory)
@@ -171,6 +172,9 @@ struct SidebarGridTests {
         let pane = PaneModel(kind: .claude, directory: folder)
         pane.status = status
         tab.add(pane, beside: nil, axis: .sideBySide)
+        for _ in 0..<shells {
+            tab.add(PaneModel(kind: .shell, directory: folder), beside: nil, axis: .sideBySide)
+        }
         let row = TabRowView()
         row.show(tab: tab, title: title, isCurrent: isCurrent, context: context.flatMap(ContextMeter.init(percent:)))
         row.frame = NSRect(x: 0, y: 0, width: rowWidth, height: 26)
@@ -238,6 +242,41 @@ struct SidebarGridTests {
         let lit = try #require(label("1 agent", in: agentRow(.waiting(agents: 1), isCurrent: true, rowWidth: width)))
         #expect(plain.textColor == Theme.Color.textMuted.nsColor)
         #expect(lit.textColor == Theme.Color.textBody.nsColor)
+    }
+
+    @Test("2 panes is in the status tooltip once the row hides it, after the status and before the context share")
+    func hiddenPanesInTheHint() {
+        let narrow = agentRow(.waiting(agents: 1), context: 81, shells: 1, rowWidth: 140)
+        #expect(label("2 panes", in: narrow) == nil)
+        #expect(label("2", in: narrow) == nil)
+        #expect(statusHint(narrow) == "waiting · 1 agent · 2 panes · Context 81% full")
+
+        let wide = agentRow(.waiting(agents: 1), context: 81, shells: 1, rowWidth: 500)
+        #expect(label("2 panes", in: wide) != nil)
+        #expect(statusHint(wide) == "waiting · 1 agent")
+    }
+
+    @Test("A bare 2 on the row still leaves 2 panes to the tooltip")
+    func shortPanesInTheHint() {
+        let row = agentRow(shells: 1, rowWidth: 200)
+        #expect(label("2", in: row) != nil)
+        #expect(label("2 panes", in: row) == nil)
+        #expect(statusHint(row) == "idle · 2 panes")
+    }
+
+    @Test("A tab of one pane names no panes in its tooltip, however narrow")
+    func onePaneHint() {
+        #expect(statusHint(agentRow(rowWidth: 140)) == "idle")
+    }
+
+    @Test("A tab without a status column has no tooltip to carry its hidden panes")
+    func shellTabHasNoHint() {
+        let row = TabRowView()
+        row.show(tab: tab(first: .shell), title: "shell", isCurrent: false, context: nil)
+        row.frame = NSRect(x: 0, y: 0, width: 100, height: 26)
+        row.layoutSubtreeIfNeeded()
+        #expect(label("2 panes", in: row) == nil)
+        #expect(statusHint(row) == nil)
     }
 
     /// Rows of one group at `rowWidth`, the last one's tab indent `tabIndent`.

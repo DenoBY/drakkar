@@ -681,7 +681,7 @@ package final class TabRowView: Surface, DepthIndented {
             right -= meterWidth
         }
         place(name, x: nameX, height: height, width: max(0, right - nameX))
-        updateStatusHint(showsMeter: fit.showsMeter)
+        updateStatusHint(fit)
     }
 
     /// The room `2 panes` and `2` take with their gaps: 0 without a count, and without a status the word's
@@ -720,14 +720,16 @@ package final class TabRowView: Surface, DepthIndented {
         return right - paneRoom(width, hasStatus: hasStatus)
     }
 
-    /// The whole status word over the status column, with the context share while its meter is hidden.
-    private func updateStatusHint(showsMeter: Bool) {
+    /// The whole status word over the status column, with `2 panes` and the context share while the row
+    /// does not show them.
+    private func updateStatusHint(_ fit: TabRowFit) {
         guard !trailing.isHidden else {
             trailing.toolTip = nil
             return
         }
-        let share = showsMeter ? nil : context.map(ContextMeterView.hint)
-        trailing.toolTip = [statusWord, share].compactMap(\.self).joined(separator: " · ")
+        let panes = fit.panes == .full || countText.isEmpty ? nil : countText
+        let share = fit.showsMeter ? nil : context.map(ContextMeterView.hint)
+        trailing.toolTip = [statusWord, panes, share].compactMap(\.self).joined(separator: " · ")
     }
 
     override package func mouseUp(with event: NSEvent) {
