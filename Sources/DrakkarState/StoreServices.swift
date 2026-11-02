@@ -137,7 +137,7 @@ package struct StoreServices: Sendable {
 
     /// Makes the folder `url` with what leads to it.
     nonisolated static func createFolder(at url: URL) throws {
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        try FolderMaker().make(at: url)
     }
 
     /// Drops the entry `<common dir>/worktrees/<id>/` with `WorktreeAdmin`, which first checks that it
