@@ -247,11 +247,19 @@ final class ScratchPanelView: FlippedView {
         showedLast = true
         startWatchingMouse()
         if let window {
-            let first = window.firstResponder as? NSView
+            let first = Self.viewWithKeyboard(in: window)
             focusToReturn = first?.isDescendant(of: self) == true ? focusToReturn : first
         }
         // Whether the program was installed meanwhile is looked at again each time the panel opens.
         if case .agentMissing = store.scratch.screen { store.scratch.retry() }
+    }
+
+    /// The view that has the keyboard in `window`: a text field, not its field editor, which leaves the field once
+    /// the keyboard goes elsewhere.
+    private static func viewWithKeyboard(in window: NSWindow) -> NSView? {
+        let first = window.firstResponder
+        if let editor = first as? NSText, editor.isFieldEditor { return editor.delegate as? NSView }
+        return first as? NSView
     }
 
     private func didClose() {
