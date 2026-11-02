@@ -126,7 +126,7 @@ struct MultiRepoFilesTests {
         #expect(!files.rows.contains { $0.id == "web/vendor/" || $0.id == "web/build/" })
 
         files.toggleExcludedShown()
-        #expect(await eventually { files.rows.first { $0.id == "web/vendor/" }?.isDimmed == true })
+        #expect(await eventually { files.rows.first { $0.id == "web/vendor/" }?.showsIgnored == true })
         #expect(files.rows.first { $0.id == "web/build/" }?.word == "excluded")
 
         files.setQuickOpenIncludesExcluded(true, in: copy)

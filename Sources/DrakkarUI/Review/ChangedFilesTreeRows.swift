@@ -97,7 +97,6 @@ final class TreeRowLook {
     let baseHint: String?
     /// A file's type icon, or the plain outline of a deleted one.
     let icon: FileIconContent?
-    let dimsIcon: Bool
     /// The hint of the pencil of a note draft.
     let draft: String?
     /// What VoiceOver reads first: the path, `path · modified`, `Unversioned files`.
@@ -119,7 +118,6 @@ final class TreeRowLook {
         base: String? = nil,
         baseHint: String? = nil,
         icon: FileIconContent? = nil,
-        dimsIcon: Bool = false,
         draft: String? = nil,
         label: String,
         value: String?,
@@ -135,7 +133,6 @@ final class TreeRowLook {
         self.base = base
         self.baseHint = baseHint
         self.icon = icon
-        self.dimsIcon = dimsIcon
         self.draft = draft
         self.label = label
         self.value = value
@@ -218,7 +215,6 @@ final class TreeRowLook {
             notes: Self.notes(notes),
             stat: stat,
             icon: GitColors.icon(file.name, kind: file.kind),
-            dimsIcon: GitColors.dimsIcon(file.kind),
             draft: draft,
             label: "\(file.path) · \(word)" + (draft.map { " · \($0)" } ?? ""),
             value: spoken([mark == .unreadable ? nil : stat.plain, spokenNotes(notes)]),
@@ -325,7 +321,7 @@ final class TreeRowPainter {
     /// A part of a row in the row's coordinates.
     private enum Part {
         case chevron(open: Bool, x: CGFloat)
-        case icon(FileIconContent, dims: Bool, x: CGFloat)
+        case icon(FileIconContent, x: CGFloat)
         case text(TreeRowText, x: CGFloat, width: CGFloat)
         case pencil(NSRect)
         /// `vs <base> ▾`: the base and its arrow.
@@ -344,7 +340,7 @@ final class TreeRowPainter {
         var parts: [Part] = []
         if let open = look.folds { parts.append(.chevron(open: open, x: x)) }
         x += ReviewMetrics.chevron + Self.gap
-        parts.append(.icon(look.icon ?? .folder, dims: look.dimsIcon, x: x))
+        parts.append(.icon(look.icon ?? .folder, x: x))
         x += FileIcon.slot + Self.gap
         switch look.kind {
         case .folder: parts += folderParts(look, widths, x: x, width: width)
@@ -449,14 +445,13 @@ final class TreeRowPainter {
                     color: Theme.Color.textMuted,
                     in: NSRect(x: rect.minX + x, y: rect.minY + (height - side) / 2, width: side, height: side)
                 )
-            case .icon(let content, let dims, let x):
+            case .icon(let content, let x):
                 let side = FileIcon.slot
                 FileIcon.draw(
                     content,
                     in: NSRect(x: rect.minX + x, y: rect.minY + (height - side) / 2, width: side, height: side),
                     outlineSize: ReviewMetrics.treeIcon,
-                    outlineColor: Theme.Color.textMuted,
-                    isIgnored: dims
+                    outlineColor: Theme.Color.textMuted
                 )
             case .text(let text, let x, let width):
                 stamp(text).draw(x: rect.minX + x, top: rect.minY, height: height, width: width, in: view)

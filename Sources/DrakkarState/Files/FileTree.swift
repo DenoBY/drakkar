@@ -123,8 +123,8 @@ package struct FileTreeRow: Sendable, Hashable, Identifiable {
         isFolder && !isExcluded && link == nil
     }
 
-    /// True for a row drawn grey: ignored by git or in an excluded folder, and its change not shown.
-    package var isDimmed: Bool {
+    /// True for a row drawn in the ignored colour: ignored by git or in an excluded folder, and its change not shown.
+    package var showsIgnored: Bool {
         !showsChange && (mark == .ignored || isExcluded)
     }
 
@@ -134,7 +134,7 @@ package struct FileTreeRow: Sendable, Hashable, Identifiable {
         return isExcluded ? "excluded" : mark?.word
     }
 
-    /// True when the row takes its change's colour: a file new to git in an excluded folder (`.idea`) stays grey.
+    /// True when the row takes its change's colour: a file new to git in an excluded folder (`.idea`) stays ignored.
     private var showsChange: Bool {
         guard let mark, mark.isChange else { return false }
         return mark != .untracked || !isExcluded
