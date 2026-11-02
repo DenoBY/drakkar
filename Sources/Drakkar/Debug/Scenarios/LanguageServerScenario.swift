@@ -499,26 +499,29 @@ enum LanguageServerScenario {
         try s.check(found == role, "“\(piece)” coloured as \(role)", got: found.map { "\($0)" } ?? "plain")
     }
 
-    /// Writes the stand-in server and the scenario's `lsp.json` pointing Python at it.
-    private static func installServer(root: URL) throws {
+    /// Writes the stand-in server under the names of `servers` and the scenario's `lsp.json` pointing their languages
+    /// at it.
+    ///
+    /// - Parameters:
+    ///   - root: The scenario's root.
+    ///   - servers: The name the stand-in goes by, which decides what it does, by language.
+    static func installServer(
+        root: URL,
+        servers: [String: String] = ["python": "pyright-langserver", "php": "intelephense"]
+    ) throws {
         let manager = FileManager.default
         let bin = root.appending(path: "bin", directoryHint: .isDirectory)
         try manager.createDirectory(at: bin, withIntermediateDirectories: true)
-        let server = bin.appending(path: "pyright-langserver")
-        try Data(script.utf8).write(to: server)
-        try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: server.path(percentEncoded: false))
-        let php = bin.appending(path: "intelephense")
-        try Data(script.utf8).write(to: php)
-        try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: php.path(percentEncoded: false))
-        let config: [String: Any] = [
-            "servers": [
-                "python": ["command": [server.path(percentEncoded: false), "--stdio"]],
-                "php": ["command": [php.path(percentEncoded: false), "--stdio"]],
-            ]
-        ]
+        var commands: [String: Any] = [:]
+        for (language, name) in servers {
+            let server = bin.appending(path: name)
+            try Data(script.utf8).write(to: server)
+            try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: server.path(percentEncoded: false))
+            commands[language] = ["command": [server.path(percentEncoded: false), "--stdio"]]
+        }
         let support = root.appending(path: "support", directoryHint: .isDirectory)
         try manager.createDirectory(at: support, withIntermediateDirectories: true)
-        try JSONSerialization.data(withJSONObject: config, options: [.sortedKeys])
+        try JSONSerialization.data(withJSONObject: ["servers": commands], options: [.sortedKeys])
             .write(to: support.appending(path: "lsp.json"))
     }
 
@@ -528,13 +531,17 @@ enum LanguageServerScenario {
     /// holding `greet` and publishes its diagnostics for every text it is told of. Colours after the
     /// first wait a second and a half, so a scenario sees the editor before they come. Named
     /// `intelephense`, it lists the classes, constants and functions of PHP and answers references
-    /// with the other places that write the name.
+    /// with the other places that write the name. Named `typescript-language-server`, it asks to be asked about
+    /// renames and answers with the imports of the moved file in its folder, read from what it was told or from the
+    /// disk, in the shape the real server sends; a new name holding `slow` waits 3 s first.
     static let script = #"""
         #!/usr/bin/python3
         import json
+        import os
         import re
         import sys
         import time
+        from urllib.parse import unquote, urlparse
 
         docs = {}
         coloured = False
@@ -630,6 +637,31 @@ enum LanguageServerScenario {
                     if place['start'] != position]
 
 
+        def stem(uri):
+            return os.path.splitext(uri.rsplit('/', 1)[1])[0]
+
+
+        def rename_edit(move):
+            if 'slow' in move['newUri']:
+                time.sleep(3)
+            folder = move['oldUri'].rsplit('/', 1)[0]
+            changes = {}
+            for name in sorted(os.listdir(unquote(urlparse(folder).path))):
+                uri = folder + '/' + name
+                if uri == move['oldUri'] or not name.endswith('.ts'):
+                    continue
+                if uri in docs:
+                    text = docs[uri]
+                else:
+                    with open(unquote(urlparse(uri).path), encoding='utf-8') as source:
+                        text = source.read()
+                places = spans(text, r'\./' + re.escape(stem(move['oldUri'])) + r'\b')
+                edits = [{'range': place, 'newText': './' + stem(move['newUri'])} for place in places]
+                if edits:
+                    changes[uri] = edits
+            return {'changes': changes}
+
+
         while True:
             message = read()
             if message is None:
@@ -647,6 +679,11 @@ enum LanguageServerScenario {
                 if sys.argv[0].endswith('intelephense'):
                     capabilities['documentSymbolProvider'] = True
                     capabilities['referencesProvider'] = True
+                if sys.argv[0].endswith('typescript-language-server'):
+                    capabilities['workspace'] = {'fileOperations': {'willRename': {'filters': [
+                        {'scheme': 'file', 'pattern': {'glob': '**/*.{ts,js}', 'matches': 'file'}},
+                        {'scheme': 'file', 'pattern': {'glob': '**', 'matches': 'folder'}},
+                    ]}}}
                 send({'id': ident, 'result': {'capabilities': capabilities}})
             elif method == 'textDocument/didOpen':
                 docs[params['textDocument']['uri']] = params['textDocument']['text']
@@ -673,6 +710,8 @@ enum LanguageServerScenario {
                 found = references(text, params['position'])
                 send({'id': ident, 'result': [{'uri': params['textDocument']['uri'], 'range': place}
                                               for place in found]})
+            elif method == 'workspace/willRenameFiles':
+                send({'id': ident, 'result': rename_edit(params['files'][0])})
             elif method == 'textDocument/definition':
                 place = {'start': {'line': 1, 'character': 4}, 'end': {'line': 1, 'character': 9}}
                 send({'id': ident, 'result': [{'uri': params['textDocument']['uri'], 'range': place}]})
