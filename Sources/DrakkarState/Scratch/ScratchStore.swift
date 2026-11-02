@@ -251,23 +251,26 @@ package final class ScratchStore {
     private func stopAgent() {
         guard let pane else { return }
         app?.agentsStopped([pane])
-        if !pane.hasTranscript, let session = pane.sessionID {
-            // Nothing to resume: the agent never got a prompt.
-            sessions.removeAll { $0.id == session }
-            if currentSession == session { currentSession = nil }
-        }
+        if !pane.hasTranscript, let session = pane.sessionID { forget(session) }
         self.pane = nil
+    }
+
+    /// Takes off a session whose agent never got a prompt: nothing can resume it.
+    private func forget(_ session: String) {
+        sessions.removeAll { $0.id == session }
+        if currentSession == session { currentSession = nil }
     }
 
     private func target(of request: Request) async -> ScratchTarget {
         switch request {
         case .continueCurrent:
-            if let session = sessions.first(where: { $0.id == currentSession }),
-                await services.sessions.hasTranscript(ofSession: session.id)
-            {
+            guard let session = sessions.first(where: { $0.id == currentSession }) else { return newTarget }
+            if await services.sessions.hasTranscript(ofSession: session.id) {
                 return ScratchTarget(start: .resume(sessionID: session.id), folder: session.folder)
             }
-            return newTarget
+            var target = newTarget
+            target.replacedEmptySession = session.id
+            return target
         case .new:
             return newTarget
         case .resume(let session):
@@ -301,6 +304,7 @@ package final class ScratchStore {
     private func start(_ target: ScratchTarget) {
         isPreparing = false
         preparingID = nil
+        if let empty = target.replacedEmptySession { forget(empty) }
         guard folderIsReady(target.folder) else {
             startFailure = .folderNotFound(target.folder)
             // The agent it replaced may have left a session nothing can resume.
@@ -419,6 +423,9 @@ package final class ScratchStore {
 private struct ScratchTarget {
     var start: AgentStart
     var folder: URL
+    /// The session this start replaces because it has no transcript. It goes only when the start goes ahead: a newer
+    /// request may be about the same session.
+    var replacedEmptySession: String?
 }
 
 extension AppStore {

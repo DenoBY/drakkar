@@ -157,6 +157,32 @@ struct ScratchStoreTests {
         #expect(fixture.scratch.currentSession == pane.sessionID)
     }
 
+    @Test("A relaunch drops the saved session that has no transcript and keeps the others")
+    func relaunchDropsEmptySession() async throws {
+        let saved = ScratchState(currentSession: "s1", sessions: [record("s1"), record("s2")])
+        let fixture = try await fixture(saved: saved)
+        fixture.harness.sessions.lostTranscripts.withLock { $0 = ["s1"] }
+        let pane = try await fixture.openPanel()
+        let session = try #require(pane.sessionID)
+        #expect(session != "s1")
+        let state = try #require(fixture.app.snapshot().scratch)
+        #expect(state.currentSession == session)
+        #expect(state.sessions.map(\.id) == [session, "s2"])
+    }
+
+    @Test("A relaunch whose new session finds no folder still drops the session without a transcript")
+    func relaunchDropsEmptySessionWithoutFolder() async throws {
+        let gone = URL(filePath: "/gone/", directoryHint: .isDirectory)
+        let saved = ScratchState(currentSession: "s1", sessions: [record("s1")])
+        let fixture = try await fixture(settings: ScratchSettings(folder: "/gone"), saved: saved)
+        fixture.harness.sessions.lostTranscripts.withLock { $0 = ["s1"] }
+        fixture.app.keyWindowID = fixture.window.id
+        fixture.scratch.open(in: fixture.window)
+        #expect(await eventually { fixture.scratch.screen == .didNotStart(.folderNotFound(gone)) })
+        #expect(fixture.scratch.currentSession == nil)
+        #expect(fixture.app.snapshot().scratch == nil)
+    }
+
     @Test("The sessions go into the saved state, and an older file loads without them")
     func savedState() async throws {
         let fixture = try await fixture()
