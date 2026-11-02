@@ -423,8 +423,9 @@ package final class ScratchStore {
 private struct ScratchTarget {
     var start: AgentStart
     var folder: URL
-    /// The session this start replaces because it has no transcript. It goes only when the start goes ahead: a newer
-    /// request may be about the same session.
+    /// The session this start replaces because it has no transcript.
+    ///
+    /// It goes only when the start goes ahead: a newer request may be about the same session.
     var replacedEmptySession: String?
 }
 
