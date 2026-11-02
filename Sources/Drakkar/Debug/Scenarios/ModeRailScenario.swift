@@ -12,8 +12,8 @@ import Foundation
 /// Workspaces (YOUR BRANCH), Review (the target) and Files (`Project | Changes` and the tree buttons) sits on its top
 /// padding in each, and with a workspace the copy picker of Files takes its own row under the header. View › Review in
 /// Review hides and shows its panel; View › Hide Sidebar is off in Sessions. ⌘3 shows the Backlog, the third icon.
-/// The Git log icon at the rail's bottom, under Files, opens and closes the log without changing the mode and is lit
-/// while the log is open; the title bar has no Git log button.
+/// The Git log icon at the rail's bottom, under Files and Scratch, opens and closes the log without changing the mode
+/// and is lit while the log is open; the title bar has no Git log button.
 enum ModeRailScenario {
     static let scenario = Scenario(
         block: .workspaces,
@@ -30,7 +30,7 @@ enum ModeRailScenario {
             + "panel and then shows the status dot, gone again with the list; Files shows its tree; the panel names "
             + "no mode and its first row is level in Workspaces, Review and Files, the copy picker of Files on its own "
             + "row under it; View › Review in Review hides and shows its panel; View › Hide Sidebar is off in Sessions; "
-            + "⌘3 shows the Backlog; the Git log icon under Files opens and closes the log in place, lit while it is open"
+            + "⌘3 shows the Backlog; the Git log icon at the foot opens and closes the log in place, lit while it is open"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -176,8 +176,15 @@ enum ModeRailScenario {
             try ScenarioCheckFailure.requireEqual(icon.toolTip, "Git log (⌘9)", "the Git log icon's tooltip")
             // Window coordinates grow upwards: under Files is a lower maxY.
             let files = try s.ui.railButton("Files", in: window)
-            let gap = files.convert(files.bounds, to: nil).minY - icon.convert(icon.bounds, to: nil).maxY
-            try s.check(gap >= DesignTokens.Space.s12, "the Git log icon set apart under Files", got: "\(gap) under it")
+            let scratch = try s.ui.railButton("Scratch", in: window)
+            let scratchFrame = scratch.convert(scratch.bounds, to: nil)
+            let gap = files.convert(files.bounds, to: nil).minY - scratchFrame.maxY
+            try s.check(gap >= DesignTokens.Space.s12, "the Scratch icon set apart under Files", got: "\(gap) under it")
+            try s.check(
+                icon.convert(icon.bounds, to: nil).maxY <= scratchFrame.minY,
+                "the Git log icon under the Scratch icon",
+                got: "over it"
+            )
             let titleBar = try s.found(s.ui.views(in: window).first { $0 is TitleBarView }, "the title bar")
             let logButtons = UIProbe.subtree(titleBar).filter { $0.toolTip?.hasPrefix("Git log") == true }
             try s.check(logButtons.isEmpty, "no Git log button in the title bar", got: "\(logButtons.count)")
