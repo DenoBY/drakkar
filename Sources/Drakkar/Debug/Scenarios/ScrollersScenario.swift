@@ -103,8 +103,8 @@ enum ScrollersScenario {
             let editor = try s.ui.editorText(in: window)
             let scroll = try s.found(editor.enclosingScrollView, "the editor's scroll view")
             try s.check(
-                scroll.contentSize.width == scroll.frame.width - CGFloat(DesignTokens.Space.s12),
-                "the text clear of the scroller's strip",
+                scroll.contentSize.width == scroll.frame.width,
+                "the caret line and the margin running to the edge, under the scroller",
                 got: "\(scroll.contentSize.width) of \(scroll.frame.width)"
             )
             let scroller = try s.found(scroll.verticalScroller as? ChromeScroller, "the editor's scroller")
@@ -165,7 +165,7 @@ enum ScrollersScenario {
         try s.check(!scroller.isWide, "the thin knob alone", got: "wide")
         try s.check(scroller.frame.width == strip, "the same strip", got: "\(scroller.frame.width)")
         try s.check(
-            scroll.contentSize.width == scroll.frame.width - strip,
+            scroll.contentSize.width == scroll.frame.width,
             "the text as wide as before",
             got: "\(scroll.contentSize.width) of \(scroll.frame.width)"
         )

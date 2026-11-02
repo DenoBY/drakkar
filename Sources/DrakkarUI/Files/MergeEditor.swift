@@ -290,7 +290,6 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         scroll.drawsBackground = true
         scroll.backgroundColor = Theme.Color.surfaceTerminal.nsColor
         scroll.hasVerticalScroller = true
-        scroll.scrollerRoom = .always
         scroll.documentView = canvas
         scroll.contentView.postsBoundsChangedNotifications = true
         footerLine.dividers = [.bottom]
@@ -578,7 +577,8 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
             scroller.frame = NSRect(
                 x: columns.codeX(column),
                 y: scroll.frame.maxY - ScrollerMetrics.strip,
-                width: columns.codeWidth(column),
+                // The last one stops at the vertical scroller.
+                width: columns.codeWidth(column) - (column == .right ? ScrollerMetrics.strip : 0),
                 height: ScrollerMetrics.strip
             )
         }
@@ -937,7 +937,9 @@ private final class MergeEditorCanvas: FlippedView {
     var maxOffset: CGFloat {
         let columns = columns
         let shown = min(columns.codeWidth(.left), columns.codeWidth(.result), columns.codeWidth(.right))
-        return max(0, ceil(max(widestSide, widestResult)) + MergeEditorMetrics.codePadding * 2 - shown)
+        // The bands run under the vertical scroller to the edge; the end of a line scrolls clear of it.
+        let padding = MergeEditorMetrics.codePadding * 2 + ScrollerMetrics.strip
+        return max(0, ceil(max(widestSide, widestResult)) + padding - shown)
     }
 
     /// Width of the result's longest line.

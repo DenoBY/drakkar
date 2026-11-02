@@ -66,7 +66,7 @@ struct ClipWidthFilesTests {
         Bench.settle(window)
         let scroll = try innerScroll(in: dialog)
         let canvas = try #require(scroll.documentView)
-        #expect(scroll.contentSize.width == scroll.frame.width - ScrollerMetrics.strip)
+        #expect(scroll.contentSize.width == scroll.frame.width)
         #expect(canvas.frame.width == scroll.contentSize.width)
 
         let unfold = try #require(
@@ -75,7 +75,7 @@ struct ClipWidthFilesTests {
         )
         #expect(unfold.accessibilityPerformPress())
         Bench.settle(window)
-        #expect(scroll.contentSize.width == scroll.frame.width - ScrollerMetrics.strip)
+        #expect(scroll.contentSize.width == scroll.frame.width)
         #expect(canvas.frame.width == scroll.contentSize.width)
         // The result's column, its code view inside, and the column titles follow the rows' width.
         let columns = MergeEditorColumns(width: scroll.contentSize.width, maxNumber: base.count)

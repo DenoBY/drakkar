@@ -68,7 +68,6 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         scroll.backgroundColor = Theme.Color.surfaceTerminal.nsColor
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
-        scroll.scrollerRoom = .always
         scroll.borderType = .noBorder
         scroll.documentView = codeView
         gutter = CodeGutter(scrollView: scroll, codeView: codeView)
@@ -339,14 +338,15 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         if codeView.frame.size != size { codeView.setFrameSize(size) }
     }
 
-    /// Width of the longest line with the padding on both sides.
+    /// Width of the longest line with the padding on both sides and the scroller's strip: the caret line and
+    /// the margin run under the scroller to the edge, but the end of a line scrolls clear of it.
     ///
     /// TextKit 2 lays out only the lines near the visible ones, so the longest line is counted in
     /// columns; a laid-out line wider than its columns, such as one with CJK or emoji, widens it.
     private var codeWidth: CGFloat {
         let counted = CGFloat(lines.widestColumns) * CodeTextView.columnWidth
         let laidOut = codeView.textLayoutManager?.usageBoundsForTextContainer.maxX ?? 0
-        return ceil(max(counted, laidOut) + codeView.textContainerInset.width * 2)
+        return ceil(max(counted, laidOut) + codeView.textContainerInset.width * 2 + ScrollerMetrics.strip)
     }
 
     // MARK: - Text delegate

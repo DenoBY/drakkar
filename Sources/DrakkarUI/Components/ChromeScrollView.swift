@@ -10,7 +10,7 @@ package enum ScrollerRoom {
     /// Nothing: the content's own padding keeps its text off the strip, and the scroller lies over the rest.
     case none
     /// The right strip, whether or not there is anything to scroll, so the content never changes width, and the
-    /// bottom strip while the document is wider than the view: for text and code that runs to the edge.
+    /// bottom strip while the document is wider than the view: for a text field whose text runs to the edge.
     case always
     /// Only the bottom strip, while the document is wider than the view: for rows that keep their text off the
     /// right edge by themselves and scroll sideways.

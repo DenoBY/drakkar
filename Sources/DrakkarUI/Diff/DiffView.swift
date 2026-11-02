@@ -269,7 +269,6 @@ package final class DiffView: NSView {
         scrollView.backgroundColor = Theme.Color.surfaceTerminal.nsColor
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = true
-        scrollView.scrollerRoom = .always
         scrollView.borderType = .noBorder
         scrollView.documentView = content
         scrollView.contentView.postsBoundsChangedNotifications = true
@@ -292,7 +291,8 @@ package final class DiffView: NSView {
             addSubview(changeMap)
         }
         if options.showsStickyHeader {
-            addSubview(sticky)
+            // Under the scrollers: the knob stays whole over the header.
+            scrollView.addSubview(sticky, positioned: .below, relativeTo: scrollView.verticalScroller)
         }
         content.onMouse = { [weak self] kind, event in self?.handleMouse(kind, event) }
         rollbackButton.isHidden = true
@@ -313,8 +313,7 @@ package final class DiffView: NSView {
     override package func layout() {
         super.layout()
         placeScrollAndMap()
-        // Only over the code: the scroller's strip stays uncovered, its knob whole.
-        sticky.frame = NSRect(x: 0, y: 0, width: scrollView.contentSize.width, height: metrics.rowHeight)
+        sticky.frame = NSRect(x: 0, y: 0, width: scrollView.frame.width, height: metrics.rowHeight)
         updateContentSize()
         updateStickyHeader()
     }
@@ -705,7 +704,10 @@ package final class DiffView: NSView {
 
     private func updateContentSize() {
         let clip = scrollView.contentView.bounds.size
-        let width = content.columns.documentWidth(longestLine: maxColumns, metrics: metrics, visibleWidth: clip.width)
+        // The bands run under the scroller to the edge; the end of a line scrolls clear of it.
+        let room = clip.width - ScrollerMetrics.strip
+        let natural = content.columns.documentWidth(longestLine: maxColumns, metrics: metrics, visibleWidth: room)
+        let width = natural > room ? natural + ScrollerMetrics.strip : clip.width
         let height = max(clip.height, content.layout.totalHeight)
         // A document that fits must not slide sideways under a trackpad swipe either.
         scrollView.horizontalScrollElasticity = width > clip.width ? .automatic : .none

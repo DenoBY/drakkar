@@ -244,7 +244,8 @@ struct MergeEditorSidewaysTests {
         try #require(scrollers.count == 3)
         for (column, scroller) in zip(MergeEditorLayout.Column.allCases, scrollers) {
             #expect(scroller.frame.minX == editor.columns.codeX(column))
-            #expect(scroller.frame.width == editor.columns.codeWidth(column))
+            let room = column == .right ? ScrollerMetrics.strip : 0
+            #expect(scroller.frame.width == editor.columns.codeWidth(column) - room)
             #expect(scroller.isScrollable)
         }
         // The rows stop above the strip the scrollers take clicks in.

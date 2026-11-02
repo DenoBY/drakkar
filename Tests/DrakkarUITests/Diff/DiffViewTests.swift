@@ -129,7 +129,7 @@ func accessory() {
     #expect(note.isHidden)
 }
 
-@Test("Scrolls sideways only when a line is cut off, past the room kept for the scroller")
+@Test("Scrolls sideways only when a line does not clear the scroller's strip; the view keeps its whole width")
 func horizontalScrolling() throws {
     let view = DiffView()
     view.frame = NSRect(x: 0, y: 0, width: 800, height: 400)
@@ -139,7 +139,7 @@ func horizontalScrolling() throws {
     var lines = (1...100).map { "\tstep(\($0))" }
     view.document = DiffDocument(diff: GitParser.unifiedDiff(text)[0], newFileLines: lines)
     let clip = scrollView.contentView
-    #expect(clip.bounds.width < scrollView.frame.width)
+    #expect(clip.bounds.width == scrollView.frame.width)
     #expect(scrollView.documentView?.frame.width == clip.bounds.width)
     #expect(scrollView.horizontalScrollElasticity == .none)
 
