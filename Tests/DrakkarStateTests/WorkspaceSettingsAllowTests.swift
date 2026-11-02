@@ -709,4 +709,196 @@ extension WorkspaceSettingsTests {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(text.utf8).write(to: file)
     }
+
+    // MARK: - Allow while "Run this setup?" is open
+
+    /// Opens "Run this setup?" about what runs now for a new workspace, with the fake refusing as the manager does.
+    private func askQuestion(
+        in project: ProjectStore,
+        _ harness: Harness
+    ) async throws -> (workspace: URL, asked: WorkspaceCommands) {
+        let settings = project.workspaceSettings()
+        let asked = try #require(settings.approvable)
+        harness.worktrees.createSetup.withLock {
+            $0 = .needsApproval(command: settings.setup ?? "", commands: asked, origin: settings.origin)
+        }
+        harness.worktrees.checksApproval.withLock { $0 = true }
+        await project.newWorkspace(agent: .claude)
+        #expect(project.setupApproval?.commands == asked)
+        return (project.workspaces[0].path, asked)
+    }
+
+    @Test("Allow that edits the agent's text beside allowed commands moves the question to the new set; nothing runs")
+    func allowEditMovesQuestion() async throws {
+        let harness = Harness(root: try projectFolder(scripts: ["setup.sh": "echo one\n"]))
+        let project = await harness.open()
+        project.updatePreferences { entry in
+            entry.setupCommand = "sh .drakkar/setup.sh"
+            entry.commandsCheckScripts = true
+        }
+        let allowed = try #require(project.workspaceSettings().approvable)
+        project.updatePreferences { entry in
+            entry.approvedCommands = [allowed]
+            entry.pendingCommands = .waiting(.teardown, as: "make agent", by: .agent(.claude), besides: nil)
+        }
+        let (workspace, asked) = try await askQuestion(in: project, harness)
+
+        let shown = try #require(project.workspaceSettings().pending).commands
+        #expect(await project.allowWorkspaceCommands(shown: shown, edited: [.teardown: "make mine"]))
+
+        let question = try #require(project.setupApproval)
+        #expect(question.commands != asked && question.commands.teardown == "make mine")
+        #expect(question.waiting.map(\.workspace) == [workspace])
+        #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
+        let saved = harness.store.preferences(for: project.project.root)
+        #expect(saved.approvedCommands == [allowed])
+        #expect(project.tabs(for: project.workspaces[0]).isEmpty)
+
+        await project.approveSetup(hash: question.hash)
+        #expect(project.setupApproval == nil)
+        #expect(harness.worktrees.setupRuns.withLock { $0 } == [workspace])
+        #expect(project.tabs(for: project.workspaces[0]).count == 1)
+    }
+
+    @Test("Allow that edits every waiting command approves nothing: the user's own text just runs")
+    func allowEveryEditRuns() async throws {
+        let harness = Harness(root: try projectFolder())
+        let project = await harness.open()
+        project.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "make up", teardown: "make down")
+        }
+        let (workspace, _) = try await askQuestion(in: project, harness)
+
+        let shown = try #require(project.workspaceSettings().pending).commands
+        #expect(
+            await project.allowWorkspaceCommands(
+                shown: shown,
+                edited: [.setup: "make mine", .teardown: "make mine-down"]
+            )
+        )
+        #expect(project.setupApproval == nil)
+        #expect(harness.worktrees.setupRuns.withLock { $0 } == [workspace])
+        #expect(harness.store.preferences(for: project.project.root).approvedCommands.isEmpty)
+    }
+
+    @Test("Allow that edits one command approves the new set and runs it; the set the question showed stays unapproved")
+    func allowOneEditRuns() async throws {
+        let harness = Harness(root: try projectFolder())
+        let project = await harness.open()
+        project.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "make up", teardown: "make down")
+        }
+        let (workspace, asked) = try await askQuestion(in: project, harness)
+
+        let shown = try #require(project.workspaceSettings().pending).commands
+        #expect(await project.allowWorkspaceCommands(shown: shown, edited: [.teardown: "make mine-down"]))
+        #expect(project.setupApproval == nil)
+        #expect(harness.worktrees.setupRuns.withLock { $0 } == [workspace])
+        let approved = harness.store.preferences(for: project.project.root).approvedCommands
+        #expect(approved == [try #require(project.workspaceSettings().approvable)])
+        #expect(!approved.contains(asked))
+    }
+
+    @Test("Allow that edits over a removal does not pass a changed script: the question moves to the new set")
+    func allowEditOverRemovalKeepsScriptsChecked() async throws {
+        let root = try projectFolder(scripts: ["setup.sh": "echo one\n"])
+        let harness = Harness(root: root)
+        let project = try await allowedProject(harness)
+        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        let (_, asked) = try await askQuestion(in: project, harness)
+
+        let shown = try #require(project.workspaceSettings().pending).commands
+        #expect(await project.allowWorkspaceCommands(shown: shown, edited: [.teardown: "make my down"]))
+        let question = try #require(project.setupApproval)
+        #expect(question.commands != asked && question.commands.teardown == "make my down")
+        #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
+        #expect(!project.workspaceSettings().isApproved)
+    }
+
+    @Test("Allow of a removal alone does not pass a changed script: the question moves to the set without the command")
+    func allowRemovalKeepsScriptsChecked() async throws {
+        let root = try projectFolder(scripts: ["setup.sh": "echo one\n"])
+        let harness = Harness(root: root)
+        let project = try await allowedProject(harness)
+        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        let (workspace, asked) = try await askQuestion(in: project, harness)
+
+        let shown = try #require(project.workspaceSettings().pending).commands
+        #expect(await project.allowWorkspaceCommands(shown: shown))
+        let question = try #require(project.setupApproval)
+        #expect(question.commands != asked && question.commands.teardown == nil)
+        #expect(question.waiting.map(\.workspace) == [workspace])
+        #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
+        #expect(!project.workspaceSettings().isApproved)
+    }
+
+    @Test("Allow that leaves a set the user skipped starts the agent with Setup skipped instead of asking")
+    func allowEditIntoSkippedSet() async throws {
+        let harness = Harness(root: try projectFolder(scripts: ["setup.sh": "echo one\n"]))
+        let project = await harness.open()
+        project.updatePreferences { entry in
+            entry.setupCommand = "sh .drakkar/setup.sh"
+            entry.teardownCommand = "make mine"
+            entry.commandsCheckScripts = true
+        }
+        let skipped = try #require(project.workspaceSettings().approvable)
+        project.updatePreferences { entry in
+            entry.skippedCommands = [skipped]
+            entry.pendingCommands = .waiting(.teardown, as: "make agent", by: .agent(.claude), besides: nil)
+        }
+        let (workspace, _) = try await askQuestion(in: project, harness)
+
+        let shown = try #require(project.workspaceSettings().pending).commands
+        #expect(await project.allowWorkspaceCommands(shown: shown, edited: [.teardown: "make mine"]))
+        #expect(project.setupApproval == nil)
+        #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
+        guard case .skipped = project.setupStatus(at: workspace) else {
+            Issue.record("expected Setup skipped")
+            return
+        }
+        #expect(project.tabs(for: project.workspaces[0]).count == 1)
+    }
+
+    @Test("Allow that clears the setup leaves nothing to ask about: the agent starts")
+    func allowEditClearsSetup() async throws {
+        let harness = Harness(root: try projectFolder())
+        let project = await harness.open()
+        project.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "make up", teardown: nil)
+        }
+        let (_, _) = try await askQuestion(in: project, harness)
+
+        let shown = try #require(project.workspaceSettings().pending).commands
+        #expect(await project.allowWorkspaceCommands(shown: shown, edited: [.setup: "  "]))
+        #expect(project.setupApproval == nil)
+        #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
+        #expect(project.tabs(for: project.workspaces[0]).count == 1)
+    }
+
+    @Test("Allow keeps a full setup waiting on the question a full setup: the moved question still runs it")
+    func allowEditKeepsFullSetupWaiter() async throws {
+        let harness = Harness(root: try projectFolder(scripts: ["setup.sh": "echo one\n"]))
+        let project = await harness.open()
+        project.updatePreferences { entry in
+            entry.setupCommand = "sh .drakkar/setup.sh"
+            entry.fullSetupCommand = "make full"
+            entry.commandsCheckScripts = true
+        }
+        let allowed = try #require(project.workspaceSettings().approvable)
+        project.updatePreferences { entry in
+            entry.approvedCommands = [allowed]
+            entry.pendingCommands = .waiting(.teardown, as: "make agent", by: .agent(.claude), besides: nil)
+        }
+        await project.newWorkspace(agent: .claude)
+        let workspace = project.workspaces[0].path
+        harness.worktrees.checksApproval.withLock { $0 = true }
+        await project.runFullSetup(in: workspace)
+        #expect(project.setupApproval?.runs == .fullSetup)
+
+        let shown = try #require(project.workspaceSettings().pending).commands
+        #expect(await project.allowWorkspaceCommands(shown: shown, edited: [.teardown: "make mine"]))
+        let question = try #require(project.setupApproval)
+        #expect(question.runs == .fullSetup && question.commands.teardown == "make mine")
+        #expect(harness.worktrees.fullSetupRuns.withLock { $0 }.isEmpty)
+    }
 }
