@@ -76,6 +76,28 @@ struct TextCleanupTests {
         #expect(cleanup.edits.map(\.range) == [NSRange(location: 2, length: 1), NSRange(location: 5, length: 0)])
     }
 
+    @Test("Few edits are applied one by one, very many as one that does the same")
+    func editsToApply() throws {
+        func cleanup(lines: Int) throws -> TextCleanup {
+            try #require(
+                TextCleanup(
+                    of: "keep\n" + String(repeating: "a  \n", count: lines) + "end",
+                    trimsTrailingWhitespace: true,
+                    endsWithLineBreak: true,
+                    caret: BufferPosition(line: 0, column: 0),
+                    selectionLength: 0
+                )
+            )
+        }
+        let few = try cleanup(lines: 3)
+        #expect(few.editsToApply == few.edits)
+        let many = try cleanup(lines: 5000)
+        #expect(many.text == "keep\n" + String(repeating: "a\n", count: 5000) + "end\n")
+        #expect(many.editsToApply.count == 1)
+        let joined = try #require(many.editsToApply.first)
+        #expect((many.base as NSString).replacingCharacters(in: joined.range, with: joined.text) == many.text)
+    }
+
     @Test("A selection moves with the removals above it and stays before a line break added at it")
     func movedSelection() throws {
         let cleanup = try #require(

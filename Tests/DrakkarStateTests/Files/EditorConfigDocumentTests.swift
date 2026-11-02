@@ -105,6 +105,16 @@ struct EditorConfigDocumentTests {
         #expect(!opened.document.isDirty && opened.document.saveState == .saved)
     }
 
+    @Test("A save that writes nothing leaves the format as the file on disk has it")
+    func nothingWrittenKeepsFormat() async {
+        let opened = await open("a.txt", "one\r\ntwo\r\n", config: "trim_trailing_whitespace = true\nend_of_line = lf\n")
+        opened.store.edited(opened.document, text: "one  \ntwo\n")
+        opened.store.caretMoved(opened.document, to: BufferPosition(line: 1, column: 0), selection: 0)
+        await opened.store.save(opened.document)
+        #expect(files.writes.withLock { $0 } == 0)
+        #expect(opened.document.format.lineEnding == .crlf)
+    }
+
     @Test("end_of_line rewrites every line, a file of mixed endings too")
     func endOfLine() async {
         let opened = await open("a.txt", "one\r\ntwo\nthree\r\n", config: "end_of_line = crlf\n")

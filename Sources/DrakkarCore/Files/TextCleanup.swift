@@ -8,6 +8,8 @@ package struct TextCleanup: Sendable, Hashable {
         package var text: String
     }
 
+    private static let mostEditsOneByOne = 1000
+
     /// The text the edits apply to.
     package let base: String
     /// The changes in order, none overlapping.
@@ -68,11 +70,30 @@ package struct TextCleanup: Sendable, Hashable {
             edits.append(Edit(range: NSRange(location: offset, length: 0), text: "\n"))
         }
         guard !edits.isEmpty else { return nil }
-        let cleaned = NSMutableString(string: base)
-        for edit in edits.reversed() { cleaned.replaceCharacters(in: edit.range, with: edit.text) }
+        let units = Array(base.utf16)
+        var cleaned: [UInt16] = []
+        cleaned.reserveCapacity(units.count + 1)
+        var copied = 0
+        for edit in edits {
+            cleaned += units[copied..<edit.range.location]
+            cleaned += edit.text.utf16
+            copied = NSMaxRange(edit.range)
+        }
+        cleaned += units[copied...]
         self.base = base
         self.edits = edits
-        text = cleaned as String
+        text = String(decoding: cleaned, as: UTF16.self)
+    }
+
+    /// The edits for an editor to apply: ``edits``, or one that does what they all do when there are so many
+    /// that moving the text after each would hold up the editor.
+    package var editsToApply: [Edit] {
+        guard edits.count > Self.mostEditsOneByOne else { return edits }
+        let start = edits[0].range.location
+        let end = edits.last.map { NSMaxRange($0.range) } ?? start
+        let added = edits.reduce(0) { $0 + $1.text.utf16.count - $1.range.length }
+        let joined = (text as NSString).substring(with: NSRange(location: start, length: end - start + added))
+        return [Edit(range: NSRange(location: start, length: end - start), text: joined)]
     }
 
     /// Returns where a selection stands after the edits: text inserted right at it stays after it.

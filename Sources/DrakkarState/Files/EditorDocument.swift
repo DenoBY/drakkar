@@ -169,7 +169,7 @@ package final class EditorDocument: Identifiable {
         if self.reveal == reveal { self.reveal = nil }
     }
 
-    /// Puts `text` in the editor; only the user's own Take and Apply are `undoable`.
+    /// Puts `text` in the editor; only the user's own Take and Apply and a save's cleanup are `undoable`.
     func replace(with text: String, undoable: Bool = false) {
         replacementCount += 1
         moveSemanticTokens(to: text)
@@ -244,7 +244,7 @@ package enum ViewerFacts: Sendable, Hashable {
 package struct TextReplacement: Sendable, Hashable {
     package var id: Int
     package var text: String
-    /// True for the user's Take and Apply, one undo step; a reload from disk is none, as undoing it
+    /// True for the user's Take and Apply and a save's cleanup, one undo step; a reload from disk is none, as undoing it
     /// would put the old text back and autosave would write it over the agent's edit.
     package var isUndoable = false
     /// The edits to apply when only a save's cleanup changed the text, keeping the caret and the undo history.

@@ -57,11 +57,13 @@ package struct EditorConfigFile: Sendable {
 
 /// What the `.editorconfig` files say about one file; `nil` where they say nothing or `unset`.
 package struct EditorConfigSettings: Sendable, Hashable {
+    /// What `indent_style` asks for.
     package enum IndentStyle: String, Sendable, Hashable {
         case tab
         case space
     }
 
+    /// What `end_of_line` asks for.
     package enum EndOfLine: String, Sendable, Hashable {
         case lf
         case crlf

@@ -255,9 +255,9 @@ extension FilesStore {
         // Re-check after await: Merge… may have opened, or an edit undone.
         guard canWrite(document) else { return }
         document.editorConfig = settings
-        document.format.followForSave(settings)
         cleanUp(document, by: settings)
         guard !isOnDisk(document, over: expected) else { return }
+        document.format.followForSave(settings)
         let text = document.buffer
         let encoded = document.format.encode(text, previous: document.savedText)
         let slow = showSavingIfSlow(document)

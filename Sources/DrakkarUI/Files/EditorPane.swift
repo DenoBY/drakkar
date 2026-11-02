@@ -31,6 +31,8 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     private var editedRange: NSRange?
     private(set) var loaded = false
     private var applyingReplacement = false
+    /// True while a save's cleanup reports its change, which is not typing.
+    private var applyingCleanup = false
     /// The pane's own undo history, so a reload clears it without touching other panes and fields.
     private let undo = UndoManager()
     private var loop: ObservationLoop?
@@ -186,12 +188,15 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         let selections = codeView.selectedRanges.map(\.rangeValue)
         // The typing before stays its own step, and the typing after does not join this one.
         codeView.breakUndoCoalescing()
-        let ranges = cleanup.edits.map { NSValue(range: $0.range) }
-        guard codeView.shouldChangeText(inRanges: ranges, replacementStrings: cleanup.edits.map(\.text)) else { return }
+        let edits = cleanup.editsToApply
+        let ranges = edits.map { NSValue(range: $0.range) }
+        guard codeView.shouldChangeText(inRanges: ranges, replacementStrings: edits.map(\.text)) else { return }
         storage.beginEditing()
-        for edit in cleanup.edits.reversed() { storage.replaceCharacters(in: edit.range, with: edit.text) }
+        for edit in edits.reversed() { storage.replaceCharacters(in: edit.range, with: edit.text) }
         storage.endEditing()
+        applyingCleanup = true
         codeView.didChangeText()
+        applyingCleanup = false
         codeView.breakUndoCoalescing()
         codeView.selectedRanges = selections.map { NSValue(range: cleanup.moved($0)) }
         // The range noted for the colours covers one edit, in the old text.
@@ -372,7 +377,12 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         // diagnostics change.
         updateMarks()
         owner?.paneTextChanged()
-        language?.textChanged()
+        // Only typing asks the server for completions: the character before the caret says nothing after Undo or a cleanup.
+        if fromHistory || applyingCleanup {
+            language?.definitionLink.textChanged()
+        } else {
+            language?.textChanged()
+        }
         renderPreview(after: FilesMetrics.markdownRenderDelay)
     }
 
