@@ -156,7 +156,7 @@ extension WorkspaceSettingsToolBroker {
                 + "\(WorkspaceSettingsMCPTools.saveWorkspaceSettings) first."
         }
         guard settings.runsWithoutAsking else {
-            return "Not tried: \(name)'s commands are waiting for the user's Allow in Drakkar (Workspace settings). "
+            return "Not tried: \(name)'s commands are \(commandsState(of: settings, in: store)). "
                 + "Tell the user; Drakkar tries only commands the user allowed."
         }
         return nil

@@ -93,6 +93,33 @@ struct TrySetupToolTests {
         #expect(nothing.isError && nothing.text.hasPrefix("repo has no setup command"), "\(nothing.text)")
     }
 
+    @Test("A script changed since the Allow is refused naming it and Run this setup?, not an Allow that is not there")
+    func refusedAfterScriptChanged() async throws {
+        let fixture = try await fixture()
+        let repo = fixture.disk.repo()
+        try fixture.disk.write(".drakkar/setup.sh", "echo one\n", in: repo)
+        let saved = await fixture.tools.call(
+            tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
+            arguments: ["setup": "sh .drakkar/setup.sh"],
+            agentID: fixture.agent
+        )
+        #expect(!saved.isError, "\(saved.text)")
+        let waiting = try #require(fixture.project.workspaceSettings().pending)
+        #expect(await fixture.project.allowWorkspaceCommands(shown: waiting.commands))
+        #expect(fixture.project.workspaceSettings().runsWithoutAsking)
+
+        try fixture.disk.write(".drakkar/setup.sh", "echo two\n", in: repo)
+        let settings = fixture.project.workspaceSettings()
+        #expect(settings.pending == nil && !settings.runsWithoutAsking)
+        let trial = await fixture.trial()
+        #expect(trial.isError)
+        #expect(trial.text.contains(".drakkar/setup.sh changed since the user allowed them"), "\(trial.text)")
+        #expect(trial.text.contains("Workspace settings has no Allow for this"), "\(trial.text)")
+        #expect(trial.text.contains("Run this setup?"), "\(trial.text)")
+        #expect(!trial.text.contains("waiting for the user's Allow"), "\(trial.text)")
+        #expect(fixture.project.workspaces.isEmpty && fixture.project.creatingWorkspaces.isEmpty)
+    }
+
     @Test("A name taken by a branch that is no trial is left alone: the trial takes the next one")
     func takenNameLeftAlone() async throws {
         let fixture = try await fixture()

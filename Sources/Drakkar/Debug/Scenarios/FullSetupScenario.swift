@@ -96,7 +96,7 @@ enum FullSetupScenario {
         } expect: {
             let screen = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
             try s.check(
-                screen.contains("Not run: the setup is waiting for the user's Allow"),
+                screen.contains("Not run: the commands are waiting for the user's Allow"),
                 "the refusal in the pane",
                 got: s.tail(screen)
             )

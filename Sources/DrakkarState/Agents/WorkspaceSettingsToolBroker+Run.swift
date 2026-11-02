@@ -47,7 +47,7 @@ extension WorkspaceSettingsToolBroker {
         case .ended(nil):
             return .error("\(id) went away while its \(name) ran.")
         case .ended(let run?) where full && run.result == .notApproved:
-            return .error(Self.notAllowed)
+            return .error(Self.notAllowed(in: project))
         case .ended(let run?):
             var object = Self.facts(ofSetup: run)
             object["workspace"] = .string(id)
@@ -143,7 +143,10 @@ extension WorkspaceSettingsToolBroker {
             return ["project": .string(entry.project), "result": "did not run: its worktree went away"]
         }
         if full, run.result == .notApproved {
-            return ["project": .string(entry.project), "result": .string(notAllowed)]
+            return [
+                "project": .string(entry.project),
+                "result": "did not run: not allowed as they are; workspace_settings says how the user allows them",
+            ]
         }
         var object = facts(ofSetup: run)
         object["project"] = .string(entry.project)
@@ -376,13 +379,15 @@ extension WorkspaceSettingsToolBroker {
         }
         if full, let refusal = refusal(toRunFull: workspace, named: id, in: project) { return refusal }
         // Only commands the user allowed run; asking is the user's to do, in Drakkar.
-        if !settings.runsWithoutAsking { return notAllowed }
+        if !settings.runsWithoutAsking { return notAllowed(in: project) }
         return nil
     }
 
-    static let notAllowed =
-        "Not run: the setup is waiting for the user's Allow in Drakkar (Workspace settings, or Run this setup?). "
-        + "Tell the user; Drakkar runs only commands the user allowed."
+    /// The refusal of commands of `project` that do not run without asking, with how the user allows them.
+    static func notAllowed(in project: ProjectStore) -> String {
+        "Not run: the commands are \(commandsState(of: project.workspaceSettings(), in: project)). "
+            + "Tell the user; Drakkar runs only commands the user allowed."
+    }
 
     /// How waiting for a setup ended.
     enum SetupWait<Value: Sendable> {

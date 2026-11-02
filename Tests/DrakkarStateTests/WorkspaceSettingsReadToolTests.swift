@@ -152,7 +152,9 @@ struct WorkspaceSettingsReadToolTests {
         let brought = settings["brought_by_drakkar"]?.arrayValue?.compactMap(\.stringValue) ?? []
         #expect(brought.contains(".drakkar/ (setup.sh): kept out of git, copied into every workspace and agent copy"))
         #expect(
-            settings["commands"] == "not allowed yet: Drakkar asks the user (Run this setup?) before they first run"
+            settings["commands"]?.stringValue
+                == "not allowed yet: Workspace settings has no Allow for this: Drakkar asks the user (Run this setup?) "
+                + "when a new workspace is made"
         )
     }
 
@@ -340,7 +342,7 @@ struct WorkspaceSettingsReadToolTests {
         #expect(!fixture.project.setupApprovals.isEmpty)
         fixture.project.skipSetup()
         let result = await fixture.run(workspace.name)
-        #expect(result.isError && result.text.contains("waiting for the user's Allow"), "\(result.text)")
+        #expect(result.isError && result.text.contains("skipped: the user answered"), "\(result.text)")
         #expect(fixture.project.setupApprovals.isEmpty)
     }
 

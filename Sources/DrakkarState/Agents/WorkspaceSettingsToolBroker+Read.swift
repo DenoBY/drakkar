@@ -275,7 +275,11 @@ extension WorkspaceSettingsToolBroker {
         return lines
     }
 
-    /// Whether the commands run, for the agent.
+    /// How the user allows commands no box of Workspace settings waits for.
+    private static let askedOnNewWorkspace =
+        "Workspace settings has no Allow for this: Drakkar asks the user (Run this setup?) when a new workspace is made"
+
+    /// Whether the commands run, for the agent; a refusal says it after "the commands are".
     static func commandsState(of settings: WorkspaceSettingsSnapshot, in project: ProjectStore) -> String {
         guard settings.setup != nil || settings.fullSetup != nil || settings.teardown != nil else {
             return "none: no setup, no full setup and no teardown"
@@ -285,15 +289,16 @@ extension WorkspaceSettingsToolBroker {
             return "waiting for the user's Allow in Workspace settings: they do not run until then"
         }
         if settings.isSkipped {
-            return "skipped: the user answered Run this setup? with Skip, so they do not run"
+            return "skipped: the user answered Run this setup? with Skip, so they do not run; Run setup now on a "
+                + "workspace's Setup skipped strip asks again"
         }
         if settings.isApproved { return "allowed by the user: they run while .drakkar/ stays as it was allowed" }
         let changed = project.changedFiles(of: approvable)
         guard changed.isEmpty else {
             return "not allowed as they are: \(changed.joined(separator: ", ")) changed since the user allowed them; "
-                + "Drakkar asks the user (Run this setup?) before the next run"
+                + askedOnNewWorkspace
         }
-        return "not allowed yet: Drakkar asks the user (Run this setup?) before they first run"
+        return "not allowed yet: " + askedOnNewWorkspace
     }
 
     /// The command as the tools name it: `setup`, `full_setup`, `teardown`.
