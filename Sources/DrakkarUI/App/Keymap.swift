@@ -300,6 +300,13 @@ package enum Keymap {
             selector: "toggleProjectSidebar:"
         ),
         KeyCommand(
+            id: "scratch",
+            name: "Show or hide Scratch",
+            group: "WINDOW",
+            defaultKeys: "⌘J",
+            selector: "toggleScratch:"
+        ),
+        KeyCommand(
             id: "gitlog",
             name: "Show or hide Git log",
             group: "WINDOW",

@@ -13,15 +13,16 @@ private enum RailMetrics {
 }
 
 /// The rail of mode buttons at the window's left edge: Workspaces, Sessions and Backlog at the top,
-/// Review and Files at the bottom, and under them, set apart, the Git log button.
+/// Review and Files at the bottom, and under them, set apart, the Scratch and Git log buttons.
 ///
-/// It stays on screen in every mode, also while the side panel is hidden. The Git log button is no mode:
-/// it opens and closes the log over the current one. A folder without repositories has neither Review
-/// nor Git log.
+/// It stays on screen in every mode, also while the side panel is hidden. The Scratch and Git log buttons are
+/// no modes: each opens and closes its view over the current one. A folder without repositories has neither
+/// Review nor Git log, but keeps Scratch.
 package final class ModeRail: Surface {
     private weak var project: ProjectStore?
     private let top: [RailButton]
     private let bottom: [RailButton]
+    private let scratch = RailButton(nil, name: ScratchStore.name, icon: .scratch, command: "scratch")
     private let gitLog = RailButton(nil, name: "Git log", icon: .commit, command: "gitlog")
     private var loop: ObservationLoop?
 
@@ -44,7 +45,12 @@ package final class ModeRail: Surface {
             button.onPick = { [weak project] in project?.pick(mode) }
             addSubview(button)
         }
+        scratch.onPick = { [weak project] in
+            guard let project, let app = project.app, let window = app.window(of: project) else { return }
+            app.scratch.toggle(in: window)
+        }
         gitLog.onPick = { [weak project] in project?.toggleGitLog() }
+        addSubview(scratch)
         addSubview(gitLog)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
@@ -64,6 +70,7 @@ package final class ModeRail: Surface {
             button.selection = current ? (panelShown || !mode.hasPanel ? .on : .panelHidden) : .off
             button.toolTip = Keymap.tip(button.name, command: button.command, in: keymap)
         }
+        renderScratch(of: project, keymap: keymap)
         gitLog.selection = project.isGitLogOpen ? .on : .off
         gitLog.toolTip = Keymap.tip(gitLog.name, command: gitLog.command, in: keymap)
         // The worst status of the project and the ring of an event not seen, as on the project tab, while
@@ -77,6 +84,28 @@ package final class ModeRail: Surface {
         bottom.first?.isHidden = !project.repository.hasRepositories
         gitLog.isHidden = !project.repository.hasRepositories
         needsLayout = true
+    }
+
+    private func renderScratch(of project: ProjectStore, keymap: [String: String]) {
+        let window = project.app?.window(of: project)
+        let store = project.app?.scratch
+        let isOpenHere = window != nil && store?.windowID == window?.id
+        scratch.selection = isOpenHere ? .on : .off
+        scratch.toolTip = Keymap.tip(scratch.name, command: scratch.command, in: keymap)
+        if let store, !isOpenHere {
+            scratch.show(
+                dot: Self.scratchDot(store.status, unseen: store.unseenEvent),
+                unseen: store.unseenEvent?.dotStyle
+            )
+        } else {
+            scratch.show(dot: .hidden, unseen: nil)
+        }
+    }
+
+    /// The dot of the Scratch icon while the panel is elsewhere: an agent at rest with nothing unseen wears none.
+    static func scratchDot(_ status: AgentStatus, unseen: AgentStatus?) -> DotStyle {
+        let isAtRest = status == .idle || status == .stopped || status == .done
+        return isAtRest && unseen == nil ? .hidden : status.dotStyle
     }
 
     override package func layout() {
@@ -93,9 +122,11 @@ package final class ModeRail: Surface {
         y = bounds.height - padding - side
         if !gitLog.isHidden {
             gitLog.frame = NSRect(x: x, y: y, width: side, height: side)
-            // A wider gap sets the Git log, which is no mode, apart from the mode buttons.
-            y -= side + DesignTokens.Space.s12
+            y -= side + gap
         }
+        scratch.frame = NSRect(x: x, y: y, width: side, height: side)
+        // A wider gap sets Scratch and the Git log, which are no modes, apart from the mode buttons.
+        y -= side + DesignTokens.Space.s12
         for button in bottom.reversed() where !button.isHidden {
             button.frame = NSRect(x: x, y: y, width: side, height: side)
             y -= side + gap
@@ -103,18 +134,18 @@ package final class ModeRail: Surface {
     }
 }
 
-/// One button of the rail: the mode's icon on a soft square while it is the current mode, or the Git log's
-/// while the log is open.
+/// One button of the rail: the mode's icon on a soft square while it is the current mode; the icon of Scratch or
+/// the Git log while its view is open.
 private final class RailButton: Surface {
     enum Selection {
         case off
-        /// The current mode, its panel on screen or a mode without one; the Git log while it is open.
+        /// The current mode, its panel on screen or a mode without one; Scratch or the Git log while it is open.
         case on
         /// The current mode with its panel hidden: a quieter square.
         case panelHidden
     }
 
-    /// The mode the button shows; `nil` for the Git log, which opens over every mode.
+    /// The mode the button shows; `nil` for Scratch and the Git log, which open over every mode.
     let mode: WorkMode?
     let name: String
     /// The Keymap command of the button, whose shortcut the tooltip names.

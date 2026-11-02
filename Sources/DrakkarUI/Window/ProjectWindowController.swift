@@ -462,6 +462,11 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         }
     }
 
+    /// Shows or hides the Scratch panel in this window (⌘J).
+    @objc package func toggleScratch(_ sender: Any?) {
+        store.scratch.toggle(in: model)
+    }
+
     /// Shows or hides the Git log (⌘9).
     @objc package func toggleGitLog(_ sender: Any?) {
         project?.toggleGitLog()
