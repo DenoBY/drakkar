@@ -62,10 +62,10 @@ package struct DiffMetrics {
     /// The words after a line whose side ends without a final line break.
     package static let lineBreakNote = "no newline at end of file"
 
-    /// Width of the change map beside the scroll view, its left border included.
-    package let changeMapWidth: CGFloat = 10
+    /// Width of the change map, left of the scroller over the code.
+    package let changeMapWidth: CGFloat = 6
     /// Inset of change marks from the sides of the map.
-    package let changeMapInset: CGFloat = Theme.Space.Base.s2
+    package let changeMapInset: CGFloat = 1
     /// Smallest change mark, so a one-line change in a long file is still visible.
     package let changeMapMinimumMark: CGFloat = Theme.Space.Base.s2
 

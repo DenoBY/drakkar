@@ -98,9 +98,9 @@ enum FilesMetrics {
         let extra = max(0, String(max(1, lineCount)).count - numberColumnDigits)
         return numberColumn + (CGFloat(extra) * CodeTextView.columnWidth).rounded(.up)
     }
-    /// Change map right of the code.
-    static let changeMapWidth: CGFloat = 10
-    static let changeMapInset: CGFloat = 2
+    /// Change map, left of the scroller over the code.
+    static let changeMapWidth: CGFloat = 6
+    static let changeMapInset: CGFloat = 1
     /// Corners of a change mark: `border-radius: 1px`.
     static let markRadius: CGFloat = 1
     /// The red tick where lines were removed: 2 high.

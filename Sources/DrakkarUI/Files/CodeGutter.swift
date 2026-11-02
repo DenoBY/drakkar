@@ -260,9 +260,8 @@ package final class ChangeMapView: Surface {
     private var marks: [(change: LineChange, view: Surface)] = []
 
     init() {
-        // No fill of its own: the caret line runs on under the map.
+        // No fill or line of its own: only the marks show, and the caret line runs on under them.
         super.init()
-        dividers = [.left]
     }
 
     @available(*, unavailable)
