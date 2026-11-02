@@ -82,13 +82,16 @@ enum ReviewMetrics {
     static let targetRowHeight = Scale.length(44)
     static let targetRowLeft = Scale.length(10)
     static let targetRowRight = Scale.length(8)
+    /// Between a row's text and its chip.
     static let targetRowGap = Scale.length(10)
+    /// Between a row's dot and its text: with the label's own inset, 6, as in the sidebar.
+    static let targetTextGap = Scale.length(4)
     static let targetNoteLine = Scale.length(16)
-    /// A child workspace sits one step in, `padding-left: 28px` against 8.
-    static let targetChildIndent = Scale.length(20)
+    /// A child workspace sits one step in, as in the sidebar.
+    static let targetChildIndent = Scale.length(12)
     /// An agent's copy: the sidebar's row of a copy, as tall; the clean-copies line under them.
     static let targetCopyHeight: CGFloat = Metrics.subRowHeight
-    /// The clean-copies line: `padding: 2px 8px 6px 52px`, 16-point line.
+    /// The clean-copies line: `padding: 2px 8px 6px`, under the copies' names, 16-point line.
     static let targetCopyNoteHeight = Scale.length(24)
     static let targetCopyNoteTop = Scale.length(2)
     /// The `+N −M` chip of a row: 24 tall, `padding: 0 6px`.

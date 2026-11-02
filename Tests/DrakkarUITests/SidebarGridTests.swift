@@ -347,4 +347,55 @@ struct SidebarGridTests {
         let titleText = SidebarGridMetrics.nameX(level: 1) + ContextMeterMetrics.labelInset
         #expect(abs(icon.minX + 1.68 - titleText) < 0.5)
     }
+
+    @Test("A workspace row's chip and × end on the status column's right edge, its text at 22")
+    func chipAndStopOnTheGrid() throws {
+        func row(_ change: (inout WorkspaceRowContent) -> Void) -> WorkspaceRowView {
+            var content = WorkspaceRowContent(
+                name: "cart",
+                note: "working",
+                status: .idle,
+                noteColor: Theme.Color.textMuted,
+                isCurrent: false
+            )
+            change(&content)
+            let row = WorkspaceRowView()
+            row.show(content)
+            row.frame = NSRect(x: 0, y: 0, width: width, height: 44)
+            row.layoutSubtreeIfNeeded()
+            return row
+        }
+        let edge = width - SidebarGridMetrics.rightPadding
+        let withChip = row { $0.diff = (additions: 66, deletions: 117) }
+        let chip = try #require(withChip.subviews.compactMap { $0 as? DiffStatChip }.first)
+        #expect(chip.frame.maxX == edge)
+        #expect(label("cart", in: withChip)?.frame.minX == 22)
+
+        let running = row { $0.runningSetup = "make" }
+        let stop = try #require(running.subviews.compactMap { $0 as? ChromeButton }.first { !$0.isHidden })
+        #expect(stop.frame.maxX == edge)
+    }
+
+    @Test("A child workspace's ring stands at 22, in the column of its parent's tab glyphs")
+    func childRing() {
+        #expect(WorkspaceRowContent.indent(ofDepth: 1) + 10 == SidebarGridMetrics.iconX(level: 1))
+    }
+
+    @Test("While a workspace is renamed its row has no dot, the field's text where the name was")
+    func renameRow() {
+        let row = WorkspaceRenameRow(name: "cart")
+        row.frame = NSRect(x: 0, y: 0, width: width, height: 74)
+        row.layoutSubtreeIfNeeded()
+        #expect(frames(of: StatusDotView.self, in: row).isEmpty)
+        #expect(row.field.frame.minX == WorkspaceRowContent.textX - 7)
+    }
+
+    @Test("+ New workspace: the plus centred under the rows' rings, the title on the line of their text")
+    func newWorkspaceButton() {
+        let button = ChromeButton("New workspace", icon: .plus, style: .row)
+        WorkspaceRowContent.alignWithRows(button)
+        let iconX = button.leadingPadding ?? 0
+        #expect(iconX + button.iconSize / 2 == 14)
+        #expect(iconX + button.iconSize + (button.iconTitleGap ?? 0) == 24)
+    }
 }

@@ -83,6 +83,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         )
         super.init(frame: .zero)
         newWorkspace.more.toolTip = "Shell or options"
+        WorkspaceRowContent.alignWithRows(newWorkspace.main)
         openOptions = { [weak self] in self?.onNewWorkspaceWithOptions?(nil) }
         create = { [weak self] agent in self?.createWorkspace(agent: agent) }
         showMenu = { [weak self] button in
@@ -344,7 +345,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let status = project.status(of: workspace)
         let indent = WorkspaceRowContent.indent(ofDepth: depth)
         if workspace.path == context.renamingPath {
-            let row = renameRow?.1 ?? makeRenameRow(workspace, status: status.dotStyle)
+            let row = renameRow?.1 ?? makeRenameRow(workspace)
             row.depthIndent = indent
             order.append(Slot(row, row.height(forWidth: bounds.width), 0))
             rows[workspace.path]?.isHidden = true
@@ -544,8 +545,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         return row
     }
 
-    private func makeRenameRow(_ workspace: WorkspaceModel, status: DotStyle) -> WorkspaceRenameRow {
-        let row = WorkspaceRenameRow(name: workspace.name, status: status)
+    private func makeRenameRow(_ workspace: WorkspaceModel) -> WorkspaceRenameRow {
+        let row = WorkspaceRenameRow(name: workspace.name)
         let path = workspace.path
         row.field.onCommit = { [weak project] name in
             guard let workspace = Self.workspace(at: path, in: project) else { return }

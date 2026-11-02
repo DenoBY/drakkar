@@ -14,7 +14,6 @@ private enum RowMetrics {
     /// The rename row: padding `6px 10px 8px`, the field pulled left onto the text column.
     static let renameTop = Scale.length(6)
     static let renameBottom = Scale.length(8)
-    static let renameDotTop = Scale.length(8)
     static let renameFieldPull = Scale.length(7)
     /// A child workspace sits one step in: its ring at 22, in the column of its parent's tab glyphs.
     static let childIndent = Scale.length(12)
@@ -112,6 +111,16 @@ struct WorkspaceRowContent: Equatable {
     /// Left edge of the name and the note in a row at depth 0, past the padding, the dot's column and
     /// the gap: the links under the row start here too, so both take this one sum of scaled lengths.
     static let textX = RowMetrics.padding * 2 + RowMetrics.dotGap
+
+    /// Where the centre of a depth 0 row's dot stands: what lines up under the ring in the sidebar uses it.
+    static let dotCenterX = RowMetrics.padding + Metrics.dotLarge / 2
+
+    /// Lines `button` up with the rows: its icon centred under their rings, its title on the line of their text.
+    static func alignWithRows(_ button: ChromeButton) {
+        let iconX = dotCenterX - button.iconSize / 2
+        button.leadingPadding = iconX
+        button.iconTitleGap = textX + ContextMeterMetrics.labelInset - iconX - button.iconSize
+    }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.name == rhs.name && lhs.note == rhs.note && lhs.status == rhs.status && lhs.noteColor == rhs.noteColor
@@ -264,7 +273,8 @@ package final class WorkspaceRowView: Surface {
         // With links the dot stays on the name's line, not in the middle of the block.
         let dotY = hasLinks ? Dims.blockPadding + (Dims.nameLine - dotSize) / 2 : (height - dotSize) / 2
         dot.frame = NSRect(x: indent + Dims.padding, y: dotY, width: dotSize, height: dotSize)
-        var right = bounds.width - DesignTokens.Space.s8
+        // The chip and the × end on the status column's right edge.
+        var right = bounds.width - SidebarGridMetrics.rightPadding
         for view in [stopSetup, chip] as [NSView] where !view.isHidden {
             let (width, viewHeight) =
                 view === stopSetup
@@ -698,19 +708,16 @@ package final class TabRowView: Surface, DepthIndented {
     override package func mouseDown(with event: NSEvent) {}
 }
 
-/// The row of a workspace whose name is being edited.
+/// The row of a workspace whose name is being edited: its dot is hidden, the field would run over it.
 package final class WorkspaceRenameRow: Surface, DepthIndented {
     let field: InlineRenameField
-    private let dot: StatusDotView
     var depthIndent: CGFloat = 0 {
         didSet { if depthIndent != oldValue { needsLayout = true } }
     }
 
-    init(name: String, status: DotStyle) {
+    init(name: String) {
         field = InlineRenameField(text: name, note: "The tab and the list change; the branch and folder stay.")
-        dot = StatusDotView(status, diameter: Metrics.dotLarge)
         super.init(background: Theme.Color.surfaceSelected, cornerRadius: DesignTokens.Radius.sm)
-        addSubview(dot)
         addSubview(field)
     }
 
@@ -728,13 +735,6 @@ package final class WorkspaceRenameRow: Surface, DepthIndented {
     override package func layout() {
         super.layout()
         typealias Dims = RowMetrics
-        let dotSize = Metrics.dotLarge
-        dot.frame = NSRect(
-            x: depthIndent + Dims.padding,
-            y: Dims.renameTop + Dims.renameDotTop,
-            width: dotSize,
-            height: dotSize
-        )
         field.frame = NSRect(
             x: textX - Dims.renameFieldPull,
             y: Dims.renameTop,

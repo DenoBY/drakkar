@@ -344,7 +344,7 @@ private final class TargetRow: TargetMenuRow {
             width: countsWidth,
             height: countsHeight
         )
-        let textX = left + Dims.targetDot + Dims.targetRowGap
+        let textX = left + Dims.targetDot + Dims.targetTextGap
         let textWidth = max(0, statX - Dims.targetRowGap - textX)
         let nameHeight = name.fittingSize.height
         let top = (height - nameHeight - Dims.targetNoteLine) / 2
