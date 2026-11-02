@@ -150,6 +150,7 @@ enum WorkspaceSettingsScenario {
         try await allowChangedScripts(project: project, repo: repo, window: window, s: s)
         try await allowEditedSetup(project: project, workspace: workspace, window: window, s: s)
         try await removedCommands(s: s)
+        try await questionFollowsAllow(s: s)
     }
 
     /// A script of `.drakkar/` changes after the setup was allowed: the box on the sheet names it, and Allow
@@ -240,7 +241,7 @@ enum WorkspaceSettingsScenario {
     }
 
     /// The Setup editor: the first text editor of the sheet in reading order.
-    private static func setupEditor(in window: NSWindow, s: ScenarioContext) throws -> NSTextView {
+    static func setupEditor(in window: NSWindow, s: ScenarioContext) throws -> NSTextView {
         let editors = s.ui.accessibleElements(in: window).compactMap { $0.object as? NSTextView }
         return try s.found(
             editors.first { $0.window === window },
