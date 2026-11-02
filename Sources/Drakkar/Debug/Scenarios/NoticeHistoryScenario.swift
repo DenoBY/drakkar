@@ -7,7 +7,7 @@ import Foundation
 
 /// The history behind the bell when it is long: the bell turns orange with what went missed, the history opens at
 /// its top with lines between the rows; the same row twice shows once with ×2; a child workspace merged and then
-/// removed by Drakkar shows as one row, with the Undo of the removal, and Undo brings it back.
+/// removed by Drakkar shows as one row, with the Undo of the removal, and Undo brings it back for good.
 enum NoticeHistoryScenario {
     static let scenario = Scenario(
         block: .workspaces,
@@ -20,7 +20,7 @@ enum NoticeHistoryScenario {
             "claude's child workspace form merges into its parent and Drakkar removes it after its claude stops; a "
             + "long history behind it: the bell is orange with the count, the history opens at its top with a line "
             + "between the rows of a group; claude finished twice shows once with ×2; the merge and the removal "
-            + "show as one row with Undo and View in Git log; Undo brings form back and the row says Undone"
+            + "show as one row with Undo and View in Git log; Undo brings form back for good and the row says Undone"
     ) { s in
         let repo = try await s.prepare("Make shop that keeps .claude out of git, with the skill its children take") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -154,6 +154,18 @@ enum NoticeHistoryScenario {
             _ = try s.ui.button("View in Git log", in: window, inside: row)
             let text = row.face.text ?? ""
             try s.check(!text.contains("deleted"), "it no longer says deleted", got: text)
+        }
+        // Drakkar checks a merged child again when it is back: kept a while past that check, it stays.
+        var keptSince: ContinuousClock.Instant?
+        try await s.step("Look at the form row after Undo", within: .seconds(30)) {
+        } expect: {
+            let kept = s.disk.exists(child.workspace.path)
+            if !kept { keptSince = nil }
+            try s.check(kept, "form's folder still there", got: "removed again")
+            _ = try s.ui.workspaceRow("form", in: window)
+            let since = keptSince ?? .now
+            keptSince = since
+            try s.check(.now - since >= .seconds(3), "form kept for 3 s", got: "\(.now - since)")
         }
         await s.shot("merge-undone", of: window)
     }
