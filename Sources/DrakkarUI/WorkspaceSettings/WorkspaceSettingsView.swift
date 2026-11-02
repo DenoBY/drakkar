@@ -460,11 +460,26 @@ struct WorkspaceSettingsView: View {
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                         .padding(WorkspaceSettingsMetrics.fieldInsets)
                 } else {
-                    TextEditor(text: text)
-                        .scrollContentBackground(.hidden)
-                        .scrollDisabled(true)
-                        .padding(.horizontal, WorkspaceSettingsMetrics.fieldInsets.leading - DesignTokens.Space.s4)
-                        .padding(.vertical, WorkspaceSettingsMetrics.fieldInsets.top)
+                    // The editor takes the height it is given and does not scroll: the hidden text asks for the
+                    // height of the whole command, so a long one is not cut off. The editor spaces its last line
+                    // too, which a text does not.
+                    let last = text.wrappedValue.isEmpty || text.wrappedValue.hasSuffix("\n")
+                    Text(last ? text.wrappedValue + " " : text.wrappedValue)
+                        .hidden()
+                        .padding(WorkspaceSettingsMetrics.fieldInsets)
+                        .padding(.bottom, WorkspaceSettingsMetrics.fieldLine - DesignTokens.Text.small.lineHeight)
+                        .frame(
+                            maxWidth: .infinity,
+                            minHeight: WorkspaceSettingsMetrics.fieldMinHeight,
+                            alignment: .topLeading
+                        )
+                        .overlay {
+                            TextEditor(text: text)
+                                .scrollContentBackground(.hidden)
+                                .scrollDisabled(true)
+                                .padding(.horizontal, WorkspaceSettingsMetrics.fieldInsets.leading - DesignTokens.Space.s4)
+                                .padding(.vertical, WorkspaceSettingsMetrics.fieldInsets.top)
+                        }
                 }
             }
             .font(fonts.mono)

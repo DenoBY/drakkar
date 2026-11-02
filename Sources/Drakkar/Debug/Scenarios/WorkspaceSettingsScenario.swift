@@ -219,7 +219,11 @@ enum WorkspaceSettingsScenario {
     }
 
     /// Opens the sheet from ▾ next to New workspace › Workspace settings….
-    static func openSheet(in window: NSWindow, s: ScenarioContext) async throws {
+    static func openSheet(
+        in window: NSWindow,
+        showing text: String = "Only you see these settings.",
+        s: ScenarioContext
+    ) async throws {
         try await s.step("Click ▾ next to New workspace") {
             let more = s.ui.views(in: window).compactMap { $0 as? ChromeButton }.first {
                 $0.toolTip == "Shell or options"
@@ -231,7 +235,7 @@ enum WorkspaceSettingsScenario {
         try await s.step("Click Workspace settings…") {
             try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
         } expect: {
-            try requireSheet("Only you see these settings.", in: window, s: s)
+            try requireSheet(text, in: window, s: s)
         }
     }
 

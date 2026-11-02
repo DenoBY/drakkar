@@ -37,6 +37,10 @@ extension WorkspaceSettingsScenario {
         }
         let kept = try await newWorkspace(project: project, window: window, s: s)
         let pane = try s.found(project.tab(for: kept)?.agentPane, "the workspace's claude pane")
+        try await s.step("Wait for that claude to start", within: .seconds(30)) {
+        } expect: {
+            _ = try s.found(pane.command?.environment, "the claude pane's environment")
+        }
 
         try await s.prepare("That claude calls save_workspace_settings with an empty teardown") {
             let reply = try await callTool(WorkspaceSettingsMCPTools.saveWorkspaceSettings, ["teardown": ""], as: pane, s: s)
@@ -52,6 +56,16 @@ extension WorkspaceSettingsScenario {
                 editors.contains { $0.string == teardown },
                 "the old teardown in its field",
                 got: editors.map(\.string).joined(separator: " | ")
+            )
+            let field = try s.found(editors.first { $0.string == teardown }, "the Teardown field")
+            let manager = try s.found(field.layoutManager, "its layout")
+            let container = try s.found(field.textContainer, "its container")
+            manager.ensureLayout(for: container)
+            let used = manager.usedRect(for: container).height
+            try s.check(
+                used <= field.visibleRect.height + 1,
+                "the whole command visible in its field",
+                got: "\(used) of text in \(field.visibleRect.height) shown"
             )
         }
         await s.shot("removed-teardown", of: window)
@@ -119,10 +133,9 @@ extension WorkspaceSettingsScenario {
             try ScenarioCheckFailure.requireEqual(read.setup, "touch .new", "the setup in the file")
             try ScenarioCheckFailure.requireEqual(read.teardown, "touch .bye", "the teardown in the file")
         }
-        try await openSheet(in: window, s: s)
+        try await openSheet(in: window, showing: changedAndRemoved, s: s)
         try await s.step("Look at the box") {
         } expect: {
-            try requireSheet(changedAndRemoved, in: window, s: s)
             try requireSheet("Teardown · removed", in: window, s: s)
         }
         await s.shot("mix-in-file", of: window)
@@ -136,7 +149,7 @@ extension WorkspaceSettingsScenario {
             let settings = project.workspaceSettings()
             try s.check(settings.pending == nil && settings.isApproved, "allowed", got: "still waiting")
         }
-        try await pressDone(in: window, s: s)
+        await s.shot("mix-allowed", of: window)
     }
 
     private static func pressDone(in window: NSWindow, s: ScenarioContext) async throws {
