@@ -89,6 +89,16 @@ struct CompletionParsingTests {
         #expect(resolved.documentation?.value == "A path")
     }
 
+    @Test("The row's detail is the resolved detail on one line, else the description")
+    func rowDetail() throws {
+        let item = try #require(CompletionItem(json: ["label": "Path", "labelDetails": ["description": "pathlib"]]))
+        #expect(item.rowDetail == "pathlib")
+        let resolved = item.merging(resolved: ["detail": "Auto import from 'pathlib'\nclass Path\r\n\n(object)"])
+        #expect(resolved.rowDetail == "Auto import from 'pathlib' class Path (object)")
+        let indented = item.merging(resolved: ["detail": "def open(\n    path: str,\n) -> File"])
+        #expect(indented.rowDetail == "def open( path: str, ) -> File")
+    }
+
     @Test("A null result is an empty list")
     func nullResult() {
         #expect(CompletionList(result: .null).items.isEmpty)

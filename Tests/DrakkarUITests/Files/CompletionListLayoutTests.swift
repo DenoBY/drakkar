@@ -36,4 +36,13 @@ struct CompletionListLayoutTests {
         #expect(up.first == 0)
         #expect(CompletionListLayout(count: 0, selected: 0, previousFirst: 3).rows == 0)
     }
+
+    @Test("Only a pointer that changed place counts as moved, from where it stood when the list opened")
+    func pointerMotion() {
+        var pointer = CompletionPointerMotion(at: NSPoint(x: 10, y: 20))
+        let moves = [(10, 20), (11, 20), (11, 20), (10, 20)].map { x, y in
+            pointer.moved(to: NSPoint(x: x, y: y))
+        }
+        #expect(moves == [false, true, false, true])
+    }
 }

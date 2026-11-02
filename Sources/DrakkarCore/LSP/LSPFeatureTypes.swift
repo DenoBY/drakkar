@@ -199,6 +199,14 @@ package struct CompletionItem: Sendable, Hashable, Codable {
         try raw.encode(to: encoder)
     }
 
+    /// The text at the end of the list's row, on one line: a resolved `detail` can run over several.
+    package var rowDetail: String {
+        (detail.isEmpty ? description : detail)
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .joined(separator: " ")
+    }
+
     /// Returns the item with the fields of a `completionItem/resolve` answer laid over it.
     package func merging(resolved: LSPAny) -> CompletionItem {
         var copy = self

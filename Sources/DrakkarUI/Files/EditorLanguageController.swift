@@ -21,6 +21,13 @@ final class EditorLanguageController {
     private var hintParen: Int?
     private var placeholders: [NSRange] = []
     private var ranker = CompletionRanker()
+    private lazy var rowResolver = CompletionRowResolver(
+        ask: { [weak self] item in
+            guard let store = self?.store, let document = self?.document else { return item }
+            return await store.resolve(item, for: document)
+        },
+        onAnswer: { [weak self] row, item in self?.showAnswer(row: row, item: item) }
+    )
     /// Set while the controller edits the text itself, so its own edits do not ask again.
     private var applying = false
     /// The ⌘-hover link and ⌘-click.
@@ -32,6 +39,11 @@ final class EditorLanguageController {
         popup.onPick = { [weak self] index in
             self?.selected = index
             self?.accept()
+        }
+        popup.onHover = { [weak self] index in
+            guard let self, index != self.selected else { return }
+            self.selected = index
+            self.showList()
         }
     }
 
@@ -58,6 +70,7 @@ final class EditorLanguageController {
 
     private func closeCompletion() {
         requestTask?.cancel()
+        rowResolver.reset()
         popup.removeFromSuperview()
         items = []
         ranked = []
@@ -142,9 +155,13 @@ final class EditorLanguageController {
 
     func selectionChanged() {
         if hintParen != nil, !isCaretInHintScope() { closeHint() }
-        guard isCompletionOpen, let pane else { return }
-        let caret = pane.caret
-        if caret.line != askedLine || caret.column < wordStart { closeCompletion() }
+        guard isCompletionOpen else { return }
+        if !isCaretInWord(line: askedLine, start: wordStart) { closeCompletion() }
+    }
+
+    private func isCaretInWord(line: Int, start: Int) -> Bool {
+        guard let caret = pane?.caret else { return false }
+        return caret.line == line && caret.column >= start
     }
 
     private static func isWordCharacter(_ text: String) -> Bool {
@@ -166,6 +183,7 @@ final class EditorLanguageController {
             guard !Task.isCancelled, let self, let list, let pane = self.pane else { return }
             // Re-check after await: the caret may have left the line.
             guard pane.caret.line == position.line else { return }
+            self.rowResolver.reset()
             self.items = list.items
             self.asked = line
             self.askedLine = position.line
@@ -198,6 +216,7 @@ final class EditorLanguageController {
         let query = (line.text as NSString).substring(with: NSRange(location: start, length: line.caret - start))
         ranked = ranker.rank(items, query: query)
         guard !ranked.isEmpty else {
+            rowResolver.reset()
             popup.removeFromSuperview()
             return
         }
@@ -208,6 +227,9 @@ final class EditorLanguageController {
 
     private func showList() {
         guard let pane, let store, let document else { return }
+        if ranked.indices.contains(selected), store.languageFeatures(of: document)?.resolvesCompletion == true {
+            rowResolver.select(row: ranked[selected].index, item: ranked[selected].item)
+        }
         popup.show(ranked, selected: selected, server: store.languageFeatures(of: document)?.name ?? "")
         let size = popup.fittingSize
         // Sized before the caret's place is looked up: a popup left at an older list's height
@@ -222,15 +244,31 @@ final class EditorLanguageController {
         popup.frame = NSRect(x: x, y: y, width: size.width, height: size.height)
     }
 
+    /// Lays a row's resolved item over the list, in the same order: the row must not move under the selection.
+    private func showAnswer(row: Int, item: CompletionItem) {
+        guard items.indices.contains(row) else { return }
+        items[row] = item
+        for position in ranked.indices where ranked[position].index == row {
+            ranked[position].item = item
+        }
+        showList()
+    }
+
     private func accept() {
-        guard ranked.indices.contains(selected), let store, let document else { return }
-        let item = ranked[selected].item
-        closeCompletion()
-        ranker.recordPick(item.label)
+        guard ranked.indices.contains(selected) else { return }
+        let entry = ranked[selected]
+        let answer = rowResolver.itemForInsertion(row: entry.index, item: entry.item)
+        // Read before closing, which forgets them; a list that answers later may change them too.
         let asked = asked ?? currentLine()
+        let line = askedLine
+        let start = wordStart
+        closeCompletion()
+        ranker.recordPick(entry.item.label)
         Task { [weak self] in
-            let resolved = item.additionalTextEdits.isEmpty ? await store.resolve(item, for: document) : item
-            self?.insert(resolved, asked: asked)
+            let item = await answer.value
+            // Re-check after await: the caret may have left the word while the server answered.
+            guard let self, self.isCaretInWord(line: line, start: start) else { return }
+            self.insert(item, asked: asked)
         }
     }
 
@@ -375,6 +413,9 @@ final class EditorLanguageController {
 /// The completion list: kind glyph, the label with the typed letters lit, the type on the right.
 private final class CompletionPopup: Surface {
     var onPick: ((Int) -> Void)?
+    /// A move of the pointer over a row: unlike a click, it only selects.
+    var onHover: ((Int) -> Void)?
+    private var pointer = CompletionPointerMotion(at: .zero)
     private var ranked: [RankedCompletion] = []
     private var selected = 0
     private var list = CompletionListLayout(count: 0, selected: 0, previousFirst: 0)
@@ -463,7 +504,7 @@ private final class CompletionPopup: Surface {
                 )
             )
             let detail = NSAttributedString(
-                string: entry.item.detail.isEmpty ? entry.item.description : entry.item.detail,
+                string: entry.item.rowDetail,
                 attributes: [
                     .font: FilesFonts.monoSmall,
                     .foregroundColor: (isSelected ? Theme.Color.textBody : Theme.Color.textMuted).nsColor,
@@ -516,9 +557,60 @@ private final class CompletionPopup: Surface {
         }
     }
 
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .list }
+    override func accessibilityLabel() -> String? { "Completions" }
+
+    /// A ``DrawnRowElement`` for each row in view, then the footer.
+    override func accessibilityChildren() -> [Any]? {
+        let pad = CompletionListLayout.inset
+        let height = FilesMetrics.completionRow
+        let rows = list.visibleItems.enumerated().compactMap { offset, index -> DrawnRowElement? in
+            guard ranked.indices.contains(index) else { return nil }
+            let item = ranked[index].item
+            let row = ranked[index].index
+            return DrawnRowElement(
+                label: item.label,
+                frame: NSRect(x: pad, y: pad + CGFloat(offset) * height, width: bounds.width - pad * 2, height: height),
+                parent: self,
+                isSelected: index == selected,
+                value: item.rowDetail
+            ) { [weak self] in
+                // Typing may have filtered the list since VoiceOver took this element.
+                guard let self, self.superview != nil, self.ranked.indices.contains(index),
+                    self.ranked[index].index == row
+                else { return false }
+                self.onPick?(index)
+                return true
+            }
+        }
+        return rows + (super.accessibilityChildren() ?? [])
+    }
+
     override func resetCursorRects() {
         let top = CompletionListLayout.inset
         addPointingHand(over: NSRect(x: 0, y: top, width: bounds.width, height: list.listBottom - top))
+    }
+
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(
+            NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)
+        )
+        super.updateTrackingAreas()
+    }
+
+    // A list opening under a still pointer stays on its first row.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window { pointer = CompletionPointerMotion(at: window.mouseLocationOutsideOfEventStream) }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard pointer.moved(to: event.locationInWindow) else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        guard let index = list.item(atY: point.y), ranked.indices.contains(index) else { return }
+        onHover?(index)
     }
 
     override func mouseDown(with event: NSEvent) {

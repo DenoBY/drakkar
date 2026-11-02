@@ -34,6 +34,7 @@ enum Scenarios {
         ("welcome-recent", WelcomeRecentScenario.scenario),
         ("files-editor", FilesEditorScenario.scenario),
         ("files-rename-references", FilesRenameReferencesScenario.scenario),
+        ("files-completion", FilesCompletionScenario.scenario),
         ("files-wide-line", FilesWideLineScenario.scenario),
         ("files-image-viewer", FilesImageViewerScenario.scenario),
         ("files-compare", FilesCompareScenario.scenario),

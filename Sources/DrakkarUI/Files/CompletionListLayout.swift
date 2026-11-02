@@ -41,3 +41,18 @@ struct CompletionListLayout: Equatable {
 
     static let inset = CGFloat(DesignTokens.Space.s4)
 }
+
+/// Tells a real move of the pointer from the events AppKit sends when views move under a still one.
+struct CompletionPointerMotion: Equatable {
+    private var last: NSPoint
+
+    init(at point: NSPoint) {
+        last = point
+    }
+
+    /// Notes where the pointer is; true when that is a new place.
+    mutating func moved(to point: NSPoint) -> Bool {
+        defer { last = point }
+        return point != last
+    }
+}
