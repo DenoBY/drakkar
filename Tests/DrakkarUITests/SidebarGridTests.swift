@@ -305,23 +305,31 @@ struct SidebarGridTests {
     }
 
     @Test(
-        "At 280 with a context share and 1 agent the bar gives way: the share and the work stay; from 281 the bar is back",
-        arguments: [(81, "Context 81% full"), (100, "Context 100% full")]
+        "A row of the default sidebar, 256 wide, keeps the share and the work without the bar; 24 more bring it back",
+        arguments: [(81, 252.0, 280.0), (53, 254.0, 282.0), (100, 259.0, 287.0)]
     )
-    func barGivesWayToTheWork(percent: Int, hint: String) throws {
-        let row = agentRow(.waiting(agents: 1), context: percent, rowWidth: width)
+    func barGivesWayToTheWork(percent: Int, least: CGFloat, withBar: CGFloat) throws {
+        let row = agentRow(.waiting(agents: 1), context: percent, rowWidth: least)
         let shown = try #require(meter(in: row))
         #expect(!showsBar(row))
-        #expect(shown.toolTip == hint)
+        #expect(shown.toolTip == "Context \(percent)% full")
         let name = try #require(label("claude", in: row))
         let work = try #require(label("1 agent", in: row))
         #expect(name.frame.width >= name.fittingSize.width)
         #expect(name.frame.maxX <= shown.frame.minX && shown.frame.maxX <= work.frame.minX)
         #expect(statusHint(row) == "waiting · 1 agent")
-        if percent == 81 {
-            #expect(label("81%", in: row)?.textColor == Theme.Color.statusError.nsColor)
-            #expect(showsBar(agentRow(.waiting(agents: 1), context: percent, rowWidth: width + 1)))
-        }
+
+        let narrower = agentRow(.waiting(agents: 1), context: percent, rowWidth: least - 1)
+        #expect(label("1 agent", in: narrower) == nil && showsBar(narrower))
+        #expect(!showsBar(agentRow(.waiting(agents: 1), context: percent, rowWidth: withBar)))
+        #expect(showsBar(agentRow(.waiting(agents: 1), context: percent, rowWidth: withBar + 1)))
+    }
+
+    @Test("The share keeps its level's colour without the bar")
+    func shareColourWithoutTheBar() {
+        let row = agentRow(.waiting(agents: 1), context: 81, rowWidth: 256)
+        #expect(!showsBar(row))
+        #expect(label("81%", in: row)?.textColor == Theme.Color.statusError.nsColor)
     }
 
     @Test("On a wide row the bar stands beside everything else")
@@ -337,14 +345,6 @@ struct SidebarGridTests {
         #expect(label("1 agent", in: row) == nil)
         #expect(showsBar(row))
         #expect(statusHint(row) == "waiting · 1 agent")
-    }
-
-    @Test("Under the width where the bar's going no longer shows the work, the bar comes back: it would give way for nothing")
-    func barStaysWhenItCannotHelp() {
-        let row = agentRow(.waiting(agents: 1), context: 81, rowWidth: 251)
-        #expect(label("1 agent", in: row) == nil && showsBar(row))
-        let wider = agentRow(.waiting(agents: 1), context: 81, rowWidth: 252)
-        #expect(label("1 agent", in: wider) != nil && !showsBar(wider))
     }
 
     @Test("A very narrow row has no share, in the tooltip instead; the name stays")
