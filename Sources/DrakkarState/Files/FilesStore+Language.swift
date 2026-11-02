@@ -403,7 +403,7 @@ extension FilesStore {
         }
     }
 
-    /// Fills an item with its documentation and auto-import edits.
+    /// Fills an item with its detail, documentation and auto-import edits.
     package func resolve(_ item: CompletionItem, for document: EditorDocument) async -> CompletionItem {
         guard let server = document.server, server.capabilities.completionResolve else { return item }
         return (try? await server.session.resolve(item)) ?? item

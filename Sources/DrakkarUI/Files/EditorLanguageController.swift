@@ -21,6 +21,13 @@ final class EditorLanguageController {
     private var hintParen: Int?
     private var placeholders: [NSRange] = []
     private var ranker = CompletionRanker()
+    private lazy var rowResolver = CompletionRowResolver(
+        ask: { [weak self] item in
+            guard let store = self?.store, let document = self?.document else { return item }
+            return await store.resolve(item, for: document)
+        },
+        onAnswer: { [weak self] row, item in self?.showAnswer(row: row, item: item) }
+    )
     /// Set while the controller edits the text itself, so its own edits do not ask again.
     private var applying = false
     /// The ⌘-hover link and ⌘-click.
@@ -58,6 +65,7 @@ final class EditorLanguageController {
 
     private func closeCompletion() {
         requestTask?.cancel()
+        rowResolver.reset()
         popup.removeFromSuperview()
         items = []
         ranked = []
@@ -166,6 +174,7 @@ final class EditorLanguageController {
             guard !Task.isCancelled, let self, let list, let pane = self.pane else { return }
             // Re-check after await: the caret may have left the line.
             guard pane.caret.line == position.line else { return }
+            self.rowResolver.reset()
             self.items = list.items
             self.asked = line
             self.askedLine = position.line
@@ -198,6 +207,7 @@ final class EditorLanguageController {
         let query = (line.text as NSString).substring(with: NSRange(location: start, length: line.caret - start))
         ranked = ranker.rank(items, query: query)
         guard !ranked.isEmpty else {
+            rowResolver.reset()
             popup.removeFromSuperview()
             return
         }
@@ -208,6 +218,9 @@ final class EditorLanguageController {
 
     private func showList() {
         guard let pane, let store, let document else { return }
+        if ranked.indices.contains(selected), store.languageFeatures(of: document)?.resolvesCompletion == true {
+            rowResolver.select(row: ranked[selected].index, item: ranked[selected].item)
+        }
         popup.show(ranked, selected: selected, server: store.languageFeatures(of: document)?.name ?? "")
         let size = popup.fittingSize
         // Sized before the caret's place is looked up: a popup left at an older list's height
@@ -222,15 +235,25 @@ final class EditorLanguageController {
         popup.frame = NSRect(x: x, y: y, width: size.width, height: size.height)
     }
 
+    /// Lays a row's resolved item over the list, in the same order: the row must not move under the selection.
+    private func showAnswer(row: Int, item: CompletionItem) {
+        guard items.indices.contains(row) else { return }
+        items[row] = item
+        for position in ranked.indices where ranked[position].index == row {
+            ranked[position].item = item
+        }
+        showList()
+    }
+
     private func accept() {
-        guard ranked.indices.contains(selected), let store, let document else { return }
-        let item = ranked[selected].item
+        guard ranked.indices.contains(selected) else { return }
+        let entry = ranked[selected]
+        let answer = rowResolver.itemForInsertion(row: entry.index, item: entry.item)
         closeCompletion()
-        ranker.recordPick(item.label)
+        ranker.recordPick(entry.item.label)
         let asked = asked ?? currentLine()
         Task { [weak self] in
-            let resolved = item.additionalTextEdits.isEmpty ? await store.resolve(item, for: document) : item
-            self?.insert(resolved, asked: asked)
+            self?.insert(await answer.value, asked: asked)
         }
     }
 
@@ -463,7 +486,7 @@ private final class CompletionPopup: Surface {
                 )
             )
             let detail = NSAttributedString(
-                string: entry.item.detail.isEmpty ? entry.item.description : entry.item.detail,
+                string: entry.item.rowDetail,
                 attributes: [
                     .font: FilesFonts.monoSmall,
                     .foregroundColor: (isSelected ? Theme.Color.textBody : Theme.Color.textMuted).nsColor,
@@ -514,6 +537,36 @@ private final class CompletionPopup: Surface {
         case .constant, .enumMember, .value: ("c", Theme.Color.syntaxNumber)
         default: ("◇", Theme.Color.statusWorking)
         }
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .list }
+    override func accessibilityLabel() -> String? { "Completions" }
+
+    /// A ``DrawnRowElement`` for each row in view, then the footer.
+    override func accessibilityChildren() -> [Any]? {
+        let pad = CompletionListLayout.inset
+        let height = FilesMetrics.completionRow
+        let rows = list.visibleItems.enumerated().compactMap { offset, index -> DrawnRowElement? in
+            guard ranked.indices.contains(index) else { return nil }
+            let item = ranked[index].item
+            let row = ranked[index].index
+            return DrawnRowElement(
+                label: item.label,
+                frame: NSRect(x: pad, y: pad + CGFloat(offset) * height, width: bounds.width - pad * 2, height: height),
+                parent: self,
+                isSelected: index == selected,
+                value: item.rowDetail
+            ) { [weak self] in
+                // Typing may have filtered the list since VoiceOver took this element.
+                guard let self, self.superview != nil, self.ranked.indices.contains(index),
+                    self.ranked[index].index == row
+                else { return false }
+                self.onPick?(index)
+                return true
+            }
+        }
+        return rows + (super.accessibilityChildren() ?? [])
     }
 
     override func resetCursorRects() {
