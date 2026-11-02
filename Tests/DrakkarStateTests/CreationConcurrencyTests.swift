@@ -173,9 +173,9 @@ struct CreationConcurrencyTests {
         return (AgentWorkspaceBroker(app: harness.store), pane?.agentID ?? "")
     }
 
-    private func entries(_ result: MCPToolResult) throws -> [LSPAny] {
+    private func entries(_ result: MCPToolResult) throws -> [JSONValue] {
         let firstLine = result.text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
-        return try #require(try JSONDecoder().decode(LSPAny.self, from: Data(firstLine.utf8)).arrayValue)
+        return try #require(try JSONDecoder().decode(JSONValue.self, from: Data(firstLine.utf8)).arrayValue)
     }
 
     @Test("create_workspaces answers once the worktree is added; the same call again makes no duplicate")
@@ -185,7 +185,7 @@ struct CreationConcurrencyTests {
         let (broker, agent) = broker(harness, project)
         let latch = Latch()
         harness.worktrees.duringCreate.withLock { $0 = { await latch.wait() } }
-        let tasks: [String: LSPAny] = ["tasks": [["task": "Build the form", "name": "form", "type": "feature"]]]
+        let tasks: [String: JSONValue] = ["tasks": [["task": "Build the form", "name": "form", "type": "feature"]]]
 
         let first = await broker.call(tool: DrakkarMCPTools.createWorkspaces, arguments: tasks, agentID: agent)
         let entry = try #require(try entries(first).first)
@@ -229,7 +229,7 @@ struct CreationConcurrencyTests {
         let (broker, agent) = broker(harness, project)
         let latch = Latch()
         harness.worktrees.duringCreate.withLock { $0 = { await latch.wait() } }
-        let tasks: [String: LSPAny] = ["tasks": [["task": "Build the form", "name": "form"]]]
+        let tasks: [String: JSONValue] = ["tasks": [["task": "Build the form", "name": "form"]]]
         let result = await broker.call(tool: DrakkarMCPTools.createWorkspaces, arguments: tasks, agentID: agent)
         #expect(try entries(result).first?["status"] == "waiting_for_setup_approval")
         latch.release()

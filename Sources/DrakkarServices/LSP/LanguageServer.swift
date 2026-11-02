@@ -102,7 +102,7 @@ package actor LanguageServer: LanguageServerSession {
     private var serverCapabilities = ServerCapabilities()
     private var currentState = LanguageServerState.starting
     private var documents: [DocumentURI: (version: Int, text: String)] = [:]
-    private var openProgress: Set<LSPAny> = []
+    private var openProgress: Set<JSONValue> = []
     private var serverSaysIndexing = false
     private var startedAt = ContinuousClock.now
     private var tasks: [Task<Void, Never>] = []
@@ -179,7 +179,7 @@ package actor LanguageServer: LanguageServerSession {
             )
             let result = try await connection.request(
                 "initialize",
-                params: try LSPAny(encoding: params),
+                params: try JSONValue(encoding: params),
                 timeout: Self.initializeTimeout
             )
             serverCapabilities = ServerCapabilities(json: result["capabilities"] ?? [:])
@@ -394,7 +394,10 @@ package actor LanguageServer: LanguageServerSession {
             // Polite shutdown per spec, all of it bounded by one deadline: a server that stopped
             // reading must not hold up closing the editor. Errors only mean it is already gone.
             for uri in documents.keys {
-                try? connection.notify("textDocument/didClose", params: LSPAny(encoding: TextDocumentParams(uri: uri)))
+                try? connection.notify(
+                    "textDocument/didClose",
+                    params: JSONValue(encoding: TextDocumentParams(uri: uri))
+                )
             }
             let deadline = spec.shutdownWait
             await withTaskGroup(of: Void.self) { group in
@@ -414,16 +417,16 @@ package actor LanguageServer: LanguageServerSession {
 
     // MARK: - Requests
 
-    private func request(_ method: String, _ params: some Encodable) async throws -> LSPAny {
+    private func request(_ method: String, _ params: some Encodable) async throws -> JSONValue {
         guard let connection, !stopped else { throw LSPError.notRunning }
-        return try await connection.request(method, params: try LSPAny(encoding: params), timeout: spec.timeout)
+        return try await connection.request(method, params: try JSONValue(encoding: params), timeout: spec.timeout)
     }
 
     /// Enqueues a notification synchronously, so document changes reach the server in the order
     /// this actor makes them.
     private func notify(_ method: String, _ params: some Encodable) throws {
         guard let connection, !stopped else { throw LSPError.notRunning }
-        try connection.notify(method, params: try LSPAny(encoding: params))
+        try connection.notify(method, params: try JSONValue(encoding: params))
     }
 
     private func lspPosition(_ position: BufferPosition, in uri: DocumentURI) -> LSPPosition {
@@ -438,7 +441,7 @@ package actor LanguageServer: LanguageServerSession {
     }
 
     /// Answers server requests that need the project: configuration sections and workspace folders.
-    private static func answer(_ method: String, params: LSPAny?, settings: LSPAny?, root: String) -> LSPAny? {
+    private static func answer(_ method: String, params: JSONValue?, settings: JSONValue?, root: String) -> JSONValue? {
         switch method {
         case "workspace/configuration":
             let items = params?["items"]?.arrayValue ?? [[:]]

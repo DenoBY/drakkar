@@ -13,7 +13,7 @@ package enum WorktreeExcludes {
     }
 
     /// intelephense's own `files.exclude` (1.18), which a list of ours would replace.
-    package static let intelephenseDefaults: [LSPAny] = [
+    package static let intelephenseDefaults: [JSONValue] = [
         "**/.git/**", "**/.svn/**", "**/.hg/**", "**/CVS/**", "**/.DS_Store/**", "**/node_modules/**",
         "**/bower_components/**", "**/vendor/**/{Tests,tests}/**", "**/.history/**", "**/vendor/**/vendor/**",
     ]
@@ -24,9 +24,9 @@ package enum WorktreeExcludes {
 
         var place: Place
         var path: [String]
-        var items: [LSPAny]
+        var items: [JSONValue]
         /// The server's own list, which ours replaces when the user has none; `nil` sends nothing then.
-        var defaults: [LSPAny]?
+        var defaults: [JSONValue]?
     }
 
     /// The server's `initializationOptions` and `settings` with the folders added to its exclude list.
@@ -43,10 +43,10 @@ package enum WorktreeExcludes {
     /// - Returns: Both, with the folders in the server's own place.
     package static func applied(
         forExecutable executable: String,
-        initializationOptions: LSPAny?,
-        settings: LSPAny?,
+        initializationOptions: JSONValue?,
+        settings: JSONValue?,
         folders: [String]
-    ) -> (initializationOptions: LSPAny?, settings: LSPAny?) {
+    ) -> (initializationOptions: JSONValue?, settings: JSONValue?) {
         var result = (initializationOptions: initializationOptions, settings: settings)
         for setting in lists(forExecutable: executable, settings: settings, folders: folders) {
             switch setting.place {
@@ -59,10 +59,12 @@ package enum WorktreeExcludes {
         return result
     }
 
-    private static func lists(forExecutable executable: String, settings: LSPAny?, folders: [String]) -> [ListSetting] {
+    private static func lists(forExecutable executable: String, settings: JSONValue?, folders: [String])
+        -> [ListSetting]
+    {
         switch (executable as NSString).lastPathComponent {
         case "intelephense":
-            let globs: [LSPAny] = folders.map { .string("**/\($0)/**") }
+            let globs: [JSONValue] = folders.map { .string("**/\($0)/**") }
             return [
                 ListSetting(
                     place: .settings,
@@ -72,7 +74,7 @@ package enum WorktreeExcludes {
                 )
             ]
         case "pyright-langserver":
-            let globs: [LSPAny] = folders.map { .string("**/\($0)") }
+            let globs: [JSONValue] = folders.map { .string("**/\($0)") }
             return [
                 ListSetting(place: .settings, path: ["python", "analysis", "exclude"], items: globs, defaults: nil)
             ]
@@ -80,10 +82,10 @@ package enum WorktreeExcludes {
             // basedpyright reads `basedpyright.analysis` when the user has it, else `python.analysis`,
             // and adds its default excludes to any list.
             let section = settings?.value(atPath: "basedpyright.analysis") != nil ? "basedpyright" : "python"
-            let globs: [LSPAny] = folders.map { .string("**/\($0)") }
+            let globs: [JSONValue] = folders.map { .string("**/\($0)") }
             return [ListSetting(place: .settings, path: [section, "analysis", "exclude"], items: globs, defaults: [])]
         case "gopls":
-            let filters: [LSPAny] = folders.map { .string("-\($0)") }
+            let filters: [JSONValue] = folders.map { .string("-\($0)") }
             return [
                 ListSetting(
                     place: .initializationOptions,
@@ -93,7 +95,7 @@ package enum WorktreeExcludes {
                 )
             ]
         case "rust-analyzer":
-            let dirs: [LSPAny] = folders.map { .string($0) }
+            let dirs: [JSONValue] = folders.map { .string($0) }
             var lists = [
                 ListSetting(place: .initializationOptions, path: ["files", "excludeDirs"], items: dirs, defaults: [])
             ]
@@ -115,8 +117,8 @@ package enum WorktreeExcludes {
         }
     }
 
-    private static func adding(_ setting: ListSetting, to value: LSPAny?) -> LSPAny? {
-        let list: [LSPAny]
+    private static func adding(_ setting: ListSetting, to value: JSONValue?) -> JSONValue? {
+        let list: [JSONValue]
         if value?.value(atPath: setting.path.joined(separator: "."))?.arrayValue != nil {
             list = setting.items
         } else if let defaults = setting.defaults {
@@ -124,18 +126,18 @@ package enum WorktreeExcludes {
         } else {
             return value
         }
-        let addition = setting.path.reversed().reduce(LSPAny.array(list)) { inner, key in .object([key: inner]) }
+        let addition = setting.path.reversed().reduce(JSONValue.array(list)) { inner, key in .object([key: inner]) }
         return (value ?? [:]).merging(addition)
     }
 }
 
-extension LSPAny {
+extension JSONValue {
     /// This value with `addition` merged in.
     ///
     /// Objects merge member by member, arrays as a union in order (this value's items first),
     /// anything else keeps this value. A user's `lsp.json` entry thus keeps its own settings and
     /// gains the exclude.
-    package func merging(_ addition: LSPAny?) -> LSPAny {
+    package func merging(_ addition: JSONValue?) -> JSONValue {
         guard let addition else { return self }
         switch (self, addition) {
         case (.object(let own), .object(let extra)):

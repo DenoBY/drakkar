@@ -16,7 +16,7 @@ extension AgentWorkspaceBroker {
     ///
     /// An agent in a workspace adds to its own and its child workspaces; the main checkout's agent to any
     /// workspace of the project. The user sees the same notice as for Add project.
-    func addWorkspaceProject(_ arguments: [String: LSPAny], for info: AgentInfo) async -> MCPToolResult {
+    func addWorkspaceProject(_ arguments: [String: JSONValue], for info: AgentInfo) async -> MCPToolResult {
         let project = info.project
         guard let names = Self.rootProjects(of: project) else {
             return .error(
@@ -30,7 +30,7 @@ extension AgentWorkspaceBroker {
         case .failure(let error): return .error(error.message)
         }
         let workspace: WorkspaceModel
-        let named: [String: LSPAny] = asked.workspace.map { ["workspace": .string($0)] } ?? [:]
+        let named: [String: JSONValue] = asked.workspace.map { ["workspace": .string($0)] } ?? [:]
         switch target(of: named, for: info, to: .addProject) {
         case .workspace(let found): workspace = found
         case .refused(let error): return error
@@ -108,9 +108,9 @@ extension AgentWorkspaceBroker {
 
     /// What `workspace_info` says of each project of the main checkout of a folder of several repositories:
     /// its name, folder and branch.
-    static func mainProjectFacts(of project: ProjectStore) -> [LSPAny] {
+    static func mainProjectFacts(of project: ProjectStore) -> [JSONValue] {
         projectStores(of: project).map { root, store in
-            var object: [String: LSPAny] = [
+            var object: [String: JSONValue] = [
                 "project": .string(root.name),
                 "path": .string(WorkspaceEnvironment.path(of: root.path)),
             ]
@@ -121,9 +121,9 @@ extension AgentWorkspaceBroker {
 
     /// What `list_workspaces` and `workspace_status` say of each project of the main checkout of a folder of
     /// several repositories: its name, branch and uncommitted files.
-    static func mainProjectCounts(of project: ProjectStore) -> [LSPAny] {
+    static func mainProjectCounts(of project: ProjectStore) -> [JSONValue] {
         projectStores(of: project).map { root, store in
-            var object: [String: LSPAny] = ["project": .string(root.name)]
+            var object: [String: JSONValue] = ["project": .string(root.name)]
             if let store {
                 if let branch = store.main.branch { object["branch"] = .string(branch) }
                 object["uncommitted_files"] = .number(Double(store.uncommittedCount))
@@ -151,8 +151,8 @@ extension AgentWorkspaceBroker {
 
     /// What `workspace_info` says of a workspace of several repositories: the projects its agent may change,
     /// each with its worktree, base and branch, and the others at their original folders, read-only.
-    static func groupFacts(of group: WorkspaceGroup, in project: ProjectStore) -> [String: LSPAny] {
-        let projects = memberModels(of: group, in: project).map { entry -> LSPAny in
+    static func groupFacts(of group: WorkspaceGroup, in project: ProjectStore) -> [String: JSONValue] {
+        let projects = memberModels(of: group, in: project).map { entry -> JSONValue in
             [
                 "project": .string(entry.name),
                 "path": .string(WorkspaceEnvironment.path(of: entry.member.worktree)),
@@ -160,7 +160,7 @@ extension AgentWorkspaceBroker {
                 "branch": .string(entry.model?.branch ?? group.branch),
             ]
         }
-        let readOnly = project.projectsLeftOut(of: group).map { root -> LSPAny in
+        let readOnly = project.projectsLeftOut(of: group).map { root -> JSONValue in
             [
                 "project": .string(root.standardizedFileURL.lastPathComponent),
                 "path": .string(WorkspaceEnvironment.path(of: root)),
@@ -171,10 +171,10 @@ extension AgentWorkspaceBroker {
 
     /// What `list_workspaces` and `workspace_status` say of each project of a workspace of several
     /// repositories: its name, branch, commits ahead and uncommitted files, as its store last read them.
-    static func groupCounts(of group: WorkspaceGroup, in project: ProjectStore) -> [LSPAny] {
+    static func groupCounts(of group: WorkspaceGroup, in project: ProjectStore) -> [JSONValue] {
         memberModels(of: group, in: project).map { entry in
             let model = entry.model
-            var object: [String: LSPAny] = [
+            var object: [String: JSONValue] = [
                 "project": .string(entry.name), "branch": .string(model?.branch ?? group.branch),
             ]
             if let ahead = model?.commitsAhead { object["commits_ahead"] = .number(Double(ahead)) }

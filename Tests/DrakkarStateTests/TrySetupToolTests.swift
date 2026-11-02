@@ -17,7 +17,7 @@ struct TrySetupToolTests {
         /// The pane of the agent in the main checkout.
         let agent: String
 
-        func trial(_ arguments: [String: LSPAny] = [:]) async -> MCPToolResult {
+        func trial(_ arguments: [String: JSONValue] = [:]) async -> MCPToolResult {
             await tools.call(tool: WorkspaceSettingsMCPTools.tryWorkspaceSetup, arguments: arguments, agentID: agent)
         }
     }
@@ -42,8 +42,8 @@ struct TrySetupToolTests {
         }
     }
 
-    private func json(_ result: MCPToolResult) throws -> LSPAny {
-        try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+    private func json(_ result: MCPToolResult) throws -> JSONValue {
+        try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
     }
 
     @Test("A trial runs the setup in setup-trial-1 without an agent and deletes it; a second trial is made again")
@@ -191,7 +191,7 @@ struct TrySetupToolTests {
         let other = await fixture.trial(["project": "web"])
         #expect(!other.isError, "\(other.text)")
         let lines = other.text.split(separator: "\n", maxSplits: 1).map(String.init)
-        let answer = try JSONDecoder().decode(LSPAny.self, from: Data(lines[0].utf8))
+        let answer = try JSONDecoder().decode(JSONValue.self, from: Data(lines[0].utf8))
         #expect(answer["projects"]?.arrayValue?.map { $0["project"] } == ["api"])
         #expect(
             lines.last

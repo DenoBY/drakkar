@@ -8,12 +8,12 @@ struct MCPProtocolTests {
         MCPProtocol.step(for: Data(body.utf8))
     }
 
-    private func json(_ data: Data) throws -> LSPAny {
-        try JSONDecoder().decode(LSPAny.self, from: data)
+    private func json(_ data: Data) throws -> JSONValue {
+        try JSONDecoder().decode(JSONValue.self, from: data)
     }
 
     /// The JSON of a step answered without the handler.
-    private func reply(_ body: String) throws -> LSPAny {
+    private func reply(_ body: String) throws -> JSONValue {
         guard case .reply(let data) = step(body) else {
             Issue.record("expected a reply to \(body)")
             return .null

@@ -27,7 +27,7 @@ final class FlowToolBroker {
     }
 
     /// Runs flow tool `tool` for the agent in pane `agentID`.
-    func call(tool: String, arguments: [String: LSPAny], agentID: String) async -> MCPToolResult {
+    func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         guard let app, let place = app.place(ofAgent: agentID) else {
             return .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
         }
@@ -40,7 +40,7 @@ final class FlowToolBroker {
         }
     }
 
-    private func run(_ tool: String, _ arguments: [String: LSPAny], for caller: Caller)
+    private func run(_ tool: String, _ arguments: [String: JSONValue], for caller: Caller)
         async
         throws(FlowToolArgumentError) -> MCPToolResult
     {
@@ -59,10 +59,10 @@ final class FlowToolBroker {
 
     // MARK: - Reading
 
-    private func list(for caller: Caller) -> LSPAny {
+    private func list(for caller: Caller) -> JSONValue {
         guard let flows else { return [:] }
         let current = flows.flow(forProject: caller.root)?.slug
-        let items: [LSPAny] = flows.flows.map { flow in
+        let items: [JSONValue] = flows.flows.map { flow in
             [
                 "flow": .string(flow.slug),
                 "name": .string(flow.name),
@@ -72,7 +72,7 @@ final class FlowToolBroker {
                 "sets": .array(
                     flow.sets.map { ["set": .string($0.id), "name": .string($0.name), "enabled": .bool($0.enabled)] }
                 ),
-                "chosen_by": .array(flows.projectNames(following: flow.slug).map(LSPAny.string)),
+                "chosen_by": .array(flows.projectNames(following: flow.slug).map(JSONValue.string)),
             ]
         }
         return [
@@ -82,14 +82,14 @@ final class FlowToolBroker {
         ]
     }
 
-    private func get(_ arguments: [String: LSPAny], for caller: Caller) throws(FlowToolArgumentError)
+    private func get(_ arguments: [String: JSONValue], for caller: Caller) throws(FlowToolArgumentError)
         -> MCPToolResult
     {
         let flow = try resolve(try FlowToolArguments.flow(arguments), for: caller)
         guard let flows else { throw FlowToolArgumentError(Self.noFlows) }
         let runnable = flows.runnable(flow)
-        let lines: [LSPAny] = flow.lines.map { line in
-            var object: [String: LSPAny] = ["id": .string(line.id)]
+        let lines: [JSONValue] = flow.lines.map { line in
+            var object: [String: JSONValue] = ["id": .string(line.id)]
             let (header, text) = FlowFile.fields(of: line)
             for (key, value) in header {
                 switch key {
@@ -103,18 +103,18 @@ final class FlowToolBroker {
             object["active"] = .bool(runnable.line(line.id)?.enabled == true)
             return .object(object)
         }
-        let sets: [LSPAny] = flow.sets.map { set in
+        let sets: [JSONValue] = flow.sets.map { set in
             [
                 "set": .string(set.id), "name": .string(set.name), "about": .string(set.about),
                 "enabled": .bool(set.enabled),
             ]
         }
-        let json: LSPAny = [
+        let json: JSONValue = [
             "flow": .string(flow.slug),
             "name": .string(flow.name),
             "default": .bool(flow.slug == flows.defaultFlow?.slug),
             "this_project": .bool(flow.slug == flows.flow(forProject: caller.root)?.slug),
-            "chosen_by": .array(flows.projectNames(following: flow.slug).map(LSPAny.string)),
+            "chosen_by": .array(flows.projectNames(following: flow.slug).map(JSONValue.string)),
             "sets": .array(sets),
             "lines": .array(lines),
         ]
@@ -123,7 +123,7 @@ final class FlowToolBroker {
 
     // MARK: - Lines
 
-    private func saveLine(_ arguments: [String: LSPAny], for caller: Caller) async throws(FlowToolArgumentError)
+    private func saveLine(_ arguments: [String: JSONValue], for caller: Caller) async throws(FlowToolArgumentError)
         -> MCPToolResult
     {
         let parsed: FlowLineArguments
@@ -186,7 +186,7 @@ final class FlowToolBroker {
             ? "Saved, but it runs a command, so it waits for the user's Allow in Drakkar and does not run until then. "
                 + "Tell the user to click Allow \(allowing == nil ? "" : "on the notice or ")in Settings › Flows."
             : "Saved. Sessions in projects on this flow follow it; Always rules from their next start."
-        let json: LSPAny = [
+        let json: JSONValue = [
             "flow": .string(flow.slug),
             "line": .string(id),
             "created": .bool(existing == nil),
@@ -196,7 +196,7 @@ final class FlowToolBroker {
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: json))
     }
 
-    private func deleteLine(_ arguments: [String: LSPAny], for caller: Caller) async throws(FlowToolArgumentError)
+    private func deleteLine(_ arguments: [String: JSONValue], for caller: Caller) async throws(FlowToolArgumentError)
         -> MCPToolResult
     {
         let flow = try resolve(try FlowToolArguments.flow(arguments), for: caller)
@@ -223,7 +223,7 @@ final class FlowToolBroker {
 
     // MARK: - Flows
 
-    private func saveFlow(_ arguments: [String: LSPAny], for caller: Caller) async throws(FlowToolArgumentError)
+    private func saveFlow(_ arguments: [String: JSONValue], for caller: Caller) async throws(FlowToolArgumentError)
         -> MCPToolResult
     {
         let parsed: FlowSaveArguments
@@ -265,7 +265,7 @@ final class FlowToolBroker {
 
     // MARK: - Sets
 
-    private func saveSet(_ arguments: [String: LSPAny], for caller: Caller) async throws(FlowToolArgumentError)
+    private func saveSet(_ arguments: [String: JSONValue], for caller: Caller) async throws(FlowToolArgumentError)
         -> MCPToolResult
     {
         let parsed: FlowSetArguments
@@ -300,7 +300,7 @@ final class FlowToolBroker {
             existing == nil
             ? "Created. Put lines in it with flow_line_save `set`."
             : "Saved."
-        let json: LSPAny = [
+        let json: JSONValue = [
             "flow": .string(flow.slug),
             "set": .string(set.id),
             "created": .bool(existing == nil),

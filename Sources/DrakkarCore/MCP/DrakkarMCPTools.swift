@@ -204,15 +204,15 @@ package enum DrakkarMCPTools {
         ]
     )
 
-    private static let emptySchema: LSPAny = ["type": "object", "properties": [:]]
+    private static let emptySchema: JSONValue = ["type": "object", "properties": [:]]
 
-    private static func taskSchema(branchTypes: [String]) -> LSPAny {
-        var type: [String: LSPAny] = [
+    private static func taskSchema(branchTypes: [String]) -> JSONValue {
+        var type: [String: JSONValue] = [
             "type": "string",
             "description": "Kind of change; becomes the branch prefix.",
         ]
         if !branchTypes.isEmpty {
-            type["enum"] = .array(branchTypes.map(LSPAny.string))
+            type["enum"] = .array(branchTypes.map(JSONValue.string))
         }
         return [
             "type": "object",

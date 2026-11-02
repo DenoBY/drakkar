@@ -42,7 +42,7 @@ struct ChildMergeMessageTests {
         #expect(ChildMergeMessage.title(from: "  Add the login form\n") == .success("Add the login form"))
         let limit = String(repeating: "a", count: ChildMergeMessage.titleLimit)
         #expect(ChildMergeMessage.title(from: .string(limit)) == .success(limit))
-        let refused: [LSPAny] = ["One\nTwo", .string(limit + "a"), 3]
+        let refused: [JSONValue] = ["One\nTwo", .string(limit + "a"), 3]
         for argument in refused {
             guard case .failure(let problem) = ChildMergeMessage.title(from: argument) else {
                 Issue.record("\(argument) taken as a title")

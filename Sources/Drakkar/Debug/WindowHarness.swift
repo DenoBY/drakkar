@@ -933,8 +933,8 @@ final class WindowHarness {
             switch state {
             case "wssettings-agent":
                 // Saved while the sheet is open: no notice, the sheet reads the save again.
-                let copy = LSPAny.array(Self.backendCopy.map(LSPAny.string))
-                let arguments: [String: LSPAny] = [
+                let copy = JSONValue.array(Self.backendCopy.map(JSONValue.string))
+                let arguments: [String: JSONValue] = [
                     "setup": .string(Self.backendSetup), "teardown": .string(Self.backendTeardown), "copy": copy,
                 ]
                 await callTool(WorkspaceSettingsMCPTools.saveWorkspaceSettings, arguments, from: drakkar)
@@ -947,7 +947,7 @@ final class WindowHarness {
             await drakkar.newWorkspace(agent: .claude)
         case "notices-wssetup":
             // Not set up yet when the agent makes workspaces; set up by its save after.
-            let task: LSPAny = ["task": "Redirect to the login page", "name": "login-redirect", "type": "feature"]
+            let task: JSONValue = ["task": "Redirect to the login page", "name": "login-redirect", "type": "feature"]
             await callTool(DrakkarMCPTools.createWorkspaces, ["tasks": [task]], from: drakkar)
             await callTool(
                 WorkspaceSettingsMCPTools.saveWorkspaceSettings,
@@ -1021,7 +1021,7 @@ final class WindowHarness {
     }
 
     /// Calls Drakkar's MCP tool `tool` as the claude in the main checkout's tab does.
-    private func callTool(_ tool: String, _ arguments: [String: LSPAny], from project: ProjectStore) async {
+    private func callTool(_ tool: String, _ arguments: [String: JSONValue], from project: ProjectStore) async {
         guard let pane = project.mainTabs.lazy.compactMap(\.agentPane).first else { return }
         _ = await demo.callTool(tool, arguments, agentID: pane.agentID)
     }
@@ -1245,7 +1245,7 @@ final class WindowHarness {
             }
             var arguments = save.arguments
             arguments["project"] = .string(save.project)
-            let copied = ([save.copied] + (save.visibleCopied.map { [$0] } ?? [])).map { LSPAny.string($0) }
+            let copied = ([save.copied] + (save.visibleCopied.map { [$0] } ?? [])).map { JSONValue.string($0) }
             arguments["copy"] = .array([["path": .string(save.file), "mode": "sync"]] + copied)
             await callTool(WorkspaceSettingsMCPTools.saveWorkspaceSettings, arguments, from: ivroshe)
         }
@@ -1259,7 +1259,7 @@ final class WindowHarness {
         var file: String
         var copied: String
         var visibleCopied: String?
-        var arguments: [String: LSPAny]
+        var arguments: [String: JSONValue]
     }
 
     /// Saves the Workspace settings of the folder and its projects: api, web and admin have a setup, docs and
@@ -1415,7 +1415,7 @@ private final class DemoServices: Sendable {
     }
 
     /// Runs Drakkar's MCP tool `tool` as the agent in pane `agentID`; `nil` before the app provided them.
-    func callTool(_ tool: String, _ arguments: [String: LSPAny], agentID: String) async -> MCPToolResult? {
+    func callTool(_ tool: String, _ arguments: [String: JSONValue], agentID: String) async -> MCPToolResult? {
         await hookServer.callTool(tool, arguments, agentID: agentID)
     }
 
@@ -1966,7 +1966,7 @@ private actor DemoHookServer: HookServer {
     func provideStatusLine(_ provider: @escaping StatusLineProvider) async {}
     func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async {}
 
-    func callTool(_ tool: String, _ arguments: [String: LSPAny], agentID: String) async -> MCPToolResult? {
+    func callTool(_ tool: String, _ arguments: [String: JSONValue], agentID: String) async -> MCPToolResult? {
         await tools?.call(tool: tool, arguments: arguments, agentID: agentID)
     }
 }

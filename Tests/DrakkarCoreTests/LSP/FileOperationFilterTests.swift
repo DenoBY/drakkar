@@ -98,9 +98,9 @@ struct FileOperationFilterTests {
 
     @Test("A kind it does not know covers both; an entry without a glob is dropped")
     func reading() {
-        let unknown: LSPAny = ["pattern": ["glob": "**", "matches": "symlink"]]
+        let unknown: JSONValue = ["pattern": ["glob": "**", "matches": "symlink"]]
         #expect(FileOperationFilter(json: unknown) == FileOperationFilter(glob: "**"))
-        let insensitive: LSPAny = ["pattern": ["glob": "**", "options": ["ignoreCase": true]]]
+        let insensitive: JSONValue = ["pattern": ["glob": "**", "options": ["ignoreCase": true]]]
         #expect(FileOperationFilter(json: insensitive) == FileOperationFilter(glob: "**", ignoreCase: true))
         #expect(FileOperationFilter(json: ["pattern": ["matches": "file"]]) == nil)
         #expect(FileOperationFilter(json: ["scheme": "file"]) == nil)

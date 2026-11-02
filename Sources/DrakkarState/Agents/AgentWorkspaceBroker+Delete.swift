@@ -9,7 +9,8 @@ extension AgentWorkspaceBroker {
     /// An agent in a workspace deletes its own and its child workspaces; the main checkout's agent deletes
     /// any workspace of the project. The answer says what went or why nothing did; the user sees Review's
     /// notices, with Undo.
-    func deleteWorkspace(_ arguments: [String: LSPAny], for info: AgentInfo, agentID: String) async -> MCPToolResult {
+    func deleteWorkspace(_ arguments: [String: JSONValue], for info: AgentInfo, agentID: String) async -> MCPToolResult
+    {
         let workspace: WorkspaceModel
         switch target(of: arguments, for: info, to: .delete) {
         case .workspace(let found): workspace = found

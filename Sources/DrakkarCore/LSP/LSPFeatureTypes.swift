@@ -21,7 +21,7 @@ package struct LSPDiagnostic: Sendable, Hashable, Codable {
     package var range: LSPRange
     package var severity: Severity?
     /// The server's code for the problem, a number or a string.
-    package var code: LSPAny?
+    package var code: JSONValue?
     package var source: String?
     package var message: String
     package var tags: [Tag]?
@@ -36,7 +36,7 @@ package struct LSPDiagnostic: Sendable, Hashable, Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         range = try container.decode(LSPRange.self, forKey: .range)
         severity = try? container.decodeIfPresent(Severity.self, forKey: .severity)
-        code = try? container.decodeIfPresent(LSPAny.self, forKey: .code)
+        code = try? container.decodeIfPresent(JSONValue.self, forKey: .code)
         source = try? container.decodeIfPresent(String.self, forKey: .source)
         message = try container.decode(String.self, forKey: .message)
         // Unknown tag values from newer servers must not drop the whole diagnostic.
@@ -74,8 +74,8 @@ package struct PublishDiagnosticsParams: Sendable, Hashable, Codable {
 /// `LocationLink` is read as its target selection range, falling back to the whole target range.
 package enum DefinitionResult {
     /// Returns the locations in the result, skipping entries without a URI or range.
-    package static func locations(from result: LSPAny) -> [LSPLocation] {
-        let entries: [LSPAny] =
+    package static func locations(from result: JSONValue) -> [LSPLocation] {
+        let entries: [JSONValue] =
             switch result {
             case .array(let items): items
             case .object: [result]
@@ -144,7 +144,7 @@ package struct CompletionTextEdit: Sendable, Hashable {
 /// The original JSON is kept in `raw`: `completionItem/resolve` must get the item back with
 /// fields the client does not model (`data`), and a resolved item is merged over it.
 package struct CompletionItem: Sendable, Hashable, Codable {
-    package private(set) var raw: LSPAny
+    package private(set) var raw: JSONValue
     package private(set) var label = ""
     /// Text right after the label, usually a signature (`labelDetails.detail`).
     package private(set) var labelDetail = ""
@@ -172,7 +172,7 @@ package struct CompletionItem: Sendable, Hashable, Codable {
     package private(set) var isBufferWord = false
 
     /// Reads an item; `nil` when it has no label or its edit ranges are unusable.
-    package init?(json: LSPAny) {
+    package init?(json: JSONValue) {
         raw = json
         fill()
         guard isValid else { return nil }
@@ -186,7 +186,7 @@ package struct CompletionItem: Sendable, Hashable, Codable {
     }
 
     package init(from decoder: any Decoder) throws {
-        let json = try LSPAny(from: decoder)
+        let json = try JSONValue(from: decoder)
         guard let item = CompletionItem(json: json) else {
             throw DecodingError.dataCorrupted(
                 DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Unusable completion item")
@@ -208,7 +208,7 @@ package struct CompletionItem: Sendable, Hashable, Codable {
     }
 
     /// Returns the item with the fields of a `completionItem/resolve` answer laid over it.
-    package func merging(resolved: LSPAny) -> CompletionItem {
+    package func merging(resolved: JSONValue) -> CompletionItem {
         var copy = self
         if case .object(let fields) = resolved, case .object(var base) = raw {
             base.merge(fields) { _, new in new }
@@ -262,12 +262,12 @@ package struct CompletionItem: Sendable, Hashable, Codable {
         command = raw["command"].flatMap { try? $0.decode(LSPCommand.self) }
     }
 
-    private func nonEmpty(_ value: LSPAny?) -> String? {
+    private func nonEmpty(_ value: JSONValue?) -> String? {
         guard let text = value?.stringValue, !text.isEmpty else { return nil }
         return text
     }
 
-    private static func singleLine(_ value: LSPAny?) -> LSPRange? {
+    private static func singleLine(_ value: JSONValue?) -> LSPRange? {
         guard var range = value.flatMap({ try? $0.decode(LSPRange.self) }), range.isSingleLine else { return nil }
         range.end.character = max(range.start.character, range.end.character)
         return range
@@ -289,9 +289,9 @@ package struct CompletionList: Sendable, Hashable {
     ///
     /// `itemDefaults` are merged into each item first: pyright puts `data` there, and resolve
     /// cannot find the item without it.
-    package init(result: LSPAny) {
-        let rawItems: [LSPAny]
-        var defaults: [String: LSPAny] = [:]
+    package init(result: JSONValue) {
+        let rawItems: [JSONValue]
+        var defaults: [String: JSONValue] = [:]
         switch result {
         case .array(let items):
             rawItems = items
@@ -307,7 +307,7 @@ package struct CompletionList: Sendable, Hashable {
         items = rawItems.compactMap { CompletionItem(json: Self.applying(defaults, to: $0)) }
     }
 
-    private static func applying(_ defaults: [String: LSPAny], to item: LSPAny) -> LSPAny {
+    private static func applying(_ defaults: [String: JSONValue], to item: JSONValue) -> JSONValue {
         guard !defaults.isEmpty, case .object(var merged) = item else { return item }
         for key in ["commitCharacters", "insertTextFormat", "insertTextMode", "data"] where merged[key] == nil {
             merged[key] = defaults[key]
@@ -366,7 +366,7 @@ package struct SignatureHint: Sendable, Hashable {
     }
 
     /// Reads a `textDocument/signatureHelp` result; `nil` when there is nothing to show.
-    package init?(result: LSPAny) {
+    package init?(result: JSONValue) {
         let signatures = (result["signatures"]?.arrayValue ?? []).filter { $0.objectValue != nil }
         guard !signatures.isEmpty else { return nil }
         let index = result["activeSignature"]?.intValue ?? 0
@@ -383,7 +383,7 @@ package struct SignatureHint: Sendable, Hashable {
         activeParameter = Self.span(of: active, in: parameters, label: label)
     }
 
-    private static func span(of active: Int, in parameters: [LSPAny], label: String) -> Range<Int>? {
+    private static func span(of active: Int, in parameters: [JSONValue], label: String) -> Range<Int>? {
         let units = label.utf16.count
         if let offsets = parameters[active]["label"]?.arrayValue, offsets.count == 2,
             let start = offsets[0].intValue, let end = offsets[1].intValue

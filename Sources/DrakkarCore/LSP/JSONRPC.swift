@@ -22,7 +22,7 @@ package enum RPCRequestID: Sendable, Hashable, Codable, CustomStringConvertible 
         }
     }
 
-    package var json: LSPAny {
+    package var json: JSONValue {
         switch self {
         case .number(let value): .number(Double(value))
         case .string(let value): .string(value)
@@ -41,9 +41,9 @@ package enum RPCRequestID: Sendable, Hashable, Codable, CustomStringConvertible 
 package struct RPCResponseError: Sendable, Hashable, Codable, Error {
     package var code: Int
     package var message: String
-    package var data: LSPAny?
+    package var data: JSONValue?
 
-    package init(code: Int, message: String, data: LSPAny? = nil) {
+    package init(code: Int, message: String, data: JSONValue? = nil) {
         self.code = code
         self.message = message
         self.data = data
@@ -67,14 +67,14 @@ package struct RPCResponseError: Sendable, Hashable, Codable, Error {
 
 /// One JSON-RPC 2.0 message in either direction.
 package enum RPCMessage: Sendable, Hashable {
-    case request(id: RPCRequestID, method: String, params: LSPAny?)
-    case notification(method: String, params: LSPAny?)
-    case response(id: RPCRequestID, result: Result<LSPAny, RPCResponseError>)
+    case request(id: RPCRequestID, method: String, params: JSONValue?)
+    case notification(method: String, params: JSONValue?)
+    case response(id: RPCRequestID, result: Result<JSONValue, RPCResponseError>)
 
     /// Classifies a decoded message body.
     ///
     /// - Throws: `RPCFrameError.malformedBody` when the body is not a JSON-RPC message.
-    package init(json: LSPAny) throws(RPCFrameError) {
+    package init(json: JSONValue) throws(RPCFrameError) {
         guard json.objectValue != nil else { throw .malformedBody("message is not an object") }
         let id = json["id"].flatMap { try? $0.decode(RPCRequestID.self) }
         let method = json["method"]?.stringValue
@@ -99,8 +99,8 @@ package enum RPCMessage: Sendable, Hashable {
     }
 
     /// The message as a JSON object with `"jsonrpc": "2.0"`.
-    package var json: LSPAny {
-        var object: [String: LSPAny] = ["jsonrpc": "2.0"]
+    package var json: JSONValue {
+        var object: [String: JSONValue] = ["jsonrpc": "2.0"]
         switch self {
         case .request(let id, let method, let params):
             object["id"] = id.json
@@ -113,7 +113,7 @@ package enum RPCMessage: Sendable, Hashable {
             object["id"] = id.json
             switch result {
             case .success(let value): object["result"] = value
-            case .failure(let error): object["error"] = (try? LSPAny(encoding: error)) ?? .null
+            case .failure(let error): object["error"] = (try? JSONValue(encoding: error)) ?? .null
             }
         }
         return .object(object)
@@ -196,9 +196,9 @@ package struct RPCFrameDecoder: Sendable {
     /// - Throws: `RPCFrameError` for a broken header or a body that is not a JSON-RPC message.
     package mutating func nextMessage() throws(RPCFrameError) -> RPCMessage? {
         guard let body = try nextBody() else { return nil }
-        let json: LSPAny
+        let json: JSONValue
         do {
-            json = try JSONDecoder().decode(LSPAny.self, from: body)
+            json = try JSONDecoder().decode(JSONValue.self, from: body)
         } catch {
             throw .malformedBody(String(describing: error))
         }

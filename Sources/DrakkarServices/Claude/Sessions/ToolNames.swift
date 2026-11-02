@@ -66,16 +66,16 @@ enum ToolNames {
 
     static func argument(name: String, input: [String: JSONValue]?) -> String {
         guard let input else { return "" }
-        if let key = argumentKey[name], let value = input[key]?.string {
+        if let key = argumentKey[name], let value = input[key]?.stringValue {
             return value.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         for key in fallbackKeys {
-            if let value = input[key]?.string {
+            if let value = input[key]?.stringValue {
                 return value.trimmingCharacters(in: .whitespacesAndNewlines)
             }
         }
         // Dictionaries have no order; the smallest key keeps the choice stable between runs.
-        let firstString = input.keys.sorted().lazy.compactMap { input[$0]?.string }.first
+        let firstString = input.keys.sorted().lazy.compactMap { input[$0]?.stringValue }.first
         return firstString?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 

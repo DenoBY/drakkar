@@ -26,7 +26,7 @@ final class BacklogToolBroker {
     }
 
     /// Runs backlog tool `tool` for the agent in pane `agentID`.
-    func call(tool: String, arguments: [String: LSPAny], agentID: String) async -> MCPToolResult {
+    func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         let unknown = MCPToolResult.error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
         guard let app, let first = app.place(ofAgent: agentID), first.pane.retirement == nil,
             let backlog = first.project.rootBacklog
@@ -55,7 +55,7 @@ final class BacklogToolBroker {
 
     // MARK: - Reading
 
-    private func list(_ arguments: [String: LSPAny], for caller: Caller) -> MCPToolResult {
+    private func list(_ arguments: [String: JSONValue], for caller: Caller) -> MCPToolResult {
         let filter: BacklogToolArguments.Filter
         switch BacklogToolArguments.filter(arguments) {
         case .success(let read): filter = read
@@ -69,7 +69,7 @@ final class BacklogToolBroker {
         )
     }
 
-    private func get(_ arguments: [String: LSPAny], for caller: Caller) -> MCPToolResult {
+    private func get(_ arguments: [String: JSONValue], for caller: Caller) -> MCPToolResult {
         let number: Int
         switch BacklogToolArguments.number(arguments) {
         case .success(let read): number = read
@@ -80,14 +80,14 @@ final class BacklogToolBroker {
     }
 
     /// A task as the tools show it: `where` names the workspace by its tools name, or `main`.
-    private func json(of task: BacklogTask, for caller: Caller, withBody: Bool) -> LSPAny {
-        var object: [String: LSPAny] = [
+    private func json(of task: BacklogTask, for caller: Caller, withBody: Bool) -> JSONValue {
+        var object: [String: JSONValue] = [
             "number": .number(Double(task.number)),
             "title": .string(task.title),
             "status": .string(BacklogMCPTools.name(of: task.status)),
         ]
         if let label = task.label { object["label"] = .string(label.rawValue) }
-        if !task.projects.isEmpty { object["projects"] = .array(task.projects.map(LSPAny.string)) }
+        if !task.projects.isEmpty { object["projects"] = .array(task.projects.map(JSONValue.string)) }
         if withBody, !task.body.isEmpty { object["body"] = .string(task.body) }
         if let commit = task.commit { object["commit"] = .string(commit) }
         switch task.link {
@@ -107,7 +107,7 @@ final class BacklogToolBroker {
 
     // MARK: - Changes
 
-    private func add(_ arguments: [String: LSPAny], for caller: Caller) async -> MCPToolResult {
+    private func add(_ arguments: [String: JSONValue], for caller: Caller) async -> MCPToolResult {
         let addition: BacklogToolArguments.Addition
         switch BacklogToolArguments.addition(arguments) {
         case .success(let read): addition = read
@@ -136,7 +136,7 @@ final class BacklogToolBroker {
         }
     }
 
-    private func update(_ arguments: [String: LSPAny], for caller: Caller) async -> MCPToolResult {
+    private func update(_ arguments: [String: JSONValue], for caller: Caller) async -> MCPToolResult {
         let update: BacklogToolArguments.Update
         switch BacklogToolArguments.update(arguments) {
         case .success(let read): update = read
@@ -175,7 +175,7 @@ final class BacklogToolBroker {
     }
 
     /// Deletes a task as the user's Delete does: the notice's Undo puts it back where it was.
-    private func delete(_ arguments: [String: LSPAny], for caller: Caller) async -> MCPToolResult {
+    private func delete(_ arguments: [String: JSONValue], for caller: Caller) async -> MCPToolResult {
         let number: Int
         switch BacklogToolArguments.number(arguments) {
         case .success(let read): number = read

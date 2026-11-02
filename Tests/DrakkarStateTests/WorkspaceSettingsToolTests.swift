@@ -19,7 +19,7 @@ struct WorkspaceSettingsToolTests {
         var root: URL { project.project.root }
         var preferences: ProjectPreferences { app.preferences(for: root) }
 
-        func save(_ arguments: [String: LSPAny], agent: String? = nil) async -> MCPToolResult {
+        func save(_ arguments: [String: JSONValue], agent: String? = nil) async -> MCPToolResult {
             await tools.call(
                 tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
                 arguments: arguments,
@@ -234,7 +234,7 @@ struct WorkspaceSettingsToolTests {
         for path in ["notes/todo.md", ".env", "README.md"] { try write(path, "text\n", in: root) }
         try await git(["add", "README.md"], in: root)
         let fixture = try await fixture(root: root)
-        let sync = { (path: String) -> LSPAny in ["path": .string(path), "mode": "sync"] }
+        let sync = { (path: String) -> JSONValue in ["path": .string(path), "mode": "sync"] }
         let result = await fixture.save(["copy": [sync("notes"), sync(".env"), sync("README.md"), sync("missing")]])
         #expect(!result.isError, "\(result.text)")
         let answer = try json(result)
@@ -375,7 +375,7 @@ struct WorkspaceSettingsToolTests {
         for path in [".env", ".local", "own.md"] { try write(path, "text\n", in: root) }
         let fixture = try await fixture(root: root)
         fixture.project.updatePreferences { $0.syncPaths = ["own.md"] }
-        let sync = { (path: String) -> LSPAny in ["path": .string(path), "mode": "sync"] }
+        let sync = { (path: String) -> JSONValue in ["path": .string(path), "mode": "sync"] }
         _ = await fixture.save(["copy": [sync("own.md"), sync(".env")]])
         #expect(fixture.preferences.syncPaths == ["own.md", ".env"])
         #expect(fixture.preferences.pendingLines == [".env"])
@@ -417,7 +417,7 @@ struct WorkspaceSettingsToolTests {
             for path in [".env", "own.md"] { try write(path, "text\n", in: root) }
             let fixture = try await fixture(root: root)
             if config == nil { fixture.project.updatePreferences { $0.syncPaths = ["own.md"] } }
-            let sync = { (path: String) -> LSPAny in ["path": .string(path), "mode": "sync"] }
+            let sync = { (path: String) -> JSONValue in ["path": .string(path), "mode": "sync"] }
             let result = await fixture.save(["copy": [sync("own.md"), sync(".env")]])
             #expect(!result.isError, "\(result.text)")
             let waits =
@@ -610,7 +610,7 @@ struct WorkspaceSettingsToolTests {
         project.updatePreferences { $0.setupCommand = "make mine" }
         await project.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
-        let runFull: [String: LSPAny] = ["workspace": .string(project.toolName(of: workspace)), "full": true]
+        let runFull: [String: JSONValue] = ["workspace": .string(project.toolName(of: workspace)), "full": true]
 
         _ = await fixture.save(["full_setup": "bash .drakkar/db.sh\n"])
         #expect(
@@ -687,8 +687,8 @@ struct WorkspaceSettingsToolTests {
         let fixture = try await fixture(root: try projectFolder())
         await fixture.project.newWorkspace(agent: .claude)
         let workspace = try #require(fixture.project.workspaces.first)
-        let name = LSPAny.string(fixture.project.toolName(of: workspace))
-        let call = { (arguments: [String: LSPAny]) in
+        let name = JSONValue.string(fixture.project.toolName(of: workspace))
+        let call = { (arguments: [String: JSONValue]) in
             await fixture.tools.call(
                 tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
                 arguments: arguments,
@@ -786,7 +786,7 @@ struct WorkspaceSettingsToolTests {
     func plainFolderSettings() async throws {
         let folder = try await folderOnDisk()
         let (disk, root, tools, agent) = (folder.disk, folder.root, folder.tools, folder.agent)
-        func save(_ arguments: [String: LSPAny]) async -> MCPToolResult {
+        func save(_ arguments: [String: JSONValue]) async -> MCPToolResult {
             await tools.call(
                 tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
                 arguments: arguments,
@@ -824,8 +824,8 @@ struct WorkspaceSettingsToolTests {
 
     // MARK: - Helpers
 
-    private func json(_ result: MCPToolResult) throws -> LSPAny {
-        try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+    private func json(_ result: MCPToolResult) throws -> JSONValue {
+        try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
     }
 
     /// A project folder, with `.drakkar/workspace.json` when `config` is given.

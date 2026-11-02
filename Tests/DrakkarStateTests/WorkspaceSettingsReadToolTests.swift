@@ -19,14 +19,14 @@ struct WorkspaceSettingsReadToolTests {
 
         var root: URL { project.project.root }
 
-        func call(_ tool: String, _ arguments: [String: LSPAny] = [:], agent: String? = nil) async -> MCPToolResult {
+        func call(_ tool: String, _ arguments: [String: JSONValue] = [:], agent: String? = nil) async -> MCPToolResult {
             await tools.call(tool: tool, arguments: arguments, agentID: agent ?? mainAgent)
         }
 
-        func read() async throws -> LSPAny {
+        func read() async throws -> JSONValue {
             let result = await call(WorkspaceSettingsMCPTools.workspaceSettings)
             #expect(!result.isError, "\(result.text)")
-            return try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+            return try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
         }
 
         func run(_ workspace: String? = nil, agent: String? = nil) async -> MCPToolResult {
@@ -236,7 +236,7 @@ struct WorkspaceSettingsReadToolTests {
         await fixture.disk.app.trash.purgeWaiting()
 
         let result = await fixture.call(WorkspaceSettingsMCPTools.workspaceSettings)
-        let answer = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        let answer = try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
         #expect(answer["workspaces"]?.arrayValue?.map { $0["workspace"] } == ["search"])
         #expect(answer["last_teardown_of_a_deleted_workspace"]?["workspace"] == "billing")
         let text = fixture.project.withoutFolders(result.text)
@@ -265,7 +265,7 @@ struct WorkspaceSettingsReadToolTests {
 
         let result = await fixture.run("Search")
         #expect(!result.isError, "\(result.text)")
-        let answer = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        let answer = try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
         #expect(answer["workspace"] == "search" && answer["result"] == "succeeded")
         #expect(!fixture.project.withoutFolders(result.text).contains("ws-"), "\(result.text)")
     }
@@ -307,7 +307,7 @@ struct WorkspaceSettingsReadToolTests {
 
         let result = await fixture.run(workspace.name)
         #expect(!result.isError, "\(result.text)")
-        let answer = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        let answer = try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
         let key = workspace.folderName.replacingOccurrences(of: "-", with: "_")
         #expect(answer["output"] == .string("\(key) \(ports.base) \(ports.base)"))
         #expect(answer["result"] == "succeeded" && answer["workspace"] == .string(workspace.name))
@@ -436,7 +436,7 @@ struct WorkspaceSettingsReadToolTests {
             ["workspace": .string(workspace.name), "full": true]
         )
         #expect(!result.isError, "\(result.text)")
-        let answer = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        let answer = try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
         let key = workspace.folderName.replacingOccurrences(of: "-", with: "_")
         #expect(answer["output"] == .string("full \(key) \(ports.base)"))
         #expect(answer["result"] == "succeeded" && answer["full_setup"] == true)
@@ -504,7 +504,7 @@ struct WorkspaceSettingsReadToolTests {
         await fixture.project.stopSetup(at: workspace.path)
         let result = await run.value
         #expect(!result.isError, "\(result.text)")
-        let answer = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        let answer = try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
         #expect(answer["result"] == "stopped by the user in Drakkar before it ended")
         let recorded = try #require(try await fixture.read()["workspaces"]?.arrayValue?.first?["setup"])
         #expect(recorded["result"] == "stopped by the user in Drakkar before it ended")

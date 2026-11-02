@@ -38,7 +38,7 @@ extension WorkspaceSettingsToolBroker {
     /// project with a setup, or the one `project` names. Commands waiting for the user's Allow, or not
     /// approved, are refused before anything is made, and so is a caller in an agent's copy or another
     /// worktree, as for `run_workspace_setup`.
-    func trySetup(_ arguments: [String: LSPAny], for caller: Caller, agentID: String) async -> MCPToolResult {
+    func trySetup(_ arguments: [String: JSONValue], for caller: Caller, agentID: String) async -> MCPToolResult {
         if let unknown = arguments.keys.sorted().first(where: { $0 != "project" }) {
             return .error(
                 "`\(unknown)` is not an argument: \(WorkspaceSettingsMCPTools.tryWorkspaceSetup) takes only project."
@@ -176,7 +176,7 @@ extension WorkspaceSettingsToolBroker {
         case .success(let workspace): model = workspace
         case .failure(let failure): return .error("The trial workspace \(name) was not made: \(failure.message)")
         }
-        var object: [String: LSPAny] = ["workspace": .string(name)]
+        var object: [String: JSONValue] = ["workspace": .string(name)]
         if plan.projects.isEmpty {
             object["setup"] = Self.trialRun(at: model.path, in: store)
         } else {
@@ -198,7 +198,7 @@ extension WorkspaceSettingsToolBroker {
     }
 
     /// The setup run of the trial worktree at `path`, as the run log keeps it.
-    private static func trialRun(at path: URL, in store: ProjectStore) -> LSPAny {
+    private static func trialRun(at path: URL, in store: ProjectStore) -> JSONValue {
         guard let run = store.services.workspaceRuns.lastRuns(in: PathKey.normalized(path))?.setup else {
             return "no run recorded"
         }

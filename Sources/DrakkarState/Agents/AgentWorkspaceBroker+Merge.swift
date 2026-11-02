@@ -9,7 +9,7 @@ extension AgentWorkspaceBroker {
     /// An agent in a workspace merges its own and its child workspaces; the main checkout's agent merges any
     /// workspace of the project. The answer is plain sentences the agent can act on; the user sees Review's
     /// notices.
-    func mergeWorkspace(_ arguments: [String: LSPAny], for info: AgentInfo, agentID: String) async -> MCPToolResult {
+    func mergeWorkspace(_ arguments: [String: JSONValue], for info: AgentInfo, agentID: String) async -> MCPToolResult {
         let workspace: WorkspaceModel
         switch target(of: arguments, for: info, to: .merge) {
         case .workspace(let found): workspace = found
@@ -29,7 +29,7 @@ extension AgentWorkspaceBroker {
     private func mergeGroup(
         _ workspace: WorkspaceModel,
         in review: ReviewStore,
-        arguments: [String: LSPAny],
+        arguments: [String: JSONValue],
         agentID: String
     ) async -> MCPToolResult {
         let title: String?
@@ -86,7 +86,7 @@ extension AgentWorkspaceBroker {
     /// Finds the workspace `arguments` name, the caller's own when they name none, and checks that the
     /// caller may `action` it: an agent in a workspace its own and its child workspaces, the main checkout's
     /// agent any workspace of the project.
-    func target(of arguments: [String: LSPAny], for info: AgentInfo, to action: WorkspaceAction) -> ToolTarget {
+    func target(of arguments: [String: JSONValue], for info: AgentInfo, to action: WorkspaceAction) -> ToolTarget {
         let project = info.project
         let name = arguments["workspace"]?.stringValue?.trimmingCharacters(in: .whitespaces) ?? ""
         let workspace: WorkspaceModel
@@ -126,7 +126,7 @@ extension AgentWorkspaceBroker {
     private func merge(
         _ workspace: WorkspaceModel,
         in review: ReviewStore,
-        arguments: [String: LSPAny],
+        arguments: [String: JSONValue],
         agentID: String
     ) async -> MCPToolResult {
         let deleteAfter = arguments["delete"]?.boolValue ?? false

@@ -27,7 +27,7 @@ final class DrakkarTools: MCPToolHandler {
         await workspaces.instructions(forAgent: agentID)
     }
 
-    func call(tool: String, arguments: [String: LSPAny], agentID: String) async -> MCPToolResult {
+    func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         if FlowMCPTools.names.contains(tool) {
             return await flows.call(tool: tool, arguments: arguments, agentID: agentID)
         }

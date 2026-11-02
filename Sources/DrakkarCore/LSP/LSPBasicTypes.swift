@@ -89,7 +89,7 @@ package struct LSPTextEdit: Sendable, Hashable, Codable {
 package struct LSPCommand: Sendable, Hashable, Codable {
     package var title: String
     package var command: String
-    package var arguments: [LSPAny]?
+    package var arguments: [JSONValue]?
 
     /// The VS Code command that asks the editor to show signature help.
     package static let triggerParameterHints = "editor.action.triggerParameterHints"
@@ -118,7 +118,7 @@ package struct LSPMarkup: Sendable, Hashable, Codable {
             self.init(kind: .plaintext, value: text)
             return
         }
-        let object = try container.decode([String: LSPAny].self)
+        let object = try container.decode([String: JSONValue].self)
         let kind = object["kind"]?.stringValue.flatMap(Kind.init(rawValue:)) ?? .plaintext
         self.init(kind: kind, value: object["value"]?.stringValue ?? "")
     }

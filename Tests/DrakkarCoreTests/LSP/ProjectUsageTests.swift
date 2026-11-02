@@ -930,7 +930,7 @@ struct ProjectUsageTests {
 
     @Test("The flat list of SymbolInformation nests by which declaration holds which")
     func flatSymbols() {
-        func place(_ line: Int, _ start: Int, _ endLine: Int, _ end: Int) -> LSPAny {
+        func place(_ line: Int, _ start: Int, _ endLine: Int, _ end: Int) -> JSONValue {
             [
                 "uri": "file:///a.php",
                 "range": [
@@ -939,7 +939,7 @@ struct ProjectUsageTests {
                 ],
             ]
         }
-        let answer: LSPAny = [
+        let answer: JSONValue = [
             ["name": "Job", "kind": 5, "location": place(1, 0, 9, 1)],
             ["name": "LIMIT", "kind": 14, "location": place(3, 4, 3, 30)],
             ["name": "Other", "kind": 5, "location": place(10, 0, 12, 1)],

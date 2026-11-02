@@ -63,7 +63,7 @@ struct MergeWorkspaceToolTests {
 
     private func merge(
         _ fixture: Fixture,
-        _ arguments: [String: LSPAny],
+        _ arguments: [String: JSONValue],
         by agent: String? = nil
     ) async -> MCPToolResult {
         await fixture.broker.call(
@@ -907,7 +907,7 @@ struct MergeWorkspaceToolTests {
     )
     func childWorkspace() async throws {
         let fixture = try await fixture()
-        let task: LSPAny = ["task": "Do the form", "name": "form", "type": "feature"]
+        let task: JSONValue = ["task": "Do the form", "name": "form", "type": "feature"]
         let made = await fixture.broker.call(
             tool: DrakkarMCPTools.createWorkspaces,
             arguments: ["tasks": [task]],
@@ -949,7 +949,7 @@ struct MergeWorkspaceToolTests {
         #expect(!user.isError, "\(user.text)")
         #expect(!user.text.contains("deletes it on its own"))
 
-        let task: LSPAny = ["task": "Do the form", "name": "form", "type": "feature"]
+        let task: JSONValue = ["task": "Do the form", "name": "form", "type": "feature"]
         let made = await fixture.broker.call(
             tool: DrakkarMCPTools.createWorkspaces,
             arguments: ["tasks": [task]],

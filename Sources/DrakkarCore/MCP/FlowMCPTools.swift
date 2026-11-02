@@ -141,13 +141,13 @@ package enum FlowMCPTools {
         ]
     }
 
-    private static let flowProperty: LSPAny = [
+    private static let flowProperty: JSONValue = [
         "type": "string",
         "description": "The flow's id or name. Omit for this project's flow.",
     ]
 
-    private static var lineSchema: LSPAny {
-        var properties: [String: LSPAny] = [
+    private static var lineSchema: JSONValue {
+        var properties: [String: JSONValue] = [
             "flow": flowProperty,
             "id": [
                 "type": "string",

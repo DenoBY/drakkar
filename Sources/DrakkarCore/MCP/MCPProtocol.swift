@@ -5,16 +5,16 @@ package struct MCPTool: Sendable, Hashable {
     package var name: String
     package var description: String
     /// JSON Schema of the `arguments` object.
-    package var inputSchema: LSPAny
+    package var inputSchema: JSONValue
 
-    package init(name: String, description: String, inputSchema: LSPAny) {
+    package init(name: String, description: String, inputSchema: JSONValue) {
         self.name = name
         self.description = description
         self.inputSchema = inputSchema
     }
 
     /// The entry of `tools/list`.
-    package var json: LSPAny {
+    package var json: JSONValue {
         ["name": .string(name), "description": .string(description), "inputSchema": inputSchema]
     }
 }
@@ -37,8 +37,8 @@ package struct MCPToolResult: Sendable, Hashable {
     }
 
     /// The `result` of `tools/call`.
-    package var json: LSPAny {
-        var object: [String: LSPAny] = ["content": [["type": "text", "text": .string(text)]]]
+    package var json: JSONValue {
+        var object: [String: JSONValue] = ["content": [["type": "text", "text": .string(text)]]]
         if isError { object["isError"] = true }
         return .object(object)
     }
@@ -68,7 +68,7 @@ package enum MCPProtocol {
         /// `tools/list`; answer with ``toolsResponse(id:tools:)``.
         case listTools(id: RPCRequestID)
         /// `tools/call` of a known tool; answer with ``callResponse(id:result:)``.
-        case callTool(id: RPCRequestID, name: String, arguments: [String: LSPAny])
+        case callTool(id: RPCRequestID, name: String, arguments: [String: JSONValue])
     }
 
     /// Reads a POSTed body.
@@ -82,7 +82,7 @@ package enum MCPProtocol {
         knownTools: Set<String> = DrakkarMCPTools.names.union(FlowMCPTools.names)
             .union(WorkspaceSettingsMCPTools.names).union(BacklogMCPTools.names)
     ) -> Step {
-        guard let json = try? JSONDecoder().decode(LSPAny.self, from: body) else {
+        guard let json = try? JSONDecoder().decode(JSONValue.self, from: body) else {
             return .rejected(
                 errorResponse(id: nil, RPCResponseError(code: RPCResponseError.parseError, message: "Parse error"))
             )
@@ -104,7 +104,7 @@ package enum MCPProtocol {
         }
     }
 
-    private static func requestStep(id: RPCRequestID, method: String, params: LSPAny?, knownTools: Set<String>)
+    private static func requestStep(id: RPCRequestID, method: String, params: JSONValue?, knownTools: Set<String>)
         -> Step
     {
         switch method {
@@ -157,7 +157,7 @@ package enum MCPProtocol {
         serverVersion: String,
         instructions: String?
     ) -> Data {
-        var result: [String: LSPAny] = [
+        var result: [String: JSONValue] = [
             "protocolVersion": .string(protocolVersion),
             "capabilities": ["tools": [:]],
             "serverInfo": ["name": .string(serverName), "version": .string(serverVersion)],
@@ -180,11 +180,11 @@ package enum MCPProtocol {
 
     /// A JSON-RPC error response; `id` is `nil` when the request's id could not be read.
     package static func errorResponse(id: RPCRequestID?, _ error: RPCResponseError) -> Data {
-        let errorJSON: LSPAny = ["code": .number(Double(error.code)), "message": .string(error.message)]
+        let errorJSON: JSONValue = ["code": .number(Double(error.code)), "message": .string(error.message)]
         return encode(["jsonrpc": "2.0", "id": id?.json ?? .null, "error": errorJSON])
     }
 
-    private static func response(id: RPCRequestID, result: LSPAny) -> Data {
+    private static func response(id: RPCRequestID, result: JSONValue) -> Data {
         encode(RPCMessage.response(id: id, result: .success(result)).json)
     }
 
@@ -197,7 +197,7 @@ package enum MCPProtocol {
     }
 
     /// Encodes a message; values built from strings, integers and booleans always encode.
-    private static func encode(_ json: LSPAny) -> Data {
+    private static func encode(_ json: JSONValue) -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return (try? encoder.encode(json))

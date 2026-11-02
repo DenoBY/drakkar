@@ -60,7 +60,7 @@ struct DeleteWorkspaceToolTests {
         )
     }
 
-    private func delete(_ fixture: Fixture, _ arguments: [String: LSPAny], by agent: String? = nil) async
+    private func delete(_ fixture: Fixture, _ arguments: [String: JSONValue], by agent: String? = nil) async
         -> MCPToolResult
     {
         await fixture.broker.call(
@@ -261,7 +261,7 @@ struct DeleteWorkspaceToolTests {
     @Test("A workspace's agent deletes its child workspace at once")
     func childWorkspace() async throws {
         let fixture = try await fixture()
-        let task: LSPAny = ["task": "Do the form", "name": "form", "type": "feature"]
+        let task: JSONValue = ["task": "Do the form", "name": "form", "type": "feature"]
         let made = await fixture.broker.call(
             tool: DrakkarMCPTools.createWorkspaces,
             arguments: ["tasks": [task]],

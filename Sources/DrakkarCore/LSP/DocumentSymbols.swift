@@ -61,7 +61,7 @@ package struct DocumentSymbol: Sendable, Hashable {
 
     /// Reads a `documentSymbol` answer: the tree of `DocumentSymbol`s, or the flat list of
     /// `SymbolInformation`, nested here by which declaration holds which.
-    package static func symbols(from result: LSPAny) -> [DocumentSymbol] {
+    package static func symbols(from result: JSONValue) -> [DocumentSymbol] {
         let items = result.arrayValue ?? []
         if items.contains(where: { $0["selectionRange"] != nil }) { return items.compactMap(tree) }
         let flat = items.compactMap { item -> DocumentSymbol? in
@@ -73,7 +73,7 @@ package struct DocumentSymbol: Sendable, Hashable {
         return nested(flat.sorted { ($0.range.start, $1.range.end) < ($1.range.start, $0.range.end) })
     }
 
-    private static func tree(_ item: LSPAny) -> DocumentSymbol? {
+    private static func tree(_ item: JSONValue) -> DocumentSymbol? {
         guard let name = item["name"]?.stringValue, let kind = item["kind"]?.intValue,
             let range = try? item["range"]?.decode(LSPRange.self),
             let selection = try? item["selectionRange"]?.decode(LSPRange.self)
@@ -121,7 +121,7 @@ package struct WorkspaceSymbol: Sendable, Hashable {
     }
 
     /// Reads a `workspace/symbol` answer, skipping entries without a name or kind.
-    package static func symbols(from result: LSPAny) -> [WorkspaceSymbol] {
+    package static func symbols(from result: JSONValue) -> [WorkspaceSymbol] {
         (result.arrayValue ?? []).compactMap { item in
             guard let name = item["name"]?.stringValue, let kind = item["kind"]?.intValue else { return nil }
             let container = item["containerName"]?.stringValue

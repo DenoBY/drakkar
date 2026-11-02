@@ -166,7 +166,7 @@ struct ContentBlock: Sendable, Decodable {
             self.name = name
             argument = ToolNames.argument(name: name, input: input)
             if name == "Write" {
-                writtenContent = input?["content"]?.string
+                writtenContent = input?["content"]?.stringValue
             }
             taskEffect = TaskListEffect(name: name, input: input)
         case "tool_result":

@@ -118,7 +118,7 @@ struct WorkspaceTaskArgumentsTests {
 
     @Test("add_workspace_project without a project, naming no project of the folder or mistyped is refused")
     func addProjectRejected() {
-        func message(_ arguments: [String: LSPAny]) -> String? {
+        func message(_ arguments: [String: JSONValue]) -> String? {
             if case .failure(let error) = AddWorkspaceProjectArguments.parse(arguments, rootProjects: Self.root) {
                 error.message
             } else {
@@ -134,7 +134,7 @@ struct WorkspaceTaskArgumentsTests {
         #expect(message(["project": "api", "workspace": 2]) == "`workspace` must be a string.")
     }
 
-    private func message(of arguments: [String: LSPAny], rootProjects: [String]? = nil) -> String? {
+    private func message(of arguments: [String: JSONValue], rootProjects: [String]? = nil) -> String? {
         if case .failure(let error) = WorkspaceTaskArguments.parse(arguments, rootProjects: rootProjects) {
             error.message
         } else {

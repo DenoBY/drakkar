@@ -30,7 +30,7 @@ struct AgentWorkspaceBrokerTests {
         defer { withExtendedLifetime(setup.harness) {} }
         let result = await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: agent)
         #expect(!result.isError)
-        let info = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        let info = try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
         #expect(info["workspace"] == "ws-3")
         #expect(info["workspace_key"] == "ws_3")
     }
@@ -43,7 +43,7 @@ struct AgentWorkspaceBrokerTests {
         #expect(await eventually { workspace.ports != nil })
         let ports = try #require(workspace.ports)
         let result = await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: agent)
-        let info = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        let info = try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
         #expect(info["ports"]?["base"]?.intValue == ports.base)
         #expect(await broker.instructions(forAgent: agent)?.contains("Its ports are \(ports.label)") == true)
     }
@@ -130,7 +130,7 @@ struct AgentWorkspaceBrokerTests {
         #expect(instructions.contains("The full setup last ran here at \(when): failed with exit status 1."))
 
         let result = await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: agent)
-        let info = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        let info = try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
         #expect(info["full_setup"]?["command"] == "make db\nmake seed")
         #expect(info["full_setup"]?["last_run"]?["exit_status"]?.intValue == 1)
     }

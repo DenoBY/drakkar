@@ -94,7 +94,7 @@ final class WorkspaceSettingsToolBroker {
     }
 
     /// Runs workspace settings tool `tool` for the agent in pane `agentID`.
-    func call(tool: String, arguments: [String: LSPAny], agentID: String) async -> MCPToolResult {
+    func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         guard let app, let place = app.place(ofAgent: agentID), place.pane.retirement == nil else {
             return .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
         }
@@ -121,7 +121,7 @@ final class WorkspaceSettingsToolBroker {
     }
 
     /// `save_workspace_settings`, for the project its arguments name.
-    private func saveTool(_ arguments: [String: LSPAny], app: AppStore, for caller: Caller) async -> MCPToolResult {
+    private func saveTool(_ arguments: [String: JSONValue], app: AppStore, for caller: Caller) async -> MCPToolResult {
         let parsed: WorkspaceSettingsArguments
         switch WorkspaceSettingsArguments.parse(arguments) {
         case .success(let value): parsed = value
@@ -134,7 +134,7 @@ final class WorkspaceSettingsToolBroker {
     }
 
     /// `workspace_settings`: the project's settings, or the folder's summary without `project`.
-    private func readTool(_ arguments: [String: LSPAny], app: AppStore, for caller: Caller) async -> MCPToolResult {
+    private func readTool(_ arguments: [String: JSONValue], app: AppStore, for caller: Caller) async -> MCPToolResult {
         if let unknown = arguments.keys.sorted().first(where: { $0 != "project" }) {
             return .error(
                 "`\(unknown)` is not an argument: \(WorkspaceSettingsMCPTools.workspaceSettings) takes only project."
@@ -246,8 +246,8 @@ final class WorkspaceSettingsToolBroker {
             return .error(Self.text(of: error))
         }
         let note = [saved.note, folderNote].compactMap(\.self).joined(separator: " ")
-        var json: [String: LSPAny] = ["note": .string(note)]
-        if !dropped.isEmpty { json["dropped"] = .array(dropped.map(LSPAny.string)) }
+        var json: [String: JSONValue] = ["note": .string(note)]
+        if !dropped.isEmpty { json["dropped"] = .array(dropped.map(JSONValue.string)) }
         if !saved.waiting.isEmpty {
             json["waiting"] = .array(saved.waiting.map { Self.waitingEntry($0, files: waiting.files[$0.path] ?? []) })
         }
@@ -575,7 +575,7 @@ final class WorkspaceSettingsToolBroker {
     }
 
     /// One line of the answer's `waiting`: the line, and for a copied one its mode and the files git sees.
-    private static func waitingEntry(_ row: CopyRow, files: [String]) -> LSPAny {
+    private static func waitingEntry(_ row: CopyRow, files: [String]) -> JSONValue {
         switch row.mode {
         case .sync:
             return .object(["path": .string(row.path), "reason": .string(waitingReason(sync: row.path))])
@@ -583,7 +583,7 @@ final class WorkspaceSettingsToolBroker {
             return .object([
                 "path": .string(row.path),
                 "mode": .string(row.mode.rawValue),
-                "files": .array(files.map(LSPAny.string)),
+                "files": .array(files.map(JSONValue.string)),
                 "reason": .string(waitingReason(copyFiles: files)),
             ])
         }

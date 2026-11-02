@@ -2,7 +2,7 @@ import DrakkarCore
 import Testing
 
 struct CompletionEditsTests {
-    private func range(_ line: Int, _ start: Int, _ end: Int) -> LSPAny {
+    private func range(_ line: Int, _ start: Int, _ end: Int) -> JSONValue {
         [
             "start": ["line": .number(Double(line)), "character": .number(Double(start))],
             "end": ["line": .number(Double(line)), "character": .number(Double(end))],
@@ -27,7 +27,7 @@ struct CompletionEditsTests {
 
     @Test("The rest of the word is overwritten only when the insertion ends with it")
     func replaceTail() throws {
-        let edit: LSPAny = ["newText": "getName", "insert": range(0, 0, 3), "replace": range(0, 0, 7)]
+        let edit: JSONValue = ["newText": "getName", "insert": range(0, 0, 3), "replace": range(0, 0, 7)]
         let item = try #require(CompletionItem(json: ["label": "getName", "textEdit": edit]))
         let matching = item.insertion(
             current: CaretLine(text: "getName", caret: 3),
@@ -136,12 +136,12 @@ struct CompletionEditsTests {
 
     @Test("Signature help marks the active parameter by offsets or by name")
     func signatureHint() throws {
-        let byOffsets: LSPAny = [
+        let byOffsets: JSONValue = [
             "signatures": [["label": "open(path, mode)", "parameters": [["label": [5, 9]], ["label": [11, 15]]]]],
             "activeParameter": 1,
         ]
         #expect(SignatureHint(result: byOffsets)?.activeParameter == 11..<15)
-        let byName: LSPAny = [
+        let byName: JSONValue = [
             "signatures": [
                 ["label": "x(x, y)", "parameters": [["label": "x"], ["label": "y"]], "activeParameter": 0]
             ],

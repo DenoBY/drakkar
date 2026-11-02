@@ -13,7 +13,7 @@ extension WorkspaceSettingsToolBroker {
     /// setup is then only refused). The full setup runs only in a workspace whose setup ended well
     /// (``ProjectStore/fullSetupBlock(at:)``). The answer comes when the command ends, or after
     /// ``setupAnswerLimit`` with a line that it still runs.
-    func runSetup(_ arguments: [String: LSPAny], for caller: Caller) async -> MCPToolResult {
+    func runSetup(_ arguments: [String: JSONValue], for caller: Caller) async -> MCPToolResult {
         let asked: (full: Bool, project: String?)
         switch Self.runArguments(in: arguments) {
         case .success(let value): asked = value
@@ -97,7 +97,7 @@ extension WorkspaceSettingsToolBroker {
         }
         switch await wait(for: runs) {
         case .ended(let runs):
-            var object: [String: LSPAny] = [
+            var object: [String: JSONValue] = [
                 "workspace": .string(id), "projects": .array(runs.map { Self.facts(of: $0, full: full) }),
             ]
             if full { object["full_setup"] = true }
@@ -138,7 +138,7 @@ extension WorkspaceSettingsToolBroker {
     }
 
     /// One project's run of a workspace of several repositories, for the agent.
-    private static func facts(of entry: GroupSetupRun, full: Bool) -> LSPAny {
+    private static func facts(of entry: GroupSetupRun, full: Bool) -> JSONValue {
         guard let run = entry.run else {
             return ["project": .string(entry.project), "result": "did not run: its worktree went away"]
         }
@@ -237,8 +237,9 @@ extension WorkspaceSettingsToolBroker {
     }
 
     /// Whether `arguments` ask for the full setup, and the project they name, or what is wrong with them.
-    private static func runArguments(in arguments: [String: LSPAny]) -> Result<(full: Bool, project: String?), Refusal>
-    {
+    private static func runArguments(
+        in arguments: [String: JSONValue]
+    ) -> Result<(full: Bool, project: String?), Refusal> {
         let known: Set = ["workspace", "full", "project"]
         if let unknown = arguments.keys.sorted().first(where: { !known.contains($0) }) {
             return .failure(

@@ -21,7 +21,7 @@ package protocol MCPToolHandler: Sendable {
     ///   - arguments: The `arguments` object as the agent sent it, unchecked.
     ///   - agentID: The pane id from `X-Drakkar-Agent`.
     /// - Returns: The result; an unknown pane or bad arguments give an error result for the agent.
-    func call(tool: String, arguments: [String: LSPAny], agentID: String) async -> MCPToolResult
+    func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult
 }
 
 /// The tool handler, set once the app store is ready and read by every connection.

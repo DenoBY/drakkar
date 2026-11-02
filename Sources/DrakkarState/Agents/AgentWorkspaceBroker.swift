@@ -122,7 +122,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         return lines
     }
 
-    func call(tool: String, arguments: [String: LSPAny], agentID: String) async -> MCPToolResult {
+    func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         guard let info = info(forAgent: agentID) else {
             return .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
         }
@@ -220,8 +220,8 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         "No workspace \(name) in \(project.project.name); list_workspaces shows the workspaces by name."
     }
 
-    private func workspaceInfo(_ info: AgentInfo) async -> LSPAny {
-        var object: [String: LSPAny] = [
+    private func workspaceInfo(_ info: AgentInfo) async -> JSONValue {
+        var object: [String: JSONValue] = [
             "workspace": .string(info.workspaceName),
             "project": .string(info.project.project.name),
             "project_root": .string(WorkspaceEnvironment.path(of: info.project.project.root)),
@@ -252,9 +252,9 @@ final class AgentWorkspaceBroker: MCPToolHandler {
     }
 
     /// The project's full setup command and its last run in the caller's workspace; `nil` without one.
-    private func fullSetupFacts(of info: AgentInfo) -> [String: LSPAny]? {
+    private func fullSetupFacts(of info: AgentInfo) -> [String: JSONValue]? {
         guard let command = info.project.workspaceSettings().fullSetup else { return nil }
-        var object: [String: LSPAny] = ["command": .string(command)]
+        var object: [String: JSONValue] = ["command": .string(command)]
         let runs = info.project.services.workspaceRuns.lastRuns(in: PathKey.normalized(info.workspace.path))
         if let run = runs?.fullSetup { object["last_run"] = .object(WorkspaceSettingsToolBroker.facts(ofSetup: run)) }
         if info.project.runsFullSetup(at: info.workspace.path) { object["now"] = "running" }
@@ -265,11 +265,11 @@ final class AgentWorkspaceBroker: MCPToolHandler {
     ///
     /// Each unreadable file comes with its side, absolute path and why. Nothing for main, a workspace that
     /// does not sync its agent files, or one whose files were all read.
-    private func agentFilesFacts(of info: AgentInfo) async -> [String: LSPAny] {
+    private func agentFilesFacts(of info: AgentInfo) async -> [String: JSONValue] {
         guard !info.workspace.isMain, info.workspace.syncsAgentFiles else { return [:] }
         switch await info.project.agentFilesSummary(of: info.workspace) {
         case .read(let summary) where !summary.unreadable.isEmpty:
-            let files = summary.unreadable.map { file -> LSPAny in
+            let files = summary.unreadable.map { file -> JSONValue in
                 [
                     "side": .string(file.side.rawValue),
                     "path": .string(WorkspaceEnvironment.path(of: file.folder.appending(path: file.path))),
@@ -284,7 +284,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         }
     }
 
-    static func text(of json: LSPAny) -> String {
+    static func text(of json: JSONValue) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         // Strings, numbers, arrays and objects only: encoding cannot fail.

@@ -235,7 +235,7 @@ struct DrakkarFolderTests {
 
     // MARK: - Helpers
 
-    private func save(_ arguments: [String: LSPAny], in fixture: Fixture) async -> MCPToolResult {
+    private func save(_ arguments: [String: JSONValue], in fixture: Fixture) async -> MCPToolResult {
         let pane = fixture.project.newTab(.claude).orderedPanes[0]
         return await DrakkarTools(app: fixture.app).call(
             tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
@@ -244,8 +244,8 @@ struct DrakkarFolderTests {
         )
     }
 
-    private func decode(_ result: MCPToolResult) throws -> LSPAny {
-        try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+    private func decode(_ result: MCPToolResult) throws -> JSONValue {
+        try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
     }
 
     private func write(_ path: String, _ text: String, in root: URL) throws {

@@ -50,7 +50,7 @@ package struct WorkspaceEdit: Sendable, Hashable {
     /// `documentChanges` wins, as the specification asks of a client that declares it; its order is
     /// the order of the steps. `changes` has no order of its own, so its documents go by URI.
     /// - Returns: `nil` for anything but an object.
-    package init?(json: LSPAny) {
+    package init?(json: JSONValue) {
         guard json.objectValue != nil else { return nil }
         if let steps = json["documentChanges"]?.arrayValue, !steps.isEmpty {
             changes = steps.compactMap(Self.change(fromStep:))
@@ -64,7 +64,7 @@ package struct WorkspaceEdit: Sendable, Hashable {
     /// Whether there is nothing to do.
     package var isEmpty: Bool { changes.isEmpty }
 
-    private static func change(fromStep step: LSPAny) -> Change? {
+    private static func change(fromStep step: JSONValue) -> Change? {
         guard let kind = step["kind"]?.stringValue else {
             guard let uri = step["textDocument"]?["uri"]?.stringValue else {
                 return .unsupported(kind: "edit", uri: nil)
@@ -84,7 +84,7 @@ package struct WorkspaceEdit: Sendable, Hashable {
 
     /// A document's replacements; one the client cannot read makes the whole document unsupported,
     /// since the rest of them alone would leave it half changed.
-    private static func textChange(uri: DocumentURI, edits: LSPAny) -> Change? {
+    private static func textChange(uri: DocumentURI, edits: JSONValue) -> Change? {
         guard let list = edits.arrayValue else { return .unsupported(kind: "edit", uri: uri) }
         guard !list.isEmpty else { return nil }
         let read = list.compactMap { try? $0.decode(LSPTextEdit.self) }

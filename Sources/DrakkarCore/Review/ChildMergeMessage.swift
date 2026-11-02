@@ -51,7 +51,7 @@ package struct ChildMergeMessage: Sendable, Hashable {
     /// - Parameter argument: The tool's `title` argument.
     /// - Returns: The title trimmed, `nil` when it is absent or blank and the default stays; an error for
     ///   anything but one line of at most ``titleLimit`` characters.
-    package static func title(from argument: LSPAny?) -> Result<String?, TitleError> {
+    package static func title(from argument: JSONValue?) -> Result<String?, TitleError> {
         guard let argument, argument != .null else { return .success(nil) }
         guard let raw = argument.stringValue else {
             return .failure(TitleError(message: "`title` must be a string. Nothing was merged."))

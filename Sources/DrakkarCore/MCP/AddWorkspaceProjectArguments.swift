@@ -20,7 +20,7 @@ package struct AddWorkspaceProjectArguments: Sendable, Hashable {
     /// - Returns: The project as the folder spells it, in any case, and the workspace; or what is wrong,
     ///   with the folder's projects when the project is missing or unknown.
     package static func parse(
-        _ arguments: [String: LSPAny],
+        _ arguments: [String: JSONValue],
         rootProjects: [String]
     ) -> Result<AddWorkspaceProjectArguments, WorkspaceTaskArguments.ParseError> {
         let known = WorkspaceTaskArguments.list(rootProjects)

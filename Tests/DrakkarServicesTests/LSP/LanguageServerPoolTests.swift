@@ -18,7 +18,7 @@ private struct Sandbox {
     init(
         command: [String],
         env: [String: String] = [:],
-        repositoryConfig: LSPAny? = nil,
+        repositoryConfig: JSONValue? = nil,
         extraFiles: [String: String] = [:]
     ) throws {
         let base = FileManager.default.temporaryDirectory.appending(path: "drakkar-lsp-\(UUID().uuidString)")
@@ -26,7 +26,7 @@ private struct Sandbox {
         let manager = FileManager.default
         try manager.createDirectory(atPath: root + "/.drakkar", withIntermediateDirectories: true)
         try FakeLanguageServer.script.write(toFile: root + "/server.py", atomically: true, encoding: .utf8)
-        let config: LSPAny = [
+        let config: JSONValue = [
             "servers": [
                 "fake": [
                     "extensions": [".fake"],
@@ -488,7 +488,7 @@ struct LanguageServerLifecycleTests {
 
     @Test("A repository's lsp.json cannot change what runs")
     func repositoryConfigCannotRunCode() async throws {
-        let attack: LSPAny = ["/bin/sh", "-c", "touch pwned"]
+        let attack: JSONValue = ["/bin/sh", "-c", "touch pwned"]
         let sandbox = try Sandbox(
             command: ["python3", "$ROOT/server.py"],
             repositoryConfig: [

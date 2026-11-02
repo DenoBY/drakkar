@@ -17,7 +17,7 @@ struct GroupAgentToolsTests {
         /// The pane of the main checkout's agent.
         let agent: String
 
-        func call(_ tool: String, _ arguments: [String: LSPAny] = [:], agent: String? = nil) async -> MCPToolResult {
+        func call(_ tool: String, _ arguments: [String: JSONValue] = [:], agent: String? = nil) async -> MCPToolResult {
             await broker.call(tool: tool, arguments: arguments, agentID: agent ?? self.agent)
         }
     }
@@ -31,17 +31,17 @@ struct GroupAgentToolsTests {
         return Fixture(disk: disk, root: root, broker: AgentWorkspaceBroker(app: disk.app), agent: pane.agentID)
     }
 
-    private func json(_ result: MCPToolResult) throws -> LSPAny {
+    private func json(_ result: MCPToolResult) throws -> JSONValue {
         let firstLine = result.text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
-        return try JSONDecoder().decode(LSPAny.self, from: Data(firstLine.utf8))
+        return try JSONDecoder().decode(JSONValue.self, from: Data(firstLine.utf8))
     }
 
-    private static func task(_ name: String, projects: [String], base: String? = nil) -> LSPAny {
-        var task: [String: LSPAny] = [
+    private static func task(_ name: String, projects: [String], base: String? = nil) -> JSONValue {
+        var task: [String: JSONValue] = [
             "task": .string("Do \(name)"),
             "name": .string(name),
             "type": "feature",
-            "projects": .array(projects.map(LSPAny.string)),
+            "projects": .array(projects.map(JSONValue.string)),
         ]
         if let base { task["base"] = .string(base) }
         return .object(task)
@@ -328,7 +328,7 @@ struct GroupAgentToolsTests {
             agentID: fixture.agent
         )
         #expect(!result.isError, "\(result.text)")
-        let answer = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        let answer = try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
         #expect(answer["folder"]?["name"] == "ivroshe")
         #expect(answer["guide"] == nil)
         let projects = try #require(answer["projects"]?.arrayValue)
@@ -346,7 +346,7 @@ struct GroupAgentToolsTests {
             arguments: ["project": "web"],
             agentID: fixture.agent
         )
-        let settings = try JSONDecoder().decode(LSPAny.self, from: Data(web.text.utf8))
+        let settings = try JSONDecoder().decode(JSONValue.self, from: Data(web.text.utf8))
         #expect(settings["settings"]?["setup"] == "echo ran >> runs.txt")
         #expect(settings["workspaces"]?.arrayValue?.first?["setup"]?["result"] == "succeeded")
     }

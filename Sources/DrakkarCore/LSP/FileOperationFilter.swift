@@ -25,7 +25,7 @@ package struct FileOperationFilter: Sendable, Hashable {
     /// Reads one entry of `filters`.
     ///
     /// A kind it does not know covers both; `nil` without a glob.
-    package init?(json: LSPAny) {
+    package init?(json: JSONValue) {
         guard let pattern = json["pattern"], let glob = pattern["glob"]?.stringValue else { return nil }
         self.init(
             scheme: json["scheme"]?.stringValue,

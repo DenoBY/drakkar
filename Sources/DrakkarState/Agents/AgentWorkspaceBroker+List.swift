@@ -29,14 +29,14 @@ extension AgentWorkspaceBroker {
         let entries = listed.map { model, relation in
             var object = facts(of: model, in: project, for: info)
             object["relation"] = .string(relation.rawValue)
-            return LSPAny.object(object)
+            return JSONValue.object(object)
         }
         return MCPToolResult(text: Self.text(of: .array(entries)))
     }
 
     /// `workspace_status`: the facts of one workspace of the caller's project, with its line counts,
     /// its setup's error and its agent's last status.
-    func workspaceStatus(_ arguments: [String: LSPAny], for info: AgentInfo) -> MCPToolResult {
+    func workspaceStatus(_ arguments: [String: JSONValue], for info: AgentInfo) -> MCPToolResult {
         guard let name = arguments["workspace"]?.stringValue?.trimmingCharacters(in: .whitespaces), !name.isEmpty
         else { return .error("`workspace` is required: a workspace's name as list_workspaces gives it.") }
         let project = info.project
@@ -70,8 +70,8 @@ extension AgentWorkspaceBroker {
 
     /// What is known of a workspace still being created: its worktree exists, files are copied or its
     /// setup runs, and its agent has not started.
-    private static func facts(ofCreating pending: PendingWorkspace) -> LSPAny {
-        var object: [String: LSPAny] = [
+    private static func facts(ofCreating pending: PendingWorkspace) -> JSONValue {
+        var object: [String: JSONValue] = [
             "workspace": .string(ProjectStore.toolName(of: pending)),
             "status": "setting_up",
             "created_by": .string(pending.createdBy.rawValue),
@@ -86,9 +86,12 @@ extension AgentWorkspaceBroker {
     /// What the models know of a workspace: branch, task, who made it, its agent, commits, changes,
     /// setup, whether it is merged and, once its work ended, its agent's last report; shown to the agent
     /// that created the workspace, the report counts as given to it.
-    private func facts(of workspace: WorkspaceModel, in project: ProjectStore, for info: AgentInfo) -> [String: LSPAny]
-    {
-        var object: [String: LSPAny] = [
+    private func facts(
+        of workspace: WorkspaceModel,
+        in project: ProjectStore,
+        for info: AgentInfo
+    ) -> [String: JSONValue] {
+        var object: [String: JSONValue] = [
             "workspace": .string(project.toolName(of: workspace)),
             "path": .string(WorkspaceEnvironment.path(of: workspace.path)),
             "created_by": .string(workspace.createdBy.rawValue),

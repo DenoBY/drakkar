@@ -4,11 +4,11 @@ import Testing
 
 @Suite("Workspace settings tool arguments")
 struct WorkspaceSettingsArgumentsTests {
-    private func parsed(_ arguments: [String: LSPAny]) throws -> WorkspaceSettingsArguments {
+    private func parsed(_ arguments: [String: JSONValue]) throws -> WorkspaceSettingsArguments {
         try WorkspaceSettingsArguments.parse(arguments).get()
     }
 
-    private func failure(_ arguments: [String: LSPAny]) -> String? {
+    private func failure(_ arguments: [String: JSONValue]) -> String? {
         if case .failure(let error) = WorkspaceSettingsArguments.parse(arguments) { return error.message }
         return nil
     }

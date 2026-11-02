@@ -39,18 +39,18 @@ struct AgentWorkspaceToolsTests {
     private func call(
         _ fixture: Fixture,
         _ tool: String,
-        _ arguments: [String: LSPAny] = [:],
+        _ arguments: [String: JSONValue] = [:],
         agent: String? = nil
     ) async -> MCPToolResult {
         await fixture.broker.call(tool: tool, arguments: arguments, agentID: agent ?? fixture.agent)
     }
 
-    private func json(_ result: MCPToolResult) throws -> LSPAny {
+    private func json(_ result: MCPToolResult) throws -> JSONValue {
         let firstLine = result.text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
-        return try JSONDecoder().decode(LSPAny.self, from: Data(firstLine.utf8))
+        return try JSONDecoder().decode(JSONValue.self, from: Data(firstLine.utf8))
     }
 
-    private static func task(_ name: String, type: String = "feature", task: String? = nil) -> LSPAny {
+    private static func task(_ name: String, type: String = "feature", task: String? = nil) -> JSONValue {
         ["task": .string(task ?? "Do \(name)"), "name": .string(name), "type": .string(type)]
     }
 
@@ -135,7 +135,7 @@ struct AgentWorkspaceToolsTests {
         )
         #expect(!result.isError, "\(result.text)")
         let entries = try #require(try json(result).arrayValue)
-        let made: Set<LSPAny> = ["created", "setting_up"]
+        let made: Set<JSONValue> = ["created", "setting_up"]
         #expect(
             entries.map { $0["status"].map(made.contains) } == [false, false, false, false, false, true, false, true]
         )
@@ -181,7 +181,7 @@ struct AgentWorkspaceToolsTests {
     @Test("The same create_workspaces again, as after a dropped connection, gets the same children")
     func retry() async throws {
         let fixture = try await parentOnDisk()
-        let tasks: [String: LSPAny] = ["tasks": [Self.task("login-form"), Self.task("token-refresh", type: "fix")]]
+        let tasks: [String: JSONValue] = ["tasks": [Self.task("login-form"), Self.task("token-refresh", type: "fix")]]
         let first = await call(fixture, DrakkarMCPTools.createWorkspaces, tasks)
         let again = await call(fixture, DrakkarMCPTools.createWorkspaces, tasks)
         await created(fixture)
@@ -247,8 +247,8 @@ struct AgentWorkspaceToolsTests {
     @Test("A create_workspaces that made nothing is not kept: the same call again tries again")
     func failedCallIsRetried() async throws {
         let fixture = try await parentOnDisk()
-        let task: LSPAny = ["task": "Do form", "name": "form", "type": "feature", "base": "later-base"]
-        let tasks: [String: LSPAny] = ["tasks": [task]]
+        let task: JSONValue = ["task": "Do form", "name": "form", "type": "feature", "base": "later-base"]
+        let tasks: [String: JSONValue] = ["tasks": [task]]
         let failed = await call(fixture, DrakkarMCPTools.createWorkspaces, tasks)
         #expect(failed.isError)
         await created(fixture)
@@ -265,7 +265,7 @@ struct AgentWorkspaceToolsTests {
         let fixture = try await parentOnDisk()
         try await fixture.disk.git("branch", "-m", "main", "trunk", in: fixture.disk.repo())
         await fixture.project.refreshGit()
-        let task: LSPAny = ["task": "Do form", "name": "form", "type": "feature", "base": "main"]
+        let task: JSONValue = ["task": "Do form", "name": "form", "type": "feature", "base": "main"]
         let result = await call(fixture, DrakkarMCPTools.createWorkspaces, ["tasks": [task]])
         #expect(!result.isError, "\(result.text)")
         await created(fixture)
@@ -277,7 +277,7 @@ struct AgentWorkspaceToolsTests {
     @Test("The same create_workspaces after its child was removed says removed, not created")
     func repeatedCallAfterRemoval() async throws {
         let fixture = try await parentOnDisk()
-        let tasks: [String: LSPAny] = ["tasks": [Self.task("form")]]
+        let tasks: [String: JSONValue] = ["tasks": [Self.task("form")]]
         _ = await call(fixture, DrakkarMCPTools.createWorkspaces, tasks)
         await created(fixture)
         let child = try #require(fixture.project.children(of: fixture.parent).first)
@@ -334,7 +334,7 @@ struct AgentWorkspaceToolsTests {
     @Test("In a single repository projects and add_workspace_project are refused")
     func projectsOnlyInSeveral() async throws {
         let fixture = try await parentOnDisk()
-        let task: LSPAny = ["task": "x", "name": "form", "type": "feature", "projects": ["repo"]]
+        let task: JSONValue = ["task": "x", "name": "form", "type": "feature", "projects": ["repo"]]
         let create = await call(fixture, DrakkarMCPTools.createWorkspaces, ["tasks": [task]])
         #expect(create.isError)
         #expect(create.text.hasPrefix("tasks[0].projects is only for a project of several repositories"))
@@ -356,7 +356,7 @@ struct AgentWorkspaceToolsTests {
         await project.members[1].refreshGit()
         let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
         let broker = AgentWorkspaceBroker(app: disk.app)
-        func call(_ tool: String, _ arguments: [String: LSPAny] = [:]) async -> MCPToolResult {
+        func call(_ tool: String, _ arguments: [String: JSONValue] = [:]) async -> MCPToolResult {
             await broker.call(tool: tool, arguments: arguments, agentID: pane.agentID)
         }
         let api = WorkspaceEnvironment.path(of: disk.repo("ivroshe/api"))

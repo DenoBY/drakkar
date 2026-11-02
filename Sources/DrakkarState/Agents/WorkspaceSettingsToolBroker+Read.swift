@@ -7,7 +7,7 @@ extension WorkspaceSettingsToolBroker {
     /// and teardown run of each workspace; nothing changes.
     func readSettings(app: AppStore, for caller: Caller) async -> MCPToolResult {
         let project = caller.project
-        var json: [String: LSPAny] = [
+        var json: [String: JSONValue] = [
             "settings": .object(await settingsFacts(of: project, app: app)),
             "workspaces": .array(
                 project.workspaces.map { workspace in .object(lastRuns(of: workspace, in: project)) }
@@ -26,15 +26,15 @@ extension WorkspaceSettingsToolBroker {
     /// of its worktree in each workspace; nothing changes.
     func readFolderSummary(app: AppStore, for caller: Caller) async -> MCPToolResult {
         let folder = caller.place
-        var json: [String: LSPAny] = [:]
+        var json: [String: JSONValue] = [:]
         if !folder.repository.isGit {
             var own = await settingsFacts(of: folder, app: app)
             own["name"] = .string(folder.project.name)
             json["folder"] = .object(own)
         }
-        var projects: [LSPAny] = []
+        var projects: [JSONValue] = []
         for (place, root) in folder.repository.projects.enumerated() {
-            var object: [String: LSPAny] = [
+            var object: [String: JSONValue] = [
                 "project": .string(root.name),
                 "place": .number(Double(place)),
                 "ports": .string(Self.portsLine(place: place)),
@@ -48,7 +48,7 @@ extension WorkspaceSettingsToolBroker {
             let copy = await store.copyAwaitingAllow().map(\.line)
             // Read after the awaits: the settings are those of now.
             let settings = store.workspaceSettings()
-            object["setup"] = settings.setup.map(LSPAny.string) ?? .null
+            object["setup"] = settings.setup.map(JSONValue.string) ?? .null
             object["commands"] = .string(Self.commandsState(of: settings))
             let preferences = app.preferences(for: root.path)
             if let waiting = Self.waitingForAllow(of: settings, preferences: preferences, sync: sync, copy: copy) {
@@ -77,13 +77,13 @@ extension WorkspaceSettingsToolBroker {
 
     /// The last setup of the worktree of the project at `root` in each workspace of the folder `folder` that
     /// holds it, by the workspace's name.
-    private func memberRuns(of root: URL, store: ProjectStore, in folder: ProjectStore) -> [LSPAny] {
-        folder.workspaceGroups.compactMap { group -> LSPAny? in
+    private func memberRuns(of root: URL, store: ProjectStore, in folder: ProjectStore) -> [JSONValue] {
+        folder.workspaceGroups.compactMap { group -> JSONValue? in
             guard let member = group.member(of: root) else { return nil }
             let folderKey = PathKey.normalized(group.folder)
             let name = folder.workspaces.first { PathKey.normalized($0.path) == folderKey }.map(folder.toolName(of:))
             let runs = store.services.workspaceRuns.lastRuns(in: PathKey.normalized(member.worktree))
-            var object: [String: LSPAny] = [
+            var object: [String: JSONValue] = [
                 "workspace": .string(name ?? group.name),
                 "setup": runs?.setup.map { .object(Self.facts(ofSetup: $0)) } ?? "no run recorded",
             ]
@@ -94,7 +94,7 @@ extension WorkspaceSettingsToolBroker {
 
     /// Where the settings are kept, the commands and whether they run, the copy list with its modes, what
     /// Drakkar brings itself, and what waits for the user's Allow.
-    private func settingsFacts(of project: ProjectStore, app: AppStore) async -> [String: LSPAny] {
+    private func settingsFacts(of project: ProjectStore, app: AppStore) async -> [String: JSONValue] {
         let folder = await project.drakkarFolder()
         let sharing = await project.workspaceFileSharing()
         var settings = project.workspaceSettings()
@@ -114,9 +114,9 @@ extension WorkspaceSettingsToolBroker {
     }
 
     /// What one workspace's last setup, full setup and teardown came to, as the log keeps them.
-    private func lastRuns(of workspace: WorkspaceModel, in project: ProjectStore) -> [String: LSPAny] {
+    private func lastRuns(of workspace: WorkspaceModel, in project: ProjectStore) -> [String: JSONValue] {
         let runs = project.services.workspaceRuns.lastRuns(in: PathKey.normalized(workspace.path))
-        var object: [String: LSPAny] = [
+        var object: [String: JSONValue] = [
             "workspace": .string(project.toolName(of: workspace)),
             "setup": runs?.setup.map { .object(Self.facts(ofSetup: $0)) } ?? "no run recorded",
         ]
@@ -131,7 +131,7 @@ extension WorkspaceSettingsToolBroker {
     }
 
     /// One setup run for the agent, as ``facts(of:)`` gives it; a stopped setup says who stopped it.
-    static func facts(ofSetup run: WorkspaceCommandRun) -> [String: LSPAny] {
+    static func facts(ofSetup run: WorkspaceCommandRun) -> [String: JSONValue] {
         var object = facts(of: run)
         // Nothing but the user stops a setup: Stop setup on its row, or Delete.
         if run.result == .cancelled { object["result"] = "stopped by the user in Drakkar before it ended" }
@@ -139,8 +139,8 @@ extension WorkspaceSettingsToolBroker {
     }
 
     /// One run for the agent: command, outcome, exit status, start, duration and the end of the output.
-    static func facts(of run: WorkspaceCommandRun) -> [String: LSPAny] {
-        var object: [String: LSPAny] = [
+    static func facts(of run: WorkspaceCommandRun) -> [String: JSONValue] {
+        var object: [String: JSONValue] = [
             "command": .string(run.command),
             "result": .string(run.summary),
             "started": .string(run.started.formatted(Date.ISO8601FormatStyle(timeZone: .current))),
@@ -165,14 +165,14 @@ extension WorkspaceSettingsToolBroker {
         folder: DrakkarFolderFiles,
         sharing: WorkspaceFileSharing,
         lines: CopyListFacts
-    ) -> [String: LSPAny] {
+    ) -> [String: JSONValue] {
         let inFile = settings.source == .repoFile
         let list = settings.copyList
-        var object: [String: LSPAny] = [
+        var object: [String: JSONValue] = [
             "stored_in": .string(storedIn(inFile: inFile, sharing: sharing)),
-            "setup": settings.setup.map(LSPAny.string) ?? .null,
-            "full_setup": settings.fullSetup.map(LSPAny.string) ?? .null,
-            "teardown": settings.teardown.map(LSPAny.string) ?? .null,
+            "setup": settings.setup.map(JSONValue.string) ?? .null,
+            "full_setup": settings.fullSetup.map(JSONValue.string) ?? .null,
+            "teardown": settings.teardown.map(JSONValue.string) ?? .null,
             "copy": .array(list.rows.map { entry(of: $0, lines: lines) }),
             "copy_read_from": .string(
                 inFile
@@ -197,10 +197,10 @@ extension WorkspaceSettingsToolBroker {
         preferences: ProjectPreferences,
         sync: [String],
         copy: [String]
-    ) -> [String: LSPAny]? {
-        var object: [String: LSPAny] = [:]
-        if !sync.isEmpty { object["sync"] = .array(sync.map(LSPAny.string)) }
-        if !copy.isEmpty { object["copy"] = .array(copy.map(LSPAny.string)) }
+    ) -> [String: JSONValue]? {
+        var object: [String: JSONValue] = [:]
+        if !sync.isEmpty { object["sync"] = .array(sync.map(JSONValue.string)) }
+        if !copy.isEmpty { object["copy"] = .array(copy.map(JSONValue.string)) }
         guard let pending = settings.pending else { return object.isEmpty ? nil : object }
         let inFile = settings.source == .repoFile
         let waiting = preferences.pendingCommands?.waiting ?? []
@@ -228,8 +228,8 @@ extension WorkspaceSettingsToolBroker {
 
     /// One line of the copy list: its path and mode, why a synced one is not synced, and what of a copied one
     /// waits.
-    private static func entry(of row: CopyRow, lines: CopyListFacts) -> LSPAny {
-        var object: [String: LSPAny] = ["path": .string(row.path), "mode": .string(row.mode.rawValue)]
+    private static func entry(of row: CopyRow, lines: CopyListFacts) -> JSONValue {
+        var object: [String: JSONValue] = ["path": .string(row.path), "mode": .string(row.mode.rawValue)]
         if row.mode == .copy, lines.awaitsAllow(copyLine: row.path) {
             object["note"] = .string(waitingReason(copyFiles: lines.visiblePaths(copyLine: row.path)))
         } else if row.mode == .sync, lines.awaitsAllow(row.path) {
@@ -242,7 +242,7 @@ extension WorkspaceSettingsToolBroker {
     }
 
     /// The presets synced without an entry, and those the user removed; a listed one is in "copy".
-    private static func presets(of list: WorkspaceCopyList) -> [LSPAny] {
+    private static func presets(of list: WorkspaceCopyList) -> [JSONValue] {
         let implicit = Set(list.implicitPresets.map(\.path))
         return list.presets.compactMap { preset in
             let state: String
@@ -262,8 +262,9 @@ extension WorkspaceSettingsToolBroker {
     }
 
     /// What reaches every workspace without the copy list: `.drakkar/`.
-    private static func brought(folder: DrakkarFolderFiles, inFile: Bool, sharing: WorkspaceFileSharing) -> [LSPAny] {
-        var lines: [LSPAny] = []
+    private static func brought(folder: DrakkarFolderFiles, inFile: Bool, sharing: WorkspaceFileSharing) -> [JSONValue]
+    {
+        var lines: [JSONValue] = []
         let scripts = folder.scripts.joined(separator: ", ")
         if folder.isCarried(inProjectFile: inFile, keptLocal: sharing == .keptLocal) {
             lines.append(.string(".drakkar/ (\(scripts)): kept out of git, copied into every workspace and agent copy"))

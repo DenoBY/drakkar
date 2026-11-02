@@ -32,7 +32,7 @@ package struct FlowLineArguments: Sendable, Hashable {
     ///
     /// - Parameter arguments: The call's `arguments` as the agent sent them.
     /// - Returns: The arguments, or what is wrong with them.
-    package static func parse(_ arguments: [String: LSPAny]) -> Result<FlowLineArguments, FlowToolArgumentError> {
+    package static func parse(_ arguments: [String: JSONValue]) -> Result<FlowLineArguments, FlowToolArgumentError> {
         let known = Set(["flow", "id", "kind", "title", "enabled", "text"] + FlowMCPTools.lineFieldKeys)
         if let unknown = arguments.keys.sorted().first(where: { !known.contains($0) }) {
             return .failure(FlowToolArgumentError("`\(unknown)` is not a field of a flow line."))
@@ -163,7 +163,7 @@ package struct FlowLineArguments: Sendable, Hashable {
     }
 
     /// Reads every argument that is a string: `flow`, `id`, `text` and the header values.
-    private mutating func readStrings(_ arguments: [String: LSPAny]) throws(FlowToolArgumentError) {
+    private mutating func readStrings(_ arguments: [String: JSONValue]) throws(FlowToolArgumentError) {
         for key in ["flow", "id", "kind", "title", "text"] + FlowMCPTools.lineFieldKeys where key != "time-limit" {
             guard let value = arguments[key], !value.isNull else { continue }
             guard let string = value.stringValue else { throw FlowToolArgumentError("`\(key)` must be a string.") }
@@ -203,7 +203,7 @@ package struct FlowSaveArguments: Sendable, Hashable {
     }
 
     /// Reads the arguments of a `flow_save` call.
-    package static func parse(_ arguments: [String: LSPAny]) -> Result<FlowSaveArguments, FlowToolArgumentError> {
+    package static func parse(_ arguments: [String: JSONValue]) -> Result<FlowSaveArguments, FlowToolArgumentError> {
         guard let actionText = arguments["action"]?.stringValue, let action = Action(rawValue: actionText) else {
             return .failure(FlowToolArgumentError("`action` must be create, rename or duplicate."))
         }
@@ -243,7 +243,7 @@ package struct FlowSetArguments: Sendable, Hashable {
     }
 
     /// Reads the arguments of a `flow_set_save` call.
-    package static func parse(_ arguments: [String: LSPAny]) -> Result<FlowSetArguments, FlowToolArgumentError> {
+    package static func parse(_ arguments: [String: JSONValue]) -> Result<FlowSetArguments, FlowToolArgumentError> {
         let known: Set = ["flow", "set", "name", "about", "enabled"]
         if let unknown = arguments.keys.sorted().first(where: { !known.contains($0) }) {
             return .failure(FlowToolArgumentError("`\(unknown)` is not a field of a set."))
@@ -272,7 +272,7 @@ package struct FlowSetArguments: Sendable, Hashable {
 
 extension FlowSetArguments {
     /// The string argument `key`, `nil` when it is absent or null.
-    private static func string(_ key: String, in arguments: [String: LSPAny]) throws(FlowToolArgumentError)
+    private static func string(_ key: String, in arguments: [String: JSONValue]) throws(FlowToolArgumentError)
         -> String?
     {
         guard let value = arguments[key], !value.isNull else { return nil }
@@ -286,7 +286,7 @@ package enum FlowToolArguments {
     /// The `flow` argument; `nil` when it is absent or empty.
     ///
     /// - Throws: `FlowToolArgumentError` when it is not a string.
-    package static func flow(_ arguments: [String: LSPAny]) throws(FlowToolArgumentError) -> String? {
+    package static func flow(_ arguments: [String: JSONValue]) throws(FlowToolArgumentError) -> String? {
         guard let value = arguments["flow"], !value.isNull else { return nil }
         guard let string = value.stringValue else { throw FlowToolArgumentError("`flow` must be a string.") }
         return trimmed(string)
@@ -295,7 +295,7 @@ package enum FlowToolArguments {
     /// A required string argument.
     ///
     /// - Throws: `FlowToolArgumentError` when it is missing, empty or not a string.
-    package static func required(_ key: String, in arguments: [String: LSPAny]) throws(FlowToolArgumentError)
+    package static func required(_ key: String, in arguments: [String: JSONValue]) throws(FlowToolArgumentError)
         -> String
     {
         guard let value = trimmed(arguments[key]?.stringValue) else {

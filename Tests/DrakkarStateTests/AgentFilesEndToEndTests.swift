@@ -336,7 +336,7 @@ struct AgentFilesEndToEndTests {
 
     /// What `workspace_info` answers the shell pane of `workspace`, or of a new one in main.
     private func workspaceInfo(of workspace: WorkspaceModel, in disk: DiskWorkspaces, project: ProjectStore)
-        async throws -> LSPAny
+        async throws -> JSONValue
     {
         let pane =
             workspace.isMain
@@ -346,7 +346,7 @@ struct AgentFilesEndToEndTests {
         let broker = AgentWorkspaceBroker(app: disk.app)
         let result = await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: agent)
         #expect(!result.isError)
-        return try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        return try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
     }
 
     @Test("A record that cannot be read keeps the base last read of it, and Carry now says it could not be read")

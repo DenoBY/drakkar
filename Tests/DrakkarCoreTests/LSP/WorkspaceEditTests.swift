@@ -9,7 +9,7 @@ struct WorkspaceEditTests {
         """#
 
     private func parse(_ json: String) throws -> WorkspaceEdit {
-        try #require(WorkspaceEdit(json: JSONDecoder().decode(LSPAny.self, from: Data(json.utf8))))
+        try #require(WorkspaceEdit(json: JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))))
     }
 
     private func edit(_ line: Int, _ start: Int, _ end: Int, _ text: String) -> LSPTextEdit {
@@ -160,7 +160,7 @@ struct WorkspaceEditTests {
     @Test("A rename encodes the way the server reads it, with paths percent encoded")
     func renameEncoding() throws {
         let params = RenameFilesParams(files: [FileRename(oldPath: "/my project/a b.ts", newPath: "/my project/c.ts")])
-        let json = try LSPAny(encoding: params)
+        let json = try JSONValue(encoding: params)
         #expect(
             json == [
                 "files": [
@@ -183,7 +183,7 @@ struct WorkspaceEditTests {
     func serverCapabilities() throws {
         let capabilities = ServerCapabilities(
             json: try JSONDecoder().decode(
-                LSPAny.self,
+                JSONValue.self,
                 from: Data(
                     #"""
                     {"workspace":{"fileOperations":{"willRename":{"filters":[

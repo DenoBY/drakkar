@@ -20,7 +20,8 @@ extension AgentWorkspaceBroker {
     /// the statuses still in progress, when the caller's folder holds uncommitted changes a line says
     /// the new workspaces start without them, and in a project never set up a line says what they did
     /// not get.
-    func createWorkspaces(_ arguments: [String: LSPAny], for info: AgentInfo, agentID: String) async -> MCPToolResult {
+    func createWorkspaces(_ arguments: [String: JSONValue], for info: AgentInfo, agentID: String) async -> MCPToolResult
+    {
         guard app?.settings.agentsCanCreateWorkspaces ?? false else { return .error(Self.creationOff) }
         let tasks: [WorkspaceTaskArguments]
         switch await checkedTasks(arguments, in: info.project) {
@@ -60,7 +61,7 @@ extension AgentWorkspaceBroker {
         var text = Self.text(of: .array(entries))
         let made = states.contains(where: \.isMade)
         // By what the entries say: a creation the call still follows may have ended since, and shows `created`.
-        let inProgress: Set<LSPAny> = ["setting_up", "waiting_for_setup_approval"]
+        let inProgress: Set<JSONValue> = ["setting_up", "waiting_for_setup_approval"]
         if entries.contains(where: { $0["status"].map(inProgress.contains) == true }) {
             text += "\n" + Self.inProgressNote
         }
@@ -82,7 +83,7 @@ extension AgentWorkspaceBroker {
 
     /// Reads the tasks of a `create_workspaces` call and checks the backlog tasks they name.
     private func checkedTasks(
-        _ arguments: [String: LSPAny],
+        _ arguments: [String: JSONValue],
         in project: ProjectStore
     ) async -> Result<[WorkspaceTaskArguments], TasksRefusal> {
         switch WorkspaceTaskArguments.parse(arguments, rootProjects: Self.rootProjects(of: project)) {
@@ -101,7 +102,7 @@ extension AgentWorkspaceBroker {
     private func notSetUpNotes(
         in project: ProjectStore,
         chosen: [String],
-        made entries: [LSPAny],
+        made entries: [JSONValue],
         by agent: AgentKind
     ) async -> [String] {
         let stores = Self.rootProjects(of: project) == nil ? [project] : Self.chosenStores(chosen, in: project)
@@ -136,7 +137,7 @@ extension AgentWorkspaceBroker {
     private func notSetUpNote(
         in project: ProjectStore,
         window: ProjectStore,
-        made entries: [LSPAny],
+        made entries: [JSONValue],
         by agent: AgentKind
     ) async -> String? {
         guard !project.isWorkspaceSetUp else { return nil }
@@ -231,7 +232,7 @@ extension AgentWorkspaceBroker {
     /// One task's object: `{workspace, branch, path, status, project?}`, `workspace` being its
     /// name in the tools, or
     /// `{status: failed, error}`.
-    private func entry(of state: CreationCall.State, caller: ProjectStore) -> LSPAny {
+    private func entry(of state: CreationCall.State, caller: ProjectStore) -> JSONValue {
         switch state {
         case .added(let added):
             let key = PathKey.normalized(added.path)
@@ -240,7 +241,7 @@ extension AgentWorkspaceBroker {
             let status =
                 made.map { Self.status(of: $0, stage: added.project.agentStage(of: $0), in: added.project) }
                 ?? (added.waitsForApproval ? "waiting_for_setup_approval" : "setting_up")
-            var object: [String: LSPAny] = [
+            var object: [String: JSONValue] = [
                 "workspace": .string(added.name),
                 "branch": .string(added.branch),
                 "path": .string(WorkspaceEnvironment.path(of: added.path)),
@@ -257,7 +258,7 @@ extension AgentWorkspaceBroker {
                 store.workspaces.first { PathKey.normalized($0.path) == key }.map { (store: store, workspace: $0) }
             }.first
             let store = listed?.store
-            var object: [String: LSPAny] = [
+            var object: [String: JSONValue] = [
                 "workspace": .string(listed.map { $0.store.toolName(of: $0.workspace) } ?? child.name),
                 "branch": .string(child.branch),
                 "path": .string(WorkspaceEnvironment.path(of: child.workspace.path)),

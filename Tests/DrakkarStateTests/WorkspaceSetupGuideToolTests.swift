@@ -14,7 +14,7 @@ struct WorkspaceSetupGuideToolTests {
     private func guide(
         in disk: DiskWorkspaces,
         folder: URL,
-        arguments: [String: LSPAny] = [:]
+        arguments: [String: JSONValue] = [:]
     ) async throws -> (result: MCPToolResult, instructions: String?) {
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(folder)

@@ -17,7 +17,7 @@ struct FlowToolBrokerTests {
 
         var flows: FlowsStore { harness.store.flows }
 
-        func call(_ tool: String, _ arguments: [String: LSPAny] = [:], agent: String? = nil) async -> MCPToolResult {
+        func call(_ tool: String, _ arguments: [String: JSONValue] = [:], agent: String? = nil) async -> MCPToolResult {
             await tools.call(tool: tool, arguments: arguments, agentID: agent ?? self.agent)
         }
     }
@@ -44,8 +44,8 @@ struct FlowToolBrokerTests {
         return Fixture(harness: harness, project: project, tools: DrakkarTools(app: harness.store), agent: pane.agentID)
     }
 
-    private func json(_ result: MCPToolResult) throws -> LSPAny {
-        try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+    private func json(_ result: MCPToolResult) throws -> JSONValue {
+        try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
     }
 
     @Test("Both tool sets are listed and each call goes to its own broker")
@@ -214,7 +214,7 @@ struct FlowToolBrokerTests {
     func staleAllow() async throws {
         let fixture = try await fixture()
         let save =
-            ["kind": "message-command", "title": "Say hi", "about": "Says hi"] as [String: LSPAny]
+            ["kind": "message-command", "title": "Say hi", "about": "Says hi"] as [String: JSONValue]
         _ = await fixture.call(FlowMCPTools.flowLineSave, save.merging(["text": "swift test"]) { $1 })
         let first = try #require(fixture.flows.notices.last)
         #expect(first.awaitsAllow)

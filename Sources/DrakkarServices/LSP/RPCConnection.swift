@@ -5,7 +5,7 @@ import os
 /// A notification from the server.
 struct RPCNotification: Sendable {
     var method: String
-    var params: LSPAny?
+    var params: JSONValue?
 }
 
 /// The write side of a connection, usable without an actor hop.
@@ -48,12 +48,12 @@ final class RPCOutbox: Sendable {
 /// task consumes the transport continuously and hands them to `notifications`.
 actor RPCConnection {
     /// Answers a server request that is not in the acknowledge table; `nil` means "method not found".
-    typealias RequestHandler = @Sendable (_ method: String, _ params: LSPAny?) -> LSPAny?
+    typealias RequestHandler = @Sendable (_ method: String, _ params: JSONValue?) -> JSONValue?
 
     /// Server requests that need only an empty answer.
     ///
     /// Without one, gopls and intelephense wait forever and silently stop indexing.
-    static let acknowledged: [String: LSPAny] = [
+    static let acknowledged: [String: JSONValue] = [
         "window/workDoneProgress/create": .null,
         "client/registerCapability": .null,
         "client/unregisterCapability": .null,
@@ -77,7 +77,7 @@ actor RPCConnection {
 
     private struct Pending {
         var method: String
-        var continuation: CheckedContinuation<LSPAny, any Error>
+        var continuation: CheckedContinuation<JSONValue, any Error>
         var timeout: Task<Void, Never>?
     }
 
@@ -112,7 +112,7 @@ actor RPCConnection {
     ///   - timeout: How long to wait; on expiry the request is cancelled on the server too.
     /// - Returns: The `result` member of the response.
     /// - Throws: `LSPError`, or `CancellationError` when the task was cancelled.
-    func request(_ method: String, params: LSPAny?, timeout: Duration?) async throws -> LSPAny {
+    func request(_ method: String, params: JSONValue?, timeout: Duration?) async throws -> JSONValue {
         if let closedReason { throw closedReason }
         nextID += 1
         let id = RPCRequestID.number(nextID)
@@ -140,7 +140,7 @@ actor RPCConnection {
     /// Enqueues a notification without waiting, in call order relative to other sends.
     ///
     /// - Throws: `LSPError` when the connection is closed or the parameters cannot be encoded.
-    nonisolated func notify(_ method: String, params: LSPAny?) throws {
+    nonisolated func notify(_ method: String, params: JSONValue?) throws {
         try outbox.send(.notification(method: method, params: params))
     }
 
@@ -203,7 +203,7 @@ actor RPCConnection {
         case .notification(let method, let params):
             notificationSink.yield(RPCNotification(method: method, params: params))
         case .request(let id, let method, let params):
-            let result: Result<LSPAny, RPCResponseError>
+            let result: Result<JSONValue, RPCResponseError>
             if let answer = Self.acknowledged[method] {
                 result = .success(answer)
             } else if let answer = handleRequest(method, params) {

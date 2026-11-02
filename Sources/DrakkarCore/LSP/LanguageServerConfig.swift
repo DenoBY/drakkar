@@ -92,9 +92,9 @@ package struct LanguageServerConfig: Sendable, Hashable, Codable {
     /// Files that mark a project root.
     package var roots: [String]?
     package var rootsMode: RootsMode?
-    package var initializationOptions: LSPAny?
+    package var initializationOptions: JSONValue?
     /// Answer to `workspace/configuration`, also sent once in `didChangeConfiguration`.
-    package var settings: LSPAny?
+    package var settings: JSONValue?
     package var env: [String: String]?
     /// Custom notification a server sends when indexing starts, for servers without `$/progress`.
     package var busyNotification: String?
@@ -114,8 +114,8 @@ package struct LanguageServerConfig: Sendable, Hashable, Codable {
         install: LanguageServerInstall? = nil,
         roots: [String]? = nil,
         rootsMode: RootsMode? = nil,
-        initializationOptions: LSPAny? = nil,
-        settings: LSPAny? = nil,
+        initializationOptions: JSONValue? = nil,
+        settings: JSONValue? = nil,
         env: [String: String]? = nil,
         busyNotification: String? = nil,
         readyNotification: String? = nil,
@@ -218,8 +218,8 @@ package struct LanguageServerSpec: Sendable, Hashable {
     package var install: LanguageServerInstall?
     package var roots: [String]
     package var rootsMode: RootsMode
-    package var initializationOptions: LSPAny?
-    package var settings: LSPAny?
+    package var initializationOptions: JSONValue?
+    package var settings: JSONValue?
     package var env: [String: String]
     package var busyNotification: String?
     package var readyNotification: String?
@@ -280,7 +280,7 @@ package struct PlaceholderValues: Sendable, Hashable {
 
     /// Expands placeholders in every string of a JSON value; a string that expands to nothing
     /// is dropped, so an unset `${env:LICENCE}` does not send an empty key.
-    package func expand(_ value: LSPAny) -> LSPAny? {
+    package func expand(_ value: JSONValue) -> JSONValue? {
         switch value {
         case .string(let text):
             let expanded = expand(text)

@@ -23,7 +23,7 @@ struct BacklogToolBrokerTests {
             get throws { try #require(project.rootBacklog) }
         }
 
-        func call(_ tool: String, _ arguments: [String: LSPAny] = [:], from pane: PaneModel? = nil) async
+        func call(_ tool: String, _ arguments: [String: JSONValue] = [:], from pane: PaneModel? = nil) async
             -> MCPToolResult
         {
             await tools.call(tool: tool, arguments: arguments, agentID: (pane ?? mainPane).agentID)
@@ -47,9 +47,9 @@ struct BacklogToolBrokerTests {
         )
     }
 
-    private func json(_ result: MCPToolResult) throws -> LSPAny {
+    private func json(_ result: MCPToolResult) throws -> JSONValue {
         let line = result.text.split(separator: "\n").last.map(String.init) ?? ""
-        return try JSONDecoder().decode(LSPAny.self, from: Data(line.utf8))
+        return try JSONDecoder().decode(JSONValue.self, from: Data(line.utf8))
     }
 
     private func add(

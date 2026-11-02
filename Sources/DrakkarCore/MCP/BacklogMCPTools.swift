@@ -29,13 +29,13 @@ package enum BacklogMCPTools {
     private static let statuses = BacklogStatus.allCases.map(name(of:))
     private static let labels = BacklogLabel.allCases.map(\.rawValue)
 
-    private static let numberProperty: LSPAny = [
+    private static let numberProperty: JSONValue = [
         "type": "integer",
         "minimum": 1,
         "description": "The task's number, 12 for task #12.",
     ]
 
-    private static let projectsProperty: LSPAny = [
+    private static let projectsProperty: JSONValue = [
         "type": "array",
         "items": ["type": "string"],
         "description": .string(
@@ -56,8 +56,8 @@ package enum BacklogMCPTools {
                 inputSchema: [
                     "type": "object",
                     "properties": [
-                        "status": ["type": "string", "enum": .array(statuses.map(LSPAny.string))],
-                        "label": ["type": "string", "enum": .array(labels.map(LSPAny.string))],
+                        "status": ["type": "string", "enum": .array(statuses.map(JSONValue.string))],
+                        "label": ["type": "string", "enum": .array(labels.map(JSONValue.string))],
                         "project": [
                             "type": "string",
                             "description": "Only in a project of several repositories: tasks of this project.",
@@ -92,7 +92,7 @@ package enum BacklogMCPTools {
                                 "The description in Markdown: steps, context, file:line paths, what done means."
                             ),
                         ],
-                        "label": ["type": "string", "enum": .array(labels.map(LSPAny.string))],
+                        "label": ["type": "string", "enum": .array(labels.map(JSONValue.string))],
                         "projects": projectsProperty,
                     ],
                     "required": ["title"],
@@ -112,12 +112,12 @@ package enum BacklogMCPTools {
                     "type": "object",
                     "properties": [
                         "number": numberProperty,
-                        "status": ["type": "string", "enum": .array(statuses.map(LSPAny.string))],
+                        "status": ["type": "string", "enum": .array(statuses.map(JSONValue.string))],
                         "title": ["type": "string"],
                         "body": ["type": "string", "description": "The new description in Markdown."],
                         "label": [
                             "type": ["string", "null"],
-                            "enum": .array(labels.map(LSPAny.string) + [.null]),
+                            "enum": .array(labels.map(JSONValue.string) + [.null]),
                             "description": "The label; null clears it.",
                         ],
                         "projects": projectsProperty,
@@ -189,7 +189,7 @@ package enum BacklogToolArguments {
     /// Reads the task's number: `12`, or `"12"` and `"#12"` as agents write it.
     ///
     /// - Returns: The number, or what is wrong with it.
-    package static func number(_ arguments: [String: LSPAny]) -> Result<Int, ParseError> {
+    package static func number(_ arguments: [String: JSONValue]) -> Result<Int, ParseError> {
         let value = arguments["number"]
         let number =
             value?.intValue
@@ -203,7 +203,7 @@ package enum BacklogToolArguments {
     /// Reads the filters of `backlog_list`.
     ///
     /// - Returns: The filters, or what is wrong with them.
-    package static func filter(_ arguments: [String: LSPAny]) -> Result<Filter, ParseError> {
+    package static func filter(_ arguments: [String: JSONValue]) -> Result<Filter, ParseError> {
         var filter = Filter()
         switch status(arguments["status"]) {
         case .success(let status): filter.status = status
@@ -220,7 +220,7 @@ package enum BacklogToolArguments {
     /// Reads the arguments of `backlog_add`.
     ///
     /// - Returns: The new task's fields, or what is wrong with them.
-    package static func addition(_ arguments: [String: LSPAny]) -> Result<Addition, ParseError> {
+    package static func addition(_ arguments: [String: JSONValue]) -> Result<Addition, ParseError> {
         guard let title = WorkspaceTaskArguments.text(arguments["title"]) else {
             return .failure(ParseError("`title` is required: one line saying what is to be done."))
         }
@@ -235,7 +235,7 @@ package enum BacklogToolArguments {
     /// Reads the arguments of `backlog_update`.
     ///
     /// - Returns: The change, or what is wrong with it.
-    package static func update(_ arguments: [String: LSPAny]) -> Result<Update, ParseError> {
+    package static func update(_ arguments: [String: JSONValue]) -> Result<Update, ParseError> {
         let number: Int
         switch self.number(arguments) {
         case .success(let read): number = read
@@ -267,7 +267,7 @@ package enum BacklogToolArguments {
     private static let projectsError = ParseError("`projects` must be an array of project names.")
 
     /// The status `value` names; `nil` when it is absent.
-    private static func status(_ value: LSPAny?) -> Result<BacklogStatus?, ParseError> {
+    private static func status(_ value: JSONValue?) -> Result<BacklogStatus?, ParseError> {
         guard let value, !value.isNull else { return .success(nil) }
         let names = BacklogStatus.allCases.map(BacklogMCPTools.name(of:))
         guard let text = value.stringValue,
@@ -277,7 +277,7 @@ package enum BacklogToolArguments {
     }
 
     /// The label `value` names: `nil` when it is absent, `.some(nil)` for `null` or an empty string.
-    private static func label(_ value: LSPAny?) -> Result<BacklogLabel??, ParseError> {
+    private static func label(_ value: JSONValue?) -> Result<BacklogLabel??, ParseError> {
         guard let value else { return .success(nil) }
         if value.isNull || value.stringValue?.isEmpty == true { return .success(.some(nil)) }
         guard let label = value.stringValue.flatMap({ BacklogLabel(rawValue: $0.lowercased()) }) else {
@@ -286,7 +286,7 @@ package enum BacklogToolArguments {
         return .success(label)
     }
 
-    private static func projects(_ value: LSPAny?) -> Result<[String]?, ParseError> {
+    private static func projects(_ value: JSONValue?) -> Result<[String]?, ParseError> {
         guard let value, !value.isNull else { return .success(nil) }
         guard let items = value.arrayValue, items.allSatisfy({ $0.stringValue != nil }) else {
             return .failure(projectsError)

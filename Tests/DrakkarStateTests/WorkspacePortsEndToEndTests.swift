@@ -314,8 +314,8 @@ struct WorkspacePortsEndToEndTests {
         try await store.write(marker, in: workspace)
     }
 
-    private func decode(_ result: MCPToolResult) throws -> LSPAny {
+    private func decode(_ result: MCPToolResult) throws -> JSONValue {
         #expect(!result.isError)
-        return try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        return try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
     }
 }

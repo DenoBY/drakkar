@@ -160,7 +160,7 @@ struct SemanticTokensTests {
 
     @Test("Capabilities: a legend only from a server that colours whole documents")
     func capabilities() {
-        let full: LSPAny = [
+        let full: JSONValue = [
             "semanticTokensProvider": [
                 "full": ["delta": true], "legend": ["tokenTypes": ["function"], "tokenModifiers": ["declaration"]],
             ]
@@ -169,7 +169,7 @@ struct SemanticTokensTests {
             ServerCapabilities(json: full).semanticTokensLegend
                 == SemanticTokensLegend(tokenTypes: ["function"], tokenModifiers: ["declaration"])
         )
-        let rangeOnly: LSPAny = [
+        let rangeOnly: JSONValue = [
             "semanticTokensProvider": ["range": true, "legend": ["tokenTypes": [], "tokenModifiers": []]]
         ]
         #expect(ServerCapabilities(json: rangeOnly).semanticTokensLegend == nil)

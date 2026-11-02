@@ -25,11 +25,11 @@ package struct InitializeParams: Sendable, Hashable, Codable {
     package var rootUri: DocumentURI
     package var rootPath: String
     package var workspaceFolders: [WorkspaceFolder]
-    package var initializationOptions: LSPAny?
-    package var capabilities: LSPAny
+    package var initializationOptions: JSONValue?
+    package var capabilities: JSONValue
 
     /// Makes the parameters for a project root with the capabilities Drakkar's editor supports.
-    package init(processId: Int?, root: String, initializationOptions: LSPAny?) {
+    package init(processId: Int?, root: String, initializationOptions: JSONValue?) {
         self.processId = processId
         clientInfo = ClientInfo(name: "Drakkar")
         rootUri = DocumentURI(path: root)
@@ -41,7 +41,7 @@ package struct InitializeParams: Sendable, Hashable, Codable {
     }
 
     /// What the editor can do with server answers.
-    package static let clientCapabilities: LSPAny = [
+    package static let clientCapabilities: JSONValue = [
         "general": ["positionEncodings": ["utf-16"]],
         "window": ["workDoneProgress": true],
         "workspace": [
@@ -149,11 +149,11 @@ package struct ServerCapabilities: Sendable, Hashable, Decodable {
     package init() {}
 
     package init(from decoder: any Decoder) throws {
-        self.init(json: try LSPAny(from: decoder))
+        self.init(json: try JSONValue(from: decoder))
     }
 
     /// Reads the capabilities object of an `initialize` result, ignoring fields it does not know.
-    package init(json: LSPAny) {
+    package init(json: JSONValue) {
         if let encoding = json["positionEncoding"]?.stringValue.flatMap(PositionEncoding.init(rawValue:)) {
             positionEncoding = encoding
         }
@@ -193,15 +193,15 @@ package struct ServerCapabilities: Sendable, Hashable, Decodable {
         didRenameFilters = Self.filters(fileOperations?["didRename"])
     }
 
-    private static func filters(_ registration: LSPAny?) -> [FileOperationFilter] {
+    private static func filters(_ registration: JSONValue?) -> [FileOperationFilter] {
         (registration?["filters"]?.arrayValue ?? []).compactMap(FileOperationFilter.init(json:))
     }
 
-    private static func characters(_ value: LSPAny?) -> [String] {
+    private static func characters(_ value: JSONValue?) -> [String] {
         (value?.arrayValue ?? []).compactMap(\.stringValue).filter { !$0.isEmpty }
     }
 
-    private static func isProvided(_ value: LSPAny?) -> Bool {
+    private static func isProvided(_ value: JSONValue?) -> Bool {
         guard let value else { return false }
         return value.boolValue ?? (value.objectValue != nil)
     }
@@ -357,6 +357,6 @@ package struct ProgressParams: Sendable, Hashable, Codable {
         package var percentage: Double?
     }
 
-    package var token: LSPAny
+    package var token: JSONValue
     package var value: Value
 }

@@ -63,48 +63,6 @@ package struct JSONLineSplitter: Sendable {
     }
 }
 
-/// A JSON value of any shape, for fields whose type varies between versions of the writer.
-package enum JSONValue: Sendable, Hashable, Decodable {
-    case string(String)
-    case number(Double)
-    case bool(Bool)
-    case array([JSONValue])
-    case object([String: JSONValue])
-    case null
-
-    package init(from decoder: any Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        if container.decodeNil() {
-            self = .null
-        } else if let value = try? container.decode(Bool.self) {
-            self = .bool(value)
-        } else if let value = try? container.decode(Double.self) {
-            self = .number(value)
-        } else if let value = try? container.decode(String.self) {
-            self = .string(value)
-        } else if let value = try? container.decode([JSONValue].self) {
-            self = .array(value)
-        } else {
-            self = .object(try container.decode([String: JSONValue].self))
-        }
-    }
-
-    /// The value when it is a string.
-    package var string: String? {
-        if case .string(let value) = self { value } else { nil }
-    }
-
-    /// The value as text: strings as is, numbers and booleans printed, other shapes `nil`.
-    package var text: String? {
-        switch self {
-        case .string(let value): value
-        case .number(let value): Int(exactly: value).map(String.init) ?? String(value)
-        case .bool(let value): String(value)
-        case .array, .object, .null: nil
-        }
-    }
-}
-
 /// Coding key for any field name, so records can be read field by field.
 package struct AnyKey: CodingKey {
     package var stringValue: String

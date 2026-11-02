@@ -15,7 +15,7 @@ struct MCPServerTests {
             "You are \(agentID)."
         }
 
-        func call(tool: String, arguments: [String: LSPAny], agentID: String) async -> MCPToolResult {
+        func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
             MCPToolResult(text: "\(tool) for \(agentID)")
         }
     }
@@ -26,7 +26,7 @@ struct MCPServerTests {
         token: String? = "t0k",
         agent: String? = "pane-1",
         method: String = "POST"
-    ) async throws -> (status: Int, json: LSPAny?) {
+    ) async throws -> (status: Int, json: JSONValue?) {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.httpBody = method == "POST" ? Data(body.utf8) : nil
@@ -34,8 +34,8 @@ struct MCPServerTests {
         request.setValue(token, forHTTPHeaderField: "X-Drakkar-Token")
         request.setValue(agent, forHTTPHeaderField: "X-Drakkar-Agent")
         let (data, response) = try await URLSession.shared.data(for: request)
-        // Not `nil`: LSPAny takes a nil literal as JSON null.
-        let json: LSPAny? = data.isEmpty ? .none : try JSONDecoder().decode(LSPAny.self, from: data)
+        // Not `nil`: JSONValue takes a nil literal as JSON null.
+        let json: JSONValue? = data.isEmpty ? .none : try JSONDecoder().decode(JSONValue.self, from: data)
         return ((response as? HTTPURLResponse)?.statusCode ?? 0, json)
     }
 

@@ -11,11 +11,11 @@ struct FlowToolArgumentsTests {
         kind: .role(FlowRole(callItFor: "Reviewing the diff", instructions: "List real problems.", model: .sonnet))
     )
 
-    private func parsed(_ arguments: [String: LSPAny]) throws -> FlowLineArguments {
+    private func parsed(_ arguments: [String: JSONValue]) throws -> FlowLineArguments {
         try FlowLineArguments.parse(arguments).get()
     }
 
-    private func failure(_ arguments: [String: LSPAny]) -> String? {
+    private func failure(_ arguments: [String: JSONValue]) -> String? {
         if case .failure(let error) = FlowLineArguments.parse(arguments) { return error.message }
         return nil
     }
@@ -199,7 +199,7 @@ struct FlowToolArgumentsTests {
 
     @Test("flow_set_save: a new set needs a name; fields are checked for shape")
     func setArguments() throws {
-        func failure(_ arguments: [String: LSPAny]) -> String? {
+        func failure(_ arguments: [String: JSONValue]) -> String? {
             if case .failure(let error) = FlowSetArguments.parse(arguments) { return error.message }
             return nil
         }

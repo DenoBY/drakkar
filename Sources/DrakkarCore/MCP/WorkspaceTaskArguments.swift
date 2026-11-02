@@ -70,7 +70,7 @@ package struct WorkspaceTaskArguments: Sendable, Hashable {
     ///     it is one; `nil` in a single repository.
     /// - Returns: The tasks in order, or what is wrong with them.
     package static func parse(
-        _ arguments: [String: LSPAny],
+        _ arguments: [String: JSONValue],
         rootProjects: [String]? = nil
     ) -> Result<[WorkspaceTaskArguments], ParseError> {
         guard let tasks = arguments["tasks"]?.arrayValue else {
@@ -88,7 +88,7 @@ package struct WorkspaceTaskArguments: Sendable, Hashable {
     }
 
     private static func parse(
-        _ entry: LSPAny,
+        _ entry: JSONValue,
         place: String,
         rootProjects: [String]?
     ) -> Result<WorkspaceTaskArguments, ParseError> {
@@ -135,7 +135,7 @@ package struct WorkspaceTaskArguments: Sendable, Hashable {
 
     /// Reads a task's projects: required in a folder of several repositories, refused in a single repository.
     private static func taskProjects(
-        of object: [String: LSPAny],
+        of object: [String: JSONValue],
         from base: Base,
         place: String,
         rootProjects: [String]?
@@ -156,7 +156,7 @@ package struct WorkspaceTaskArguments: Sendable, Hashable {
     ///   given, a value that is no array of names, or a name the folder has no project of — each with the
     ///   folder's projects.
     private static func projectNames(
-        _ value: LSPAny?,
+        _ value: JSONValue?,
         place: String,
         rootProjects: [String]
     ) -> Result<[String], ParseError> {
@@ -199,7 +199,7 @@ package struct WorkspaceTaskArguments: Sendable, Hashable {
         return names.dropLast().joined(separator: ", ") + " and " + last
     }
 
-    static func text(_ value: LSPAny?) -> String? {
+    static func text(_ value: JSONValue?) -> String? {
         guard let string = value?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !string.isEmpty
         else { return nil }
         return string

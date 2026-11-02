@@ -1,16 +1,17 @@
 import Foundation
 
-/// An arbitrary JSON value, `LSPAny` in the LSP specification.
+/// A JSON value of any shape: `LSPAny` in the LSP specification, MCP arguments and transcript fields.
 ///
-/// LSP passes opaque data through the client (`CompletionItem.data`, settings, initialization
-/// options), so those fields are kept as values instead of typed models.
-package enum LSPAny: Sendable, Hashable, Codable {
+/// LSP and MCP pass opaque data through the client (`CompletionItem.data`, settings, initialization
+/// options), and a transcript field's type varies between versions of its writer, so those fields
+/// are kept as values instead of typed models.
+package enum JSONValue: Sendable, Hashable, Codable {
     case null
     case bool(Bool)
     case number(Double)
     case string(String)
-    case array([LSPAny])
-    case object([String: LSPAny])
+    case array([JSONValue])
+    case object([String: JSONValue])
 
     package init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
@@ -22,10 +23,10 @@ package enum LSPAny: Sendable, Hashable, Codable {
             self = .number(value)
         } else if let value = try? container.decode(String.self) {
             self = .string(value)
-        } else if let value = try? container.decode([LSPAny].self) {
+        } else if let value = try? container.decode([JSONValue].self) {
             self = .array(value)
         } else {
-            self = .object(try container.decode([String: LSPAny].self))
+            self = .object(try container.decode([String: JSONValue].self))
         }
     }
 
@@ -48,13 +49,23 @@ package enum LSPAny: Sendable, Hashable, Codable {
     }
 
     /// The member `key` of an object, `nil` for other values or a missing key.
-    package subscript(key: String) -> LSPAny? {
+    package subscript(key: String) -> JSONValue? {
         if case .object(let object) = self { object[key] } else { nil }
     }
 
     /// The string, or `nil` for other values.
     package var stringValue: String? {
         if case .string(let value) = self { value } else { nil }
+    }
+
+    /// The value as text: strings as is, numbers and booleans printed, other shapes `nil`.
+    package var text: String? {
+        switch self {
+        case .string(let value): value
+        case .number(let value): Int(exactly: value).map(String.init) ?? String(value)
+        case .bool(let value): String(value)
+        case .array, .object, .null: nil
+        }
     }
 
     /// The number as an integer when it has no fractional part.
@@ -74,12 +85,12 @@ package enum LSPAny: Sendable, Hashable, Codable {
     }
 
     /// The elements, or `nil` for other values.
-    package var arrayValue: [LSPAny]? {
+    package var arrayValue: [JSONValue]? {
         if case .array(let value) = self { value } else { nil }
     }
 
     /// The members, or `nil` for other values.
-    package var objectValue: [String: LSPAny]? {
+    package var objectValue: [String: JSONValue]? {
         if case .object(let value) = self { value } else { nil }
     }
 
@@ -97,12 +108,12 @@ package enum LSPAny: Sendable, Hashable, Codable {
     ///
     /// - Throws: `EncodingError` when the model cannot be encoded.
     package init(encoding model: some Encodable) throws {
-        self = try JSONDecoder().decode(LSPAny.self, from: JSONEncoder().encode(model))
+        self = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(model))
     }
 
     /// The value at a dotted path such as `intelephense.files`, `nil` when a step is missing.
-    package func value(atPath path: String) -> LSPAny? {
-        var node: LSPAny? = self
+    package func value(atPath path: String) -> JSONValue? {
+        var node: JSONValue? = self
         for key in path.split(separator: ".") {
             node = node?[String(key)]
         }
@@ -110,7 +121,7 @@ package enum LSPAny: Sendable, Hashable, Codable {
     }
 }
 
-extension LSPAny: ExpressibleByNilLiteral, ExpressibleByBooleanLiteral, ExpressibleByIntegerLiteral,
+extension JSONValue: ExpressibleByNilLiteral, ExpressibleByBooleanLiteral, ExpressibleByIntegerLiteral,
     ExpressibleByFloatLiteral, ExpressibleByStringLiteral, ExpressibleByArrayLiteral,
     ExpressibleByDictionaryLiteral
 {
@@ -119,8 +130,8 @@ extension LSPAny: ExpressibleByNilLiteral, ExpressibleByBooleanLiteral, Expressi
     package init(integerLiteral value: Int) { self = .number(Double(value)) }
     package init(floatLiteral value: Double) { self = .number(value) }
     package init(stringLiteral value: String) { self = .string(value) }
-    package init(arrayLiteral elements: LSPAny...) { self = .array(elements) }
-    package init(dictionaryLiteral elements: (String, LSPAny)...) {
+    package init(arrayLiteral elements: JSONValue...) { self = .array(elements) }
+    package init(dictionaryLiteral elements: (String, JSONValue)...) {
         self = .object(Dictionary(elements) { _, last in last })
     }
 }

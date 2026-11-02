@@ -27,7 +27,7 @@ package enum WorkspaceSettingsMCPTools {
     ]
 
     /// The `project` argument every tool but the guide takes.
-    private static let projectProperty: LSPAny = [
+    private static let projectProperty: JSONValue = [
         "type": "string",
         "description": .string(
             "Only in a folder of several repositories: the project's name, as workspace_info lists it; "
@@ -251,7 +251,7 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
     ///
     /// - Parameter arguments: The call's `arguments` as the agent sent them.
     /// - Returns: The changes, or what is wrong with them.
-    package static func parse(_ arguments: [String: LSPAny]) -> Result<WorkspaceSettingsArguments, ParseError> {
+    package static func parse(_ arguments: [String: JSONValue]) -> Result<WorkspaceSettingsArguments, ParseError> {
         let known: Set = ["project", "setup", "full_setup", "teardown", "copy"]
         if let unknown = arguments.keys.sorted().first(where: { !known.contains($0) }) {
             return .failure(
@@ -283,7 +283,7 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
     ///
     /// - Parameter value: The argument as the agent sent it.
     /// - Returns: The name, or what is wrong with it.
-    package static func project(_ value: LSPAny?) -> Result<String?, ParseError> {
+    package static func project(_ value: JSONValue?) -> Result<String?, ParseError> {
         do {
             return .success(try projectName(value))
         } catch {
@@ -291,7 +291,7 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
         }
     }
 
-    private static func projectName(_ value: LSPAny?) throws(ParseError) -> String? {
+    private static func projectName(_ value: JSONValue?) throws(ParseError) -> String? {
         guard let value, !value.isNull else { return nil }
         guard let text = value.stringValue else {
             throw ParseError("`project` must be a string: a project's name, as workspace_info lists it.")
@@ -300,7 +300,7 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
         return name.isEmpty ? nil : name
     }
 
-    private static func command(_ key: String, in arguments: [String: LSPAny]) throws(ParseError)
+    private static func command(_ key: String, in arguments: [String: JSONValue]) throws(ParseError)
         -> WorkspaceConfigChange<String>
     {
         guard let value = arguments[key], !value.isNull else { return .unchanged }
@@ -309,7 +309,7 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
     }
 
     /// The copied and synced lines of `copy`; `nil` when it is left out.
-    private static func copyList(_ value: LSPAny?) throws(ParseError) -> (copied: [String], synced: [String])? {
+    private static func copyList(_ value: JSONValue?) throws(ParseError) -> (copied: [String], synced: [String])? {
         guard let value, !value.isNull else { return nil }
         guard let items = value.arrayValue else {
             throw ParseError("`copy` must be an array of patterns, such as [\".env*\", \"vendor/\"].")
@@ -333,7 +333,7 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
 
     /// The path and mode of one entry of `copy`: a string is copy; an agent still on the old names may
     /// send `copied` or `synced`.
-    private static func entry(_ item: LSPAny, place: String) throws(ParseError) -> (String, CopyMode) {
+    private static func entry(_ item: JSONValue, place: String) throws(ParseError) -> (String, CopyMode) {
         if let text = item.stringValue { return (text, .copy) }
         let shape = "\(place) must be a string or {\"path\": \"…\", \"mode\": \"copy\" or \"sync\"}."
         guard let object = item.objectValue, Set(object.keys).isSubset(of: ["path", "mode"]),

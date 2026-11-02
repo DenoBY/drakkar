@@ -188,7 +188,7 @@ struct CompletionRowResolverTests {
     @Test("Inserting a row that carries its edits sends nothing")
     func insertWithEdits() async throws {
         let harness = Harness()
-        let edit: LSPAny = [
+        let edit: JSONValue = [
             "range": ["start": ["line": 0, "character": 0], "end": ["line": 0, "character": 0]],
             "newText": "import os\n",
         ]

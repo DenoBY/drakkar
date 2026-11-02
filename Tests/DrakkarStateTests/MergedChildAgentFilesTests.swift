@@ -34,7 +34,7 @@ struct MergedChildAgentFilesTests {
         try disk.write("redirect.txt", "parent work\n", in: parent.path)
         try await disk.commitAll("parent work", in: parent.path)
         let pane = try #require(project.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
-        let task: LSPAny = ["task": "Do form", "name": "form", "type": "feature"]
+        let task: JSONValue = ["task": "Do form", "name": "form", "type": "feature"]
         let result = await AgentWorkspaceBroker(app: disk.app)
             .call(tool: DrakkarMCPTools.createWorkspaces, arguments: ["tasks": [task]], agentID: pane.agentID)
         #expect(!result.isError, "\(result.text)")

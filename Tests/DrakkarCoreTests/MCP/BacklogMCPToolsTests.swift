@@ -28,10 +28,10 @@ struct BacklogMCPToolsTests {
 
     @Test("A number is read from 12, \"12\" and \"#12\"; anything else is refused")
     func number() throws {
-        for value: LSPAny in [12, "12", "#12", " #12 "] {
+        for value: JSONValue in [12, "12", "#12", " #12 "] {
             #expect(try BacklogToolArguments.number(["number": value]).get() == 12)
         }
-        for value: LSPAny in [0, -1, 1.5, "twelve", .null] {
+        for value: JSONValue in [0, -1, 1.5, "twelve", .null] {
             #expect((try? BacklogToolArguments.number(["number": value]).get()) == nil)
         }
         #expect((try? BacklogToolArguments.number([:]).get()) == nil)
