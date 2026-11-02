@@ -25,6 +25,27 @@ struct HookSettingsTests {
         return handlers[0]
     }
 
+    @Test("The settings of a clean start report status and nothing else")
+    func cleanSettings() throws {
+        let script = URL(filePath: "/support/hooks/statusline")
+        let data = HookSettings.cleanJSON(for: try endpoint(), statusLine: script)
+        let file = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let hooks = try #require(file["hooks"] as? [String: Any])
+        #expect(Set(hooks.keys) == Set(HookSettings.httpEvents + ["SessionStart", "SubagentStart"]))
+        #expect(hooks["WorktreeCreate"] == nil)
+        #expect(hooks["WorktreeRemove"] == nil)
+        #expect(file["worktree"] == nil)
+        #expect(file["permissions"] == nil)
+        #expect(file["statusLine"] != nil)
+        let text = String(decoding: data, as: UTF8.self)
+        #expect(!text.contains("/reports"))
+        #expect(!text.contains("asyncRewake"))
+        #expect(!text.contains("mcp__"))
+        let stop = try #require(hooks["Stop"] as? [[String: Any]])
+        let handlers = try #require(stop.first?["hooks"] as? [[String: Any]])
+        #expect(handlers.map { $0["type"] as? String } == ["http"])
+    }
+
     @Test("Stop also waits in the background for workspace reports and wakes the agent on exit 2")
     func reportsHook() throws {
         let hooks = try #require(try settings()["hooks"] as? [String: Any])

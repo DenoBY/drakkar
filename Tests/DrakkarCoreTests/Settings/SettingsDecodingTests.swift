@@ -14,6 +14,21 @@ struct SettingsDecodingTests {
         #expect(Settings().updateReferencesOnRename)
     }
 
+    @Test("Scratch settings default to the default folder and Manual; a bad value keeps its default")
+    func scratchSettings() throws {
+        #expect(try decode("{}").scratch == ScratchSettings())
+        #expect(ScratchSettings().folder == nil)
+        #expect(ScratchSettings().permissionMode == .manual)
+        let bad = try decode(#"{"scratch":{"folder":"~/Notes","permissionMode":"bogus"}}"#)
+        #expect(bad.scratch == ScratchSettings(folder: "~/Notes", permissionMode: .manual))
+        #expect(try decode(#"{"scratch":{"folder":3,"permissionMode":"plan"}}"#).scratch.permissionMode == .plan)
+        #expect(try decode(#"{"scratch":3}"#).scratch == ScratchSettings())
+        var settings = Settings()
+        settings.scratch = ScratchSettings(folder: "/tmp/notes", permissionMode: .bypassPermissions)
+        let data = try JSONEncoder().encode(settings)
+        #expect(try JSONDecoder().decode(Settings.self, from: data).scratch == settings.scratch)
+    }
+
     @Test("Saved settings decode back to the same value")
     func roundTrip() throws {
         var settings = Settings()

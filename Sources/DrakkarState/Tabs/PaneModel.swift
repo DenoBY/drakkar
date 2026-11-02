@@ -287,6 +287,17 @@ package final class PaneModel: Identifiable {
         return false
     }
 
+    /// The agent's process ended.
+    func noteExit(code: Int32) {
+        usage = nil
+        exit = PaneExit(code: code, date: Date())
+        lastActivity = exit?.date
+        isStarting = false
+        reportWakeOpen = false
+        // The code is often the one of the `login` wrapper, not of the agent, so 0 does not mean a clean exit.
+        status = .exited(code: code)
+    }
+
     /// The agent typed in the shell is gone: the pane is a plain shell again.
     func leaveShell() {
         guard isInShell else { return }

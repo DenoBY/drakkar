@@ -153,10 +153,11 @@ package final class WelcomeStore {
 
     /// Folders found in the agent's sessions that are not in the list yet, newest first.
     package var found: [FoundProject] {
-        scanned.filter { candidate in
+        let scratchFolder = PathKey.normalized(app.scratch.defaultFolder)
+        return scanned.filter { candidate in
             let key = PathKey.normalized(candidate.folder)
-            // Home and the root are where an agent runs for quick questions, not projects.
-            return key != home && key != "/" && app.knownProject(at: candidate.folder) == nil
+            // Home, the root and Scratch's own folder are where an agent runs for quick questions, not projects.
+            return key != home && key != "/" && key != scratchFolder && app.knownProject(at: candidate.folder) == nil
         }
     }
 

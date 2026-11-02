@@ -26,6 +26,15 @@ struct UnseenEvents: Equatable {
         }
     }
 
+    /// The event a change of an agent's status to `status` from `before` stands for: a finish counts after
+    /// work, and a failure only when it is new; `nil` for no event.
+    static func event(for status: AgentStatus, from before: AgentStatus) -> AgentStatus? {
+        guard let event = event(for: status) else { return nil }
+        if event == .done, !before.isBusy { return nil }
+        if event == .error, before.isFailure { return nil }
+        return event
+    }
+
     /// True when `status` makes an earlier event of its agent old news: the agent works again.
     static func isWork(_ status: AgentStatus) -> Bool {
         switch status {

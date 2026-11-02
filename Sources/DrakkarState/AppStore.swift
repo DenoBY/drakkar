@@ -57,6 +57,8 @@ package final class AppStore {
         didSet {
             let open = Set(windows.map(\.id))
             for window in oldValue where !open.contains(window.id) { noticeCenter.windowClosed(.project(window.id)) }
+            // The agent goes on, and the panel can open in another window.
+            if let shown = scratch.windowID, !open.contains(shown) { scratch.hide() }
         }
     }
     /// Projects listed on Welcome, newest first.
@@ -129,6 +131,8 @@ package final class AppStore {
     package let flows: FlowsStore
     /// Runs the checks of the flows when the agents' hooks post them.
     @ObservationIgnored let flowChecks: FlowCheckRunner
+    /// The agent of the Scratch panel, outside every project.
+    package let scratch: ScratchStore
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
@@ -235,8 +239,10 @@ package final class AppStore {
             loading: services.adapters.flowLoadCommands
         )
         flowChecks = FlowCheckRunner(git: services.git, commands: services.flowCommands)
+        scratch = ScratchStore(services: services)
         flows.app = self
         flowChecks.app = self
+        scratch.app = self
         trash.onPurge = { [weak self] result in self?.notePurge(result) }
         trash.onBatchGone = { [weak self] batch in self?.noteBatchPurgedInBacklogs(batch) }
         connectNoticeCenter()
@@ -636,61 +642,6 @@ package final class AppStore {
 
     // MARK: - Agents
 
-    /// Starts the pane's agent, or marks the pane when the agent's program cannot be found.
-    func startAgent(in pane: PaneModel, start: AgentStart) async {
-        remindOfLostHookServer(agent: pane.kind)
-        var source = self.launcher
-        guard let adapter = services.adapters[pane.kind], var launchers = await source?.value else {
-            pane.unlaunchedStart = start
-            pane.agentMissing = nil
-            pane.isStarting = false
-            pane.status = .error
-            return
-        }
-        let location = await adapter.locator.locate(configuredPath: settings.agentPaths[pane.kind])
-        guard let root = owner(of: pane)?.0.project.root else { return }
-        let pluginFolder = await flows.preparePluginFolder(forProject: root)
-        // Re-check after await: Restart listening may have replaced the launchers meanwhile, and the
-        // ones taken above would start the agent with the old port.
-        while let current = self.launcher, current != source {
-            source = current
-            guard let fresh = await current.value else { break }
-            launchers = fresh
-        }
-        // Re-check after await: the pane may have been closed meanwhile.
-        guard let (project, tab) = owner(of: pane) else { return }
-        switch location {
-        case .notFound(let configuredPath):
-            let before = pane.displayStatus
-            pane.unlaunchedStart = start
-            pane.agentMissing = AgentMissing(configuredPath: configuredPath, lookup: adapter.locator.lookupDescription)
-            pane.command = nil
-            statusChanged(of: pane, in: tab, of: project, from: before)
-        case .found(let executable):
-            guard let launcher = launchers.byAgent[pane.kind] else { return }
-            pane.unlaunchedStart = nil
-            let launch = launcher.launch(
-                start,
-                program: executable,
-                agentID: pane.agentID,
-                in: AgentLaunchPlace(
-                    directory: pane.directory,
-                    additionalDirectories: project.additionalDirectories(of: tab),
-                    pluginFolder: pluginFolder
-                )
-            )
-            pane.sessionID = launch.sessionID
-            pane.agentMissing = nil
-            pane.command = PaneCommand(
-                command: launch.commandLine,
-                directory: launch.workingDirectory,
-                environment: launch.environment.merging(project.workspaceEnvironment(of: tab)) { _, own in own }
-            )
-            pane.generation += 1
-        }
-        scheduleSave()
-    }
-
     /// Remembers the program the user chose for an agent and starts its panes that could not find one.
     package func useAgent(_ kind: AgentKind, at path: String) async {
         var updated = settings
@@ -702,6 +653,7 @@ package final class AppStore {
                 project.restart(pane)
             }
         }
+        if let pane = scratch.pane, pane.kind == kind, pane.agentMissing != nil { scratch.retry() }
     }
 
     /// Tabs with a working agent close without asking from now on ("Don't ask again" in Close ✻ name?).
@@ -731,7 +683,7 @@ package final class AppStore {
         }
     }
 
-    private func owner(of pane: PaneModel) -> (ProjectStore, TabModel)? {
+    func owner(of pane: PaneModel) -> (ProjectStore, TabModel)? {
         for project in projects {
             if let tab = project.tabs.first(where: { $0.panes[pane.id] === pane }) { return (project, tab) }
         }
@@ -788,18 +740,24 @@ package final class AppStore {
         for project in projects {
             for tab in project.tabs {
                 for pane in tab.orderedPanes {
-                    guard let session = pane.sessionID, let entries = bySession[session], entries.count == 1 else {
-                        continue
-                    }
-                    let before = pane.displayStatus
-                    // A starting pane may share its session with an agent outside Drakkar for a moment.
-                    if !pane.isStarting, pane.exit == nil { pane.processID = entries[0].pid }
-                    pane.adopt(entries[0])
-                    if pane.status == .idle, before.isBusy { settleIdle(of: pane) }
-                    statusChanged(of: pane, in: tab, of: project, from: before)
+                    let place = AgentPlace(project: project, tab: tab, pane: pane)
+                    adopt(bySession, in: RunningAgent(pane: pane, place: place))
                 }
             }
         }
+        if let pane = scratch.pane { adopt(bySession, in: RunningAgent(pane: pane, place: nil)) }
+    }
+
+    /// Updates `agent` from the running agent processes, by session.
+    private func adopt(_ bySession: [String: [AgentPresence]], in agent: RunningAgent) {
+        let pane = agent.pane
+        guard let session = pane.sessionID, let entries = bySession[session], entries.count == 1 else { return }
+        let before = pane.displayStatus
+        // A starting pane may share its session with an agent outside Drakkar for a moment.
+        if !pane.isStarting, pane.exit == nil { pane.processID = entries[0].pid }
+        pane.adopt(entries[0])
+        if pane.status == .idle, before.isBusy { settleIdle(of: pane) }
+        statusChanged(of: agent, from: before)
     }
 
     /// Keeps the agent in `pane`, made idle by the registry, holding the agent that created its workspace for
@@ -826,10 +784,8 @@ package final class AppStore {
 
     /// Applies an agent's event to the pane whose agent sent it.
     package func handle(_ event: AgentEvent) {
-        guard let agentID = event.paneID, let place = place(ofAgent: agentID) else { return }
-        let project = place.project
-        let tab = place.tab
-        let pane = place.pane
+        guard let agentID = event.paneID, let agent = runningAgent(agentID) else { return }
+        let pane = agent.pane
         let before = pane.displayStatus
         let statusBefore = pane.status
         let wasInShell = pane.isInShell
@@ -840,19 +796,25 @@ package final class AppStore {
         if event.subagentID == nil { followTurn(event, of: pane) }
         let turnFailed = before.isBusy && endTurn(of: pane)
         if let sessionBefore, pane.sessionID != sessionBefore { followSession(of: pane, from: sessionBefore) }
-        // An agent's child that stopped working may be merged into its parent already.
-        if case .turnEnded = event.kind { project.scheduleMergeChecks(after: [project.workspace(of: tab)]) }
-        if event.subagentID == nil, event.endsTurn, !isVisible(tab, in: project) {
-            pane.answeredSinceSeen = true
-        }
-        followDeferredDelete(event, of: pane, in: project, turnFailed: turnFailed)
+        if let place = agent.place { followInProject(event, of: place, turnFailed: turnFailed) }
         followSubagentCopies(event)
         watchServerShells(of: pane)
         watchTaskDeadlines(of: pane)
         if wasInShell != pane.isInShell { scheduleSave() }
-        statusChanged(of: pane, in: tab, of: project, from: before)
+        statusChanged(of: agent, from: before)
         if pane.status == .waiting(agents: 0), statusBefore != pane.status { awaitWake(of: pane) }
         if event.startsSession, pane.startsWithPrompt { awaitPrompt(of: pane) }
+    }
+
+    /// What an agent's `event` means for the project it runs in.
+    private func followInProject(_ event: AgentEvent, of place: AgentPlace, turnFailed: Bool) {
+        let project = place.project
+        // An agent's child that stopped working may be merged into its parent already.
+        if case .turnEnded = event.kind { project.scheduleMergeChecks(after: [project.workspace(of: place.tab)]) }
+        if event.subagentID == nil, event.endsTurn, !isVisible(place.tab, in: project) {
+            place.pane.answeredSinceSeen = true
+        }
+        followDeferredDelete(event, of: place.pane, in: project, turnFailed: turnFailed)
     }
 
     /// Keeps what the reports of the workspaces the agent in `pane` created know of its turn, after its own
@@ -893,13 +855,13 @@ package final class AppStore {
             guard let self else { return }
             try? await Task.sleep(for: grace)
             // Re-check after the wait: the prompt may have come, the pane relaunched or closed.
-            guard let place = place(ofAgent: agentID), place.pane.generation == generation,
-                place.pane.startsWithPrompt
+            guard let agent = runningAgent(agentID), agent.pane.generation == generation,
+                agent.pane.startsWithPrompt
             else { return }
-            let before = place.pane.displayStatus
-            place.pane.isStarting = false
-            place.pane.startsWithPrompt = false
-            statusChanged(of: place.pane, in: place.tab, of: place.project, from: before)
+            let before = agent.pane.displayStatus
+            agent.pane.isStarting = false
+            agent.pane.startsWithPrompt = false
+            statusChanged(of: agent, from: before)
         }
     }
 
@@ -950,16 +912,16 @@ package final class AppStore {
             guard let self else { return }
             try? await Task.sleep(for: grace)
             // Re-check after the wait: the agent may work again, the tab may have closed.
-            guard let place = place(ofAgent: agentID), place.pane.status == .waiting(agents: 0),
-                place.pane.hookStatusDate == since
+            guard let agent = runningAgent(agentID), agent.pane.status == .waiting(agents: 0),
+                agent.pane.hookStatusDate == since
             else { return }
-            let before = place.pane.displayStatus
-            place.pane.finishWaiting()
-            let turnFailed = endTurn(of: place.pane)
-            statusChanged(of: place.pane, in: place.tab, of: place.project, from: before)
+            let before = agent.pane.displayStatus
+            agent.pane.finishWaiting()
+            let turnFailed = endTurn(of: agent.pane)
+            statusChanged(of: agent, from: before)
             // While workspaces it created hold it, their release ends the turn.
-            if place.pane.holdingWorkspaces == 0 {
-                endDeferredDelete(of: place.pane, in: place.project, turnFailed: turnFailed)
+            if let place = agent.place, agent.pane.holdingWorkspaces == 0 {
+                endDeferredDelete(of: agent.pane, in: place.project, turnFailed: turnFailed)
             }
         }
     }
@@ -967,6 +929,28 @@ package final class AppStore {
     /// Notifies a status that needs it, and rings the dots of an event the user does not see, after a
     /// hook, the registry or the agent's exit changed the pane's.
     func statusChanged(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus) {
+        reportStatus(of: pane, from: before) {
+            noteUnseen(of: pane, in: tab, of: project, from: before)
+        } notify: { kind in
+            notify(kind, project: project, tab: tab, pane: pane)
+        }
+    }
+
+    /// Notifies a status of the Scratch agent that needs it, and rings the rail's dot, as for an agent of a tab.
+    func scratchStatusChanged(of pane: PaneModel, from before: AgentStatus) {
+        reportStatus(of: pane, from: before) {
+            scratch.noteUnseen(of: pane, from: before)
+        } notify: { kind in
+            notifyScratch(kind, pane: pane)
+        }
+    }
+
+    private func reportStatus(
+        of pane: PaneModel,
+        from before: AgentStatus,
+        noteUnseen: () -> Void,
+        notify: (AgentStateNotice.Kind) -> Void
+    ) {
         let after = pane.displayStatus
         var answeredWhileHeld = false
         let turnEnded = [.done, .error].contains(pane.ownDisplayStatus)
@@ -978,16 +962,16 @@ package final class AppStore {
         let answeredReports = pane.wokenByReports && turnEnded
         if answeredReports { pane.wokenByReports = false }
         guard before != after || answeredWhileHeld else { return }
-        noteUnseen(of: pane, in: tab, of: project, from: before)
+        noteUnseen()
         if after == .needsYou {
-            notify(.needsYou, project: project, tab: tab, pane: pane)
+            notify(.needsYou)
         } else if after == .done, before.isBusy, !answeredReports {
-            notify(.finished, project: project, tab: tab, pane: pane)
+            notify(.finished)
         } else if after == .error {
-            notify(.failed, project: project, tab: tab, pane: pane)
+            notify(.failed)
         } else if answeredWhileHeld {
             // The answer to the user's prompt, though the workspaces the agent created still hold it.
-            notify(.finished, project: project, tab: tab, pane: pane)
+            notify(.finished)
         }
         scheduleSave()
     }
@@ -1013,14 +997,36 @@ package final class AppStore {
         pane: PaneModel
     ) {
         guard !pane.isQuietAfterRestore, !isVisible(tab, in: project) else { return }
-        let ask = kind == .needsYou ? pane.ask : nil
-        let body = Self.notificationBody(kind, detail: kind == .needsYou ? ask?.line : pane.statusDetail)
         notifiedPanes[tab.id.uuidString] = pane.id
-        noticeCenter.post(
-            .agent(AgentStateNotice(kind: kind, place: project.noticeTitle(of: tab), body: body, ask: ask)),
-            category: kind.category,
+        post(
+            kind,
+            of: pane,
+            place: project.noticeTitle(of: tab),
             from: project.noticeSource(of: tab, agent: pane.kind),
             in: noticeWindow(for: project)
+        )
+    }
+
+    /// Tells the user that the Scratch agent needs them, finished or failed, unless they look at the panel.
+    private func notifyScratch(_ kind: AgentStateNotice.Kind, pane: PaneModel) {
+        guard !pane.isQuietAfterRestore, !scratch.isVisible else { return }
+        post(kind, of: pane, place: ScratchStore.name, from: .scratch(agent: pane.kind), in: appNoticeWindow)
+    }
+
+    private func post(
+        _ kind: AgentStateNotice.Kind,
+        of pane: PaneModel,
+        place: String,
+        from source: NoticeSource,
+        in window: NoticeWindow?
+    ) {
+        let ask = kind == .needsYou ? pane.ask : nil
+        let body = Self.notificationBody(kind, detail: kind == .needsYou ? ask?.line : pane.statusDetail)
+        noticeCenter.post(
+            .agent(AgentStateNotice(kind: kind, place: place, body: body, ask: ask)),
+            category: kind.category,
+            from: source,
+            in: window
         )
     }
 
@@ -1087,13 +1093,21 @@ package final class AppStore {
             let id = tab.id.uuidString
             Task { [services] in await services.notifier.clear(tabID: id) }
         }
+        if scratch.isVisible {
+            scratch.markSeen()
+            forgetNotifications(ofTab: NoticeSource.scratchTab)
+        }
     }
 
     /// Takes back the notification and the notices of a tab the user can no longer go to: it closed, or
     /// its agent was retired and has no row for a ring.
     func forgetNotifications(of tab: TabModel) {
-        noticeCenter.tabSeen(tab.id)
-        let id = tab.id.uuidString
+        forgetNotifications(ofTab: tab.id)
+    }
+
+    private func forgetNotifications(ofTab tab: UUID) {
+        noticeCenter.tabSeen(tab)
+        let id = tab.uuidString
         Task { [services] in await services.notifier.clear(tabID: id) }
     }
 
@@ -1120,6 +1134,10 @@ package final class AppStore {
     ///
     /// A pane moved to another tab since it was notified is followed to the tab it is in now.
     package func showTab(id: String) {
+        if id == NoticeSource.scratchTab.uuidString {
+            showScratch()
+            return
+        }
         if let paneID = notifiedPanes[id] {
             for project in projects {
                 guard let tab = project.tabs.first(where: { $0.panes[paneID] != nil }) else { continue }
@@ -1255,7 +1273,8 @@ package final class AppStore {
                 sessionPromptsWidth: sessionPromptsWidth,
                 dialogs: dialogSizes
             ),
-            workspaceGroups: workspaceGroups
+            workspaceGroups: workspaceGroups,
+            scratch: scratch.saved
         )
     }
 
@@ -1325,6 +1344,7 @@ package final class AppStore {
         sessionPromptsWidth = state.panels.sessionPromptsWidth
         dialogSizes = state.panels.dialogs
         workspaceGroups = state.workspaceGroups
+        scratch.restore(state.scratch)
         // Tabs of a project removed from Welcome wait for Open folder only while its folder is
         // there; a listed project keeps them even then, its disk may just not be mounted yet.
         let listed = Set(knownProjects.map { PathKey.normalized($0.root) })

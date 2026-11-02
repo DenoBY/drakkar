@@ -324,7 +324,7 @@ extension AppStore {
     /// Esc stops a subagent without a subagent end, and a pane that exited or closed sends no
     /// session end: so a subagent not in the background counts only while its pane works or waits.
     func isAlive(_ runner: SubagentRunner) -> Bool {
-        guard let id = runner.pane, let pane = place(ofAgent: id)?.pane, pane.kind.isAgent, pane.exit == nil
+        guard let id = runner.pane, let pane = runningAgent(id)?.pane, pane.kind.isAgent, pane.exit == nil
         else { return false }
         return runner.inBackground || pane.displayStatus.isBusy
     }
@@ -336,11 +336,9 @@ extension AppStore {
     var liveAgentSessions: Set<String> {
         var sessions = Set<String>()
         let ended = subagentActivity.endedPanes
-        for project in projects {
-            for pane in project.tabs.flatMap(\.orderedPanes)
-            where pane.kind.isAgent && pane.exit == nil && !ended.contains(pane.agentID) {
-                if let session = pane.sessionID { sessions.insert(session) }
-            }
+        let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + (scratch.pane.map { [$0] } ?? [])
+        for pane in panes where pane.kind.isAgent && pane.exit == nil && !ended.contains(pane.agentID) {
+            if let session = pane.sessionID { sessions.insert(session) }
         }
         return sessions
     }

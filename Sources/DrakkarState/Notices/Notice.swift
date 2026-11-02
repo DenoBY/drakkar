@@ -32,6 +32,22 @@ package struct NoticeSource: Sendable, Hashable {
     /// Drakkar itself: the hook server, updates, Settings.
     package static let app = NoticeSource()
 
+    /// What stands for a tab in the notices of the Scratch agent, which has none: a macOS banner of an earlier
+    /// run brings back only this, and taking the notices of a tab back works by it.
+    package static let scratchTab = UUID(
+        uuid: (0x5C, 0x7A, 0x1E, 0x90, 0x3B, 0xD4, 0x4F, 0x62, 0x9A, 0x11, 0xC8, 0x2E, 0x70, 0x4D, 0xB6, 0x35)
+    )
+
+    /// The source of a notice of the Scratch agent `agent`.
+    package static func scratch(agent: AgentKind) -> NoticeSource {
+        NoticeSource(projectName: ScratchStore.name, tab: scratchTab, agent: agent)
+    }
+
+    /// True for a notice of the Scratch agent: its link opens the panel, not a tab.
+    package var isScratch: Bool {
+        tab == Self.scratchTab
+    }
+
     /// What tells sources apart when notices join: the tab, else the project, else Drakkar.
     var key: String {
         if let tab { return "tab:\(tab.uuidString)" }

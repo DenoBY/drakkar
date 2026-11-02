@@ -1,0 +1,423 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Observation
+import os
+
+/// Why the Scratch agent did not start.
+package enum ScratchStartFailure: Sendable, Hashable {
+    /// The folder its session runs in is gone, or the default one could not be made.
+    case folderNotFound(URL)
+    /// Its process ended before the agent reported anything; the last screen of its terminal tells why.
+    case exited(code: Int32)
+    /// The terminal refused to start.
+    case terminalRefused
+    /// Its settings could not be written, or the hook server does not listen.
+    case hooksUnavailable
+
+    /// The line under the title.
+    package var reason: String {
+        switch self {
+        case .folderNotFound(let folder):
+            "folder not found: \((folder.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath)"
+        case .exited(let code): "exited with code \(code)"
+        case .terminalRefused: "the terminal could not start"
+        case .hooksUnavailable: "hook settings not available"
+        }
+    }
+}
+
+/// What the Scratch panel shows under its header.
+package enum ScratchScreen: Sendable, Hashable {
+    /// Nothing to run yet.
+    case starting
+    /// The terminal of ``ScratchStore/pane``.
+    case running
+    /// The agent's program was not found.
+    case agentMissing(AgentMissing)
+    /// The agent did not start; with ``ScratchStartFailure/exited(code:)`` its terminal keeps the last screen.
+    case didNotStart(ScratchStartFailure)
+    /// The agent ended after it started, such as with `/exit`.
+    case ended
+}
+
+/// A session in the Scratch history.
+package struct ScratchHistoryRow: Identifiable, Sendable, Hashable {
+    package var id: String
+    /// The session's title from the agent; ``ScratchStore/newSessionTitle`` until it has a transcript.
+    package var title: String
+    /// When it was last written; `nil` until it has a transcript.
+    package var date: Date?
+    /// True for the session in the panel.
+    package var isCurrent: Bool
+}
+
+/// The agent of the Scratch panel: one session on top of every project window, which hiding the panel leaves
+/// running and a relaunch resumes.
+///
+/// Its pane belongs to no tab and no project, so project statuses, flows, workspace reports and the
+/// agent's session context never see it. Each start takes a new pane: late events of the process it replaces
+/// name the old one and go nowhere.
+@Observable
+package final class ScratchStore {
+    /// The panel's name.
+    package static let name = "Scratch"
+    /// The title of a session that has no transcript yet.
+    package static let newSessionTitle = "New session"
+    /// The title of ``ScratchScreen/ended``.
+    package static let endedTitle = "Session ended"
+
+    /// What the panel asked to run; Try again asks the same.
+    private enum Request {
+        /// The current session when it has a transcript, else a new one.
+        case continueCurrent
+        case new
+        case resume(ScratchSessionRecord)
+    }
+
+    /// The agent's pane; a new one with each start, `nil` before the first and while one is prepared.
+    package private(set) var pane: PaneModel?
+    /// The window that shows the panel; `nil` while it is hidden.
+    package private(set) var windowID: UUID?
+    /// True while the start the panel asked for is prepared, before its pane exists.
+    package private(set) var isPreparing = false
+    /// The event the user did not see: done, needs you or error; `nil` when there is none.
+    package private(set) var unseenEvent: AgentStatus?
+    /// The session the panel continues.
+    package private(set) var currentSession: String?
+    private var startFailure: ScratchStartFailure?
+    private var sessions: [ScratchSessionRecord] = []
+
+    @ObservationIgnored weak var app: AppStore?
+    @ObservationIgnored private let services: StoreServices
+    @ObservationIgnored private var lastRequest = Request.continueCurrent
+    /// The start being prepared: a newer request makes an older one give up after its await.
+    @ObservationIgnored private var preparingID: UUID?
+
+    private static let log = Logger(subsystem: "dev.drakkar", category: "session")
+
+    init(services: StoreServices) {
+        self.services = services
+    }
+
+    // MARK: - Reading
+
+    /// Whether the user can see the panel: open in the key window of Drakkar in front.
+    package var isVisible: Bool {
+        guard let app, let windowID else { return false }
+        return app.isActive && app.keyWindowID == windowID
+    }
+
+    /// What the panel shows under its header.
+    package var screen: ScratchScreen {
+        if let startFailure { return .didNotStart(startFailure) }
+        guard let pane else { return .starting }
+        if let missing = pane.agentMissing { return .agentMissing(missing) }
+        if pane.startFailure != nil { return .didNotStart(.terminalRefused) }
+        if pane.exit != nil { return .ended }
+        if pane.command != nil { return .running }
+        return pane.status == .error ? .didNotStart(.hooksUnavailable) : .starting
+    }
+
+    /// The status for the panel's dot and the rail's.
+    package var status: AgentStatus {
+        switch screen {
+        case .agentMissing, .didNotStart: .error
+        default: pane?.displayStatus ?? .idle
+        }
+    }
+
+    /// The word next to the panel's dot.
+    package var statusWord: String {
+        switch screen {
+        case .starting: "starting"
+        case .agentMissing, .didNotStart: AgentStatus.error.word
+        case .running, .ended: pane?.statusWord ?? AgentStatus.idle.word
+        }
+    }
+
+    /// True when New or another session would stop work of the agent, so they ask first.
+    package var isBusy: Bool {
+        guard let pane, !pane.isStarting else { return false }
+        return pane.displayStatus.isBusy
+    }
+
+    /// True when New has something to do: a session with a transcript goes to the history, or nothing runs.
+    package var canStartNew: Bool {
+        switch screen {
+        case .didNotStart, .agentMissing, .ended: true
+        case .running: pane?.hasTranscript == true
+        case .starting: false
+        }
+    }
+
+    /// The title of ``ScratchScreen/didNotStart(_:)``: `claude didn't start`.
+    package var didNotStartTitle: String {
+        "\((pane?.kind ?? .defaultAgent).name) didn't start"
+    }
+
+    /// The folder new sessions start in unless the settings name another.
+    package var defaultFolder: URL {
+        (services.supportFolder ?? FileManager.default.temporaryDirectory)
+            .appending(path: ScratchSettings.defaultFolderName, directoryHint: .isDirectory)
+    }
+
+    /// The sessions of the panel: the current one first, the others newest first, without those the agent
+    /// does not know any more.
+    package func history() async -> [ScratchHistoryRow] {
+        let folders = Set(sessions.map(\.folder))
+        let summaries = await services.sessions.sessions(in: SessionScope(directories: Array(folders)))
+        let byID = Dictionary(summaries.map { ($0.id, $0) }) { first, _ in first }
+        // Read after the await: the current session may have changed meanwhile.
+        let current = currentSession
+        let earlier = sessions.filter { $0.id != current }.compactMap { byID[$0.id] }
+            .sorted { $0.updatedAt > $1.updatedAt }
+            .map { ScratchHistoryRow(id: $0.id, title: $0.title, date: $0.updatedAt, isCurrent: false) }
+        guard let current else { return earlier }
+        let summary = byID[current]
+        let row = ScratchHistoryRow(
+            id: current,
+            title: summary?.title ?? Self.newSessionTitle,
+            date: summary?.updatedAt,
+            isCurrent: true
+        )
+        return [row] + earlier
+    }
+
+    // MARK: - Showing
+
+    /// Shows the panel in `window`, from another window too, and starts the agent if it never ran.
+    package func open(in window: WindowModel) {
+        windowID = window.id
+        if pane == nil, startFailure == nil, !isPreparing { begin(.continueCurrent) }
+        app?.visibilityChanged()
+    }
+
+    /// Hides the panel; the agent goes on.
+    package func hide() {
+        if windowID != nil { windowID = nil }
+    }
+
+    /// Hides the panel when `window` shows it, else shows it there.
+    package func toggle(in window: WindowModel) {
+        if windowID == window.id { hide() } else { open(in: window) }
+    }
+
+    /// Takes the unseen event off: the user sees the panel.
+    func markSeen() {
+        pane?.answeredSinceSeen = false
+        // Observers wake on every write, even one that changes nothing.
+        if unseenEvent != nil { unseenEvent = nil }
+    }
+
+    // MARK: - Sessions
+
+    /// Stops the agent and starts a new session; the old one stays in the history.
+    package func new() {
+        begin(.new)
+    }
+
+    /// Stops the agent and continues session `id` of the history, in its own folder.
+    package func resume(_ id: String) {
+        guard id != currentSession || pane == nil || pane?.exit != nil,
+            let session = sessions.first(where: { $0.id == id })
+        else { return }
+        begin(.resume(session))
+    }
+
+    /// Asks for the start that did not work again.
+    package func retry() {
+        begin(lastRequest)
+    }
+
+    private func begin(_ request: Request) {
+        stopAgent()
+        lastRequest = request
+        startFailure = nil
+        isPreparing = true
+        let id = UUID()
+        preparingID = id
+        Task { [weak self] in
+            guard let self else { return }
+            let target = await target(of: request)
+            // Re-check after await: a newer request may have replaced this one.
+            guard preparingID == id else { return }
+            start(target)
+        }
+    }
+
+    /// Replaces the agent of the panel: the terminal of its pane stops once the pane is gone.
+    private func stopAgent() {
+        guard let pane else { return }
+        app?.agentsStopped([pane])
+        if !pane.hasTranscript, let session = pane.sessionID {
+            // Nothing to resume: the agent never got a prompt.
+            sessions.removeAll { $0.id == session }
+            if currentSession == session { currentSession = nil }
+        }
+        self.pane = nil
+    }
+
+    private func target(of request: Request) async -> ScratchTarget {
+        switch request {
+        case .continueCurrent:
+            if let session = sessions.first(where: { $0.id == currentSession }),
+                await services.sessions.hasTranscript(ofSession: session.id)
+            {
+                return ScratchTarget(start: .resume(sessionID: session.id), folder: session.folder)
+            }
+            return newTarget
+        case .new:
+            return newTarget
+        case .resume(let session):
+            return ScratchTarget(start: .resume(sessionID: session.id), folder: session.folder)
+        }
+    }
+
+    /// A new session in the folder the settings name now.
+    private var newTarget: ScratchTarget {
+        ScratchTarget(start: .new(sessionID: UUID()), folder: folderFromSettings)
+    }
+
+    private var folderFromSettings: URL {
+        let setting = app?.settings.scratch.folder?.trimmingCharacters(in: .whitespaces) ?? ""
+        guard !setting.isEmpty else { return defaultFolder }
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return WorktreeLocation.root(setting: setting, home: home)
+            ?? URL(filePath: setting, directoryHint: .isDirectory)
+    }
+
+    private func start(_ target: ScratchTarget) {
+        isPreparing = false
+        preparingID = nil
+        guard folderIsReady(target.folder) else {
+            startFailure = .folderNotFound(target.folder)
+            // The agent it replaced may have left a session nothing can resume.
+            app?.scheduleSave()
+            return
+        }
+        let pane = PaneModel(kind: .defaultAgent, directory: target.folder)
+        var session: String?
+        switch target.start {
+        case .new(let id), .request(let id, _): session = id.uuidString.lowercased()
+        case .resume(let id):
+            session = id
+            // What a resumed session reports before its first work is old news.
+            pane.isQuietAfterRestore = true
+        case .fork(_, let id): session = id.uuidString.lowercased()
+        }
+        pane.sessionID = session
+        self.pane = pane
+        if let session { makeCurrent(ScratchSessionRecord(id: session, folder: target.folder)) }
+        app?.launchAgent(in: pane, start: target.start)
+        app?.scheduleSave()
+    }
+
+    /// True when `folder` is there, the default one made if needed.
+    private func folderIsReady(_ folder: URL) -> Bool {
+        if services.files.kind(of: folder) == .folder { return true }
+        guard PathKey.normalized(folder) == PathKey.normalized(defaultFolder) else { return false }
+        do {
+            try services.createFolder(folder)
+            return true
+        } catch {
+            Self.log.error("Scratch folder not made: \(String(describing: error), privacy: .private)")
+            return false
+        }
+    }
+
+    /// Moves the panel onto the session its pane is on now: `/clear` or a fork of a session that runs elsewhere
+    /// started it instead of the old one, which stays in the history.
+    func followSession(of pane: PaneModel) {
+        guard pane === self.pane, let session = pane.sessionID else { return }
+        makeCurrent(ScratchSessionRecord(id: session, folder: pane.directory))
+        app?.scheduleSave()
+    }
+
+    private func makeCurrent(_ session: ScratchSessionRecord) {
+        sessions.removeAll { $0.id == session.id }
+        sessions.insert(session, at: 0)
+        currentSession = session.id
+    }
+
+    // MARK: - The agent's terminal
+
+    /// The terminal of `pane` is up.
+    package func paneStarted(_ pane: PaneModel) {
+        // Every new terminal reports here, from inside layout; a write would wake the panel for nothing.
+        if pane.startFailure != nil { pane.startFailure = nil }
+    }
+
+    /// The terminal of `pane` could not be created.
+    package func paneDidNotStart(_ pane: PaneModel, at date: Date = Date()) {
+        pane.startFailure = date
+    }
+
+    /// The process of `pane` ended: before the agent reported anything it did not start, after that the
+    /// session is over.
+    package func paneExited(_ pane: PaneModel, code: Int32) {
+        guard pane === self.pane, pane.kind.isAgent, pane.command != nil, pane.exit == nil else { return }
+        let didNotStart = pane.isStarting
+        app?.endSubagentSessions(of: [pane])
+        let before = pane.displayStatus
+        pane.noteExit(code: code)
+        if didNotStart { startFailure = .exited(code: code) }
+        app?.scratchStatusChanged(of: pane, from: before)
+    }
+
+    /// Rings the rail's dot when the agent finished, needs the user or failed out of sight.
+    func noteUnseen(of pane: PaneModel, from before: AgentStatus) {
+        let after = pane.displayStatus
+        if UnseenEvents.isWork(after) {
+            if unseenEvent != nil { unseenEvent = nil }
+            return
+        }
+        guard let event = UnseenEvents.event(for: after, from: before), !pane.isQuietAfterRestore, !isVisible
+        else { return }
+        unseenEvent = event
+    }
+
+    // MARK: - Saved state
+
+    /// The sessions to save; `nil` before the first.
+    var saved: ScratchState? {
+        sessions.isEmpty ? nil : ScratchState(currentSession: currentSession, sessions: sessions)
+    }
+
+    /// Takes the saved sessions back; the agent starts when the panel first opens.
+    func restore(_ state: ScratchState?) {
+        guard let state else { return }
+        sessions = state.sessions
+        currentSession = state.currentSession
+    }
+
+    /// The agent's busy place for the quit confirmation; `nil` when quitting interrupts nothing of its own.
+    var busyPlace: BusyPlace? {
+        guard let pane, pane.kind.isAgent, pane.displayStatus.closingInterrupts else { return nil }
+        return BusyPlace(
+            project: Self.name,
+            name: pane.sessionTitle ?? Self.name,
+            kind: .scratch,
+            agents: 1,
+            status: pane.displayStatus
+        )
+    }
+}
+
+/// What a start of the Scratch agent runs, and where.
+private struct ScratchTarget {
+    var start: AgentStart
+    var folder: URL
+}
+
+extension AppStore {
+    /// Shows the Scratch panel after a click on its notification: in the window that showed it last, else the
+    /// key or first one; without a project window the click only brings Drakkar forward.
+    package func showScratch() {
+        let window =
+            windows.first { $0.id == scratch.windowID } ?? windows.first { $0.id == keyWindowID } ?? windows.first
+        guard let window else { return }
+        scratch.open(in: window)
+        windowToFocus = window.id
+    }
+}

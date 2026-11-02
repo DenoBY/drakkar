@@ -10,7 +10,7 @@ extension Settings {
         case notifications, dockBadge
         // Read from files of older versions, never written.
         case notifyWhenNeedsYou, notifyWhenFinished
-        case statusLineSegments, defaultFlow
+        case statusLineSegments, defaultFlow, scratch
         case worktreesFolder, branchPrefix, branchTypes, deleteBranchWhenMerged, fetchIntervalMinutes
         case agentsCanCreateWorkspaces
         case reviewOpenMode, autosave, updateReferencesOnRename, shortcutsFollowKeyPosition
@@ -88,6 +88,7 @@ extension Settings {
         values.update(&dockBadge, .dockBadge)
         values.update(&statusLineSegments, .statusLineSegments)
         values.update(&defaultFlow, .defaultFlow)
+        values.update(&scratch, .scratch)
         values.update(&worktreesFolder, .worktreesFolder)
         // The old default moves to the new root; workspaces already in it stay and keep working.
         if worktreesFolder.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) == Self.oldDefaultWorktreesFolder {
@@ -143,6 +144,7 @@ extension Settings {
         try values.encode(dockBadge, forKey: .dockBadge)
         try values.encode(statusLineSegments, forKey: .statusLineSegments)
         try values.encode(defaultFlow, forKey: .defaultFlow)
+        try values.encode(scratch, forKey: .scratch)
         try values.encode(worktreesFolder, forKey: .worktreesFolder)
         try values.encode(branchPrefix, forKey: .branchPrefix)
         try values.encode(branchTypes, forKey: .branchTypes)

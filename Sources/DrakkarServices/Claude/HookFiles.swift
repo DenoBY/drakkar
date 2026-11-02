@@ -10,16 +10,22 @@ package struct HookFiles: Sendable, Hashable {
     /// The `claude --mcp-config` file with Drakkar's tools; `nil` when it was not written, and agents
     /// start without the tools.
     package var mcpConfig: URL?
+    /// The `claude --settings` file of a clean start, which only reports status; `nil` when it was not
+    /// written, and clean starts fail rather than take ``settings`` and its tools.
+    package var cleanSettings: URL?
 
-    package init(settings: URL, mcpConfig: URL? = nil) {
+    package init(settings: URL, mcpConfig: URL? = nil, cleanSettings: URL? = nil) {
         self.settings = settings
         self.mcpConfig = mcpConfig
+        self.cleanSettings = cleanSettings
     }
 
-    /// Writes the hook settings, the MCP config and the `claude` shim for an endpoint.
+    /// Writes the hook settings, the settings of a clean start, the MCP config and the `claude` shim for an
+    /// endpoint.
     ///
     /// Only the hooks are needed to start an agent: an MCP config or a shim that cannot be written is
-    /// logged and left out, and agents start without Drakkar's tools or shells without status.
+    /// logged and left out, and agents start without Drakkar's tools or shells without status. Without the
+    /// settings of a clean start, only clean starts fail.
     ///
     /// - Parameters:
     ///   - endpoint: The hook server's address and token.
@@ -37,6 +43,12 @@ package struct HookFiles: Sendable, Hashable {
         claude: URL? = nil
     ) throws(PersistenceError) -> HookFiles {
         let settings = try HookSettings.write(for: endpoint, in: folder)
+        var cleanSettings: URL?
+        do {
+            cleanSettings = try HookSettings.writeClean(for: endpoint, in: folder)
+        } catch {
+            log.error("Clean settings not written: \(String(describing: error), privacy: .private)")
+        }
         var mcpConfig: URL?
         do {
             mcpConfig = try MCPConfig.write(for: endpoint, in: folder)
@@ -55,6 +67,6 @@ package struct HookFiles: Sendable, Hashable {
             // Shells still work; a claude typed there just runs without status.
             log.error("Claude shim not written: \(String(describing: error), privacy: .private)")
         }
-        return HookFiles(settings: settings, mcpConfig: mcpConfig)
+        return HookFiles(settings: settings, mcpConfig: mcpConfig, cleanSettings: cleanSettings)
     }
 }

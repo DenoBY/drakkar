@@ -80,6 +80,7 @@ struct BusyAgentsDialog {
         case .workspace: "workspace"
         case .agentWorktree: "agent worktree"
         case .external: "external"
+        case .scratch: "scratch"
         }
     }
 }

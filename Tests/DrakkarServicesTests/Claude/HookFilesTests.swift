@@ -16,8 +16,22 @@ struct HookFilesTests {
         let files = try HookFiles.write(for: try endpoint(), in: folder, shim: ShellIntegration(folder: folder))
         #expect(files.settings == folder.file(HookSettings.fileName))
         #expect(files.mcpConfig == folder.file(MCPConfig.fileName))
+        #expect(files.cleanSettings == folder.file(HookSettings.cleanFileName))
         let shim = try String(contentsOf: temp.url.appending(path: "bin/claude"), encoding: .utf8)
         #expect(shim.contains(MCPConfig.fileName))
+        #expect(!shim.contains(HookSettings.cleanFileName))
+    }
+
+    @Test("Clean settings that cannot be written leave only them out")
+    func cleanSettingsFail() throws {
+        let temp = try TempFolder()
+        // A folder squatting on the file's name makes the write fail.
+        _ = try temp.folder(HookSettings.cleanFileName + "/inside")
+        let folder = AppSupportFolder(url: temp.url)
+        let files = try HookFiles.write(for: try endpoint(), in: folder, shim: ShellIntegration(folder: folder))
+        #expect(files.cleanSettings == nil)
+        #expect(files.mcpConfig == folder.file(MCPConfig.fileName))
+        #expect(FileManager.default.fileExists(atPath: files.settings.path(percentEncoded: false)))
     }
 
     @Test("The shim falls back to the claude installs of the home it is given, not the user's")

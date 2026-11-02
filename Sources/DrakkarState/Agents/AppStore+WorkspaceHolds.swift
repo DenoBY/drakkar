@@ -363,6 +363,11 @@ extension AppStore {
     /// unless another agent is on `old` too, or its marker's pane is still open.
     func followSession(of pane: PaneModel, from old: String) {
         guard let session = pane.sessionID, session != old else { return }
+        // It creates no workspaces and has no backlog: only its history follows.
+        if pane === scratch.pane {
+            scratch.followSession(of: pane)
+            return
+        }
         let agents = projects.flatMap(\.tabs).flatMap(\.orderedPanes).filter {
             $0.kind.isAgent && $0.retirement == nil
         }

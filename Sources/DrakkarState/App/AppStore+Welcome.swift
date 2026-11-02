@@ -13,6 +13,8 @@ package struct BusyPlace: Sendable, Hashable {
         case workspace
         case agentWorktree
         case external
+        /// The agent of the Scratch panel.
+        case scratch
     }
 
     /// Project name as the project tab shows it.
@@ -215,7 +217,7 @@ extension AppStore {
 extension AppStore {
     /// Places with agents that work or wait for an answer, project by project, for the quit confirmation.
     package var busyPlaces: [BusyPlace] {
-        projects.flatMap(busyPlaces(in:))
+        projects.flatMap(busyPlaces(in:)) + (scratch.busyPlace.map { [$0] } ?? [])
     }
 
     /// Places of one project with agents that work or wait for an answer, in the order of their first tab:

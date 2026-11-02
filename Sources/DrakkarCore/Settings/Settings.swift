@@ -49,6 +49,8 @@ package struct Settings: Sendable, Hashable, Codable {
     package var statusLineSegments = StatusLineSegments()
     /// Slug of the flow projects use unless they pick another one.
     package var defaultFlow = Flow.firstSlug
+    /// The folder and the permission mode of the Scratch agent.
+    package var scratch = ScratchSettings()
 
     // Workspaces & Git
     /// Where new workspaces go: a path from `~` or `/` (see `WorktreeLocation`), or a folder of the
