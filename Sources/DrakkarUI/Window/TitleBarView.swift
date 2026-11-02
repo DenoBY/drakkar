@@ -789,7 +789,7 @@ private final class ProjectTabButton: Surface, NSDraggingSource {
 /// A name too long for ``TitleBarMetrics/branchMaxWidth`` is cut in the middle and heads the tooltip whole.
 private final class BranchButton: ChromeButton {
     private let branchIcon = IconView(.branch, size: TitleBarMetrics.branchIcon, color: Theme.Color.statusRemote)
-    private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
+    private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textBody)
     private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let chevron = IconView(.chevronDown, size: TitleBarMetrics.chevron, color: Theme.Color.textMuted)
 
