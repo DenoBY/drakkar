@@ -8,7 +8,9 @@ import Foundation
 /// The list opens with its first row's detail, which the server sends only through
 /// `completionItem/resolve`; arrows fill the row they land on, on one line and with the popup's width
 /// unchanged. The answer for a row the selection already left is dropped, and that row is asked about again
-/// when selected again. A row already answered asks nothing, and inserting it takes the auto-import from
+/// when selected again. The pointer moving over a row selects it as an arrow does, a pointer that stays put
+/// leaves the selection where the arrows took it, and leaving the rows keeps the selection. A row already
+/// answered asks nothing, and inserting it takes the auto-import from
 /// that answer without another request. Letters typed after the list opened still replace the rest of the
 /// word the server named when asked. A row whose answer comes after the caret left its word inserts nothing.
 ///
@@ -21,6 +23,7 @@ enum FilesCompletionScenario {
     private static let twoDetail = "def alpha_two(\n    name: str,\n) -> str"
     private static let twoRow = "def alpha_two( name: str, ) -> str"
     private static let lagDetail = "def alpha_lag() -> None"
+    private static let farDetail = "def alpha_far() -> bool"
 
     static let scenario = Scenario(
         block: .files,
@@ -143,6 +146,47 @@ enum FilesCompletionScenario {
             )
         }
 
+        var spot = NSPoint.zero
+        try await s.step("Move the pointer over the last row") {
+            spot = try rowSpot("alpha_far", in: window, s: s)
+            try s.user.hover(at: spot, in: window)
+        } expect: {
+            try requireSelected("alpha_far", in: window, s: s)
+            try requireDetail("alpha_far", in: window, s: s, farDetail)
+            try ScenarioCheckFailure.requireEqual(
+                logged(log).filter { $0 == "asked alpha_far" }.count,
+                1,
+                "the times the server was asked about alpha_far"
+            )
+            try ScenarioCheckFailure.requireEqual(try listWidth(in: window, s: s), width, "the list's width")
+        }
+        await s.shot("hover", of: window)
+
+        try await s.step("Press ↑, then an event with the pointer where it stands") {
+            s.user.pressInFocus(String(Arrow.up), [], in: window)
+            try s.user.hover(at: spot, in: window)
+        } expect: {
+            try requireSelected("alpha_lag", in: window, s: s)
+        }
+
+        try await s.step("Move the pointer a little, still over the last row") {
+            try s.user.hover(at: NSPoint(x: spot.x + 2, y: spot.y), in: window)
+        } expect: {
+            try requireSelected("alpha_far", in: window, s: s)
+        }
+
+        try await s.step("Move the pointer off the rows, onto the list's footer") {
+            try s.user.hover(at: try footerSpot(in: window, s: s), in: window)
+        } expect: {
+            try requireSelected("alpha_far", in: window, s: s)
+        }
+
+        try await s.step("Press ↑ back to the row the server answered late") {
+            s.user.pressInFocus(String(Arrow.up), [], in: window)
+        } expect: {
+            try requireSelected("alpha_lag", in: window, s: s)
+        }
+
         let answers = logged(log)
         try await s.step("Press ↑ twice, back to rows already answered") {
             s.user.pressInFocus(String(Arrow.up), [], in: window)
@@ -248,11 +292,30 @@ enum FilesCompletionScenario {
         try ScenarioCheckFailure.requireEqual(selected, [name], "the selected row")
     }
 
-    private static func listWidth(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) -> CGFloat {
+    private static func listView(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) -> NSView {
         let list = s.ui.views(in: window).first {
             $0.accessibilityRole() == .list && $0.accessibilityLabel() == "Completions"
         }
-        return try s.found(list, "the completion list").frame.width
+        return try s.found(list, "the completion list")
+    }
+
+    private static func listWidth(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) -> CGFloat {
+        try listView(in: window, s: s).frame.width
+    }
+
+    private static func rowSpot(
+        _ name: String,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) throws(ScenarioCheckFailure) -> NSPoint {
+        let row = try s.ui.drawnRow(name, inListLabeled: "Completions", in: window)
+        let frame = try s.found(row.object.accessibilityFrameInParentSpace?(), "the frame of \(name)")
+        return try listView(in: window, s: s).convert(NSPoint(x: frame.midX, y: frame.midY), to: nil)
+    }
+
+    private static func footerSpot(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) -> NSPoint {
+        let list = try listView(in: window, s: s)
+        return list.convert(NSPoint(x: list.bounds.midX, y: list.bounds.maxY - 4), to: nil)
     }
 
     /// A language server that answers completions without details and sends them through resolve.
@@ -268,7 +331,8 @@ enum FilesCompletionScenario {
                   'newText': 'import os\n'}
         DETAILS = {'alpha_one': 'def alpha_one() -> int',
                    'alpha_two': 'def alpha_two(\n    name: str,\n) -> str',
-                   'alpha_lag': 'def alpha_lag() -> None'}
+                   'alpha_lag': 'def alpha_lag() -> None',
+                   'alpha_far': 'def alpha_far() -> bool'}
         docs = {}
 
 

@@ -40,6 +40,11 @@ final class EditorLanguageController {
             self?.selected = index
             self?.accept()
         }
+        popup.onHover = { [weak self] index in
+            guard let self, index != self.selected else { return }
+            self.selected = index
+            self.showList()
+        }
     }
 
     private var store: FilesStore? { pane?.store }
@@ -408,6 +413,9 @@ final class EditorLanguageController {
 /// The completion list: kind glyph, the label with the typed letters lit, the type on the right.
 private final class CompletionPopup: Surface {
     var onPick: ((Int) -> Void)?
+    /// A move of the pointer over a row: unlike a click, it only selects.
+    var onHover: ((Int) -> Void)?
+    private var pointer = CompletionPointerMotion(at: .zero)
     private var ranked: [RankedCompletion] = []
     private var selected = 0
     private var list = CompletionListLayout(count: 0, selected: 0, previousFirst: 0)
@@ -582,6 +590,27 @@ private final class CompletionPopup: Surface {
     override func resetCursorRects() {
         let top = CompletionListLayout.inset
         addPointingHand(over: NSRect(x: 0, y: top, width: bounds.width, height: list.listBottom - top))
+    }
+
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(
+            NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)
+        )
+        super.updateTrackingAreas()
+    }
+
+    // A list opening under a still pointer stays on its first row.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window { pointer = CompletionPointerMotion(at: window.mouseLocationOutsideOfEventStream) }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard pointer.moved(to: event.locationInWindow) else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        guard let index = list.item(atY: point.y), ranked.indices.contains(index) else { return }
+        onHover?(index)
     }
 
     override func mouseDown(with event: NSEvent) {
