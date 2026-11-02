@@ -191,7 +191,8 @@ final class BacklogController {
         let next = screen.selection(afterRemoving: Set(moving), in: backlog.tasks)
         for number in moving { try? backlog.move(number, to: status) }
         let rows = Set(screen.rows(backlog.tasks).map(\.number))
-        if screen.selection.isDisjoint(with: rows), screen.editing == nil, screen.opened == nil {
+        // No row left: `keepSelection` remembers the task for when the filters show it again.
+        if let next, screen.selection.isDisjoint(with: rows), screen.editing == nil, screen.opened == nil {
             screen.selected = next
         }
         screen.keepSelection(in: backlog.tasks)

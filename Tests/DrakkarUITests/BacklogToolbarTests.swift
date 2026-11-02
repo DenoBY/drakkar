@@ -161,6 +161,24 @@ struct BacklogToolbarTests {
         #expect(one.lead == "Git log keeps the old branch")
     }
 
+    @Test("Moving the last task a status filter shows selects it again once the filter is cleared")
+    func movingLastShownKeepsTask() async throws {
+        let folder = try BenchProject(name: "moving")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [nil, nil])
+        let screen = bench.controller.screen
+        let moved = try #require(screen.rows(bench.controller.tasks).first)
+        bench.controller.move([screen.rows(bench.controller.tasks)[1].number], to: .done)
+        screen.status = .todo
+        screen.selected = moved.number
+        bench.controller.move([moved.number], to: .done)
+        #expect(screen.selected == nil)
+        screen.clearFilters()
+        screen.folded.remove(.done)
+        screen.keepSelection(in: bench.controller.tasks)
+        #expect(screen.selected == moved.number)
+    }
+
     @Test("The list's keys: ⇧↓ extends, ↵ opens only one, ↓ past the end leaves one, Esc leaves one before the filters")
     func listKeys() async throws {
         let folder = try BenchProject(name: "keys")
