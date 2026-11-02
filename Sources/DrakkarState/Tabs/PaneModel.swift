@@ -245,11 +245,14 @@ package final class PaneModel: Identifiable {
     }
 
     /// The word next to the dot.
-    package var statusWord: String {
-        if let retirement { return retirement.word }
-        if agentMissing != nil { return displayStatus.word }
-        if isRefusedAgent { return "not started" }
-        return isStarting ? "starting" : displayStatus.word
+    package var statusWord: String { statusParts.joined }
+
+    /// ``statusWord`` apart: a tab's row shows the background work before the dot.
+    package var statusParts: StatusWordParts {
+        if let retirement { return StatusWordParts(word: retirement.word) }
+        if agentMissing != nil { return displayStatus.wordParts }
+        if isRefusedAgent { return StatusWordParts(word: "not started") }
+        return isStarting ? StatusWordParts(word: "starting") : displayStatus.wordParts
     }
 
     /// What to save to start the pane again on the next launch.
@@ -340,16 +343,51 @@ package final class PaneModel: Identifiable {
     }
 }
 
+/// A status word split into the word itself and what runs in the background behind it.
+nonisolated package struct StatusWordParts: Equatable, Sendable {
+    /// `waiting`, `working`.
+    package var word: String
+    /// `1 agent · 1 shell`; `nil` when nothing runs in the background.
+    package var background: String?
+
+    /// The whole word: `waiting · 1 agent · 1 shell`.
+    package var joined: String {
+        background.map { word + Self.separator + $0 } ?? word
+    }
+
+    fileprivate static let separator = " · "
+
+    init(word: String, background: String? = nil) {
+        self.word = word
+        self.background = background
+    }
+}
+
 nonisolated extension AgentStatus {
     /// The word next to the dot.
-    package var word: String {
+    package var word: String { wordParts.joined }
+
+    /// ``word`` apart from what the agent waits on.
+    package var wordParts: StatusWordParts {
+        guard case .waiting(let agents, let tasks, let workspaces) = self else {
+            return StatusWordParts(word: plainWord)
+        }
+        let counts =
+            Self.count(agents, "agent") + tasks.kinds.flatMap { Self.count(tasks[$0], $0.noun) }
+            + Self.count(workspaces, "workspace")
+        return StatusWordParts(
+            word: plainWord,
+            background: counts.isEmpty ? nil : counts.joined(separator: StatusWordParts.separator)
+        )
+    }
+
+    /// The word without what the agent waits on.
+    private var plainWord: String {
         switch self {
         case .idle: "idle"
         case .working: "working"
         case .needsYou: "needs you"
-        case .waiting(let agents, let tasks, let workspaces):
-            (["waiting"] + Self.count(agents, "agent") + tasks.kinds.flatMap { Self.count(tasks[$0], $0.noun) }
-                + Self.count(workspaces, "workspace")).joined(separator: " · ")
+        case .waiting: "waiting"
         case .done: "done"
         case .error: "error"
         case .exited: "exited"

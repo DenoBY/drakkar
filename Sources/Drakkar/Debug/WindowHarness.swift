@@ -45,7 +45,8 @@ import Synchronization
 /// projects that do not fit, fix-reattach active, the ▾ list of the tabs open), tabs-many-projects (the
 /// same with the ▾ list of the projects open), tabs-many-closed (the same with no list open), terminal-find
 /// (⌘F in fix-reattach's shell after long output) and terminal-scroller (the same shell, the pointer over
-/// its scroller).
+/// its scroller), tabrows (fix-reattach's tabs listed: its first claude at 81% waiting on one agent, a claude at 53%
+/// working and a shell), for the narrow sidebars of `DRAKKAR_HARNESS_SIDEBAR`.
 /// `DRAKKAR_HARNESS_SIDEBAR=<points>` sets the sidebar's width.
 @MainActor
 final class WindowHarness {
@@ -286,7 +287,7 @@ final class WindowHarness {
             "tabdrag": dragTab, "closepane-live": closeLivePanes, "notstarted": markShellNotStarted,
             "tabs-many": showManyTabs, "tabs-many-projects": showManyTabs, "tabs-many-closed": showManyTabs,
             "terminal-find": showTerminalFind, "terminal-scroller": showTerminalFind,
-            "notices-history": showNoticeHistory,
+            "notices-history": showNoticeHistory, "tabrows": showTabRows,
         ]
         if let script = scripted[state] {
             await script(project)
@@ -363,6 +364,50 @@ final class WindowHarness {
                 area.tabStrip.previewTabDrag(of: claude, by: 80)
             }
         }
+    }
+
+    /// Lists the tabs of the active workspace with their context meters and background work.
+    private func showTabRows(_ project: ProjectStore) async {
+        func report(_ percent: Int, for pane: PaneModel) {
+            let context = AgentUsage.Context(usedTokens: percent * 10_000, windowSize: 1_000_000, percent: percent)
+            _ = store.statusLine(AgentUsage(model: "Opus 5.5", context: context), fromAgent: pane.agentID)
+        }
+        func send(
+            _ pane: PaneModel,
+            _ event: ClaudeHookEvent.Name,
+            subagent: String? = nil,
+            running: Set<String>? = nil
+        ) {
+            store.handle(
+                ClaudeHookEvent(
+                    name: event,
+                    sessionID: pane.sessionID ?? "session",
+                    agentID: pane.agentID,
+                    subagentID: subagent,
+                    backgroundAgents: running
+                )
+            )
+        }
+        let waiting = project.tabs.first {
+            project.workspace(of: $0).folderName == "fix-reattach" && $0.agentPane != nil
+        }
+        if let waiting { project.activate(waiting) }
+        let working = project.newTab(.claude)
+        _ = project.newTab(.shell)
+        try? await Task.sleep(for: .seconds(1))
+        if let pane = waiting?.agentPane {
+            send(pane, .userPromptSubmit)
+            send(pane, .subagentStart, subagent: "a1")
+            send(pane, .stop, running: ["a1"])
+            report(81, for: pane)
+        }
+        if let pane = working.agentPane {
+            send(pane, .sessionStart)
+            send(pane, .userPromptSubmit)
+            report(53, for: pane)
+        }
+        if let waiting { project.activate(waiting) }
+        project.markAllSeen()
     }
 
     /// Strips that scroll: shell tabs after the

@@ -551,3 +551,64 @@ private enum Payload {
 final class TaskClock {
     var date = Date()
 }
+
+@MainActor
+@Test("The status word comes apart into the word and the background work; starting and leaving have no work")
+func statusWordParts() {
+    let folder = URL(filePath: "/tmp/repo", directoryHint: .isDirectory)
+    func pane(_ change: (PaneModel) -> Void) -> PaneModel {
+        let pane = PaneModel(kind: .claude, directory: folder)
+        change(pane)
+        return pane
+    }
+    func expect(_ pane: PaneModel, _ word: String, _ background: String?, _ whole: String) {
+        #expect(pane.statusParts.word == word)
+        #expect(pane.statusParts.background == background)
+        #expect(pane.statusWord == whole)
+    }
+    let shell = BackgroundTaskCounts(shells: 1)
+    let waiting = AgentStatus.waiting(agents: 1, tasks: shell, workspaces: 2)
+    expect(pane { $0.status = .working }, "working", nil, "working")
+    expect(pane { $0.status = .waiting(agents: 2) }, "waiting", "2 agents", "waiting · 2 agents")
+    expect(pane { $0.status = .waiting(agents: 0, tasks: shell) }, "waiting", "1 shell", "waiting · 1 shell")
+    expect(
+        pane { $0.status = waiting },
+        "waiting",
+        "1 agent · 1 shell · 2 workspaces",
+        "waiting · 1 agent · 1 shell · 2 workspaces"
+    )
+    expect(pane { $0.status = .waiting(agents: 0) }, "waiting", nil, "waiting")
+    expect(
+        pane {
+            $0.status = waiting
+            $0.isStarting = true
+        },
+        "starting",
+        nil,
+        "starting"
+    )
+    expect(
+        pane {
+            $0.status = waiting
+            $0.startFailure = .now
+        },
+        "not started",
+        nil,
+        "not started"
+    )
+    let retirement = PaneRetirement(workspace: "ring-buffer", mergedInto: nil, date: .now, batch: UUID())
+    let retired = pane {
+        $0.status = waiting
+        $0.retirement = retirement
+    }
+    expect(retired, retirement.word, nil, retirement.word)
+    expect(
+        pane {
+            $0.status = waiting
+            $0.agentMissing = AgentMissing(configuredPath: nil, lookup: "command -v claude")
+        },
+        AgentStatus.notFound.word,
+        nil,
+        AgentStatus.notFound.word
+    )
+}

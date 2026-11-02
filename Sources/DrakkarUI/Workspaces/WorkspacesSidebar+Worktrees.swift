@@ -128,18 +128,17 @@ extension WorkspacesSidebar {
         )
         order.append(Slot(group, Metrics.subRowHeight, 0))
         guard isOpen else { return }
+        let columns = CopyCountColumns(copies.map { CopyStateDisplay($0, in: project) })
         for copy in copies {
             let row = worktreeRows.copies[copy.path] ?? makeCopyRow(for: copy)
             row.tabIndent = tabIndent
             let display = CopyStateDisplay(copy, in: project)
             let mergedHint = "Its changes are already in \(parent.branch ?? parent.name)"
             row.show(
-                name: project.agents.copyRowName(
-                    branch: copy.branch,
-                    madeOn: copy.markerBranch,
-                    folder: copy.folderName
-                ),
+                copy: copy,
+                in: project,
                 state: display,
+                columns: columns,
                 hint: copy.ownerName.map { "\($0)'s copy" },
                 stateHint: display == .state(.merged) ? mergedHint : nil
             )

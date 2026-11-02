@@ -13,14 +13,17 @@ enum WorktreeRowMetrics {
     static let rightPadding = Scale.length(10)
     /// The copy's name, mono 12.
     static let nameFont = Scale.font(12)
+    /// The least a copy's name keeps beside its counts, about four characters; below it the counts of the
+    /// whole group go to the tooltip.
+    static let minCopyName = Scale.length(33)
     /// The links under a row: 11.5 points on 18-point lines, `gap: 2px 10px`, `padding-bottom: 4px`.
     static let actionFont = Scale.font(11.5)
     static let actionLine = Scale.length(18)
     static let actionGapX = Scale.length(10)
     static let actionGapY = Scale.length(2)
     static let actionBottom = Scale.length(4)
-    /// Left edge of the links: under a copy's name, or under a workspace's name.
-    static let copyActionIndent = Scale.length(70)
+    /// Left edge of the links: under a copy's name, past its label's inset, or under a workspace's name.
+    static let copyActionIndent = SidebarGridMetrics.nameX(level: 2) + ContextMeterMetrics.labelInset
     static let workspaceActionIndent = WorkspaceRowContent.textX
     /// EXTERNAL's chevron sits left of the label (`margin-left: -14px` on `padding: 0 10px`), pulled in
     /// to stay inside the sidebar's clip.
@@ -65,23 +68,112 @@ enum CopyStateDisplay: Equatable {
             self = .state(state)
         }
     }
+
+    /// The word in the status column.
+    var word: String {
+        switch self {
+        case .missing: "missing"
+        case .state(.working), .workingWithChanges: "working"
+        case .state(.abandoned): "abandoned"
+        case .state(.unmerged): "unmerged"
+        case .agentFiles(let count): count == 1 ? "1 synced file" : "\(count) synced files"
+        case .state(.noAgentRunning): "no agent running"
+        case .state(.merged): "merged"
+        case .state(.clean): "clean"
+        }
+    }
+
+    /// `+24`, `` for no additions.
+    var additionsText: String { counts.additions > 0 ? "+\(counts.additions)" : "" }
+
+    /// `−3`, `` for no deletions.
+    var deletionsText: String { counts.deletions > 0 ? "−\(counts.deletions)" : "" }
+
+    /// `+24 −3`, `` for no lines of its own.
+    var countsText: String {
+        [additionsText, deletionsText].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    private var counts: (additions: Int, deletions: Int) {
+        switch self {
+        case .workingWithChanges(let additions, let deletions), .state(.unmerged(let additions, let deletions)):
+            (additions, deletions)
+        default: (0, 0)
+        }
+    }
+}
+
+/// The `+N` and `−M` columns the copies of one group share: as wide as the group's longest value, the numbers
+/// ending on one line, so every row with counts leaves its name the same width.
+struct CopyCountColumns: Equatable {
+    /// Text widths of the longest `+N` and `−M`.
+    private var additions: CGFloat = 0
+    private var deletions: CGFloat = 0
+    /// The status column the counts stand before: the widest among the rows that have counts.
+    private(set) var statusColumn = SidebarGridMetrics.statusColumn
+
+    /// The columns of a group of copies showing `displays`.
+    init(_ displays: [CopyStateDisplay]) {
+        let font = DesignTokens.Text.monoSmall.nsFont
+        func width(_ text: String) -> CGFloat {
+            (text as NSString).size(withAttributes: [.font: font]).width
+        }
+        for display in displays where !display.countsText.isEmpty {
+            additions = max(additions, width(display.additionsText))
+            deletions = max(deletions, width(display.deletionsText))
+            statusColumn = max(statusColumn, CopyStateView.columnWidth(word: display.word))
+        }
+    }
+
+    /// True when no row of the group has counts.
+    var isEmpty: Bool { additions == 0 && deletions == 0 }
+
+    private var space: CGFloat {
+        (" " as NSString).size(withAttributes: [.font: DesignTokens.Text.monoSmall.nsFont]).width
+    }
+
+    /// Width of the two columns, the labels' insets included.
+    var width: CGFloat {
+        guard !isEmpty else { return 0 }
+        let inset = ContextMeterMetrics.labelInset
+        return (additions + (additions > 0 && deletions > 0 ? space : 0) + deletions).rounded(.up) + inset * 2
+    }
+
+    /// How far before the end of the deletions the additions end, 0 without deletions in the group.
+    var additionsEndOffset: CGFloat {
+        deletions > 0 ? deletions + space : 0
+    }
 }
 
 /// A copy's state at the end of its row, in the sidebar's status column: `● working`, `+24 −3 · unmerged`,
 /// `2 synced files`, `○ abandoned`, `no agent running`, `○ merged`, `○ clean`, `○ missing`.
 ///
 /// The dot starts the column and the word follows it; a state without a dot keeps the dot's place
-/// empty, so every word starts in one column. `+N −M` stands before the column.
+/// empty, so every word starts in one column. `+N −M` stands before the column, in the columns the group shares.
 final class CopyStateView: FlippedView {
-    private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let additions = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.statusDone)
+    private let deletions = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.statusError)
     private let dot = StatusDotView(diameter: Metrics.dotMedium)
     private let word = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private var display: CopyStateDisplay?
+    private var columns = CopyCountColumns([])
+    /// False while the row has no room for the counts: they stay in its tooltip.
+    var showsCounts = true {
+        didSet {
+            guard showsCounts != oldValue else { return }
+            showCounts()
+            invalidateIntrinsicContentSize()
+            needsLayout = true
+        }
+    }
 
     init() {
         super.init(frame: .zero)
-        counts.isHidden = true
-        [counts, dot, word].forEach(addSubview)
+        additions.alignment = .right
+        deletions.alignment = .right
+        additions.isHidden = true
+        deletions.isHidden = true
+        [additions, deletions, dot, word].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -89,84 +181,77 @@ final class CopyStateView: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// The state in words, as the row shows it: `working`, `+1  unmerged`.
+    /// The state in words, as the row shows it: `working`, `+1  unmerged`; the counts also while they are hidden.
     var spokenWord: String {
-        counts.isHidden ? word.stringValue : counts.stringValue + "  " + word.stringValue
+        let counts = display?.countsText ?? ""
+        return counts.isEmpty ? word.stringValue : counts + "  " + word.stringValue
     }
 
-    /// Shows `display`.
-    func show(_ display: CopyStateDisplay) {
-        guard display != self.display else { return }
+    /// `+24 −3`, `` for no lines of its own.
+    var countsText: String { display?.countsText ?? "" }
+
+    /// Shows `display`; `columns` are the ones its group shares, `nil` for a row on its own.
+    func show(_ display: CopyStateDisplay, columns: CopyCountColumns? = nil) {
+        let columns = columns ?? CopyCountColumns([display])
+        guard display != self.display || columns != self.columns else { return }
         self.display = display
+        self.columns = columns
         dot.isHidden = false
         dot.ringColor = Theme.Color.statusIdle
         word.color = Theme.Color.textMuted
-        showCounts(additions: 0, deletions: 0)
+        word.stringValue = display.word
         style(display)
+        showCounts()
         invalidateIntrinsicContentSize()
         needsLayout = true
     }
 
-    /// Sets the dot, the word and the counts of `display`.
+    /// Sets the dot and the word's colour of `display`.
     private func style(_ display: CopyStateDisplay) {
         switch display {
         case .missing:
             dot.style = .idle
             dot.ringColor = Theme.Color.statusError
             word.color = Theme.Color.statusError
-            word.stringValue = "missing"
-        case .state(.working):
+        case .state(.working), .workingWithChanges:
             dot.style = .working
-            word.stringValue = "working"
-        case .workingWithChanges(let additions, let deletions):
-            dot.style = .working
-            showCounts(additions: additions, deletions: deletions)
-            word.stringValue = "working"
         case .state(.abandoned):
             dot.style = .idle
             dot.ringColor = Theme.Color.statusWaiting
             word.color = Theme.Color.statusWaiting
-            word.stringValue = "abandoned"
-        case .state(.unmerged(let additions, let deletions)):
+        case .state(.unmerged), .agentFiles, .state(.noAgentRunning):
             dot.isHidden = true
-            showCounts(additions: additions, deletions: deletions)
-            word.stringValue = "unmerged"
-        case .agentFiles(let count):
-            dot.isHidden = true
-            word.stringValue = count == 1 ? "1 synced file" : "\(count) synced files"
-        case .state(.noAgentRunning):
-            dot.isHidden = true
-            word.stringValue = "no agent running"
-        case .state(.merged):
+        case .state(.merged), .state(.clean):
             dot.style = .idle
-            word.stringValue = "merged"
-        case .state(.clean):
-            dot.style = .idle
-            word.stringValue = "clean"
         }
     }
 
-    /// `+24 −3` in mono, green and red; none hides them.
-    private func showCounts(additions: Int, deletions: Int) {
-        let font = DesignTokens.Text.monoSmall.nsFont
-        let text = NSMutableAttributedString()
-        func append(_ string: String, _ color: RGBA) {
-            text.append(NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color.nsColor]))
-        }
-        if additions > 0 { append("+\(additions)", Theme.Color.statusDone) }
-        if deletions > 0 { append((additions > 0 ? " " : "") + "−\(deletions)", Theme.Color.statusError) }
-        counts.attributedStringValue = text
-        counts.isHidden = text.length == 0
+    private func showCounts() {
+        additions.stringValue = display?.additionsText ?? ""
+        deletions.stringValue = display?.deletionsText ?? ""
+        additions.isHidden = !showsCounts || additions.stringValue.isEmpty
+        deletions.isHidden = !showsCounts || deletions.stringValue.isEmpty
     }
 
-    /// Width of the status column: the dot's place, its gap and the word, at least the grid's 64.
+    /// Width of a status column around `word`: the dot's place, its gap and the word, at least the grid's 71.
+    static func columnWidth(word: String) -> CGFloat {
+        let label = TextLabel(word, style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+        return SidebarGridMetrics.statusWidth(Metrics.dotMedium + SidebarGridMetrics.dotGap + label.fittingWidth)
+    }
+
     private var columnWidth: CGFloat {
         SidebarGridMetrics.statusWidth(Metrics.dotMedium + SidebarGridMetrics.dotGap + word.fittingWidth)
     }
 
+    /// The width with the group's counts before the status column, whether this row has counts or not: the
+    /// rows of a group decide together whether the counts fit.
+    var widthWithCounts: CGFloat {
+        columns.isEmpty ? columnWidth : columns.width + SidebarGridMetrics.countsGap + columns.statusColumn
+    }
+
     override var intrinsicContentSize: NSSize {
-        let countsWidth = counts.isHidden ? 0 : counts.fittingWidth + SidebarGridMetrics.countsGap
-        return NSSize(width: countsWidth + columnWidth, height: word.fittingSize.height)
+        let hasCounts = showsCounts && !countsText.isEmpty
+        return NSSize(width: hasCounts ? widthWithCounts : columnWidth, height: word.fittingSize.height)
     }
 
     override var fittingSize: NSSize { intrinsicContentSize }
@@ -178,9 +263,14 @@ final class CopyStateView: FlippedView {
         dot.frame = NSRect(x: columnX, y: (bounds.height - size) / 2, width: size, height: size)
         let wordX = columnX + size + SidebarGridMetrics.dotGap
         place(word, x: wordX, height: bounds.height, width: bounds.width - wordX)
-        if !counts.isHidden {
-            let width = counts.fittingWidth
-            place(counts, x: columnX - SidebarGridMetrics.countsGap - width, height: bounds.height, width: width)
+        let end = bounds.width - columns.statusColumn - SidebarGridMetrics.countsGap
+        if !deletions.isHidden {
+            let width = deletions.fittingWidth
+            place(deletions, x: end - width, height: bounds.height, width: width)
+        }
+        if !additions.isHidden {
+            let width = additions.fittingWidth
+            place(additions, x: end - columns.additionsEndOffset - width, height: bounds.height, width: width)
         }
     }
 }
@@ -331,7 +421,7 @@ final class WorktreeGroupRow: Surface, DepthIndented {
 }
 
 /// One agent's copy under an open `⑂` row, or under its parent in Review's target list: icon, its name in
-/// mono (the branch of its own or the folder), state.
+/// mono (the branch of its own or the folder, a subagent's without `agent-`), state.
 final class AgentCopyRow: Surface, DepthIndented {
     var onOpen: (() -> Void)?
     var depthIndent: CGFloat = 0 {
@@ -348,6 +438,9 @@ final class AgentCopyRow: Surface, DepthIndented {
     private let state = CopyStateView()
     private let level: Int
     private let rightPadding: CGFloat
+    /// The whole name: the tooltip and VoiceOver read it, the row may show it shorter.
+    private var fullName = ""
+    private var hint: String?
     /// The press began on this row as a plain click.
     private var isPressed = false
 
@@ -359,7 +452,7 @@ final class AgentCopyRow: Surface, DepthIndented {
         let font = DesignTokens.Text.code.resized(to: WorktreeRowMetrics.nameFont)
         name = TextLabel("", font: font, color: Theme.Color.textBody)
         super.init(cornerRadius: DesignTokens.Radius.sm)
-        // Copies share a prefix (`agent-`, `wf_`, `feat/`) and differ at the end, which a cut keeps.
+        // Copies share a prefix (`wf_`, `feat/`) and differ at the end, which a cut keeps.
         name.lineBreakMode = .byTruncatingMiddle
         showsPointingHand = true
         [icon, name, state].forEach(addSubview)
@@ -370,12 +463,49 @@ final class AgentCopyRow: Surface, DepthIndented {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows the copy; `stateHint` is the tooltip of its state, such as where a merged copy's changes are.
-    func show(name: String, state display: CopyStateDisplay, hint: String?, stateHint: String? = nil) {
-        self.name.stringValue = name
-        state.show(display)
+    /// The name a row shows for a copy named `name` in `folder`: a subagent's id, which is all its folder
+    /// says that the row's place does not; any other name as it is, `agent-fix` on a branch among them.
+    static func shownName(_ name: String, folder: String, copyNames: [SubagentCopyNames]) -> String {
+        guard name == folder, let id = copyNames.agentID(name: name) else { return name }
+        return id
+    }
+
+    /// Shows `copy` of `project` with its name, in the `columns` its group shares.
+    func show(
+        copy: WorkspaceModel,
+        in project: ProjectStore,
+        state display: CopyStateDisplay,
+        columns: CopyCountColumns? = nil,
+        hint: String? = nil,
+        stateHint: String? = nil
+    ) {
+        let agents = project.agents
+        let name = agents.copyRowName(branch: copy.branch, madeOn: copy.markerBranch, folder: copy.folderName)
+        show(
+            name: name,
+            shownName: Self.shownName(name, folder: copy.folderName, copyNames: agents.subagentCopyNames),
+            state: display,
+            columns: columns,
+            hint: hint,
+            stateHint: stateHint
+        )
+    }
+
+    /// Shows the copy named `name` as `shownName`, `name` itself without one; `hint` ends its tooltip,
+    /// `stateHint` is the tooltip of its state, such as where a merged copy's changes are.
+    func show(
+        name: String,
+        shownName: String? = nil,
+        state display: CopyStateDisplay,
+        columns: CopyCountColumns? = nil,
+        hint: String?,
+        stateHint: String? = nil
+    ) {
+        fullName = name
+        self.name.stringValue = shownName ?? name
+        self.hint = hint
+        state.show(display, columns: columns)
         state.toolTip = stateHint
-        toolTip = hint
         needsLayout = true
     }
 
@@ -395,11 +525,16 @@ final class AgentCopyRow: Surface, DepthIndented {
             width: Dims.iconSize,
             height: Dims.iconSize
         )
-        let width = state.intrinsicContentSize.width
         let right = bounds.width - rightPadding
-        state.frame = NSRect(x: right - width, y: 0, width: width, height: height)
         let nameX = indent + Grid.nameX(level: level)
+        // One width for the whole group, so its rows drop their counts together.
+        state.showsCounts = right - state.widthWithCounts - Dims.gap - nameX >= Dims.minCopyName
+        let width = state.intrinsicContentSize.width
+        state.frame = NSRect(x: right - width, y: 0, width: width, height: height)
         place(name, x: nameX, height: height, width: max(0, right - width - Dims.gap - nameX))
+        toolTip = [fullName, state.showsCounts ? "" : state.countsText, hint ?? ""]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -412,8 +547,8 @@ final class AgentCopyRow: Surface, DepthIndented {
 
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
 
-    /// The copy's name, as the row reads.
-    override func accessibilityLabel() -> String? { name.stringValue }
+    /// The copy's whole name, whatever the row shows of it.
+    override func accessibilityLabel() -> String? { fullName }
 
     /// Opens the copy in Review, as a click does.
     override func accessibilityPerformPress() -> Bool {

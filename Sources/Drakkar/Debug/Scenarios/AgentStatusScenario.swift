@@ -7,10 +7,10 @@ import Foundation
 
 /// What a claude out of sight shows in its tab row, the dots and the notices.
 ///
-/// An agent that ends its turn while its background subagents run waits for them: `waiting · N agents`
+/// An agent that ends its turn while its background subagents run waits for them: `N agents ● waiting`
 /// with a blue ring, no notice; a subagent's question needs the user at once and its notice tells the
 /// question; a subagent waiting for its own background shell still counts as an agent, though only the shell
-/// is listed; a background shell keeps it waiting the same way (`waiting · 1 shell`); one "Finished" when
+/// is listed; a background shell keeps it waiting the same way (`1 shell ● waiting`); one "Finished" when
 /// the last is done. That finish rings the status dot of its tab in the
 /// strip and of its row, not of the Workspaces item or the shown project's tab, until a click opens the tab; a failure does the same, and Go
 /// to tab takes its ring off. An agent in sight that asks to run a command shows only `needs you` in its
@@ -35,18 +35,18 @@ enum AgentStatusScenario {
             "Sources/DrakkarServices/Process/ServerProbe.swift",
         ).adding(Scenarios.tabs, Scenarios.agentNotices),
         summary:
-            "A claude tab out of sight stops with two background agents: waiting · 2 agents, a blue ring, "
+            "A claude tab out of sight stops with two background agents: 2 agents ● waiting, a blue ring, "
             + "no notice; one agent asks three questions — needs you at once, the notice says claude asks you · the first +2; "
             + "it ends its turn waiting for its own tests in a background shell, and the agent stops with only that shell "
-            + "listed — waiting · 1 agent, no Finished; "
-            + "the last one done, the agent stops with a background shell — waiting · 1 shell, a blue ring, "
+            + "listed — 1 agent ● waiting, no Finished; "
+            + "the last one done, the agent stops with a background shell — 1 shell ● waiting, a blue ring, "
             + "no Finished; the shell done — one Finished that rings its tab in the strip and its row, not the Workspaces item, × keeps "
             + "the rings, a click on the tab takes them off; a failure gives claude failed · rate limit, Go to tab takes its "
             + "rings off; the claude in sight asks to run cd <repo> && swift test — its header says needs you, "
             + "without the command; tab 1 fails on a server error out of sight and works again — its rings go by themselves; ⇧⌘[ "
             + "goes back to tab 1; tab 2 stops with only a dev server running in the background, a real process "
             + "that listens on a port — done, one Finished, nothing waits; ⇧⌘] goes to tab 2, and tab 1 stops waiting "
-            + "for the 3 s monitor its finished background agent a3 armed — waiting · 1 agent, no Finished; past its "
+            + "for the 3 s monitor its finished background agent a3 armed — 1 agent ● waiting, no Finished; past its "
             + "deadline — done, one Finished"
     ) { s in
         let repo = try await s.prepare("Make the repository backend on main") {
@@ -83,7 +83,7 @@ enum AgentStatusScenario {
         }
         try await s.step("Look at the tab row and the dots") {
         } expect: {
-            _ = try s.ui.label("waiting · 2 agents", in: window)
+            try tabRow(says: "2 agents", in: window, s: s)
             let rings = s.ui.views(in: window).compactMap { $0 as? StatusDotView }.filter { $0.style == .workingRing }
             // The tab in the strip, its row, the YOUR BRANCH row and the project tab; the rail's Workspaces has
             // no dot while the list of workspaces is on screen.
@@ -122,7 +122,7 @@ enum AgentStatusScenario {
         }
         try await s.step("Look at the tab row") {
         } expect: {
-            _ = try s.ui.label("waiting · 1 agent", in: window)
+            try tabRow(says: "1 agent", in: window, s: s)
             try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.waiting(agents: 1), "the agent's status")
         }
 
@@ -138,7 +138,7 @@ enum AgentStatusScenario {
         await waitForServerCheck()
         try await s.step("Look at the tab row while a2 waits for its tests") {
         } expect: {
-            _ = try s.ui.label("waiting · 1 agent", in: window)
+            try tabRow(says: "1 agent", in: window, s: s)
             try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.waiting(agents: 1), "the agent's status")
             let finished = s.ui.labels("claude finished", in: window)
             try s.check(finished.isEmpty, "no Finished while a2 waits", got: "\(finished.count) notices")
@@ -155,7 +155,7 @@ enum AgentStatusScenario {
         }
         try await s.step("Look at the tab row and the dots while the shell runs") {
         } expect: {
-            _ = try s.ui.label("waiting · 1 shell", in: window)
+            try tabRow(says: "1 shell", in: window, s: s)
             try ScenarioCheckFailure.requireEqual(
                 agent.status,
                 AgentStatus.waiting(agents: 0, tasks: BackgroundTaskCounts(shells: 1)),
@@ -356,7 +356,7 @@ enum AgentStatusScenario {
                 AgentStatus.done,
                 "the event of tab 2"
             )
-            let waiting = s.ui.labels("waiting · 1 shell", in: window)
+            let waiting = tabRowLabels("1 shell", in: window, s: s)
             try s.check(waiting.isEmpty, "nothing waits for the server", got: "\(waiting.count) labels")
         }
         await s.shot("server-done", of: window)
@@ -393,7 +393,7 @@ enum AgentStatusScenario {
         }
         try await s.step("Look at tab 1's row while a3's monitor runs") {
         } expect: {
-            _ = try s.ui.label("waiting · 1 agent", in: window)
+            try tabRow(says: "1 agent", in: window, s: s)
             try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.waiting(agents: 1), "the agent's status")
             let notices = s.app.store.notices.filter { $0.tabID == first.id }
             try s.check(notices.isEmpty, "no notice of tab 1", got: "\(notices.map(\.body))")
@@ -408,10 +408,26 @@ enum AgentStatusScenario {
                 sawDeadlineFinished = true
             }
             try ScenarioCheckFailure.requireEqual(agent.displayStatus, AgentStatus.done, "the status of tab 1")
-            let waiting = s.ui.labels("waiting · 1 agent", in: window)
+            let waiting = tabRowLabels("1 agent", in: window, s: s)
             try s.check(waiting.isEmpty, "nothing waits for the monitor", got: "\(waiting.count) labels")
         }
         await s.shot("monitor-deadline-done", of: window)
+    }
+
+    /// The labels on a tab's row reading `text`.
+    private static func tabRowLabels(_ text: String, in window: NSWindow, s: ScenarioContext) -> [NSTextField] {
+        let rows = s.ui.views(in: window).compactMap { $0 as? TabRowView }
+        return s.ui.labels(text, in: window).filter { label in rows.contains { label.isDescendant(of: $0) } }
+    }
+
+    /// Checks a tab's row says `waiting` by its dot and `work` before it.
+    private static func tabRow(says work: String, in window: NSWindow, s: ScenarioContext) throws {
+        let rows = s.ui.views(in: window).compactMap { $0 as? TabRowView }
+        let saying = rows.filter { row in
+            !s.ui.labels(work, in: window).filter { $0.isDescendant(of: row) }.isEmpty
+                && !s.ui.labels("waiting", in: window).filter { $0.isDescendant(of: row) }.isEmpty
+        }
+        try s.check(!saying.isEmpty, "a tab's row says waiting and \(work)", got: s.ui.summary(of: window))
     }
 
     /// Starts a stand-in for the claude of `pane` with a dev server in the background, and its registry file.

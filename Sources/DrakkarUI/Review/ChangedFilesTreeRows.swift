@@ -341,7 +341,7 @@ final class TreeRowPainter {
         if let open = look.folds { parts.append(.chevron(open: open, x: x)) }
         x += ReviewMetrics.chevron + Self.gap
         parts.append(.icon(look.icon ?? .folder, x: x))
-        x += FileIcon.slot + Self.gap
+        x += FileIcon.slot + FileIcon.nameGap
         switch look.kind {
         case .folder: parts += folderParts(look, widths, x: x, width: width)
         case .project: parts += projectParts(look, widths, x: x, width: width, height: height)

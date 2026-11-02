@@ -344,7 +344,7 @@ private final class TargetRow: TargetMenuRow {
             width: countsWidth,
             height: countsHeight
         )
-        let textX = left + Dims.targetDot + Dims.targetRowGap
+        let textX = left + Dims.targetDot + Dims.targetTextGap
         let textWidth = max(0, statX - Dims.targetRowGap - textX)
         let nameHeight = name.fittingSize.height
         let top = (height - nameHeight - Dims.targetNoteLine) / 2
@@ -361,11 +361,7 @@ private final class CopyTargetRow: TargetMenuRow {
     init(copy: WorkspaceModel, in project: ProjectStore, depth: Int, isCurrent: Bool) {
         super.init(workspace: copy, isCurrent: isCurrent)
         row.depthIndent = CGFloat(depth - 1) * ReviewMetrics.targetChildIndent
-        row.show(
-            name: project.agents.copyRowName(branch: copy.branch, madeOn: copy.markerBranch, folder: copy.folderName),
-            state: CopyStateDisplay(copy, in: project),
-            hint: nil
-        )
+        row.show(copy: copy, in: project, state: CopyStateDisplay(copy, in: project))
         setAccessibilityLabel("\(row.accessibilityLabel() ?? ""), \(row.spokenState)")
         addSubview(row)
     }
@@ -373,6 +369,8 @@ private final class CopyTargetRow: TargetMenuRow {
     override func layout() {
         super.layout()
         row.frame = bounds
+        row.layoutSubtreeIfNeeded()
+        toolTip = row.toolTip
     }
 
     // The menu row takes the clicks and the pointer, not the copy's row inside it.

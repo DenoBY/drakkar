@@ -442,7 +442,7 @@ private final class CheckTreeRow: Surface {
         x += Metrics.checkboxSize + gap
         if let icon {
             place(icon, x: x, height: bounds.height)
-            x += FileIcon.slot + gap
+            x += FileIcon.slot + FileIcon.nameGap
         }
         let trailingWidth = trailing.fittingWidth
         let right = bounds.width - ReviewMetrics.fileRowPadding

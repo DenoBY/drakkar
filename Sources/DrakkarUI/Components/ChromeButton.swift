@@ -98,6 +98,14 @@ package class ChromeButton: NSControl {
     package var iconSize: CGFloat = ButtonMetrics.icon {
         didSet { contentChanged() }
     }
+    /// Where the content starts in place of the style's padding: a button lined up with the rows around it.
+    package var leadingPadding: CGFloat? {
+        didSet { contentChanged() }
+    }
+    /// The gap between the icon and the title in place of the style's.
+    package var iconTitleGap: CGFloat? {
+        didSet { contentChanged() }
+    }
 
     package let style: Style
     private var hovering = false
@@ -150,7 +158,9 @@ package class ChromeButton: NSControl {
         }
     }
 
-    private var padding: CGFloat {
+    private var padding: CGFloat { leadingPadding ?? stylePadding }
+
+    private var stylePadding: CGFloat {
         switch style {
         case .primary: ButtonMetrics.primaryPadding
         case .secondary, .destructive, .plain: DesignTokens.Space.s12
@@ -189,7 +199,7 @@ package class ChromeButton: NSControl {
     }
 
     private var iconGap: CGFloat {
-        style == .row ? DesignTokens.Space.s10 : DesignTokens.Space.s6
+        iconTitleGap ?? (style == .row ? DesignTokens.Space.s10 : DesignTokens.Space.s6)
     }
 
     override package var intrinsicContentSize: NSSize {
