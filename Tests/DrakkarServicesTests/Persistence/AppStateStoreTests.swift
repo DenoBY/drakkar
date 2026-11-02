@@ -79,6 +79,22 @@ struct AppStateStoreTests {
         #expect(text.contains(#""version" : 3"#))
     }
 
+    @Test("When a project was last opened survives a save and load; a project saved without it reads as never")
+    func projectLastOpened() async throws {
+        let folder = try TempFolder()
+        let app = AppSupportFolder(url: folder.url)
+        let opened = Date(timeIntervalSince1970: 1_000)
+        let state = AppState(projects: [Project(root: Self.root, group: "Work", lastOpened: opened)])
+        try await FileAppStateStore(folder: app).save(state)
+        #expect(try await FileAppStateStore(folder: app).load()?.projects.first?.lastOpened == opened)
+
+        let old = #"{"root": "file:///Users/dev/Projects/sundial/", "name": "sundial", "group": "Work"}"#
+        let project = try JSONDecoder().decode(Project.self, from: Data(old.utf8))
+        #expect(project.name == "sundial")
+        #expect(project.group == "Work")
+        #expect(project.lastOpened == nil)
+    }
+
     @Test("Setup scripts and workspace names survive a save and load")
     func preferences() async throws {
         let folder = try TempFolder()

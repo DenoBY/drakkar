@@ -37,6 +37,52 @@ struct WelcomeStoreTests {
         #expect(welcome.projectCount(inGroup: "Work") == 2)
     }
 
+    @Test("In a group and among the ungrouped, the last opened come first; the never opened keep their order, last")
+    func rowsByLastOpened() async {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        let store = harness.store
+        let earlier = Date(timeIntervalSince1970: 1_000)
+        let later = Date(timeIntervalSince1970: 2_000)
+        store.knownProjects = [
+            Project(root: project("/p/old-1"), group: "Work"),
+            Project(root: project("/p/earlier"), group: "Work", lastOpened: earlier),
+            Project(root: project("/p/old-2"), group: "Work"),
+            Project(root: project("/p/later"), group: "Work", lastOpened: later),
+            Project(root: project("/p/free-earlier"), lastOpened: earlier),
+            Project(root: project("/p/free-later"), lastOpened: later),
+        ]
+        store.groups = [ProjectGroup(name: "Work")]
+        let welcome = WelcomeStore(app: store, finder: FakeFinder(), home: project("/Users/me"))
+        #expect(
+            names(welcome.rows) == [
+                "[Work]", "later", "earlier", "old-1", "old-2", "free-later", "free-earlier",
+            ]
+        )
+        welcome.query = "earlier"
+        #expect(names(welcome.rows) == ["[Work]", "earlier", "free-earlier"])
+    }
+
+    @Test("Opening a project notes when, also one already open; name and group stay")
+    func openingNotesTheTime() async {
+        let harness = Harness()
+        let store = harness.store
+        await store.start(launchDirectory: nil)
+        store.knownProjects = [Project(root: harness.root, name: "renamed", group: "Work")]
+        let first = Date(timeIntervalSince1970: 1_000)
+        store.now = { first }
+        await store.open(harness.root)
+        #expect(store.knownProject(at: harness.root)?.lastOpened == first)
+        let second = Date(timeIntervalSince1970: 2_000)
+        store.now = { second }
+        await store.open(harness.root)
+        let known = store.knownProject(at: harness.root)
+        #expect(known?.lastOpened == second)
+        #expect(known?.name == "renamed")
+        #expect(known?.group == "Work")
+        #expect(store.snapshot().projects.first?.lastOpened == second)
+    }
+
     @Test("Deleting a group moves its projects to the top level; renaming refuses a taken name")
     func groupEdits() async {
         let harness = Harness()

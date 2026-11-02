@@ -11,7 +11,7 @@ extension GitLogBranchRenameScenario {
     /// Where `trolley` is moved aside in a terminal, so that a Retry finds it gone.
     static let trolleyAside = "trolley-aside"
     /// What git answers when the origin's hook refuses a push.
-    static let refusal = "The remote refused the push: pre-receive hook declined"
+    static let refusal = "The remote refused the push: origin takes no pushes"
 
     /// Renames `basket` to `trolley` while origin's hook refuses, then walks Retry on origin.
     ///

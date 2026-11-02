@@ -30,6 +30,7 @@ enum Scenarios {
         ("tabs", TabsScenario.scenario),
         ("flow-sets", FlowSetsScenario.scenario),
         ("second-launch", SecondLaunchScenario.scenario),
+        ("welcome-recent", WelcomeRecentScenario.scenario),
         ("files-editor", FilesEditorScenario.scenario),
         ("files-wide-line", FilesWideLineScenario.scenario),
         ("files-image-viewer", FilesImageViewerScenario.scenario),

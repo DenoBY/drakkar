@@ -205,11 +205,12 @@ package final class WelcomeStore {
         app.knownProjects.count { $0.group == name }
     }
 
-    /// The list top to bottom: groups with their projects, then the ungrouped projects.
+    /// The list top to bottom: groups with their projects, then the ungrouped projects, the last opened
+    /// first in each.
     ///
     /// A search keeps the projects whose name or path matches and unfolds their groups.
     package var rows: [WelcomeRow] {
-        let projects = app.knownProjects.map(projectRow)
+        let projects = app.knownProjects.lastOpenedFirst.map(projectRow)
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let searching = !needle.isEmpty
         let visible =

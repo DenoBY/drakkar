@@ -9,11 +9,28 @@ package struct Project: Sendable, Hashable, Codable, Identifiable {
     package var name: String
     /// Welcome group the project belongs to, `nil` for ungrouped.
     package var group: String?
+    /// When the user last opened it, `nil` when not known.
+    package var lastOpened: Date?
 
-    package init(root: URL, name: String? = nil, group: String? = nil) {
+    package init(root: URL, name: String? = nil, group: String? = nil, lastOpened: Date? = nil) {
         self.root = root
         self.name = name ?? root.lastPathComponent
         self.group = group
+        self.lastOpened = lastOpened
+    }
+}
+
+extension Sequence<Project> {
+    /// The projects, the last opened first; those opened at one moment or not known to keep their order,
+    /// the not known ones last.
+    package var lastOpenedFirst: [Project] {
+        enumerated()
+            .sorted { left, right in
+                let leftDate = left.element.lastOpened ?? .distantPast
+                let rightDate = right.element.lastOpened ?? .distantPast
+                return leftDate == rightDate ? left.offset < right.offset : leftDate > rightDate
+            }
+            .map(\.element)
     }
 }
 
