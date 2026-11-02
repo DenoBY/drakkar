@@ -329,7 +329,8 @@ package final class SelectableText: NSTextView {
         ownedStorage.addLayoutManager(manager)
         let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         container.widthTracksTextView = true
-        container.lineFragmentPadding = 0
+        // A text field's own padding: the text stays in line with the labels above and below it.
+        container.lineFragmentPadding = 2
         manager.addTextContainer(container)
         super.init(frame: .zero, textContainer: container)
         isEditable = false

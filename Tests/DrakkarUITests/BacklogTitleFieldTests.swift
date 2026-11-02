@@ -41,7 +41,7 @@ struct SelectableTextTests {
     func look() {
         let text = SelectableText(font: BacklogType.cardTitle, color: Theme.Color.textPrimary)
         #expect(!text.isEditable && text.isSelectable && !text.drawsBackground)
-        #expect(text.textContainerInset == .zero && text.textContainer?.lineFragmentPadding == 0)
+        #expect(text.textContainerInset == .zero && text.textContainer?.lineFragmentPadding == 2)
         let selection = text.selectedTextAttributes[.backgroundColor] as? NSColor
         #expect(selection == Theme.Color.termSelection.nsColor)
         #expect(text.accessibilityRole() == .staticText)
