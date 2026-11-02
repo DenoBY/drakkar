@@ -52,8 +52,11 @@ final class ScenarioRun {
     let takesShots: Bool
     private let recorder: ScenarioRecorder
     private var finished = false
-    /// Hears the app going behind other apps, see ``keepCountedInFront(_:)``.
+    /// Hear the app coming in front of other apps and going behind them, see ``keepCountedInFront(_:)``.
+    private var activationObserver: (any NSObjectProtocol)?
     private var resignObserver: (any NSObjectProtocol)?
+    /// The key window the scenario had set when macOS last made the run active.
+    private var keyWindowBeforeActivation: UUID?
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
 
     private init(
@@ -139,18 +142,33 @@ final class ScenarioRun {
         end()
     }
 
-    /// Keeps the app counted as the one in front, as every scenario expects: macOS may make a run active for a
-    /// moment, as when the app in front quits, and going behind again would send its notices to the history
-    /// instead of the window.
+    /// Keeps the app counted as the one in front and the window the scenario looks at as the key one.
+    ///
+    /// Every scenario expects both: macOS may make a run active for a moment, as when the app in front quits. Going behind
+    /// again would send its notices to the history instead of the window, and with the window no longer key a
+    /// click on a tab would not count as the user seeing it.
     private func keepCountedInFront(_ app: ScenarioApp) {
         let store = app.store
+        activationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            // Before the window really becomes key and then resigns, which clears what the scenario set.
+            MainActor.assumeIsolated { self?.keyWindowBeforeActivation = store.keyWindowID }
+        }
         resignObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didResignActiveNotification,
             object: nil,
             queue: .main
-        ) { _ in
+        ) { [weak self] _ in
             // After the app delegate, which hears the same notification and counts the app behind.
-            Task { @MainActor in store.isActive = true }
+            Task { @MainActor in
+                store.isActive = true
+                if let kept = self?.keyWindowBeforeActivation, store.keyWindowID != kept {
+                    store.keyWindowID = kept
+                }
+            }
         }
     }
 

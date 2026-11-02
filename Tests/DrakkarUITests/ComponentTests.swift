@@ -352,37 +352,53 @@ func paneCountFit() {
     #expect(fit(37) == .hidden)
 }
 
-@Test("A tab row gives way in order: the background work, the meter, the name; 2 panes is never bare beside the work")
+@Test("A tab row gives way: the bar, the background work, the share, the name; 2 panes is never bare beside the work")
 func tabRowFit() {
     func fit(
         _ available: CGFloat,
+        name: CGFloat = 50,
         meter: CGFloat = 0,
+        share: CGFloat = 0,
         background: CGFloat = 0,
         panes: (CGFloat, CGFloat) = (0, 0)
     ) -> TabRowFit {
         TabRowFit.choose(
             available: available,
             TabRowFit.Widths(
-                name: 50,
+                name: name,
                 minName: 20,
                 meter: meter,
+                meterShare: share,
                 background: background,
                 panesFull: panes.0,
                 panesShort: panes.1
             )
         )
     }
-    func expected(meter: Bool = false, background: Bool = false, panes: CountFit = .hidden) -> TabRowFit {
-        TabRowFit(showsMeter: meter, showsBackground: background, panes: panes)
+    func expected(meter: MeterFit = .hidden, background: Bool = false, panes: CountFit = .hidden) -> TabRowFit {
+        TabRowFit(meter: meter, showsBackground: background, panes: panes)
     }
-    // The meter goes as a whole when it leaves the name less than `minName`.
-    #expect(fit(80, meter: 60) == expected(meter: true))
-    #expect(fit(79, meter: 60) == expected())
-    // The background work needs the whole name beside it, past the meter.
-    #expect(fit(170, meter: 60, background: 60) == expected(meter: true, background: true))
-    #expect(fit(169, meter: 60, background: 60) == expected(meter: true))
-    // With the meter gone, nothing else stays either.
-    #expect(fit(79, meter: 60, background: 60, panes: (60, 18)) == expected())
+    // All of it fits: the bar stays. It goes once the name would be cut, the share goes under three letters.
+    #expect(fit(110, meter: 60, share: 30) == expected(meter: .whole))
+    #expect(fit(109, meter: 60, share: 30) == expected(meter: .share))
+    #expect(fit(50, meter: 60, share: 30) == expected(meter: .share))
+    #expect(fit(49, meter: 60, share: 30) == expected())
+    // A name cut with or without the bar keeps it, until the bar leaves it under three letters.
+    #expect(fit(80, name: 200, meter: 60, share: 30) == expected(meter: .whole))
+    #expect(fit(79, name: 200, meter: 60, share: 30) == expected(meter: .share))
+    // The background work takes the bar's place while the whole name fits, then goes before the share.
+    #expect(fit(170, meter: 60, share: 30, background: 60) == expected(meter: .whole, background: true))
+    #expect(fit(169, meter: 60, share: 30, background: 60) == expected(meter: .share, background: true))
+    #expect(fit(140, meter: 60, share: 30, background: 60) == expected(meter: .share, background: true))
+    // Without room for the work even so, the bar has no reason to go while the name stays whole.
+    #expect(fit(139, meter: 60, share: 30, background: 60) == expected(meter: .whole))
+    // 2 panes takes the bar's place too; a bare 2 does not, unless the name comes whole with it.
+    #expect(fit(170, meter: 60, share: 30, panes: (60, 18)) == expected(meter: .whole, panes: .full))
+    #expect(fit(169, meter: 60, share: 30, panes: (60, 18)) == expected(meter: .share, panes: .full))
+    #expect(fit(100, meter: 60, share: 30, panes: (60, 18)) == expected(meter: .share, panes: .short))
+    #expect(fit(80, name: 200, meter: 60, share: 30, panes: (60, 18)) == expected(meter: .whole))
+    // With the share gone, nothing else stays either.
+    #expect(fit(49, meter: 60, share: 30, background: 60, panes: (60, 18)) == expected())
     // Beside the work `2 panes` stays whole or goes first; the work going leaves it room.
     #expect(fit(170, background: 60, panes: (60, 18)) == expected(background: true, panes: .full))
     #expect(fit(169, background: 60, panes: (60, 18)) == expected(background: true))

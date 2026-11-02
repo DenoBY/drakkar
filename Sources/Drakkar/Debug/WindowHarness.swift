@@ -45,8 +45,9 @@ import Synchronization
 /// projects that do not fit, fix-reattach active, the ▾ list of the tabs open), tabs-many-projects (the
 /// same with the ▾ list of the projects open), tabs-many-closed (the same with no list open), terminal-find
 /// (⌘F in fix-reattach's shell after long output) and terminal-scroller (the same shell, the pointer over
-/// its scroller), tabrows (fix-reattach's tabs listed: its first claude at 81% waiting on one agent, a claude at 53%
-/// working and a shell), for the narrow sidebars of `DRAKKAR_HARNESS_SIDEBAR`.
+/// its scroller), tabrows (main's tabs listed: its first claude at 81% waiting on one agent, a claude at 53%
+/// working and a shell), for the narrow sidebars of `DRAKKAR_HARNESS_SIDEBAR`, tabrows-copies (the same with the
+/// first claude's copies open under its tab, one of them +327 −31).
 /// `DRAKKAR_HARNESS_SIDEBAR=<points>` sets the sidebar's width.
 @MainActor
 final class WindowHarness {
@@ -72,7 +73,7 @@ final class WindowHarness {
         demo = DemoServices(
             root: root,
             claude: claude,
-            withCopies: state.hasPrefix("worktrees"),
+            withCopies: state.hasPrefix("worktrees") || state == "tabrows-copies",
             manyCopies: manyCopies,
             withSessions: state.hasPrefix("rowmenu"),
             realCommandLines: state == "closepane-live",
@@ -287,7 +288,7 @@ final class WindowHarness {
             "tabdrag": dragTab, "closepane-live": closeLivePanes, "notstarted": markShellNotStarted,
             "tabs-many": showManyTabs, "tabs-many-projects": showManyTabs, "tabs-many-closed": showManyTabs,
             "terminal-find": showTerminalFind, "terminal-scroller": showTerminalFind,
-            "notices-history": showNoticeHistory, "tabrows": showTabRows,
+            "notices-history": showNoticeHistory, "tabrows": showTabRows, "tabrows-copies": showTabRows,
         ]
         if let script = scripted[state] {
             await script(project)
@@ -388,14 +389,21 @@ final class WindowHarness {
                 )
             )
         }
-        let waiting = project.tabs.first {
-            project.workspace(of: $0).folderName == "fix-reattach" && $0.agentPane != nil
-        }
+        let waiting = project.tabs.first { project.workspace(of: $0).isMain && $0.agentPane != nil }
         if let waiting { project.activate(waiting) }
         let working = project.newTab(.claude)
         _ = project.newTab(.shell)
         try? await Task.sleep(for: .seconds(1))
         if let pane = waiting?.agentPane {
+            if state == "tabrows-copies" {
+                store.handle(
+                    ClaudeHookEvent(
+                        name: .sessionStart,
+                        sessionID: DemoWorktreeCopies.tabSession,
+                        agentID: pane.agentID
+                    )
+                )
+            }
             send(pane, .userPromptSubmit)
             send(pane, .subagentStart, subagent: "a1")
             send(pane, .stop, running: ["a1"])
@@ -408,6 +416,12 @@ final class WindowHarness {
         }
         if let waiting { project.activate(waiting) }
         project.markAllSeen()
+        guard state == "tabrows-copies" else { return }
+        await project.refreshGit()
+        await project.refreshBusy()
+        for window in NSApp.windows {
+            for sidebar in views(of: WorkspacesSidebar.self, in: window.contentView) { sidebar.openWorktreeGroups() }
+        }
     }
 
     /// Strips that scroll: shell tabs after the

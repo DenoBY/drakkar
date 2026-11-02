@@ -484,9 +484,17 @@ package enum CountFit: Equatable {
     }
 }
 
+/// How much of the context meter a tab row keeps when the sidebar is narrow.
+package enum MeterFit: Equatable {
+    case whole
+    /// The share alone, `81%`, without the bar.
+    case share
+    case hidden
+}
+
 /// What a tab row keeps on a narrow sidebar besides its status, which always stays.
 ///
-/// They give way in order: the background work, the context meter, the name.
+/// They give way in order: the bar of the context meter, the background work, its share, the name.
 package struct TabRowFit: Equatable {
     /// The widths a row chooses from; those of what follows the name include the gap before it, and 0 means
     /// the row has no such thing.
@@ -495,6 +503,8 @@ package struct TabRowFit: Equatable {
         /// About three letters of the name.
         package var minName: CGFloat
         package var meter: CGFloat = 0
+        /// The share of the meter without its bar.
+        package var meterShare: CGFloat = 0
         package var background: CGFloat = 0
         package var panesFull: CGFloat = 0
         package var panesShort: CGFloat = 0
@@ -503,6 +513,7 @@ package struct TabRowFit: Equatable {
             name: CGFloat,
             minName: CGFloat,
             meter: CGFloat = 0,
+            meterShare: CGFloat = 0,
             background: CGFloat = 0,
             panesFull: CGFloat = 0,
             panesShort: CGFloat = 0
@@ -510,33 +521,58 @@ package struct TabRowFit: Equatable {
             self.name = name
             self.minName = minName
             self.meter = meter
+            self.meterShare = meterShare
             self.background = background
             self.panesFull = panesFull
             self.panesShort = panesShort
         }
     }
 
-    package var showsMeter: Bool
+    package var meter: MeterFit
     package var showsBackground: Bool
     package var panes: CountFit
 
-    package init(showsMeter: Bool, showsBackground: Bool, panes: CountFit) {
-        self.showsMeter = showsMeter
+    package init(meter: MeterFit, showsBackground: Bool, panes: CountFit) {
+        self.meter = meter
         self.showsBackground = showsBackground
         self.panes = panes
     }
 
     /// Chooses what stays on a row with `available` points from the name's start to the status column.
     ///
-    /// The meter goes as a whole once it leaves the name less than `minName`, and takes the rest with it. The
-    /// background work stays only while the whole name fits; beside it `2 panes` is never cut down to a bare `2`.
+    /// The bar goes only when that shows the background work, `2 panes` or the name whole, or when it leaves the
+    /// name less than `minName`. The share goes once it alone leaves the name less than that, and takes the rest
+    /// with it. The background work stays only while the whole name fits; beside it `2 panes` is never cut down
+    /// to a bare `2`.
     package static func choose(available: CGFloat, _ widths: Widths) -> TabRowFit {
-        let meter = widths.meter
+        guard widths.meter > 0 else { return besideMeter(.hidden, room: available, widths) }
+        let least = min(widths.minName, widths.name)
+        let shareRoom = available - widths.meterShare
+        guard shareRoom >= least else { return TabRowFit(meter: .hidden, showsBackground: false, panes: .hidden) }
+        let share = besideMeter(.share, room: shareRoom, widths)
+        let wholeRoom = available - widths.meter
+        guard wholeRoom >= least else { return share }
+        let whole = besideMeter(.whole, room: wholeRoom, widths)
+        let barCostsSomething =
+            (share.showsBackground && !whole.showsBackground) || (share.panes == .full && whole.panes != .full)
+            || (share.keepsWholeName(room: shareRoom, widths) && !whole.keepsWholeName(room: wholeRoom, widths))
+        return barCostsSomething ? share : whole
+    }
+
+    /// True when the name is whole beside what this fit shows after it, in `room`.
+    private func keepsWholeName(room: CGFloat, _ widths: Widths) -> Bool {
+        let panesWidth: CGFloat =
+            switch panes {
+            case .full: widths.panesFull
+            case .short: widths.panesShort
+            case .hidden: 0
+            }
+        return widths.name + (showsBackground ? widths.background : 0) + panesWidth <= room
+    }
+
+    /// What stays in `room`, the row without the meter as `meter` leaves it.
+    private static func besideMeter(_ meter: MeterFit, room: CGFloat, _ widths: Widths) -> TabRowFit {
         let name = widths.name
-        guard meter == 0 || available - meter >= min(widths.minName, name) else {
-            return TabRowFit(showsMeter: false, showsBackground: false, panes: .hidden)
-        }
-        let room = available - meter
         let hasPanes = widths.panesFull > 0
         guard widths.background > 0 else {
             let panes =
@@ -549,12 +585,12 @@ package struct TabRowFit: Equatable {
                     short: widths.panesShort
                 )
                 : .hidden
-            return TabRowFit(showsMeter: meter > 0, showsBackground: false, panes: panes)
+            return TabRowFit(meter: meter, showsBackground: false, panes: panes)
         }
         let showsBackground = name + widths.background <= room
         let before = name + (showsBackground ? widths.background : 0)
         let panes: CountFit = hasPanes && before + widths.panesFull <= room ? .full : .hidden
-        return TabRowFit(showsMeter: meter > 0, showsBackground: showsBackground, panes: panes)
+        return TabRowFit(meter: meter, showsBackground: showsBackground, panes: panes)
     }
 }
 
@@ -648,8 +684,10 @@ package final class TabRowView: Surface, DepthIndented {
             right -= width + gap
         }
         let nameX = depthIndent + Grid.nameX(level: 1)
-        // Only the status keeps its place in a narrow sidebar: the rest gives way, see `TabRowFit`.
+        // Only the status keeps its place in a narrow sidebar: the meter's bar gives way first, then the background
+        // work, the share and the name, see `TabRowFit`.
         let meterWidth = context == nil ? 0 : contextMeter.fittingWidth + gap
+        let shareWidth = context == nil ? 0 : contextMeter.shareWidth + gap
         let backgroundWidth = backgroundWork.stringValue.isEmpty ? 0 : backgroundWork.fittingWidth + gap
         let panes = paneWidths(hasStatus: hasStatus)
         let fit = TabRowFit.choose(
@@ -658,6 +696,7 @@ package final class TabRowView: Surface, DepthIndented {
                 name: name.fittingWidth,
                 minName: nameStart.fittingWidth,
                 meter: meterWidth,
+                meterShare: shareWidth,
                 background: backgroundWidth,
                 panesFull: panes.full,
                 panesShort: panes.short
@@ -669,19 +708,21 @@ package final class TabRowView: Surface, DepthIndented {
             right -= backgroundWidth
         }
         right = placeCount(fit.panes, right: right, hasStatus: hasStatus)
-        contextMeter.isHidden = !fit.showsMeter
-        if fit.showsMeter {
+        contextMeter.isHidden = fit.meter == .hidden
+        if fit.meter != .hidden {
+            contextMeter.showsBar = fit.meter == .whole
+            let shown = fit.meter == .whole ? meterWidth : shareWidth
             let meterHeight = ContextMeterMetrics.height
             contextMeter.frame = NSRect(
-                x: right - (meterWidth - gap),
+                x: right - (shown - gap),
                 y: (height - meterHeight) / 2,
-                width: meterWidth - gap,
+                width: shown - gap,
                 height: meterHeight
             )
-            right -= meterWidth
+            right -= shown
         }
         place(name, x: nameX, height: height, width: max(0, right - nameX))
-        updateStatusHint(fit)
+        updateHints(fit)
     }
 
     /// The room `2 panes` and `2` take with their gaps: 0 without a count, and without a status the word's
@@ -720,15 +761,17 @@ package final class TabRowView: Surface, DepthIndented {
         return right - paneRoom(width, hasStatus: hasStatus)
     }
 
-    /// The whole status word over the status column, with `2 panes` and the context share while the row
-    /// does not show them.
-    private func updateStatusHint(_ fit: TabRowFit) {
+    /// The whole status word over the status column, with `2 panes` and the context share while the row does
+    /// not show them; without a status column the row itself carries `2 panes`.
+    private func updateHints(_ fit: TabRowFit) {
+        let panes = fit.panes == .full || countText.isEmpty ? nil : countText
         guard !trailing.isHidden else {
             trailing.toolTip = nil
+            toolTip = panes
             return
         }
-        let panes = fit.panes == .full || countText.isEmpty ? nil : countText
-        let share = fit.showsMeter ? nil : context.map(ContextMeterView.hint)
+        toolTip = nil
+        let share = fit.meter == .hidden ? context.map(ContextMeterView.hint) : nil
         trailing.toolTip = [statusWord, panes, share].compactMap(\.self).joined(separator: " · ")
     }
 

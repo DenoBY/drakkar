@@ -305,6 +305,9 @@ extension ProjectStore {
         workspaceConfigRevision += 1
         // A setup typed here is the project's setup as much as one from the file: strips offer it.
         promoteSharedDatabaseStrips()
+        let waiters = takeSettledSetupQuestions()
+        // Done returns at once: the setups it lets go may take long.
+        if !waiters.isEmpty { Task { await startWaiters(waiters) } }
         return true
     }
 
@@ -340,9 +343,10 @@ extension ProjectStore {
     /// setup, full setup and teardown; a new text is then checked against the scripts of `.drakkar/` it was
     /// allowed with. In `.drakkar/workspace.json` a new text is already there, and a removal leaves the file
     /// now (``allowRemovalsInFile(_:running:isApproved:approvesNewText:)``). A command of the file the box does
-    /// not show, neither approved before nor the user's own, is not approved by it: the set then asks
-    /// "Run this setup?", which shows them all. A "Run this setup?" about what ran is answered with Run when a
-    /// new text was allowed or what ran was approved.
+    /// not show, neither approved before nor the user's own, is not approved by it, and neither is a set whose
+    /// scripts changed since the user last approved commands, as the box does not show that: the set then asks
+    /// "Run this setup?", which shows them all with the scripts changed. Open questions then follow what Allow
+    /// left (``settleSetupQuestions()``).
     ///
     /// - Parameter shown: ``WorkspaceSettingsSnapshot/pending`` as the card showed it.
     /// - Returns: False, nothing allowed, when the commands or the scripts changed since they were shown,
@@ -355,7 +359,9 @@ extension ProjectStore {
         }
         let running = settings.approvable
         let keptInDrakkar = settings.source == .drakkar
-        let approvesNewText = pending.hasNewText && (keptInDrakkar || !hasCommandUnseen(by: pending))
+        let approvesNewText =
+            pending.hasNewText && (keptInDrakkar || !hasCommandUnseen(by: pending))
+            && changedFiles(of: pending.commands).isEmpty
         if !keptInDrakkar, !pending.removals.isEmpty {
             guard let running else { return false }
             return await allowRemovalsInFile(
@@ -383,7 +389,7 @@ extension ProjectStore {
         }
         if keptInDrakkar { setupCommand = commands.setup }
         workspaceConfigRevision += 1
-        await answerSetupQuestion(about: running, ifApproved: approves)
+        await settleSetupQuestions()
         return true
     }
 
@@ -452,16 +458,27 @@ extension ProjectStore {
             if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
         }
         workspaceConfigRevision += 1
-        await answerSetupQuestion(about: running, ifApproved: approves)
+        await settleSetupQuestions()
         return true
     }
 
-    /// Answers with Run the "Run this setup?" about `commands`, what ran until Allow, when `approved`.
-    private func answerSetupQuestion(about commands: WorkspaceCommands?, ifApproved approved: Bool) async {
-        guard approved, let commands, let question = setupApprovals.first(where: { $0.commands == commands }) else {
-            return
-        }
-        await approveSetup(hash: question.hash)
+    /// Closes each "Run this setup?" a change of the commands left behind and starts the workspaces that waited on it.
+    private func settleSetupQuestions() async {
+        await startWaiters(takeSettledSetupQuestions())
+    }
+
+    /// Takes out of line every "Run this setup?" when the commands now run without asking, else those about any
+    /// other set than the one that now needs approval: a question about that set stays.
+    ///
+    /// Nothing is approved here. The workspaces returned go through the check every start goes through, so an
+    /// unapproved set asks again about what would really run, and without a command they go on as without a setup.
+    ///
+    /// - Returns: The workspaces that waited on the questions taken.
+    private func takeSettledSetupQuestions() -> [SetupWaiter] {
+        let settings = workspaceSettings()
+        let settled = setupApprovals.filter { settings.runsWithoutAsking || $0.commands != settings.approvable }
+        setupApprovals.removeAll(where: settled.contains)
+        return settled.flatMap(\.waiting)
     }
 
     /// Allow in Workspace settings after the scripts of `.drakkar/` changed: approves the commands exactly
@@ -492,11 +509,12 @@ extension ProjectStore {
     ///
     /// An edited command becomes the user's own, as Done makes it, and no longer waits; the others that
     /// wait are approved as shown, together with the edited ones, as one set checked against the scripts
-    /// of `.drakkar/` as they are now. With no new text left unedited nothing new is approved: Allow only
+    /// of `.drakkar/` as they are now, unless those changed since the user last approved commands: the set then
+    /// asks "Run this setup?". With no new text left unedited nothing new is approved: Allow only
     /// saves them, and takes away what waits to go; what is left stays approved if what ran was. An edit of
     /// a command that does not wait, or one that matches the shown text, as a cleared field over a removal
-    /// does, is not the box's and is left to Done. A "Run this setup?" about what ran is answered with Run once
-    /// what Allow leaves may run, approving only that: not the text the user replaced.
+    /// does, is not the box's and is left to Done. Open questions then follow what Allow left
+    /// (``settleSetupQuestions()``), which approves nothing: not the text the user replaced.
     ///
     /// - Parameters:
     ///   - shown: ``WorkspaceSettingsSnapshot/pending`` as the card showed it.
@@ -527,12 +545,13 @@ extension ProjectStore {
             fullSetup: text(.fullSetup),
             files: pending.commands.files
         )
-        let approves = !pending.waiting.subtracting(typed.keys).subtracting(pending.removals).isEmpty
+        let keepsNewText = !pending.waiting.subtracting(typed.keys).subtracting(pending.removals).isEmpty
+        let approves = keepsNewText && changedFiles(of: commands).isEmpty
         // As in Done: with no new text waiting, an approval carries over to the new set.
         let carries = !pending.hasNewText && settings.approvable != nil && settings.isApproved
         updatePreferences { entry in
             for command in pending.waiting { entry[keyPath: Self.own(command)] = text(command) }
-            guard approves else {
+            guard keepsNewText else {
                 // As Done: an allowed command left as it was is still checked, now beside the typed ones.
                 let allowedLeft = PendingWorkspaceCommands.Command.allCases.contains { command in
                     typed[command] == nil && WorkspaceConfig.normalizedCommand(entry[keyPath: Self.own(command)]) != nil
@@ -546,16 +565,14 @@ extension ProjectStore {
             }
             entry.commandsCheckScripts = true
             entry.pendingCommands = nil
+            guard approves else { return }
             entry.skippedCommands.removeAll { $0 == commands }
             if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
         }
         setupCommand = commands.setup
         workspaceConfigRevision += 1
         if typed[.setup] != nil { promoteSharedDatabaseStrips() }
-        let after = workspaceSettings()
-        if after.runsWithoutAsking, let question = setupApprovals.first(where: { $0.commands == settings.approvable }) {
-            await answerSetup(hash: question.hash, approving: after.approvable)
-        }
+        await settleSetupQuestions()
         return true
     }
 
@@ -590,27 +607,37 @@ extension ProjectStore {
     /// setup instead, unless one may not run there now (``fullSetupBlock(at:)``). A workspace whose
     /// removal began or whose setup started another way while the question waited runs nothing
     /// (``markSetupRunning(at:)``). The teardown of the same file may run from now on. An answer to a
-    /// question no longer pending approves nothing.
+    /// question no longer pending approves nothing, nor does one about a text replaced since it was asked
+    /// (``holdsTexts(of:)``).
     ///
     /// - Parameter hash: ``SetupApproval/hash`` of the question answered.
     package func approveSetup(hash: String) async {
-        guard let question = setupApprovals.first(where: { $0.hash == hash }) else { return }
-        await answerSetup(hash: hash, approving: question.commands)
-    }
-
-    /// Answers "Run this setup?" with Run, approving `commands`: what the question showed, or what took its place
-    /// when Allow saved the user's edit; `nil` when what runs now needs no approval.
-    private func answerSetup(hash: String, approving commands: WorkspaceCommands?) async {
         guard let index = setupApprovals.firstIndex(where: { $0.hash == hash }) else { return }
         let pending = setupApprovals.remove(at: index)
-        if let commands {
+        let commands = pending.commands
+        if holdsTexts(of: commands) {
             updatePreferences { entry in
                 entry.skippedCommands.removeAll { $0 == commands }
                 if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
             }
         }
+        await startWaiters(pending.waiting)
+    }
+
+    /// True when `commands`, as a question showed them, are the texts that need approval now, whatever the scripts.
+    ///
+    /// Run on a replaced text must not approve it: an agent saving that text again would then pass without Allow.
+    /// One about scripts that changed since does approve what it showed: the next question names what changed.
+    func holdsTexts(of commands: WorkspaceCommands) -> Bool {
+        guard let current = workspaceSettings().approvable else { return false }
+        return current.setup == commands.setup && current.teardown == commands.teardown
+            && current.fullSetup == commands.fullSetup
+    }
+
+    /// Starts what each workspace that waited on a "Run this setup?" asked for, side by side.
+    private func startWaiters(_ waiters: [SetupWaiter]) async {
         await withTaskGroup(of: Void.self) { group in
-            for waiter in pending.waiting {
+            for waiter in waiters {
                 // Marked before the task starts: a removal or a second run may have begun while the question waited.
                 let marked =
                     waiter.runs == .fullSetup

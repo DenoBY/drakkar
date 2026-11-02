@@ -960,7 +960,7 @@ struct WorkspaceSettingsToolTests {
         #expect(settings.teardown == "make down")
     }
 
-    @Test("With a changed script and an open question Allow of a removal takes it out and leaves the question")
+    @Test("With a changed script and an open question Allow of a removal takes it out and asks about what is left")
     func removalLeavesQuestionOverChangedScript() async throws {
         let root = try projectFolder(config: #"{"setup": "sh .drakkar/s.sh", "teardown": "make down"}"#)
         try write(".drakkar/s.sh", "echo one\n", in: root)
@@ -979,8 +979,11 @@ struct WorkspaceSettingsToolTests {
         await fixture.project.newWorkspace(agent: .claude)
         #expect(fixture.project.setupApproval != nil)
 
+        fixture.harness.worktrees.checksApproval.withLock { $0 = true }
         #expect(await fixture.project.allowWorkspaceCommands(shown: try #require(settings.pending).commands))
-        #expect(fixture.project.setupApproval != nil)
+        let question = try #require(fixture.project.setupApproval)
+        #expect(question.commands != running && question.commands.teardown == nil)
+        #expect(fixture.harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
         let after = fixture.project.workspaceSettings()
         #expect(after.teardown == nil && !after.isApproved)
     }

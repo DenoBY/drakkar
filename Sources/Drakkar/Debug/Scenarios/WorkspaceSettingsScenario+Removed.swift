@@ -191,6 +191,77 @@ extension WorkspaceSettingsScenario {
         return try s.found(made, "the new workspace")
     }
 
+    /// With the sheet open and the agent's setup edited, a new workspace asks "Run this setup?" about the
+    /// agent's text; Allow saves the user's edit, closes the question and that workspace runs the edit, the
+    /// replaced text never approved.
+    static func questionFollowsAllow(s: ScenarioContext) async throws {
+        let repo = try await s.prepare("Make quest, a repository of its own") {
+            try await s.disk.makeGitRepository("quest")
+        }
+        let window = try await s.openProject(repo)
+        let project = try s.ui.project(at: repo)
+        let agentSetup = "touch agent-ran"
+        try await s.prepare("Nothing to set up yet; the accessibility tree a screen reader would use") {
+            project.markWorkspaceSetupAnswered()
+            s.ui.exposeSwiftUIAccessibility()
+        }
+        let first = try await newWorkspace(project: project, window: window, s: s)
+        let pane = try s.found(project.tab(for: first)?.agentPane, "the workspace's claude pane")
+        try await s.step("Wait for that claude to start", within: .seconds(30)) {
+        } expect: {
+            _ = try s.found(pane.command?.environment, "the claude pane's environment")
+        }
+        try await s.prepare("That claude calls save_workspace_settings with a setup") {
+            let reply = try await callTool(
+                WorkspaceSettingsMCPTools.saveWorkspaceSettings,
+                ["setup": agentSetup],
+                as: pane,
+                s: s
+            )
+            try s.check(reply.contains("Saved on this Mac."), "that it saved", got: reply)
+        }
+        try await openSheet(in: window, s: s)
+        // SwiftUI puts the editor's text view in the window a pass after the sheet shows.
+        try await s.step("Look at the Setup field") {
+        } expect: {
+            _ = try setupEditor(in: window, s: s)
+        }
+        try await s.step("Click the Setup field") {
+            try s.user.focus(try setupEditor(in: window, s: s))
+        } expect: {
+            let editor = try setupEditor(in: window, s: s)
+            try s.check(window.firstResponder === editor, "the Setup field focused", got: s.ui.focus(in: window))
+        }
+        try await s.step("Type its own second command") {
+            s.user.type(" ; touch mine-ran", in: window)
+        } expect: {
+            try requireSheet("Your edit: Allow saves it", in: window, s: s)
+        }
+        let question = "Run this setup?"
+        let known = Set(project.workspaces.map(\.path))
+        let asked = try s.found(project.workspaceSettings().approvable, "the commands asked about")
+        try await s.prepare("Meanwhile an agent's request makes a workspace") {
+            await project.newWorkspace(agent: .claude)
+        }
+        var made: WorkspaceModel?
+        try await s.step("Look at the question over the sheet") {
+        } expect: {
+            _ = try s.ui.requireDialog(question, in: window)
+            made = try s.found(project.workspaces.first { !known.contains($0.path) }, "the new workspace")
+        }
+        let workspace = try s.found(made, "the new workspace")
+        try await s.step("Click Allow", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("Allow", in: window))
+        } expect: {
+            try s.check(s.ui.dialog(question, in: window) == nil, "the question closed", got: "still open")
+            try s.check(project.setupApproval == nil, "no question left", got: "one")
+            let ran = workspace.path.appending(path: "mine-ran")
+            try s.check(s.disk.exists(ran), "the user's edit ran", got: "not yet")
+            let stored = try await storedPreferences(s)
+            try s.check(!stored.approvedCommands.contains(asked), "the replaced text not approved", got: "approved")
+        }
+    }
+
     /// Makes a workspace and deletes it, as the user does.
     ///
     /// - Returns: Its folder in the trash, gone once the teardown had its turn.
