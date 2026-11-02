@@ -632,6 +632,45 @@ struct WorktreeManagerTests {
         #expect(!project.repo.exists("mine.txt", in: second.workspace.path))
     }
 
+    @Test("A teardown waiting to go still runs at Delete; after Allow it is gone")
+    func teardownWaitingToGoRuns() async throws {
+        var project = try await project()
+        let mark = project.root.appending(path: "teardown.txt")
+        let command = "touch '\(mark.path(percentEncoded: false))'"
+        project.preferences.teardownCommand = command
+        project.preferences.pendingCommands = .waiting(
+            .teardown,
+            as: nil,
+            removing: command,
+            by: .agent(.claude),
+            besides: nil
+        )
+        let first = try await create(in: project).workspace.path
+        let ran = await manager.remove(
+            plan: [.teardown(first), .remove(first, force: .none, confirmed: [])],
+            in: project.url,
+            preferences: project.preferences,
+            trash: nil,
+            projects: nil
+        )
+        #expect(ran.completed)
+        #expect(FileManager.default.fileExists(atPath: mark.path(percentEncoded: false)))
+
+        try FileManager.default.removeItem(at: mark)
+        project.preferences.teardownCommand = nil
+        project.preferences.pendingCommands = nil
+        let second = try await create(in: project).workspace.path
+        let gone = await manager.remove(
+            plan: [.teardown(second), .remove(second, force: .none, confirmed: [])],
+            in: project.url,
+            preferences: project.preferences,
+            trash: nil,
+            projects: nil
+        )
+        #expect(gone.completed)
+        #expect(!FileManager.default.fileExists(atPath: mark.path(percentEncoded: false)))
+    }
+
     @Test("Allowed commands kept in Drakkar run only with the scripts in .drakkar/ they were approved with")
     func checkedCommandsCoverScripts() async throws {
         var project = try await project()

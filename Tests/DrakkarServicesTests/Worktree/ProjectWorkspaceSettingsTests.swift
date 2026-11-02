@@ -142,4 +142,128 @@ struct ProjectWorkspaceSettingsTests {
         let migrated = try JSONDecoder().decode(ProjectPreferences.self, from: Data(old.utf8))
         #expect(migrated.syncPaths == nil && migrated.removedPresets.isEmpty)
     }
+
+    @Test("A removal waiting on this Mac leaves the user's typed command running, with nothing to approve")
+    func removalOverTyped() throws {
+        let folder = try TempFolder()
+        var entry = ProjectPreferences(root: folder.url, setupCommand: "make up", fullSetupCommand: "make full")
+        entry.pendingCommands = .waiting(.fullSetup, as: nil, removing: "make full", by: .agent(.claude), besides: nil)
+        let settings = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        #expect(settings.fullSetup == "make full" && settings.setup == "make up")
+        #expect(settings.commandSource == .preferences)
+        let awaiting = try #require(settings.awaiting)
+        #expect(awaiting.waiting == [.fullSetup] && awaiting.removals == [.fullSetup] && !awaiting.hasNewText)
+        #expect(awaiting.commands.fullSetup == nil && awaiting.commands.setup == "make up")
+    }
+
+    @Test("A removal over commands the user allowed keeps them checked, the set unchanged")
+    func removalOverChecked() throws {
+        let folder = try TempFolder()
+        var entry = ProjectPreferences(root: folder.url, setupCommand: "make up", teardownCommand: "make down")
+        entry.commandsCheckScripts = true
+        entry.pendingCommands = .waiting(.teardown, as: nil, removing: "make down", by: .agent(.claude), besides: nil)
+        let settings = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let running = WorkspaceCommands(setup: "make up", teardown: "make down")
+        #expect(settings.commandSource == .checked(running))
+        #expect(settings.teardown == "make down")
+        #expect(settings.awaiting?.commands == WorkspaceCommands(setup: "make up", teardown: nil))
+    }
+
+    @Test("A removal beside a new text: the question is about the new one and the one that still runs")
+    func removalBesideNewText() throws {
+        let folder = try TempFolder()
+        var entry = ProjectPreferences(root: folder.url, setupCommand: "make up", teardownCommand: "make down")
+        let removed = PendingWorkspaceCommands.waiting(
+            .teardown,
+            as: nil,
+            removing: "make down",
+            by: .agent(.claude),
+            besides: nil
+        )
+        entry.pendingCommands = .waiting(.setup, as: "make new", by: .agent(.claude), besides: removed)
+        let settings = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        #expect(settings.setup == "make new" && settings.teardown == "make down")
+        #expect(
+            settings.commandSource
+                == .awaitingAllow(WorkspaceCommands(setup: "make new", teardown: "make down"), by: .agent(.claude))
+        )
+        #expect(settings.awaiting?.commands == WorkspaceCommands(setup: "make new", teardown: nil))
+        #expect(settings.awaiting?.removals == [.teardown])
+    }
+
+    @Test("A record that removes what the user does not have waits for nothing")
+    func oldRemovalOfNothing() throws {
+        let folder = try TempFolder()
+        var entry = ProjectPreferences(root: folder.url, setupCommand: "make up")
+        entry.pendingCommands = PendingWorkspaceCommands(by: .projectFile, setup: nil, teardown: nil, waiting: [.teardown])
+        let nothing = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        #expect(nothing.awaiting == nil && nothing.commandSource == .preferences && nothing.setup == "make up")
+
+        entry.pendingCommands = PendingWorkspaceCommands(by: .projectFile, setup: "make new", teardown: nil)
+        let left = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        #expect(left.awaiting?.waiting == [.setup] && left.setup == "make new")
+
+        entry.teardownCommand = "make down"
+        entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: nil, teardown: nil, waiting: [.teardown])
+        let unrecorded = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        #expect(unrecorded.awaiting?.removals == [.teardown] && unrecorded.teardown == "make down")
+    }
+
+    @Test("In the project's file a removal stands while the file holds its text, approved or not")
+    func removalInFile() throws {
+        let folder = try TempFolder()
+        try folder.write(#"{"setup": "make up", "teardown": "make down\n"}"#, to: WorkspaceConfig.relativePath)
+        var entry = ProjectPreferences(root: folder.url)
+        entry.pendingCommands = .waiting(.teardown, as: nil, removing: "make down", by: .agent(.claude), besides: nil)
+        let running = WorkspaceCommands(setup: "make up", teardown: "make down\n")
+
+        let waiting = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        #expect(waiting.commandSource == .repository(running) && waiting.teardown == "make down\n")
+        #expect(waiting.awaiting?.commands == WorkspaceCommands(setup: "make up", teardown: nil))
+        #expect(waiting.awaiting?.removals == [.teardown])
+
+        entry.approvedCommands = [running]
+        let approved = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        #expect(approved.awaiting?.removals == [.teardown])
+
+        try folder.write(#"{"setup": "make up", "teardown": "make other"}"#, to: WorkspaceConfig.relativePath)
+        let rewritten = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        #expect(rewritten.awaiting == nil && rewritten.teardown == "make other")
+
+        try folder.write(#"{"setup": "make up"}"#, to: WorkspaceConfig.relativePath)
+        #expect(ProjectWorkspaceSettings.read(project: folder.url, preferences: entry).awaiting == nil)
+    }
+
+    @Test("In the project's file each command of a mix stands on its own; a record without the text removes nothing")
+    func mixInFile() throws {
+        let folder = try TempFolder()
+        try folder.write(#"{"setup": "make new", "teardown": "make down"}"#, to: WorkspaceConfig.relativePath)
+        var entry = ProjectPreferences(root: folder.url)
+        let removed = PendingWorkspaceCommands.waiting(
+            .teardown,
+            as: nil,
+            removing: "make down",
+            by: .agent(.claude),
+            besides: nil
+        )
+        entry.pendingCommands = .waiting(.setup, as: "make new", by: .agent(.claude), besides: removed)
+        let both = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        #expect(both.awaiting?.waiting == [.setup, .teardown] && both.awaiting?.hasNewText == true)
+
+        // Run in "Run this setup?" answered the new text; the removal still waits.
+        entry.approvedCommands = [WorkspaceCommands(setup: "make new", teardown: "make down")]
+        let answered = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        #expect(answered.awaiting?.waiting == [.teardown] && answered.awaiting?.hasNewText == false)
+        entry.approvedCommands = []
+
+        try folder.write(#"{"setup": "make new", "teardown": "make other"}"#, to: WorkspaceConfig.relativePath)
+        let diverged = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        #expect(diverged.awaiting?.waiting == [.setup])
+        #expect(diverged.awaiting?.commands.teardown == "make other")
+
+        try folder.write(#"{"setup": "make new", "teardown": "make down"}"#, to: WorkspaceConfig.relativePath)
+        entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "make new", teardown: nil)
+        let unrecorded = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        #expect(unrecorded.awaiting?.waiting == [.setup])
+    }
 }

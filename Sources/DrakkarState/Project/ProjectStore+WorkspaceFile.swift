@@ -437,7 +437,7 @@ extension ProjectStore {
         return tab.orderedPanes[0]
     }
 
-    private static func fileMessage(of error: any Error) -> String {
+    static func fileMessage(of error: any Error) -> String {
         if case WorkspaceFilesError.changedMeanwhile = error {
             return "\(WorkspaceConfig.relativePath) changed meanwhile, so it was left as it is."
         }

@@ -290,8 +290,8 @@ final class WorkspaceSettingsToolBroker {
                     fullSetup: before.fullSetupCommand
                 )
             )
-            // The command in use now, as `ProjectWorkspaceSettings.read` picks it: one left out keeps
-            // waiting or stays the user's.
+            // The command as the box shows it, `nil` for one waiting to go: one left out keeps waiting or
+            // stays the user's.
             var current = own
             if let pending = before.pendingCommands {
                 current = WorkspaceConfig.normalizedCommand(pending.command(command, else: own))
@@ -307,7 +307,7 @@ final class WorkspaceSettingsToolBroker {
             after.pendingCommands =
                 text == own
                 ? after.pendingCommands?.without([command])
-                : .waiting(command, as: text, by: .agent(caller.agent), besides: after.pendingCommands)
+                : .waiting(command, as: text, removing: own, by: .agent(caller.agent), besides: after.pendingCommands)
         }
         // Without the project file a repository's copy list is an agent's copy-list file's: `copyPaths` waits
         // behind it.
