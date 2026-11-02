@@ -76,8 +76,10 @@ struct UserInput {
         }
     }
 
-    /// Lets the app's event loop turn once, as a real key does: `window.sendEvent` goes past it, and only the loop
-    /// ends the undo step of what was typed. Wait for ``UndoManager/groupingLevel`` 0 in `expect`.
+    /// Lets the app's event loop turn once, as a real key does.
+    ///
+    /// `window.sendEvent` goes past the loop, and only the loop ends the undo step of what was typed. Wait for
+    /// ``UndoManager/groupingLevel`` 0 in `expect`.
     func endEvent() {
         let event = NSEvent.otherEvent(
             with: .applicationDefined,

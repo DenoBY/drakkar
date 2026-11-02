@@ -465,11 +465,14 @@ enum FilesEditorScenario {
         try await openFileWithoutFiles(s: s)
     }
 
+    /// Renames and creates files from the tree's menu through its popup.
+    ///
     /// Rename… in the tree's menu opens a popup over the window, the name selected and Rename off, while the tree's
     /// rows keep their height; a taken name is said in red and ↵ leaves the popup open; a free name and ↵ rename the
     /// file on disk, its text kept, and the keyboard is back in the tree on the renamed row. Esc takes a rename back.
     /// New file… on a folder opens the popup with the folder in its title.
-    private static func renameInTree(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws
+    private static func renameInTree(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext)
+        async throws
     {
         let renamed = "todo.txt"
         let taken = ".gitignore"
@@ -497,7 +500,11 @@ enum FilesEditorScenario {
             _ = try s.ui.label("↵ rename · Esc cancel", in: window, inside: dialog)
             let rename = try s.ui.button("Rename", in: window, inside: dialog)
             try s.check(!rename.isEnabled, "Rename off while the name is the same", got: "on")
-            try ScenarioCheckFailure.requireEqual(s.ui.treeRows(in: window).map(\.frame.height), rowHeights, "row heights")
+            try ScenarioCheckFailure.requireEqual(
+                s.ui.treeRows(in: window).map(\.frame.height),
+                rowHeights,
+                "row heights"
+            )
         }
         await s.shot("tree-rename", of: window)
 

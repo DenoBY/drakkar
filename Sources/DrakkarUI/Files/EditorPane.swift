@@ -95,7 +95,12 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         }
         loop = ObservationLoop { [weak self] in self?.render() }
         for change in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
-            NotificationCenter.default.addObserver(self, selector: #selector(undoneOrRedone), name: change, object: undo)
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(undoneOrRedone),
+                name: change,
+                object: undo
+            )
         }
         NotificationCenter.default.addObserver(
             self,

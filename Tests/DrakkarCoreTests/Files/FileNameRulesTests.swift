@@ -68,7 +68,9 @@ struct FileNameRulesTests {
 
     @Test("Rename: on a case-sensitive disk a neighbour differing from it only in case still counts")
     func renameOwnCaseWithNeighbour() {
-        #expect(rename("Conn.py", siblings: ["conn.py", "Conn.py"]).problem?.text == "Conn.py already exists in daemon")
+        #expect(
+            rename("Conn.py", siblings: ["conn.py", "Conn.py"]).problem?.text == "Conn.py already exists in daemon"
+        )
     }
 
     @Test("New file: empty or blank disables the button and says nothing")

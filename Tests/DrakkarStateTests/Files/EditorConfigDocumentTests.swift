@@ -107,7 +107,11 @@ struct EditorConfigDocumentTests {
 
     @Test("A save that writes nothing leaves the format as the file on disk has it")
     func nothingWrittenKeepsFormat() async {
-        let opened = await open("a.txt", "one\r\ntwo\r\n", config: "trim_trailing_whitespace = true\nend_of_line = lf\n")
+        let opened = await open(
+            "a.txt",
+            "one\r\ntwo\r\n",
+            config: "trim_trailing_whitespace = true\nend_of_line = lf\n"
+        )
         opened.store.edited(opened.document, text: "one  \ntwo\n")
         opened.store.caretMoved(opened.document, to: BufferPosition(line: 1, column: 0), selection: 0)
         await opened.store.save(opened.document)

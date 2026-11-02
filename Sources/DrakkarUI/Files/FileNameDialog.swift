@@ -175,7 +175,11 @@ private final class FileNameBody: FlippedView, DialogBody, NSTextFieldDelegate {
     private let field: FieldBox
     private let problemLine = BranchNameProblemLine()
     private let spinner = FileNameSpinner()
-    private let updating = TextLabel("Updating references…", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let updating = TextLabel(
+        "Updating references…",
+        style: DesignTokens.Text.small,
+        color: Theme.Color.textMuted
+    )
     private let box: Checkbox
     private let explanation = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private var loop: ObservationLoop?

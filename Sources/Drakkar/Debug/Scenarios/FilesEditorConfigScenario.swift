@@ -111,7 +111,8 @@ enum FilesEditorConfigScenario {
         }
         await s.shot("cleaned", of: window)
 
-        try await s.step("Press ⌘Z: the cleanup goes with what was typed, and the autosave after it leaves the text so") {
+        try await s.step("Press ⌘Z: the cleanup goes with what was typed, and the autosave after it leaves the text so")
+        {
             try s.user.press("z", .command, in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(

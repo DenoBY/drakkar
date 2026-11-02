@@ -80,7 +80,10 @@ struct WorkspaceEditTests {
             answer.changes == [
                 .text(uri: DocumentURI(rawValue: "file:///z"), edits: [edit(0, 0, 1, "z")]),
                 .rename(
-                    FileRename(oldUri: DocumentURI(rawValue: "file:///old"), newUri: DocumentURI(rawValue: "file:///new")),
+                    FileRename(
+                        oldUri: DocumentURI(rawValue: "file:///old"),
+                        newUri: DocumentURI(rawValue: "file:///new")
+                    ),
                     overwrite: true,
                     ignoreIfExists: false
                 ),

@@ -38,7 +38,9 @@ enum FilesRenameReferencesScenario {
             "Rename… with a language server: imports follow in a tab, with ⌘Z, and in a closed file, a notice counts "
             + "them; \(box) off changes only the name; Esc while the server thinks leaves the file"
     ) { s in
-        let repo = try await s.prepare("Make shop with \(opened) and \(closed) importing \(moved), and a stand-in server") {
+        let repo = try await s.prepare(
+            "Make shop with \(opened) and \(closed) importing \(moved), and a stand-in server"
+        ) {
             try LanguageServerScenario.installServer(
                 root: s.root.url,
                 servers: ["typescript": "typescript-language-server"]
@@ -169,7 +171,11 @@ enum FilesRenameReferencesScenario {
             let box = try s.ui.checkbox(box, in: window, inside: dialog)
             try s.check(!box.isOn, "\(Self.box) cleared", got: "ticked")
             let field = try s.found(window.firstResponder as? NSTextView, "the name field focused")
-            try ScenarioCheckFailure.requireEqual(field.selectedRange(), NSRange(location: 0, length: 4), "the name selected")
+            try ScenarioCheckFailure.requireEqual(
+                field.selectedRange(),
+                NSRange(location: 0, length: 4),
+                "the name selected"
+            )
         }
 
         try await s.step("Type d.ts and press Return") {

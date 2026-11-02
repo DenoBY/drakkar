@@ -22,7 +22,9 @@ package struct FileOperationFilter: Sendable, Hashable {
         self.ignoreCase = ignoreCase
     }
 
-    /// Reads one entry of `filters`; `nil` without a glob. A kind it does not know covers both.
+    /// Reads one entry of `filters`.
+    ///
+    /// A kind it does not know covers both; `nil` without a glob.
     package init?(json: LSPAny) {
         guard let pattern = json["pattern"], let glob = pattern["glob"]?.stringValue else { return nil }
         self.init(
@@ -37,9 +39,11 @@ package struct FileOperationFilter: Sendable, Hashable {
     ///
     /// The whole path is matched, as VS Code's client does, so `*.ts` alone covers nothing and
     /// `**/*.ts` covers every TypeScript file. Hidden files count like any other.
+    ///
     /// - Parameters:
     ///   - path: The absolute path; for a rename, the old one.
     ///   - isFolder: Whether it is a folder.
+    /// - Returns: True when the filter covers the path.
     package func matches(path: String, isFolder: Bool) -> Bool {
         if let scheme, scheme.lowercased() != "file" { return false }
         if let kind, (kind == .folder) != isFolder { return false }
@@ -91,7 +95,9 @@ private enum PathGlob {
                 guard case .name(let tokens) = segment else { return false }
                 return walk(tokens, over: name) { step in
                     if case .anyRun = step { true } else { false }
-                } accepts: { $0.accepts($1) }
+                } accepts: {
+                    $0.accepts($1)
+                }
             }
         }
     }

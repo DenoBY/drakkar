@@ -507,7 +507,8 @@ final class WorkspaceSettingsForm {
     }
 
     /// The head of the box over commands allowed before the scripts of `.drakkar/` changed.
-    static let changedScriptsHead = "The scripts changed since you allowed them. The commands run only after you allow them:"
+    static let changedScriptsHead =
+        "The scripts changed since you allowed them. The commands run only after you allow them:"
 
     /// The line naming the files of `.drakkar/` changed since the user allowed the commands.
     static func changedScriptsNote(_ files: [String]) -> String {

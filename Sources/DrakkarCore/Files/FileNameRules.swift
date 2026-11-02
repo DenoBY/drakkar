@@ -60,6 +60,7 @@ package enum FileNameRules {
     ///   - current: The name it has; the same name in another case is a rename like any other.
     ///   - siblings: Names of what is in its folder, itself included or not.
     ///   - folder: How to call the folder, `nil` for the root of the project.
+    /// - Returns: Whether the name can be applied, and what to say when it cannot.
     package static func rename(
         _ name: String,
         current: String,
@@ -88,6 +89,7 @@ package enum FileNameRules {
     ///   - siblings: Names of what is in the folder.
     ///   - folders: Those of `siblings` that are folders.
     ///   - folder: How to call the folder, `nil` for the root of the project.
+    /// - Returns: Whether the path can be applied, and what to say when it cannot.
     package static func newFile(
         _ path: String,
         siblings: Set<String>,
