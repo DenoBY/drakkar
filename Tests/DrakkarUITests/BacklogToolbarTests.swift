@@ -161,6 +161,73 @@ struct BacklogToolbarTests {
         #expect(one.lead == "Git log keeps the old branch")
     }
 
+    @Test("The list's keys: ⇧↓ extends, ↵ opens only one, ↓ past the end leaves one, Esc leaves one before the filters")
+    func listKeys() async throws {
+        let folder = try BenchProject(name: "keys")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [.bug, .bug, .bug])
+        let screen = bench.controller.screen
+        let rows = screen.rows(bench.controller.tasks).map(\.number)
+        bench.controller.select(rows[0])
+        bench.screen.focusList()
+        let list = try #require(bench.window.firstResponder as? NSView)
+        func press(_ key: UInt16, _ flags: NSEvent.ModifierFlags = []) throws {
+            list.keyDown(with: try #require(Self.keyEvent(key, flags, in: bench.window)))
+        }
+
+        try press(BacklogKey.down, .shift)
+        try press(BacklogKey.down, .shift)
+        #expect(screen.selection == Set(rows))
+        #expect(screen.selected == rows[2])
+        try press(BacklogKey.down, .shift)
+        #expect(screen.selection == Set(rows))
+        try press(BacklogKey.enter)
+        #expect(screen.opened == nil)
+        try press(BacklogKey.down)
+        #expect(screen.selection == [rows[2]])
+
+        bench.filters.label = .bug
+        #expect(list.tryToPerform(#selector(NSText.selectAll(_:)), with: nil))
+        #expect(screen.selection == Set(rows))
+        try press(BacklogKey.escape)
+        #expect(screen.selection == [rows[2]])
+        #expect(bench.filters.label == .bug)
+        try press(BacklogKey.escape)
+        #expect(bench.filters.label == nil)
+        try press(BacklogKey.enter)
+        #expect(screen.opened == rows[2])
+    }
+
+    @Test("Copy of the menu bar reaches the list that has the keys")
+    func menuCopyReachesList() async throws {
+        let folder = try BenchProject(name: "menu-copy")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [nil])
+        let board = NSPasteboard(name: NSPasteboard.Name("BacklogToolbarTests.menuCopyReachesList"))
+        defer { board.releaseGlobally() }
+        bench.controller.pasteboard = { board }
+        bench.controller.screen.keepSelection(in: bench.controller.tasks)
+        bench.screen.focusList()
+        let list = try #require(bench.window.firstResponder as? NSView)
+        #expect(list.tryToPerform(#selector(NSText.copy(_:)), with: nil))
+        #expect(board.string(forType: .string) == bench.controller.tasks.first?.copyLine)
+    }
+
+    private static func keyEvent(_ key: UInt16, _ flags: NSEvent.ModifierFlags, in window: NSWindow) -> NSEvent? {
+        NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: flags,
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            characters: "",
+            charactersIgnoringModifiers: "",
+            isARepeat: false,
+            keyCode: key
+        )
+    }
+
     @Test("Status and Label show once the backlog has tasks, and while a filter is set; Project does not")
     func chipsFollowTasks() async throws {
         let folder = try BenchProject(name: "chips")

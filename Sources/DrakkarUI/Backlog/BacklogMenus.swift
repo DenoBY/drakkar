@@ -7,27 +7,48 @@ import DrakkarState
 enum BacklogMenus {
     /// Why a task its workspace holds cannot move or go: the note of the items it turns off.
     static let heldNote = "delete its workspace"
+    /// The same for several tasks that are all held.
+    static let heldNoteOfSeveral = "delete their workspaces"
 
-    /// The right-click menu of a task's row: Open, where it is worked on while in progress, Move to ›, Label ›,
-    /// Delete.
-    static func rowMenu(for task: BacklogTask, controller: BacklogController, window: NSWindow?) -> PopupMenu {
-        let number = task.number
-        var open = MenuItem("Open", icon: .markdownEditor, key: "↵") { [weak controller] in controller?.open(number) }
-        open.iconColor = Theme.Color.textMuted
-        var entries: [MenuEntry] = [.item(open)]
-        if let work = workItem(for: task, controller: controller) { entries.append(.item(work)) }
-        entries.append(.divider)
-        let held = controller.isHeld(task)
+    /// The right-click menu of the selected rows.
+    ///
+    /// One task: Open, where it is worked on while in progress, Copy, Move to ›, Label ›, Delete. Several: Copy,
+    /// Move to ›, Label ›, Delete on all of them, the tasks their workspaces hold left out of Move to and Delete.
+    static func rowMenu(for tasks: [BacklogTask], controller: BacklogController, window: NSWindow?) -> PopupMenu {
+        let numbers = tasks.map(\.number)
+        let isSeveral = tasks.count > 1
+        let freeCount = tasks.count { !controller.isHeld($0) }
+        let isPartial = isSeveral && freeCount > 0 && freeCount < tasks.count
+        let note = isSeveral ? heldNoteOfSeveral : heldNote
+        var entries: [MenuEntry] = []
+        if !isSeveral, let task = tasks.first {
+            var open = MenuItem("Open", icon: .markdownEditor, key: "↵") { [weak controller] in
+                controller?.open(task.number)
+            }
+            open.iconColor = Theme.Color.textMuted
+            entries.append(.item(open))
+            if let work = workItem(for: task, controller: controller) { entries.append(.item(work)) }
+        }
+        var copy = MenuItem(isSeveral ? "Copy \(tasks.count) tasks" : "Copy", icon: .copy, key: "⌘C") {
+            [weak controller, weak window] in
+            controller?.copySelected(in: window)
+        }
+        copy.iconColor = Theme.Color.textMuted
+        entries += [.item(copy), .divider]
         var move = MenuItem("Move to", icon: .moveToNewTab)
         move.iconColor = Theme.Color.textMuted
-        if held {
+        if freeCount == 0 {
             move.isEnabled = false
-            move.note = heldNote
+            move.note = note
         } else {
             move.showsMore = true
+            if isPartial {
+                move.note = "\(freeCount) of \(tasks.count)"
+                move.noteColor = Theme.Color.textDisabled
+            }
             move.submenu = { [weak controller] in
                 PopupMenu(
-                    controller.map { statusEntries(for: task, controller: $0) } ?? [],
+                    controller.map { statusEntries(for: tasks, controller: $0) } ?? [],
                     width: BacklogMetrics.pickMenuWidth
                 )
             }
@@ -37,18 +58,22 @@ enum BacklogMenus {
         label.showsMore = true
         label.submenu = { [weak controller] in
             PopupMenu(
-                controller.map { labelEntries(for: task, controller: $0) } ?? [],
+                controller.map { labelEntries(for: tasks, controller: $0) } ?? [],
                 width: BacklogMetrics.pickMenuWidth
             )
         }
-        var delete = MenuItem("Delete", icon: .trash, key: "⌘⌫") { [weak controller, weak window] in
-            controller?.delete([number], in: window)
+        let deleteTitle =
+            !isSeveral
+            ? "Delete"
+            : isPartial ? "Delete \(freeCount) of \(tasks.count) tasks" : "Delete \(tasks.count) tasks"
+        var delete = MenuItem(deleteTitle, icon: .trash, key: "⌘⌫") { [weak controller, weak window] in
+            controller?.delete(numbers, in: window)
         }
         delete.iconColor = Theme.Color.textMuted
-        if held {
+        if freeCount == 0 {
             delete.isEnabled = false
             delete.key = nil
-            delete.note = heldNote
+            delete.note = note
         }
         entries += [.item(move), .item(label), .divider, .item(delete)]
         let menu = PopupMenu(entries, width: BacklogMetrics.rowMenuWidth)
@@ -73,16 +98,17 @@ enum BacklogMenus {
         return item
     }
 
-    /// Move to › and the Status select: Todo, In progress (only through an agent), Done; the current one ticked,
-    /// with no fill: the ✓ is enough.
-    static func statusEntries(for task: BacklogTask, controller: BacklogController) -> [MenuEntry] {
-        let number = task.number
+    /// Move to › and the Status select: Todo, In progress (only through an agent), Done; the one all `tasks` share
+    /// ticked, with no fill: the ✓ is enough.
+    static func statusEntries(for tasks: [BacklogTask], controller: BacklogController) -> [MenuEntry] {
+        let numbers = tasks.map(\.number)
         return BacklogStatus.allCases.map { status in
             var item = MenuItem(status.name) { [weak controller] in
-                controller?.move([number], to: status)
+                controller?.move(numbers, to: status)
             }
-            item.tick = task.status == status
-            if status == .inProgress, task.status != .inProgress {
+            let isShared = tasks.allSatisfy { $0.status == status }
+            item.tick = isShared
+            if status == .inProgress, !isShared {
                 item.isEnabled = false
                 item.note = "by an agent"
                 item.noteColor = Theme.Color.textDisabled
@@ -91,19 +117,19 @@ enum BacklogMenus {
         }
     }
 
-    /// Label › and the Label select: the four labels in their colours and No label; the current one ✓ only.
-    static func labelEntries(for task: BacklogTask, controller: BacklogController) -> [MenuEntry] {
-        let number = task.number
+    /// Label › and the Label select: the four labels in their colours and No label; the one all `tasks` share ✓ only.
+    static func labelEntries(for tasks: [BacklogTask], controller: BacklogController) -> [MenuEntry] {
+        let numbers = tasks.map(\.number)
         let choices: [BacklogLabel?] = BacklogLabel.allCases + [nil]
         return choices.map { label in
             var item = MenuItem(label?.rawValue ?? "No label") { [weak controller] in
-                controller?.setLabel(label, of: [number])
+                controller?.setLabel(label, of: numbers)
             }
             if let label {
                 item.monoTitle = true
                 item.titleColor = label.color
             }
-            item.tick = task.label == label
+            item.tick = tasks.allSatisfy { $0.label == label }
             return .item(item)
         }
     }

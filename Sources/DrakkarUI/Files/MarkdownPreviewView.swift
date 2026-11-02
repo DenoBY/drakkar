@@ -222,6 +222,12 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
         call("drakkar.anchor(id)", ["id": id])
     }
 
+    /// Takes the selection off the page.
+    func clearSelection() {
+        guard isLoaded else { return }
+        call("window.getSelection()?.removeAllRanges()", [:])
+    }
+
     /// The source line at the top, fractional; `nil` before the page loaded.
     func topLine() async -> Double? {
         guard isLoaded else { return pendingLine }

@@ -196,7 +196,7 @@ class BacklogTaskView: Panel, MarkdownPreviewOwner {
     private func showStatusMenu() {
         guard let task, let window else { return }
         let menu = PopupMenu(
-            BacklogMenus.statusEntries(for: task, controller: controller),
+            BacklogMenus.statusEntries(for: [task], controller: controller),
             width: BacklogMetrics.pickMenuWidth
         )
         statusSelect.isOpen = true
@@ -208,7 +208,7 @@ class BacklogTaskView: Panel, MarkdownPreviewOwner {
     private func showLabelMenu() {
         guard let task, let window else { return }
         let menu = PopupMenu(
-            BacklogMenus.labelEntries(for: task, controller: controller),
+            BacklogMenus.labelEntries(for: [task], controller: controller),
             width: BacklogMetrics.pickMenuWidth
         )
         labelSelect.isOpen = true
@@ -238,6 +238,11 @@ class BacklogTaskView: Panel, MarkdownPreviewOwner {
     }
 
     func previewDoubleClicked() {}
+
+    /// Takes the selection off the description, whose page keeps it after the keyboard leaves.
+    func clearTextSelection() {
+        preview.clearSelection()
+    }
 
     /// Esc outside the edit: the card gives the keys to the list, the task over the whole area goes back to it.
     func escape() {}

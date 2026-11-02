@@ -71,9 +71,9 @@ final class BacklogController {
 
     // MARK: - Showing
 
-    /// Selects a task, its card beside the list.
+    /// Leaves one task selected, its card beside the list.
     func select(_ number: Int?) {
-        guard number != screen.selected else { return }
+        guard number != screen.selected || screen.isSeveral else { return }
         screen.selected = number
     }
 
@@ -426,6 +426,20 @@ private final class BacklogStatusBar: SessionsBarView {
         rendering?.viewDidUnhide()
     }
 
+    /// The keys of the list: Open only for one task, Delete only for several that are not all held.
+    private var listHints: [KeyHint] {
+        let tasks = controller.selectedTasks
+        guard tasks.count > 1 else {
+            return [
+                KeyHint("↑↓", "select"), KeyHint("⇧↑↓", "extend"), KeyHint("↵", "open"), KeyHint("⌘C", "copy"),
+                KeyHint("⌘F", "filter"), KeyHint("Esc", "clear filters"),
+            ]
+        }
+        let delete = tasks.contains { !controller.isHeld($0) } ? [KeyHint("⌘⌫", "delete")] : []
+        return [KeyHint("↑↓", "select"), KeyHint("⇧↑↓", "extend"), KeyHint("⌘C", "copy")] + delete
+            + [KeyHint("⌘F", "filter"), KeyHint("Esc", "one task")]
+    }
+
     private func render() {
         let screen = controller.screen
         let editing = screen.editing != nil
@@ -439,14 +453,7 @@ private final class BacklogStatusBar: SessionsBarView {
         }
         show(
             left: [],
-            right: [
-                editing
-                    ? editHints
-                    : KeyHintLine.attributed([
-                        KeyHint("↑↓", "select"), KeyHint("↵", "open"), KeyHint("⌘F", "filter"),
-                        KeyHint("Esc", "clear filters"),
-                    ])
-            ]
+            right: [editing ? editHints : KeyHintLine.attributed(listHints)]
         )
     }
 }
