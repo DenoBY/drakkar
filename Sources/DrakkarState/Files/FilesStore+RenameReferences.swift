@@ -9,8 +9,8 @@ struct ReferenceServer {
         case running(any LanguageServerSession)
         /// Not running yet: it starts with the question, which needs the file's first line.
         case cold(firstLine: String)
-        /// Not running, and it crashed too often: it stays stopped.
-        case crashedRepeatedly
+        /// Not running, and no request may start it: it crashed too often, or its restart waits out a pause.
+        case heldBack
     }
 
     /// Short name: `pyright`.
@@ -224,22 +224,24 @@ extension FilesStore {
         let name = Self.shortName(executable)
         guard let session = await servers.runningSession(forFile: plan.oldPath, firstLine: firstLine) else {
             let language = await servers.language(forFile: plan.oldPath, firstLine: firstLine)
-            // Only the user's click on the status starts a server that crashed too often.
             let source: ReferenceServer.Source =
-                crashedRepeatedly(language, of: plan) ? .crashedRepeatedly : .cold(firstLine: firstLine)
+                isHeldBack(language, of: plan) ? .heldBack : .cold(firstLine: firstLine)
             return .servers([ReferenceServer(name: name, source: source)])
         }
         guard await Self.wantsQuestion(session, about: plan) else { return .unavailable(Self.cannotUpdate(name)) }
         return .servers([ReferenceServer(name: name, source: .running(session))])
     }
 
-    /// Whether a tab of the copy says that the server of `language` over what is renamed crashed too often.
-    private func crashedRepeatedly(_ language: String?, of plan: RenamePlan) -> Bool {
+    /// Whether a tab of the copy shows that no request may start the server of `language` over what is renamed:
+    /// only the user's click on the status starts one that crashed too often, and no request cuts a restart's
+    /// pause short.
+    private func isHeldBack(_ language: String?, of plan: RenamePlan) -> Bool {
         tabs.contains { document in
-            guard case .crashedRepeatedly = document.languageStatus, document.copy == plan.copy,
-                let key = document.server?.key, key.language == language
+            guard document.copy == plan.copy, let key = document.server?.key, key.language == language,
+                plan.oldPath.hasPrefix(key.root.hasSuffix("/") ? key.root : key.root + "/")
             else { return false }
-            return plan.oldPath.hasPrefix(key.root.hasSuffix("/") ? key.root : key.root + "/")
+            if case .crashedRepeatedly = document.languageStatus { return true }
+            return serverRestarts[key] != nil
         }
     }
 
@@ -306,7 +308,7 @@ extension FilesStore {
         switch question.server.source {
         case .running(let running):
             session = running
-        case .crashedRepeatedly:
+        case .heldBack:
             return .notStarted
         case .cold(let firstLine):
             // Re-check after await: Revoke may have come since the servers were picked.

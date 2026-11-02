@@ -400,6 +400,22 @@ struct FileRenameTests {
         #expect(document.languageStatus == crashed)
     }
 
+    @Test("A server whose restart waits out its pause is not started for a rename")
+    func restartingServerWaits() async throws {
+        let fixture = try await imported()
+        let (store, project, session) = (fixture.store, fixture.project, fixture.session)
+        await session.stop()
+        store.serverRestarts[session.key] = Task {}
+        let starts = servers.starts.withLock { $0 }
+        try await renamed(store, "b.py", to: "c.py")
+        #expect(servers.starts.withLock { $0 } == starts)
+        let result = try #require(outcome(project))
+        #expect(result.tone == .waiting)
+        #expect(result.title == "Renamed b.py, references not updated")
+        #expect(result.note == "pyright did not start")
+        #expect(files.text(url(project, "c.py")) == "x = 1\n")
+    }
+
     @Test("A server that crashed too often does not hold back a server of another language")
     func crashedServerOfAnotherLanguage() async throws {
         let fixture = try await imported()
