@@ -4,9 +4,9 @@ import DrakkarUI
 import Foundation
 
 /// The Files editor in a project with `.editorconfig`: a file opens with the indentation it asks for, not the
-/// guessed one; a save trims line ends and adds the final line break, on disk and on screen, the caret staying;
-/// ⌘Z takes the cleanup back and the next autosave leaves it so, with ⌘⇧Z still there; typing brings the cleanup
-/// back, the line with the caret keeping its spaces.
+/// guessed one; a save trims line ends and adds the final line break, on disk and on screen, the caret and its line
+/// staying; one ⌘Z takes back the cleanup and what was typed before it and the next autosave leaves it so, one ⇧⌘Z
+/// brings both; a step typed after a cleanup goes on its own.
 enum FilesEditorConfigScenario {
     static let config = """
         root = true
@@ -19,7 +19,7 @@ enum FilesEditorConfigScenario {
         """
     static let notes = "notes.txt"
     static let code = "code.py"
-    static let notesText = "first\nsecond  \nlast"
+    static let notesText = "first  \nsecond  \nlast"
     static let files = [".editorconfig": config, notes: notesText, code: "def f():\n    pass\n"]
 
     static let scenario = Scenario(
@@ -32,10 +32,11 @@ enum FilesEditorConfigScenario {
             "Sources/DrakkarState/Files/TextFormat.swift",
             "Sources/DrakkarState/Files/FilesStore+Documents.swift",
             "Sources/DrakkarUI/Files/EditorPane.swift",
+            "Sources/DrakkarUI/Files/EditorUndoManager.swift",
         ),
         summary:
             ".editorconfig: indentation on opening; a save trims line ends and adds the final line break, the caret "
-            + "staying; ⌘Z takes it back for good, ⌘⇧Z still there; the line with the caret keeps its spaces"
+            + "and its line staying; one ⌘Z takes it back with the typing before it, one ⇧⌘Z brings both"
     ) { s in
         let repo = try await s.prepare("Make shop with .editorconfig, \(notes) without a final line break, \(code)") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -84,7 +85,7 @@ enum FilesEditorConfigScenario {
         }
 
         let typed = "x" + notesText
-        let cleaned = "xfirst\nsecond\nlast\n"
+        let cleaned = "xfirst  \nsecond\nlast\n"
         try await s.step("Type “x” at the start of the first line") {
             s.user.type("x", in: window)
             s.user.endEvent()
@@ -110,16 +111,7 @@ enum FilesEditorConfigScenario {
         }
         await s.shot("cleaned", of: window)
 
-        try await s.step("Press ⌘Z: the cleanup goes, and the autosave after it leaves the text so") {
-            try s.user.press("z", .command, in: window)
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(try s.ui.editorText(in: window).string, typed, "the editor's text")
-            try ScenarioCheckFailure.requireEqual(try s.disk.read(notes, in: repo), typed, "\(notes) on disk")
-            let active = try s.found(mode.active, "the open file")
-            try s.check(!active.isDirty && active.saveState == .saved, "saved", got: "\(active.saveState)")
-        }
-
-        try await s.step("Press ⌘Z again: what was typed goes too") {
+        try await s.step("Press ⌘Z: the cleanup goes with what was typed, and the autosave after it leaves the text so") {
             try s.user.press("z", .command, in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(
@@ -127,16 +119,19 @@ enum FilesEditorConfigScenario {
                 notesText,
                 "the editor's text"
             )
+            try ScenarioCheckFailure.requireEqual(try s.disk.read(notes, in: repo), notesText, "\(notes) on disk")
             let active = try s.found(mode.active, "the open file")
             try ScenarioCheckFailure.requireEqual(active.buffer, notesText, "the text the store holds")
+            try s.check(!active.isDirty && active.saveState == .saved, "saved", got: "\(active.saveState)")
         }
 
-        try await s.step("Press ⇧⌘Z: Redo is still there") {
+        try await s.step("Press ⇧⌘Z: both come back at once") {
             try s.user.press("Z", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(try s.ui.editorText(in: window).string, typed, "the editor's text")
+            try ScenarioCheckFailure.requireEqual(try s.ui.editorText(in: window).string, cleaned, "the editor's text")
+            try ScenarioCheckFailure.requireEqual(try s.disk.read(notes, in: repo), cleaned, "\(notes) on disk")
             let active = try s.found(mode.active, "the open file")
-            try ScenarioCheckFailure.requireEqual(active.buffer, typed, "the text the store holds")
+            try ScenarioCheckFailure.requireEqual(active.buffer, cleaned, "the text the store holds")
         }
 
         try await s.step("Press ⌘→ to go to the end of the first line") {
@@ -144,23 +139,21 @@ enum FilesEditorConfigScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(
                 try s.ui.editorText(in: window).selectedRange(),
-                NSRange(location: 6, length: 0),
+                NSRange(location: 8, length: 0),
                 "the caret at the end of the first line"
             )
         }
 
-        let spacedTyped = "xfirst  \nsecond  \nlast"
+        let spaced = "xfirst    \nsecond\nlast\n"
         try await s.step("Type two spaces") {
             s.user.type("  ", in: window)
+            s.user.endEvent()
         } expect: {
-            try ScenarioCheckFailure.requireEqual(
-                try s.ui.editorText(in: window).string,
-                spacedTyped,
-                "the editor's text"
-            )
+            let editor = try s.ui.editorText(in: window)
+            try ScenarioCheckFailure.requireEqual(editor.string, spaced, "the editor's text")
+            try s.check(editor.undoManager?.groupingLevel == 0, "what was typed its own undo step", got: "still open")
         }
 
-        let spaced = "xfirst  \nsecond\nlast\n"
         try await s.step("Press ⌘S: the line with the caret keeps its spaces") {
             try s.user.press("s", .command, in: window)
         } expect: {
@@ -169,8 +162,24 @@ enum FilesEditorConfigScenario {
             try ScenarioCheckFailure.requireEqual(editor.string, spaced, "the editor's text")
             try ScenarioCheckFailure.requireEqual(
                 editor.selectedRange(),
-                NSRange(location: 8, length: 0),
+                NSRange(location: 10, length: 0),
                 "the caret, after the spaces its line keeps"
+            )
+        }
+
+        try await s.step("Press ⌘Z: only the spaces typed after the cleanup go") {
+            try s.user.press("z", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(try s.ui.editorText(in: window).string, cleaned, "the editor's text")
+        }
+
+        try await s.step("Press ⌘Z again: the cleanup and what was typed before it go") {
+            try s.user.press("z", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                try s.ui.editorText(in: window).string,
+                notesText,
+                "the editor's text"
             )
         }
     }

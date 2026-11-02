@@ -179,7 +179,7 @@ package final class EditorDocument: Identifiable {
         replacement = TextReplacement(id: replacementCount, text: text, isUndoable: undoable)
     }
 
-    /// Puts the text a save cleaned up in the editor, as one undo step that keeps the caret.
+    /// Puts the text a save cleaned up in the editor, keeping the caret and the undo history.
     ///
     /// A replacement the editor has not loaded yet is about another text: the cleaned one goes in its place, whole.
     func replace(with cleanup: TextCleanup) {

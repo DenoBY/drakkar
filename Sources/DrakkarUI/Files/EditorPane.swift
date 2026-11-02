@@ -34,7 +34,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     /// True while a save's cleanup reports its change, which is not typing.
     private var applyingCleanup = false
     /// The pane's own undo history, so a reload clears it without touching other panes and fields.
-    private let undo = UndoManager()
+    private let undo = EditorUndoManager()
     private var loop: ObservationLoop?
     /// Language features: completion, definition, signature help; set by the work area.
     var language: EditorLanguageController?
@@ -182,21 +182,23 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         reportVisibleLines()
     }
 
-    /// Applies what a save cleaned up in place, one undo step: the caret and the scroll stay.
+    /// Applies what a save cleaned up in place, undone with the step before it: the caret and the scroll stay.
     private func apply(_ cleanup: TextCleanup, to storage: NSTextStorage) {
-        guard !codeView.hasMarkedText(), storage.string == cleanup.base else { return }
+        guard !codeView.hasMarkedText(), document.diskMerge == nil, storage.string == cleanup.base else { return }
         let selections = codeView.selectedRanges.map(\.rangeValue)
-        // The typing before stays its own step, and the typing after does not join this one.
+        // The typing after it does not join the typing before.
         codeView.breakUndoCoalescing()
         let edits = cleanup.editsToApply
         let ranges = edits.map { NSValue(range: $0.range) }
-        guard codeView.shouldChangeText(inRanges: ranges, replacementStrings: edits.map(\.text)) else { return }
-        storage.beginEditing()
-        for edit in edits.reversed() { storage.replaceCharacters(in: edit.range, with: edit.text) }
-        storage.endEditing()
-        applyingCleanup = true
-        codeView.didChangeText()
-        applyingCleanup = false
+        undo.recordJoinedToPrevious {
+            guard codeView.shouldChangeText(inRanges: ranges, replacementStrings: edits.map(\.text)) else { return }
+            storage.beginEditing()
+            for edit in edits.reversed() { storage.replaceCharacters(in: edit.range, with: edit.text) }
+            storage.endEditing()
+            applyingCleanup = true
+            codeView.didChangeText()
+            applyingCleanup = false
+        }
         codeView.breakUndoCoalescing()
         codeView.selectedRanges = selections.map { NSValue(range: cleanup.moved($0)) }
         // The range noted for the colours covers one edit, in the old text.
