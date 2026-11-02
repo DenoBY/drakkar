@@ -411,6 +411,8 @@ extension ScenarioContext {
                 actual: described.isEmpty ? "no notice" : "notices: \(described.joined(separator: ", "))"
             )
         }
+        // A new notice's links have no frame until the next layout pass, which comes before a user could click one.
+        match.layoutSubtreeIfNeeded()
         return match
     }
 
