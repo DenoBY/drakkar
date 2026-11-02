@@ -27,6 +27,8 @@ package final class FilesSidebarView: FlippedView {
     private var pendingReveal: TreeReveal?
     /// The store's request already taken into ``pendingReveal``.
     private var takenReveal: TreeReveal?
+    /// The store's Rename… or New file… as of the last render.
+    private var shownNameForm: FileNameForm?
     private var loop: ObservationLoop?
 
     /// Creates the sidebar of `store`.
@@ -96,6 +98,7 @@ package final class FilesSidebarView: FlippedView {
         let activePath = store.active.flatMap { $0.copy == store.copyPath ? $0.path : nil }
         // Another tab shown, from the tree or elsewhere, brings the cursor to its file.
         if activePath != renderState.active { cursor = nil }
+        followNameForm()
         let state = RenderState(
             active: activePath,
             menu: menuRow,
@@ -119,6 +122,20 @@ package final class FilesSidebarView: FlippedView {
         // The cursor follows the active file again, so its row is the one lit.
         cursor = nil
         render()
+    }
+
+    /// Brings the keyboard back to the tree as Rename… or New file… closes, the cursor on what was renamed.
+    private func followNameForm() {
+        let form = store.fileNameForm
+        guard form !== shownNameForm else { return }
+        let closed = shownNameForm
+        shownNameForm = form
+        guard form == nil, let closed else { return }
+        // Esc leaves a form typing; one still busy has applied its name.
+        if closed.isBusy, closed.kind != .new {
+            cursor = closed.kind == .directory ? closed.targetPath + "/" : closed.targetPath
+        }
+        window?.makeFirstResponder(table)
     }
 
     private struct RenderState: Equatable {

@@ -26,6 +26,8 @@ final class FilesWorkArea: FlippedView {
     private var viewers: [UUID: PictureViewer] = [:]
     private var shown: NSView?
     private var deleteDialog: DialogView?
+    /// Rename… or New file… on screen and the form it shows.
+    private var nameDialog: (form: FileNameForm, dialog: DialogView)?
     /// Merge… open over the window on a file with conflict markers.
     private var conflictMerge: DialogView?
     /// Merge… open over the window on a file changed on disk under unsaved edits (Show difference).
@@ -212,6 +214,7 @@ final class FilesWorkArea: FlippedView {
         }
         unreadable.isHidden = view !== unreadable
         presentDeleteDialog()
+        presentNameDialog()
         needsLayout = true
     }
 
@@ -351,6 +354,18 @@ final class FilesWorkArea: FlippedView {
         let dialog = TrashDialog.make(request, absolutePath: path, answer: answer)
         deleteDialog = dialog
         dialog.show(in: window)
+    }
+
+    /// Shows the store's Rename… or New file…; a new form gets a new dialog, and none closes it.
+    private func presentNameDialog() {
+        let form = store.fileNameForm
+        guard form !== nameDialog?.form else { return }
+        nameDialog?.dialog.close()
+        nameDialog = nil
+        guard let form, let window else { return }
+        let (dialog, focus) = FileNameDialog.make(form)
+        nameDialog = (form, dialog)
+        dialog.show(in: window, focus: focus)
     }
 
     override func layout() {
