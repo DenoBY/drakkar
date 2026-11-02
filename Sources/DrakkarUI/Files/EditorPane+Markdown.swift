@@ -56,7 +56,7 @@ extension EditorPane {
             }
             addSubview(control)
             modeSwitch = control
-            codeView.controlsOnTop = [control]
+            codeView.controlsOnTop = [changeMap, control]
             needsLayout = true
         }
         modeSwitch?.mode = mode
@@ -69,7 +69,7 @@ extension EditorPane {
     private func removeMarkdown() {
         modeSwitch?.removeFromSuperview()
         modeSwitch = nil
-        codeView.controlsOnTop = []
+        codeView.controlsOnTop = [changeMap]
         previewRender?.cancel()
         preview?.removeFromSuperview()
         preview = nil

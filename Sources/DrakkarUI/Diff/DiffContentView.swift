@@ -65,6 +65,8 @@ final class DiffContentView: NSView {
     var selectsText = false
     /// True when a click on a line number does something (starts a note): the pointing hand shows there.
     var gutterTakesClicks = true
+    /// What the text's I-beam stops short of at the right: the change map and the scroller beyond it.
+    var textEndInset: CGFloat = 0
     /// The line cursor's row, drawn only while ``showsCursor`` is on.
     var cursorRow: Int? {
         didSet { if cursorRow != oldValue { redraw([oldValue, cursorRow].compactMap(\.self)) } }
@@ -427,7 +429,8 @@ final class DiffContentView: NSView {
         let visible = visibleRect
         let gutterEnd = gutterX + columns.gutterEnd
         if selectsText {
-            let text = NSRect(x: gutterEnd, y: visible.minY, width: visible.maxX - gutterEnd, height: visible.height)
+            let width = max(0, visible.maxX - gutterEnd - textEndInset)
+            let text = NSRect(x: gutterEnd, y: visible.minY, width: width, height: visible.height)
             addCursorRect(rectClear(ofScrollersIn: text), cursor: .iBeam)
         }
         if gutterTakesClicks {

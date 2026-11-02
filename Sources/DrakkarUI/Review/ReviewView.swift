@@ -458,7 +458,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     }
 
     private var noteWidth: CGFloat {
-        max(0, diffView.bounds.width - diffView.changeMapWidth)
+        diffView.accessoryWidth
     }
 
     private func height(of view: NSView, width: CGFloat) -> CGFloat {

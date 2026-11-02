@@ -79,9 +79,11 @@ enum ReviewWideLineScenario {
             )
             let shown = editor.convert(editor.bounds, to: nil)
             let rows = clip.convert(clip.bounds, to: nil)
+            // Clear of the scroller's strip at the edge.
+            let room = rows.width - CGFloat(DesignTokens.Space.s12)
             try s.check(
-                abs(shown.minX - rows.minX) < 1 && abs(shown.width - rows.width) < 1,
-                "the editor across the visible part, \(rows.minX)…\(rows.maxX)",
+                abs(shown.minX - rows.minX) < 1 && abs(shown.width - room) < 1,
+                "the editor across the visible part clear of the scroller, \(rows.minX)…\(rows.maxX)",
                 got: "\(shown.minX)…\(shown.maxX)"
             )
         }

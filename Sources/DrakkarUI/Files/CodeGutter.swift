@@ -260,7 +260,8 @@ package final class ChangeMapView: Surface {
     private var marks: [(change: LineChange, view: Surface)] = []
 
     init() {
-        super.init(background: Theme.Color.surfaceTerminal)
+        // No fill of its own: the caret line runs on under the map.
+        super.init()
         dividers = [.left]
     }
 

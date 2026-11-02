@@ -109,6 +109,12 @@ enum ScrollersScenario {
             )
             let scroller = try s.found(scroll.verticalScroller as? ChromeScroller, "the editor's scroller")
             try s.check(scroller.isScrollable, "a file too long for the editor", got: "it fits")
+            let map = try s.found(scroll.subviews.lazy.compactMap { $0 as? ChangeMapView }.first, "the change map")
+            try s.check(
+                map.frame.maxX == scroller.frame.minX,
+                "the change map just left of the scroller, at \(scroller.frame.minX)",
+                got: "ends at \(map.frame.maxX)"
+            )
             try s.check(
                 scroller.frame.width == CGFloat(DesignTokens.Space.s12),
                 "a strip of 12 points",
@@ -130,6 +136,17 @@ enum ScrollersScenario {
             try requireKnobAtRest(in: scroll, s: s)
         }
         await s.shot("always", of: window)
+
+        try await s.step("Press Return to go to the code and type a line") {
+            let editor = try s.ui.editorText(in: window)
+            window.makeFirstResponder(editor)
+            s.user.type("edited\n", in: window)
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            try s.check(editor.string.contains("edited"), "the new line in the code", got: "not there")
+        }
+        try await waitPastFade()
+        await s.shot("change-mark", of: window)
 
         try await s.step("Turn Show scroll bars back to Automatic") {
             setShowScrollBars("Automatic")

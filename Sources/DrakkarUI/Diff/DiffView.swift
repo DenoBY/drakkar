@@ -287,12 +287,12 @@ package final class DiffView: NSView {
             object: scrollView.contentView
         )
         addSubview(scrollView)
-        if options.showsChangeMap {
-            addSubview(changeMap)
-        }
+        // Under the scrollers, the knob whole over the header, the map left of it over the code.
         if options.showsStickyHeader {
-            // Under the scrollers: the knob stays whole over the header.
             scrollView.addSubview(sticky, positioned: .below, relativeTo: scrollView.verticalScroller)
+        }
+        if options.showsChangeMap {
+            scrollView.addSubview(changeMap, positioned: .below, relativeTo: scrollView.verticalScroller)
         }
         content.onMouse = { [weak self] kind, event in self?.handleMouse(kind, event) }
         rollbackButton.isHidden = true
@@ -318,11 +318,31 @@ package final class DiffView: NSView {
         updateStickyHeader()
     }
 
+    /// What lies over the right end of the code: the scroller's strip and, left of it, the change map.
+    private var rightOverlays: CGFloat {
+        ScrollerMetrics.strip + changeMapWidth
+    }
+
+    /// Width of a view below a line: the visible code, clear of the map and the scroller.
+    package var accessoryWidth: CGFloat {
+        max(0, scrollView.contentView.bounds.width - rightOverlays)
+    }
+
     private func placeScrollAndMap() {
         let mapWidth = changeMapWidth
-        scrollView.frame = NSRect(x: 0, y: 0, width: bounds.width - mapWidth, height: bounds.height)
-        changeMap.frame = NSRect(x: bounds.width - mapWidth, y: 0, width: mapWidth, height: bounds.height)
+        scrollView.frame = bounds
+        changeMap.frame = NSRect(
+            x: bounds.width - ScrollerMetrics.strip - mapWidth,
+            y: 0,
+            width: mapWidth,
+            height: bounds.height
+        )
         changeMap.isHidden = mapWidth == 0
+        let textEnd = mapWidth > 0 ? mapWidth + ScrollerMetrics.strip : 0
+        if content.textEndInset != textEnd {
+            content.textEndInset = textEnd
+            window?.invalidateCursorRects(for: content)
+        }
     }
 
     // MARK: - Folds, changes, scrolling
@@ -704,10 +724,10 @@ package final class DiffView: NSView {
 
     private func updateContentSize() {
         let clip = scrollView.contentView.bounds.size
-        // The bands run under the scroller to the edge; the end of a line scrolls clear of it.
-        let room = clip.width - ScrollerMetrics.strip
+        // The bands run under the map and the scroller to the edge; the end of a line scrolls clear of them.
+        let room = clip.width - rightOverlays
         let natural = content.columns.documentWidth(longestLine: maxColumns, metrics: metrics, visibleWidth: room)
-        let width = natural > room ? natural + ScrollerMetrics.strip : clip.width
+        let width = natural > room ? natural + rightOverlays : clip.width
         let height = max(clip.height, content.layout.totalHeight)
         // A document that fits must not slide sideways under a trackpad swipe either.
         scrollView.horizontalScrollElasticity = width > clip.width ? .automatic : .none
@@ -721,7 +741,7 @@ package final class DiffView: NSView {
     /// Puts the views below lines under their lines, across the visible part: like the gutter, they
     /// stay in view while a long line scrolls the code sideways.
     private func placeAccessories() {
-        let visibleWidth = scrollView.contentView.bounds.width
+        let visibleWidth = accessoryWidth
         for (id, view) in accessories {
             guard let index = rowIndexByID[id] else {
                 view.isHidden = true
@@ -737,9 +757,7 @@ package final class DiffView: NSView {
         }
     }
 
-    // Scrollers that take room (a mouse attached, or "Show scroll bars: Always") resize the clip view
-    // after the document was sized for it: a vertical one appearing for a long file would otherwise
-    // leave the document that much wider than the view and scrolling sideways.
+    // The clip view may change after the document was sized for it.
     @objc private func clipViewDidResize(_ notification: Notification) {
         updateContentSize()
     }

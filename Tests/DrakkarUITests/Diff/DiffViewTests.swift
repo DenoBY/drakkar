@@ -159,7 +159,10 @@ func changeMapOnlyOutsideChanges() throws {
         view.mode = mode
         view.layoutSubtreeIfNeeded()
         #expect(view.changeMapWidth > 0)
-        #expect(scrollView.frame.width == 800 - view.changeMapWidth)
+        #expect(scrollView.frame.width == 800)
+        let map = try #require(scrollView.subviews.first { String(describing: type(of: $0)) == "DiffChangeMapView" })
+        #expect(!map.isHidden)
+        #expect(map.frame.maxX == 800 - CGFloat(DesignTokens.Space.s12))
     }
     view.mode = .changes
     #expect(scrollView.frame.width == 800)
