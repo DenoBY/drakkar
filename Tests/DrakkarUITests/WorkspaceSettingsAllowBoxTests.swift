@@ -87,16 +87,16 @@ struct WorkspaceSettingsAllowBoxTests {
     func editedCommands() throws {
         let all = try pending([.setup: .agent(.claude), .fullSetup: .agent(.claude), .teardown: .agent(.claude)])
         #expect(
-            WorkspaceSettingsForm.allowHead(all, edited: [.setup])
+            WorkspaceSettingsForm.allowHead(all, edited: [.setup: "mine"])
                 == "The agent changed the full setup and teardown. They run only after you allow them:"
         )
         #expect(
-            WorkspaceSettingsForm.allowHead(all, edited: [.setup, .teardown])
+            WorkspaceSettingsForm.allowHead(all, edited: [.setup: "mine", .teardown: "my down"])
                 == "The agent changed the full setup. It runs only after you allow it:"
         )
         // With every command edited the head still says what the agent changed.
         #expect(
-            WorkspaceSettingsForm.allowHead(all, edited: [.setup, .fullSetup, .teardown])
+            WorkspaceSettingsForm.allowHead(all, edited: [.setup: "a", .fullSetup: "b", .teardown: "c"])
                 == "The agent changed the setup, full setup and teardown. They run only after you allow them:"
         )
         #expect(
@@ -107,5 +107,138 @@ struct WorkspaceSettingsAllowBoxTests {
             ]
         )
         #expect(WorkspaceSettingsForm.yourEditCaption == "Your edit: Allow saves it")
+    }
+
+    /// `waiting` with `removed` among them going, the rest with new text.
+    private func removal(
+        _ waiting: Set<PendingWorkspaceCommands.Command>,
+        removed: Set<PendingWorkspaceCommands.Command>,
+        by author: PendingWorkspaceCommands.Author = .agent(.claude)
+    ) -> WorkspaceCommandsAwaitingAllow {
+        WorkspaceCommandsAwaitingAllow(
+            by: author,
+            commands: WorkspaceCommands(
+                setup: removed.contains(.setup) ? nil : "make up",
+                teardown: removed.contains(.teardown) ? nil : "make down",
+                fullSetup: removed.contains(.fullSetup) ? nil : "make full"
+            ),
+            waiting: waiting
+        )
+    }
+
+    @Test("Only removals: the head says it applies after Allow and the box lists nothing")
+    func onlyRemovalsHead() {
+        let one = removal([.fullSetup], removed: [.fullSetup])
+        #expect(
+            WorkspaceSettingsForm.allowHead(one)
+                == "The agent removed the full setup. This applies only after you allow it."
+        )
+        #expect(WorkspaceSettingsForm.allowBoxCommands(one).isEmpty)
+
+        let two = removal([.setup, .teardown], removed: [.setup, .teardown])
+        #expect(
+            WorkspaceSettingsForm.allowHead(two)
+                == "The agent removed the setup and teardown. This applies only after you allow it."
+        )
+        #expect(WorkspaceSettingsForm.allowBoxCommands(two).isEmpty)
+    }
+
+    @Test("A change and a removal: the head names both, the removal is one line of the box")
+    func mixHead() {
+        let mix = removal([.setup, .teardown], removed: [.teardown])
+        #expect(
+            WorkspaceSettingsForm.allowHead(mix)
+                == "The agent changed the setup and removed the teardown. This applies only after you allow it:"
+        )
+        #expect(
+            WorkspaceSettingsForm.allowBoxCommands(mix) == [
+                AllowCommand(command: .setup, label: "Setup", text: "make up"),
+                AllowCommand(command: .teardown, label: "Teardown", text: nil),
+            ]
+        )
+    }
+
+    @Test("Moved from the file: a removal says it was removed from the file")
+    func fileHeads() {
+        #expect(
+            WorkspaceSettingsForm.allowHead(removal([.fullSetup], removed: [.fullSetup], by: .projectFile))
+                == "The full setup was removed from .drakkar/workspace.json. This applies only after you allow it."
+        )
+        #expect(
+            WorkspaceSettingsForm.allowHead(removal([.setup, .teardown], removed: [.teardown], by: .projectFile))
+                == "The setup moved from .drakkar/workspace.json and the teardown was removed from it. "
+                + "This applies only after you allow it:"
+        )
+        #expect(
+            WorkspaceSettingsForm.allowHead(
+                removal([.setup, .teardown], removed: [.setup, .teardown], by: .projectFile)
+            )
+                == "The setup and teardown were removed from .drakkar/workspace.json. "
+                + "This applies only after you allow it."
+        )
+    }
+
+    @Test("The user's edits: a cleared field over a change, over a removal, and their text over a removal")
+    func editHeads() {
+        let changed = removal([.setup], removed: [])
+        #expect(
+            WorkspaceSettingsForm.allowHead(changed, edited: [.setup: ""])
+                == "The agent changed the setup. Your edit removes it. This applies only after you allow it:"
+        )
+        #expect(
+            WorkspaceSettingsForm.allowBoxCommands(changed, edited: [.setup: ""]) == [
+                AllowCommand(command: .setup, label: "Setup", text: nil, isEdited: true)
+            ]
+        )
+
+        let other = removal([.setup, .fullSetup], removed: [])
+        #expect(
+            WorkspaceSettingsForm.allowHead(other, edited: [.setup: ""])
+                == "The agent changed the full setup. This applies only after you allow it:"
+        )
+
+        // Clearing the field says what the agent said: no edit, as the folder's box shows too.
+        let removed = removal([.fullSetup], removed: [.fullSetup])
+        #expect(
+            WorkspaceSettingsForm.allowHead(removed, edited: [.fullSetup: " "])
+                == "The agent removed the full setup. This applies only after you allow it."
+        )
+        #expect(WorkspaceSettingsForm.allowBoxCommands(removed, edited: [.fullSetup: " "]).isEmpty)
+        #expect(
+            WorkspaceSettingsForm.allowCommands(removed, edited: [.fullSetup: " "]) == [
+                AllowCommand(command: .fullSetup, label: "Full setup", text: nil, isEdited: false)
+            ]
+        )
+
+        #expect(
+            WorkspaceSettingsForm.allowHead(removed, edited: [.fullSetup: "make mine"])
+                == "The agent removed the full setup. Your edit replaces it. This applies only after you allow it:"
+        )
+        #expect(
+            WorkspaceSettingsForm.allowBoxCommands(removed, edited: [.fullSetup: "make mine"]) == [
+                AllowCommand(command: .fullSetup, label: "Full setup", text: "make mine", isEdited: true)
+            ]
+        )
+
+        let both = removal([.setup, .teardown], removed: [.setup, .teardown])
+        #expect(
+            WorkspaceSettingsForm.allowHead(both, edited: [.setup: "a", .teardown: "b"])
+                == "The agent removed the setup and teardown. Your edits replace them. "
+                + "This applies only after you allow it:"
+        )
+        let mix = removal([.setup, .teardown], removed: [.teardown])
+        #expect(
+            WorkspaceSettingsForm.allowHead(mix, edited: [.setup: "", .teardown: "b"])
+                == "The agent changed the setup and removed the teardown. Your edits change them. "
+                + "This applies only after you allow it:"
+        )
+    }
+
+    @Test("Text typed over a new text alone keeps the head as it was")
+    func typedOverChangeKeepsHead() {
+        #expect(
+            WorkspaceSettingsForm.allowHead(removal([.setup], removed: []), edited: [.setup: "mine"])
+                == "The agent changed the setup. It runs only after you allow it:"
+        )
     }
 }

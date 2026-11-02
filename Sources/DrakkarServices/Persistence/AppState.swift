@@ -141,7 +141,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     package var root: URL
     /// Command run in each new workspace, typed in Drakkar, such as `uv sync`.
     ///
-    /// Used when the repository has no `.drakkar/workspace.json` and no setup waits in ``pendingCommands``;
+    /// Used when the repository has no `.drakkar/workspace.json` and no new setup waits in ``pendingCommands``;
     /// it runs without asking unless ``commandsCheckScripts``.
     package var setupCommand: String?
     /// Command run in a workspace before it is removed, typed in Drakkar.
@@ -155,8 +155,10 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     package var syncPaths: [String]?
     /// Presets the user removed from the copy list (``SyncPreset``), never synced again on their own.
     package var removedPresets: [String]
-    /// Commands the user did not type waiting for Allow; while there each stands in for ``setupCommand``,
-    /// ``teardownCommand`` or ``fullSetupCommand``, and the commands run only once approved.
+    /// Commands the user did not type waiting for Allow.
+    ///
+    /// While there each new text stands in for ``setupCommand``, ``teardownCommand`` or ``fullSetupCommand``,
+    /// and the commands run only once approved; one waiting to go leaves the user's in place, running.
     package var pendingCommands: PendingWorkspaceCommands?
     /// Lines of the copy list an agent saved while git saw what they name: they wait for the user's Allow,
     /// which keeps those files out of git on this Mac.

@@ -276,7 +276,8 @@ extension AppStore {
             entry.pendingLines = marks
             remember(entry)
         case .file(let previous, let written, let pendingBefore, let pendingWritten, let marksBefore, let marksWritten):
-            try await WorkspaceFiles.restoreConfig(previous, in: root, expecting: written)
+            // A save that only removed left the file alone: an edit of it since is no reason to refuse.
+            if previous != written { try await WorkspaceFiles.restoreConfig(previous, in: root, expecting: written) }
             // Read after the await: the user may have allowed the commands or the paths meanwhile, which stays.
             let kept = preferences(for: root)
             var entry = kept

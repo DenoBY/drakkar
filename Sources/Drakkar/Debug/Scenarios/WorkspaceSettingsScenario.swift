@@ -46,6 +46,8 @@ enum WorkspaceSettingsScenario {
             "Sources/DrakkarServices/Worktree/ProjectWorkspaceSettings.swift",
             "Sources/DrakkarServices/Worktree/WorkspaceFileTools.swift",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario+Synced.swift",
+            "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario+Removed.swift",
+            "Sources/DrakkarCore/Worktrees/WorkspaceConfig.swift",
         ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "⌘N asks Set up workspaces for shop? with Not copied yet: vendor; Set up… and Done make the workspace "
@@ -64,7 +66,10 @@ enum WorkspaceSettingsScenario {
             + "with .env.example tracked says 1 file visible to git, Ignore on this Mac puts /seed.sql and only "
             + "/.env.testing in .git/info/exclude; claude's next setup edited in Setup without Done shows the edit "
             + "with Your edit: "
-            + "Allow saves it in the box, and Allow saves the edit"
+            + "Allow saves it in the box, and Allow saves the edit; in a project of its own a teardown claude removed "
+            + "stays in its field and runs when the trash is emptied, and after Allow does not; claude changing the "
+            + "setup and removing the teardown in the committed file shows in git status with the teardown still "
+            + "in the file, until Allow"
     ) { s in
         let repo = try await s.prepare("Make shop that ignores vendor/, with a vendor/ of its own") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -144,6 +149,7 @@ enum WorkspaceSettingsScenario {
         try await visibleToGitCopyRows(project: project, repo: repo, window: window, s: s)
         try await allowChangedScripts(project: project, repo: repo, window: window, s: s)
         try await allowEditedSetup(project: project, workspace: workspace, window: window, s: s)
+        try await removedCommands(s: s)
     }
 
     /// A script of `.drakkar/` changes after the setup was allowed: the box on the sheet names it, and Allow
@@ -213,7 +219,11 @@ enum WorkspaceSettingsScenario {
     }
 
     /// Opens the sheet from ▾ next to New workspace › Workspace settings….
-    private static func openSheet(in window: NSWindow, s: ScenarioContext) async throws {
+    static func openSheet(
+        in window: NSWindow,
+        showing text: String = "Only you see these settings.",
+        s: ScenarioContext
+    ) async throws {
         try await s.step("Click ▾ next to New workspace") {
             let more = s.ui.views(in: window).compactMap { $0 as? ChromeButton }.first {
                 $0.toolTip == "Shell or options"
@@ -225,7 +235,7 @@ enum WorkspaceSettingsScenario {
         try await s.step("Click Workspace settings…") {
             try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
         } expect: {
-            try requireSheet("Only you see these settings.", in: window, s: s)
+            try requireSheet(text, in: window, s: s)
         }
     }
 

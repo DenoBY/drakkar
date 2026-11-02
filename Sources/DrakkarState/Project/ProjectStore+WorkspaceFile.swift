@@ -95,9 +95,10 @@ extension ProjectStore {
     /// With `sharing`, `.drakkar/` is then kept out of git or let into it, as "Move settings to the
     /// project?" chose; without, `info/exclude` stays as it is.
     ///
-    /// A command waiting for Allow goes to the file in place of the user's own and keeps waiting: the
+    /// A new text waiting for Allow goes to the file in place of the user's own and keeps waiting: the
     /// preferences keep it and its author, and the file's commands, the user's others included, run
-    /// once allowed. Otherwise the commands are the user's own, so their text is approved at once
+    /// once allowed. A command waiting to go is what runs, so the file gets it and it keeps waiting.
+    /// Without a new text the commands are the user's own, so their text is approved at once
     /// and the next workspace does not ask about them; allowed ones only while `.drakkar/`'s scripts
     /// are still the ones allowed.
     ///
@@ -128,7 +129,16 @@ extension ProjectStore {
         }
         // The file is written either way; a failure here leaves a notice and the line as it was.
         if let sharing { await setWorkspaceFileSharing(sharing) }
-        guard settings.pending == nil, settings.isApproved else { return true }
+        // A removal saved before they held their text stands against the file only with the text it now has.
+        let written = PendingWorkspaceCommands.Command.allCases.reduce(
+            into: [PendingWorkspaceCommands.Command: String]()
+        ) { texts, command in
+            texts[command] = WorkspaceConfig.normalizedCommand(
+                command.pick(setup: config.setup, teardown: config.teardown, fullSetup: config.fullSetup)
+            )
+        }
+        updatePreferences { $0.pendingCommands = $0.pendingCommands?.holdingRemovedTexts(written) }
+        guard !settings.waitsForNewText, settings.isApproved else { return true }
         let commands = WorkspaceCommands(
             setup: config.setup,
             teardown: config.teardown,
@@ -148,7 +158,9 @@ extension ProjectStore {
     /// The file's copy list, both modes and the presets removed, becomes Drakkar's. Its commands become the project's own when the user
     /// approved them as they are, still checked against `.drakkar/`'s scripts. Otherwise each command
     /// stays the user's only when it is the user's own text kept on this Mac, checked as it was; any
-    /// other waits for Allow, never runs as the user's. The file is deleted only while it holds the
+    /// other waits for Allow, never runs as the user's. A command waiting to go that became the user's keeps
+    /// waiting, by its author; one that waits for Allow as moved from the file no longer goes, as it did not
+    /// run: Allow answers for its text. The file is deleted only while it holds the
     /// bytes read. Scripts in `.drakkar/` git does not track are kept out of git again
     /// (``keepDrakkarFolderOutOfGit()``); tracked ones stay as they are.
     ///
@@ -169,6 +181,7 @@ extension ProjectStore {
         // Kept local is remembered, so moving to the project again starts on it.
         let wasKeptLocal = await workspaceFileSharing() == .keptLocal
         let before = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
+        let removals = workspaceSettings().pending?.removals ?? []
         let files = DrakkarFolder.fingerprints(in: project.root)
         let setup = WorkspaceConfig.normalizedCommand(config.setup)
         let teardown = WorkspaceConfig.normalizedCommand(config.teardown)
@@ -207,6 +220,7 @@ extension ProjectStore {
                 // Approved as the file wrote them; Drakkar keeps them trimmed.
                 let kept = WorkspaceCommands(setup: setup, teardown: teardown, fullSetup: fullSetup, files: files)
                 if !entry.approvedCommands.contains(kept) { entry.approvedCommands.append(kept) }
+                entry.pendingCommands = Self.carrying(removals, of: before.pendingCommands, into: nil)
             } else {
                 for command in own {
                     entry[keyPath: Self.own(command)] = command.pick(
@@ -225,6 +239,11 @@ extension ProjectStore {
                     teardown: teardown,
                     fullSetup: fullSetup,
                     waiting: Set(PendingWorkspaceCommands.Command.allCases).subtracting(own)
+                )
+                entry.pendingCommands = Self.carrying(
+                    removals.intersection(own),
+                    of: before.pendingCommands,
+                    into: entry.pendingCommands
                 )
             }
         }
@@ -251,6 +270,19 @@ extension ProjectStore {
         await keepDrakkarFolderOutOfGit()
         workspaceConfigRevision += 1
         return true
+    }
+
+    /// `pending` with `commands` waiting to go as they did in `moved`: by the same author, over the same text.
+    private static func carrying(
+        _ commands: Set<PendingWorkspaceCommands.Command>,
+        of moved: PendingWorkspaceCommands?,
+        into pending: PendingWorkspaceCommands?
+    ) -> PendingWorkspaceCommands? {
+        guard let moved else { return pending }
+        return PendingWorkspaceCommands.Command.allCases.reduce(pending) { result, command in
+            guard commands.contains(command), let author = moved.author(of: command) else { return result }
+            return .waiting(command, as: nil, removing: moved.removedText(of: command), by: author, besides: result)
+        }
     }
 
     /// Reads which of `paths`, lines of the copy list, may be synced, which presets the main checkout
@@ -437,7 +469,7 @@ extension ProjectStore {
         return tab.orderedPanes[0]
     }
 
-    private static func fileMessage(of error: any Error) -> String {
+    static func fileMessage(of error: any Error) -> String {
         if case WorkspaceFilesError.changedMeanwhile = error {
             return "\(WorkspaceConfig.relativePath) changed meanwhile, so it was left as it is."
         }

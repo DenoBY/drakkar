@@ -233,7 +233,7 @@ enum TeardownAtPurgeScenario {
     }
 
     /// The folder of `workspace` in the trash: git's entry for it names its record.
-    private static func trashEntry(of workspace: WorkspaceModel, repo: URL, s: ScenarioContext) throws -> URL? {
+    static func trashEntry(of workspace: WorkspaceModel, repo: URL, s: ScenarioContext) throws -> URL? {
         let commonDir = repo.appending(path: ".git/worktrees", directoryHint: .isDirectory)
         let ids = (try? FileManager.default.contentsOfDirectory(atPath: commonDir.path(percentEncoded: false))) ?? []
         let marks = ids.map { commonDir.appending(path: "\($0)/\(TrashedWorktree.markFileName)") }.filter(s.disk.exists)
@@ -253,7 +253,7 @@ enum TeardownAtPurgeScenario {
     }
 
     /// The button that runs the deletion: `Delete workspace`, or `Delete anyway` while a program runs in it.
-    private static func confirmButton(in dialog: DialogView, window: NSWindow, s: ScenarioContext) throws
+    static func confirmButton(in dialog: DialogView, window: NSWindow, s: ScenarioContext) throws
         -> ChromeButton
     {
         if let plain = try? s.ui.button("Delete workspace", in: window, inside: dialog) { return plain }

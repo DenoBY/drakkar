@@ -50,8 +50,7 @@ extension WorkspaceSettingsToolBroker {
             let settings = store.workspaceSettings()
             object["setup"] = settings.setup.map(JSONValue.string) ?? .null
             object["commands"] = .string(Self.commandsState(of: settings))
-            let preferences = app.preferences(for: root.path)
-            if let waiting = Self.waitingForAllow(of: settings, preferences: preferences, sync: sync, copy: copy) {
+            if let waiting = Self.waitingForAllow(of: settings, sync: sync, copy: copy) {
                 object["waiting_for_allow"] = .object(waiting)
             }
             if root.isRoot {
@@ -108,8 +107,7 @@ extension WorkspaceSettingsToolBroker {
             lines = await project.copyListFacts(for: asked.sync, copied: asked.copy)
             settings = project.workspaceSettings()
         }
-        let preferences = app.preferences(for: project.project.root)
-        return Self.facts(of: settings, preferences: preferences, folder: folder, sharing: sharing, lines: lines)
+        return Self.facts(of: settings, folder: folder, sharing: sharing, lines: lines)
             .merging(["commands": .string(Self.commandsState(of: settings))]) { $1 }
     }
 
@@ -161,7 +159,6 @@ extension WorkspaceSettingsToolBroker {
     /// Where the settings are kept, the commands, the copy list with its modes and what Drakkar brings itself.
     private static func facts(
         of settings: WorkspaceSettingsSnapshot,
-        preferences: ProjectPreferences,
         folder: DrakkarFolderFiles,
         sharing: WorkspaceFileSharing,
         lines: CopyListFacts
@@ -184,17 +181,16 @@ extension WorkspaceSettingsToolBroker {
         ]
         let sync = settings.sync.filter { lines.awaitsAllow($0) }
         let copy = settings.copy.filter { lines.awaitsAllow(copyLine: $0) }
-        if let waiting = waitingForAllow(of: settings, preferences: preferences, sync: sync, copy: copy) {
+        if let waiting = waitingForAllow(of: settings, sync: sync, copy: copy) {
             object["waiting_for_allow"] = .object(waiting)
         }
         return object
     }
 
-    /// The commands waiting for the user's Allow and who saved them, and the synced lines `sync` and copied
-    /// lines `copy` that wait, `nil` when nothing waits.
+    /// The commands waiting for the user's Allow and who saved them, those that wait to go named apart, and
+    /// the synced lines `sync` and copied lines `copy` that wait, `nil` when nothing waits.
     private static func waitingForAllow(
         of settings: WorkspaceSettingsSnapshot,
-        preferences: ProjectPreferences,
         sync: [String],
         copy: [String]
     ) -> [String: JSONValue]? {
@@ -202,19 +198,14 @@ extension WorkspaceSettingsToolBroker {
         if !sync.isEmpty { object["sync"] = .array(sync.map(JSONValue.string)) }
         if !copy.isEmpty { object["copy"] = .array(copy.map(JSONValue.string)) }
         guard let pending = settings.pending else { return object.isEmpty ? nil : object }
-        let inFile = settings.source == .repoFile
-        let waiting = preferences.pendingCommands?.waiting ?? []
-        let names = PendingWorkspaceCommands.Command.allCases.filter {
-            inFile
-                ? $0.pick(
-                    setup: pending.commands.setup,
-                    teardown: pending.commands.teardown,
-                    fullSetup: pending.commands.fullSetup
-                ) != nil
-                : waiting.contains($0)
-        }
+        let names = PendingWorkspaceCommands.Command.allCases.filter(pending.waiting.contains)
         object["commands"] = .array(names.map { .string(toolName(of: $0)) })
         object["by"] = .string(author(pending.by))
+        if !pending.removals.isEmpty {
+            object["removed"] = .array(names.filter(pending.removals.contains).map { .string(toolName(of: $0)) })
+            let stays = settings.source == .repoFile ? " It stays in the file until then." : ""
+            object["removed_note"] = .string(removedNote(newText: pending.hasNewText) + stays)
+        }
         return object
     }
 
@@ -282,7 +273,7 @@ extension WorkspaceSettingsToolBroker {
             return "none: no setup, no full setup and no teardown"
         }
         guard settings.approvable != nil else { return "the user's own: they run without asking" }
-        if settings.pending != nil {
+        if settings.waitsForNewText {
             return "waiting for the user's Allow in Workspace settings: they do not run until then"
         }
         if settings.isSkipped {
