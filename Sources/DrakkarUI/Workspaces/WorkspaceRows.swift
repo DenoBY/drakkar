@@ -486,9 +486,36 @@ package enum CountFit: Equatable {
 
 /// What a tab row keeps on a narrow sidebar besides its status, which always stays.
 ///
-/// They give way in order: the background work, the context meter, the name. Widths include the gap before
-/// each; a width of 0 means the row has no such thing.
+/// They give way in order: the background work, the context meter, the name.
 package struct TabRowFit: Equatable {
+    /// The widths a row chooses from; those of what follows the name include the gap before it, and 0 means
+    /// the row has no such thing.
+    package struct Widths {
+        package var name: CGFloat
+        /// About three letters of the name.
+        package var minName: CGFloat
+        package var meter: CGFloat = 0
+        package var background: CGFloat = 0
+        package var panesFull: CGFloat = 0
+        package var panesShort: CGFloat = 0
+
+        package init(
+            name: CGFloat,
+            minName: CGFloat,
+            meter: CGFloat = 0,
+            background: CGFloat = 0,
+            panesFull: CGFloat = 0,
+            panesShort: CGFloat = 0
+        ) {
+            self.name = name
+            self.minName = minName
+            self.meter = meter
+            self.background = background
+            self.panesFull = panesFull
+            self.panesShort = panesShort
+        }
+    }
+
     package var showsMeter: Bool
     package var showsBackground: Bool
     package var panes: CountFit
@@ -501,33 +528,32 @@ package struct TabRowFit: Equatable {
 
     /// Chooses what stays on a row with `available` points from the name's start to the status column.
     ///
-    /// The meter goes as a whole once it leaves the name less than `minName`, about three letters, and takes
-    /// the rest with it. The background work stays only while the whole name fits; beside it `2 panes` is
-    /// never cut down to a bare `2`.
-    package static func choose(
-        available: CGFloat,
-        name: CGFloat,
-        minName: CGFloat,
-        meter: CGFloat,
-        background: CGFloat,
-        panesFull: CGFloat,
-        panesShort: CGFloat
-    ) -> TabRowFit {
-        guard meter == 0 || available - meter >= min(minName, name) else {
+    /// The meter goes as a whole once it leaves the name less than `minName`, and takes the rest with it. The
+    /// background work stays only while the whole name fits; beside it `2 panes` is never cut down to a bare `2`.
+    package static func choose(available: CGFloat, _ widths: Widths) -> TabRowFit {
+        let meter = widths.meter
+        let name = widths.name
+        guard meter == 0 || available - meter >= min(widths.minName, name) else {
             return TabRowFit(showsMeter: false, showsBackground: false, panes: .hidden)
         }
         let room = available - meter
-        let hasPanes = panesFull > 0
-        guard background > 0 else {
+        let hasPanes = widths.panesFull > 0
+        guard widths.background > 0 else {
             let panes =
                 hasPanes
-                ? CountFit.choose(available: room, name: name, minName: minName, full: panesFull, short: panesShort)
+                ? CountFit.choose(
+                    available: room,
+                    name: name,
+                    minName: widths.minName,
+                    full: widths.panesFull,
+                    short: widths.panesShort
+                )
                 : .hidden
             return TabRowFit(showsMeter: meter > 0, showsBackground: false, panes: panes)
         }
-        let showsBackground = name + background <= room
-        let before = name + (showsBackground ? background : 0)
-        let panes: CountFit = hasPanes && before + panesFull <= room ? .full : .hidden
+        let showsBackground = name + widths.background <= room
+        let before = name + (showsBackground ? widths.background : 0)
+        let panes: CountFit = hasPanes && before + widths.panesFull <= room ? .full : .hidden
         return TabRowFit(showsMeter: meter > 0, showsBackground: showsBackground, panes: panes)
     }
 }
@@ -597,7 +623,8 @@ package final class TabRowView: Surface, DepthIndented {
             let parts = pane.statusParts
             statusWord = parts.joined
             backgroundWork.stringValue = parts.background ?? ""
-            trailing.show(status, word: parts.word, color: status.isFailure ? Theme.Color.textBody : quiet, unseen: unseen)
+            let wordColor = status.isFailure ? Theme.Color.textBody : quiet
+            trailing.show(status, word: parts.word, color: wordColor, unseen: unseen)
         } else {
             trailing.isHidden = true
             statusWord = ""
@@ -627,12 +654,14 @@ package final class TabRowView: Surface, DepthIndented {
         let panes = paneWidths(hasStatus: hasStatus)
         let fit = TabRowFit.choose(
             available: right - nameX,
-            name: name.fittingWidth,
-            minName: nameStart.fittingWidth,
-            meter: meterWidth,
-            background: backgroundWidth,
-            panesFull: panes.full,
-            panesShort: panes.short
+            TabRowFit.Widths(
+                name: name.fittingWidth,
+                minName: nameStart.fittingWidth,
+                meter: meterWidth,
+                background: backgroundWidth,
+                panesFull: panes.full,
+                panesShort: panes.short
+            )
         )
         backgroundWork.isHidden = !fit.showsBackground
         if fit.showsBackground {

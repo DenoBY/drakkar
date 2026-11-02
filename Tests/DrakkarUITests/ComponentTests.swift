@@ -362,12 +362,14 @@ func tabRowFit() {
     ) -> TabRowFit {
         TabRowFit.choose(
             available: available,
-            name: 50,
-            minName: 20,
-            meter: meter,
-            background: background,
-            panesFull: panes.0,
-            panesShort: panes.1
+            TabRowFit.Widths(
+                name: 50,
+                minName: 20,
+                meter: meter,
+                background: background,
+                panesFull: panes.0,
+                panesShort: panes.1
+            )
         )
     }
     func expected(meter: Bool = false, background: Bool = false, panes: CountFit = .hidden) -> TabRowFit {

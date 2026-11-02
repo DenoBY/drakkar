@@ -366,15 +366,18 @@ final class WindowHarness {
         }
     }
 
-    /// Strips that scroll: shell tabs after the
-    /// workspaces and projects after familiar until neither fits, fix-reattach active.
     /// Lists the tabs of the active workspace with their context meters and background work.
     private func showTabRows(_ project: ProjectStore) async {
         func report(_ percent: Int, for pane: PaneModel) {
             let context = AgentUsage.Context(usedTokens: percent * 10_000, windowSize: 1_000_000, percent: percent)
             _ = store.statusLine(AgentUsage(model: "Opus 5.5", context: context), fromAgent: pane.agentID)
         }
-        func send(_ pane: PaneModel, _ event: ClaudeHookEvent.Name, subagent: String? = nil, running: Set<String>? = nil) {
+        func send(
+            _ pane: PaneModel,
+            _ event: ClaudeHookEvent.Name,
+            subagent: String? = nil,
+            running: Set<String>? = nil
+        ) {
             store.handle(
                 ClaudeHookEvent(
                     name: event,
@@ -385,7 +388,9 @@ final class WindowHarness {
                 )
             )
         }
-        let waiting = project.tabs.first { project.workspace(of: $0).folderName == "fix-reattach" && $0.agentPane != nil }
+        let waiting = project.tabs.first {
+            project.workspace(of: $0).folderName == "fix-reattach" && $0.agentPane != nil
+        }
         if let waiting { project.activate(waiting) }
         let working = project.newTab(.claude)
         _ = project.newTab(.shell)
@@ -405,6 +410,8 @@ final class WindowHarness {
         project.markAllSeen()
     }
 
+    /// Strips that scroll: shell tabs after the
+    /// workspaces and projects after familiar until neither fits, fix-reattach active.
     private func showManyTabs(_ project: ProjectStore) async {
         for name in ["tests", "build", "logs", "server", "preview", "lint"] {
             project.rename(project.newTab(.shell), to: name)

@@ -573,7 +573,12 @@ func statusWordParts() {
     expect(pane { $0.status = .working }, "working", nil, "working")
     expect(pane { $0.status = .waiting(agents: 2) }, "waiting", "2 agents", "waiting · 2 agents")
     expect(pane { $0.status = .waiting(agents: 0, tasks: shell) }, "waiting", "1 shell", "waiting · 1 shell")
-    expect(pane { $0.status = waiting }, "waiting", "1 agent · 1 shell · 2 workspaces", "waiting · 1 agent · 1 shell · 2 workspaces")
+    expect(
+        pane { $0.status = waiting },
+        "waiting",
+        "1 agent · 1 shell · 2 workspaces",
+        "waiting · 1 agent · 1 shell · 2 workspaces"
+    )
     expect(pane { $0.status = .waiting(agents: 0) }, "waiting", nil, "waiting")
     expect(
         pane {

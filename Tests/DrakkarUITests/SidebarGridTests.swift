@@ -271,9 +271,10 @@ struct SidebarGridTests {
     @Test("Copies with counts share columns: one width of name, plus and minus ending on one line")
     func countColumns() throws {
         let unmerged = CopyStateDisplay.state(.unmerged(additions: 327, deletions: 31))
-        let rows = group([
+        let displays: [CopyStateDisplay] = [
             unmerged, .state(.unmerged(additions: 13, deletions: 2)), .state(.unmerged(additions: 0, deletions: 0)),
-        ], rowWidth: 300)
+        ]
+        let rows = group(displays, rowWidth: 300)
         let names = rows.compactMap(nameFrame).map(\.width)
         #expect(names[0] == names[1])
         #expect(names[2] > names[1])
@@ -316,7 +317,7 @@ struct SidebarGridTests {
         #expect(underWorkspace[0].toolTip == "agent-a319683d467afcdd0 · claude's copy")
     }
 
-    @Test("Only a subagent's folder loses agent-: a workflow's copy, a branch and a branch called agent-fix read as they are")
+    @Test("Only a subagent's folder loses agent-: a workflow's copy and any branch read as they are")
     func shownNames() {
         let names = [SubagentCopyNames(agentPrefix: "agent-", workflowPrefix: "wf_")]
         func shown(_ name: String, folder: String) -> String {
