@@ -61,11 +61,16 @@ package final class SettingsModel {
     /// The command waiting for its new shortcut.
     package var recording: String? {
         get { keyRecording.command }
-        set { keyRecording.command = newValue }
+        set {
+            keyRecording.command = newValue
+            if newValue != nil { keySearch.stop() }
+        }
     }
     /// The taken shortcut the recording row shows, with Replace.
     var keyConflict: KeyConflict? { keyRecording.conflict }
     private var keyRecording = KeyRecording()
+    /// The search over the shortcuts by pressing them.
+    private(set) var keySearch = KeySearch()
     /// Where each agent's program is, once looked up.
     private(set) var programs: [AgentKind: AgentCheck] = [:]
     /// The command of the user's own status line in each agent's settings: absent until looked up, an
@@ -275,7 +280,7 @@ package final class SettingsModel {
     func show(_ page: SettingsPage) {
         self.page = page
         openMenu = nil
-        recording = nil
+        stopKeyRecording()
         languages.installing = nil
     }
 
@@ -342,8 +347,11 @@ package final class SettingsModel {
 
     // MARK: - Shortcuts
 
-    /// The commands of the Keymap list that match its search, by name or shortcut.
+    /// The commands of the Keymap list that match its search: by the keys pressed, else by name or shortcut.
     var keymapCommands: [KeyCommand] {
+        if let pressed = keySearch.shortcut {
+            return KeySearch.commands(using: pressed, in: settings.keymap, fixed: Keymap.menuFixedKeys)
+        }
         let needle = keymapQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return Keymap.commands }
         let shortcuts = keyShortcuts
@@ -351,6 +359,59 @@ package final class SettingsModel {
             command.name.localizedCaseInsensitiveContains(needle)
                 || (shortcuts[command.id]?.text ?? "").localizedCaseInsensitiveContains(needle)
         }
+    }
+
+    /// What is recording key presses on the Keymap page, `nil` when nothing is.
+    var keyRecordingTarget: KeyRecordingTarget? {
+        if let recording { return .row(recording) }
+        return keySearch.isRecording ? .search : nil
+    }
+
+    /// The keys the Keymap list is filtered by, as the commands that use them show them.
+    var keySearchKeys: String? {
+        keySearch.shortcut.map { KeySearch.shown($0, in: settings.keymap, fixed: Keymap.menuFixedKeys).text }
+    }
+
+    /// The line under the list filtered by keys: a menu key that uses them, or that nothing does.
+    var keySearchNote: String? {
+        keySearch.shortcut.flatMap { KeySearch.note(for: $0, in: settings.keymap, fixed: Keymap.menuFixedKeys) }
+    }
+
+    /// The keyboard button: starts the search by keys, or stops it when it is recording.
+    func toggleKeySearch() {
+        if keySearch.isRecording {
+            keySearch.stop()
+        } else {
+            keyRecording.command = nil
+            keySearch.start()
+        }
+    }
+
+    /// Handles a key pressed while the search by keys is recording; the keys take over from the text.
+    func recordKeySearch(_ key: RecordedKey) {
+        if keySearch.record(key) { keymapQuery = "" }
+    }
+
+    /// Filters the list by `shortcut`, as pressing it does.
+    package func pressInKeySearch(_ shortcut: Shortcut) {
+        recordKeySearch(.shortcut(shortcut))
+    }
+
+    /// Removes the filter by keys.
+    func clearKeySearch() {
+        keySearch.clear()
+    }
+
+    /// Text typed in the Keymap search; it takes over from the keys.
+    func typeKeymapQuery(_ text: String) {
+        keymapQuery = text
+        if !text.isEmpty { keySearch.clear() }
+    }
+
+    /// Stops recording, of a row or of the search, and keeps the filter.
+    func stopKeyRecording() {
+        keyRecording.command = nil
+        keySearch.stop()
     }
 
     /// Each command's shortcut as the app menu has it, by command id.
@@ -376,6 +437,74 @@ package final class SettingsModel {
     private func save(_ keymap: [String: String]?) {
         guard let keymap else { return }
         update { $0.keymap = keymap }
+    }
+}
+
+/// What records key presses on the Keymap page; one thing at a time, since one press goes to one.
+enum KeyRecordingTarget: Equatable {
+    /// The row of a command, by id.
+    case row(String)
+    case search
+}
+
+/// The search over the Keymap by pressing a shortcut: whether it is recording, and the keys it filters by.
+struct KeySearch: Equatable {
+    private(set) var isRecording = false
+    private(set) var shortcut: Shortcut?
+
+    mutating func start() {
+        isRecording = true
+    }
+
+    /// Stops recording; the keys pressed stay as the filter.
+    mutating func stop() {
+        isRecording = false
+    }
+
+    mutating func clear() {
+        shortcut = nil
+    }
+
+    /// Handles a key pressed while recording: a shortcut replaces the last one and recording goes on until Esc.
+    ///
+    /// - Returns: True when the press filters the list.
+    mutating func record(_ key: RecordedKey) -> Bool {
+        switch key {
+        case .cancel:
+            stop()
+            return false
+        case .confirm: return false
+        case .shortcut(let shortcut):
+            self.shortcut = shortcut
+            return true
+        }
+    }
+
+    /// Returns the commands that the press of `shortcut` reaches, each where it acts.
+    static func commands(using shortcut: Shortcut, in keymap: [String: String], fixed: [FixedKey]) -> [KeyCommand] {
+        let shortcuts = Keymap.shortcuts(in: keymap, fixed: fixed)
+        return Keymap.commands.filter { shortcuts[$0.id]?.clashes(with: shortcut) == true }
+    }
+
+    /// Returns `shortcut` as what uses it writes it, `⌘+` for a press of ⌘= or ⇧⌘+; as pressed when
+    /// nothing does.
+    static func shown(_ shortcut: Shortcut, in keymap: [String: String], fixed: [FixedKey]) -> Shortcut {
+        let shortcuts = Keymap.shortcuts(in: keymap, fixed: fixed)
+        return commands(using: shortcut, in: keymap, fixed: fixed).first.flatMap { shortcuts[$0.id] }
+            ?? fixed.first { $0.shortcut.clashes(with: shortcut) }?.shortcut
+            ?? shortcut
+    }
+
+    /// Returns the line under a list filtered by `shortcut`, `nil` when its rows say it all.
+    ///
+    /// A menu key is not a row of the list, and without this line a used key would read as free.
+    static func note(for shortcut: Shortcut, in keymap: [String: String], fixed: [FixedKey]) -> String? {
+        let keys = shown(shortcut, in: keymap, fixed: fixed).text
+        let isListed = !commands(using: shortcut, in: keymap, fixed: fixed).isEmpty
+        if let menuKey = fixed.first(where: { $0.shortcut.clashes(with: shortcut) }) {
+            return "\(keys) is \(isListed ? "also " : "")used by \(menuKey.name) and can’t be changed."
+        }
+        return isListed ? nil : "No command uses \(keys)."
     }
 }
 
@@ -465,12 +594,12 @@ struct KeyRecording: Equatable {
     }
 }
 
-/// A key pressed while a Keymap row is recording.
+/// A key pressed while a Keymap row or the search by keys is recording.
 enum RecordedKey {
     case shortcut(Shortcut)
     /// ↵: Replace when the shortcut is taken.
     case confirm
-    /// Esc: keep the old shortcut.
+    /// Esc: stop recording, keeping the old shortcut or the keys pressed.
     case cancel
 }
 

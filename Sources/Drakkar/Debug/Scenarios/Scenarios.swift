@@ -39,6 +39,7 @@ enum Scenarios {
         ("find-toggle-keys", FindToggleKeysScenario.scenario),
         ("sessions", SessionsScenario.scenario),
         ("settings", SettingsScenario.scenario),
+        ("keymap-search", KeymapSearchScenario.scenario),
         ("agent-copies", AgentCopiesScenario.scenario),
         ("tab-rows", TabRowsScenario.scenario),
         ("language-server", LanguageServerScenario.scenario),

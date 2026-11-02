@@ -6,10 +6,13 @@ import SwiftUI
 ///
 /// A click on a row waits for the new keys; Esc keeps the old ones. Keys another command of the same
 /// scope uses are not taken at once: the row names that command, and ↵ or Replace takes them over.
+/// The keyboard button by the search waits for keys too, and each press filters the list by them.
 struct KeymapPage: View {
     @Bindable var model: SettingsModel
     @State private var recorder = ShortcutRecorder()
     @FocusState private var searchFocused: Bool
+    @State private var isKeyButtonHovered = false
+    @State private var isClearHovered = false
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
@@ -37,26 +40,126 @@ struct KeymapPage: View {
             }
             .id(SettingsKey.layout.rawValue)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
-                SettingsSearchField(
-                    text: $model.keymapQuery,
-                    placeholder: "Search actions or shortcuts",
-                    shortcut: nil,
-                    focus: $searchFocused
-                )
+                HStack(spacing: DesignTokens.Space.s8) {
+                    searchField
+                    keySearchButton
+                }
                 list
             }
         }
-        .onChange(of: model.recording) { _, id in
-            if let id, let command = Keymap.commands.first(where: { $0.id == id }) {
+        .onChange(of: model.keyRecordingTarget) { old, target in
+            switch target {
+            case .row(let id):
+                guard let command = Keymap.commands.first(where: { $0.id == id }) else { return recorder.stop() }
                 recorder.start { model.record($0, for: command) }
-            } else {
+            case .search:
+                recorder.start { model.recordKeySearch($0) }
+            case nil:
                 recorder.stop()
+                // The next Esc, in the field, removes the filter.
+                if old == .search { searchFocused = true }
             }
         }
         .onDisappear {
             recorder.stop()
-            model.recording = nil
+            model.stopKeyRecording()
         }
+    }
+
+    /// The search field: text as usual; while recording what to press or the keys pressed, and the keys
+    /// pressed with × once recording stops.
+    private var searchField: some View {
+        let isRecording = model.keySearch.isRecording
+        let keys = model.keySearchKeys
+        return HStack(spacing: DesignTokens.Space.s8) {
+            SettingsIcon(data: Icon.search.pathData)
+                .icon(
+                    size: SettingsMetrics.searchIcon,
+                    color: Theme.Color.textMuted.color,
+                    lineWidth: Icon.search.strokeWidth
+                )
+            if let keys {
+                Text(keys).font(fonts.mono).foregroundStyle(Theme.Color.textPrimary.color)
+            } else if isRecording {
+                Text("Press a shortcut…").font(fonts.small).foregroundStyle(Theme.Color.statusWaiting.color)
+            }
+            // Stays in the view tree while recording: focus can only go to a field that is already there.
+            TextField(
+                "",
+                text: Binding(get: { model.keymapQuery }, set: { model.typeKeymapQuery($0) }),
+                prompt: keys == nil
+                    ? Text("Search actions or shortcuts").foregroundStyle(Theme.Color.textMuted.color)
+                    : nil
+            )
+            .textFieldStyle(.plain)
+            .font(fonts.field)
+            .foregroundStyle(Theme.Color.textPrimary.color)
+            .focused($searchFocused)
+            .onExitCommand {
+                if model.keySearch.shortcut != nil {
+                    model.clearKeySearch()
+                } else if model.keymapQuery.isEmpty {
+                    searchFocused = false
+                } else {
+                    model.typeKeymapQuery("")
+                }
+            }
+            .frame(width: isRecording ? 0 : nil)
+            .opacity(isRecording ? 0 : 1)
+            if isRecording {
+                Spacer(minLength: 0)
+                Text(keys == nil ? "Esc cancel" : "Esc close")
+                    .font(fonts.monoSmall)
+                    .foregroundStyle(Theme.Color.textBody.color)
+            } else if keys != nil {
+                clearKeysButton
+            }
+        }
+        .lineLimit(1)
+        .padding(.horizontal, DesignTokens.Space.s8)
+        .frame(height: SettingsMetrics.searchHeight)
+        .modifier(SettingsFieldBackground(highlighted: isRecording))
+    }
+
+    private var clearKeysButton: some View {
+        Button {
+            model.clearKeySearch()
+            searchFocused = true
+        } label: {
+            SettingsIcon(data: Icon.close.pathData)
+                .icon(
+                    size: SettingsMetrics.clearKeysIcon,
+                    color: (isClearHovered ? Theme.Color.textPrimary : Theme.Color.textMuted).color,
+                    lineWidth: Icon.close.strokeWidth
+                )
+                .frame(width: SettingsMetrics.clearKeysButton, height: SettingsMetrics.clearKeysButton)
+                .contentShape(Rectangle())
+        }
+        .settingsButtonStyle()
+        .onHover { isClearHovered = $0 }
+        .help("Clear")
+        .accessibilityLabel("Clear")
+    }
+
+    /// The button that records a press to search by; the same keyboard as the page's own icon.
+    private var keySearchButton: some View {
+        let isRecording = model.keySearch.isRecording
+        return Button {
+            model.toggleKeySearch()
+        } label: {
+            SettingsIcon(data: SettingsPage.keymap.icon)
+                .icon(
+                    size: SettingsMetrics.keySearchIcon,
+                    color: (isRecording || isKeyButtonHovered ? Theme.Color.textPrimary : Theme.Color.textMuted).color
+                )
+                .frame(width: SettingsMetrics.searchHeight, height: SettingsMetrics.searchHeight)
+                .modifier(SettingsFieldBackground(highlighted: isRecording))
+                .contentShape(Rectangle())
+        }
+        .settingsButtonStyle()
+        .onHover { isKeyButtonHovered = $0 }
+        .help("Find by shortcut")
+        .accessibilityLabel("Find by shortcut")
     }
 
     private var list: some View {
@@ -75,11 +178,12 @@ struct KeymapPage: View {
                     row(command, shortcut: shortcuts[command.id])
                 }
             }
-            if commands.isEmpty {
-                Text("No shortcut matches.")
+            if let note = model.keySearchNote ?? (commands.isEmpty ? "No shortcut matches." : nil) {
+                Text(note)
                     .font(fonts.small)
                     .foregroundStyle(Theme.Color.textMuted.color)
                     .padding(DesignTokens.Space.s10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(DesignTokens.Space.s4)
@@ -150,8 +254,7 @@ struct KeymapPage: View {
 final class ShortcutRecorder {
     @ObservationIgnored private var monitor: Any?
 
-    /// Passes each shortcut, ↵ and Esc to `pressed` until stopped; the row stops it once the
-    /// shortcut is saved or kept.
+    /// Passes each shortcut, ↵ and Esc to `pressed` until stopped: the page stops it when recording ends.
     func start(_ pressed: @escaping (RecordedKey) -> Void) {
         stop()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
