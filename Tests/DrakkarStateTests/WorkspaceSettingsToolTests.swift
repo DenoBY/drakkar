@@ -715,6 +715,229 @@ struct WorkspaceSettingsToolTests {
         let agent: String
     }
 
+
+    // MARK: - A command removed from the project's file
+
+    /// A file not in the form Drakkar writes, so any rewrite shows in its bytes.
+    private static let looseFile = "{ \"setup\":\"make up\",\n  \"teardown\" : \"make down\\n\" }\n"
+
+    private func fileBytes(of fixture: Fixture) throws -> Data {
+        try Data(contentsOf: fixture.root.appending(path: WorkspaceConfig.relativePath))
+    }
+
+    @Test("A removal leaves the file's bytes as they were until Allow; Allow takes the command out of the file")
+    func removalLeavesFile() async throws {
+        let fixture = try await fixture(root: try projectFolder(config: Self.looseFile))
+        let before = try fileBytes(of: fixture)
+
+        let result = await fixture.save(["teardown": ""])
+        #expect(!result.isError, "\(result.text)")
+        #expect(result.text.contains("keeps running until the user's Allow"))
+        #expect(result.text.contains("nothing to commit for it yet"))
+        #expect(try fileBytes(of: fixture) == before)
+        let settings = fixture.project.workspaceSettings()
+        #expect(settings.teardown == "make down\n" && settings.pending?.removals == [.teardown])
+
+        let shown = try #require(settings.pending).commands
+        #expect(shown.teardown == nil && shown.setup == "make up")
+        #expect(await fixture.project.allowWorkspaceCommands(shown: shown))
+        let after = try fileBytes(of: fixture)
+        #expect(after != before)
+        let config = try WorkspaceConfig.decode(after)
+        #expect(config.teardown == nil && config.setup == "make up")
+        #expect(fixture.preferences.pendingCommands == nil)
+        #expect(fixture.project.workspaceSettings().pending == nil)
+    }
+
+    @Test("Removing again changes nothing; sending the file's text back stops the removal; other text waits as a change")
+    func removalAgainAndBack() async throws {
+        let fixture = try await fixture(root: try projectFolder(config: Self.looseFile))
+        let before = try fileBytes(of: fixture)
+        #expect(try json(await fixture.save(["teardown": ""]))["note"]?.stringValue?.hasPrefix("Saved") == true)
+        #expect(try json(await fixture.save(["teardown": ""]))["note"] == "Nothing changed.")
+
+        #expect(try json(await fixture.save(["teardown": "make down"]))["note"]?.stringValue?.hasPrefix("Saved") == true)
+        #expect(fixture.preferences.pendingCommands == nil)
+        #expect(try fileBytes(of: fixture) == before)
+        #expect(try json(await fixture.save(["teardown": "make down"]))["note"] == "Nothing changed.")
+
+        _ = await fixture.save(["teardown": ""])
+        _ = await fixture.save(["teardown": "make stop"])
+        let waiting = try #require(fixture.preferences.pendingCommands)
+        #expect(waiting.teardown == "make stop" && !waiting.removes(.teardown))
+        #expect(try WorkspaceConfig.decode(try fileBytes(of: fixture)).teardown == "make stop")
+    }
+
+    @Test("A mix writes the changed command and keeps the removed one in the file; Allow approves the raw text")
+    func mixInFile() async throws {
+        let config = #"{"setup": "make up", "teardown": "make down\n"}"#
+        let fixture = try await fixture(root: try projectFolder(config: config))
+        _ = await fixture.save(["setup": "make new", "teardown": ""])
+        var file = try WorkspaceConfig.decode(try fileBytes(of: fixture))
+        #expect(file.setup == "make new" && file.teardown == "make down\n")
+
+        let settings = fixture.project.workspaceSettings()
+        #expect(settings.setup == "make new" && settings.teardown == "make down\n")
+        #expect(!settings.isApproved && !settings.runsWithoutAsking)
+        let pending = try #require(settings.pending)
+        #expect(pending.waiting == [.setup, .teardown] && pending.removals == [.teardown])
+
+        #expect(await fixture.project.allowWorkspaceCommands(shown: pending.commands))
+        file = try WorkspaceConfig.decode(try fileBytes(of: fixture))
+        #expect(file.setup == "make new" && file.teardown == nil)
+        let after = fixture.project.workspaceSettings()
+        #expect(after.pending == nil && after.isApproved && after.runsWithoutAsking)
+    }
+
+    @Test("A new text keeps its newline through Allow beside a removal: what is approved is what the file holds")
+    func allowKeepsNewline() async throws {
+        let config = #"{"setup": "make up\n", "teardown": "make down"}"#
+        let fixture = try await fixture(root: try projectFolder(config: config))
+        let first = try #require(fixture.project.workspaceSettings().approvable)
+        fixture.project.updatePreferences { $0.approvedCommands = [first] }
+        _ = await fixture.save(["teardown": ""])
+
+        let pending = try #require(fixture.project.workspaceSettings().pending)
+        #expect(pending.commands.setup == "make up\n")
+        #expect(await fixture.project.allowWorkspaceCommands(shown: pending.commands))
+        let after = fixture.project.workspaceSettings()
+        #expect(after.approvable?.setup == "make up\n" && after.isApproved)
+    }
+
+    @Test("A hand edit of the command in the file drops the removal, so Allow cannot take away the new text")
+    func handEditDropsRemoval() async throws {
+        let fixture = try await fixture(root: try projectFolder(config: Self.looseFile))
+        _ = await fixture.save(["teardown": ""])
+        #expect(fixture.project.workspaceSettings().pending != nil)
+        try write(WorkspaceConfig.relativePath, #"{"setup": "make up", "teardown": "make other"}"#, in: fixture.root)
+
+        let settings = fixture.project.workspaceSettings()
+        #expect(settings.pending == nil && settings.teardown == "make other")
+        let stale = WorkspaceCommands(setup: "make up", teardown: nil)
+        #expect(!(await fixture.project.allowWorkspaceCommands(shown: stale)))
+        #expect(try WorkspaceConfig.decode(try fileBytes(of: fixture)).teardown == "make other")
+    }
+
+    @Test("Allow that finds the file changed since it was shown takes nothing out of it")
+    func allowStaleFile() async throws {
+        let fixture = try await fixture(root: try projectFolder(config: Self.looseFile))
+        _ = await fixture.save(["teardown": ""])
+        let shown = try #require(fixture.project.workspaceSettings().pending).commands
+        try write(WorkspaceConfig.relativePath, #"{"setup": "make new", "teardown": "make down"}"#, in: fixture.root)
+
+        #expect(!(await fixture.project.allowWorkspaceCommands(shown: shown)))
+        #expect(try WorkspaceConfig.decode(try fileBytes(of: fixture)).teardown == "make down")
+    }
+
+    @Test("A command an agent saves while Allow writes the file keeps waiting; only what the box showed stops")
+    func allowKeepsWaitSavedDuringWrite() async throws {
+        let fixture = try await fixture(root: try projectFolder(config: Self.looseFile))
+        _ = await fixture.save(["teardown": ""])
+        let shown = try #require(fixture.project.workspaceSettings().pending).commands
+
+        let allow = Task { await fixture.project.allowWorkspaceCommands(shown: shown) }
+        await Task.yield()
+        fixture.project.updatePreferences { entry in
+            entry.pendingCommands = .waiting(
+                .fullSetup,
+                as: "make full",
+                by: .agent(.claude),
+                besides: entry.pendingCommands
+            )
+        }
+        #expect(await allow.value)
+
+        let left = try #require(fixture.preferences.pendingCommands)
+        #expect(left.waiting == [.fullSetup])
+        #expect(try WorkspaceConfig.decode(try fileBytes(of: fixture)).teardown == nil)
+    }
+
+    @Test("Allow that cannot write the file says so and leaves the removal waiting")
+    func allowWriteRefused() async throws {
+        let root = try projectFolder(config: Self.looseFile)
+        let fixture = try await fixture(root: root)
+        _ = await fixture.save(["teardown": ""])
+        let shown = try #require(fixture.project.workspaceSettings().pending).commands
+        let folder = root.appending(path: ".drakkar").path(percentEncoded: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder) }
+
+        #expect(!(await fixture.project.allowWorkspaceCommands(shown: shown)))
+        #expect(fixture.project.notice != nil)
+        #expect(fixture.preferences.pendingCommands?.removes(.teardown) == true)
+        #expect(try WorkspaceConfig.decode(try fileBytes(of: fixture)).teardown == "make down\n")
+    }
+
+    @Test("Undo of a removal only stops it waiting, even after a hand edit of the file")
+    func undoRemovalAfterHandEdit() async throws {
+        let fixture = try await fixture(root: try projectFolder(config: Self.looseFile))
+        _ = await fixture.save(["teardown": ""])
+        let edited = #"{"setup": "make hand", "teardown": "make down"}"#
+        try write(WorkspaceConfig.relativePath, edited, in: fixture.root)
+
+        await fixture.app.undoWorkspaceSettings(try #require(fixture.app.workspaceNotices.first))
+        #expect(fixture.app.workspaceNotices.allSatisfy { $0.kind != .undoFailed })
+        #expect(fixture.preferences.pendingCommands == nil)
+        #expect(try fileBytes(of: fixture) == Data(edited.utf8))
+    }
+
+    @Test("Undo of a mix puts the file back and stops both waiting")
+    func undoMix() async throws {
+        let fixture = try await fixture(root: try projectFolder(config: Self.looseFile))
+        let before = try fileBytes(of: fixture)
+        _ = await fixture.save(["setup": "make new", "teardown": ""])
+        #expect(try fileBytes(of: fixture) != before)
+
+        await fixture.app.undoWorkspaceSettings(try #require(fixture.app.workspaceNotices.first))
+        #expect(try fileBytes(of: fixture) == before)
+        #expect(fixture.preferences.pendingCommands == nil)
+    }
+
+    @Test("After Run in Run this setup? the new text's box goes and the commands run; the removal still waits")
+    func runAnswersNewTextOfMix() async throws {
+        let config = #"{"setup": "make up", "teardown": "make down"}"#
+        let fixture = try await fixture(root: try projectFolder(config: config))
+        _ = await fixture.save(["setup": "make new", "teardown": ""])
+        let running = try #require(fixture.project.workspaceSettings().approvable)
+        fixture.harness.worktrees.createSetup.withLock {
+            $0 = .needsApproval(command: "make new", commands: running, origin: .agent(.claude))
+        }
+        await fixture.project.newWorkspace(agent: .claude)
+        let question = try #require(fixture.project.setupApproval)
+        #expect(question.commands == running)
+
+        await fixture.project.approveSetup(hash: question.hash)
+        let settings = fixture.project.workspaceSettings()
+        #expect(settings.isApproved && settings.runsWithoutAsking)
+        #expect(settings.pending?.waiting == [.teardown])
+        #expect(settings.teardown == "make down")
+    }
+
+    @Test("With a changed script and an open question Allow of a removal takes it out and leaves the question")
+    func removalLeavesQuestionOverChangedScript() async throws {
+        let root = try projectFolder(config: #"{"setup": "sh .drakkar/s.sh", "teardown": "make down"}"#)
+        try write(".drakkar/s.sh", "echo one\n", in: root)
+        let fixture = try await fixture(root: root)
+        let first = try #require(fixture.project.workspaceSettings().approvable)
+        fixture.project.updatePreferences { $0.approvedCommands = [first] }
+        _ = await fixture.save(["teardown": ""])
+        try write(".drakkar/s.sh", "echo two\n", in: root)
+
+        let settings = fixture.project.workspaceSettings()
+        #expect(!settings.isApproved && settings.changedScripts == [".drakkar/s.sh"])
+        let running = try #require(settings.approvable)
+        fixture.harness.worktrees.createSetup.withLock {
+            $0 = .needsApproval(command: "sh .drakkar/s.sh", commands: running, origin: .repository)
+        }
+        await fixture.project.newWorkspace(agent: .claude)
+        #expect(fixture.project.setupApproval != nil)
+
+        #expect(await fixture.project.allowWorkspaceCommands(shown: try #require(settings.pending).commands))
+        #expect(fixture.project.setupApproval != nil)
+        let after = fixture.project.workspaceSettings()
+        #expect(after.teardown == nil && !after.isApproved)
+    }
+
     /// `ivroshe` without git holding `api` and `web`, opened, with a shell pane in its main checkout standing
     /// for its agent.
     private func folderOnDisk() async throws -> Folder {

@@ -333,13 +333,21 @@ final class WorkspaceSettingsToolBroker {
         let written = WorkspaceSettingsFields(after)
         let marked = waiting.filter { after.pendingLines.contains($0.path) }
         guard previous != written else { return Saved(undo: nil, note: Self.unchanged, waiting: marked) }
-        let note = listFile.map(Self.savedBeside(copyListFile:)) ?? Self.savedOnThisMac(waits: !marked.isEmpty)
+        let removes = after.pendingCommands.map { pending in
+            PendingWorkspaceCommands.Command.allCases.contains(where: pending.removes)
+        } == true
+        let note =
+            listFile.map { Self.savedBeside(copyListFile: $0, removes: removes) }
+            ?? Self.savedOnThisMac(waits: !marked.isEmpty, removes: removes)
         return Saved(undo: .preferences(previous: previous, written: written), note: note, waiting: marked)
     }
 
     /// Changes `.drakkar/workspace.json`, only while it holds the bytes of `file`; each changed command is
     /// named as the agent's in the preferences until the user allows them, and so is each line in `waiting`
     /// that was not already the user's own, or is widened.
+    ///
+    /// A command the agent removes stays in the file, running, until Allow takes it out: it only waits, and
+    /// with nothing else to write the file is not rewritten. Sent back with the file's text, it no longer waits.
     private func saveToFile(
         _ arguments: WorkspaceSettingsArguments,
         waiting: Waiting,
@@ -351,13 +359,40 @@ final class WorkspaceSettingsToolBroker {
         let waiting = waiting.rows
         let config = file.config
         let bytes = file.bytes
+        let known = app.preferences(for: caller.root).pendingCommands
         // A command the file already has, newline aside, stays as written: its approval still holds.
-        let setup = Self.change(arguments.setup, of: config.setup)
-        let teardown = Self.change(arguments.teardown, of: config.teardown)
-        let fullSetup = Self.change(arguments.fullSetup, of: config.fullSetup)
+        let changes = PendingWorkspaceCommands.Command.allCases.reduce(
+            into: [PendingWorkspaceCommands.Command: WorkspaceConfigChange<String>]()
+        ) { changes, command in
+            changes[command] = Self.change(
+                command.pick(setup: arguments.setup, teardown: arguments.teardown, fullSetup: arguments.fullSetup),
+                of: command.pick(setup: config.setup, teardown: config.teardown, fullSetup: config.fullSetup)
+            )
+        }
+        let written = { (command: PendingWorkspaceCommands.Command) -> WorkspaceConfigChange<String> in
+            let change = changes[command] ?? .unchanged
+            return change == .clear ? .unchanged : change
+        }
+        let setup = written(.setup)
+        let teardown = written(.teardown)
+        let fullSetup = written(.fullSetup)
+        let removed = Set(PendingWorkspaceCommands.Command.allCases.filter { changes[$0] == .clear })
+        let restored = Set(
+            PendingWorkspaceCommands.Command.allCases.filter { command in
+                let sent = command.pick(setup: arguments.setup, teardown: arguments.teardown, fullSetup: arguments.fullSetup)
+                guard case .set = sent else { return false }
+                return changes[command] == .unchanged && known?.removes(command) == true
+            }
+        )
+        let text = { (command: PendingWorkspaceCommands.Command) in
+            WorkspaceConfig.normalizedCommand(
+                command.pick(setup: config.setup, teardown: config.teardown, fullSetup: config.fullSetup)
+            )
+        }
+        let newRemovals = removed.filter { known?.removes($0) != true || known?.removedText(of: $0) != text($0) }
         var copy = WorkspaceConfigChange<[String]>.unchanged
         var sync = WorkspaceConfigChange<[String]>.unchanged
-        var removed = WorkspaceConfigChange<[String]>.unchanged
+        var presets = WorkspaceConfigChange<[String]>.unchanged
         // The lines before and after, for the marks of those waiting for Allow.
         var lists: (old: WorkspaceCopyList, new: WorkspaceCopyList)?
         if case .set(let copied) = arguments.copy {
@@ -372,25 +407,29 @@ final class WorkspaceSettingsToolBroker {
             if list.copied != config.copy { copy = .set(list.copied) }
             if list.synced != config.sync { sync = .set(list.synced) }
             if list.removedPresets != (config.removedPresets ?? []) {
-                removed = list.removedPresets.isEmpty ? .clear : .set(list.removedPresets)
+                presets = list.removedPresets.isEmpty ? .clear : .set(list.removedPresets)
             }
         }
-        if setup == .unchanged, teardown == .unchanged, fullSetup == .unchanged, copy == .unchanged,
-            sync == .unchanged, removed == .unchanged
-        {
+        let rewritesFile =
+            setup != .unchanged || teardown != .unchanged || fullSetup != .unchanged || copy != .unchanged
+            || sync != .unchanged || presets != .unchanged
+        guard rewritesFile || !newRemovals.isEmpty || !restored.isEmpty else {
             let marks = app.preferences(for: caller.root).pendingLines
             return Saved(undo: nil, note: Self.unchanged, waiting: waiting.filter { marks.contains($0.path) })
         }
-        let written = try await WorkspaceFiles.replaceConfig(
-            setup: setup,
-            teardown: teardown,
-            fullSetup: fullSetup,
-            copy: copy,
-            sync: sync,
-            removedPresets: removed,
-            in: caller.root,
-            expecting: bytes
-        )
+        // Rewriting would change the file's format even with nothing to change in it.
+        let writtenBytes =
+            rewritesFile
+            ? try await WorkspaceFiles.replaceConfig(
+                setup: setup,
+                teardown: teardown,
+                fullSetup: fullSetup,
+                copy: copy,
+                sync: sync,
+                removedPresets: presets,
+                in: caller.root,
+                expecting: bytes
+            ) : bytes
         // Read after the await: the preferences may have changed meanwhile.
         let kept = app.preferences(for: caller.root)
         let pendingBefore = kept.pendingCommands
@@ -399,14 +438,16 @@ final class WorkspaceSettingsToolBroker {
             lists.map { Self.marks(kept.pendingLines, old: $0.old, saved: $0.new, waiting: waiting, widened: widened) }
             ?? kept.pendingLines
         for command in PendingWorkspaceCommands.Command.allCases {
-            let change = command.pick(setup: setup, teardown: teardown, fullSetup: fullSetup)
+            if restored.contains(command) {
+                pendingWritten = pendingWritten?.without([command])
+                continue
+            }
+            let change = changes[command] ?? .unchanged
             guard change != .unchanged else { continue }
-            let current = WorkspaceConfig.normalizedCommand(
-                command.pick(setup: config.setup, teardown: config.teardown, fullSetup: config.fullSetup)
-            )
             pendingWritten = .waiting(
                 command,
-                as: Self.applied(change, to: current),
+                as: Self.applied(change, to: text(command)),
+                removing: text(command),
                 by: .agent(caller.agent),
                 besides: pendingWritten
             )
@@ -420,13 +461,13 @@ final class WorkspaceSettingsToolBroker {
         return Saved(
             undo: .file(
                 previous: bytes,
-                written: written,
+                written: writtenBytes,
                 pendingBefore: pendingBefore,
                 pendingWritten: pendingWritten,
                 pendingLinesBefore: kept.pendingLines,
                 pendingLinesWritten: pendingLinesWritten
             ),
-            note: Self.savedToFile(waits: !marked.isEmpty),
+            note: Self.savedToFile(waits: !marked.isEmpty, removes: !removed.isEmpty),
             waiting: marked
         )
     }
@@ -625,18 +666,23 @@ final class WorkspaceSettingsToolBroker {
     }
 
     /// The answer of a save on this Mac; `waits` when entries of the copy list wait for the user's Allow.
-    private static func savedOnThisMac(waits: Bool) -> String {
-        "Saved on this Mac. \(appliesNow(waits: waits))"
+    private static func savedOnThisMac(waits: Bool, removes: Bool) -> String {
+        "Saved on this Mac. \(appliesNow(waits: waits))" + (removes ? " \(removedRunsUntilAllow)" : "")
     }
-    private static func savedBeside(copyListFile file: String) -> String {
+    private static func savedBeside(copyListFile file: String, removes: Bool) -> String {
         "Saved on this Mac. The copy list is read from \(file); edit that file to change it. The commands wait for "
-            + "the user's Allow."
+            + "the user's Allow." + (removes ? " \(removedRunsUntilAllow)" : "")
     }
     /// The answer of a save to the project's file; `waits` when entries of the copy list wait for the user's
-    /// Allow.
-    private static func savedToFile(waits: Bool) -> String {
+    /// Allow, `removes` when a command the file holds waits to go.
+    private static func savedToFile(waits: Bool, removes: Bool) -> String {
         "Saved to \(WorkspaceConfig.relativePath). \(appliesNow(waits: waits))"
+            + (removes
+                ? " \(removedRunsUntilAllow) A removed command stays in the file until then, so there is nothing to "
+                    + "commit for it yet."
+                : "")
     }
+    private static let removedRunsUntilAllow = "A command you removed keeps running until the user's Allow."
     private static func appliesNow(waits: Bool) -> String {
         waits
             ? "The copy list applies now, but for its entries in waiting; those and the commands wait for the user's "
