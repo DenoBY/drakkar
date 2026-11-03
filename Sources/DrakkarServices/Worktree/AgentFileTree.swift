@@ -180,7 +180,7 @@ enum AgentFileTree {
             } catch {
                 throw Unreadable(reason: error.localizedDescription)
             }
-            return AgentFileState(kind: .link, digest: digest(Data(destination.utf8)), isText: false)
+            return AgentFileState(kind: .link, digest: Data(destination.utf8).sha256Hex, isText: false)
         case S_IFREG:
             return try fileState(full)
         default:
@@ -230,10 +230,6 @@ enum AgentFileTree {
         guard descriptor >= 0 else { return nil }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         return try? handle.readToEnd() ?? Data()
-    }
-
-    private static func digest(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     // MARK: - Staging

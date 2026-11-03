@@ -10,7 +10,6 @@ package struct CLIGitClient: GitClient {
     static let log = Logger(subsystem: "dev.drakkar", category: "git")
 
     let runner: any ProcessRunner
-    private let executable: String
     /// Where a choice that resolves a conflict moves what it removes from the work tree.
     let trash: Trash
     /// What reads of a stopped merge or rebase keep between refreshes; copies of the client share it.
@@ -24,11 +23,10 @@ package struct CLIGitClient: GitClient {
         try FileManager.default.trashItem(at: item, resultingItemURL: nil)
     }
 
-    /// Creates a client that starts `executable` (looked up in `PATH`) through `runner` and moves what a
+    /// Creates a client that starts `git` (looked up in `PATH`) through `runner` and moves what a
     /// conflict's choice removes to `trash`.
-    package init(runner: any ProcessRunner, executable: String = "git", trash: @escaping Trash = systemTrash) {
+    package init(runner: any ProcessRunner, trash: @escaping Trash = systemTrash) {
         self.runner = runner
-        self.executable = executable
         self.trash = trash
     }
 
@@ -85,7 +83,7 @@ package struct CLIGitClient: GitClient {
             "GIT_OPTIONAL_LOCKS": "0",
         ]
         return ProcessRequest(
-            executable: executable,
+            executable: "git",
             arguments: GitOptions.config + arguments,
             currentDirectory: repository,
             environment: base.merging(environment) { _, own in own },
@@ -698,12 +696,12 @@ package struct CLIGitClient: GitClient {
     }
 
     package func push(_ request: PushRequest, in repository: URL) async throws {
-        let result = try await git(
-            Self.pushArguments(request),
-            in: repository,
-            timeout: Self.networkTimeout,
-            accepting: [0, 1]
-        )
+        try await runPush(Self.pushArguments(request), in: repository)
+    }
+
+    /// Runs a `git push --porcelain` and throws on the remote's refusal.
+    func runPush(_ arguments: [String], in repository: URL) async throws {
+        let result = try await git(arguments, in: repository, timeout: Self.networkTimeout, accepting: [0, 1])
         if let rejection = GitParser.pushRejection(result.stdoutText, errors: result.stderrText) {
             throw GitError.pushRejected(rejection)
         }

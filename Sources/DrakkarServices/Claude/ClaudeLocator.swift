@@ -47,7 +47,7 @@ package actor LoginShellClaudeLocator: AgentLocator {
 
     /// Folders the installers put `claude` in, tried when the login shell does not find it.
     package static func knownPaths(home: URL) -> [String] {
-        let homePath = ClaudeHome.plainPath(of: home)
+        let homePath = FilePaths.plainPath(of: home)
         return [
             "\(homePath)/.local/bin/claude",
             "\(homePath)/.claude/local/claude",

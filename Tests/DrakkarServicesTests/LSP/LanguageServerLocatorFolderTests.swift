@@ -31,8 +31,8 @@ struct LanguageServerLocatorFolderTests {
         )
         // Only the home's runtime folders, not the test's PATH, can hold it.
         locator.environment["PATH"] = "/usr/bin:/bin"
-        let expected = ClaudeHome.plainPath(of: home) + "/.local/bin/fake-language-server"
-        #expect(locator.homeDirectory == ClaudeHome.plainPath(of: home))
+        let expected = FilePaths.plainPath(of: home) + "/.local/bin/fake-language-server"
+        #expect(locator.homeDirectory == FilePaths.plainPath(of: home))
         #expect(locator.executable(named: "fake-language-server") == expected)
         #expect(locator.executable(named: "~/.local/bin/fake-language-server") == expected)
     }

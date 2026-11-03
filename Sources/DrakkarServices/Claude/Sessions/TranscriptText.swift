@@ -109,10 +109,10 @@ enum TranscriptText {
         var typed = ""
         var pastes: [String] = []
         var rest = text[...]
-        while let open = openingTag(tag, in: rest) {
+        while let open = tagRange(opening: "<\(tag)", in: rest) {
             typed += rest[..<open.lowerBound] + " "
             let afterOpen = rest[open.upperBound...]
-            if let close = closingTag(tag, in: afterOpen) {
+            if let close = tagRange(opening: "</\(tag)", in: afterOpen) {
                 pastes.append(tidyPaste(String(afterOpen[..<close.lowerBound])))
                 rest = afterOpen[close.upperBound...]
             } else {
@@ -143,24 +143,10 @@ enum TranscriptText {
         return lines.joined(separator: "\n")
     }
 
-    /// `<tag>` or `<tag attr="…">`, but not `<tag_other>`.
-    private static func openingTag(_ tag: String, in text: Substring) -> Range<String.Index>? {
+    /// `<tag>` or `<tag attr="…">`, but not `<tag_other>`, from `opening`, which is `<tag` or `</tag`.
+    private static func tagRange(opening: String, in text: Substring) -> Range<String.Index>? {
         var from = text.startIndex
-        while let start = text.range(of: "<\(tag)", range: from..<text.endIndex) {
-            let next = start.upperBound
-            if next < text.endIndex, text[next] == ">" || text[next].isWhitespace,
-                let end = text[next...].firstIndex(of: ">")
-            {
-                return start.lowerBound..<text.index(after: end)
-            }
-            from = next
-        }
-        return nil
-    }
-
-    private static func closingTag(_ tag: String, in text: Substring) -> Range<String.Index>? {
-        var from = text.startIndex
-        while let start = text.range(of: "</\(tag)", range: from..<text.endIndex) {
+        while let start = text.range(of: opening, range: from..<text.endIndex) {
             let next = start.upperBound
             if next < text.endIndex, text[next] == ">" || text[next].isWhitespace,
                 let end = text[next...].firstIndex(of: ">")

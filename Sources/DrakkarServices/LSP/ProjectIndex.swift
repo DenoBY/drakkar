@@ -26,7 +26,8 @@ package enum ProjectIndex {
             let children = (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
             // `debug` is a link to `<triple>/debug`; the triple's folder holds the configurations.
             for child in children {
-                for store in ["index/store", "debug/index/store"] where isFolder(child.appending(path: store)) {
+                for store in ["index/store", "debug/index/store"]
+                where FilePaths.isFolder(child.appending(path: store)) {
                     return true
                 }
             }
@@ -35,12 +36,6 @@ package enum ProjectIndex {
             let config = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
             let buildRoot = config["build_root"] as? String
         else { return false }
-        return isFolder(URL(filePath: buildRoot).appending(path: "Index.noindex/DataStore"))
-    }
-
-    private static func isFolder(_ url: URL) -> Bool {
-        var isDirectory: ObjCBool = false
-        return FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDirectory)
-            && isDirectory.boolValue
+        return FilePaths.isFolder(URL(filePath: buildRoot).appending(path: "Index.noindex/DataStore"))
     }
 }

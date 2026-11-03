@@ -257,21 +257,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
 
     /// The files at or under `paths` git tracks (in the index), by path from the root.
     private func trackedFiles(in paths: [String], of project: URL) async throws -> [String] {
-        let result = try await runner.run(
-            ProcessRequest(
-                executable: "git",
-                arguments: GitOptions.config + ["ls-files", "-z", "--"] + paths.map { ":(literal)\($0)" },
-                currentDirectory: project,
-                environment: ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"],
-                timeout: .seconds(30)
-            )
-        )
-        guard result.succeeded else {
-            throw WorktreeError.git(
-                .commandFailed(command: "ls-files", status: result.status, message: result.stderrText)
-            )
-        }
-        return GitParser.paths(result.stdoutText)
+        try await copier.listFiles(["--"] + paths.map { ":(literal)\($0)" }, in: project)
     }
 
     package func copyIntoAgentCopy(_ request: AgentCopyFiles) async throws -> CopiedFiles {

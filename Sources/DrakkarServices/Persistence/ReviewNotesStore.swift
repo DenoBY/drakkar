@@ -1,8 +1,5 @@
-import CryptoKit
 import DrakkarCore
 import Foundation
-import Synchronization
-import os
 
 /// The notes and drafts Review keeps for one working copy.
 package struct CopyReviewNotes: Sendable, Hashable, Codable {
@@ -60,9 +57,7 @@ package protocol ReviewNotesStore: Sendable {
 /// ``ReviewNotesStore`` in Drakkar's data folder: `review-notes/<hash of the project root>.json`, 0600:
 /// notes quote code, which may hold keys.
 ///
-/// Changes in a row are written once, ``delay`` after the first, each write after the one before. A
-/// broken file is moved aside (`<name>.broken.json`) and the project starts without notes; a file from a
-/// newer Drakkar, or one that cannot be read, stays as it is and is not written over in this run.
+/// How it writes and what it does with a broken file: ``ProjectFileStore``.
 package final class FileReviewNotesStore: ReviewNotesStore {
     package static let folderName = "review-notes"
     /// Version of the file layout; a file from a newer Drakkar is not read.
@@ -76,27 +71,23 @@ package final class FileReviewNotesStore: ReviewNotesStore {
         var copies: [String: CopyReviewNotes]
     }
 
-    private struct Header: Decodable {
-        var version: Int
-    }
-
-    private struct Waiting {
-        /// Contents not written yet, by project.
-        var contents: [String: Content] = [:]
-        var timer: Task<Void, Never>?
-        var lastWrite: Task<Void, Never>?
-        /// Projects whose file this run must not replace: unreadable, or from a newer Drakkar.
-        var keptFiles: Set<String> = []
-    }
-
-    private let folder: URL
-    private let delay: Duration
-    private let waiting = Mutex(Waiting())
+    private let store: ProjectFileStore<Content>
 
     /// Creates the store on `folder`, writing changes `delay` after the first of them.
     package init(folder: URL, delay: Duration = .seconds(1)) {
-        self.folder = folder
-        self.delay = delay
+        store = ProjectFileStore(
+            folder: folder,
+            delay: delay,
+            currentVersion: Self.currentVersion,
+            isEmpty: \.copies.isEmpty,
+            texts: .init(
+                category: "review",
+                notRead: "Review notes not read",
+                notWritten: "Review notes not written",
+                broken: "Review notes file is broken; set aside",
+                fromNewer: { "Review notes come from a newer Drakkar (version \($0)); left as they are" }
+            )
+        )
     }
 
     /// Creates the store in Drakkar's data folder `folder`.
@@ -106,48 +97,11 @@ package final class FileReviewNotesStore: ReviewNotesStore {
 
     @concurrent
     package func load(project: String) async -> [String: CopyReviewNotes] {
-        if let waiting = waiting.withLock({ $0.contents[project] }) { return waiting.copies }
-        await waiting.withLock { $0.lastWrite }?.value
-        let file = file(of: project)
-        let data: Data
-        do {
-            guard let read = try JSONFile.read(file) else { return [:] }
-            data = read
-        } catch {
-            Self.log.error("Review notes not read: \(String(describing: error), privacy: .private)")
-            keepFile(of: project)
-            return [:]
-        }
-        guard let version = try? JSONDecoder().decode(Header.self, from: data).version else {
-            setAside(file, of: project)
-            return [:]
-        }
-        // Reading a newer layout could drop what this version does not know, and the next write would
-        // erase it for the newer Drakkar too.
-        guard version <= Self.currentVersion else {
-            Self.log.error("Review notes come from a newer Drakkar (version \(version)); left as they are")
-            keepFile(of: project)
-            return [:]
-        }
-        guard let content = try? JSONDecoder().decode(Content.self, from: data) else {
-            setAside(file, of: project)
-            return [:]
-        }
-        return content.copies.filter { !$0.value.isEmpty }
+        await store.load(project: project)?.copies.filter { !$0.value.isEmpty } ?? [:]
     }
 
     package func keep(_ copies: [String: CopyReviewNotes], project: String) {
-        waiting.withLock { waiting in
-            waiting.contents[project] = Content(root: project, copies: copies.filter { !$0.value.isEmpty })
-            guard waiting.timer == nil else { return }
-            let delay = delay
-            // Holds the store until then: what was kept is written even if nothing else holds it.
-            waiting.timer = Task { [self] in
-                try? await Task.sleep(for: delay)
-                guard !Task.isCancelled else { return }
-                _ = writeWaiting()
-            }
-        }
+        store.keep(Content(root: project, copies: copies.filter { !$0.value.isEmpty }), project: project)
     }
 
     package func forget(project: String) {
@@ -156,58 +110,6 @@ package final class FileReviewNotesStore: ReviewNotesStore {
     }
 
     package func flush() async {
-        await writeWaiting().value
+        await store.flush()
     }
-
-    /// Starts writing what waits, after the write before it.
-    ///
-    /// - Returns: The write, done once every file is on disk.
-    private func writeWaiting() -> Task<Void, Never> {
-        waiting.withLock { waiting in
-            waiting.timer?.cancel()
-            waiting.timer = nil
-            let contents = waiting.contents.filter { !waiting.keptFiles.contains($0.key) }
-            waiting.contents = [:]
-            let previous = waiting.lastWrite
-            let files = contents.map { (file(of: $0.key), $0.value) }
-            let write = Task {
-                await previous?.value
-                for (file, content) in files { Self.write(content, to: file) }
-            }
-            waiting.lastWrite = write
-            return write
-        }
-    }
-
-    /// Writes a project's file, or removes it once the project has no notes left.
-    private static func write(_ content: Content, to file: URL) {
-        do {
-            if content.copies.isEmpty {
-                try FileManager.default.removeItem(at: file)
-                return
-            }
-            try JSONFile.write(JSONFile.encode(content, for: file), to: file, permissions: 0o600)
-        } catch let error as CocoaError where error.code == .fileNoSuchFile {
-            // Nothing was kept for the project.
-        } catch {
-            log.error("Review notes not written: \(String(describing: error), privacy: .private)")
-        }
-    }
-
-    private func file(of project: String) -> URL {
-        let digest = SHA256.hash(data: Data(project.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
-        return folder.appending(path: "\(digest).json", directoryHint: .notDirectory)
-    }
-
-    private func keepFile(of project: String) {
-        waiting.withLock { _ = $0.keptFiles.insert(project) }
-    }
-
-    /// Moves a broken file aside, or keeps it in place when it cannot be moved.
-    private func setAside(_ file: URL, of project: String) {
-        Self.log.error("Review notes file is broken; set aside")
-        if JSONFile.setAside(file) == nil { keepFile(of: project) }
-    }
-
-    private static let log = Logger(subsystem: "dev.drakkar", category: "review")
 }

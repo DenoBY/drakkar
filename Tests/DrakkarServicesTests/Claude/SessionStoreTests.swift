@@ -21,8 +21,8 @@ private struct Fixture {
         worktree = try temp.folder("work/sundial/.worktrees/ws-1")
     }
 
-    var rootPath: String { ClaudeHome.plainPath(of: root) }
-    var worktreePath: String { ClaudeHome.plainPath(of: worktree) }
+    var rootPath: String { FilePaths.plainPath(of: root) }
+    var worktreePath: String { FilePaths.plainPath(of: worktree) }
 
     func folderName(_ path: String) -> String {
         ProjectFolderName.encode(path)

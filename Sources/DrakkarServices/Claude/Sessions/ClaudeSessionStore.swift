@@ -210,7 +210,7 @@ package actor ClaudeSessionStore: SessionStore {
         guard let indexFile else { return }
         unsaved = true
         guard saveTask == nil else { return }
-        let soonest = lastWrite.map { $0 + indexFile.minimumInterval } ?? .now
+        let soonest = lastWrite.map { $0 + SessionIndexFile.minimumInterval } ?? .now
         let deadline = max(ContinuousClock.now + indexFile.quiet, soonest)
         saveTask = Task {
             try? await Task.sleep(until: deadline)
@@ -235,8 +235,8 @@ package actor ClaudeSessionStore: SessionStore {
     ///
     /// - Returns: True when it dropped any.
     private func forgetUnlisted() -> Bool {
-        guard let indexFile else { return false }
-        let cutoff = Date.now - indexFile.forgetUnlisted
+        guard indexFile != nil else { return false }
+        let cutoff = Date.now - SessionIndexFile.forgetUnlisted
         let forgotten = Set(listedFolders.filter { $0.value < cutoff }.keys)
         guard !forgotten.isEmpty else { return false }
         listedFolders = listedFolders.filter { $0.value >= cutoff }
@@ -270,7 +270,7 @@ package actor ClaudeSessionStore: SessionStore {
         func kept(_ summaries: [SessionSummary], byPrefix: Bool) -> [SessionSummary] {
             guard byPrefix else { return summaries }
             return summaries.filter { summary in
-                let cwd = ClaudeHome.plainPath(of: summary.cwd) + "/"
+                let cwd = FilePaths.plainPath(of: summary.cwd) + "/"
                 return workspacesFolders.contains { cwd.hasPrefix($0 + "/") }
             }
         }

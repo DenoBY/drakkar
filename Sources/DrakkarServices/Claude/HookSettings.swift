@@ -187,14 +187,7 @@ package enum HookSettings {
             scripts = nil
             log.error("Worktree hooks not written: \(String(describing: error), privacy: .private)")
         }
-        let statusLine: URL?
-        do {
-            statusLine = try StatusLineScript.write(in: folder)
-        } catch {
-            // The user's own line, if any, stays.
-            statusLine = nil
-            log.error("Status line script not written: \(String(describing: error), privacy: .private)")
-        }
+        let statusLine = statusLineScript(in: folder)
         let file = folder.file(fileName)
         try JSONFile.write(json(for: endpoint, worktreeHooks: scripts, statusLine: statusLine), to: file)
         return file
@@ -209,16 +202,20 @@ package enum HookSettings {
         for endpoint: HookEndpoint,
         in folder: AppSupportFolder
     ) throws(PersistenceError) -> URL {
-        let statusLine: URL?
-        do {
-            statusLine = try StatusLineScript.write(in: folder)
-        } catch {
-            statusLine = nil
-            log.error("Status line script not written: \(String(describing: error), privacy: .private)")
-        }
+        let statusLine = statusLineScript(in: folder)
         let file = folder.file(cleanFileName)
         try JSONFile.write(cleanJSON(for: endpoint, statusLine: statusLine), to: file)
         return file
+    }
+
+    /// Writes the status line proxy; `nil` when it cannot be written, and the user's own line, if any, stays.
+    private static func statusLineScript(in folder: AppSupportFolder) -> URL? {
+        do {
+            return try StatusLineScript.write(in: folder)
+        } catch {
+            log.error("Status line script not written: \(String(describing: error), privacy: .private)")
+            return nil
+        }
     }
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "claude")

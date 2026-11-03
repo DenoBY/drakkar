@@ -36,7 +36,7 @@ struct FlowVersionAuthors: Codable, Equatable {
     /// Drakkar when it changed on disk since, `nil` when the store never noted who wrote it.
     func author(of data: Data) -> String? {
         guard let current else { return nil }
-        return current.digest == FlowSkillFolder.digest(data) ? current.by : FlowVersionAuthor.outside.mark
+        return current.digest == data.sha256Hex ? current.by : FlowVersionAuthor.outside.mark
     }
 
     /// Saves the authors into the history folder `folder`; a failure only loses names.

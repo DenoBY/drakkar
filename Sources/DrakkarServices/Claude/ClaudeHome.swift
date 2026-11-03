@@ -60,7 +60,7 @@ package struct ClaudeHome: Sendable, Hashable {
     /// not `/tmp`), while Drakkar may hold a path through a symlink; both spellings are returned.
     package func projectFolders(for directory: URL) -> [URL] {
         var names: [String] = []
-        for path in [Self.realPath(of: directory), Self.plainPath(of: directory)] {
+        for path in [FilePaths.realPath(of: directory), FilePaths.plainPath(of: directory)] {
             let name = ProjectFolderName.encode(path)
             if !names.contains(name) {
                 names.append(name)
@@ -91,19 +91,9 @@ package struct ClaudeHome: Sendable, Hashable {
     ///
     /// The folder may be gone, so its parent is resolved instead.
     static func spellings(ofFolder folder: URL) -> [String] {
-        let plain = plainPath(of: folder)
-        let real = (realPath(of: folder.deletingLastPathComponent()) as NSString)
+        let plain = FilePaths.plainPath(of: folder)
+        let real = (FilePaths.realPath(of: folder.deletingLastPathComponent()) as NSString)
             .appendingPathComponent(folder.lastPathComponent)
         return real == plain ? [real] : [real, plain]
-    }
-
-    /// The path without a trailing slash, as Claude Code records a working directory.
-    static func plainPath(of directory: URL) -> String {
-        FilePaths.plainPath(of: directory)
-    }
-
-    /// The path with symlinks resolved, as Claude Code names a transcript folder (``FilePaths/realPath(of:)``).
-    static func realPath(of directory: URL) -> String {
-        FilePaths.realPath(of: directory)
     }
 }

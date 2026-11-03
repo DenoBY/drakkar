@@ -13,29 +13,21 @@ package struct SessionIndexFile: Sendable {
     package static let fileName = "session-index.json"
     /// Structure of the file; raise it when the stored fields change.
     static let version = 3
+    /// The shortest time between two writes; changes within it wait for it, or for quitting.
+    static let minimumInterval: Duration = .seconds(60)
+    /// How long the entries of a transcript folder stay while no call lists the folder.
+    static let forgetUnlisted: TimeInterval = 30 * 24 * 60 * 60
 
     package var url: URL
     /// The build of the app that writes and reads the file, such as its version and the date of its executable.
     package var build: String
     /// Quiet time after a change before the index is written.
     package var quiet: Duration
-    /// The shortest time between two writes; changes within it wait for it, or for quitting.
-    package var minimumInterval: Duration
-    /// How long the entries of a transcript folder stay while no call lists the folder.
-    package var forgetUnlisted: TimeInterval
 
-    package init(
-        url: URL,
-        build: String,
-        quiet: Duration = .seconds(2),
-        minimumInterval: Duration = .seconds(60),
-        forgetUnlisted: TimeInterval = 30 * 24 * 60 * 60
-    ) {
+    package init(url: URL, build: String, quiet: Duration = .seconds(2)) {
         self.url = url
         self.build = build
         self.quiet = quiet
-        self.minimumInterval = minimumInterval
-        self.forgetUnlisted = forgetUnlisted
     }
 
     /// The index in Drakkar's data folder.

@@ -1,4 +1,3 @@
-import CryptoKit
 import DrakkarCore
 import Foundation
 import Synchronization
@@ -117,6 +116,6 @@ package final class TrashTeardownLedger: Sendable {
             teardown: teardown
         )
         guard let data = try? encoder.encode(fingerprinted) else { return nil }
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return data.sha256Hex
     }
 }

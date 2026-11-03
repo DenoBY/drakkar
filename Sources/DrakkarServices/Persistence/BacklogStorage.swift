@@ -1,8 +1,5 @@
-import CryptoKit
 import DrakkarCore
 import Foundation
-import Synchronization
-import os
 
 /// Keeps the backlogs of projects between launches, one file per project.
 package protocol BacklogStorage: Sendable {
@@ -24,9 +21,7 @@ package protocol BacklogStorage: Sendable {
 /// ``BacklogStorage`` in Drakkar's data folder: `backlog/<hash of the project root>.json`, 0600: tasks quote
 /// code and paths.
 ///
-/// Changes in a row are written once, ``delay`` after the first, each write after the one before. A broken
-/// file is moved aside (`<name>.broken.json`) and the project starts with an empty backlog; a file from a
-/// newer Drakkar, or one that cannot be read, stays as it is and is not written over in this run.
+/// How it writes and what it does with a broken file: ``ProjectFileStore``.
 package final class FileBacklogStore: BacklogStorage {
     package static let folderName = "backlog"
     /// Version of the file layout; a file from a newer Drakkar is not read.
@@ -64,27 +59,23 @@ package final class FileBacklogStore: BacklogStorage {
         }
     }
 
-    private struct Header: Decodable {
-        var version: Int
-    }
-
-    private struct Waiting {
-        /// Backlogs not written yet, by project.
-        var contents: [String: Content] = [:]
-        var timer: Task<Void, Never>?
-        var lastWrite: Task<Void, Never>?
-        /// Projects whose file this run must not replace: unreadable, or from a newer Drakkar.
-        var keptFiles: Set<String> = []
-    }
-
-    private let folder: URL
-    private let delay: Duration
-    private let waiting = Mutex(Waiting())
+    private let store: ProjectFileStore<Content>
 
     /// Creates the store on `folder`, writing changes `delay` after the first of them.
     package init(folder: URL, delay: Duration = .seconds(1)) {
-        self.folder = folder
-        self.delay = delay
+        store = ProjectFileStore(
+            folder: folder,
+            delay: delay,
+            currentVersion: Self.currentVersion,
+            isEmpty: \.backlog.isUnused,
+            texts: .init(
+                category: "backlog",
+                notRead: "Backlog not read",
+                notWritten: "Backlog not written",
+                broken: "Backlog file is broken; set aside",
+                fromNewer: { "Backlog comes from a newer Drakkar (version \($0)); left as it is" }
+            )
+        )
     }
 
     /// Creates the store in Drakkar's data folder `folder`.
@@ -94,103 +85,14 @@ package final class FileBacklogStore: BacklogStorage {
 
     @concurrent
     package func load(project: String) async -> Backlog {
-        if let waiting = waiting.withLock({ $0.contents[project] }) { return waiting.backlog }
-        await waiting.withLock { $0.lastWrite }?.value
-        let file = file(of: project)
-        let data: Data
-        do {
-            guard let read = try JSONFile.read(file) else { return Backlog() }
-            data = read
-        } catch {
-            Self.log.error("Backlog not read: \(String(describing: error), privacy: .private)")
-            keepFile(of: project)
-            return Backlog()
-        }
-        guard let version = try? JSONDecoder().decode(Header.self, from: data).version else {
-            setAside(file, of: project)
-            return Backlog()
-        }
-        // Reading a newer layout could drop what this version does not know, and the next write would
-        // erase it for the newer Drakkar too.
-        guard version <= Self.currentVersion else {
-            Self.log.error("Backlog comes from a newer Drakkar (version \(version)); left as it is")
-            keepFile(of: project)
-            return Backlog()
-        }
-        guard let content = try? JSONDecoder().decode(Content.self, from: data) else {
-            setAside(file, of: project)
-            return Backlog()
-        }
-        return content.backlog
+        await store.load(project: project)?.backlog ?? Backlog()
     }
 
     package func keep(_ backlog: Backlog, project: String) {
-        waiting.withLock { waiting in
-            waiting.contents[project] = Content(root: project, backlog: backlog)
-            guard waiting.timer == nil else { return }
-            let delay = delay
-            // Holds the store until then: what was kept is written even if nothing else holds it.
-            waiting.timer = Task { [self] in
-                try? await Task.sleep(for: delay)
-                guard !Task.isCancelled else { return }
-                _ = writeWaiting()
-            }
-        }
+        store.keep(Content(root: project, backlog: backlog), project: project)
     }
 
     package func flush() async {
-        await writeWaiting().value
+        await store.flush()
     }
-
-    /// Starts writing what waits, after the write before it.
-    ///
-    /// - Returns: The write, done once every file is on disk.
-    private func writeWaiting() -> Task<Void, Never> {
-        waiting.withLock { waiting in
-            waiting.timer?.cancel()
-            waiting.timer = nil
-            let contents = waiting.contents.filter { !waiting.keptFiles.contains($0.key) }
-            waiting.contents = [:]
-            let previous = waiting.lastWrite
-            let files = contents.map { (file(of: $0.key), $0.value) }
-            let write = Task {
-                await previous?.value
-                for (file, content) in files { Self.write(content, to: file) }
-            }
-            waiting.lastWrite = write
-            return write
-        }
-    }
-
-    /// Writes a project's file, or removes it for a backlog that never had a task.
-    private static func write(_ content: Content, to file: URL) {
-        do {
-            if content.backlog.isUnused {
-                try FileManager.default.removeItem(at: file)
-                return
-            }
-            try JSONFile.write(JSONFile.encode(content, for: file), to: file, permissions: 0o600)
-        } catch let error as CocoaError where error.code == .fileNoSuchFile {
-            // Nothing was kept for the project.
-        } catch {
-            log.error("Backlog not written: \(String(describing: error), privacy: .private)")
-        }
-    }
-
-    private func file(of project: String) -> URL {
-        let digest = SHA256.hash(data: Data(project.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
-        return folder.appending(path: "\(digest).json", directoryHint: .notDirectory)
-    }
-
-    private func keepFile(of project: String) {
-        waiting.withLock { _ = $0.keptFiles.insert(project) }
-    }
-
-    /// Moves a broken file aside, or keeps it in place when it cannot be moved.
-    private func setAside(_ file: URL, of project: String) {
-        Self.log.error("Backlog file is broken; set aside")
-        if JSONFile.setAside(file) == nil { keepFile(of: project) }
-    }
-
-    private static let log = Logger(subsystem: "dev.drakkar", category: "backlog")
 }

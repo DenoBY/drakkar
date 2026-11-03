@@ -75,7 +75,7 @@ struct FlowLayout {
         self.reserved = reserved
         var setFolders: [String: URL] = [:]
         var others: [URL] = []
-        for entry in Self.visibleItems(in: folder) where Self.isFolder(entry) {
+        for entry in Self.visibleItems(in: folder) where FilePaths.isFolder(entry) {
             let name = entry.lastPathComponent
             if Self.isSkillFolder(entry) {
                 // A SKILL.md put into a set's folder hides the set's lines in it; other files of a
@@ -138,7 +138,7 @@ struct FlowLayout {
         visibleItems(in: folder).count { entry in
             let id: String
             let file: URL
-            if isFolder(entry) {
+            if FilePaths.isFolder(entry) {
                 guard isSkillFolder(entry) else { return false }
                 id = entry.lastPathComponent
                 file = entry.appending(path: FlowFile.skillFileName, directoryHint: .notDirectory)
@@ -168,7 +168,7 @@ struct FlowLayout {
     private mutating func add(in folder: URL, set: String?, flowFolder: URL) {
         let entries = Self.visibleItems(in: folder)
         let prefix = set.map { "\($0)/" } ?? ""
-        for entry in entries where Self.isFolder(entry) {
+        for entry in entries where FilePaths.isFolder(entry) {
             let name = entry.lastPathComponent
             guard Self.isSkillFolder(entry) else {
                 // At the root these are the set folders and the unknown ones, reported by the caller.
@@ -195,7 +195,7 @@ struct FlowLayout {
             }
             place(Item(id: name, folder: set, isSkillFolder: true, in: flowFolder))
         }
-        for entry in entries where !Self.isFolder(entry) && entry.pathExtension == FlowFile.lineExtension {
+        for entry in entries where !FilePaths.isFolder(entry) && entry.pathExtension == FlowFile.lineExtension {
             let id = entry.deletingPathExtension().lastPathComponent
             guard FlowSlug.isValid(id, reserved: reserved) else {
                 let suggestion = FlowFile.fileName(of: FlowSlug.make(from: id, reserved: reserved))
@@ -322,18 +322,11 @@ struct FlowLayout {
 
     /// Whether `url` is a folder with a `SKILL.md`, following symlinks.
     static func isSkillFolder(_ url: URL) -> Bool {
-        isFolder(url)
+        FilePaths.isFolder(url)
             && FileManager.default.fileExists(
                 atPath: url.appending(path: FlowFile.skillFileName, directoryHint: .notDirectory)
                     .path(percentEncoded: false)
             )
-    }
-
-    /// Whether `url` is a folder, following symlinks.
-    static func isFolder(_ url: URL) -> Bool {
-        var isFolder: ObjCBool = false
-        return FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isFolder)
-            && isFolder.boolValue
     }
 
     /// The items of `folder` but hidden ones, by name.

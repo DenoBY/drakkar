@@ -90,13 +90,18 @@ struct WorkspaceCopier: Sendable {
 
     /// Lists untracked paths matching `patterns`; a folder ends with `/` when matched as a whole.
     func matchingUntracked(_ patterns: [String], in project: URL) async throws -> [String] {
-        let arguments =
-            GitOptions.config + ["ls-files", "-z", "--others", "--ignored", "--directory"]
-            + patterns.map { "--exclude=\($0)" }
+        let arguments = ["--others", "--ignored", "--directory"] + patterns.map { "--exclude=\($0)" }
+        return Self.wholeEntries(try await listFiles(arguments, in: project))
+    }
+
+    /// Runs `git ls-files -z` with `arguments` in `project`.
+    ///
+    /// - Returns: The paths it printed.
+    func listFiles(_ arguments: [String], in project: URL) async throws -> [String] {
         let result = try await runner.run(
             ProcessRequest(
                 executable: "git",
-                arguments: arguments,
+                arguments: GitOptions.config + ["ls-files", "-z"] + arguments,
                 currentDirectory: project,
                 environment: ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"],
                 timeout: .seconds(30)
@@ -107,7 +112,7 @@ struct WorkspaceCopier: Sendable {
                 .commandFailed(command: "ls-files", status: result.status, message: result.stderrText)
             )
         }
-        return Self.wholeEntries(GitParser.paths(result.stdoutText))
+        return GitParser.paths(result.stdoutText)
     }
 
     /// Leaves out the files of the `marked` lines git sees.

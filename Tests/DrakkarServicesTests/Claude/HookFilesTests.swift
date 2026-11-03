@@ -41,8 +41,8 @@ struct HookFilesTests {
         let home = temp.url.appending(path: "home", directoryHint: .isDirectory)
         _ = try HookFiles.write(for: try endpoint(), in: folder, shim: ShellIntegration(folder: folder), home: home)
         let shim = try String(contentsOf: folder.url.appending(path: "bin/claude"), encoding: .utf8)
-        #expect(shim.contains(ClaudeHome.plainPath(of: home) + "/.local/bin/claude"))
-        let userHome = ClaudeHome.plainPath(of: FileManager.default.homeDirectoryForCurrentUser)
+        #expect(shim.contains(FilePaths.plainPath(of: home) + "/.local/bin/claude"))
+        let userHome = FilePaths.plainPath(of: FileManager.default.homeDirectoryForCurrentUser)
         #expect(!shim.contains(userHome + "/.local/bin/claude"))
     }
 

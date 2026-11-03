@@ -1,4 +1,3 @@
-import CryptoKit
 import DrakkarCore
 import Foundation
 
@@ -66,7 +65,7 @@ package enum FlowSkillFolder {
 
     /// A file of a skill folder with its digest.
     package static func file(path: String, data: Data, executable: Bool = false) -> FlowSkillFile {
-        FlowSkillFile(path: path, data: data, digest: digest(data), executable: executable)
+        FlowSkillFile(path: path, data: data, digest: data.sha256Hex, executable: executable)
     }
 
     /// Writes `files` into `folder`, executable ones with `rwxr-xr-x`, the rest with `rw-r--r--`.
@@ -107,10 +106,5 @@ package enum FlowSkillFolder {
         return !path.hasPrefix("/") && !parts.isEmpty
             && parts.allSatisfy { !$0.isEmpty && !$0.hasPrefix(".") }
             && path != FlowFile.skillFileName
-    }
-
-    /// The SHA-256 of `data` in hex.
-    package static func digest(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 }

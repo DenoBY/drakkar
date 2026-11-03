@@ -1,4 +1,3 @@
-import CryptoKit
 import DrakkarCore
 import Foundation
 import os
@@ -830,7 +829,7 @@ package actor FileFlowStore: FlowStore {
         let names = listed ?? rootNames(of: flow)
         if names.contains(set) {
             let url = root.appending(path: set, directoryHint: .notDirectory)
-            return FlowLayout.isFolder(url) && !FlowLayout.isSkillFolder(url) ? set : nil
+            return FilePaths.isFolder(url) && !FlowLayout.isSkillFolder(url) ? set : nil
         }
         return names.contains { $0.lowercased() == set.lowercased() } ? nil : set
     }
@@ -860,14 +859,14 @@ package actor FileFlowStore: FlowStore {
     private func noteMove(from old: FlowLayout.Item, to new: FlowLayout.Item, in flow: String) {
         guard new.isSkillFolder else {
             ownWrites[key(flow, old.path)] = .some(nil)
-            ownWrites[key(flow, new.path)] = (try? Data(contentsOf: new.url)).map(Self.hash)
+            ownWrites[key(flow, new.path)] = (try? Data(contentsOf: new.url)).map(\.sha256Hex)
             return
         }
         let files = [FlowFile.skillFileName] + ((try? FlowSkillFolder.read(new.url).files) ?? []).map(\.path)
         for file in files {
             ownWrites[key(flow, "\(old.path)/\(file)")] = .some(nil)
             let data = try? Data(contentsOf: new.url.appending(path: file, directoryHint: .notDirectory))
-            ownWrites[key(flow, "\(new.path)/\(file)")] = data.map(Self.hash)
+            ownWrites[key(flow, "\(new.path)/\(file)")] = data.map(\.sha256Hex)
         }
     }
 
@@ -946,35 +945,21 @@ package actor FileFlowStore: FlowStore {
     }
 
     private func approve(_ key: String) throws(FlowStoreError) {
-        var updated = loadedApprovals()
-        do {
-            try updated.approve(key)
-        } catch {
-            throw .writeFailed(
-                path: folder.file(FlowApprovals.fileName).path(percentEncoded: false),
-                reason: "\(error)"
-            )
-        }
-        approvals = updated
+        try changeApprovals { try $0.approve(key) }
     }
 
     private func revoke(_ key: String) throws(FlowStoreError) {
-        var updated = loadedApprovals()
-        do {
-            try updated.revoke(key)
-        } catch {
-            throw .writeFailed(
-                path: folder.file(FlowApprovals.fileName).path(percentEncoded: false),
-                reason: "\(error)"
-            )
-        }
-        approvals = updated
+        try changeApprovals { try $0.revoke(key) }
     }
 
     private func recordChange(_ key: String, by author: FlowChange) throws(FlowStoreError) {
+        try changeApprovals { try $0.recordChange(key, by: author.mark) }
+    }
+
+    private func changeApprovals(_ change: (inout FlowApprovals) throws -> Void) throws(FlowStoreError) {
         var updated = loadedApprovals()
         do {
-            try updated.recordChange(key, by: author.mark)
+            try change(&updated)
         } catch {
             throw .writeFailed(
                 path: folder.file(FlowApprovals.fileName).path(percentEncoded: false),
@@ -1142,7 +1127,7 @@ package actor FileFlowStore: FlowStore {
         let files = [FlowFile.skillFileName] + ((try? FlowSkillFolder.read(item.url).files) ?? []).map(\.path)
         for file in files {
             let data = try? Data(contentsOf: item.url.appending(path: file, directoryHint: .notDirectory))
-            ownWrites[key(flow, "\(item.path)/\(file)")] = data.map(Self.hash)
+            ownWrites[key(flow, "\(item.path)/\(file)")] = data.map(\.sha256Hex)
         }
     }
 
@@ -1420,7 +1405,7 @@ package actor FileFlowStore: FlowStore {
             url = url.appending(path: part, directoryHint: .notDirectory)
             let isLast = index == parts.count - 1
             let exists = FileManager.default.fileExists(atPath: FlowLayout.plainPath(url)) || FlowLayout.isSymlink(url)
-            if isLast ? exists && old?.lowercased() != lower : exists && !FlowLayout.isFolder(url) {
+            if isLast ? exists && old?.lowercased() != lower : exists && !FilePaths.isFolder(url) {
                 onDisk = true
             }
         }
@@ -1446,7 +1431,7 @@ package actor FileFlowStore: FlowStore {
         var url = item.url
         for part in path.split(separator: "/").dropLast() {
             url = url.appending(path: String(part), directoryHint: .isDirectory)
-            guard !FlowLayout.isFolder(url) else { continue }
+            guard !FilePaths.isFolder(url) else { continue }
             do {
                 try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
             } catch {
@@ -1459,7 +1444,7 @@ package actor FileFlowStore: FlowStore {
     private func moveFileHistory(of line: String, in flow: String, from old: String, to new: String) {
         let source = fileHistoryFolder(flow: flow, line: line, path: old)
         let target = fileHistoryFolder(flow: flow, line: line, path: new)
-        guard FlowLayout.isFolder(source), !FileManager.default.fileExists(atPath: FlowLayout.plainPath(target)) else {
+        guard FilePaths.isFolder(source), !FileManager.default.fileExists(atPath: FlowLayout.plainPath(target)) else {
             return
         }
         try? FileManager.default.moveItem(atPath: FlowLayout.plainPath(source), toPath: FlowLayout.plainPath(target))
@@ -1616,16 +1601,15 @@ package actor FileFlowStore: FlowStore {
 
     package func createFlow(named name: String, avoiding reserved: Set<String>) throws(FlowStoreError) -> String {
         let name = try validName(name)
-        let slug = FlowSlug.make(
-            from: name,
-            taken: takenSlugs().union(reserved),
-            fallback: "flow",
-            reserved: reservedNames
-        )
+        let slug = newSlug(for: name, avoiding: reserved)
         try writeManifest(FlowManifest(name: name), flow: slug)
         known[slug] = Flow(slug: slug, name: name)
         refresh()
         return slug
+    }
+
+    private func newSlug(for name: String, avoiding reserved: Set<String>) -> String {
+        FlowSlug.make(from: name, taken: takenSlugs().union(reserved), fallback: "flow", reserved: reservedNames)
     }
 
     package func renameFlow(_ flow: String, to name: String) throws(FlowStoreError) {
@@ -1641,12 +1625,7 @@ package actor FileFlowStore: FlowStore {
     {
         let source = try existingFlow(flow)
         let name = try validName(name)
-        let slug = FlowSlug.make(
-            from: name,
-            taken: takenSlugs().union(reserved),
-            fallback: "flow",
-            reserved: reservedNames
-        )
+        let slug = newSlug(for: name, avoiding: reserved)
         let approvals = loadedApprovals()
         var manifest = source.manifest
         manifest.name = name
@@ -1699,7 +1678,7 @@ package actor FileFlowStore: FlowStore {
         }
         // Every file that can be restored, also the ones that never parsed or are not in the order,
         // at the root and in every other folder: the sets' and those flow.json does not name.
-        let others = visibleItems(in: folder).filter { FlowLayout.isFolder($0) && !FlowLayout.isSkillFolder($0) }
+        let others = visibleItems(in: folder).filter { FilePaths.isFolder($0) && !FlowLayout.isSkillFolder($0) }
         // Also when a step fails part way: the snapshot shows what is left.
         defer { refresh() }
         for place in [folder] + others {
@@ -1728,7 +1707,7 @@ package actor FileFlowStore: FlowStore {
     /// as a version in the history of `flow`, by id; nothing is moved.
     private func keepVersionsInHistory(in folder: URL, flow: String) throws(FlowStoreError) {
         for file in visibleItems(in: folder) where file.pathExtension == FlowFile.lineExtension {
-            guard !FlowLayout.isFolder(file), let old = try? Data(contentsOf: file) else { continue }
+            guard !FilePaths.isFolder(file), let old = try? Data(contentsOf: file) else { continue }
             try keepInHistory(old, flow: flow, entry: file.deletingPathExtension().lastPathComponent)
         }
         for skill in visibleItems(in: folder) where FlowLayout.isSkillFolder(skill) {
@@ -1886,7 +1865,7 @@ package actor FileFlowStore: FlowStore {
         let path = parts.joined(separator: "/")
         guard let expected = ownWrites[path] else { return true }
         let data = try? Data(contentsOf: root.appending(path: path, directoryHint: .notDirectory))
-        return data.map(Self.hash) != expected
+        return data.map(\.sha256Hex) != expected
     }
 
     /// Components of `path` below the flows folder; `nil` when it is not inside it.
@@ -1989,7 +1968,7 @@ package actor FileFlowStore: FlowStore {
             try? FileManager.default.removeItem(at: temporary)
             throw .writeFailed(path: target.path(percentEncoded: false), reason: error.localizedDescription)
         }
-        ownWrites[key] = Self.hash(data)
+        ownWrites[key] = data.sha256Hex
     }
 
     private func remove(_ file: URL, key: String) throws(FlowStoreError) {
@@ -2045,7 +2024,7 @@ package actor FileFlowStore: FlowStore {
     /// folder `folder`.
     private func noteAuthor(of data: Data, by author: FlowVersionAuthor, in folder: URL) {
         var authors = FlowVersionAuthors.read(in: folder)
-        let current = FlowVersionAuthors.Current(digest: FlowSkillFolder.digest(data), by: author.mark)
+        let current = FlowVersionAuthors.Current(digest: data.sha256Hex, by: author.mark)
         guard authors.current != current else { return }
         authors.current = current
         authors.write(in: folder)
@@ -2102,10 +2081,6 @@ package actor FileFlowStore: FlowStore {
 
     private static func bySlug(_ flows: [Flow]) -> [String: Flow] {
         Dictionary(flows.map { ($0.slug, $0) }, uniquingKeysWith: { first, _ in first })
-    }
-
-    private static func hash(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     /// The stamp a version file is named by, without its extension.
