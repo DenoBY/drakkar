@@ -34,7 +34,7 @@ struct BlockRollbackerTests {
             basePath: "a.txt",
             revision: revision ?? head,
             blocks: [diff.changeBlocks[index]],
-            expectedLines: BlockRollback.lines(of: repo.read("a.txt") ?? ""),
+            expectedLines: DiffDocument.lines(of: repo.read("a.txt") ?? ""),
             expectedBaseLines: diff.oldSideLines
         )
     }
@@ -169,7 +169,7 @@ struct BlockRollbackerTests {
                 basePath: "a.txt",
                 revision: base,
                 blocks: [diff.changeBlocks[0]],
-                expectedLines: BlockRollback.lines(of: repo.read("a.txt") ?? ""),
+                expectedLines: DiffDocument.lines(of: repo.read("a.txt") ?? ""),
                 expectedBaseLines: diff.oldSideLines
             )
         )

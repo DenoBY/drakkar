@@ -643,7 +643,7 @@ package final class ReviewStore {
     /// Splits file contents into lines as git counts them: no extra line after a final newline, no `\r`.
     nonisolated static func lines(of text: String) -> [String] {
         // The same split the block rollback checks the file on disk with.
-        BlockRollback.lines(of: text)
+        DiffDocument.lines(of: text)
     }
 
     // MARK: - Notes

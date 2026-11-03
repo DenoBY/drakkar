@@ -34,12 +34,7 @@ package enum SemanticTokens {
         language: String
     ) -> [SyntaxToken] {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        var lineStarts: [Int] = []
-        var offset = 0
-        for line in lines {
-            lineStarts.append(offset)
-            offset += line.utf16.count + 1
-        }
+        let lineStarts = lines.utf16LineStarts
         var tokens: [SyntaxToken] = []
         var line = 0
         var character = 0

@@ -170,8 +170,8 @@ struct ChangeBlockTests {
 
     @Test("Lines are split as git counts them")
     func lines() {
-        #expect(BlockRollback.lines(of: "a\r\nb\n") == ["a", "b"])
-        #expect(BlockRollback.lines(of: "a\nb") == ["a", "b"])
-        #expect(BlockRollback.lines(of: "") == [])
+        #expect(DiffDocument.lines(of: "a\r\nb\n") == ["a", "b"])
+        #expect(DiffDocument.lines(of: "a\nb") == ["a", "b"])
+        #expect(DiffDocument.lines(of: "") == [])
     }
 }

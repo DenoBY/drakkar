@@ -238,15 +238,6 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
         self.synced = synced
     }
 
-    /// What is wrong with the arguments, in one sentence for the agent.
-    package struct ParseError: Error, Sendable, Hashable {
-        package var message: String
-
-        init(_ message: String) {
-            self.message = message
-        }
-    }
-
     /// Reads the arguments of a `save_workspace_settings` call.
     ///
     /// A field left out, or `null`, is `.unchanged`; a blank command is `.clear`.

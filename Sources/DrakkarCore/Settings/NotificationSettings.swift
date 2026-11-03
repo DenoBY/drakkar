@@ -121,31 +121,13 @@ package struct NotificationSettings: Sendable, Hashable, Codable {
         self[category].macOS = shown
     }
 
-    private struct Key: CodingKey {
-        var stringValue: String
-        var intValue: Int? { nil }
-
-        init(stringValue: String) {
-            self.stringValue = stringValue
-        }
-
-        init?(intValue: Int) {
-            nil
-        }
-
-        static let soundFiles = Self(stringValue: "soundFiles")
-        static let inWindow = Self(stringValue: "inWindow")
-        static let macOS = Self(stringValue: "macOS")
-        static let sound = Self(stringValue: "sound")
-    }
-
     /// Decodes the categories by name; a missing or broken value keeps its category's default.
     package init(from decoder: any Decoder) throws {
         self.init()
-        let values = try decoder.container(keyedBy: Key.self)
+        let values = try decoder.container(keyedBy: AnyKey.self)
         for category in NoticeCategory.allCases {
-            let key = Key(stringValue: category.rawValue)
-            guard let fields = try? values.nestedContainer(keyedBy: Key.self, forKey: key) else { continue }
+            let key = AnyKey(stringValue: category.rawValue)
+            guard let fields = try? values.nestedContainer(keyedBy: AnyKey.self, forKey: key) else { continue }
             var settings = self[category]
             if let inWindow = try? fields.decodeIfPresent(Bool.self, forKey: .inWindow) {
                 settings.inWindow = inWindow
@@ -164,9 +146,9 @@ package struct NotificationSettings: Sendable, Hashable, Codable {
     }
 
     package func encode(to encoder: any Encoder) throws {
-        var values = encoder.container(keyedBy: Key.self)
+        var values = encoder.container(keyedBy: AnyKey.self)
         for category in NoticeCategory.allCases {
-            var fields = values.nestedContainer(keyedBy: Key.self, forKey: Key(stringValue: category.rawValue))
+            var fields = values.nestedContainer(keyedBy: AnyKey.self, forKey: AnyKey(stringValue: category.rawValue))
             let settings = self[category]
             try fields.encode(settings.inWindow, forKey: .inWindow)
             try fields.encode(settings.macOS, forKey: .macOS)
@@ -174,4 +156,11 @@ package struct NotificationSettings: Sendable, Hashable, Codable {
         }
         try values.encode(soundFiles, forKey: .soundFiles)
     }
+}
+
+extension AnyKey {
+    fileprivate static let soundFiles = Self(stringValue: "soundFiles")
+    fileprivate static let inWindow = Self(stringValue: "inWindow")
+    fileprivate static let macOS = Self(stringValue: "macOS")
+    fileprivate static let sound = Self(stringValue: "sound")
 }
