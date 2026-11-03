@@ -95,7 +95,8 @@ package enum ShellEnvironment {
 
     /// Resolves the user's shell environment and sets it in this process.
     ///
-    /// Must run before anything starts a child process: `setenv` races with concurrent readers.
+    /// Must run before anything starts a child process, `setenv` racing with concurrent readers, and before
+    /// libghostty starts, which keeps reading the environment block it found.
     /// On failure the environment stays as it is.
     /// - Parameter runner: Runs the shell.
     @MainActor
