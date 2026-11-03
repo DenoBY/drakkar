@@ -70,6 +70,7 @@ enum ResolveMyselfScenario {
             "Sources/DrakkarServices/Git/CLIGitClient+Operation.swift",
             "Sources/DrakkarServices/Git/CLIGitClient+Merge.swift",
             "Sources/Drakkar/Debug/Scenarios/MergeToolScenario.swift",
+            "Sources/Drakkar/Debug/Scenarios/ConflictChoicesScenario.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "Can’t merge cleanly offers Resolve myself: Conflicts lists both files, Accept main takes one, Merge… "
@@ -147,7 +148,7 @@ enum ResolveMyselfScenario {
                 in: window,
                 inside: dialog
             )
-            for path in [cart, checkout] { _ = try conflictRow(path, in: dialog, s: s) }
+            for path in [cart, checkout] { _ = try ConflictChoicesScenario.conflictRow(path, in: dialog, s: s) }
             _ = try s.ui.label(
                 "2 files with conflicts. Double-click opens Merge…; ⌘-click and ⇧-click select several.",
                 in: window,
@@ -167,7 +168,7 @@ enum ResolveMyselfScenario {
 
         try await s.step("Click \(cart), then Accept main") {
             let dialog = try s.ui.requireDialog("Conflicts", in: window)
-            let row = try conflictRow(cart, in: dialog, s: s)
+            let row = try ConflictChoicesScenario.conflictRow(cart, in: dialog, s: s)
             try s.user.click(at: try UIProbe.emptySpot(of: row), in: window)
             try s.user.press(try s.ui.button("Accept main", in: window, inside: dialog))
         } expect: {
@@ -183,7 +184,7 @@ enum ResolveMyselfScenario {
 
         try await s.step("Double-click \(checkout)", within: .seconds(30)) {
             let dialog = try s.ui.requireDialog("Conflicts", in: window)
-            let row = try conflictRow(checkout, in: dialog, s: s)
+            let row = try ConflictChoicesScenario.conflictRow(checkout, in: dialog, s: s)
             try s.user.doubleClick(at: try UIProbe.emptySpot(of: row), in: window)
         } expect: {
             let editor = try s.ui.requireDialog("Merge \(checkout)", in: window)
@@ -541,17 +542,8 @@ enum ResolveMyselfScenario {
         }
     }
 
-    /// The rows of the Conflicts table on screen, top to bottom, by their path.
     private static func rowsOf(_ dialog: NSView) -> [(path: String, row: NSView)] {
-        UIProbe.subtree(dialog)
-            .filter { $0.accessibilityRole() == .row && UIProbe.isOnScreen($0) }
-            .compactMap { row in row.accessibilityLabel().map { (path: $0, row: row) } }
-            .sorted { $0.row.convert($0.row.bounds, to: nil).maxY > $1.row.convert($1.row.bounds, to: nil).maxY }
-    }
-
-    private static func conflictRow(_ path: String, in dialog: NSView, s: ScenarioContext) throws -> NSView {
-        let rows = rowsOf(dialog)
-        return try s.found(rows.first { $0.path == path }?.row, "the row \(path)", got: "\(rows.map(\.path))")
+        ConflictChoicesScenario.rowsOf(dialog)
     }
 
     /// The control VoiceOver calls `label` in `dialog`, such as `»« All` of Merge…'s toolbar.

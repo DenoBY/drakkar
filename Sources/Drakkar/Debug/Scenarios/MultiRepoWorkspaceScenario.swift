@@ -52,6 +52,7 @@ enum MultiRepoWorkspaceScenario {
             "Sources/Drakkar/Debug/Scenarios/MultiRepoWorkspaceScenario+Setup.swift",
             "Scripts/fake-claude.sh",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario.swift",
+            "Sources/Drakkar/Debug/Scenarios/AgentCopiesScenario.swift",
         ).adding(Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "A folder of api and web: ⌘N checks both, web's Based on menu lists main from the main folder and "
@@ -351,7 +352,7 @@ enum MultiRepoWorkspaceScenario {
         }
     }
 
-    /// Runs the app's `worktree-create` with the environment of `pane` and the input Claude Code gives it.
+    /// Runs the app's `worktree-create` as a subagent of `pane` would.
     ///
     /// - Returns: The path the hook printed.
     private static func runCreateHook(
@@ -360,26 +361,13 @@ enum MultiRepoWorkspaceScenario {
         session: String,
         s: ScenarioContext
     ) async throws -> URL {
-        let support = AppSupportFolder(url: s.root.url.appending(path: "support", directoryHint: .isDirectory))
-        let environment = try s.found(pane.command?.environment, "the claude pane's environment")
-        let input = try JSONSerialization.data(withJSONObject: [
-            "session_id": session, "cwd": folder.path(percentEncoded: false),
-            "hook_event_name": "WorktreeCreate", "name": copyName,
-        ])
-        var request = ProcessRequest(
-            executable: WorktreeHooks.paths(in: support).create.path(percentEncoded: false),
-            currentDirectory: folder,
-            environment: environment,
-            input: input,
-            timeout: .seconds(120)
+        let result = try await AgentCopiesScenario.runWorktreeCreate(
+            for: pane,
+            in: folder,
+            session: session,
+            name: copyName,
+            s: s
         )
-        // Only the pane's own: a Drakkar the scenarios run from may have put its variables in the app's.
-        request.removedEnvironment = Set(
-            ProcessInfo.processInfo.environment.keys.filter {
-                ($0.hasPrefix("DRAKKAR_") || $0 == "PORT") && environment[$0] == nil
-            }
-        )
-        let result = try await SystemProcessRunner().run(request)
         guard result.succeeded else {
             throw ScenarioCheckFailure(expected: "worktree-create to make \(copyName)", actual: result.stderrText)
         }
@@ -500,6 +488,7 @@ enum MultiRepoWorkspaceScenario {
         }
     }
 
+    /// The project row `name` of the New workspace form: a checkbox VoiceOver reads by the project's name.
     static func projectRow(_ name: String, in dialog: DialogView, s: ScenarioContext) throws -> NSView {
         try s.found(
             UIProbe.subtree(dialog).first { $0.accessibilityRole() == .checkBox && $0.accessibilityLabel() == name },

@@ -533,7 +533,7 @@ extension MultiRepoMCPScenario {
         return text.split(separator: "\n").map { URL(filePath: String($0), directoryHint: .isDirectory) }
     }
 
-    private static func clickFolderRow(
+    static func clickFolderRow(
         main: PaneModel,
         project: ProjectStore,
         window: NSWindow,

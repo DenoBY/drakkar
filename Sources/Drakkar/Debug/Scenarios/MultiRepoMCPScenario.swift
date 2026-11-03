@@ -225,19 +225,7 @@ enum MultiRepoMCPScenario {
 
         let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(name)")
         let call = "mcp \(DrakkarMCPTools.deleteWorkspace) {\"workspace\":\"\(name)\"}\n"
-        try await s.step("Click the YOUR FOLDER row") {
-            try s.user.press(
-                try s.found(
-                    s.ui.views(in: window).compactMap { $0 as? WorkspaceRowView }.first {
-                        $0.accessibilityIdentifier() == WorkspacesSidebar.mainRowIdentifier
-                    },
-                    "the YOUR FOLDER row"
-                )
-            )
-        } expect: {
-            try s.check(project.activeTab?.agentPane === main, "the folder's claude in front", got: "another tab")
-            try s.requireTyping(into: main, in: window)
-        }
+        try await clickFolderRow(main: main, project: project, window: window, s: s)
         try await s.step("claude asks delete_workspace for \(name) while its agent starts", within: .seconds(30)) {
             s.user.type(call, in: window)
         } expect: {

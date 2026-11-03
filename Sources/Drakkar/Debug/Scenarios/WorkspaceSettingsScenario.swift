@@ -48,6 +48,7 @@ enum WorkspaceSettingsScenario {
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario+Synced.swift",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario+Removed.swift",
             "Sources/DrakkarCore/Worktrees/WorkspaceConfig.swift",
+            "Sources/Drakkar/Debug/Scenarios/AgentFilesScenario.swift",
         ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "⌘N asks Set up workspaces for shop? with Not copied yet: vendor; Set up… and Done make the workspace "

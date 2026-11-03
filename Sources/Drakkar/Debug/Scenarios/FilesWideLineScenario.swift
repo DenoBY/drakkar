@@ -29,24 +29,7 @@ enum FilesWideLineScenario {
         summary: "A too-long line far down a file: the editor scrolls sideways on opening and shows the line's end"
     ) { s in
         let task = "Make shop with \(file): \(lineCount) short lines, line \(wideLineNumber) too long"
-        let repo = try await s.prepare(task) {
-            let repo = try await s.disk.makeGitRepository("shop")
-            try await s.disk.commit("Add \(file)", writing: [file: text], in: repo)
-            return repo
-        }
-        let window = try await s.openProject(repo)
-
-        try await s.step("Press ⌘5 (Files)") {
-            try s.user.press("5", .command, in: window)
-        } expect: {
-            _ = try s.ui.treeRow(file, in: window)
-        }
-
-        try await s.step("Click \(file) in the tree") {
-            try s.user.press(try s.ui.treeRow(file, in: window))
-        } expect: {
-            let editor = try s.ui.editorText(in: window)
-            try ScenarioCheckFailure.requireEqual(editor.string, text, "the editor's text")
+        let window = try await s.openNewFile(file, holding: text, task: task) { editor in
             let clip = try Self.scrollView(of: editor).contentView
             try s.check(
                 editor.frame.width > clip.bounds.width,

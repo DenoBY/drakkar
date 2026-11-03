@@ -195,20 +195,7 @@ enum AgentFilesScenario {
             )
         }
 
-        try await s.step("Press ⌘4 (Review of the workspace)") {
-            try s.user.press("4", .command, in: window)
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
-            // On once Review has read the commit the workspace is ahead with.
-            let merge = try s.ui.button("Merge into main…", in: window)
-            try s.check(merge.isEnabled, "Merge into main… enabled", got: "disabled")
-        }
-
-        try await s.step("Click Merge into main…") {
-            try s.user.press(try s.ui.button("Merge into main…", in: window))
-        } expect: {
-            _ = try s.ui.requireDialog("Merge into", in: window)
-        }
+        try await reviewToMerge(project: project, window: window, s: s)
 
         try await s.step("Tick Delete workspace after merge and click Merge", within: .seconds(30)) {
             let dialog = try s.ui.requireDialog("Merge into", in: window)
@@ -244,6 +231,34 @@ enum AgentFilesScenario {
     static let mains = "# Shop\n\n## Tests\n- Run the tests in CI.\n"
     static let workspaces = "# Shop\n\n## Tests\n- Run the tests on save.\n"
     static let settled = "# Shop\n\n## Tests\n- Run the tests on save and in CI.\n"
+
+    /// ⌘4: Review of the workspace with Merge into main… on and `label` shown, if given; then its click, unless
+    /// `opensDialog` is false.
+    static func reviewToMerge(
+        within limit: Duration = ScenarioContext.stepLimit,
+        showing label: String? = nil,
+        opensDialog: Bool = true,
+        project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        try await s.step("Press ⌘4 (Review of the workspace)", within: limit) {
+            try s.user.press("4", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            if let label { _ = try s.ui.label(label, in: window) }
+            // On once Review has read the commit the workspace is ahead with.
+            let merge = try s.ui.button("Merge into main…", in: window)
+            try s.check(merge.isEnabled, "Merge into main… enabled", got: "disabled")
+        }
+        guard opensDialog else { return }
+
+        try await s.step("Click Merge into main…") {
+            try s.user.press(try s.ui.button("Merge into main…", in: window))
+        } expect: {
+            _ = try s.ui.requireDialog("Merge into", in: window)
+        }
+    }
 
     /// ⌘1, then ⌘N: a new workspace whose agent files are synced. `ready` adds what ⌘N still waits for and
     /// makes what the caller keeps.
@@ -466,14 +481,7 @@ enum AgentFilesScenario {
             _ = try await s.disk.git(["commit", "-q", "-m", "Link the agent files"], in: made.path)
         }
 
-        try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
-            try s.user.press("4", .command, in: window)
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
-            // On once Review has read the commit the workspace is ahead with.
-            let merge = try s.ui.button("Merge into main…", in: window)
-            try s.check(merge.isEnabled, "Merge into main… enabled", got: "disabled")
-        }
+        try await reviewToMerge(within: .seconds(30), opensDialog: false, project: project, window: window, s: s)
 
         let refusal =
             "The branch adds .claude as a link — merging it would replace \(main)'s own .claude and lose its files. "

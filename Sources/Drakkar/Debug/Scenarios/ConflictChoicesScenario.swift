@@ -585,14 +585,14 @@ enum ConflictChoicesScenario {
     }
 
     /// The rows of the Conflicts table on screen, top to bottom, by their path.
-    private static func rowsOf(_ dialog: NSView) -> [(path: String, row: NSView)] {
+    static func rowsOf(_ dialog: NSView) -> [(path: String, row: NSView)] {
         UIProbe.subtree(dialog)
             .filter { $0.accessibilityRole() == .row && UIProbe.isOnScreen($0) }
             .compactMap { row in row.accessibilityLabel().map { (path: $0, row: row) } }
             .sorted { $0.row.convert($0.row.bounds, to: nil).maxY > $1.row.convert($1.row.bounds, to: nil).maxY }
     }
 
-    private static func conflictRow(_ path: String, in dialog: NSView, s: ScenarioContext) throws -> NSView {
+    static func conflictRow(_ path: String, in dialog: NSView, s: ScenarioContext) throws -> NSView {
         let rows = rowsOf(dialog)
         return try s.found(rows.first { $0.path == path }?.row, "the row \(path)", got: "\(rows.map(\.path))")
     }

@@ -166,21 +166,13 @@ extension WorkspaceSettingsScenario {
             try await s.disk.commit("Add the cart", writing: ["cart.txt": "cart\n"], in: made.path)
         }
 
-        try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
-            try s.user.press("4", .command, in: window)
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
-            _ = try s.ui.label("SYNCED FILES", in: window)
-            // On once Review has read the commit the workspace is ahead with.
-            let merge = try s.ui.button("Merge into main…", in: window)
-            try s.check(merge.isEnabled, "Merge into main… enabled", got: "disabled")
-        }
-
-        try await s.step("Click Merge into main…") {
-            try s.user.press(try s.ui.button("Merge into main…", in: window))
-        } expect: {
-            _ = try s.ui.requireDialog("Merge into", in: window)
-        }
+        try await AgentFilesScenario.reviewToMerge(
+            within: .seconds(30),
+            showing: "SYNCED FILES",
+            project: project,
+            window: window,
+            s: s
+        )
 
         var sawNotice = false
         try await s.step("Click Merge", within: .seconds(30)) {

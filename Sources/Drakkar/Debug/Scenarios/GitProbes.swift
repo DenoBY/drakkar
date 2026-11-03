@@ -212,6 +212,13 @@ extension UIProbe {
         return shown.bar
     }
 
+    /// The filter chip `name` over a list, such as Status, Label or Project.
+    func filterChip(_ name: String, in window: NSWindow) throws(ScenarioCheckFailure) -> FilterChip {
+        guard let chip = views(in: window).lazy.compactMap({ $0 as? FilterChip }).first(where: { $0.name == name })
+        else { throw ScenarioCheckFailure(expected: "the \(name) filter", actual: "none") }
+        return chip
+    }
+
     /// The checkbox on screen in `window` labelled `title`, inside `container` when given.
     func checkbox(_ title: String, in window: NSWindow, inside container: NSView? = nil) throws(ScenarioCheckFailure)
         -> Checkbox

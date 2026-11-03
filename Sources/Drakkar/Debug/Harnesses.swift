@@ -128,3 +128,9 @@ enum Harnesses {
         }
     }
 }
+
+/// `root` and the views under it that are `T`, depth first.
+func views<T: NSView>(of type: T.Type, in root: NSView?) -> [T] {
+    guard let root else { return [] }
+    return ((root as? T).map { [$0] } ?? []) + root.subviews.flatMap { views(of: type, in: $0) }
+}

@@ -56,6 +56,7 @@ enum AgentCopiesScenario {
             "Sources/DrakkarCore/Worktrees/WorktreeClassifier.swift",
             "Sources/DrakkarUI/Workspaces/CleanCopiesDialog.swift",
             "Sources/DrakkarUI/Components/KeyHintLine.swift",
+            "Sources/Drakkar/Debug/Scenarios/MultiRepoScenario.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "A subagent's copy shows as ⑂ 1 agent worktree under YOUR BRANCH, working while its subagent runs; "
@@ -870,21 +871,23 @@ enum AgentCopiesScenario {
         }
     }
 
-    /// Runs the app's `worktree-create` with the environment of `pane` and the input Claude Code gives it.
-    ///
-    /// - Returns: The path the hook printed.
-    private static func runCreateHook(for pane: PaneModel, in folder: URL, s: ScenarioContext) async throws -> URL {
+    /// Runs the app's `worktree-create` with the environment of `pane` and the input Claude Code gives it:
+    /// `session` and the `name` of the copy, in `folder`.
+    static func runWorktreeCreate(
+        for pane: PaneModel,
+        in folder: URL,
+        session: String,
+        name: String,
+        s: ScenarioContext
+    ) async throws -> ProcessResult {
         let support = AppSupportFolder(url: s.root.url.appending(path: "support", directoryHint: .isDirectory))
-        let script = WorktreeHooks.paths(in: support).create
         let environment = try s.found(pane.command?.environment, "the claude pane's environment")
         let input = try JSONSerialization.data(withJSONObject: [
-            "session_id": pane.sessionID ?? UUID().uuidString.lowercased(),
-            "cwd": folder.path(percentEncoded: false),
-            "hook_event_name": "WorktreeCreate",
-            "name": workspaceCopyName,
+            "session_id": session, "cwd": folder.path(percentEncoded: false),
+            "hook_event_name": "WorktreeCreate", "name": name,
         ])
         var request = ProcessRequest(
-            executable: script.path(percentEncoded: false),
+            executable: WorktreeHooks.paths(in: support).create.path(percentEncoded: false),
             currentDirectory: folder,
             environment: environment,
             input: input,
@@ -896,7 +899,20 @@ enum AgentCopiesScenario {
                 ($0.hasPrefix("DRAKKAR_") || $0 == "PORT") && environment[$0] == nil
             }
         )
-        let result = try await SystemProcessRunner().run(request)
+        return try await SystemProcessRunner().run(request)
+    }
+
+    /// Runs the app's `worktree-create` as a subagent of `pane` would.
+    ///
+    /// - Returns: The path the hook printed.
+    private static func runCreateHook(for pane: PaneModel, in folder: URL, s: ScenarioContext) async throws -> URL {
+        let result = try await runWorktreeCreate(
+            for: pane,
+            in: folder,
+            session: pane.sessionID ?? UUID().uuidString.lowercased(),
+            name: workspaceCopyName,
+            s: s
+        )
         let output = String(bytes: result.stdout, encoding: .utf8) ?? ""
         try s.check(
             result.status == 0,
@@ -976,10 +992,7 @@ enum AgentCopiesScenario {
         return copy
     }
 
-    private static func same(_ first: URL, _ second: URL) -> Bool {
-        first.standardizedFileURL.resolvingSymlinksInPath().path
-            == second.standardizedFileURL.resolvingSymlinksInPath().path
-    }
+    private static func same(_ first: URL, _ second: URL) -> Bool { MultiRepoScenario.same(first, second) }
 
     /// Checks that the copy went to the trash as Delete does it: git's entry marked trashed and prunable,
     /// the folder in the common dir's trash, the branch kept for the purge.

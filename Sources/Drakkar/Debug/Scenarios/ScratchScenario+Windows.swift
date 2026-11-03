@@ -115,16 +115,7 @@ extension ScratchScenario {
         try await s.prepare("The agent gets a task") {
             run.send(.userPromptSubmit, from: agent)
         }
-        // The quit waits in a run loop of AppKit's own until it is answered: the press goes from the run loop.
-        var quitPress: (any Error)?
-        try await s.step("Press ⌘Q: Quit Drakkar? over the window") {
-            RunLoop.main.perform(inModes: [.default]) {
-                MainActor.assumeIsolated {
-                    do { try s.user.press("q", .command, in: scratchWindow) } catch { quitPress = error }
-                }
-            }
-        } expect: {
-            if let quitPress { throw quitPress }
+        try await QuitBusyScenario.pressQuit("Press ⌘Q: Quit Drakkar? over the window", in: scratchWindow, s: s) {
             let dialog = try s.ui.requireDialog(QuitBusyScenario.question, in: scratchWindow)
             try s.ui.requireDialogFits(dialog, in: scratchWindow)
         }

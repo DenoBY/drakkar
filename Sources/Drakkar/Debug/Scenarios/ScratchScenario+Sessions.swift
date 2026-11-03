@@ -67,32 +67,23 @@ extension ScratchScenario {
 
         // With the keyboard in the window ⌘J would hide it: only the question holds it now.
         try await run.windowHasKeyboard(true)
-        try await s.step("Press ⌘W over the question: nothing closes") {
+        func nothingCloses(_ title: String, _ action: () throws -> Void) async throws {
+            try await s.step(title, action) {
+                _ = try s.ui.requireDialog(newQuestion, in: window)
+                try run.requireOpen()
+            }
+        }
+        try await nothingCloses("Press ⌘W over the question: nothing closes") {
             try s.user.press("w", .command, in: window)
-        } expect: {
-            _ = try s.ui.requireDialog(newQuestion, in: window)
-            try run.requireOpen()
         }
-
-        try await s.step("Press ⌘J over the question: nothing closes") {
+        try await nothingCloses("Press ⌘J over the question: nothing closes") {
             try s.user.press("j", .command, in: window)
-        } expect: {
-            _ = try s.ui.requireDialog(newQuestion, in: window)
-            try run.requireOpen()
         }
-
-        try await s.step("Click the red button over the question: nothing closes") {
+        try await nothingCloses("Click the red button over the question: nothing closes") {
             try run.clickRed()
-        } expect: {
-            _ = try s.ui.requireDialog(newQuestion, in: window)
-            try run.requireOpen()
         }
-
-        try await s.step("Click the Scratch icon on the rail over the question: nothing closes") {
+        try await nothingCloses("Click the Scratch icon on the rail over the question: nothing closes") {
             try s.user.press(try s.ui.railButton(ScratchStore.name, in: run.window))
-        } expect: {
-            _ = try s.ui.requireDialog(newQuestion, in: window)
-            try run.requireOpen()
         }
         try await run.windowHasKeyboard(false)
 
@@ -281,10 +272,6 @@ extension ScratchScenario {
         )
         try await s.prepare("The user moves the window and makes it smaller") {
             window.setFrame(frame, display: true)
-        }
-        try await s.step("Look at the window: the frame is kept") {
-        } expect: {
-            try run.requireFrame(frame)
         }
         await s.shot("moved-and-resized", of: window)
 

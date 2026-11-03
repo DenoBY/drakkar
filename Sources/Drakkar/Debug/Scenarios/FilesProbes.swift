@@ -207,6 +207,37 @@ extension UIProbe {
 // MARK: - Steps in Files
 
 extension ScenarioContext {
+    /// Makes shop with `file` holding `text`, opens it, then ⌘5 and `file` in the tree; `opened` says what the
+    /// editor has to show besides `text`.
+    func openNewFile(
+        _ file: String,
+        holding text: String,
+        task: String,
+        opened: (NSTextView) throws -> Void
+    ) async throws -> NSWindow {
+        let repo = try await prepare(task) {
+            let repo = try await disk.makeGitRepository("shop")
+            try await disk.commit("Add \(file)", writing: [file: text], in: repo)
+            return repo
+        }
+        let window = try await openProject(repo)
+
+        try await step("Press ⌘5 (Files)") {
+            try user.press("5", .command, in: window)
+        } expect: {
+            _ = try ui.treeRow(file, in: window)
+        }
+
+        try await step("Click \(file) in the tree") {
+            try user.press(try ui.treeRow(file, in: window))
+        } expect: {
+            let editor = try ui.editorText(in: window)
+            try ScenarioCheckFailure.requireEqual(editor.string, text, "the editor's text")
+            try opened(editor)
+        }
+        return window
+    }
+
     /// ⌘5, `file` in the tree, Merge… over it; `opened` says what the open Merge… has to show.
     func openMerge(
         of file: String,

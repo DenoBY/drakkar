@@ -33,6 +33,7 @@ enum AgentStatusScenario {
             "Sources/DrakkarServices/Claude/Hooks/BackgroundTaskOwners.swift",
             "Sources/DrakkarServices/Claude/Hooks/ClaudeHookTranslator.swift",
             "Sources/DrakkarServices/Process/ServerProbe.swift",
+            "Sources/Drakkar/Debug/Scenarios/QuitBusyScenario.swift",
         ).adding(Scenarios.tabs, Scenarios.agentNotices),
         summary:
             "A claude tab out of sight stops with two background agents: 2 agents ● waiting, a blue ring, "
@@ -49,22 +50,7 @@ enum AgentStatusScenario {
             + "for the 3 s monitor its finished background agent a3 armed — 1 agent ● waiting, no Finished; past its "
             + "deadline — done, one Finished"
     ) { s in
-        let repo = try await s.prepare("Make the repository backend on main") {
-            try await s.disk.makeGitRepository("backend")
-        }
-        let window = try await s.openProject(repo)
-        let project = try s.ui.project(at: repo)
-
-        var claudes: [PaneModel] = []
-        for count in 1...2 {
-            try await s.step("Choose File › New Claude Tab (tab \(count))", within: .seconds(30)) {
-                try s.user.choose("File", "New Claude Tab", in: window)
-            } expect: {
-                let pane = try s.runningClaude(in: project)
-                try s.check(!claudes.contains { $0 === pane }, "a new claude pane", got: "the one before")
-                if claudes.count < count { claudes.append(pane) }
-            }
-        }
+        let (repo, window, project, claudes) = try await QuitBusyScenario.twoClaudeTabs(in: "backend", s: s)
         let agent = claudes[0]
         let first = try s.found(project.tab(of: agent), "the first claude tab")
         let second = try s.found(project.tab(of: claudes[1]), "the second claude tab")

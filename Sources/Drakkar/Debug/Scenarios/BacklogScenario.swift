@@ -287,7 +287,7 @@ enum BacklogScenario {
     /// the list clears the filter and the count, #1 stays selected.
     private static func filterByLabel(backlog: BacklogStore, window: NSWindow, s: ScenarioContext) async throws {
         try await s.step("Click the Label filter") {
-            try s.user.press(try chip("Label", in: window, s: s))
+            try s.user.press(try s.ui.filterChip("Label", in: window))
         } expect: {
             for title in ["Any"] + BacklogLabel.allCases.map(\.rawValue) {
                 _ = try s.ui.menuItem(title, in: window)
@@ -306,7 +306,7 @@ enum BacklogScenario {
             try s.check((try? row(2, in: window, s: s)) == nil, "#2 hidden", got: "shown")
             // The selected task hidden, the first one shown takes its place and the card.
             try requireSelected(1, title: bugTitle, in: window, s: s)
-            let label = try chip("Label", in: window, s: s)
+            let label = try s.ui.filterChip("Label", in: window)
             try ScenarioCheckFailure.requireEqual(label.accessibilityValue() as? String, "bug", "the Label filter")
             _ = try s.ui.label("Label:", in: window, inside: label)
             _ = try s.ui.label("bug", in: window, inside: label)
@@ -324,7 +324,7 @@ enum BacklogScenario {
         try await s.step("Press Esc in the list") {
             s.user.pressInFocus("\u{1b}", [], in: window)
         } expect: {
-            let label = try chip("Label", in: window, s: s)
+            let label = try s.ui.filterChip("Label", in: window)
             try ScenarioCheckFailure.requireEqual(label.accessibilityValue() as? String, "Any", "the Label filter")
             _ = try row(2, in: window, s: s)
             try requireSelected(1, title: bugTitle, in: window, s: s)
@@ -582,15 +582,6 @@ enum BacklogScenario {
             let parts = text.components(separatedBy: " of ")
             return parts.count == 2 && parts.allSatisfy { !$0.isEmpty && $0.allSatisfy(\.isNumber) }
         }
-    }
-
-    /// The filter chip `name` over the list: Status, Label or Project.
-    @MainActor
-    private static func chip(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> FilterChip {
-        try s.found(
-            s.ui.views(in: window).lazy.compactMap { $0 as? FilterChip }.first { $0.name == name },
-            "the \(name) filter"
-        )
     }
 
     /// Filter by title or #number over the list.
