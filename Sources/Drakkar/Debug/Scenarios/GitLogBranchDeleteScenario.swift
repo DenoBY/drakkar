@@ -285,10 +285,7 @@ enum GitLogBranchDeleteScenario {
 
     /// Fails unless the Branch filter shows `branch`, or no branch for `nil`.
     static func requireFilter(_ branch: String?, in window: NSWindow, s: ScenarioContext) throws {
-        let chip = try s.found(
-            s.ui.views(in: window).lazy.compactMap { $0 as? FilterChip }.first { $0.name == "Branch" },
-            "the Branch filter"
-        )
+        let chip = try s.ui.filterChip("Branch", in: window)
         let shown = texts(in: chip).filter { $0 != "Branch" && $0 != "Branch:" }
         try s.check(
             branch.map { shown == [$0] } ?? shown.isEmpty,

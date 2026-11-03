@@ -25,9 +25,6 @@ private enum FilterMetrics {
     static let dividerMargin = Scale.length(4)
     static let icon: CGFloat = 13
     static let checkMark: CGFloat = 14
-    /// A nested path row: files 24 in, folders 4.
-    static let folderIndent = Scale.length(4)
-    static let fileIndent = Scale.length(24)
     /// The date range: two fields 26 tall sharing the row, From/To labels above, Apply beside, `padding: 4px 8px 6px`,
     /// the fields under the rows' icons.
     static let rangeFieldHeight = Scale.length(26)

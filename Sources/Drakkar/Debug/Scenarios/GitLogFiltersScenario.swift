@@ -149,10 +149,7 @@ enum GitLogFiltersScenario {
     }
 
     static func chip(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> FilterChip {
-        try s.found(
-            s.ui.views(in: window).lazy.compactMap { $0 as? FilterChip }.first { $0.name == name },
-            "the \(name) filter"
-        )
+        try s.ui.filterChip(name, in: window)
     }
 
     /// The rows of the popover of the filter `name`, as VoiceOver reads them.
