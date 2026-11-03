@@ -3,8 +3,8 @@ import DrakkarCore
 import DrakkarUI
 import Foundation
 
-/// The branch tree and the Branch filter: a double-click adds a branch and never takes one out, a folder only
-/// folds and unfolds, the popover takes a branch out; picked rows next to each other read as one block.
+/// The branch tree and the Branch filter: a click only picks, a double-click adds a branch and never takes one out,
+/// a folder only folds and unfolds, the popover takes a branch out; picked rows next to each other read as one block.
 extension GitLogFiltersScenario {
     private static let alpha = "alpha"
     private static let beta = "beta"
@@ -35,7 +35,12 @@ extension GitLogFiltersScenario {
     }
 
     private static func doubleClicks(in window: NSWindow, s: ScenarioContext) async throws {
-        try await s.step("Double-click \(alpha) in the branch tree") {
+        try await s.step("Click \(alpha) in the branch tree") {
+            try s.user.press(try GitLogBranchDeleteScenario.treeRow(alpha, in: window, s: s))
+        } expect: {
+            try requireLog(filter: nil, picked: [alpha], branches: [alpha, beta, gamma], in: window, s: s)
+        }
+        try await s.step("Double-click \(alpha)") {
             try doubleClick(alpha, in: window, s: s)
         } expect: {
             try requireLog(filter: alpha, picked: [alpha], branches: [alpha], in: window, s: s)
@@ -101,13 +106,13 @@ extension GitLogFiltersScenario {
         try await s.step("Click main in the branch tree") {
             try s.user.press(try GitLogBranchDeleteScenario.treeRow("main", in: window, s: s))
         } expect: {
-            try requireLog(filter: "main", picked: ["main"], branches: [], in: window, s: s)
+            try requireLog(filter: "\(alpha) +1", picked: ["main"], branches: [alpha, gamma], in: window, s: s)
         }
     }
 
     /// Double-clicks the tree's row `name` as the window delivers it: the first click builds the rows again, so
     /// the second goes to the row now at that point.
-    private static func doubleClick(_ name: String, in window: NSWindow, s: ScenarioContext) throws {
+    static func doubleClick(_ name: String, in window: NSWindow, s: ScenarioContext) throws {
         let row = try GitLogBranchDeleteScenario.treeRow(name, in: window, s: s)
         let point = try UIProbe.emptySpot(of: row)
         try s.user.click(at: point, in: window)
@@ -132,7 +137,7 @@ extension GitLogFiltersScenario {
     }
 
     private static func requireLog(
-        filter: String,
+        filter: String?,
         picked: Set<String>,
         branches: Set<String>,
         in window: NSWindow,
@@ -144,7 +149,7 @@ extension GitLogFiltersScenario {
 
     /// Fails unless the Branch chip reads `filter` and the log shows the commits of `branches` and the first one.
     private static func requireFilterAndCommits(
-        _ filter: String,
+        _ filter: String?,
         branches: Set<String>,
         in window: NSWindow,
         s: ScenarioContext

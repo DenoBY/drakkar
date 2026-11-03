@@ -614,20 +614,17 @@ final class GitLogPanel: FlippedView {
         return row
     }
 
-    /// A click on a branch row: picks one branch and filters, ⇧ picks a range, ⌘ adds or removes one.
+    /// A click on a branch row: picks one branch, ⇧ picks a range, ⌘ adds or removes one.
     ///
-    /// A plain click filters the log by the branch, or clears the filter when the log is filtered by it already;
-    /// ⇧ picks the range from the last branch clicked. ⇧ and ⌘ leave the log as it is: picking several is for
-    /// Delete.
+    /// ⇧ picks the range from the last branch clicked. Every click leaves the log as it is: a double-click filters.
     private func click(_ row: BranchTree.Row, modifiers: NSEvent.ModifierFlags) {
-        guard let key = row.key, let ref = row.ref else { return }
+        guard let key = row.key else { return }
         if modifiers.contains(.shift), selection.anchor != nil {
             selection.extend(to: key, shown: tree.shownBranches)
         } else if modifiers.contains(.command) {
             selection.toggle(key)
         } else {
             selection.pick(key)
-            store.clickBranch(LogBranch(ref: ref, project: row.project))
         }
         render()
     }
@@ -1263,13 +1260,13 @@ extension GitLogPanel: NSTextFieldDelegate {
     }
 }
 
-/// The branches column: Local and Remote, folders, branches; a click filters the log.
+/// The branches column: Local and Remote, folders, branches; a click picks a branch, a double-click filters the log.
 package final class BranchTree: FlippedView {
     struct Row: Equatable {
         var title: String
         var depth: Int
         var icon: GitIcon?
-        /// The ref a click filters by.
+        /// The ref a double-click filters by.
         var ref: String?
         /// The project of a folder of several repositories the ref is of.
         var project: String?
@@ -1367,8 +1364,8 @@ package final class BranchTree: FlippedView {
     }
 }
 
-/// The branches picked in the tree for Delete, apart from the Branch filter: a click picks one and filters, a
-/// ⇧-click picks a range and a ⌘-click adds or removes one without touching the log.
+/// The branches picked in the tree for Delete, apart from the Branch filter: a click picks one, a ⇧-click picks a
+/// range and a ⌘-click adds or removes one, all without touching the log.
 ///
 /// Kept as branches rather than rows: the rows are built again on every reload and every fold.
 struct BranchTreeSelection: Equatable {
@@ -1427,7 +1424,7 @@ private final class TreeRowView: ClickableSurface {
     private let icon: GitIconView?
     private let title: TextLabel
     private let detail: TextLabel?
-    /// The ⌃-click opened the menu; its mouse-up must not filter.
+    /// The ⌃-click opened the menu; its mouse-up must not count as a click.
     private var isMenuClick = false
     private let isSelected: Bool
     /// The pointer is over the row: a fainter fill than the selected rows'.
@@ -1530,8 +1527,7 @@ private final class TreeRowView: ClickableSurface {
             return
         }
         guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
-        // A third click counts too: only a click of its own may undo what the double-click did.
-        if event.clickCount > 1, event.modifierFlags.isDisjoint(with: [.shift, .command]), let onDoubleClick {
+        if event.clickCount == 2, event.modifierFlags.isDisjoint(with: [.shift, .command]), let onDoubleClick {
             onDoubleClick()
         } else {
             onPress?(event.modifierFlags)
@@ -1584,7 +1580,8 @@ extension TreeRowView: NSViewToolTipOwner {
         userData data: UnsafeMutableRawPointer?
     ) -> String {
         guard let ref = row.ref else { return "" }
-        return row.project.map { "Show commits of \(ref) in \($0)" } ?? "Show commits of \(ref)"
+        return row.project.map { "Double-click to show commits of \(ref) in \($0)" }
+            ?? "Double-click to show commits of \(ref)"
     }
 }
 

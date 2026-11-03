@@ -17,73 +17,33 @@ struct GitLogBranchFilterTests {
         return (GitLogStore(project: project, services: .fake), harness)
     }
 
-    /// Both clicks of a double-click, as the tree delivers them.
-    private func doubleClick(_ branch: LogBranch, in log: GitLogStore) {
-        log.clickBranch(branch)
-        log.addBranch(branch)
-    }
-
-    @Test("A click filters by the branch alone, and clears the filter when it is the branch filtered by")
-    func click() async {
+    @Test("A double-click adds the branch to the filter, and git reads every branch in it")
+    func adds() async {
         let (log, harness) = await openLog()
-        log.filters.branches = [main, topic]
-        log.clickBranch(main)
+        log.addBranch(main)
         #expect(log.filters.branches == [main])
-        log.clickBranch(main)
-        #expect(log.filters.branches.isEmpty)
-        withExtendedLifetime(harness) {}
-    }
-
-    @Test("A double-click adds the branch to the filter, whatever its first click did")
-    func doubleClickAdds() async {
-        let (log, harness) = await openLog()
-        doubleClick(main, in: log)
-        #expect(log.filters.branches == [main])
-        doubleClick(topic, in: log)
+        log.addBranch(topic)
         #expect(log.filters.branches == [main, topic])
         #expect(GitLogStore.query(for: log.filters.gitSide, now: Date()).scope == .revisions(["main", "topic"]))
         withExtendedLifetime(harness) {}
     }
 
     @Test("A double-click on a branch in the filter leaves the filter as it was")
-    func doubleClickKeeps() async {
+    func keeps() async {
         let (log, harness) = await openLog()
-        log.filters.branches = [main]
-        doubleClick(main, in: log)
-        #expect(log.filters.branches == [main])
         log.filters.branches = [main, topic]
-        doubleClick(topic, in: log)
-        #expect(log.filters.branches == [main, topic])
-        // A third click arrives as one more add.
         log.addBranch(topic)
         #expect(log.filters.branches == [main, topic])
         withExtendedLifetime(harness) {}
     }
 
     @Test("A double-click touches the branch filter alone")
-    func doubleClickLeavesOtherFilters() async {
+    func leavesOtherFilters() async {
         let (log, harness) = await openLog()
-        log.filters.branches = [main]
         log.filters.author = "anna"
-        doubleClick(topic, in: log)
-        #expect(log.filters.branches == [main, topic])
-        #expect(log.filters.author == "anna")
-        withExtendedLifetime(harness) {}
-    }
-
-    @Test("A click is taken back only by a double-click on its branch while the filter is what the click left")
-    func staleClick() async {
-        let (log, harness) = await openLog()
-        log.filters.branches = [extra]
-        log.clickBranch(main)
-        log.filters.branches = [topic]
-        log.addBranch(main)
-        #expect(log.filters.branches == [topic, main])
-
-        log.filters.branches = [extra]
-        log.clickBranch(main)
         log.addBranch(topic)
-        #expect(log.filters.branches == [main, topic])
+        #expect(log.filters.branches == [topic])
+        #expect(log.filters.author == "anna")
         withExtendedLifetime(harness) {}
     }
 
@@ -92,11 +52,11 @@ struct GitLogBranchFilterTests {
         let (log, harness) = await openLog()
         let web = LogBranch(ref: "main", project: "web")
         let api = LogBranch(ref: "main", project: "api")
-        doubleClick(web, in: log)
-        doubleClick(api, in: log)
+        log.addBranch(web)
+        log.addBranch(api)
         #expect(log.filters.branches == [web, api])
         log.filters.branches = [main]
-        doubleClick(web, in: log)
+        log.addBranch(web)
         #expect(log.filters.branches == [main])
 
         var filters = LogFilters()

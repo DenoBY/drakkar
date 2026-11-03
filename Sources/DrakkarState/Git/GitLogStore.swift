@@ -124,8 +124,6 @@ package final class GitLogStore {
     /// The repositories of a folder of several with commits, each with its branches; empty for one repository,
     /// whose branches are ``refs``.
     package internal(set) var projects: [LogProject] = []
-    /// The last plain click on a branch of the tree, which the second click of a double-click takes back.
-    var lastBranchClick: BranchClick?
     /// Commits read of each project of a folder of several, by name, for the Project filter.
     package internal(set) var projectCounts: [String: Int] = [:]
     /// Commits shown, newest first.

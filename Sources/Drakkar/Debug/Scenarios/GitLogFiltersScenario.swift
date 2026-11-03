@@ -24,8 +24,8 @@ enum GitLogFiltersScenario {
         ),
         summary:
             "Git log filters: Esc clears the search, Esc again leaves it; Branch lists, narrows and picks a branch; "
-            + "Paths checks a file and stays open; a double-click in the branch tree adds a branch to the filter, "
-            + "picked rows read as one block"
+            + "Paths checks a file and stays open; a click in the branch tree picks, a double-click adds a branch to "
+            + "the filter, picked rows read as one block"
     ) { s in
         let repo = try await s.prepare("Make the repository shop with the branch \(branch)") {
             let repo = try await s.disk.makeGitRepository("shop")
