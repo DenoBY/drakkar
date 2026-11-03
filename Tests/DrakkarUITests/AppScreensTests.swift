@@ -68,13 +68,14 @@ struct AppScreensTests {
     @Test("Quit Drakkar? fits the Scratch window at its smallest")
     func quitQuestionFitsScratch() throws {
         let window = OffscreenWindow(size: ScratchWindowFrame.minimumSize)
+        let dontAsk = Checkbox("Don't ask again", isOn: false)
         let place = BusyPlace(project: "Scratch", name: "Scratch", kind: .scratch, agents: 1, status: .working)
         let confirmation = BusyAgentsDialog(
             title: "Quit Drakkar?",
             consequence: "Quitting stops them; their sessions can be resumed later.",
             places: [place],
             action: "Quit",
-            extra: [Checkbox("Don't ask again", isOn: false)]
+            extra: [dontAsk]
         )
         let dialog = confirmation.dialog
         dialog.show(in: window)
@@ -84,6 +85,9 @@ struct AppScreensTests {
         #expect(host.bounds.contains(dialog.frame))
         let quit = dialog.convert(confirmation.confirm.frame, from: confirmation.confirm.superview)
         #expect(dialog.bounds.contains(quit))
+        // The body is taller than the card leaves it: it scrolls, and scrolled to its end the box is whole.
+        dialog.reveal(dontAsk)
+        #expect(dontAsk.visibleRect.contains(dontAsk.bounds))
     }
 
     @Test("⇧⌘O opens Open file")

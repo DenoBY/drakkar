@@ -105,7 +105,8 @@ extension ScratchScenario {
         await s.shot("after-new-project", of: scratchWindow)
     }
 
-    /// With no other window, a question about the whole app comes over the window, and it fits at its smallest.
+    /// With no other window, a question about the whole app comes over the window; at its smallest the card and its
+    /// buttons fit and the body scrolls.
     private static func questionOverTheWindowAlone(_ run: ScratchRun) async throws {
         let (s, scratchWindow) = (run.s, run.scratchWindow)
         let agent = try run.agent()
@@ -128,17 +129,44 @@ extension ScratchScenario {
             try s.ui.requireDialogFits(dialog, in: scratchWindow)
         }
         await s.shot("quit-over-smallest", of: scratchWindow)
+        try await dontAskAgainIsReachable(run)
         try await s.step("Click Cancel") {
             let dialog = try s.ui.requireDialog(QuitBusyScenario.question, in: scratchWindow)
             try s.user.press(try s.ui.button("Cancel", in: scratchWindow, inside: dialog))
         } expect: {
             let open = s.ui.dialog(QuitBusyScenario.question, in: scratchWindow) != nil
             try s.check(!open, "the question closed", got: "open")
+            let asks = s.app.store.settings.askBeforeQuitWhileWorking
+            try s.check(asks, "Cancel keeps asking before a quit", got: "the box was kept")
             try s.requireTyping(into: agent, in: scratchWindow)
         }
         try await s.prepare("The agent ends its turn; the user makes the window large again") {
             run.send(.stop, from: agent)
             scratchWindow.setFrame(frame, display: true)
+        }
+    }
+
+    /// The wheel brings "Don't ask again" whole in a body taller than the smallest window leaves it, and a press takes.
+    ///
+    /// Cancel, right after this step, must then keep asking.
+    private static func dontAskAgainIsReachable(_ run: ScratchRun) async throws {
+        let (s, scratchWindow) = (run.s, run.scratchWindow)
+        func dontAsk() throws -> Checkbox {
+            let dialog = try s.ui.requireDialog(QuitBusyScenario.question, in: scratchWindow)
+            let boxes = UIProbe.subtree(dialog).compactMap { $0 as? Checkbox }
+            return try s.found(boxes.first, "“Don't ask again” in the question")
+        }
+        try await s.step("Scroll the body of the question with the wheel: “Don't ask again” whole") {
+            let body = try s.found(try dontAsk().enclosingScrollView, "the question's body")
+            try s.user.scrollWheel(over: body, lines: -10)
+        } expect: {
+            try UIProbe.requireWhole(try dontAsk(), "“Don't ask again”")
+        }
+        await s.shot("quit-over-smallest-scrolled", of: scratchWindow)
+        try await s.step("Click “Don't ask again”") {
+            try s.user.press(try dontAsk())
+        } expect: {
+            try s.check(try dontAsk().isOn, "the box on", got: "off")
         }
     }
 
