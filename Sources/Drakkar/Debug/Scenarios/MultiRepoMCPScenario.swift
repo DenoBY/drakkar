@@ -59,6 +59,7 @@ enum MultiRepoMCPScenario {
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Try.swift",
             "Sources/DrakkarState/Project/ProjectStore+GroupSetup.swift",
             "Scripts/fake-claude.sh",
+            "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario.swift",
         ).adding(Scenarios.notices, Scenarios.tabs),
         summary:
             "claude in a folder of api, web and infra: create_workspaces naming a project the folder lacks is "

@@ -249,10 +249,7 @@ extension WorkspaceSettingsScenario {
             try s.user.press("1", .command, in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
-            let more = s.ui.views(in: window).compactMap { $0 as? ChromeButton }.first {
-                $0.toolTip == "Shell or options"
-            }
-            _ = try s.found(more, "the ▾ of New workspace")
+            _ = try moreButton(in: window, s: s)
         }
         try await openSheet(window: window, s: s) {
             for path in [ownFile, agentFile] { try requireMode(.sync, of: try copyRow(path, in: window, s: s), path) }
@@ -440,14 +437,7 @@ extension WorkspaceSettingsScenario {
         s: ScenarioContext,
         sheet: () async throws -> Void
     ) async throws {
-        try await s.step("Click ▾ next to New workspace") {
-            let more = s.ui.views(in: window).compactMap { $0 as? ChromeButton }.first {
-                $0.toolTip == "Shell or options"
-            }
-            try s.user.press(try s.found(more, "the ▾ of New workspace"))
-        } expect: {
-            _ = try s.ui.menuItem("Workspace settings…", in: window)
-        }
+        try await clickMore(in: window, s: s)
         try await s.step("Click Workspace settings…") {
             try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
         } expect: {

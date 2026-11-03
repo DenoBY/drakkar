@@ -33,6 +33,7 @@ enum TeardownAtPurgeScenario {
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsSheet.swift",
             "Sources/DrakkarUI/WorkspaceSettings/SettingsRowParts.swift",
             "Sources/DrakkarUI/WorkspaceSettings/RunSetupDialog.swift",
+            "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario.swift",
         ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "Delete a workspace whose teardown fails: ws-1 deleted with Undo; after Undo the teardown runs in the "
@@ -137,7 +138,7 @@ enum TeardownAtPurgeScenario {
         }
 
         try await s.step("Open Workspace settings") {
-            try s.user.press(try moreButton(in: window, s: s))
+            try s.user.press(try WorkspaceSettingsScenario.moreButton(in: window, s: s))
         } expect: {
             _ = try s.ui.menuItem("Workspace settings…", in: window)
         }
@@ -238,12 +239,6 @@ enum TeardownAtPurgeScenario {
         let ids = (try? FileManager.default.contentsOfDirectory(atPath: commonDir.path(percentEncoded: false))) ?? []
         let marks = ids.map { commonDir.appending(path: "\($0)/\(TrashedWorktree.markFileName)") }.filter(s.disk.exists)
         return try marks.first.map { try s.disk.trashedFolder(marked: $0) }
-    }
-
-    /// The ▾ next to New workspace, whose menu has Workspace settings….
-    private static func moreButton(in window: NSWindow, s: ScenarioContext) throws -> NSView {
-        let more = s.ui.views(in: window).compactMap { $0 as? ChromeButton }.first { $0.toolTip == "Shell or options" }
-        return try s.found(more, "the ▾ of New workspace")
     }
 
     /// The row of `name` under Teardown failed, where a right click opens its menu.

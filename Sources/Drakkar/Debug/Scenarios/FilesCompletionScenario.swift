@@ -34,6 +34,7 @@ enum FilesCompletionScenario {
             "Sources/DrakkarCore/LSP/LSPFeatureTypes.swift",
             "Sources/DrakkarCore/LSP/CompletionRanking.swift",
             "Sources/DrakkarServices/LSP/LanguageServer.swift",
+            "Sources/Drakkar/Debug/Scenarios/LanguageServerScenario.swift",
         ),
         summary:
             "Completion: selecting a row fills its detail from completionItem/resolve; a row left drops its answer, "
@@ -335,25 +336,7 @@ enum FilesCompletionScenario {
         docs = {}
 
 
-        def read():
-            headers = {}
-            while True:
-                line = sys.stdin.buffer.readline()
-                if not line:
-                    return None
-                line = line.strip()
-                if not line:
-                    break
-                name, _, value = line.partition(b':')
-                headers[name.strip().lower()] = value.strip()
-            return json.loads(sys.stdin.buffer.read(int(headers[b'content-length'])))
-
-
-        def send(message):
-            message['jsonrpc'] = '2.0'
-            body = json.dumps(message).encode('utf-8')
-            sys.stdout.buffer.write(b'Content-Length: %d\r\n\r\n' % len(body) + body)
-            sys.stdout.buffer.flush()
+        \#(LanguageServerScenario.pythonRPC)
 
 
         def note(text):
@@ -361,13 +344,7 @@ enum FilesCompletionScenario {
                 log.write(text + '\n')
 
 
-        while True:
-            message = read()
-            if message is None:
-                break
-            method = message.get('method')
-            ident = message.get('id')
-            params = message.get('params') or {}
+        \#(LanguageServerScenario.pythonLoopHead)
             if method == 'initialize':
                 send({'id': ident, 'result': {'capabilities': {
                     'textDocumentSync': {'openClose': True, 'change': 1},
@@ -412,11 +389,6 @@ enum FilesCompletionScenario {
                     params['additionalTextEdits'] = [IMPORT]
                 note('answered ' + label)
                 send({'id': ident, 'result': params})
-            elif method == 'shutdown':
-                send({'id': ident, 'result': None})
-            elif method == 'exit':
-                break
-            elif ident is not None and method is not None:
-                send({'id': ident, 'error': {'code': -32601, 'message': method + ' not supported'}})
+        \#(LanguageServerScenario.pythonLoopTail)
         """#
 }

@@ -245,28 +245,40 @@ enum AgentFilesScenario {
     static let workspaces = "# Shop\n\n## Tests\n- Run the tests on save.\n"
     static let settled = "# Shop\n\n## Tests\n- Run the tests on save and in CI.\n"
 
-    /// A workspace merged into main with git in a terminal while main's lines still sit between conflict
-    /// markers in its `CLAUDE.md`: main keeps its own, Review says why without Update project, and once
-    /// claude settles the markers Carry synced files takes the file.
-    private static func markersStayOut(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext)
-        async throws
-    {
+    /// ⌘1, then ⌘N: a new workspace whose agent files are synced. `ready` adds what ⌘N still waits for and
+    /// makes what the caller keeps.
+    private static func newSyncedWorkspace<Value>(
+        window: NSWindow,
+        project: ProjectStore,
+        s: ScenarioContext,
+        found: String = "the new workspace",
+        ready: (WorkspaceModel) throws -> Value
+    ) async throws -> Value {
         try await s.step("Press ⌘1 (Workspaces)") {
             try s.user.press("1", .command, in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
         }
         let known = Set(project.workspaces.map(\.path))
-        var workspace: WorkspaceModel?
+        var kept: Value?
         try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
             try s.user.press("n", .command, in: window)
         } expect: {
             let fresh = project.workspaces.first { !known.contains($0.path) && s.disk.exists($0.path) }
             let made = try s.found(fresh, "a new workspace", got: "none")
             try s.check(made.syncsAgentFiles, "its own agent files, synced", got: "not synced yet")
-            workspace = made
+            kept = try ready(made)
         }
-        let made = try s.found(workspace, "the new workspace")
+        return try s.found(kept, found)
+    }
+
+    /// A workspace merged into main with git in a terminal while main's lines still sit between conflict
+    /// markers in its `CLAUDE.md`: main keeps its own, Review says why without Update project, and once
+    /// claude settles the markers Carry synced files takes the file.
+    private static func markersStayOut(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext)
+        async throws
+    {
+        let made = try await newSyncedWorkspace(window: window, project: project, s: s) { $0 }
         let main = try await s.disk.currentBranch(of: repo)
         try await s.prepare("main and claude in \(made.name) change one line of \(file); main merged in a terminal") {
             try s.disk.write(mains, to: file, in: repo)
@@ -400,22 +412,7 @@ enum AgentFilesScenario {
     /// A workspace whose agent files record cannot be read: the SYNCED FILES row says `could not be read`
     /// and a click does not open it.
     private static func recordUnread(window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws {
-        try await s.step("Press ⌘1 (Workspaces)") {
-            try s.user.press("1", .command, in: window)
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
-        }
-        let known = Set(project.workspaces.map(\.path))
-        var workspace: WorkspaceModel?
-        try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
-            try s.user.press("n", .command, in: window)
-        } expect: {
-            let fresh = project.workspaces.first { !known.contains($0.path) && s.disk.exists($0.path) }
-            let made = try s.found(fresh, "a new workspace", got: "none")
-            try s.check(made.syncsAgentFiles, "its own agent files, synced", got: "not synced yet")
-            workspace = made
-        }
-        let made = try s.found(workspace, "the new workspace")
+        let made = try await newSyncedWorkspace(window: window, project: project, s: s) { $0 }
         try await s.prepare("claude in \(made.name) edits \(file); its agent files record gets spoilt") {
             try s.disk.write(editedAgain, to: file, in: made.path)
             let gitdir = try await s.disk.git(["rev-parse", "--absolute-git-dir"], in: made.path)
@@ -456,22 +453,7 @@ enum AgentFilesScenario {
     private static func linkRefused(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext)
         async throws
     {
-        try await s.step("Press ⌘1 (Workspaces)") {
-            try s.user.press("1", .command, in: window)
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
-        }
-        let known = Set(project.workspaces.map(\.path))
-        var workspace: WorkspaceModel?
-        try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
-            try s.user.press("n", .command, in: window)
-        } expect: {
-            let fresh = project.workspaces.first { !known.contains($0.path) && s.disk.exists($0.path) }
-            let made = try s.found(fresh, "a new workspace", got: "none")
-            try s.check(made.syncsAgentFiles, "its own agent files, synced", got: "not synced yet")
-            workspace = made
-        }
-        let made = try s.found(workspace, "the new workspace")
+        let made = try await newSyncedWorkspace(window: window, project: project, s: s) { $0 }
         let main = try await s.disk.currentBranch(of: repo)
         try await s.prepare("claude in \(made.name) puts a link to main's .claude in place of its own and commits it") {
             let link = made.path.appending(path: ".claude", directoryHint: .notDirectory)
@@ -525,24 +507,11 @@ enum AgentFilesScenario {
     private static func elsewhereLost(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext)
         async throws
     {
-        try await s.step("Press ⌘1 (Workspaces)") {
-            try s.user.press("1", .command, in: window)
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
-        }
-        let known = Set(project.workspaces.map(\.path))
-        var workspace: WorkspaceModel?
-        try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
-            try s.user.press("n", .command, in: window)
-        } expect: {
-            let fresh = project.workspaces.first { !known.contains($0.path) && s.disk.exists($0.path) }
-            let made = try s.found(fresh, "a new workspace", got: "none")
-            try s.check(made.syncsAgentFiles, "its own agent files, synced", got: "not synced yet")
+        let made = try await newSyncedWorkspace(window: window, project: project, s: s) { made in
             let row = try s.ui.workspaceRow(made.name, in: window)
             try s.check(UIProbe.isOnScreen(row), "the \(made.name) row laid out", got: "not yet")
-            workspace = made
+            return made
         }
-        let made = try s.found(workspace, "the new workspace")
         try await s.prepare("claude in \(made.name) edits the skill; its agent files record names another base") {
             try s.disk.write("Build it twice.\n", to: skill, in: made.path)
             let other = repo.deletingLastPathComponent().appending(path: "other-parent", directoryHint: .isDirectory)
@@ -634,24 +603,16 @@ enum AgentFilesScenario {
     private static func askToSettleSynced(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext)
         async throws
     {
-        try await s.step("Press ⌘1 (Workspaces)") {
-            try s.user.press("1", .command, in: window)
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
-        }
-        let known = Set(project.workspaces.map(\.path))
-        var started: (workspace: WorkspaceModel, pane: PaneModel)?
-        try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
-            try s.user.press("n", .command, in: window)
-        } expect: {
-            let fresh = project.workspaces.first { !known.contains($0.path) && s.disk.exists($0.path) }
-            let made = try s.found(fresh, "a new workspace", got: "none")
-            try s.check(made.syncsAgentFiles, "its own agent files, synced", got: "not synced yet")
+        let (made, pane) = try await newSyncedWorkspace(
+            window: window,
+            project: project,
+            s: s,
+            found: "the new workspace and its claude"
+        ) { made in
             let tab = try s.found(project.activeTab, "an active tab")
             try s.check(project.workspace(of: tab) === made, "the workspace's tab in front", got: "another tab")
-            started = (made, try s.runningClaude(in: project))
+            return (made, try s.runningClaude(in: project))
         }
-        let (made, pane) = try s.found(started, "the new workspace and its claude")
         let main = try await s.disk.currentBranch(of: repo)
         let head = try await s.prepare("main and claude in \(made.name) change one line of \(file); claude commits") {
             try s.disk.write(mainsRule, to: file, in: repo)

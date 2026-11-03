@@ -143,16 +143,7 @@ enum FilesEditorScenario {
             try ScenarioCheckFailure.requireEqual(editor.string, notesText, "the editor's text")
         }
 
-        try await s.step("Press Return to go into the editor") {
-            s.user.type("\n", in: window)
-        } expect: {
-            let editor = try s.ui.editorText(in: window)
-            try s.check(
-                window.firstResponder === editor,
-                "the editor focused",
-                got: "\(s.ui.focus(in: window)) focused"
-            )
-        }
+        try await s.pressReturnIntoEditor(in: window)
 
         var edited = ""
         try await s.step("Type “\(typed)”") {

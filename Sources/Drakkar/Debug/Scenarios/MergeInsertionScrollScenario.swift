@@ -64,34 +64,18 @@ enum MergeInsertionScrollScenario {
         let project = try s.ui.project(at: repo)
         let title = "Merge \(file)"
 
-        try await s.step("Press ⌘5 (Files)") {
-            try s.user.press("5", .command, in: window)
-        } expect: {
-            try s.check(project.mode == .files, "the Files mode", got: "\(project.mode)")
-            _ = try treeRow(in: window, s: s)
-        }
-
-        try await s.step("Click \(file) in the tree") {
-            try s.user.press(try treeRow(in: window, s: s))
-        } expect: {
-            _ = try s.ui.button("Merge…", in: window)
-        }
-
-        try await s.step("Click Merge… over the file", within: .seconds(30)) {
-            try s.user.press(try s.ui.button("Merge…", in: window))
-        } expect: {
-            let editor = try s.ui.requireDialog(title, in: window)
-            _ = try control("Expand unchanged", in: editor, s: s)
+        try await s.openMerge(of: file, project: project, in: window) { editor in
+            _ = try s.ui.mergeControl("Expand unchanged", in: editor)
             let rows = try Rows(in: editor, s: s)
             try s.check(window.firstResponder === rows.code, "the keyboard in the Result", got: "elsewhere")
         }
 
         try await s.step("Click Expand unchanged") {
             let editor = try s.ui.requireDialog(title, in: window)
-            try s.user.press(try control("Expand unchanged", in: editor, s: s))
+            try s.user.press(try s.ui.mergeControl("Expand unchanged", in: editor))
         } expect: {
             let editor = try s.ui.requireDialog(title, in: window)
-            _ = try control("Collapse unchanged", in: editor, s: s)
+            _ = try s.ui.mergeControl("Collapse unchanged", in: editor)
             let rows = try Rows(in: editor, s: s)
             try ScenarioCheckFailure.requireEqual(rows.axis, 0, "the rows scrolled")
             try ScenarioCheckFailure.requireEqual(rows.resultOffset, 0, "the Result's rows scrolled")
@@ -205,21 +189,6 @@ enum MergeInsertionScrollScenario {
     /// The file's contents made of `lines`.
     private static func text(_ lines: [String]) -> String {
         lines.joined(separator: "\n") + "\n"
-    }
-
-    /// The tree row of the file, whatever status follows its name.
-    private static func treeRow(in window: NSWindow, s: ScenarioContext) throws -> NSView {
-        let row = s.ui.treeRows(in: window).first { $0.accessibilityLabel()?.hasPrefix(file) == true }
-        return try s.found(row, "a tree row \(file)", got: s.ui.treeRowNames(in: window).joined(separator: " | "))
-    }
-
-    /// The control VoiceOver calls `label` in Merge…, such as Expand unchanged in its toolbar.
-    private static func control(_ label: String, in editor: NSView, s: ScenarioContext) throws -> NSControl {
-        let found = UIProbe.subtree(editor).compactMap { $0 as? NSControl }.first { view in
-            UIProbe.isOnScreen(view) && view.accessibilityLabel() == label
-        }
-        let labels = UIProbe.subtree(editor).compactMap { $0 as? NSControl }.compactMap { $0.accessibilityLabel() }
-        return try s.found(found, "“\(label)” in Merge…", got: labels.joined(separator: " | "))
     }
 
     /// The rows of Merge…: the scrolled document and the Result's code view in it.

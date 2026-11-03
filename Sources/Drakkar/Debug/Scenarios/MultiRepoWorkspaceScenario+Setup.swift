@@ -62,14 +62,7 @@ extension MultiRepoWorkspaceScenario {
             s.ui.exposeSwiftUIAccessibility()
         }
 
-        try await s.step("Click ▾ next to New workspace") {
-            let more = s.ui.views(in: window).compactMap { $0 as? ChromeButton }.first {
-                $0.toolTip == "Shell or options"
-            }
-            try s.user.press(try s.found(more, "the ▾ of New workspace"))
-        } expect: {
-            _ = try s.ui.menuItem("Workspace settings…", in: window)
-        }
+        try await WorkspaceSettingsScenario.clickMore(in: window, s: s)
         try await s.step("Click Workspace settings…") {
             try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
         } expect: {
@@ -296,18 +289,7 @@ extension MultiRepoWorkspaceScenario {
                 try s.check(row.accessibilityValue() as? Bool == true, "\(project) checked", got: "not checked")
             }
         }
-        try await s.step("Type \(name) as the branch name") {
-            let dialog = try s.ui.requireDialog(title, in: window)
-            let field = try s.found(
-                UIProbe.subtree(dialog).compactMap { $0 as? FieldBox }.first,
-                "the branch name field"
-            )
-            try s.user.focus(field.field)
-            s.user.type(name, in: window)
-        } expect: {
-            let dialog = try s.ui.requireDialog(title, in: window)
-            let create = try s.ui.button("Create workspace", in: window, inside: dialog)
-            try s.check(create.isEnabled, "Create workspace on", got: "off")
+        try await typeBranchName(name, title: title, in: window, s: s) { dialog in
             // Both have a setup now: neither row says “· no setup”.
             let marks = UIProbe.subtree(dialog).filter {
                 !$0.isHiddenOrHasHiddenAncestor && $0.accessibilityLabel()?.hasPrefix("No setup") == true

@@ -193,7 +193,7 @@ enum ResolveMyselfScenario {
             }
             // The result starts from the version both sides changed.
             try ScenarioCheckFailure.requireEqual(
-                try result(in: editor, s: s),
+                try s.ui.mergeResult(in: editor),
                 String(lines([:]).dropLast()),
                 "the Result"
             )
@@ -207,7 +207,7 @@ enum ResolveMyselfScenario {
         } expect: {
             let editor = try s.ui.requireDialog("Merge \(checkout)", in: window)
             _ = try s.ui.label("1 conflict left", in: window, inside: editor)
-            let text = try result(in: editor, s: s)
+            let text = try s.ui.mergeResult(in: editor)
             try s.check(
                 text.contains("step 1: cart with coupons") && text.contains("step 9: thanks")
                     && text.contains("step 5: review\n"),
@@ -231,7 +231,7 @@ enum ResolveMyselfScenario {
             _ = try s.ui.label("1 conflict left", in: window, inside: editor)
             ignore = try s.ui.mergeRightSideWaiting(in: editor)
             try ScenarioCheckFailure.requireEqual(
-                try result(in: editor, s: s),
+                try s.ui.mergeResult(in: editor),
                 String(mergedCheckout.dropLast()),
                 "the Result"
             )
@@ -243,7 +243,7 @@ enum ResolveMyselfScenario {
             let editor = try s.ui.requireDialog("Merge \(checkout)", in: window)
             _ = try s.ui.label("All changes resolved", in: window, inside: editor)
             try ScenarioCheckFailure.requireEqual(
-                try result(in: editor, s: s),
+                try s.ui.mergeResult(in: editor),
                 String(mergedCheckout.dropLast()),
                 "the Result"
             )
@@ -560,12 +560,6 @@ enum ResolveMyselfScenario {
             view is NSControl && UIProbe.isOnScreen(view) && view.accessibilityLabel() == label
         }
         return try s.found(found, "“\(label)” in \(UIProbe.name(of: dialog))")
-    }
-
-    /// The text of Merge…'s Result: its one editable column.
-    private static func result(in editor: NSView, s: ScenarioContext) throws -> String {
-        let text = UIProbe.subtree(editor).compactMap { $0 as? NSTextView }.first(where: \.isEditable)
-        return try s.found(text, "the Result column").string
     }
 
     /// Fails unless the strip of Conflicts reads that the rebase stopped at commit `step` of `total`, on the

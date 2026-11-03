@@ -367,16 +367,7 @@ enum LanguageServerScenario {
         }
 
         // The server marks the whole declaration; the editor fades only the name it declares.
-        try await s.step("Press Return to go into the editor") {
-            s.user.type("\n", in: window)
-        } expect: {
-            let editor = try s.ui.editorText(in: window)
-            try s.check(
-                window.firstResponder === editor,
-                "the editor focused",
-                got: "\(s.ui.focus(in: window)) focused"
-            )
-        }
+        try await s.pressReturnIntoEditor(in: window)
 
         try await s.step("Go to the end of “LOCK_NOWAIT = 0;” and type a private constant nothing uses") {
             s.user.pressInFocus(String(Arrow.up), .command, in: window)
@@ -528,6 +519,50 @@ enum LanguageServerScenario {
             .write(to: support.appending(path: "lsp.json"))
     }
 
+    /// The part of a Python language server stand-in that speaks JSON-RPC: `read()` and `send(message)`.
+    static let pythonRPC = #"""
+        def read():
+            headers = {}
+            while True:
+                line = sys.stdin.buffer.readline()
+                if not line:
+                    return None
+                line = line.strip()
+                if not line:
+                    break
+                name, _, value = line.partition(b':')
+                headers[name.strip().lower()] = value.strip()
+            return json.loads(sys.stdin.buffer.read(int(headers[b'content-length'])))
+
+
+        def send(message):
+            message['jsonrpc'] = '2.0'
+            body = json.dumps(message).encode('utf-8')
+            sys.stdout.buffer.write(b'Content-Length: %d\r\n\r\n' % len(body) + body)
+            sys.stdout.buffer.flush()
+        """#
+
+    /// The head of a stand-in's main loop, `method`, `ident` and `params` in hand; `if method == …` follows.
+    static let pythonLoopHead = #"""
+        while True:
+            message = read()
+            if message is None:
+                break
+            method = message.get('method')
+            ident = message.get('id')
+            params = message.get('params') or {}
+        """#
+
+    /// The end of a stand-in's main loop: shutdown, exit and a refusal of what it does not know.
+    static let pythonLoopTail = #"""
+            elif method == 'shutdown':
+                send({'id': ident, 'result': None})
+            elif method == 'exit':
+                break
+            elif ident is not None and method is not None:
+                send({'id': ident, 'error': {'code': -32601, 'message': method + ' not supported'}})
+        """#
+
     /// A language server in a few lines.
     ///
     /// It starts, answers every definition with `greet` on line 2 of the same file, colours every word
@@ -550,25 +585,7 @@ enum LanguageServerScenario {
         coloured = False
 
 
-        def read():
-            headers = {}
-            while True:
-                line = sys.stdin.buffer.readline()
-                if not line:
-                    return None
-                line = line.strip()
-                if not line:
-                    break
-                name, _, value = line.partition(b':')
-                headers[name.strip().lower()] = value.strip()
-            return json.loads(sys.stdin.buffer.read(int(headers[b'content-length'])))
-
-
-        def send(message):
-            message['jsonrpc'] = '2.0'
-            body = json.dumps(message).encode('utf-8')
-            sys.stdout.buffer.write(b'Content-Length: %d\r\n\r\n' % len(body) + body)
-            sys.stdout.buffer.flush()
+        \#(pythonRPC)
 
 
         def spans(text, pattern):
@@ -665,13 +682,7 @@ enum LanguageServerScenario {
             return {'changes': changes}
 
 
-        while True:
-            message = read()
-            if message is None:
-                break
-            method = message.get('method')
-            ident = message.get('id')
-            params = message.get('params') or {}
+        \#(pythonLoopHead)
             if method == 'initialize':
                 capabilities = {
                     'textDocumentSync': {'openClose': True, 'change': 1},
@@ -718,12 +729,7 @@ enum LanguageServerScenario {
             elif method == 'textDocument/definition':
                 place = {'start': {'line': 1, 'character': 4}, 'end': {'line': 1, 'character': 9}}
                 send({'id': ident, 'result': [{'uri': params['textDocument']['uri'], 'range': place}]})
-            elif method == 'shutdown':
-                send({'id': ident, 'result': None})
-            elif method == 'exit':
-                break
-            elif ident is not None and method is not None:
-                send({'id': ident, 'error': {'code': -32601, 'message': method + ' not supported'}})
+        \#(pythonLoopTail)
         """#
 }
 

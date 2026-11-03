@@ -61,6 +61,7 @@ enum MultiRepoScenario {
             "Sources/DrakkarUI/Git/GitLogFilters.swift",
             "Sources/DrakkarUI/Git/GitLogTable.swift",
             "Scripts/fake-claude.sh",
+            "Sources/Drakkar/Debug/Scenarios/MultiRepoWorkspaceScenario.swift",
         ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "A folder without git holding api, web and infra: YOUR FOLDER reads 3 projects; ⌘N checks api and web, "
@@ -158,18 +159,7 @@ enum MultiRepoScenario {
             }
         }
 
-        try await s.step("Type \(name) as the branch name") {
-            let dialog = try s.ui.requireDialog(title, in: window)
-            let field = try s.found(
-                UIProbe.subtree(dialog).compactMap { $0 as? FieldBox }.first,
-                "the branch name field"
-            )
-            try s.user.focus(field.field)
-            s.user.type(name, in: window)
-        } expect: {
-            let dialog = try s.ui.requireDialog(title, in: window)
-            let create = try s.ui.button("Create workspace", in: window, inside: dialog)
-            try s.check(create.isEnabled, "Create workspace on", got: "off")
+        try await MultiRepoWorkspaceScenario.typeBranchName(name, title: title, in: window, s: s) { dialog in
             // Folder is the workspace's path alone; api and web, checked without a setup, say so in their rows.
             _ = try s.ui.label("Folder", in: window, inside: dialog)
             let texts = UIProbe.subtree(dialog).filter { !$0.isHiddenOrHasHiddenAncestor }

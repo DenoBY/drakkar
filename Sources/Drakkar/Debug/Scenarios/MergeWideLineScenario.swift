@@ -42,23 +42,7 @@ enum MergeWideLineScenario {
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
 
-        try await s.step("Press ⌘5 (Files)") {
-            try s.user.press("5", .command, in: window)
-        } expect: {
-            try s.check(project.mode == .files, "the Files mode", got: "\(project.mode)")
-            _ = try treeRow(in: window, s: s)
-        }
-
-        try await s.step("Click \(file) in the tree") {
-            try s.user.press(try treeRow(in: window, s: s))
-        } expect: {
-            _ = try s.ui.button("Merge…", in: window)
-        }
-
-        try await s.step("Click Merge… over the file", within: .seconds(30)) {
-            try s.user.press(try s.ui.button("Merge…", in: window))
-        } expect: {
-            let editor = try s.ui.requireDialog("Merge \(file)", in: window)
+        try await s.openMerge(of: file, project: project, in: window) { editor in
             _ = try s.ui.label("1 change · 1 conflict", in: window, inside: editor)
             let rows = try Rows(in: editor, s: s)
             try s.check(rows.offset == 0, "the code at the line's start", got: "\(rows.offset) points sideways")
@@ -109,12 +93,6 @@ enum MergeWideLineScenario {
         } expect: {
             try s.check(s.ui.dialog("Merge \(file)", in: window) == nil, "Merge… closed", got: "still open")
         }
-    }
-
-    /// The tree row of the file, whatever status follows its name.
-    private static func treeRow(in window: NSWindow, s: ScenarioContext) throws -> NSView {
-        let row = s.ui.treeRows(in: window).first { $0.accessibilityLabel()?.hasPrefix(file) == true }
-        return try s.found(row, "a tree row \(file)", got: s.ui.treeRowNames(in: window).joined(separator: " | "))
     }
 
     /// The rows of Merge…: the scrolled document and the Result's code view in it.
