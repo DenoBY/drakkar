@@ -253,20 +253,14 @@ enum ScratchHistoryMenu {
             item.titleColor = Theme.Color.textBody
             entries.append(.item(item))
         }
-        let hasEarlier = rows.count > 1
-        if !hasEarlier {
+        if rows.count <= 1 {
             var none = MenuItem("No earlier sessions")
             none.tick = false
             none.isEnabled = false
             none.disabledColor = Theme.Color.textMuted
             entries.append(.item(none))
         }
-        let close = KeyHint("Esc", "close")
-        return PopupMenu(
-            entries,
-            width: ScratchWindowMetrics.menuWidth,
-            keyHints: hasEarlier ? [KeyHint("↵", "resume"), close] : [close]
-        )
+        return PopupMenu(entries, width: ScratchWindowMetrics.menuWidth)
     }
 }
 
