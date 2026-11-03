@@ -8,9 +8,10 @@ import Foundation
 /// The Scratch window beside a project window, with the stand-in claude in it.
 ///
 /// ⌘J opens it beside a project that does not change, the keyboard in its terminal, and without the tools of Drakkar.
-/// Esc goes to the agent and the window stays. ⌘W, red and the rail's icon hide it and the agent goes on; hidden, its
-/// status is on the rail and its notice opens it. ⌘J in the window with the keyboard hides it, elsewhere it only asks
-/// for the keyboard. A project goes on beside it, and the project's commands do not reach it from Scratch. Under a
+/// Hidden at once, it leaves the agent starting behind it. Esc goes to the agent and the window stays. ⌘W, red and the
+/// rail's icon hide it and the agent goes on; hidden, its status is on the rail and its notice opens it. ⌘J in the
+/// window with the keyboard hides it, elsewhere it only asks for the keyboard. A project goes on beside it, and the
+/// project's commands do not reach it from Scratch. Under a
 /// dialog of its own nothing hides it. New and the history ask only while the agent is busy. Its frame outlives
 /// hiding. `/exit`, an exit with an error, an exit while starting, no program and no folder each show what can be
 /// done about it. With no project window left, and with no other window at all, it stays and ⌘J works.
@@ -44,7 +45,8 @@ enum ScratchScenario {
         ),
         summary:
             "⌘J opens the Scratch window beside an unchanged project, the keyboard in its terminal, no tools of "
-            + "Drakkar in its start; Esc reaches the agent and keeps the window; ⌘W, red and the rail's icon hide it, "
+            + "Drakkar in its start; hidden at once, the agent still starts behind it; Esc reaches the agent and "
+            + "keeps the window; ⌘W, red and the rail's icon hide it, "
             + "the agent goes on with a dot on the rail, its notice opens it; ⌘J hides only the window with the "
             + "keyboard; the project goes on beside it and its commands stay out of Scratch; under a dialog nothing "
             + "hides it; New and the history ask only when busy; its frame outlives hiding; /exit and an exit with an "
@@ -52,6 +54,7 @@ enum ScratchScenario {
             + "say so and offer the way out; it stays with Welcome and with no other window, and ⌘J works there"
     ) { s in
         let run = try await ScratchRun.start(s)
+        try await startingWhileHidden(run)
         try await opening(run)
         try await windowButtons(run)
         try await escape(run)
@@ -74,6 +77,26 @@ enum ScratchScenario {
     private static let scratchKeys = "scratch-keys"
 
     // MARK: - Opening
+
+    /// Hidden as soon as it opens, the window leaves the agent on its way up: it starts behind the hidden window, or
+    /// it would stay "starting", keeping the Mac awake and Quit asking, until the next show.
+    private static func startingWhileHidden(_ run: ScratchRun) async throws {
+        let (s, window, scratchWindow) = (run.s, run.window, run.scratchWindow)
+        try await s.step("Press ⌘J and at once ⌘W: the window hides, the agent starts behind it") {
+            try s.user.press("j", .command, in: window)
+            try await run.waitForWindow(onScreen: true)
+            try s.user.press("w", .command, in: scratchWindow)
+            try await run.waitForWindow(onScreen: false)
+            if run.scratch.pane?.command != nil {
+                s.note("The agent had its command before the window hid: this run saw no start behind it.")
+            }
+        } expect: {
+            try run.requireHidden()
+            let terminal = try s.ui.terminal(of: try run.agent())
+            let process = try s.found(terminal.foregroundProcessID, "the agent's process")
+            try s.check(s.disk.isRunning(process), "its process alive", got: "gone")
+        }
+    }
 
     private static func opening(_ run: ScratchRun) async throws {
         let (s, window, scratchWindow, project) = (run.s, run.window, run.scratchWindow, run.project)

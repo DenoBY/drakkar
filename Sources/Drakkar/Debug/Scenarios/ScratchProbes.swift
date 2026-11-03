@@ -98,6 +98,15 @@ struct ScratchRun {
         try s.check(!scratchWindow.isVisible, "the window off the screen", got: "on screen")
     }
 
+    /// Waits for the Scratch window to come on screen or leave it, within one step of an action.
+    func waitForWindow(onScreen: Bool) async throws {
+        let failure = await ScenarioWait.until(within: ScenarioContext.stepLimit, every: .milliseconds(1)) {
+            let state = scratchWindow.isVisible ? "on screen" : "off the screen"
+            try s.check(scratchWindow.isVisible == onScreen, onScreen ? "on screen" : "off the screen", got: state)
+        }
+        if let failure { throw failure }
+    }
+
     /// Fails unless the Scratch window is on screen, its rail icon in `railWindow` lit and without a dot.
     func requireOpen(railIn railWindow: NSWindow? = nil) throws {
         let railWindow = railWindow ?? window
