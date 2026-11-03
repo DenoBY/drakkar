@@ -264,8 +264,8 @@ struct SettingsPageView: View {
         case .agents:
             "Programs Drakkar starts in workspaces. Paths are found in your login shell PATH; choose another to override."
         case .scratch:
-            "A \(AgentKind.defaultAgent.name) you can ask from anywhere, away from your projects. A live session keeps "
-                + "its settings; New and the next launch use these."
+            "A \(AgentKind.defaultAgent.name) you can ask from anywhere, away from your projects. "
+                + "New sessions use these."
         case .notifications:
             "In window: the stack at the bottom right. macOS: a banner while Drakkar is in the background. The sound "
                 + "plays with either. Everything also stays in the history under the bell in the title bar until you quit."

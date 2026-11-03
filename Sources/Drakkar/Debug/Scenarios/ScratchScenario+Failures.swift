@@ -8,8 +8,9 @@ import Foundation
 
 extension ScratchScenario {
     private static let didNotStart = "claude didn't start"
+    private static let exitedTitle = "claude exited"
 
-    /// `/exit` after the agent started: `Session ended`, and New starts anew.
+    /// `/exit` after the agent started: the strip under its last screen, and New starts anew.
     static func exitAfterStart(_ run: ScratchRun) async throws {
         let (s, window) = (run.s, run.window)
         let agent = try run.agent()
@@ -19,7 +20,7 @@ extension ScratchScenario {
         try await s.step("Type /exit") {
             s.user.type("/exit\n", in: window)
         } expect: {
-            _ = try s.ui.label(ScratchStore.endedTitle, in: window, inside: try run.panel())
+            _ = try s.ui.label(exitedTitle, in: window, inside: try run.panel())
             try ScenarioCheckFailure.requireEqual(run.scratch.screen, .ended, "what the panel shows")
             try s.check(try run.newButton().isEnabled, "New on", got: "off")
             try run.requireOpen()
@@ -41,7 +42,7 @@ extension ScratchScenario {
             let fresh = try run.agent()
             try s.check(fresh !== agent, "a new agent", got: "the same")
             try s.requireTyping(into: fresh, in: window)
-            let message = s.ui.labels(ScratchStore.endedTitle, in: window)
+            let message = s.ui.labels(exitedTitle, in: window)
             try s.check(message.isEmpty, "the message gone", got: "still there")
         }
     }

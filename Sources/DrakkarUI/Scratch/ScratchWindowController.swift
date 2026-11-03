@@ -1,7 +1,6 @@
 import AppKit
 import DrakkarCore
 import DrakkarState
-import DrakkarTerminal
 
 /// The window of the Scratch agent, one for the whole app.
 ///
@@ -47,10 +46,12 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         OverlayHost.of(window)?.dialogSizes = store
         content.header.onNew = { [weak self] in self?.askForNew() }
         content.header.onHistory = { [weak self] in self?.showHistory() }
-        content.body.onAction = { [weak self] action in self?.run(action) }
+        content.body.exitStrip.onNew = { [weak store] in store?.scratch.new() }
+        content.body.exitStrip.onResume = { [weak self] in self?.resumeEnded() }
+        window.takesKey = { [weak self] event in self?.takeKeyAfterExit(event) ?? false }
         store.scratch.holdsWindow = { [weak window] in
             guard let window else { return false }
-            return OverlayHost.of(window)?.isPresenting == true
+            return OverlayHost.of(window)?.isPresenting == true || window.attachedSheet != nil
         }
         store.scratch.isOnActiveDesktop = { [weak window] in window?.isOnActiveSpace ?? false }
         followKeyWindowAndActivity()
@@ -166,45 +167,48 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         case .running:
             guard let pane = scratch.pane, let terminal = pool.scratchTerminal(for: pane) else { return }
             content.body.show(.terminal(terminal))
-        case .agentMissing:
-            content.body.show(.message(notFoundMessage(of: scratch.pane?.kind ?? .defaultAgent), terminal: nil))
+        case .agentMissing(let missing):
+            content.body.show(.message(id: scratch.screen) { self.notFoundMessage(missing) })
         case .didNotStart(let failure):
-            content.body.show(.message(didNotStartMessage(failure), terminal: lastScreen(after: failure)))
+            content.body.show(.message(id: scratch.screen) { self.didNotStartMessage(failure) })
         case .ended:
-            content.body.show(.message(ScratchMessage(title: ScratchStore.endedTitle), terminal: nil))
+            guard let pane = scratch.pane, let exit = pane.exit, let terminal = pool.scratchTerminal(for: pane) else {
+                return
+            }
+            content.body.show(.ended(terminal, kind: pane.kind, exit: exit))
         }
     }
 
-    /// The terminal with the last screen of a program that ended before it started; only one the store keeps.
-    private func lastScreen(after failure: ScratchStartFailure) -> TerminalView? {
-        guard case .exited = failure, let pane = store.scratch.pane else { return nil }
-        return pool.existingTerminal(for: pane.id)
-    }
-
-    private func notFoundMessage(of kind: AgentKind) -> ScratchMessage {
-        ScratchMessage(
-            title: "\(kind.name) not found",
-            note: "Drakkar looks for it on your login shell PATH. Install it, or choose the program in Settings.",
-            actions: [.openAgentSettings, .howToInstall(kind)]
+    private func notFoundMessage(_ missing: AgentMissing) -> EmptyStateView {
+        let kind = store.scratch.pane?.kind ?? .defaultAgent
+        return EmptyStateView.agentNotFound(
+            kind,
+            missing: missing,
+            choose: { [weak self] in
+                guard let self, let window else { return }
+                AgentProgramPanel.ask(for: kind, over: window, app: store)
+            },
+            openSettings: { [weak hooks] in hooks?.openSettings?("agents") }
         )
     }
 
-    private func didNotStartMessage(_ failure: ScratchStartFailure) -> ScratchMessage {
-        ScratchMessage(
-            title: store.scratch.didNotStartTitle,
-            output: failure.reason,
-            actions: [.tryAgain, .openScratchSettings]
-        )
-    }
-
-    private func run(_ action: ScratchMessage.Action) {
-        switch action {
-        case .tryAgain: store.scratch.retry()
-        case .openScratchSettings: hooks.openSettings?("scratch")
-        case .openAgentSettings: hooks.openSettings?("agents")
-        case .howToInstall(let kind):
-            if let url = kind.installGuide { NSWorkspace.shared.open(url) }
+    private func didNotStartMessage(_ failure: ScratchStartFailure) -> EmptyStateView {
+        let scratch = store.scratch
+        var actions = [ChromeButton("Try again", style: .primary) { [weak scratch] in scratch?.retry() }]
+        if failure.isAboutSettings {
+            let settings = ChromeButton("Open Settings › Scratch", style: .link) { [weak hooks] in
+                hooks?.openSettings?("scratch")
+            }
+            actions.append(settings)
         }
+        let kind = scratch.pane?.kind ?? .defaultAgent
+        return EmptyStateView(
+            glyph: (kind.mark, kind.markColor),
+            dot: .error,
+            title: scratch.didNotStartTitle,
+            detail: failure.reason,
+            actions: actions
+        )
     }
 
     // MARK: - Keyboard
@@ -220,6 +224,20 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
     /// Hides the window (⌘W): the command that closes a pane elsewhere.
     @objc package func closePane(_ sender: Any?) {
         store.scratch.hide()
+    }
+
+    /// Answers a key under the strip of the agent that exited: ↵ starts a new session, as the strip says, and the
+    /// others go nowhere, since the terminal of a program that ended takes any key as a wish to close.
+    ///
+    /// - Returns: True when the key is dealt with here.
+    private func takeKeyAfterExit(_ event: NSEvent) -> Bool {
+        guard case .ended = store.scratch.screen, let window, OverlayHost.of(window)?.isPresenting != true else {
+            return false
+        }
+        let isReturn = [ScratchWindowKeys.returnKey, ScratchWindowKeys.keypadEnter].contains(event.keyCode)
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if isReturn, modifiers.isEmpty, !event.isARepeat { store.scratch.new() }
+        return true
     }
 
     // MARK: - Level
@@ -310,12 +328,22 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
     private func ask(toResume row: ScratchHistoryRow) {
         guard !row.isCurrent else { return }
         guard store.scratch.isBusy else {
-            store.scratch.resume(row.id)
+            resume(row)
             return
         }
-        confirm(title: "Resume another session?", action: "Resume") { [weak self] in
-            self?.store.scratch.resume(row.id)
-        }
+        confirm(title: "Resume another session?", action: "Resume") { [weak self] in self?.resume(row) }
+    }
+
+    private func resume(_ row: ScratchHistoryRow) {
+        // Its agent has told no title yet: the header names the conversation from the start.
+        historyTitle = (row.id, row.title)
+        store.scratch.resume(row.id)
+    }
+
+    private func resumeEnded() {
+        // The next agent has told no title yet: the header keeps the one of this conversation.
+        if let session = store.scratch.currentSession { historyTitle = (session, currentTitle) }
+        store.scratch.resumeEnded()
     }
 
     /// Asks before `run` stops the agent, which has work going.
@@ -375,7 +403,15 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
 /// The window itself, which does not go full screen, zoom or minimize: red hides it, and over the windows of Drakkar
 /// a window on the whole screen would cover them all.
 final class ScratchWindow: NSWindow {
+    /// Looks at a key before the window's views do; true when that is the end of it.
+    var takesKey: ((NSEvent) -> Bool)?
+
     override func toggleFullScreen(_ sender: Any?) {}
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, takesKey?(event) == true { return }
+        super.sendEvent(event)
+    }
 
     override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
@@ -383,6 +419,11 @@ final class ScratchWindow: NSWindow {
         default: super.validateMenuItem(menuItem)
         }
     }
+}
+
+private enum ScratchWindowKeys {
+    static let returnKey: UInt16 = 0x24
+    static let keypadEnter: UInt16 = 0x4C
 }
 
 /// The content of the Scratch window: the header over the body.

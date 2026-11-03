@@ -8,12 +8,20 @@ import os
 package enum ScratchStartFailure: Sendable, Hashable {
     /// The folder its session runs in is gone, or the default one could not be made.
     case folderNotFound(URL)
-    /// Its process ended before the agent reported anything; the last screen of its terminal tells why.
+    /// Its process ended before the agent reported anything.
     case exited(code: Int32)
     /// The terminal refused to start.
     case terminalRefused
     /// Its settings could not be written, or the hook server does not listen.
     case hooksUnavailable
+
+    /// True when the settings of Scratch can be behind it: the folder they name, or a mode the agent refuses.
+    package var isAboutSettings: Bool {
+        switch self {
+        case .folderNotFound, .exited: true
+        case .terminalRefused, .hooksUnavailable: false
+        }
+    }
 
     /// The line under the title.
     package var reason: String {
@@ -36,7 +44,7 @@ package enum ScratchScreen: Sendable, Hashable {
     case running
     /// The agent's program was not found.
     case agentMissing(AgentMissing)
-    /// The agent did not start; with ``ScratchStartFailure/exited(code:)`` its terminal keeps the last screen.
+    /// The agent did not start.
     case didNotStart(ScratchStartFailure)
     /// The agent ended after it started, such as with `/exit`.
     case ended
@@ -65,8 +73,6 @@ package final class ScratchStore {
     package static let name = "Scratch"
     /// The title of a session that has no transcript yet.
     package static let newSessionTitle = "New session"
-    /// The title of ``ScratchScreen/ended``.
-    package static let endedTitle = "Session ended"
 
     /// What the window asked to run; Try again asks the same.
     private enum Request {
@@ -133,6 +139,8 @@ package final class ScratchStore {
     package var status: AgentStatus {
         switch screen {
         case .agentMissing, .didNotStart: .error
+        // A code of 0 is the usual `/exit`: nothing went wrong, and nothing waits for the user.
+        case .ended: pane?.exit?.code == 0 ? .idle : pane?.displayStatus ?? .idle
         default: pane?.displayStatus ?? .idle
         }
     }
@@ -141,7 +149,8 @@ package final class ScratchStore {
     package var statusWord: String {
         switch screen {
         case .starting: "starting"
-        case .agentMissing, .didNotStart: AgentStatus.error.word
+        case .agentMissing: AgentStatus.notFound.word
+        case .didNotStart: AgentStatus.error.word
         case .running, .ended: pane?.statusWord ?? AgentStatus.idle.word
         }
     }
@@ -270,6 +279,11 @@ package final class ScratchStore {
     /// Asks for the start that did not work again.
     package func retry() {
         begin(lastRequest)
+    }
+
+    /// Goes back to the conversation of the agent that exited, or starts anew when it never got one.
+    package func resumeEnded() {
+        begin(.continueCurrent)
     }
 
     private func begin(_ request: Request) {
@@ -418,7 +432,8 @@ package final class ScratchStore {
         let before = pane.displayStatus
         pane.noteExit(code: code)
         if didNotStart { startFailure = .exited(code: code) }
-        app?.scratchStatusChanged(of: pane, from: before)
+        // An `/exit` after the start is the user's own doing: no notice and no dot.
+        if didNotStart || code != 0 { app?.scratchStatusChanged(of: pane, from: before) }
     }
 
     /// Rings the rail's dot when the agent finished, needs the user or failed out of sight.

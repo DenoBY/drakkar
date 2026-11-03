@@ -111,3 +111,33 @@ struct ScratchWindowFrameTests {
         #expect(window.validateMenuItem(item(#selector(NSWindow.performClose(_:)))))
     }
 }
+
+@MainActor
+@Suite("The strip under an agent that exited")
+struct ScratchExitStripFitTests {
+    private func fit(room: CGFloat) -> ScratchExitStrip.Fit {
+        ScratchExitStrip.Fit(room: room, note: 150, detail: 110, key: 80)
+    }
+
+    @Test("Everything shows while it fits")
+    func wide() {
+        let all = fit(room: 340)
+        #expect(all.showsNote && all.showsDetail && all.showsKey)
+    }
+
+    @Test("As it narrows, the note goes first, then the code and time, then the key's hint")
+    func narrowing() {
+        let noNote = fit(room: 339)
+        #expect(!noNote.showsNote && noNote.showsDetail && noNote.showsKey)
+        let noDetail = fit(room: 189)
+        #expect(!noDetail.showsNote && !noDetail.showsDetail && noDetail.showsKey)
+        let nothing = fit(room: 79)
+        #expect(!nothing.showsNote && !nothing.showsDetail && !nothing.showsKey)
+    }
+
+    @Test("A quiet exit has no code and time to give way")
+    func noDetail() {
+        let quiet = ScratchExitStrip.Fit(room: 230, note: 150, detail: 0, key: 80)
+        #expect(quiet.showsNote && quiet.showsKey)
+    }
+}

@@ -3,34 +3,6 @@ import DrakkarCore
 import DrakkarState
 import DrakkarTerminal
 
-/// What the app says in place of the terminal when there is none to show.
-struct ScratchMessage: Equatable {
-    /// What a button under the message does.
-    enum Action: Equatable {
-        case tryAgain
-        case openScratchSettings
-        case openAgentSettings
-        case howToInstall(AgentKind)
-
-        var title: String {
-            switch self {
-            case .tryAgain: "Try again"
-            case .openScratchSettings: "Open Settings › Scratch"
-            case .openAgentSettings: "Open Settings › Agents"
-            case .howToInstall: "How to install"
-            }
-        }
-    }
-
-    var title: String
-    /// A muted line under the title.
-    var note: String?
-    /// The program's words, as they are, in a box under the title.
-    var output: String?
-    /// The first is the primary button, the others links.
-    var actions: [Action] = []
-}
-
 /// The body of the Scratch window: the agent's terminal, the empty terminal before it, or a message.
 final class ScratchWindowBody: FlippedView {
     /// What the body shows.
@@ -38,24 +10,26 @@ final class ScratchWindowBody: FlippedView {
         /// An empty terminal: nothing runs yet.
         case caret
         case terminal(TerminalView)
-        /// A message, over the last screen of `terminal` when there is one to read.
-        case message(ScratchMessage, terminal: TerminalView?)
+        /// The last screen of `terminal` over the strip of the agent that exited.
+        case ended(TerminalView, kind: AgentKind, exit: PaneExit)
+        /// A message in place of the terminal; `id` changes when the message does.
+        case message(id: AnyHashable, make: () -> EmptyStateView)
     }
 
-    var onAction: ((ScratchMessage.Action) -> Void)?
+    let exitStrip = ScratchExitStrip()
 
     private let caret = Surface(background: Theme.Color.termForeground)
-    private let lastScreenFrame = Surface(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.sm)
     private let scroller = TerminalScroller()
-    private var messageView: ScratchMessageView?
+    private var messageView: EmptyStateView?
+    private var messageID: AnyHashable?
     private weak var terminal: TerminalView?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        lastScreenFrame.isHidden = true
         caret.isHidden = true
         scroller.isHidden = true
-        [caret, lastScreenFrame, scroller].forEach(addSubview)
+        exitStrip.isHidden = true
+        [caret, scroller, exitStrip].forEach(addSubview)
         scroller.onScrollToRow = { [weak self] row in self?.terminal?.scroll(toRow: row) }
         scroller.onWheel = { [weak self] event in self?.terminal?.scrollWheel(with: event) }
     }
@@ -65,33 +39,38 @@ final class ScratchWindowBody: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// The terminal that takes the keyboard: the running agent's, not one kept to read its last screen.
+    /// The terminal on show, which takes the keyboard.
     var shownTerminal: TerminalView? {
-        guard messageView == nil, let terminal, terminal.superview === self else { return nil }
+        guard let terminal, terminal.superview === self else { return nil }
         return terminal
     }
 
     func show(_ shown: Shown) {
+        var showsCaret = false
+        var showsStrip = false
         switch shown {
         case .caret:
-            showMessage(nil)
+            showMessage(nil, make: nil)
             adopt(nil)
+            showsCaret = true
         case .terminal(let view):
-            showMessage(nil)
+            showMessage(nil, make: nil)
             adopt(view)
-        case .message(let message, let view):
-            showMessage(message)
+        case .ended(let view, let kind, let exit):
+            showMessage(nil, make: nil)
             adopt(view)
+            exitStrip.show(exit, of: kind)
+            showsStrip = true
+        case .message(let id, let make):
+            adopt(nil)
+            showMessage(id, make: make)
         }
-        caret.isHidden = {
-            if case .caret = shown { return false }
-            return true
-        }()
+        caret.isHidden = !showsCaret
+        exitStrip.isHidden = !showsStrip
         needsLayout = true
     }
 
-    /// Takes `view` in as the terminal shown, or lets go of the one shown; one that went to another window stays
-    /// there.
+    /// Takes `view` in as the terminal shown, or lets go of the one shown.
     private func adopt(_ view: TerminalView?) {
         if terminal !== view, let old = terminal, old.superview === self {
             terminal = nil
@@ -112,12 +91,13 @@ final class ScratchWindowBody: FlippedView {
         scroller.update(view.scrollbar, byUser: false)
     }
 
-    private func showMessage(_ message: ScratchMessage?) {
-        if messageView?.message == message { return }
+    private func showMessage(_ id: AnyHashable?, make: (() -> EmptyStateView)?) {
+        if messageID == id { return }
         messageView?.removeFromSuperview()
         messageView = nil
-        guard let message else { return }
-        let view = ScratchMessageView(message) { [weak self] action in self?.onAction?(action) }
+        messageID = id
+        guard let make else { return }
+        let view = make()
         addSubview(view)
         messageView = view
     }
@@ -126,74 +106,67 @@ final class ScratchWindowBody: FlippedView {
         super.layout()
         typealias Dims = ScratchWindowMetrics
         caret.frame = NSRect(origin: NSPoint(x: Dims.caretX, y: Dims.caretY), size: Dims.caretSize)
+        messageView?.frame = bounds
+        let stripHeight = exitStrip.isHidden ? 0 : PaneMetrics.exitStripHeight
+        let height = max(0, bounds.height - stripHeight)
+        exitStrip.frame = NSRect(x: 0, y: height, width: bounds.width, height: stripHeight)
         let ownsTerminal = terminal?.superview === self
-        scroller.isHidden = !ownsTerminal || messageView != nil
-        lastScreenFrame.isHidden = messageView == nil || !ownsTerminal
-        guard let messageView else {
-            if ownsTerminal { terminal?.frame = bounds }
-            let width = TerminalScrollerMetrics.width
-            scroller.frame = NSRect(x: bounds.maxX - width, y: 0, width: width, height: bounds.height)
-            return
-        }
-        let height = messageView.fittingHeight(width: bounds.width)
-        guard ownsTerminal else {
-            // Centred up and down when it has the body to itself.
-            let top = ((bounds.height - height) / 2).rounded()
-            messageView.frame = NSRect(x: 0, y: top, width: bounds.width, height: height)
-            return
-        }
-        messageView.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
-        lastScreenFrame.frame = NSRect(
-            x: Dims.messageInsetX,
-            y: height,
-            width: max(0, bounds.width - Dims.messageInsetX * 2),
-            height: max(0, bounds.height - height - Dims.messageInsetY)
-        )
-        let border = lastScreenFrame.borderWidth
-        terminal?.frame = lastScreenFrame.frame.insetBy(dx: border, dy: border)
-    }
-
-    // Under a message the last screen is for reading: only the body takes clicks there.
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        let hit = super.hitTest(point)
-        if messageView != nil, let terminal, hit === terminal { return self }
-        return hit
+        scroller.isHidden = !ownsTerminal
+        if ownsTerminal { terminal?.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height) }
+        let width = TerminalScrollerMetrics.width
+        scroller.frame = NSRect(x: bounds.maxX - width, y: 0, width: width, height: height)
     }
 }
 
-/// A message of the Scratch window: a title, a line under it and what can be done about it.
-final class ScratchMessageView: FlippedView {
-    let message: ScratchMessage
-    private let title: TextLabel
-    private let note: TextLabel?
-    private let box: Surface?
-    private let output: TextLabel?
-    private let buttons: [ChromeButton]
+/// The strip under the last screen of the agent that exited: New session and Resume.
+final class ScratchExitStrip: Surface {
+    /// Which of the strip's quieter parts fit, as it narrows.
+    struct Fit: Equatable {
+        var showsNote = true
+        var showsDetail = true
+        var showsKey = true
 
-    init(_ message: ScratchMessage, run: @escaping (ScratchMessage.Action) -> Void) {
-        typealias Dims = ScratchWindowMetrics
-        self.message = message
-        title = TextLabel(message.title, style: DesignTokens.Text.heading, color: Theme.Color.textPrimary)
-        note = message.note.map { TextLabel($0, style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps() }
-        output = message.output.map {
-            TextLabel($0, font: Dims.messageBoxFont, color: Theme.Color.termForeground).wraps()
-        }
-        box = message.output.map { _ in
-            Surface(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.sm)
-        }
-        buttons = message.actions.enumerated().map { index, action in
-            let button = ChromeButton(action.title, style: index == 0 ? .primary : .link) { run(action) }
-            if index == 0 {
-                button.leadingPadding = Dims.primaryPadding
-            } else {
-                button.textFont = DesignTokens.Text.small.nsFont
+        /// What fits in `room`: the note goes first, then the code and time, then the key's hint.
+        ///
+        /// - Parameters:
+        ///   - room: The width between the title and the buttons.
+        ///   - note: The width the note takes.
+        ///   - detail: The width the code and time take.
+        ///   - key: The width the key's hint takes.
+        init(room: CGFloat, note: CGFloat, detail: CGFloat, key: CGFloat) {
+            var needed = note + detail + key
+            if needed > room {
+                showsNote = false
+                needed -= note
             }
-            return button
+            if needed > room {
+                showsDetail = false
+                needed -= detail
+            }
+            if needed > room { showsKey = false }
         }
-        super.init(frame: .zero)
-        [title, note, box].compactMap(\.self).forEach(addSubview)
-        if let output { box?.addSubview(output) }
-        buttons.forEach(addSubview)
+    }
+
+    var onNew: (() -> Void)?
+    var onResume: (() -> Void)?
+    private let glyph = TextLabel("", font: Typography.glyph, color: Theme.Color.accent)
+    private let title = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
+    private let detail = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let note = TextLabel(
+        "Its last output is above.",
+        style: DesignTokens.Text.small,
+        color: Theme.Color.textMuted
+    )
+    private let key = KeyHintLine([KeyHint("↵", "new session")])
+    private let resume = ChromeButton("Resume", style: .secondary)
+    private let new = ChromeButton(ScratchStore.newSessionTitle, style: .primary)
+
+    init() {
+        super.init(background: Theme.Color.surfaceChrome)
+        dividers = [.top]
+        new.onPress = { [weak self] in self?.onNew?() }
+        resume.onPress = { [weak self] in self?.onResume?() }
+        [glyph, title, detail, note, key, resume, new].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -201,54 +174,49 @@ final class ScratchMessageView: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    private func outputHeight(width: CGFloat) -> CGFloat {
-        typealias Dims = ScratchWindowMetrics
-        guard let output else { return 0 }
-        return output.fittingHeight(width: width - Dims.messageBoxInsetX * 2 - 2) + Dims.messageBoxInsetY * 2 + 2
-    }
-
-    private func noteWidth(in width: CGFloat) -> CGFloat {
-        min(ScratchWindowMetrics.messageNoteWidth, width)
-    }
-
-    /// The height of the message when it is `width` wide.
-    func fittingHeight(width: CGFloat) -> CGFloat {
-        typealias Dims = ScratchWindowMetrics
-        let inner = max(0, width - Dims.messageInsetX * 2)
-        var height = Dims.messageInsetY * 2 + DesignTokens.Text.heading.lineHeight
-        if let note { height += Dims.messageGap + note.fittingHeight(width: noteWidth(in: inner)) }
-        if box != nil { height += Dims.messageGap + outputHeight(width: inner) }
-        if !buttons.isEmpty { height += Dims.messageGap + Dims.messageActionsExtraGap + Metrics.dialogButtonHeight }
-        return height
+    /// Shows how the agent exited; a code of 0 tells nothing, as it is often the code of the program's wrapper.
+    func show(_ exit: PaneExit, of agent: AgentKind) {
+        glyph.stringValue = agent.mark
+        glyph.color = agent.markColor
+        title.stringValue = "\(agent.name) exited"
+        detail.stringValue =
+            exit.code == 0 ? "" : "(code \(exit.code)) · \(exit.date.formatted(date: .omitted, time: .shortened))"
+        needsLayout = true
     }
 
     override func layout() {
         super.layout()
-        typealias Dims = ScratchWindowMetrics
-        let inner = max(0, bounds.width - Dims.messageInsetX * 2)
-        var y = Dims.messageInsetY
-        let titleHeight = DesignTokens.Text.heading.lineHeight
-        place(title, x: Dims.messageInsetX, top: y, height: titleHeight, width: inner)
-        y += titleHeight
-        if let note {
-            let height = note.fittingHeight(width: noteWidth(in: inner))
-            y += Dims.messageGap
-            note.frame = NSRect(x: Dims.messageInsetX, y: y, width: noteWidth(in: inner), height: height)
-            y += height
+        let height = bounds.height
+        let gap = DesignTokens.Space.s10 - PaneMetrics.stripSlack
+        var x = DesignTokens.Space.s16
+        for label in [glyph, title] {
+            let width = label.fittingWidth
+            place(label, x: x, height: height, width: width)
+            x += width + gap
         }
-        if let box, let output {
-            let height = outputHeight(width: inner)
-            y += Dims.messageGap
-            box.frame = NSRect(x: Dims.messageInsetX, y: y, width: inner, height: height)
-            output.frame = box.bounds.insetBy(dx: Dims.messageBoxInsetX + 1, dy: Dims.messageBoxInsetY + 1)
-            y += height
-        }
-        y += Dims.messageGap + Dims.messageActionsExtraGap
-        var x = Dims.messageInsetX
-        for button in buttons {
+        var right = bounds.width - DesignTokens.Space.s12
+        for button in [new, resume] {
             let width = button.intrinsicContentSize.width
-            button.frame = NSRect(x: x, y: y, width: width, height: Metrics.dialogButtonHeight)
-            x += width + Dims.actionGap
+            let buttonHeight = PaneMetrics.buttonHeight
+            button.frame = NSRect(x: right - width, y: (height - buttonHeight) / 2, width: width, height: buttonHeight)
+            right -= width + DesignTokens.Space.s10
         }
+        let detailWidth = detail.stringValue.isEmpty ? 0 : detail.fittingWidth + gap
+        let fit = Fit(
+            room: right - x,
+            note: note.fittingWidth + gap,
+            detail: detailWidth,
+            key: key.fittingWidth
+        )
+        detail.isHidden = !fit.showsDetail || detailWidth == 0
+        if !detail.isHidden {
+            place(detail, x: x, height: height, width: detailWidth - gap)
+            x += detailWidth
+        }
+        note.isHidden = !fit.showsNote
+        place(note, x: x, height: height, width: note.fittingWidth)
+        key.isHidden = !fit.showsKey
+        let keyWidth = key.fittingWidth
+        place(key, x: right - keyWidth, height: height, width: keyWidth)
     }
 }

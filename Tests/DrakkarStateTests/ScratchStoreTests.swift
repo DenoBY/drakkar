@@ -604,9 +604,96 @@ struct ScratchStoreTests {
         fixture.scratch.paneExited(pane, code: 0)
         #expect(fixture.scratch.screen == .ended)
         #expect(fixture.scratch.canStartNew)
-        #expect(ScratchStore.endedTitle == "Session ended")
     }
 
+    @Test("A code of 0 after the start is a quiet exit: the idle dot, the word, no notice, no dot on the rail")
+    func quietExit() async throws {
+        let fixture = try await fixture()
+        let pane = try await fixture.openWindow()
+        try fixture.sessionStarted()
+        try fixture.post(Hook.prompt(pane.sessionID))
+        fixture.scratch.hide()
+        fixture.app.isActive = false
+
+        fixture.scratch.paneExited(pane, code: 0)
+        #expect(fixture.scratch.screen == .ended)
+        #expect(fixture.scratch.status == .idle)
+        #expect(fixture.scratch.statusWord == "exited")
+        #expect(fixture.scratch.unseenEvent == nil)
+        #expect(!stackHolds(fixture))
+    }
+
+    @Test("Another code is a failure: the red status, and the event on the rail")
+    func failedExit() async throws {
+        let fixture = try await fixture()
+        let pane = try await fixture.openWindow()
+        try fixture.sessionStarted()
+        try fixture.post(Hook.prompt(pane.sessionID))
+        fixture.scratch.hide()
+
+        fixture.scratch.paneExited(pane, code: 1)
+        #expect(fixture.scratch.screen == .ended)
+        #expect(fixture.scratch.status == .exited(code: 1))
+        #expect(fixture.scratch.status.isFailure)
+        #expect(fixture.scratch.statusWord == "exited")
+        #expect(fixture.scratch.unseenEvent == .error)
+    }
+
+    @Test("A process that ends during the start did not start, with a code of 0 too")
+    func exitDuringStart() async throws {
+        let fixture = try await fixture()
+        let pane = try await fixture.openWindow()
+        fixture.scratch.paneExited(pane, code: 0)
+        #expect(fixture.scratch.screen == .didNotStart(.exited(code: 0)))
+        #expect(fixture.scratch.status == .error)
+    }
+
+    @Test("After an exit Resume goes back to the conversation, and New starts another")
+    func afterExit() async throws {
+        let fixture = try await fixture()
+        let pane = try await fixture.openWindow()
+        let session = try #require(pane.sessionID)
+        try fixture.sessionStarted()
+        try fixture.post(Hook.prompt(session))
+        try fixture.post(Hook.stop(session, tasks: "[]"))
+        fixture.scratch.paneExited(pane, code: 0)
+
+        fixture.scratch.resumeEnded()
+        #expect(await eventually { fixture.scratch.pane !== pane && fixture.scratch.pane?.command != nil })
+        let resumed = try #require(fixture.scratch.pane)
+        #expect(resumed.sessionID == session)
+        #expect(fixture.scratch.screen == .running)
+        #expect(fixture.scratch.canStartNew)
+
+        try fixture.sessionStarted()
+        fixture.scratch.paneExited(resumed, code: 0)
+        fixture.scratch.new()
+        #expect(await eventually { fixture.scratch.pane !== resumed && fixture.scratch.pane?.command != nil })
+        #expect(fixture.scratch.pane?.sessionID != session)
+        #expect(fixture.scratch.canStartNew == false)
+        #expect(fixture.app.snapshot().scratch?.sessions.map(\.id).contains(session) == true)
+    }
+
+    @Test("Resume after the exit of a session that never got a prompt starts a new one")
+    func resumeWithoutConversation() async throws {
+        let fixture = try await fixture()
+        let pane = try await fixture.openWindow()
+        let session = try #require(pane.sessionID)
+        try fixture.sessionStarted()
+        fixture.scratch.paneExited(pane, code: 0)
+
+        fixture.scratch.resumeEnded()
+        #expect(await eventually { fixture.scratch.pane !== pane && fixture.scratch.pane?.command != nil })
+        #expect(fixture.scratch.pane?.sessionID != session)
+    }
+
+    @Test("Only what the settings can be behind sends the user to them")
+    func failuresAboutSettings() {
+        #expect(ScratchStartFailure.folderNotFound(Self.notes).isAboutSettings)
+        #expect(ScratchStartFailure.exited(code: 1).isAboutSettings)
+        #expect(!ScratchStartFailure.terminalRefused.isAboutSettings)
+        #expect(!ScratchStartFailure.hooksUnavailable.isAboutSettings)
+    }
 
     @Test("A terminal the system refused shows as did not start")
     func terminalRefused() async throws {
@@ -643,6 +730,7 @@ struct ScratchStoreTests {
             }
         )
         #expect(fixture.scratch.status == .error)
+        #expect(fixture.scratch.statusWord == "not found")
         fixture.harness.locator.missing.withLock { $0 = false }
         await fixture.app.useAgent(.claude, at: "/bin/claude")
         _ = try await fixture.started()

@@ -19,6 +19,7 @@ struct ModeRailScratchDotTests {
         #expect(ModeRail.scratchDot(.waiting(agents: 1), unseen: nil) == .workingRing)
         #expect(ModeRail.scratchDot(.needsYou, unseen: nil) == .waiting)
         #expect(ModeRail.scratchDot(.error, unseen: nil) == .error)
+        #expect(ModeRail.scratchDot(.exited(code: 1), unseen: nil) == .error)
     }
 
     @Test("An unseen event keeps the dot of the current status for its ring")

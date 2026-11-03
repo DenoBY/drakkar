@@ -19,23 +19,12 @@ enum ScratchWindowMetrics {
     static let historyChevron: CGFloat = 10
     static let newIcon: CGFloat = 12
     static let menuWidth = Scale.length(340)
-    /// The message that stands in for the terminal.
-    static let messageInsetX = Scale.length(28)
-    static let messageInsetY = Scale.length(24)
-    static let messageGap = Scale.length(10)
-    static let messageActionsExtraGap = Scale.length(4)
-    static let messageNoteWidth = Scale.length(480)
-    static let messageBoxInsetX = Scale.length(12)
-    static let messageBoxInsetY = Scale.length(10)
-    static let primaryPadding = Scale.length(12)
-    static let actionGap = Scale.length(12)
     /// The caret of the empty terminal before the program starts.
     static let caretX: CGFloat = 18
     static let caretY: CGFloat = 16
     static let caretSize = NSSize(width: 8, height: 16)
     /// The agent's row in a confirmation.
     static let agentRowHeight = DesignTokens.Size.controlSm
-    static var messageBoxFont: NSFont { DesignTokens.Text.monoSmall.resized(to: Scale.font(12)) }
 }
 
 /// Where the Scratch window opens: where the user left it, unless no screen can reach it any more.
