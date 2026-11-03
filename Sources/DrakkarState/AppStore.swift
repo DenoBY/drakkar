@@ -1342,7 +1342,10 @@ package final class AppStore {
             Self.log.error("Reading the app state failed: \(String(describing: error), privacy: .private)")
             state = nil
         }
-        guard let state else { return }
+        guard let state else {
+            scratch.restore(nil)
+            return
+        }
         knownProjects = state.projects
         groups = state.groups
         preferences = state.projectPreferences

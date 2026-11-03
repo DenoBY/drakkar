@@ -108,6 +108,10 @@ package final class ScratchStore {
     @ObservationIgnored private var lastRequest = Request.continueCurrent
     /// The start being prepared: a newer request makes an older one give up after its await.
     @ObservationIgnored private var preparingID: UUID?
+    /// True once the saved sessions are read: they would replace a session started before that.
+    @ObservationIgnored private var isRestored = false
+    /// True when the window was asked for before the saved sessions were read.
+    @ObservationIgnored private var showsOnceRestored = false
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "session")
 
@@ -205,8 +209,13 @@ package final class ScratchStore {
 
     // MARK: - Showing
 
-    /// Brings the Scratch window forward with the keyboard, and starts the agent if it never ran.
+    /// Brings the Scratch window forward with the keyboard, and starts the agent if it never ran; before the saved
+    /// sessions are read, that happens as soon as they are.
     package func show() {
+        guard isRestored else {
+            showsOnceRestored = true
+            return
+        }
         let wasHidden = !isShown
         if wasHidden { isShown = true }
         wantsKeyboard = true
@@ -249,6 +258,7 @@ package final class ScratchStore {
     /// Hides the window, unless something over it holds it there; the agent goes on.
     package func hide() {
         guard holdsWindow?() != true else { return }
+        showsOnceRestored = false
         if isShown { isShown = false }
         if isKey { isKey = false }
         keyboardRequestHandled()
@@ -455,11 +465,17 @@ package final class ScratchStore {
         sessions.isEmpty ? nil : ScratchState(currentSession: currentSession, sessions: sessions)
     }
 
-    /// Takes the saved sessions back; the agent starts when the window first opens.
+    /// Takes the saved sessions back, `nil` when there are none; the agent starts when the window first opens.
     func restore(_ state: ScratchState?) {
-        guard let state else { return }
-        sessions = state.sessions
-        currentSession = state.currentSession
+        if let state {
+            sessions = state.sessions
+            currentSession = state.currentSession
+        }
+        isRestored = true
+        if showsOnceRestored {
+            showsOnceRestored = false
+            show()
+        }
     }
 
     /// The agent's busy place for the quit confirmation; `nil` when quitting interrupts nothing of its own.

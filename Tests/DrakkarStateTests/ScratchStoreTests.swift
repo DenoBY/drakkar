@@ -54,16 +54,31 @@ struct ScratchStoreTests {
         saved: ScratchState? = nil,
         cleanSettings: URL? = URL(filePath: "/hooks-clean.json")
     ) async throws -> Fixture {
+        let harness = unstarted(settings: settings, saved: saved, cleanSettings: cleanSettings)
+        let project = await harness.open()
+        return Fixture(harness: harness, project: project, window: try #require(harness.store.windows.first))
+    }
+
+    /// An app that has not read its state yet.
+    private func unstarted(
+        settings: ScratchSettings = ScratchSettings(),
+        saved: ScratchState? = nil,
+        cleanSettings: URL? = URL(filePath: "/hooks-clean.json")
+    ) -> Harness {
         let harness = Harness(
             writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json"), cleanSettings: cleanSettings) },
             supportFolder: Self.support
         )
         harness.store.agentWakeGrace = .milliseconds(50)
         harness.settings.current.withLock { $0.scratch = settings }
-        harness.appState.saved.withLock { $0 = AppState(scratch: saved) }
+        if let saved { harness.appState.saved.withLock { $0 = AppState(scratch: saved) } }
         harness.files.add(Self.notes, .folder)
-        let project = await harness.open()
-        return Fixture(harness: harness, project: project, window: try #require(harness.store.windows.first))
+        return harness
+    }
+
+    /// Gives the tasks a request started the time to run.
+    private func letTasksRun() async {
+        for _ in 0..<100 { await Task.yield() }
     }
 
     private func record(_ id: String, in folder: URL = Self.notes) -> ScratchSessionRecord {
@@ -142,6 +157,64 @@ struct ScratchStoreTests {
         #expect(command.contains("--permission-mode acceptEdits"))
         #expect(pane.sessionID == "s1")
         #expect(fixture.scratch.currentSession == "s1")
+    }
+
+    @Test("A show before the state is read takes effect right after it, on the saved session")
+    func showBeforeRestore() async throws {
+        let saved = ScratchState(currentSession: "s1", sessions: [record("s1"), record("s2")])
+        let harness = unstarted(saved: saved)
+        let scratch = harness.store.scratch
+
+        scratch.show()
+        await letTasksRun()
+        #expect(scratch.pane == nil)
+        #expect(!scratch.isShown)
+
+        await harness.store.start(launchDirectory: nil)
+
+        #expect(scratch.isShown)
+        #expect(scratch.wantsKeyboard)
+        #expect(await eventually { scratch.pane?.command != nil })
+        let pane = try #require(scratch.pane)
+        #expect(pane.sessionID == "s1")
+        #expect(try #require(pane.command?.command).contains("--resume s1"))
+        #expect(scratch.currentSession == "s1")
+        let state = try #require(harness.store.snapshot().scratch)
+        #expect(state.sessions.map(\.id) == ["s1", "s2"])
+    }
+
+    @Test("A notice clicked before the state is read shows the window right after it, with nothing saved too")
+    func noticeBeforeRestoreWithNothingSaved() async throws {
+        let harness = unstarted()
+        let scratch = harness.store.scratch
+
+        harness.store.showTab(id: NoticeSource.scratchTab.uuidString)
+        await letTasksRun()
+        #expect(scratch.pane == nil)
+
+        await harness.store.start(launchDirectory: nil)
+
+        #expect(scratch.isShown)
+        #expect(await eventually { scratch.pane?.command != nil })
+        let pane = try #require(scratch.pane)
+        #expect(scratch.currentSession == pane.sessionID)
+        #expect(try #require(harness.store.snapshot().scratch).sessions.map(\.id) == [pane.sessionID])
+    }
+
+    @Test("A window hidden again before the state is read stays hidden, and nothing starts")
+    func hideBeforeRestore() async throws {
+        let saved = ScratchState(currentSession: "s1", sessions: [record("s1")])
+        let harness = unstarted(saved: saved)
+        let scratch = harness.store.scratch
+
+        scratch.show()
+        scratch.hide()
+        await harness.store.start(launchDirectory: nil)
+        await letTasksRun()
+
+        #expect(!scratch.isShown)
+        #expect(scratch.pane == nil)
+        #expect(scratch.currentSession == "s1")
     }
 
     @Test("A relaunch without a transcript starts a new session in the folder the settings name")
