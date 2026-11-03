@@ -72,14 +72,16 @@ package protocol AgentFilesSyncing: Sendable {
     func carry(_ direction: AgentFilesDirection, copy: URL, base: AgentFilesBase) async throws(AgentFilesError)
         -> AgentFilesCarry
 
-    /// Settles one open conflict.
+    /// Settles one open conflict: brings the base's changes into the copy's file, the lines both changed
+    /// between conflict markers, whichever way the conflict went. The base's version becomes the agreed one,
+    /// so once the user settles the markers a carry into the base takes the copy's file as it is.
     ///
     /// - Throws: `AgentFilesError`.
-    func resolve(_ conflict: AgentFileConflict, choice: AgentFileChoice, copy: URL, base: AgentFilesBase)
+    func resolve(_ conflict: AgentFileConflict, copy: URL, base: AgentFilesBase)
         async throws(AgentFilesError) -> AgentFilesCarry
 
     /// Brings the base's edits of `paths` into the copy's files, the lines both changed between conflict
-    /// markers, as ``AgentFileChoice/joinIntoCopy`` does, whether a carry left them open or Merge's check
+    /// markers, as ``resolve(_:copy:base:)`` does, whether a carry left them open or Merge's check
     /// found them overlapping before anything was carried.
     ///
     /// - Throws: `AgentFilesError`.
@@ -618,7 +620,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         }
     }
 
-    package func resolve(_ conflict: AgentFileConflict, choice: AgentFileChoice, copy: URL, base: AgentFilesBase)
+    package func resolve(_ conflict: AgentFileConflict, copy: URL, base: AgentFilesBase)
         async throws(AgentFilesError) -> AgentFilesCarry
     {
         try await gate.run { () async throws(AgentFilesError) -> AgentFilesCarry in
@@ -635,7 +637,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 record: record,
                 agents: agents
             )
-            let carry = try await settle([conflict.path], choice: choice, in: pass, record: &record)
+            let carry = try await settle([conflict.path], in: pass, record: &record)
             try Self.writeRecord(record, in: store)
             return carry
         }
@@ -657,7 +659,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 record: record,
                 agents: agents
             )
-            let carry = try await settle(paths, choice: .joinIntoCopy, in: pass, record: &record)
+            let carry = try await settle(paths, in: pass, record: &record)
             try Self.writeRecord(record, in: store)
             return carry
         }
@@ -808,14 +810,14 @@ package struct AgentFilesSync: AgentFilesSyncing {
         try AgentFileTree.put(choice.agreed, at: path, in: snapshot(in: store), expecting: .anything)
     }
 
-    /// Settles each of `paths` as `choice` says in `pass`, under the repository's carry lock.
-    private func settle(_ paths: [String], choice: AgentFileChoice, in pass: Pass, record: inout AgentFilesRecord)
+    /// Joins the base's edits of each of `paths` into the copy in `pass`, under the repository's carry lock.
+    private func settle(_ paths: [String], in pass: Pass, record: inout AgentFilesRecord)
         async throws(AgentFilesError) -> AgentFilesCarry
     {
         var current = record
         let carry = try await withLock(of: pass.copy) { () async throws(AgentFilesError) -> AgentFilesCarry in
             var pass = pass
-            for path in paths { await pass.settle(path, choice: choice, git: git) }
+            for path in paths { await pass.settle(path, git: git) }
             return pass.finish(into: &current)
         }
         record = current
@@ -1130,46 +1132,16 @@ private struct Pass {
         skipped = aside
     }
 
-    /// Settles the conflict at `path` as the user chose; one a side cannot read, the file or a folder above
-    /// it, stays as it was.
-    ///
-    /// Read one by one, an unreadable file reads as none: the source's would carry as a deletion, the
-    /// target's would be replaced unseen.
-    mutating func settle(_ path: String, choice: AgentFileChoice, git: any GitClient) async {
+    /// Settles the conflict at `path` by joining the base's edits into the copy; a file that does not join
+    /// stays a conflict, for the reason the join gave.
+    mutating func settle(_ path: String, git: any GitClient) async {
         defer { try? FileManager.default.removeItem(at: staging) }
-        let readable = [snapshot, source, target].allSatisfy { AgentFileTree.isReadable(path, in: $0) }
-        // Join into copy stays a conflict by itself unless it reads the copy's and the base's versions.
-        guard readable || choice == .joinIntoCopy else { return }
-        let old = AgentFileTree.state(of: path, in: snapshot)
-        let new = AgentFileTree.state(of: path, in: source)
-        let there = AgentFileTree.state(of: path, in: target)
         decided.insert(path)
-        switch choice {
-        case .retry:
-            await carry(path, snapshot: old, source: new, target: there, git: git)
-        case .keepTarget:
-            // The source's version becomes the agreed one, so its change is never carried.
-            let failure = Self.failure { () throws(AgentFileTree.Failure) in
-                try copyOver(path, source: new, target: nil)
-            }
-            note(path, failure)
-        case .useSource:
-            guard !bringsMarkers(path, source: new) else {
-                conflicts.append(AgentFileConflict(path: path, direction: direction, reason: .markers))
-                return
-            }
-            let failure = Self.failure { () throws(AgentFileTree.Failure) in
-                try copyOver(path, source: new, target: .state(there))
-            }
-            let done = note(path, failure)
-            if done, new != there { carried.append(Self.change(path, source: new, target: there)) }
-        case .joinIntoCopy:
-            do {
-                try await joinIntoCopy(path, git: git)
-                joined.append(path)
-            } catch {
-                conflicts.append(AgentFileConflict(path: path, direction: direction, reason: Self.reason(error)))
-            }
+        do {
+            try await joinIntoCopy(path, git: git)
+            joined.append(path)
+        } catch {
+            conflicts.append(AgentFileConflict(path: path, direction: direction, reason: Self.reason(error)))
         }
     }
 

@@ -372,20 +372,6 @@ package struct AgentFileVersions: Sendable, Hashable {
     }
 }
 
-/// How the user settles a conflicted agent file.
-package enum AgentFileChoice: Sendable, Hashable {
-    /// The side the carry writes to keeps its version; the other side's change is dropped from the sync.
-    case keepTarget
-    /// The side the carry comes from wins: its version replaces the target's.
-    case useSource
-    /// Plan the file again, such as after the user joined both versions by hand.
-    case retry
-    /// Brings the base's changes into the copy's file, the lines both changed between conflict markers,
-    /// whichever way the conflict went: the base's version becomes the agreed one, so once the user
-    /// settles the markers a carry into the base takes the copy's file as it is.
-    case joinIntoCopy
-}
-
 /// Which commits are a copy's own work.
 package enum AgentFilesSyncRule {
     /// Reflog subjects of a move that made a commit.

@@ -295,7 +295,6 @@ extension ProjectStore {
         do {
             let carry = try await services.agentFiles.resolve(
                 conflict,
-                choice: .joinIntoCopy,
                 copy: copy.path,
                 base: base
             )
@@ -318,7 +317,6 @@ extension ProjectStore {
             guard
                 let joined = try? await services.agentFiles.resolve(
                     conflict,
-                    choice: .joinIntoCopy,
                     copy: copy.path,
                     base: base
                 )

@@ -29,7 +29,7 @@ final class FakeAgentFiles: AgentFilesSyncing {
         AgentFilesCarry(direction: direction)
     }
 
-    func resolve(_ conflict: AgentFileConflict, choice: AgentFileChoice, copy: URL, base: AgentFilesBase)
+    func resolve(_ conflict: AgentFileConflict, copy: URL, base: AgentFilesBase)
         async throws(AgentFilesError) -> AgentFilesCarry
     {
         AgentFilesCarry(direction: conflict.direction)
