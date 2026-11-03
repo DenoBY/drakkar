@@ -122,6 +122,23 @@ struct GitLogProjectsTests {
         withExtendedLifetime(disk) {}
     }
 
+    @Test("In one repository a filtered branch deleted outside the app leaves the others' commits showing")
+    func branchDeletedOutside() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["shop"])
+        let repo = disk.repo("shop")
+        try await disk.git("branch", "kept", in: repo)
+        try await disk.git("branch", "gone", in: repo)
+        let log = log(of: disk, await disk.open(repo))
+        await log.reload()
+        log.filters.branches = [LogBranch(ref: "kept"), LogBranch(ref: "gone")]
+        #expect(await eventually { !log.commits.isEmpty })
+        try await disk.git("branch", "-D", "gone", in: repo)
+        await log.reload()
+        #expect(log.error == nil)
+        #expect(!log.commits.isEmpty)
+        withExtendedLifetime(disk) {}
+    }
+
     @Test("The paths of each project are its own; a project with none of the chosen paths is left out")
     func filtersOfProject() {
         var filters = LogFilters()

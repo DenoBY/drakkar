@@ -265,7 +265,11 @@ package final class GitLogStore {
             async let defaultBranchRead: Void = project.refreshDefaultBranch()
             let refs = try await git.refs(in: root)
             let wanted = filters.gitSide
-            let log = try await git.log(Self.query(for: wanted, now: Date(), limit: readLimit), in: root)
+            var query = Self.query(for: wanted, now: Date(), limit: readLimit)
+            // A branch deleted outside the app must not take the commits of the others with it.
+            let held = wanted.branches.map(\.ref).filter { name in refs.contains { $0.name == name } }
+            if !held.isEmpty { query.scope = .revisions(held) }
+            let log = try await git.log(query, in: root)
             let remotes = try await services.details.remotes(in: root)
             if userName == nil { userName = try await services.details.userName(in: root) }
             await defaultBranchRead

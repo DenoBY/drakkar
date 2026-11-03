@@ -634,8 +634,7 @@ final class GitLogPanel: FlippedView {
 
     /// A double-click on a branch row: adds the branch to the Branch filter and leaves it picked alone.
     ///
-    /// The selection stays on the row rather than following the filter to every branch in it, which would turn
-    /// the right-click menu's Delete on them.
+    /// The selection stays on the row, even when the filter holds the branch for every project.
     private func doubleClick(_ row: BranchTree.Row) {
         guard let key = row.key, let ref = row.ref else { return }
         selection.pick(key)
@@ -663,6 +662,8 @@ final class GitLogPanel: FlippedView {
 
     /// Picks the branch of a Branch filter set anywhere, as the Branch chip or Show in Git log, and drops the
     /// picked branches gone from the repositories after a reload.
+    ///
+    /// A filter of several leaves the picks alone: picked, its branches would leave the menu Delete on them all.
     private func updateSelection() {
         guard !store.isLoading else { return }
         let filters = store.filters
@@ -681,7 +682,7 @@ final class GitLogPanel: FlippedView {
         // A filter by a tag, or by a branch not read yet, is followed once its branch shows.
         guard filter != followedFilter, filter.isEmpty || !filtered.isEmpty else { return }
         followedFilter = filter
-        guard let first = filtered.first else { return }
+        guard filter.count == 1, let first = filtered.first else { return }
         selection.pick(first)
         for key in filtered.dropFirst() { selection.toggle(key) }
     }

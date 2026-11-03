@@ -96,7 +96,7 @@ extension GitLogFiltersScenario {
             try s.user.press(try s.ui.drawnRow(beta, inListLabeled: "Branch", in: window))
         } expect: {
             try s.check(s.ui.drawnRows(inListLabeled: "Branch", in: window) == nil, "the popover closed", got: "open")
-            try requireFilterAndCommits("\(alpha) +1", branches: [alpha, gamma], in: window, s: s)
+            try requireLog(filter: "\(alpha) +1", picked: [gamma], branches: [alpha, gamma], in: window, s: s)
         }
         try await s.step("Click main in the branch tree") {
             try s.user.press(try GitLogBranchDeleteScenario.treeRow("main", in: window, s: s))
