@@ -723,14 +723,7 @@ private final class ProjectTabButton: Surface, NSDraggingSource {
     }
 
     override func updateTrackingAreas() {
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-        )
+        resetTrackingArea()
         super.updateTrackingAreas()
         hovering = isMouseInside
     }

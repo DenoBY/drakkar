@@ -1275,14 +1275,7 @@ final class MenuRowView: Surface {
     }
 
     override func updateTrackingAreas() {
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect],
-                owner: self
-            )
-        )
+        resetTrackingArea([.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect])
         super.updateTrackingAreas()
     }
 

@@ -1956,14 +1956,7 @@ private final class ToolButton: NSControl {
     }
 
     override func updateTrackingAreas() {
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-        )
+        resetTrackingArea()
         super.updateTrackingAreas()
     }
 
@@ -2002,11 +1995,9 @@ private final class ToolButton: NSControl {
 }
 
 /// `┈┈┈┈ ⋯ 8 unchanged lines ┈┈┈┈` across a column where its unchanged lines are folded; a click opens it.
-private final class FoldStrip: NSControl {
-    var onPress: (() -> Void)?
+private final class FoldStrip: PressControl {
     private let count: Int
     private let isAccessible: Bool
-    private var hovering = false
 
     init(count: Int, isAccessible: Bool) {
         self.count = count
@@ -2020,8 +2011,6 @@ private final class FoldStrip: NSControl {
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
     }
-
-    override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
         typealias Dims = MergeEditorMetrics
@@ -2046,47 +2035,7 @@ private final class FoldStrip: NSControl {
         }
     }
 
-    override func updateTrackingAreas() {
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-        )
-        super.updateTrackingAreas()
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        hovering = true
-        needsDisplay = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hovering = false
-        needsDisplay = true
-    }
-
-    override func resetCursorRects() {
-        addPointingHand()
-    }
-
-    // The code view under the strip must not take the click.
-    override func mouseDown(with event: NSEvent) {}
-
-    override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { onPress?() }
-    }
-
     override func isAccessibilityElement() -> Bool { isAccessible }
 
-    override func accessibilityRole() -> NSAccessibility.Role? { .button }
-
     override func accessibilityLabel() -> String? { "Show \(count) unchanged lines" }
-
-    override func accessibilityPerformPress() -> Bool {
-        onPress?()
-        return true
-    }
 }

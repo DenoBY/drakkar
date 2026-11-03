@@ -546,12 +546,8 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
 }
 
 /// `‹ Sessions`: the way back to the list, in link colour.
-private final class BackLink: NSControl {
-    var onPress: (() -> Void)?
-    private var hovering = false
+private final class BackLink: PressControl {
     private let title = "Sessions"
-
-    override var isFlipped: Bool { true }
 
     private var attributes: [NSAttributedString.Key: Any] {
         [
@@ -583,44 +579,5 @@ private final class BackLink: NSControl {
         )
     }
 
-    override func updateTrackingAreas() {
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-        )
-        super.updateTrackingAreas()
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        hovering = true
-        needsDisplay = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hovering = false
-        needsDisplay = true
-    }
-
-    override func resetCursorRects() {
-        addPointingHand()
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { onPress?() }
-    }
-
-    override func mouseDown(with event: NSEvent) {}
-
-    override func accessibilityRole() -> NSAccessibility.Role? { .button }
-
     override func accessibilityLabel() -> String? { "Back to sessions (Esc)" }
-
-    override func accessibilityPerformPress() -> Bool {
-        onPress?()
-        return true
-    }
 }

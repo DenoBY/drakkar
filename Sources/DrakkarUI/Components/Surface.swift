@@ -354,6 +354,14 @@ extension NSView {
         area = created
     }
 
+    /// Replaces all of the view's tracking areas with one over its visible part.
+    func resetTrackingArea(
+        _ options: NSTrackingArea.Options = [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect]
+    ) {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: options, owner: self))
+    }
+
     /// Shows the pointing hand, the cursor of everything clickable, over `rect` or the whole view.
     ///
     /// Cursor rects ignore the clipping of scroll views, so the rect is cut to the visible part.

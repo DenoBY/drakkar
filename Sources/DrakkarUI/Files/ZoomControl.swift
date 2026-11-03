@@ -84,14 +84,7 @@ final class ZoomControl: Surface {
     // The keys may change in Settings › Keymap while the group shows: the tooltips read them as the
     // pointer comes in, before any of them shows.
     override func updateTrackingAreas() {
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-        )
+        resetTrackingArea()
         super.updateTrackingAreas()
     }
 
@@ -216,14 +209,7 @@ final class ZoomControl: Surface {
         }
 
         override func updateTrackingAreas() {
-            trackingAreas.forEach(removeTrackingArea)
-            addTrackingArea(
-                NSTrackingArea(
-                    rect: .zero,
-                    options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                    owner: self
-                )
-            )
+            resetTrackingArea()
             super.updateTrackingAreas()
         }
 
