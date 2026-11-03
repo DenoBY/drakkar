@@ -30,7 +30,7 @@ extension RunSetupDialog {
         intro.attributedStringValue = groupIntroText(for: approval, workspace: workspace)
         let boxes: [NSView] = approval.projects.map(GroupSetupBox.init)
         let remembered = TextLabel(
-            "Remembered for each project. Ask again when the commands or the files in .drakkar/ change.",
+            "Remembered for each project. Ask again when the commands or the files in .drakkar/workspace/ change.",
             style: DesignTokens.Text.small,
             color: Theme.Color.textMuted
         )
@@ -81,7 +81,7 @@ extension RunSetupDialog {
         )
     }
 
-    /// The file a project's commands come from, `xyz-backend/.drakkar/workspace.json`; `nil` when Drakkar
+    /// The file a project's commands come from, `xyz-backend/.drakkar/workspace/workspace.json`; `nil` when Drakkar
     /// keeps them.
     static func file(of project: GroupSetupQuestionProject) -> String? {
         project.origin == .repository ? "\(project.name)/\(WorkspaceConfig.relativePath)" : nil

@@ -13,33 +13,61 @@ struct WorkspaceFilesTests {
         return url
     }
 
-    @Test("Kept local adds one .drakkar/ line to info/exclude and Committed takes it out, other lines stay")
+    @Test("Kept local adds one .drakkar/workspace/ line to info/exclude and Committed takes it out, other lines stay")
     func exclude() async throws {
         let exclude = try folder().appending(path: "info/exclude")
         #expect(await !WorkspaceFiles.isExcluded(excludeFile: exclude))
         try await WorkspaceFiles.setExcluded(true, excludeFile: exclude)
         try await WorkspaceFiles.setExcluded(true, excludeFile: exclude)
-        #expect(try String(contentsOf: exclude, encoding: .utf8) == "/.drakkar/\n")
+        #expect(try String(contentsOf: exclude, encoding: .utf8) == "/.drakkar/workspace/\n")
         try Data("# mine\n/.worktrees/\n.drakkar\n".utf8).write(to: exclude)
         #expect(await WorkspaceFiles.isExcluded(excludeFile: exclude))
         try await WorkspaceFiles.setExcluded(false, excludeFile: exclude)
         #expect(try String(contentsOf: exclude, encoding: .utf8) == "# mine\n/.worktrees/\n")
     }
 
-    @Test("Only the exact /.drakkar/ line Drakkar writes is removed; the user's own .drakkar lines stay and count")
+    @Test(
+        "Only the exact /.drakkar/workspace/ line Drakkar writes is removed; the user's own .drakkar lines stay and count"
+    )
     func drakkarLineOnly() async throws {
         let exclude = try folder().appending(path: "info/exclude")
         try FileManager.default.createDirectory(
             at: exclude.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
-        try Data("# mine\n/.drakkar/\n.drakkar/\n".utf8).write(to: exclude)
+        try Data("# mine\n/.drakkar/workspace/\n.drakkar/workspace/\n".utf8).write(to: exclude)
         #expect(await WorkspaceFiles.hasOwnDrakkarLine(excludeFile: exclude))
         try await WorkspaceFiles.removeDrakkarLine(excludeFile: exclude)
-        #expect(try String(contentsOf: exclude, encoding: .utf8) == "# mine\n.drakkar/\n")
+        #expect(try String(contentsOf: exclude, encoding: .utf8) == "# mine\n.drakkar/workspace/\n")
 
-        try Data("/.drakkar/\n".utf8).write(to: exclude)
+        try Data("/.drakkar/workspace/\n".utf8).write(to: exclude)
         #expect(await !WorkspaceFiles.hasOwnDrakkarLine(excludeFile: exclude))
+    }
+
+    @Test(
+        "The line hides .drakkar/workspace/ from git and nothing else of .drakkar/",
+        .enabled(if: TempRepository.gitAvailable, "git is not installed")
+    )
+    func excludeLineHidesOnlyWorkspaceFolder() async throws {
+        let repo = try await TempRepository()
+        try repo.write("README.md", "readme\n")
+        try await repo.commitAll("init")
+        try repo.write(".drakkar/workspace/setup.sh", "setup\n")
+        try repo.write(".drakkar/automations/PROMPT.md", "prompt\n")
+        try await WorkspaceFiles.setExcluded(true, excludeFile: repo.url.appending(path: ".git/info/exclude"))
+        let seen = try await repo.git("ls-files", "--others", "--exclude-standard")
+        #expect(seen.split(separator: "\n") == [".drakkar/automations/PROMPT.md"])
+    }
+
+    @Test("A line naming the whole .drakkar is the user's: it counts and stays, and Drakkar writes none of its own")
+    func wholeFolderLineIsTheUsers() async throws {
+        let exclude = try folder().appending(path: "exclude")
+        try Data("/.drakkar/\n".utf8).write(to: exclude)
+        #expect(await WorkspaceFiles.isExcluded(excludeFile: exclude))
+        #expect(await WorkspaceFiles.hasOwnDrakkarLine(excludeFile: exclude))
+        try await WorkspaceFiles.setExcluded(true, excludeFile: exclude)
+        try await WorkspaceFiles.removeDrakkarLine(excludeFile: exclude)
+        #expect(try String(contentsOf: exclude, encoding: .utf8) == "/.drakkar/\n")
     }
 
     @Test(
@@ -89,7 +117,7 @@ struct WorkspaceFilesTests {
             try await group.waitForAll()
         }
         let lines = Set(try String(contentsOf: exclude, encoding: .utf8).split(separator: "\n").map(String.init))
-        #expect(lines == Set(folders.map { "/\($0)/" } + ["/.drakkar/", "/.claude/worktrees/"]))
+        #expect(lines == Set(folders.map { "/\($0)/" } + ["/.drakkar/workspace/", "/.claude/worktrees/"]))
     }
 
     @Test("The agents' worktree folder is added once to info/exclude and vanishes from git status")
@@ -171,7 +199,7 @@ struct WorkspaceFilesTests {
         #expect(
             try FileManager.default.destinationOfSymbolicLink(atPath: pathOfLink) == target.path(percentEncoded: false)
         )
-        #expect(try String(contentsOf: target, encoding: .utf8) == "# mine\n/.drakkar/\n")
+        #expect(try String(contentsOf: target, encoding: .utf8) == "# mine\n/.drakkar/workspace/\n")
         let permissions = try FileManager.default.attributesOfItem(atPath: target.path(percentEncoded: false))[
             .posixPermissions
         ]
@@ -194,12 +222,12 @@ struct WorkspaceFilesTests {
     @Test("The full setup is written under fullSetup, read back, changed and cleared on its own")
     func fullSetupInFile() async throws {
         let project = try folder()
-        let config = WorkspaceConfig(setup: "make up", fullSetup: "bash .drakkar/db-from-main.sh")
+        let config = WorkspaceConfig(setup: "make up", fullSetup: "bash .drakkar/workspace/db-from-main.sh")
         try await WorkspaceFiles.createConfig(config, in: project)
         let file = project.appending(path: WorkspaceConfig.relativePath)
         let created = try Data(contentsOf: file)
         let object = try #require(JSONSerialization.jsonObject(with: created) as? [String: Any])
-        #expect((object["fullSetup"] as? String) == "bash .drakkar/db-from-main.sh")
+        #expect((object["fullSetup"] as? String) == "bash .drakkar/workspace/db-from-main.sh")
         #expect(try WorkspaceConfig.decode(created) == config)
 
         let changed = try await WorkspaceFiles.replaceConfig(
@@ -356,13 +384,13 @@ struct WorkspaceFilesTests {
         #expect(try Data(contentsOf: file) == written.first)
     }
 
-    @Test("Removing workspace.json keeps the .drakkar/ folder and its scripts")
+    @Test("Removing workspace.json keeps the .drakkar/workspace/ folder and its scripts")
     func removeConfig() async throws {
         let project = try folder()
         let file = project.appending(path: WorkspaceConfig.relativePath)
         let drakkar = file.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: drakkar, withIntermediateDirectories: true)
-        let bytes = Data(#"{"setup": "./.drakkar/setup.sh"}"#.utf8)
+        let bytes = Data(#"{"setup": "./.drakkar/workspace/setup.sh"}"#.utf8)
         try bytes.write(to: file)
         try Data("#!/bin/sh\n".utf8).write(to: drakkar.appending(path: "setup.sh"))
 

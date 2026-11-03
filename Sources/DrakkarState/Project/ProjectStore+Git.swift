@@ -46,7 +46,7 @@ extension ProjectStore {
                     try? await WorkspaceFiles.excludeFolder(folder.lastPathComponent, excludeFile: exclude)
                 }
             }
-            // A project whose scripts sat in .drakkar/ before Drakkar kept them out of git, such as one set
+            // A project whose scripts sat in .drakkar/workspace/ before Drakkar kept them out of git, such as one set
             // up by an earlier version, gets the line now.
             await keepDrakkarFolderOutOfGit()
         } catch {

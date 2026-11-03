@@ -140,12 +140,12 @@ extension WorkspaceSettingsScenario {
     static func syncedMerge(project: ProjectStore, repo: URL, window: NSWindow, s: ScenarioContext) async throws {
         let known = Set(project.workspaces.map(\.path))
         let question = "Run this setup?"
-        // `.drakkar/serve.sh` came after the setup was allowed: the setup is asked about again.
+        // `.drakkar/workspace/serve.sh` came after the setup was allowed: the setup is asked about again.
         try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
             try s.user.press("n", .command, in: window)
         } expect: {
             let dialog = try s.ui.requireDialog(question, in: window)
-            _ = try s.ui.label("Changed since you approved: .drakkar/serve.sh", in: window, inside: dialog)
+            _ = try s.ui.label("Changed since you approved: .drakkar/workspace/serve.sh", in: window, inside: dialog)
         }
         var workspace: WorkspaceModel?
         try await s.step("Click Run", within: .seconds(30)) {

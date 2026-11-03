@@ -207,11 +207,11 @@ struct WorkspaceSettingsArgumentsTests {
         #expect(try WorkspaceSettingsArguments.project(nil).get() == nil)
     }
 
-    @Test("The copy description says .drakkar/ is left out and presets left out keep their mode")
+    @Test("The copy description says .drakkar/workspace/ is left out and presets left out keep their mode")
     func copyLeavesDrakkarOut() throws {
         let tool = try #require(WorkspaceSettingsMCPTools.definitions(agents: TestAgents.registry).first)
         let text = String(describing: tool.inputSchema)
-        #expect(text.contains(".drakkar/ is left out: Drakkar brings it itself."))
+        #expect(text.contains(".drakkar/workspace/ is left out: Drakkar brings it itself."))
         #expect(text.contains("CLAUDE.md, .claude and CLAUDE.local.md you leave out keep their mode."))
     }
 }

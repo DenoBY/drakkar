@@ -4,7 +4,7 @@ import Foundation
 
 /// Where a project's setup, full setup and teardown come from.
 package enum WorkspaceSettingsSource: Sendable, Hashable {
-    /// `.drakkar/workspace.json`: read-only in Drakkar, its commands run only once approved.
+    /// `.drakkar/workspace/workspace.json`: read-only in Drakkar, its commands run only once approved.
     case repoFile
     /// Typed in Drakkar and kept in its preferences: editable, runs without asking.
     case drakkar
@@ -23,11 +23,11 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     package var sync: [String] = []
     /// Presets the user removed: neither lines nor synced on their own.
     package var removedPresets: [String] = []
-    /// True when the copy list comes from the repository (`.drakkar/workspace.json` or an agent's copy-list
+    /// True when the copy list comes from the repository (`.drakkar/workspace/workspace.json` or an agent's copy-list
     /// file).
     package var copyFromRepository: Bool
     /// The agent's copy-list file the list was read from, such as `.worktreeinclude`; `nil` for a list from
-    /// `.drakkar/workspace.json` or this Mac.
+    /// `.drakkar/workspace/workspace.json` or this Mac.
     package var copyListFile: String?
     /// The repository's commands as written in its file; `nil` for Drakkar's own.
     package var repositoryCommands: WorkspaceCommands?
@@ -39,7 +39,7 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     /// `setup`, `fullSetup` and `teardown` are what runs: a new text that waits, in place of the user's, and the
     /// user's own while a removal waits.
     package var pending: WorkspaceCommandsAwaitingAllow?
-    /// The files of `.drakkar/` changed since the user allowed the commands, which then run only once allowed
+    /// The files of `.drakkar/workspace/` changed since the user allowed the commands, which then run only once allowed
     /// again; empty while a new text waits for Allow, the commands were skipped or may run.
     package var changedScripts: [String] = []
     /// The synced lines an agent saved while git saw them, in the order of ``sync``: each waits for the
@@ -50,10 +50,10 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     package var pendingCopy: [String] = []
     /// Every agent's presets of the copy list (``AgentRegistry/presets``).
     package var presets: [SyncPreset] = AgentAdapters.registry.presets
-    /// The agents' copy-list files read when the project has no `.drakkar/workspace.json` list
+    /// The agents' copy-list files read when the project has no `.drakkar/workspace/workspace.json` list
     /// (``AgentRegistry/copyListFiles``).
     package var copyListFiles: [String] = AgentAdapters.registry.copyListFiles
-    /// The commands with the fingerprints of `.drakkar/` that run only once approved.
+    /// The commands with the fingerprints of `.drakkar/workspace/` that run only once approved.
     ///
     /// They are the repository's, those with a new text waiting for Allow and those the user allowed; `nil`
     /// for the user's own. A command waiting to go is among them: it still runs.
@@ -99,7 +99,8 @@ package struct SetupApproval: Sendable, Hashable {
     /// Who wrote the commands: the repository's file, an agent, the file they were moved from, or the
     /// user who allowed them on this Mac.
     package var origin: SetupOrigin = .repository
-    /// Files under `.drakkar/` that differ from what the user approved last, for "Changed since you approved".
+    /// Files under `.drakkar/workspace/` that differ from what the user approved last, for "Changed since you
+    /// approved".
     package var changedFiles: [String] = []
     /// Workspaces that asked the same question after the first, in order.
     package var alsoWaiting: [SetupWaiter] = []
@@ -173,7 +174,7 @@ extension ProjectStore {
         return snapshot
     }
 
-    /// The files of `.drakkar/` that changed since the user last approved commands of this project.
+    /// The files of `.drakkar/workspace/` that changed since the user last approved commands of this project.
     func changedFiles(of commands: WorkspaceCommands) -> [String] {
         let approved = app?.preferences(for: project.root).approvedCommands ?? []
         return commands.changedFiles(since: approved)
@@ -186,7 +187,7 @@ extension ProjectStore {
     /// what it is now, so editing only the teardown leaves a setup waiting for Allow waiting, as does
     /// a Done that only edits the copy list, a command an agent put in place of the shown one since
     /// included. A command the user allowed and left as shown keeps being checked against the scripts
-    /// of `.drakkar/` (``ProjectPreferences/commandsCheckScripts``) beside the one typed. The new
+    /// of `.drakkar/workspace/` (``ProjectPreferences/commandsCheckScripts``) beside the one typed. The new
     /// commands are approved when those shown are approved with the scripts as they are now; otherwise
     /// "Run this setup?" asks about them.
     ///
@@ -313,7 +314,7 @@ extension ProjectStore {
 
     /// The commands the user allowed, when Done edits some of them and they may carry the approval over.
     ///
-    /// They are approved with the scripts of `.drakkar/` as they are now, shown as they are kept now, and no
+    /// They are approved with the scripts of `.drakkar/workspace/` as they are now, shown as they are kept now, and no
     /// new text waits for Allow, so those left are approved and the others are the user's text. One waiting
     /// to go runs until then, approved with the others.
     private static func allowedCommands(
@@ -340,8 +341,8 @@ extension ProjectStore {
     /// With a new text among them the commands shown, those that waited and the user's own beside them
     /// alike, are approved. With only removals nothing new is: what is left stays approved if what ran was,
     /// so a changed script does not pass under a removal. Commands kept in Drakkar become the project's
-    /// setup, full setup and teardown; a new text is then checked against the scripts of `.drakkar/` it was
-    /// allowed with. In `.drakkar/workspace.json` a new text is already there, and a removal leaves the file
+    /// setup, full setup and teardown; a new text is then checked against the scripts of `.drakkar/workspace/` it was
+    /// allowed with. In `.drakkar/workspace/workspace.json` a new text is already there, and a removal leaves the file
     /// now (``allowRemovalsInFile(_:running:isApproved:approvesNewText:)``). A command of the file the box does
     /// not show, neither approved before nor the user's own, is not approved by it, and neither is a set whose
     /// scripts changed since the user last approved commands, as the box does not show that: the set then asks
@@ -393,7 +394,7 @@ extension ProjectStore {
         return true
     }
 
-    /// True when `.drakkar/workspace.json` holds a command the box over `pending` does not show that the user
+    /// True when `.drakkar/workspace/workspace.json` holds a command the box over `pending` does not show that the user
     /// has not seen as such: not approved in any set and not their own text on this Mac.
     private func hasCommandUnseen(by pending: WorkspaceCommandsAwaitingAllow) -> Bool {
         let kept = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
@@ -409,7 +410,7 @@ extension ProjectStore {
         }
     }
 
-    /// Allow of what waits to go from `.drakkar/workspace.json`: takes it out of the file, while the file
+    /// Allow of what waits to go from `.drakkar/workspace/workspace.json`: takes it out of the file, while the file
     /// holds what ran, and approves what is left when a new text was allowed or what ran was approved.
     ///
     /// Only the commands shown stop waiting: an agent may have saved another during the write.
@@ -481,7 +482,7 @@ extension ProjectStore {
         return settled.flatMap(\.waiting)
     }
 
-    /// Allow in Workspace settings after the scripts of `.drakkar/` changed: approves the commands exactly
+    /// Allow in Workspace settings after the scripts of `.drakkar/workspace/` changed: approves the commands exactly
     /// as the card showed them, with the scripts as they are now.
     ///
     /// A "Run this setup?" for the same commands is answered with Run.
@@ -507,14 +508,14 @@ extension ProjectStore {
     /// Allow in Workspace settings while the user edits commands that wait for it: applies what the box
     /// shows, the user's text where they edited a command and the waiting one elsewhere.
     ///
-    /// An edited command becomes the user's own, as Done makes it, and no longer waits; the others that
-    /// wait are approved as shown, together with the edited ones, as one set checked against the scripts
-    /// of `.drakkar/` as they are now, unless those changed since the user last approved commands: the set then
-    /// asks "Run this setup?". With no new text left unedited nothing new is approved: Allow only
-    /// saves them, and takes away what waits to go; what is left stays approved if what ran was. An edit of
-    /// a command that does not wait, or one that matches the shown text, as a cleared field over a removal
-    /// does, is not the box's and is left to Done. Open questions then follow what Allow left
-    /// (``settleSetupQuestions()``), which approves nothing: not the text the user replaced.
+    /// An edited command becomes the user's own, as Done makes it, and no longer waits; the others that wait are
+    /// approved as shown, together with the edited ones, as one set checked against the scripts of
+    /// `.drakkar/workspace/` as they are now, unless those changed since the user last approved commands: the set then
+    /// asks "Run this setup?". With no new text left unedited nothing new is approved: Allow only saves them, and takes
+    /// away what waits to go; what is left stays approved if what ran was. An edit of a command that does not wait, or
+    /// one that matches the shown text, as a cleared field over a removal does, is not the box's and is left to Done.
+    /// Open questions then follow what Allow left (``settleSetupQuestions()``), which approves nothing: not the text
+    /// the user replaced.
     ///
     /// - Parameters:
     ///   - shown: ``WorkspaceSettingsSnapshot/pending`` as the card showed it.

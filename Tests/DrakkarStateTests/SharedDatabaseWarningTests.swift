@@ -15,7 +15,7 @@ private func folder(env: String? = "DB_DATABASE=shop\n") throws -> URL {
 }
 
 private func writeConfig(_ json: String, in root: URL) throws {
-    let folder = root.appending(path: ".drakkar", directoryHint: .isDirectory)
+    let folder = root.appending(path: ".drakkar/workspace", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try Data(json.utf8).write(to: folder.appending(path: "workspace.json"))
 }

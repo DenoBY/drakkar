@@ -9,7 +9,7 @@ struct WorkspaceCopyRow: Identifiable, Hashable {
     enum Kind: String, Hashable {
         /// A line of the copy list, copied or synced: it has a mode and ×.
         case line
-        /// `.drakkar/`, which git does not see: Drakkar brings it, the line has no mode and no ×.
+        /// `.drakkar/workspace/`, which git does not see: Drakkar brings it, the line has no mode and no ×.
         case scripts
     }
 
@@ -70,7 +70,7 @@ enum WorkspaceSettingsPlace: Hashable {
 /// What the Workspace settings sheet edits: the project's setup, full setup, teardown and copy list.
 ///
 /// Stored in This Mac: Drakkar's own settings, saved by Done. Stored in Project:
-/// `.drakkar/workspace.json`, shown, not edited; only Committed / Kept local changes there. This Mac →
+/// `.drakkar/workspace/workspace.json`, shown, not edited; only Committed / Kept local changes there. This Mac →
 /// Project writes the file (``saveToRepository()``), Project → This Mac moves it back and deletes it
 /// (``moveToThisMac()``). Commands an agent saved, or moved from a file nobody approved, wait for Allow
 /// (``allowCommands()``) apart from the user's own; editing one makes it the user's. The copy list
@@ -86,7 +86,7 @@ final class WorkspaceSettingsForm {
     private var order: [String]?
     /// Counts reads of the facts: only the latest one is kept.
     @ObservationIgnored private var factsReads = 0
-    /// What `.drakkar/` holds and whether git tracks it, as last read.
+    /// What `.drakkar/workspace/` holds and whether git tracks it, as last read.
     private(set) var drakkarFolder = DrakkarFolderFiles()
     private(set) var sharing: WorkspaceFileSharing = .committed
     /// The open dropdown, as `SettingsSelect` wants it.
@@ -123,10 +123,10 @@ final class WorkspaceSettingsForm {
         set { draft.fullSetup = newValue }
     }
 
-    /// True when the settings come from `.drakkar/workspace.json` and are read-only here.
+    /// True when the settings come from `.drakkar/workspace/workspace.json` and are read-only here.
     var isFromRepository: Bool { draft.isFromRepository }
 
-    /// True when `.drakkar/workspace.json` took over while the user edited: the edits stay in view,
+    /// True when `.drakkar/workspace/workspace.json` took over while the user edited: the edits stay in view,
     /// read-only, until Reload or Cancel.
     var isOverridden: Bool { draft.isOverridden }
 
@@ -156,7 +156,7 @@ final class WorkspaceSettingsForm {
         Self.suggestions(disk: disk, list: draft.list)
     }
 
-    /// True while Drakkar keeps `.drakkar/` out of git and brings it into every copy: its files are
+    /// True while Drakkar keeps `.drakkar/workspace/` out of git and brings it into every copy: its files are
     /// untracked and the settings are on this Mac, or in the project's file Kept local.
     var carriesDrakkarFolder: Bool {
         Self.carries(drakkarFolder, isFromRepository: isFromRepository, sharing: sharing)
@@ -176,8 +176,8 @@ final class WorkspaceSettingsForm {
         Task { await project.revokeLanguageServers() }
     }
 
-    /// The line of the copy list for `.drakkar/`.
-    static let drakkarFolderTitle = ".drakkar/"
+    /// The line of the copy list for `.drakkar/workspace/`.
+    static let drakkarFolderTitle = ".drakkar/workspace/"
 
     // MARK: - Teardown failed
 
@@ -267,8 +267,8 @@ final class WorkspaceSettingsForm {
         return true
     }
 
-    /// Committed or Kept local, for `.drakkar/workspace.json`; Kept local is not offered while git
-    /// tracks files in `.drakkar/`.
+    /// Committed or Kept local, for `.drakkar/workspace/workspace.json`; Kept local is not offered while git
+    /// tracks files in `.drakkar/workspace/`.
     func setSharing(_ sharing: WorkspaceFileSharing) {
         guard sharing != .keptLocal || drakkarFolder.isTracked != true else { return }
         let previous = self.sharing
@@ -338,7 +338,7 @@ final class WorkspaceSettingsForm {
     /// Keeps Drakkar's own settings; the repository's file is never written here.
     ///
     /// - Parameter staysOnThisMac: False when the settings move to the project right after, which decides
-    ///   about `.drakkar/` itself; true keeps the folder out of git as settings on this Mac do.
+    ///   about `.drakkar/workspace/` itself; true keeps the folder out of git as settings on this Mac do.
     /// - Returns: False when the edits could not be kept: the repository's file took over, and the
     ///   card now says so.
     @discardableResult
@@ -364,9 +364,9 @@ final class WorkspaceSettingsForm {
         return true
     }
 
-    /// Stored in This Mac → Project: saves the fields, then moves them to `.drakkar/workspace.json`.
+    /// Stored in This Mac → Project: saves the fields, then moves them to `.drakkar/workspace/workspace.json`.
     ///
-    /// - Parameter sharing: What "Move settings to the project?" chose for `.drakkar/`; `nil` when it
+    /// - Parameter sharing: What "Move settings to the project?" chose for `.drakkar/workspace/`; `nil` when it
     ///   did not ask, and `info/exclude` stays as it is.
     func saveToRepository(sharing: WorkspaceFileSharing? = nil) {
         guard save(staysOnThisMac: false) else { return }
@@ -393,9 +393,9 @@ final class WorkspaceSettingsForm {
     /// The line under Stored in.
     ///
     /// - Parameters:
-    ///   - isFromRepository: True when the settings come from `.drakkar/workspace.json`.
+    ///   - isFromRepository: True when the settings come from `.drakkar/workspace/workspace.json`.
     ///   - sharing: Committed or Kept local, for the file.
-    ///   - folder: What `.drakkar/` holds and whether git tracks it.
+    ///   - folder: What `.drakkar/workspace/` holds and whether git tracks it.
     ///   - name: The project's name, which a repository of a folder of several puts before its file.
     ///   - place: Where the card shows the settings.
     /// - Returns: The line.
@@ -408,7 +408,7 @@ final class WorkspaceSettingsForm {
     ) -> String {
         guard isFromRepository else {
             return folder.isTracked == true && place != .folder
-                ? "Only you see these settings; the scripts in .drakkar/ are in git."
+                ? "Only you see these settings; the scripts in .drakkar/workspace/ are in git."
                 : "Only you see these settings."
         }
         let file = place == .project ? WorkspaceConfig.relativePath : "\(name)/\(WorkspaceConfig.relativePath)"
@@ -416,9 +416,9 @@ final class WorkspaceSettingsForm {
         switch (place, folder.isTracked, sharing) {
         case (.folder, _, _): return "In \(file) — travels with the folder, not in git."
         case (_, true?, _): return "In \(file) — \(commit)"
-        case (_, _, .keptLocal): return "In \(file); all of .drakkar/ is kept out of git."
+        case (_, _, .keptLocal): return "In \(file); all of .drakkar/workspace/ is kept out of git."
         case (_, false?, .committed) where !folder.scripts.isEmpty:
-            return "In \(file) — commit it and the scripts in .drakkar/ to share."
+            return "In \(file) — commit it and the scripts in .drakkar/workspace/ to share."
         default: return "In \(file) — \(commit)"
         }
     }
@@ -432,7 +432,8 @@ final class WorkspaceSettingsForm {
     /// The note under Committed / Kept local in the open list.
     static func sharingFootnote(_ folder: DrakkarFolderFiles) -> String {
         folder.isTracked == true
-            ? ProjectStore.trackedFolderReason : "Kept local keeps all of .drakkar/ out of git (.git/info/exclude)."
+            ? ProjectStore.trackedFolderReason
+            : "Kept local keeps all of .drakkar/workspace/ out of git (.git/info/exclude)."
     }
 
     /// What "Move settings to the project?" says under its list for each choice.
@@ -440,14 +441,14 @@ final class WorkspaceSettingsForm {
         switch sharing {
         case .committed:
             scripts == 1
-                ? "Git sees all of .drakkar/: commit workspace.json and the script to share them."
-                : "Git sees all of .drakkar/: commit workspace.json and the \(scripts) scripts to share them."
+                ? "Git sees all of .drakkar/workspace/: commit workspace.json and the script to share them."
+                : "Git sees all of .drakkar/workspace/: commit workspace.json and the \(scripts) scripts to share them."
         case .keptLocal:
-            "All of .drakkar/ stays out of git, on this Mac only."
+            "All of .drakkar/workspace/ stays out of git, on this Mac only."
         }
     }
 
-    /// The lines "Move settings back to this Mac?" adds about `.drakkar/` under "Setup, teardown and the
+    /// The lines "Move settings back to this Mac?" adds about `.drakkar/workspace/` under "Setup, teardown and the
     /// copy list stay as they are.".
     static func moveBackLines(_ folder: DrakkarFolderFiles) -> [String] {
         var lines: [String] = []
@@ -456,14 +457,14 @@ final class WorkspaceSettingsForm {
         case false? where count > 0:
             lines.append(
                 count == 1
-                    ? "The script in .drakkar/ stays on this Mac; Drakkar keeps it out of git again."
-                    : "The \(count) scripts in .drakkar/ stay on this Mac; Drakkar keeps them out of git again."
+                    ? "The script in .drakkar/workspace/ stays on this Mac; Drakkar keeps it out of git again."
+                    : "The \(count) scripts in .drakkar/workspace/ stay on this Mac; Drakkar keeps them out of git again."
             )
         case true? where count > 0:
             lines.append(
                 count == 1
-                    ? "The script in .drakkar/ is in git and stays there: Drakkar doesn’t delete it."
-                    : "The \(count) scripts in .drakkar/ are in git and stay there: Drakkar doesn’t delete them."
+                    ? "The script in .drakkar/workspace/ is in git and stays there: Drakkar doesn’t delete it."
+                    : "The \(count) scripts in .drakkar/workspace/ are in git and stay there: Drakkar doesn’t delete them."
             )
         default:
             break
@@ -508,11 +509,11 @@ final class WorkspaceSettingsForm {
         }
     }
 
-    /// The head of the box over commands allowed before the scripts of `.drakkar/` changed.
+    /// The head of the box over commands allowed before the scripts of `.drakkar/workspace/` changed.
     static let changedScriptsHead =
         "The scripts changed since you allowed them. The commands run only after you allow them:"
 
-    /// The line naming the files of `.drakkar/` changed since the user allowed the commands.
+    /// The line naming the files of `.drakkar/workspace/` changed since the user allowed the commands.
     static func changedScriptsNote(_ files: [String]) -> String {
         "Changed since you approved: " + files.joined(separator: ", ")
     }

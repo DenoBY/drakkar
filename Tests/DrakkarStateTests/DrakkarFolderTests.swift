@@ -5,7 +5,7 @@ import Testing
 
 @testable import DrakkarState
 
-/// `.drakkar/` beside the workspace settings: kept out of git on this Mac, the choice on the way to the
+/// `.drakkar/workspace/` beside the workspace settings: kept out of git on this Mac, the choice on the way to the
 /// project, the way back, and what the agent's tool says about it.
 @Suite("The .drakkar folder")
 @MainActor
@@ -49,32 +49,38 @@ struct DrakkarFolderTests {
     }
 
     private static let scripts = [
-        ".drakkar/setup.sh": "setup\n", ".drakkar/teardown.sh": "down\n", ".drakkar/serve.sh": "serve\n",
-        ".drakkar/lib.sh": "lib\n",
+        ".drakkar/workspace/setup.sh": "setup\n", ".drakkar/workspace/teardown.sh": "down\n",
+        ".drakkar/workspace/serve.sh": "serve\n",
+        ".drakkar/workspace/lib.sh": "lib\n",
     ]
 
     // MARK: - This Mac
 
     @Test(
-        "Opening a project like primrose keeps .drakkar/ out of git; the user's lines and a hand-added .drakkar/ row go"
+        "Opening a project like primrose keeps .drakkar/workspace/ out of git; the user's lines and a hand-added .drakkar/workspace/ row go"
     )
     func primrose() async throws {
         let root = try await repository(Self.scripts)
         let fixture = await open(root) { entry in
-            entry.setupCommand = ".drakkar/setup.sh"
-            entry.teardownCommand = ".drakkar/teardown.sh"
-            entry.copyPaths = [".env*", ".drakkar/", "vendor/"]
+            entry.setupCommand = ".drakkar/workspace/setup.sh"
+            entry.teardownCommand = ".drakkar/workspace/teardown.sh"
+            entry.copyPaths = [".env*", ".drakkar/workspace/", "vendor/"]
         }
-        #expect(await eventually { fixture.exclude == Self.opened + "/.drakkar/\n" }, "\(fixture.exclude)")
+        #expect(await eventually { fixture.exclude == Self.opened + "/.drakkar/workspace/\n" }, "\(fixture.exclude)")
         #expect(fixture.project.workspaceSettings().copy == [".env*", "vendor/"])
         let folder = await fixture.project.drakkarFolder()
         #expect(folder.scripts == ["lib.sh", "serve.sh", "setup.sh", "teardown.sh"] && folder.isUntracked)
     }
 
-    @Test("Nothing is added when git tracks a file in .drakkar/, when there is no folder, or in the project's file")
+    @Test(
+        "Nothing is added when git tracks a file in .drakkar/workspace/, when there is no folder, or in the project's file"
+    )
     func notExcluded() async throws {
         let tracked = await open(
-            try await repository([".drakkar/new.sh": "new\n"], committed: [".drakkar/old.sh": "old\n"])
+            try await repository(
+                [".drakkar/workspace/new.sh": "new\n"],
+                committed: [".drakkar/workspace/old.sh": "old\n"]
+            )
         )
         await tracked.project.keepDrakkarFolderOutOfGit()
         #expect(tracked.exclude == Self.opened)
@@ -84,18 +90,23 @@ struct DrakkarFolderTests {
         #expect(missing.exclude == Self.opened)
 
         var files = Self.scripts
-        files[WorkspaceConfig.relativePath] = #"{"setup": ".drakkar/setup.sh"}"#
+        files[WorkspaceConfig.relativePath] = #"{"setup": ".drakkar/workspace/setup.sh"}"#
         let inProject = await open(try await repository(files))
         await inProject.project.keepDrakkarFolderOutOfGit()
         #expect(inProject.exclude == Self.opened)
     }
 
-    @Test("Once git tracks a file in .drakkar/, the exact line Drakkar wrote goes; the user's own .drakkar line stays")
+    @Test(
+        "Once git tracks a file in .drakkar/workspace/, the exact line Drakkar wrote goes; the user's own .drakkar line stays"
+    )
     func trackedDropsDrakkarLine() async throws {
         let fixture = await open(
-            try await repository([".drakkar/new.sh": "new\n"], committed: [".drakkar/old.sh": "old\n"])
+            try await repository(
+                [".drakkar/workspace/new.sh": "new\n"],
+                committed: [".drakkar/workspace/old.sh": "old\n"]
+            )
         )
-        try write(".git/info/exclude", Self.opened + "/.drakkar/\n.drakkar\n", in: fixture.root)
+        try write(".git/info/exclude", Self.opened + "/.drakkar/workspace/\n.drakkar\n", in: fixture.root)
         await fixture.project.keepDrakkarFolderOutOfGit()
         #expect(fixture.exclude == Self.opened + ".drakkar\n")
     }
@@ -104,15 +115,15 @@ struct DrakkarFolderTests {
 
     @Test("Move settings to the project? starts on Committed, or on Kept local after a Kept local round trip")
     func movingStartsWhereItWas() async throws {
-        let fixture = await open(try await repository(Self.scripts)) { $0.setupCommand = ".drakkar/setup.sh" }
-        #expect(await eventually { fixture.exclude.contains("/.drakkar/") })
+        let fixture = await open(try await repository(Self.scripts)) { $0.setupCommand = ".drakkar/workspace/setup.sh" }
+        #expect(await eventually { fixture.exclude.contains("/.drakkar/workspace/") })
         #expect(await fixture.project.movingFolderSharing() == .committed)
 
         #expect(await fixture.project.saveWorkspaceFile(sharing: .keptLocal))
         #expect(await fixture.project.moveWorkspaceSettingsToThisMac())
         #expect(await fixture.project.movingFolderSharing() == .keptLocal)
         #expect(await fixture.project.saveWorkspaceFile(sharing: await fixture.project.movingFolderSharing()))
-        #expect(fixture.exclude == Self.opened + "/.drakkar/\n")
+        #expect(fixture.exclude == Self.opened + "/.drakkar/workspace/\n")
 
         #expect(await fixture.project.setWorkspaceFileSharing(.committed))
         #expect(await fixture.project.movingFolderSharing() == .committed)
@@ -121,62 +132,70 @@ struct DrakkarFolderTests {
     @Test("A .drakkar line of the user's own makes the move start on Kept local")
     func ownLineStartsKeptLocal() async throws {
         let fixture = await open(try await repository(Self.scripts))
-        try write(".git/info/exclude", Self.opened + ".drakkar/\n", in: fixture.root)
+        try write(".git/info/exclude", Self.opened + ".drakkar/workspace/\n", in: fixture.root)
         #expect(await fixture.project.movingFolderSharing() == .keptLocal)
     }
 
     @Test("Move to the project, Committed: the line Drakkar added goes, so workspace.json and the scripts show")
     func moveCommitted() async throws {
-        let fixture = await open(try await repository(Self.scripts)) { $0.setupCommand = ".drakkar/setup.sh" }
-        #expect(await eventually { fixture.exclude.contains("/.drakkar/") })
+        let fixture = await open(try await repository(Self.scripts)) { $0.setupCommand = ".drakkar/workspace/setup.sh" }
+        #expect(await eventually { fixture.exclude.contains("/.drakkar/workspace/") })
         #expect(await fixture.project.saveWorkspaceFile(sharing: .committed))
         #expect(fixture.exclude == Self.opened)
         #expect(await fixture.project.workspaceFileSharing() == .committed)
         #expect(fixture.project.workspaceSettings().source == .repoFile)
     }
 
-    @Test("Move to the project, Kept local: all of .drakkar/ stays out of git; back to this Mac it stays out")
+    @Test("Move to the project, Kept local: all of .drakkar/workspace/ stays out of git; back to this Mac it stays out")
     func moveKeptLocalAndBack() async throws {
-        let fixture = await open(try await repository(Self.scripts)) { $0.setupCommand = ".drakkar/setup.sh" }
+        let fixture = await open(try await repository(Self.scripts)) { $0.setupCommand = ".drakkar/workspace/setup.sh" }
         #expect(await fixture.project.saveWorkspaceFile(sharing: .keptLocal))
-        #expect(fixture.exclude == Self.opened + "/.drakkar/\n")
+        #expect(fixture.exclude == Self.opened + "/.drakkar/workspace/\n")
         #expect(await fixture.project.workspaceFileSharing() == .keptLocal)
 
         #expect(await fixture.project.moveWorkspaceSettingsToThisMac())
-        #expect(fixture.exclude == Self.opened + "/.drakkar/\n")
+        #expect(fixture.exclude == Self.opened + "/.drakkar/workspace/\n")
     }
 
     @Test("Back to this Mac after Committed: scripts not in git are kept out again; committed ones stay in git")
     func moveBack() async throws {
-        let untracked = await open(try await repository(Self.scripts)) { $0.setupCommand = ".drakkar/setup.sh" }
+        let untracked = await open(try await repository(Self.scripts)) {
+            $0.setupCommand = ".drakkar/workspace/setup.sh"
+        }
         #expect(await untracked.project.saveWorkspaceFile(sharing: .committed))
         #expect(untracked.exclude == Self.opened)
         #expect(await untracked.project.moveWorkspaceSettingsToThisMac())
-        #expect(untracked.exclude == Self.opened + "/.drakkar/\n")
+        #expect(untracked.exclude == Self.opened + "/.drakkar/workspace/\n")
         #expect(untracked.project.workspaceSettings().source == .drakkar)
 
         let committed = [
-            ".drakkar/setup.sh": "setup\n", WorkspaceConfig.relativePath: #"{"setup": ".drakkar/setup.sh"}"#,
+            ".drakkar/workspace/setup.sh": "setup\n",
+            WorkspaceConfig.relativePath: #"{"setup": ".drakkar/workspace/setup.sh"}"#,
         ]
         let tracked = await open(try await repository(committed: committed))
         let folder = await tracked.project.drakkarFolder()
         #expect(folder.isTracked == true && folder.isConfigTracked)
         #expect(await tracked.project.moveWorkspaceSettingsToThisMac())
         #expect(tracked.exclude == Self.opened)
-        #expect(FileManager.default.fileExists(atPath: tracked.root.appending(path: ".drakkar/setup.sh").path))
+        #expect(
+            FileManager.default.fileExists(atPath: tracked.root.appending(path: ".drakkar/workspace/setup.sh").path)
+        )
     }
 
-    @Test("Kept local is refused while git tracks files in .drakkar/; Committed still removes a line left from before")
+    @Test(
+        "Kept local is refused while git tracks files in .drakkar/workspace/; Committed still removes a line left from before"
+    )
     func trackedNotKeptLocal() async throws {
         let committed = [
-            ".drakkar/setup.sh": "setup\n", WorkspaceConfig.relativePath: #"{"setup": ".drakkar/setup.sh"}"#,
+            ".drakkar/workspace/setup.sh": "setup\n",
+            WorkspaceConfig.relativePath: #"{"setup": ".drakkar/workspace/setup.sh"}"#,
         ]
         let fixture = await open(try await repository(committed: committed))
         #expect(!(await fixture.project.setWorkspaceFileSharing(.keptLocal)))
         #expect(fixture.exclude == Self.opened)
         #expect(fixture.project.notice != nil)
 
-        try write(".git/info/exclude", Self.opened + "/.drakkar/\n", in: fixture.root)
+        try write(".git/info/exclude", Self.opened + "/.drakkar/workspace/\n", in: fixture.root)
         #expect(await fixture.project.workspaceFileSharing() == .keptLocal)
         #expect(await fixture.project.setWorkspaceFileSharing(.committed))
         #expect(fixture.exclude == Self.opened)
@@ -184,33 +203,33 @@ struct DrakkarFolderTests {
 
     // MARK: - The agent's tool
 
-    @Test("On this Mac the tool drops .drakkar/ from copy and says Drakkar keeps it out of git and copies it")
+    @Test("On this Mac the tool drops .drakkar/workspace/ from copy and says Drakkar keeps it out of git and copies it")
     func toolThisMac() async throws {
         let fixture = await open(try await repository(Self.scripts))
-        let result = await save(["copy": [".env*", ".drakkar/"]], in: fixture)
+        let result = await save(["copy": [".env*", ".drakkar/workspace/"]], in: fixture)
         #expect(!result.isError, "\(result.text)")
         let json = try decode(result)
-        #expect(json["dropped"]?.arrayValue?.compactMap(\.stringValue) == [".drakkar/"])
+        #expect(json["dropped"]?.arrayValue?.compactMap(\.stringValue) == [".drakkar/workspace/"])
         #expect(
             json["note"]?.stringValue
                 == "Saved on this Mac. The copy list applies now; the commands wait for the user's Allow. "
-                + ".drakkar/ is kept out of git and copied into workspaces and agent copies by Drakkar."
+                + ".drakkar/workspace/ is kept out of git and copied into workspaces and agent copies by Drakkar."
         )
         #expect(fixture.app.preferences(for: fixture.root).copyPaths == [".env*"])
-        #expect(fixture.exclude == Self.opened + "/.drakkar/\n")
+        #expect(fixture.exclude == Self.opened + "/.drakkar/workspace/\n")
     }
 
     @Test("In the project's file the note names the scripts going to git (Committed), or says Kept local or in git")
     func toolProjectNotes() async throws {
         var files = Self.scripts
-        files[WorkspaceConfig.relativePath] = #"{"setup": ".drakkar/setup.sh"}"#
+        files[WorkspaceConfig.relativePath] = #"{"setup": ".drakkar/workspace/setup.sh"}"#
         let fixture = await open(try await repository(files))
         let committed = try decode(await save(["copy": [".env", ".drakkar"]], in: fixture))
         #expect(committed["dropped"]?.arrayValue?.compactMap(\.stringValue) == [".drakkar"])
         #expect(
             committed["note"]?.stringValue
-                == "Saved to .drakkar/workspace.json. The copy list applies now; the commands wait for the user's "
-                + "Allow. The commands use the scripts in .drakkar/ (lib.sh, serve.sh, setup.sh, teardown.sh); they go "
+                == "Saved to .drakkar/workspace/workspace.json. The copy list applies now; the commands wait for the user's "
+                + "Allow. The commands use the scripts in .drakkar/workspace/ (lib.sh, serve.sh, setup.sh, teardown.sh); they go "
                 + "to git with workspace.json (Committed). Do not commit them unless the user asks."
         )
 
@@ -218,19 +237,84 @@ struct DrakkarFolderTests {
         let kept = try decode(await save(["copy": [".env", "vendor/"]], in: fixture))
         #expect(
             kept["note"]?.stringValue?.hasSuffix(
-                ".drakkar/ is kept out of git (Kept local); Drakkar copies it into workspaces and agent copies."
+                ".drakkar/workspace/ is kept out of git (Kept local); Drakkar copies it into workspaces and agent copies."
             ) == true
         )
 
-        let committedFiles = [".drakkar/setup.sh": "setup\n", WorkspaceConfig.relativePath: #"{"setup": "make"}"#]
+        let committedFiles = [
+            ".drakkar/workspace/setup.sh": "setup\n", WorkspaceConfig.relativePath: #"{"setup": "make"}"#,
+        ]
         let tracked = await open(try await repository(committed: committedFiles))
-        let note = try decode(await save(["copy": [".drakkar/"]], in: tracked))
+        let note = try decode(await save(["copy": [".drakkar/workspace/"]], in: tracked))
         #expect(
             note["note"]?.stringValue?.hasSuffix(
-                ".drakkar/ is in git: new or changed scripts there are changes to commit with the code."
+                ".drakkar/workspace/ is in git: new or changed scripts there are changes to commit with the code."
             ) == true
         )
-        #expect(note["dropped"]?.arrayValue?.compactMap(\.stringValue) == [".drakkar/"])
+        #expect(note["dropped"]?.arrayValue?.compactMap(\.stringValue) == [".drakkar/workspace/"])
+    }
+
+    // MARK: - A workspace of several repositories
+
+    /// `ivroshe` without git holding `api`, `web` and a `.drakkar/` with more than `workspace/`, opened, with a
+    /// workspace of both.
+    private func groupRoot() async throws -> (disk: DiskWorkspaces, root: ProjectStore) {
+        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"])
+        let folder = disk.repo("ivroshe")
+        try disk.write(".drakkar/workspace/setup.sh", "setup\n", in: folder)
+        try disk.write(".drakkar/own.md", "own\n", in: folder)
+        let root = await disk.open(folder)
+        await root.newWorkspace(
+            NewWorkspaceRequest(
+                branchType: "feature",
+                branchName: "login",
+                agent: .shell,
+                projects: ["api", "web"].map { GroupProject(projectRoot: disk.repo("ivroshe/\($0)")) }
+            )
+        )
+        #expect(root.workspaceError == nil)
+        for member in root.members { await member.refreshGit() }
+        return (disk, root)
+    }
+
+    @Test("Delete of a workspace of several repositories takes its .drakkar/workspace/ and folder; Undo brings them")
+    func groupDelete() async throws {
+        let (disk, root) = try await groupRoot()
+        let group = try #require(disk.app.workspaceGroups.first)
+        let holder = group.folder.appending(path: ".drakkar").path(percentEncoded: false)
+        #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: holder)) == nil)
+        #expect(disk.exists(group.folder.appending(path: ".drakkar/workspace/setup.sh")))
+        #expect(!disk.exists(group.folder.appending(path: ".drakkar/own.md")))
+
+        let review = disk.center.store(for: root)
+        let model = try #require(root.workspaces.first { $0.groupID != nil })
+        let facts = try #require(try await review.groupDeleteFacts(of: model))
+        #expect(facts.keptFiles.isEmpty)
+        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        #expect(!disk.exists(group.folder))
+        #expect(disk.exists(disk.repo("ivroshe").appending(path: ".drakkar/workspace/setup.sh")))
+        #expect(disk.exists(disk.repo("ivroshe").appending(path: ".drakkar/own.md")))
+
+        guard case .deleted(_, _, _, _, let undo?) = review.notice else {
+            Issue.record("expected a Delete notice with Undo, got \(String(describing: review.notice))")
+            return
+        }
+        await review.undoDelete(undo)
+        #expect(disk.exists(group.folder.appending(path: ".drakkar/workspace/setup.sh")))
+    }
+
+    @Test("A file of someone's in the .drakkar of a workspace of several repositories stays with its folder")
+    func groupDeleteLeavesOtherFiles() async throws {
+        let (disk, root) = try await groupRoot()
+        let group = try #require(disk.app.workspaceGroups.first)
+        try disk.write(".drakkar/notes.md", "notes\n", in: group.folder)
+
+        let review = disk.center.store(for: root)
+        let model = try #require(root.workspaces.first { $0.groupID != nil })
+        let facts = try #require(try await review.groupDeleteFacts(of: model))
+        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        #expect(disk.exists(group.folder.appending(path: ".drakkar/notes.md")))
+        #expect(!disk.exists(group.folder.appending(path: ".drakkar/workspace")))
     }
 
     // MARK: - Helpers

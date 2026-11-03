@@ -2,21 +2,21 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
-/// Whether the repository's `.drakkar/workspace.json` goes to git: the Committed / Kept local choice.
+/// Whether the repository's `.drakkar/workspace/workspace.json` goes to git: the Committed / Kept local choice.
 package enum WorkspaceFileSharing: String, Sendable, Hashable, CaseIterable {
     case committed
-    /// `.drakkar/` is in `info/exclude`: the file stays on this Mac.
+    /// `.drakkar/workspace/` is in `info/exclude`: the file stays on this Mac.
     case keptLocal
 }
 
 extension ProjectStore {
-    /// Reads whether `.drakkar/` is kept out of git.
+    /// Reads whether `.drakkar/workspace/` is kept out of git.
     package func workspaceFileSharing() async -> WorkspaceFileSharing {
         guard let exclude = await excludeFile() else { return .committed }
         return await WorkspaceFiles.isExcluded(excludeFile: exclude) ? .keptLocal : .committed
     }
 
-    /// Keeps `.drakkar/` out of git, or lets git see it again.
+    /// Keeps `.drakkar/workspace/` out of git, or lets git see it again.
     ///
     /// A folder git already tracks files in is never kept out: the line would only hide new files there.
     ///
@@ -41,20 +41,21 @@ extension ProjectStore {
         }
     }
 
-    /// Why Kept local is not offered for a `.drakkar/` git already tracks files in.
-    package static let trackedFolderReason = "Git already tracks files in .drakkar/, so it can’t be kept local."
+    /// Why Kept local is not offered for a `.drakkar/workspace/` git already tracks files in.
+    package static let trackedFolderReason =
+        "Git already tracks files in .drakkar/workspace/, so it can’t be kept local."
 
-    /// What the project's `.drakkar/` holds, and whether git tracks any of it.
+    /// What the project's `.drakkar/workspace/` holds, and whether git tracks any of it.
     package func drakkarFolder() async -> DrakkarFolderFiles {
         await services.workspaceFiles.drakkarFolder(in: project.root)
     }
 
-    /// Keeps `.drakkar/` out of git while the settings are stored on this Mac.
+    /// Keeps `.drakkar/workspace/` out of git while the settings are stored on this Mac.
     ///
-    /// Adds `/.drakkar/` to `info/exclude` when there is no `.drakkar/workspace.json`, the folder has files
-    /// and git tracks none of them; once git tracks a file there, takes that exact line out again. Runs
-    /// when the project opens and after each save on this Mac. Only that line changes; every other line
-    /// of the file, the user's own `.drakkar` ones too, stays as it is.
+    /// Adds `/.drakkar/workspace/` to `info/exclude` when there is no `.drakkar/workspace/workspace.json`, the folder
+    /// has files and git tracks none of them; once git tracks a file there, takes that exact line out again. Runs when
+    /// the project opens and after each save on this Mac. Only that line changes; every other line of the file, the
+    /// user's own `.drakkar` ones too, stays as it is.
     ///
     /// - Returns: The folder as it was read.
     @discardableResult
@@ -76,30 +77,32 @@ extension ProjectStore {
             }
         } catch {
             // The scripts then show as untracked in Review, which loses nothing.
-            Self.log.error("Keeping .drakkar out of git failed: \(String(describing: error), privacy: .private)")
+            Self.log.error(
+                "Keeping .drakkar/workspace out of git failed: \(String(describing: error), privacy: .private)"
+            )
         }
         return folder
     }
 
     /// Where "Move settings to the project?" starts: Kept local when the user last chose it, or keeps
-    /// `.drakkar/` out of git with a line of their own; Committed otherwise.
+    /// `.drakkar/workspace/` out of git with a line of their own; Committed otherwise.
     package func movingFolderSharing() async -> WorkspaceFileSharing {
         if app?.preferences(for: project.root).drakkarFolderKeptLocal == true { return .keptLocal }
         guard let exclude = await excludeFile() else { return .committed }
         return await WorkspaceFiles.hasOwnDrakkarLine(excludeFile: exclude) ? .keptLocal : .committed
     }
 
-    /// Save as .drakkar/workspace.json…: writes Drakkar's setup, full setup, teardown and copy list to
+    /// Save as .drakkar/workspace/workspace.json…: writes Drakkar's setup, full setup, teardown and copy list to
     /// the repository.
     ///
-    /// With `sharing`, `.drakkar/` is then kept out of git or let into it, as "Move settings to the
+    /// With `sharing`, `.drakkar/workspace/` is then kept out of git or let into it, as "Move settings to the
     /// project?" chose; without, `info/exclude` stays as it is.
     ///
     /// A new text waiting for Allow goes to the file in place of the user's own and keeps waiting: the
     /// preferences keep it and its author, and the file's commands, the user's others included, run
     /// once allowed. A command waiting to go is what runs, so the file gets it and it keeps waiting.
     /// Without a new text the commands are the user's own, so their text is approved at once
-    /// and the next workspace does not ask about them; allowed ones only while `.drakkar/`'s scripts
+    /// and the next workspace does not ask about them; allowed ones only while `.drakkar/workspace/`'s scripts
     /// are still the ones allowed.
     ///
     /// - Returns: False, with a notice, when the file exists or could not be written.
@@ -153,16 +156,15 @@ extension ProjectStore {
         return true
     }
 
-    /// Moves the settings of `.drakkar/workspace.json` to this Mac and deletes the file.
+    /// Moves the settings of `.drakkar/workspace/workspace.json` to this Mac and deletes the file.
     ///
-    /// The file's copy list, both modes and the presets removed, becomes Drakkar's. Its commands become the project's own when the user
-    /// approved them as they are, still checked against `.drakkar/`'s scripts. Otherwise each command
-    /// stays the user's only when it is the user's own text kept on this Mac, checked as it was; any
-    /// other waits for Allow, never runs as the user's. A command waiting to go that became the user's keeps
-    /// waiting, by its author; one that waits for Allow as moved from the file no longer goes, as it did not
-    /// run: Allow answers for its text. The file is deleted only while it holds the
-    /// bytes read. Scripts in `.drakkar/` git does not track are kept out of git again
-    /// (``keepDrakkarFolderOutOfGit()``); tracked ones stay as they are.
+    /// The file's copy list, both modes and the presets removed, becomes Drakkar's. Its commands become the project's
+    /// own when the user approved them as they are, still checked against `.drakkar/workspace/`'s scripts. Otherwise
+    /// each command stays the user's only when it is the user's own text kept on this Mac, checked as it was; any other
+    /// waits for Allow, never runs as the user's. A command waiting to go that became the user's keeps waiting, by its
+    /// author; one that waits for Allow as moved from the file no longer goes, as it did not run: Allow answers for its
+    /// text. The file is deleted only while it holds the bytes read. Scripts in `.drakkar/workspace/` git does not
+    /// track are kept out of git again (``keepDrakkarFolderOutOfGit()``); tracked ones stay as they are.
     ///
     /// - Returns: False, with a notice and the preferences as they were, when the file could not be
     ///   read or deleted or changed meanwhile.
@@ -424,9 +426,9 @@ extension ProjectStore {
 
     /// Ignore on this Mac of a copied line: hides the files git sees of it.
     ///
-    /// Adds `/<path>` for each of them to the repository's `info/exclude`, as ``ignoreOnThisMac(_:)`` does
-    /// for a synced root. The line itself is not written: for `.env*` a tracked `.env.example` stays in git, and a file it finds later is seen
-    /// again.
+    /// Adds `/<path>` for each of them to the repository's `info/exclude`, as ``ignoreOnThisMac(_:)`` does for a synced
+    /// root. The line itself is not written: for `.env*` a tracked `.env.example` stays in git, and a file it finds
+    /// later is seen again.
     ///
     /// The line, if an agent saved it, no longer waits for Allow once every path is written.
     ///

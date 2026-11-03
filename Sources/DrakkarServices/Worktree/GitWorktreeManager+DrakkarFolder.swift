@@ -2,7 +2,7 @@ import DrakkarCore
 import Foundation
 import os
 
-/// What a command needs of a workspace's `.drakkar/` before it runs.
+/// What a command needs of a workspace's `.drakkar/workspace/` before it runs.
 enum DrakkarFolderUse {
     /// Setup: a change made there stays, and the command does not run.
     case setup
@@ -14,7 +14,7 @@ enum DrakkarFolderUse {
 /// Where a setup or teardown command runs.
 struct CommandPlace {
     let workspace: URL
-    /// Root of the main checkout, whose `.drakkar/` the command runs with.
+    /// Root of the main checkout, whose `.drakkar/workspace/` the command runs with.
     let project: URL
     let use: DrakkarFolderUse
     /// Called right before the command starts, once nothing keeps it from running.
@@ -22,7 +22,7 @@ struct CommandPlace {
 }
 
 /// A setup or teardown command that was to run: how it ended, the run the log keeps, and where the
-/// workspace's own `.drakkar/` went if it was moved aside first.
+/// workspace's own `.drakkar/workspace/` went if it was moved aside first.
 struct RanCommand {
     let outcome: SetupOutcome
     let run: WorkspaceCommandRun
@@ -33,13 +33,13 @@ struct RanCommand {
 struct ReadyCommand {
     /// Why it must not run, `nil` when it may.
     var refusal: SetupOutcome?
-    /// The fingerprints of the `.drakkar/` it may run with, when it is the repository's approved command.
+    /// The fingerprints of the `.drakkar/workspace/` it may run with, when it is the repository's approved command.
     var approvedFiles: [String: String]?
-    /// Where the workspace's own `.drakkar/` went, if it was moved aside.
+    /// Where the workspace's own `.drakkar/workspace/` went, if it was moved aside.
     var setAside: SetAsideScripts?
 }
 
-/// How making a workspace's `.drakkar/` the main checkout's went.
+/// How making a workspace's `.drakkar/workspace/` the main checkout's went.
 enum DrakkarFolderCopy: Equatable {
     /// The main checkout's is in place; `setAside` tells where the workspace's own went first, if anywhere.
     case done(setAside: SetAsideScripts?)
@@ -51,10 +51,10 @@ enum DrakkarFolderCopy: Equatable {
 
 extension GitWorktreeManager {
     private static let folderLog = Logger(subsystem: "dev.drakkar", category: "worktree")
-    /// What Drakkar last copied into a workspace's `.drakkar/`, in its gitdir: SHA-256 by path.
+    /// What Drakkar last copied into a workspace's `.drakkar/workspace/`, in its gitdir: SHA-256 by path.
     static let copiedFolderFile = "drakkar-folder.json"
 
-    /// Makes a workspace's `.drakkar/` the main checkout's, so the commands run the scripts it has.
+    /// Makes a workspace's `.drakkar/workspace/` the main checkout's, so the commands run the scripts it has.
     ///
     /// A file there is replaced only when it is what Drakkar copied last time, or when git tracks it and
     /// it has no change. Anything else, an untracked or ignored file included, is someone's work: setup
@@ -71,10 +71,12 @@ extension GitWorktreeManager {
             record = try await copiedFolderRecord(of: workspace)
             unsaved = try await unsavedFile(current, wanted: wanted, copied: Self.readCopied(at: record), in: workspace)
         } catch {
-            return .failed([FailedCopy(path: DrakkarFolder.name, reason: Self.reason(error))])
+            return .failed([FailedCopy(path: DrakkarFolder.workspacePath, reason: Self.reason(error))])
         }
         // Re-check after await: what git was asked about must be what the copy replaces.
-        guard DrakkarFolder.contents(in: workspace) == current else { return .kept(path: DrakkarFolder.name) }
+        guard DrakkarFolder.contents(in: workspace) == current else {
+            return .kept(path: DrakkarFolder.workspacePath)
+        }
         var setAside: SetAsideScripts?
         if let unsaved {
             guard use == .teardown else { return .kept(path: unsaved) }
@@ -88,13 +90,15 @@ extension GitWorktreeManager {
             try JSONEncoder().encode(DrakkarFolder.contents(in: workspace)).write(to: record, options: .atomic)
         } catch {
             // Without the note the next copy finds the files untracked and leaves them.
-            Self.folderLog.error("Noting the copied .drakkar failed: \(String(describing: error), privacy: .private)")
+            Self.folderLog.error(
+                "Noting the copied .drakkar/workspace failed: \(String(describing: error), privacy: .private)"
+            )
         }
         return .done(setAside: setAside)
     }
 
-    /// Where the note of what Drakkar copied into a workspace's `.drakkar/` lives: its gitdir, or the notes of a
-    /// folder without git.
+    /// Where the note of what Drakkar copied into a workspace's `.drakkar/workspace/` lives: its gitdir, or the notes
+    /// of a folder without git.
     private func copiedFolderRecord(of workspace: URL) async throws -> URL {
         if let file = try PlainWorkspaceNotes.file(Self.copiedFolderFile, of: workspace) { return file }
         return try await git.gitPath(Self.copiedFolderFile, in: workspace)
@@ -119,7 +123,7 @@ extension GitWorktreeManager {
         return entries.sorted().first(where: DrakkarFolder.isSetAside)
     }
 
-    /// Returns true when the workspace's `.drakkar/` is exactly what Drakkar last copied there: its
+    /// Returns true when the workspace's `.drakkar/workspace/` is exactly what Drakkar last copied there: its
     /// changes in git's eyes are Drakkar's, not anyone's work.
     func holdsCopiedDrakkarFolder(_ workspace: URL) async throws -> Bool {
         guard let copied = Self.readCopied(at: try await copiedFolderRecord(of: workspace)) else {
@@ -130,7 +134,7 @@ extension GitWorktreeManager {
 
     /// The first file of `current` a copy would erase for good, `nil` when there is none.
     ///
-    /// Git's status alone misses a `.drakkar/` that `.gitignore`, `info/exclude` or `core.excludesFile`
+    /// Git's status alone misses a `.drakkar/workspace/` that `.gitignore`, `info/exclude` or `core.excludesFile`
     /// keeps out, so a file is safe only when HEAD has it too.
     private func unsavedFile(
         _ current: [String: String],
@@ -154,12 +158,12 @@ extension GitWorktreeManager {
         return nil
     }
 
-    /// Moves the workspace's `.drakkar/` to a free `.drakkar.kept`, `.drakkar.kept-2`, … beside it.
+    /// Moves the workspace's `.drakkar/workspace/` to a free `.drakkar.kept`, `.drakkar.kept-2`, … beside it.
     ///
     /// - Returns: The folder's new name, `nil` when it could not be moved; it is left as it was then.
     private static func setAside(in workspace: URL) -> String? {
         let fileManager = FileManager.default
-        let folder = workspace.appending(path: DrakkarFolder.name, directoryHint: .isDirectory)
+        let folder = DrakkarFolder.entry(in: workspace)
         var number = 1
         while true {
             let name = number == 1 ? DrakkarFolder.keptName : "\(DrakkarFolder.keptName)-\(number)"
@@ -169,7 +173,9 @@ extension GitWorktreeManager {
                     try fileManager.moveItem(at: folder, to: aside)
                     return name
                 } catch {
-                    folderLog.error("Moving .drakkar aside failed: \(String(describing: error), privacy: .private)")
+                    folderLog.error(
+                        "Moving .drakkar/workspace aside failed: \(String(describing: error), privacy: .private)"
+                    )
                     return nil
                 }
             }

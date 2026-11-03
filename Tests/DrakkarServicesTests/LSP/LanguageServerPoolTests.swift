@@ -12,7 +12,7 @@ private struct Sandbox {
     /// - Parameters:
     ///   - command: The server command; `$ROOT` becomes the sandbox path.
     ///   - env: Extra environment for the server.
-    ///   - repositoryConfig: Contents of `<repo>/.drakkar/lsp.json`, if any.
+    ///   - repositoryConfig: Contents of `<repo>/.drakkar/workspace/lsp.json`, if any.
     ///   - extraFiles: More files, relative path to contents.
     /// - Throws: File-system errors while creating the sandbox.
     init(
@@ -24,7 +24,7 @@ private struct Sandbox {
         let base = FileManager.default.temporaryDirectory.appending(path: "drakkar-lsp-\(UUID().uuidString)")
         let root = (base.path(percentEncoded: false) as NSString).standardizingPath
         let manager = FileManager.default
-        try manager.createDirectory(atPath: root + "/.drakkar", withIntermediateDirectories: true)
+        try manager.createDirectory(atPath: root + "/.drakkar/workspace", withIntermediateDirectories: true)
         try FakeLanguageServer.script.write(toFile: root + "/server.py", atomically: true, encoding: .utf8)
         let config: JSONValue = [
             "servers": [
@@ -41,7 +41,7 @@ private struct Sandbox {
         ]
         try JSONEncoder().encode(config).write(to: URL(filePath: root + "/user-lsp.json"))
         if let repositoryConfig {
-            try JSONEncoder().encode(repositoryConfig).write(to: URL(filePath: root + "/.drakkar/lsp.json"))
+            try JSONEncoder().encode(repositoryConfig).write(to: URL(filePath: root + "/.drakkar/workspace/lsp.json"))
         }
         for (path, contents) in extraFiles {
             let full = root + "/" + path

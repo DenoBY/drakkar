@@ -16,8 +16,8 @@ extension WorkspaceSettingsScenario {
     ///
     /// claude removes the teardown with `save_workspace_settings`; its field still has it, a workspace deleted
     /// meanwhile runs it when the trash is emptied, and after Allow the next one does not. Then, in
-    /// `.drakkar/workspace.json`, claude changes the setup and removes the teardown: git sees the changed setup,
-    /// the teardown stays in the file, and Allow takes it out.
+    /// `.drakkar/workspace/workspace.json`, claude changes the setup and removes the teardown: git sees the changed
+    /// setup, the teardown stays in the file, and Allow takes it out.
     static func removedCommands(s: ScenarioContext) async throws {
         let repo = try await s.prepare("Make halt, a repository of its own") {
             try await s.disk.makeGitRepository("halt")
@@ -106,7 +106,7 @@ extension WorkspaceSettingsScenario {
         try await mixInProjectFile(project: project, repo: repo, pane: pane, window: window, s: s)
     }
 
-    /// claude changes the setup and removes the teardown in the committed `.drakkar/workspace.json`.
+    /// claude changes the setup and removes the teardown in the committed `.drakkar/workspace/workspace.json`.
     private static func mixInProjectFile(
         project: ProjectStore,
         repo: URL,
@@ -116,7 +116,7 @@ extension WorkspaceSettingsScenario {
     ) async throws {
         let file = WorkspaceConfig.relativePath
         let config = { try WorkspaceConfig.decode(Data(try s.disk.read(file, in: repo).utf8)) }
-        try await s.prepare("Commit .drakkar/workspace.json with a setup and a teardown") {
+        try await s.prepare("Commit .drakkar/workspace/workspace.json with a setup and a teardown") {
             try await s.disk.commit(
                 "Set up",
                 writing: [file: #"{"setup": "touch .old", "teardown": "touch .bye"}"#],

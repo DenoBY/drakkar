@@ -608,12 +608,16 @@ struct GroupWorktreesTests {
     @Test("A root without git gives the folder its own CLAUDE.md and .claude; Carry takes their edits back to the root")
     func carriesRootAgentFiles() async throws {
         let root = try await root()
-        try root.folder.write(".drakkar/setup.sh", "echo set up\n")
-        let options = try await options(root, projects: ["api"], rootSetup: "sh .drakkar/setup.sh > root-setup.txt")
+        try root.folder.write(".drakkar/workspace/setup.sh", "echo set up\n")
+        let options = try await options(
+            root,
+            projects: ["api"],
+            rootSetup: "sh .drakkar/workspace/setup.sh > root-setup.txt"
+        )
         let created = try await manager.createGroup(options, progress: nil, added: nil)
         let folder = created.folder
         #expect(created.root.failedCopies.isEmpty)
-        // The root's `.drakkar/` comes along without git to note it; the root's setup does not run.
+        // The root's `.drakkar/workspace/` comes along without git to note it; the root's setup does not run.
         #expect(created.root.setup == nil)
         #expect(!root.folder.exists("root-setup.txt", in: folder))
         #expect(try String(contentsOf: folder.appending(path: "CLAUDE.md"), encoding: .utf8) == "root rules\n")
@@ -624,7 +628,7 @@ struct GroupWorktreesTests {
         )
         #expect(
             FileManager.default.fileExists(
-                atPath: folder.appending(path: ".drakkar/setup.sh").path(percentEncoded: false)
+                atPath: folder.appending(path: ".drakkar/workspace/setup.sh").path(percentEncoded: false)
             )
         )
         try Data("root rules\nand the workspace's\n".utf8).write(to: folder.appending(path: "CLAUDE.md"))

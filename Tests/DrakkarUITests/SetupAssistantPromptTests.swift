@@ -83,10 +83,10 @@ struct SetupAssistantPromptTests {
 
         var synced = Self.settings(setup: nil, copy: [".env*"])
         synced.sync = ["notes"]
-        synced.fullSetup = "bash .drakkar/db-from-main.sh"
+        synced.fullSetup = "bash .drakkar/workspace/db-from-main.sh"
         let withSync = SetupAssistant.prompt(current: synced, agents: AgentAdapters.registry)
         let expected =
-            #"{"copy":[".env*",{"mode":"sync","path":"notes"}],"full_setup":"bash .drakkar/db-from-main.sh","#
+            #"{"copy":[".env*",{"mode":"sync","path":"notes"}],"full_setup":"bash .drakkar/workspace/db-from-main.sh","#
             + #""setup":null,"teardown":null}"#
         #expect(withSync.hasSuffix(expected))
     }
@@ -104,7 +104,9 @@ struct SetupAssistantPromptTests {
         #expect(!prompt.contains("create and fill them in setup"))
     }
 
-    @Test("The request keeps setup light and puts real data and the whole stack in full_setup, a .drakkar/ script")
+    @Test(
+        "The request keeps setup light and puts real data and the whole stack in full_setup, a .drakkar/workspace/ script"
+    )
     func lightSetup() {
         #expect(prompt.contains("Keep setup light: the structure (copied from the main checkout when that is faster"))
         #expect(prompt.contains("e.g. a schema-only dump) and reference data only"))
@@ -112,10 +114,10 @@ struct SetupAssistantPromptTests {
         #expect(
             prompt.contains("\"full_setup\" (heavy steps a ready workspace runs only when the user or an agent asks)")
         )
-        #expect(prompt.contains("Heavy steps go to \"full_setup\" as a script in .drakkar/"))
+        #expect(prompt.contains("Heavy steps go to \"full_setup\" as a script in .drakkar/workspace/"))
         #expect(prompt.contains("a copy of the main checkout's real data, the whole stack for end-to-end tests."))
         #expect(prompt.contains("it also removes what full setup made, whether or not it ran."))
-        #expect(!prompt.contains("separate script in .drakkar/"))
+        #expect(!prompt.contains("separate script in .drakkar/workspace/"))
     }
 
     @Test("The request does the obvious and asks the user only at real forks, in one message, with a recommendation")
@@ -170,12 +172,14 @@ struct SetupAssistantPromptTests {
         #expect(prompt.contains("prefer what \"copy\" clones over reinstalling"))
     }
 
-    @Test("The request asks before editing code and puts helper scripts in .drakkar/, out of copy, Drakkar's to carry")
+    @Test(
+        "The request asks before editing code and puts helper scripts in .drakkar/workspace/, out of copy, Drakkar's to carry"
+    )
     func asksBeforeEditing() {
         #expect(prompt.contains("list the exact changes and ask before editing application code"))
         #expect(
             prompt.contains(
-                "Put helper scripts in .drakkar/ and leave it out of \"copy\": Drakkar decides whether git sees it "
+                "Put helper scripts in .drakkar/workspace/ and leave it out of \"copy\": Drakkar decides whether git sees it "
                     + "and brings it into every workspace and agent copy. Never edit .git/info/exclude."
             )
         )

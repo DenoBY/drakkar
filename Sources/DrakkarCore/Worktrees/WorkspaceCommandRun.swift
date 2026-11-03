@@ -12,11 +12,11 @@ package struct WorkspaceCommandRun: Sendable, Hashable, Codable {
         case succeeded
         /// It ran and exited with another status, or a signal's number.
         case failed(status: Int32)
-        /// The shell did not start, or `.drakkar/` was not what the command may run with.
+        /// The shell did not start, or `.drakkar/workspace/` was not what the command may run with.
         case couldNotStart(reason: String)
         /// It was stopped, as when the creation of its workspace was cancelled.
         case cancelled
-        /// A file of the workspace's `.drakkar/` was changed there and not committed, so it did not run.
+        /// A file of the workspace's `.drakkar/workspace/` was changed there and not committed, so it did not run.
         case keptChanges(path: String)
         /// It needs the user's approval it does not have, so it did not run.
         case notApproved

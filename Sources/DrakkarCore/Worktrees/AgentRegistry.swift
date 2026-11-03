@@ -12,7 +12,7 @@ package struct AgentProfile: Sendable {
     package var defaultCopy: [String]
     /// A file in the repository, relative to its root, listing in gitignore syntax the ignored files the agent
     /// copies into its worktrees, such as `.worktreeinclude`: the project's copy list when it has no
-    /// `.drakkar/workspace.json` one; `nil` for an agent without one.
+    /// `.drakkar/workspace/workspace.json` one; `nil` for an agent without one.
     package var copyListFile: String?
     /// Reads a reason the agent gives `git worktree lock`; `nil` for one it did not write.
     package var readLock: @Sendable (String) -> AgentLock?

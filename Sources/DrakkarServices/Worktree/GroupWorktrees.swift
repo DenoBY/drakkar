@@ -297,7 +297,7 @@ package enum GroupCopyFolder {
 
 /// What a worktree's gitdir holds for Drakkar, kept for the folder of a workspace of several repositories
 /// whose root is no repository: the snapshot and record of its synced files and the note of its copied
-/// `.drakkar/`.
+/// `.drakkar/workspace/`.
 ///
 /// The folder has no gitdir, so the notes live hidden in it: they go to the trash and come back with it.
 package enum PlainWorkspaceNotes {
@@ -319,8 +319,8 @@ package enum PlainWorkspaceNotes {
     }
 
     /// Removes from the folder of a workspace without git what Drakkar put there, before the folder goes: the
-    /// synced files at `roots`, the copied entries of the root (``PlainRootCopies``) and the `.drakkar/` it
-    /// copied, each when unchanged, then the notes.
+    /// synced files at `roots`, the copied entries of the root (``PlainRootCopies``) and the `.drakkar/workspace/` it
+    /// copied with the `.drakkar` left empty, each when unchanged, then the notes.
     ///
     /// - Parameters:
     ///   - workspace: The workspace's folder.
@@ -330,13 +330,8 @@ package enum PlainWorkspaceNotes {
         guard let notes = folder(of: workspace) else { return }
         let files = FileManager.default
         var paths = (roots + PlainRootCopies.unchanged(in: workspace)).map { workspace.appending(path: $0) }
-        let copied = notes.appending(path: GitWorktreeManager.copiedFolderFile)
-        if let data = files.contents(atPath: copied.path(percentEncoded: false)),
-            let recorded = try? JSONDecoder().decode([String: String].self, from: data),
-            DrakkarFolder.contents(in: workspace) == recorded
-        {
-            paths.append(workspace.appending(path: DrakkarFolder.name, directoryHint: .isDirectory))
-        }
+        let holdsCopiedFolder = holdsCopiedDrakkarFolder(workspace, notes: notes)
+        if holdsCopiedFolder { paths.append(DrakkarFolder.entry(in: workspace)) }
         var failure: (any Error)?
         for path in paths + [notes] {
             var info = stat()
@@ -348,5 +343,14 @@ package enum PlainWorkspaceNotes {
             }
         }
         if let failure { throw failure }
+        if holdsCopiedFolder { try DrakkarFolder.removeHolderIfEmpty(in: workspace) }
+    }
+
+    private static func holdsCopiedDrakkarFolder(_ workspace: URL, notes: URL) -> Bool {
+        let copied = notes.appending(path: GitWorktreeManager.copiedFolderFile)
+        guard let data = FileManager.default.contents(atPath: copied.path(percentEncoded: false)),
+            let recorded = try? JSONDecoder().decode([String: String].self, from: data)
+        else { return false }
+        return DrakkarFolder.contents(in: workspace) == recorded
     }
 }

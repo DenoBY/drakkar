@@ -8,7 +8,7 @@ extension WorkspaceSettingsToolBroker {
     ///
     /// An agent in a workspace runs its own workspace's setup, the main checkout's agent that of any
     /// workspace of the project. Only a setup the user allowed runs: one waiting for Allow, skipped, not
-    /// yet approved or whose `.drakkar/` scripts changed since is refused, not asked about (unless the
+    /// yet approved or whose `.drakkar/workspace/` scripts changed since is refused, not asked about (unless the
     /// scripts change between the check and the run: then "Run this setup?" asks, as on any run; a full
     /// setup is then only refused). The full setup runs only in a workspace whose setup ended well
     /// (``ProjectStore/fullSetupBlock(at:)``). The answer comes when the command ends, or after
@@ -67,9 +67,9 @@ extension WorkspaceSettingsToolBroker {
 
     /// Runs `run_workspace_setup` in a workspace of several repositories.
     ///
-    /// The setup, or the full setup, of each of its projects that has one, or only of the project `name`, each in its own folder by its own store, in
-    /// the folder's order. The folder's own settings never run there: a root that is a repository is the
-    /// workspace's folder, and a root without git has none.
+    /// The setup, or the full setup, of each of its projects that has one, or only of the project `name`, each in its
+    /// own folder by its own store, in the folder's order. The folder's own settings never run there: a root that is a
+    /// repository is the workspace's folder, and a root without git has none.
     private func runGroupSetup(
         _ group: WorkspaceGroup,
         in workspace: WorkspaceModel,

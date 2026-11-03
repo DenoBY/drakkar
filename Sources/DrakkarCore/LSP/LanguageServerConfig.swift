@@ -78,7 +78,7 @@ package enum RootsMode: String, Sendable, Hashable, Codable {
 ///
 /// The file is `{"servers": {"<language>": {…}}}`. Levels, nearer overriding farther field by field
 /// (like Helix's `languages.toml`): built-in defaults, then
-/// `~/Library/Application Support/Drakkar/lsp.json`, then `<repo>/.drakkar/lsp.json`.
+/// `~/Library/Application Support/Drakkar/lsp.json`, then `<repo>/.drakkar/workspace/lsp.json`.
 package struct LanguageServerConfig: Sendable, Hashable, Codable {
     /// File name suffixes, `.blade.php` style compounds allowed; matched case-insensitively.
     package var extensions: [String]?

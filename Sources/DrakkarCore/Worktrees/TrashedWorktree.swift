@@ -13,7 +13,7 @@ package struct TrashedWorktree: Sendable, Hashable, Codable {
         /// The variables it runs with, as the workspace had them: its name, key, index, ports and, in a workspace
         /// of several repositories, its projects.
         package var environment: [String: String]
-        /// SHA-256 of the `.drakkar/` files the repository's approved command may run with, by path;
+        /// SHA-256 of the `.drakkar/workspace/` files the repository's approved command may run with, by path;
         /// `nil` for a command the user typed in Drakkar.
         package var approvedFiles: [String: String]?
         /// The workspace's name in Drakkar's tools, for the run log.

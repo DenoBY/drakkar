@@ -166,13 +166,13 @@ package struct CopyProgress: Sendable, Hashable {
 
 /// Who wrote the commands "Run this setup?" asks about.
 package enum SetupOrigin: Sendable, Hashable {
-    /// The repository's `.drakkar/workspace.json`.
+    /// The repository's `.drakkar/workspace/workspace.json`.
     case repository
     /// An agent saved them in Drakkar.
     case agent(AgentKind)
-    /// They were moved from `.drakkar/workspace.json` to this Mac before the user approved them.
+    /// They were moved from `.drakkar/workspace/workspace.json` to this Mac before the user approved them.
     case projectFile
-    /// The user allowed them on this Mac, and the scripts in `.drakkar/` changed since.
+    /// The user allowed them on this Mac, and the scripts in `.drakkar/workspace/` changed since.
     case thisMac
 }
 
@@ -188,10 +188,10 @@ package enum SetupOutcome: Sendable, Hashable {
     case timedOut
     /// The shell could not be started.
     case couldNotStart(reason: String)
-    /// A file of the workspace's `.drakkar/` was changed there and is not committed: the command would
+    /// A file of the workspace's `.drakkar/workspace/` was changed there and is not committed: the command would
     /// need the main checkout's over it, so it did not run and the file stays.
     case keptChanges(path: String)
-    /// The command runs only once approved, such as one from the repository's `.drakkar/workspace.json`,
+    /// The command runs only once approved, such as one from the repository's `.drakkar/workspace/workspace.json`,
     /// and the user has not approved it; it did not run.
     ///
     /// Approving means adding `commands` to `ProjectPreferences.approvedCommands`.
@@ -240,9 +240,9 @@ package struct CreatedWorkspace: Sendable, Hashable {
     }
 }
 
-/// A workspace's own `.drakkar/` that a teardown moved aside so the main checkout's scripts could run.
+/// A workspace's own `.drakkar/workspace/` that a teardown moved aside so the main checkout's scripts could run.
 package struct SetAsideScripts: Sendable, Hashable {
-    /// The first changed file, by path from the workspace root, such as `.drakkar/teardown.sh`.
+    /// The first changed file, by path from the workspace root, such as `.drakkar/workspace/teardown.sh`.
     package var file: String
     /// Where the folder went, such as `.drakkar.kept`.
     package var folder: String
@@ -264,7 +264,7 @@ package struct RemovalStepResult: Sendable, Hashable {
 
     package var step: RemovalStep
     package var outcome: Outcome
-    /// For a teardown: the workspace's own `.drakkar/` it moved aside first, `nil` when it moved none.
+    /// For a teardown: the workspace's own `.drakkar/workspace/` it moved aside first, `nil` when it moved none.
     package var setAside: SetAsideScripts?
     /// For a teardown that was to run: its run as the workspace run log keeps it.
     package var run: WorkspaceCommandRun?
@@ -452,7 +452,7 @@ package protocol WorktreeManager: Sendable {
     /// may run at once: only adding the worktree (shared refs, git's records and the ports) waits for
     /// the others; copy and setup run side by side.
     /// Copy list and setup come from the repository's
-    /// `.drakkar/workspace.json` (setup only once approved), else from `preferences`. Cancelling the
+    /// `.drakkar/workspace/workspace.json` (setup only once approved), else from `preferences`. Cancelling the
     /// task during copy or setup stops it and still returns the workspace.
     ///
     /// - Parameters:
@@ -509,7 +509,7 @@ package protocol WorktreeManager: Sendable {
     ) async -> SetupOutcome?
 
     /// Runs the project's full setup command in an existing workspace, as
-    /// `setup(_:in:preferences:projects:)` runs the setup: the same environment, `.drakkar/` and approval.
+    /// `setup(_:in:preferences:projects:)` runs the setup: the same environment, `.drakkar/workspace/` and approval.
     ///
     /// - Returns: How the command ended, `nil` when the project has none.
     func fullSetup(
@@ -597,7 +597,7 @@ package protocol WorktreeManager: Sendable {
     ///
     /// The entries on the root's first level its copy list copies are cloned, those not in the folder yet, with
     /// their fingerprints in the folder's notes; its synced files get their own copy with a snapshot, which
-    /// Merge carries back; `.drakkar/` comes as the root's. A line naming a path below the first level of an
+    /// Merge carries back; `.drakkar/workspace/` comes as the root's. A line naming a path below the first level of an
     /// entry the folder links is not taken and comes back as a failure.
     ///
     /// - Parameters:
@@ -746,7 +746,7 @@ package protocol WorktreeManager: Sendable {
     func unchangedRootCopies(in folder: URL) async -> [String]
 
     /// Removes from the folder of a workspace whose root is no repository what Drakkar put there, before the
-    /// folder goes: the synced files at `roots`, the root's entries it copied and the `.drakkar/` it copied,
+    /// folder goes: the synced files at `roots`, the root's entries it copied and the `.drakkar/workspace/` it copied,
     /// each when unchanged, then its notes.
     ///
     /// - Parameters:

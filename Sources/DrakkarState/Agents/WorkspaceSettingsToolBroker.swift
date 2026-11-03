@@ -9,13 +9,13 @@ import Foundation
 /// repositories those of the project `project` names (a hidden member store), saved where that project
 /// keeps them. An agent's setup, full setup and teardown never become the user's own commands: on this Mac
 /// they go to ``ProjectPreferences/pendingCommands``, each on its own, while one the agent left out or sent as
-/// the user's text stays the user's; in `.drakkar/workspace.json` they run only once approved,
+/// the user's text stays the user's; in `.drakkar/workspace/workspace.json` they run only once approved,
 /// as the file's always do; either way they wait for Allow in Workspace settings. The copy list applies
 /// at once, its copied and synced lines alike; a preset the agent does not name keeps its mode. A synced
 /// line git sees but does not track is saved and waits for Allow too, which keeps it out of git on this
 /// Mac (``ProjectPreferences/pendingLines``), and so does a copied line that brings files git sees: until
 /// then new workspaces and agent copies do not get those. One git tracks, a pattern or a path the project
-/// lacks is not synced, nor is `.drakkar/` saved, which Drakkar keeps out of git or not and brings itself;
+/// lacks is not synced, nor is `.drakkar/workspace/` saved, which Drakkar keeps out of git or not and brings itself;
 /// the answer names them. A folder without git has no commands of its own, its copy list takes only entries
 /// on its first level, and each one path there syncs at once. Each save is remembered for Undo and shown as a notice in
 /// the window of the caller's pane, unless Workspace settings show that project and the change.
@@ -64,7 +64,7 @@ final class WorkspaceSettingsToolBroker {
         let waiting: [CopyRow]
     }
 
-    /// `.drakkar/workspace.json` as read before the save: what it holds, and its bytes, which the write
+    /// `.drakkar/workspace/workspace.json` as read before the save: what it holds, and its bytes, which the write
     /// expects to find still.
     private struct ReadFile {
         let config: WorkspaceConfig
@@ -344,7 +344,7 @@ final class WorkspaceSettingsToolBroker {
         return Saved(undo: .preferences(previous: previous, written: written), note: note, waiting: marked)
     }
 
-    /// Changes `.drakkar/workspace.json`, only while it holds the bytes of `file`; each changed command is
+    /// Changes `.drakkar/workspace/workspace.json`, only while it holds the bytes of `file`; each changed command is
     /// named as the agent's in the preferences until the user allows them, and so is each line in `waiting`
     /// that was not already the user's own, or is widened.
     ///
@@ -707,18 +707,20 @@ final class WorkspaceSettingsToolBroker {
     }
     private static let unchanged = "Nothing changed."
     private static let carriedOnThisMac =
-        ".drakkar/ is kept out of git and copied into workspaces and agent copies by Drakkar."
+        ".drakkar/workspace/ is kept out of git and copied into workspaces and agent copies by Drakkar."
 
-    /// What Drakkar does with `.drakkar/` beside the project's file, for the agent; `nil` when there is
+    /// What Drakkar does with `.drakkar/workspace/` beside the project's file, for the agent; `nil` when there is
     /// nothing to say: no scripts going to git with the file, or git could not tell.
     private static func fileFolderNote(_ folder: DrakkarFolderFiles, sharing: WorkspaceFileSharing) -> String? {
         switch (folder.isTracked, sharing) {
         case (true, _):
-            return ".drakkar/ is in git: new or changed scripts there are changes to commit with the code."
+            return ".drakkar/workspace/ is in git: new or changed scripts there are changes to commit with the code."
         case (false, .keptLocal):
-            return ".drakkar/ is kept out of git (Kept local); Drakkar copies it into workspaces and agent copies."
+            return
+                ".drakkar/workspace/ is kept out of git (Kept local); Drakkar copies it into workspaces and agent copies."
         case (false, .committed) where !folder.scripts.isEmpty:
-            return "The commands use the scripts in .drakkar/ (\(folder.scripts.joined(separator: ", "))); they go "
+            return
+                "The commands use the scripts in .drakkar/workspace/ (\(folder.scripts.joined(separator: ", "))); they go "
                 + "to git with workspace.json (Committed). Do not commit them unless the user asks."
         default:
             return nil

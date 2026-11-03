@@ -109,10 +109,10 @@ struct TrySetupToolTests {
     func refusedAfterScriptChanged() async throws {
         let fixture = try await fixture()
         let repo = fixture.disk.repo()
-        try fixture.disk.write(".drakkar/setup.sh", "echo one\n", in: repo)
+        try fixture.disk.write(".drakkar/workspace/setup.sh", "echo one\n", in: repo)
         let saved = await fixture.tools.call(
             tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
-            arguments: ["setup": "sh .drakkar/setup.sh"],
+            arguments: ["setup": "sh .drakkar/workspace/setup.sh"],
             agentID: fixture.agent
         )
         #expect(!saved.isError, "\(saved.text)")
@@ -120,12 +120,12 @@ struct TrySetupToolTests {
         #expect(await fixture.project.allowWorkspaceCommands(shown: waiting.commands))
         #expect(fixture.project.workspaceSettings().runsWithoutAsking)
 
-        try fixture.disk.write(".drakkar/setup.sh", "echo two\n", in: repo)
+        try fixture.disk.write(".drakkar/workspace/setup.sh", "echo two\n", in: repo)
         let settings = fixture.project.workspaceSettings()
         #expect(settings.pending == nil && !settings.runsWithoutAsking)
         let trial = await fixture.trial()
         #expect(trial.isError)
-        #expect(trial.text.contains(".drakkar/setup.sh changed since the user allowed them"), "\(trial.text)")
+        #expect(trial.text.contains(".drakkar/workspace/setup.sh changed since the user allowed them"), "\(trial.text)")
         #expect(trial.text.contains("the user's Allow in Workspace settings or Run this setup?"), "\(trial.text)")
         #expect(!trial.text.contains("waiting for the user's Allow"), "\(trial.text)")
         #expect(fixture.project.workspaces.isEmpty && fixture.project.creatingWorkspaces.isEmpty)

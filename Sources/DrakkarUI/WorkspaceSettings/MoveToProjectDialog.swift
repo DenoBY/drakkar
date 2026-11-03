@@ -18,7 +18,7 @@ enum MoveToProjectMetrics {
     static let menuWidth = Scale.length(200)
 }
 
-/// The body of "Move settings to the project?": the scripts beside `.drakkar/workspace.json`, and
+/// The body of "Move settings to the project?": the scripts beside `.drakkar/workspace/workspace.json`, and
 /// Committed / Kept local with what the choice means.
 package final class MoveToProjectBody: FlippedView, DialogBody {
     /// The choice; it starts where the project stands (``ProjectStore/movingFolderSharing()``).
@@ -29,11 +29,11 @@ package final class MoveToProjectBody: FlippedView, DialogBody {
     private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private let scripts: Int
 
-    /// Creates the body for the scripts, by path inside `.drakkar/`, starting on `sharing`.
+    /// Creates the body for the scripts, by path inside `.drakkar/workspace/`, starting on `sharing`.
     package init(scripts: [String], sharing: WorkspaceFileSharing = .committed) {
         self.scripts = scripts.count
         self.sharing = sharing
-        list = ScriptList(paths: scripts.map { ".drakkar/\($0)" })
+        list = ScriptList(paths: scripts.map { ".drakkar/workspace/\($0)" })
         super.init(frame: .zero)
         intro.attributedStringValue = Self.introText
         select.onPress = { [weak self] in self?.showMenu() }
@@ -107,7 +107,7 @@ package final class MoveToProjectBody: FlippedView, DialogBody {
         return y + insets.bottom
     }
 
-    /// `Drakkar writes .drakkar/workspace.json. The commands run these scripts beside it:`, the path in mono.
+    /// `Drakkar writes .drakkar/workspace/workspace.json. The commands run these scripts beside it:`, the path in mono.
     private static var introText: NSAttributedString {
         let body: [NSAttributedString.Key: Any] = [
             .font: DesignTokens.Text.body.nsFont, .foregroundColor: Theme.Color.textBody.nsColor,
@@ -124,7 +124,7 @@ package final class MoveToProjectBody: FlippedView, DialogBody {
     }
 }
 
-/// The scripts of `.drakkar/` in a box: a file icon and the path in mono, a divider between rows.
+/// The scripts of `.drakkar/workspace/` in a box: a file icon and the path in mono, a divider between rows.
 private final class ScriptList: Surface {
     private let rows: [(icon: FileIconView, label: TextLabel)]
     private let rules: [NSView]

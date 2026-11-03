@@ -46,7 +46,7 @@ struct RunSetupIntroTests {
         )
         #expect(
             RunSetupDialog.introText(for: repository, runs: "").string
-                == "These commands come from .drakkar/workspace.json in the repository, not from you."
+                == "These commands come from .drakkar/workspace/workspace.json in the repository, not from you."
         )
     }
 
@@ -117,10 +117,10 @@ struct RunSetupIntroTests {
         )
         #expect(
             RunSetupDialog.groupIntroText(for: approval, workspace: "auth").string
-                == "These commands come from .drakkar/workspace.json in these projects, not from you. Drakkar runs "
+                == "These commands come from .drakkar/workspace/workspace.json in these projects, not from you. Drakkar runs "
                 + "each in its project's folder of auth before claude starts, and the teardown before Delete."
         )
-        #expect(RunSetupDialog.file(of: approval.projects[0]) == "xyz-backend/.drakkar/workspace.json")
+        #expect(RunSetupDialog.file(of: approval.projects[0]) == "xyz-backend/.drakkar/workspace/workspace.json")
     }
 
     @Test("A folder's workspace with an agent's commands among them names no file for them")

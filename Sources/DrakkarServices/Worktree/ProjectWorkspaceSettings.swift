@@ -6,19 +6,19 @@ import os
 package struct ProjectWorkspaceSettings: Sendable, Hashable {
     /// Where the setup, teardown and full setup commands come from.
     package enum CommandSource: Sendable, Hashable {
-        /// `.drakkar/workspace.json`: the commands run only once the user approves exactly this text.
+        /// `.drakkar/workspace/workspace.json`: the commands run only once the user approves exactly this text.
         case repository(WorkspaceCommands)
         /// ``ProjectPreferences/pendingCommands`` with a new text: saved in Drakkar by someone else, the
         /// commands, one waiting to go still among them, run only once the user approves exactly this text,
         /// as the repository's do.
         case awaitingAllow(WorkspaceCommands, by: PendingWorkspaceCommands.Author)
         /// Drakkar's own commands the user allowed rather than typed (``ProjectPreferences/commandsCheckScripts``):
-        /// they run only with the scripts in `.drakkar/` they were approved with.
+        /// they run only with the scripts in `.drakkar/workspace/` they were approved with.
         case checked(WorkspaceCommands)
         /// Typed by the user in Drakkar: they run without asking.
         case preferences
 
-        /// The commands with the fingerprints of `.drakkar/` that must be in
+        /// The commands with the fingerprints of `.drakkar/workspace/` that must be in
         /// ``ProjectPreferences/approvedCommands`` for them to run; `nil` for the user's own.
         package var approvable: WorkspaceCommands? {
             switch self {
@@ -52,10 +52,11 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     /// What waits for the user's Allow, as the box shows it; ``setup``, ``teardown`` and ``fullSetup`` are
     /// what runs meanwhile.
     package var awaiting: WorkspaceCommandsAwaitingAllow?
-    /// True when the copy list, both modes, comes from `.drakkar/workspace.json` or an agent's copy-list file.
+    /// True when the copy list, both modes, comes from `.drakkar/workspace/workspace.json` or an agent's copy-list
+    /// file.
     package var copyFromRepository: Bool
     /// The agent's copy-list file the list was read from (``AgentProfile/copyListFile``), such as
-    /// `.worktreeinclude`; `nil` for a list from `.drakkar/workspace.json` or the preferences.
+    /// `.worktreeinclude`; `nil` for a list from `.drakkar/workspace/workspace.json` or the preferences.
     package var copyListFile: String?
     /// Every agent's presets of the copy list (``AgentRegistry/presets``).
     package var presets: [SyncPreset]
@@ -102,13 +103,13 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
 
     /// Reads the settings of a project.
     ///
-    /// With `.drakkar/workspace.json` present its commands are the project's, even when it leaves one
+    /// With `.drakkar/workspace/workspace.json` present its commands are the project's, even when it leaves one
     /// out; else each command waiting for Allow with a new text in place of the user's, else Drakkar's own.
     /// One waiting to go keeps running until Allow, so a save that only removes changes nothing that runs
     /// (``awaiting`` shows it); with nothing to remove it does not wait at all. The copy list
     /// is the file's `copy` and `sync`, else the first agent's copy-list file present
     /// (``AgentRegistry/copyListFiles``; copied lines only), else the preferences'
-    /// lists, else ``AgentRegistry/defaultCopy``, without the patterns that name `.drakkar/`, which
+    /// lists, else ``AgentRegistry/defaultCopy``, without the patterns that name `.drakkar/workspace/`, which
     /// Drakkar brings itself. A list kept without `sync` is read as before lines had modes
     /// (``WorkspaceCopyList/init(stored:sync:removedPresets:agents:)``).
     ///
@@ -151,7 +152,7 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
             )
             fromRepository = false
         }
-        // `.drakkar/` comes along by itself: a pattern naming it would copy the folder Drakkar mirrors.
+        // `.drakkar/workspace/` comes along by itself: a pattern naming it would copy the folder Drakkar mirrors.
         var settings = ProjectWorkspaceSettings(
             copy: WorkspaceConfig.withoutDrakkarFolder(list.copied),
             sync: WorkspaceConfig.withoutDrakkarFolder(list.synced),
@@ -218,8 +219,8 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
 
     /// Tells whether a project's workspaces are set up, so its first New workspace need not ask.
     ///
-    /// They are with `.drakkar/workspace.json` or an agent's copy-list file in the project, or with a setup, a
-    /// teardown, a full setup, a copy list, approved commands or commands waiting for Allow kept in Drakkar, or once
+    /// They are with `.drakkar/workspace/workspace.json` or an agent's copy-list file in the project, or with a setup,
+    /// a teardown, a full setup, a copy list, approved commands or commands waiting for Allow kept in Drakkar, or once
     /// the user answered the question.
     ///
     /// - Parameters:
@@ -254,7 +255,8 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
         return .needsApproval(command: command, commands: commands, origin: commandSource.origin)
     }
 
-    /// What of `pending` still stands against `.drakkar/workspace.json`, command by command; `nil` when nothing.
+    /// What of `pending` still stands against `.drakkar/workspace/workspace.json`, command by command; `nil` when
+    /// nothing.
     ///
     /// A new text stands while the file holds it and the set is not approved yet: Run in "Run this setup?"
     /// answers it. A removal stands while the file holds the text it was saved over, approved or not, as
@@ -309,7 +311,7 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
         command.pick(setup: \.setupCommand, teardown: \.teardownCommand, fullSetup: \.fullSetupCommand)
     }
 
-    /// Drakkar's commands as an approval holds them: normalized, with the fingerprints of `.drakkar/`.
+    /// Drakkar's commands as an approval holds them: normalized, with the fingerprints of `.drakkar/workspace/`.
     private static func checkedCommands(
         _ setup: String?,
         _ teardown: String?,

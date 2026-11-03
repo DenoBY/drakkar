@@ -1032,6 +1032,26 @@ extension WorktreeHooksTests {
         }
     }
 
+    @Test("A subagent's copy of a workspace without git gets links to its own files but none to its .drakkar")
+    func copyLinksNoDrakkarFolder() async throws {
+        let setup = try await Setup()
+        let group = try await Self.makeGroup(setup, rootIsRepository: false)
+        let scripts = group.folder.appending(path: ".drakkar/workspace", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: true)
+        try Data("setup\n".utf8).write(to: scripts.appending(path: "setup.sh"))
+        let result = try await setup.create(
+            name: "agent-a3",
+            cwd: group.folder,
+            agentWorktrees: group.agents,
+            group: group.folder
+        )
+        #expect(result.succeeded, "\(result.stderrText)")
+        let path = Self.lastLine(result)
+        #expect(Self.target(path + "/CLAUDE.md") == plainPath(group.folder) + "/CLAUDE.md")
+        #expect(!setup.exists(path + "/.drakkar"))
+        #expect(!Self.isLink(path + "/.drakkar"))
+    }
+
     @Test("With a root that is a repository the copy is the root's own copy, each project's inside it")
     func copiesRootRepository() async throws {
         let setup = try await Setup()

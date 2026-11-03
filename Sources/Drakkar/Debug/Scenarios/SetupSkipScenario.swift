@@ -6,7 +6,7 @@ import Foundation
 
 /// Skip in "Run this setup?" holds for the next workspace with the same setup.
 ///
-/// The repository's `.drakkar/workspace.json` has a setup: ⌘N asks "Run this setup?", Skip makes the
+/// The repository's `.drakkar/workspace/workspace.json` has a setup: ⌘N asks "Run this setup?", Skip makes the
 /// workspace without it and the tab says Setup skipped. The next ⌘N asks nothing, does not run the
 /// setup either, and its tab says Setup skipped too.
 enum SetupSkipScenario {
@@ -22,10 +22,10 @@ enum SetupSkipScenario {
             "Sources/DrakkarState/Project/ProjectStore+ChildWorkspaces.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:
-            "shop's .drakkar/workspace.json has a setup: ⌘N asks Run this setup?, Skip makes ws-1 with Setup "
+            "shop's .drakkar/workspace/workspace.json has a setup: ⌘N asks Run this setup?, Skip makes ws-1 with Setup "
             + "skipped; the next ⌘N asks nothing, runs nothing and ws-2 shows Setup skipped"
     ) { s in
-        let repo = try await s.prepare("Make shop with a setup in .drakkar/workspace.json") {
+        let repo = try await s.prepare("Make shop with a setup in .drakkar/workspace/workspace.json") {
             let repo = try await s.disk.makeGitRepository("shop")
             try await s.disk.commit(
                 "Add the workspace setup",

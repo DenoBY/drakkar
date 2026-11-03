@@ -143,14 +143,20 @@ extension WorkspaceSettingsTests {
         project.updatePreferences {
             $0.pendingCommands = PendingWorkspaceCommands(
                 by: .agent(.claude),
-                setup: "sh .drakkar/setup.sh",
+                setup: "sh .drakkar/workspace/setup.sh",
                 teardown: nil,
                 waiting: [.setup]
             )
         }
         #expect(await project.allowWorkspaceCommands(shown: try #require(project.workspaceSettings().pending).commands))
 
-        #expect(project.saveWorkspaceSettings(setup: "sh .drakkar/setup.sh", teardown: "make down", copy: [".env"]))
+        #expect(
+            project.saveWorkspaceSettings(
+                setup: "sh .drakkar/workspace/setup.sh",
+                teardown: "make down",
+                copy: [".env"]
+            )
+        )
         var saved = harness.store.preferences(for: root)
         #expect(saved.commandsCheckScripts)
         var settings = project.workspaceSettings()
@@ -159,10 +165,12 @@ extension WorkspaceSettingsTests {
 
         // Still checked: a script changed since asks again, as allowed on this Mac, and a teardown typed
         // meanwhile carries no approval over.
-        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
         settings = project.workspaceSettings()
         #expect(!settings.isApproved && settings.origin == .thisMac)
-        #expect(project.saveWorkspaceSettings(setup: "sh .drakkar/setup.sh", teardown: "make bye", copy: [".env"]))
+        #expect(
+            project.saveWorkspaceSettings(setup: "sh .drakkar/workspace/setup.sh", teardown: "make bye", copy: [".env"])
+        )
         settings = project.workspaceSettings()
         #expect(settings.approvable?.teardown == "make bye" && !settings.isApproved)
 
@@ -181,7 +189,7 @@ extension WorkspaceSettingsTests {
         project.updatePreferences {
             $0.pendingCommands = PendingWorkspaceCommands(
                 by: .agent(.claude),
-                setup: "sh .drakkar/setup.sh",
+                setup: "sh .drakkar/workspace/setup.sh",
                 teardown: nil,
                 waiting: [.setup]
             )
@@ -192,7 +200,7 @@ extension WorkspaceSettingsTests {
         // Shown while the setup waited for Allow: the card never showed it approved.
         #expect(
             project.saveWorkspaceSettings(
-                setup: "sh .drakkar/setup.sh",
+                setup: "sh .drakkar/workspace/setup.sh",
                 teardown: "make a",
                 copy: [],
                 shown: shownWaiting
@@ -204,9 +212,14 @@ extension WorkspaceSettingsTests {
         project.updatePreferences { $0.teardownCommand = nil }
         let shown = project.workspaceSettings()
         #expect(shown.isApproved)
-        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
         #expect(
-            project.saveWorkspaceSettings(setup: "sh .drakkar/setup.sh", teardown: "make b", copy: [], shown: shown)
+            project.saveWorkspaceSettings(
+                setup: "sh .drakkar/workspace/setup.sh",
+                teardown: "make b",
+                copy: [],
+                shown: shown
+            )
         )
         let settings = project.workspaceSettings()
         #expect(settings.approvable?.teardown == "make b" && !settings.isApproved)
@@ -226,8 +239,8 @@ extension WorkspaceSettingsTests {
         #expect(ReviewStore.teardownMessage(outcome) == "Teardown is not approved, so it did not run.")
         #expect(ReviewStore.teardownSkipMessage(outcome) == "Teardown is not approved, so it won’t run.")
         #expect(
-            ReviewStore.teardownSkipMessage(.keptChanges(path: ".drakkar/teardown.sh"))
-                == "Teardown won’t run: .drakkar/teardown.sh was changed in this workspace; what it cleans up stays."
+            ReviewStore.teardownSkipMessage(.keptChanges(path: ".drakkar/workspace/teardown.sh"))
+                == "Teardown won’t run: .drakkar/workspace/teardown.sh was changed in this workspace; what it cleans up stays."
         )
     }
 
@@ -251,19 +264,19 @@ extension WorkspaceSettingsTests {
             entry.setupCommand = "make mine"
             entry.pendingCommands = PendingWorkspaceCommands(
                 by: .agent(.claude),
-                setup: "sh .drakkar/setup.sh",
+                setup: "sh .drakkar/workspace/setup.sh",
                 teardown: "make down"
             )
         }
         let shownBeforeScript = try #require(project.workspaceSettings().pending).commands
-        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
         #expect(!(await project.allowWorkspaceCommands(shown: shownBeforeScript)))
 
         let shownBeforeText = try #require(project.workspaceSettings().pending).commands
         project.updatePreferences {
             $0.pendingCommands = .waiting(
                 .setup,
-                as: "sh .drakkar/other.sh",
+                as: "sh .drakkar/workspace/other.sh",
                 by: .agent(.claude),
                 besides: $0.pendingCommands
             )
@@ -277,7 +290,7 @@ extension WorkspaceSettingsTests {
         let shown = try #require(project.workspaceSettings().pending).commands
         #expect(await project.allowWorkspaceCommands(shown: shown))
         saved = harness.store.preferences(for: root)
-        #expect(saved.setupCommand == "sh .drakkar/other.sh")
+        #expect(saved.setupCommand == "sh .drakkar/workspace/other.sh")
         #expect(saved.teardownCommand == "make down")
         #expect(saved.commandsCheckScripts)
         #expect(saved.pendingCommands == nil)
@@ -287,7 +300,7 @@ extension WorkspaceSettingsTests {
         #expect(settings.approvable == shown)
         #expect(settings.isApproved)
         // Allowed, not typed: a script changed afterwards needs an approval again.
-        try write(".drakkar/setup.sh", "echo three\n", in: root)
+        try write(".drakkar/workspace/setup.sh", "echo three\n", in: root)
         #expect(!project.workspaceSettings().isApproved)
     }
 
@@ -299,7 +312,7 @@ extension WorkspaceSettingsTests {
         project.updatePreferences {
             $0.pendingCommands = PendingWorkspaceCommands(
                 by: .agent(.claude),
-                setup: "sh .drakkar/setup.sh",
+                setup: "sh .drakkar/workspace/setup.sh",
                 teardown: nil
             )
         }
@@ -308,16 +321,18 @@ extension WorkspaceSettingsTests {
         #expect(await project.allowWorkspaceCommands(shown: waiting))
         #expect(project.workspaceSettings().changedScripts.isEmpty)
 
-        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
         let stale = try #require(project.workspaceSettings().approvable)
-        #expect(project.workspaceSettings().changedScripts == [".drakkar/setup.sh"])
+        #expect(project.workspaceSettings().changedScripts == [".drakkar/workspace/setup.sh"])
         #expect(!project.workspaceSettings().isApproved)
 
-        try write(".drakkar/lib.sh", "echo lib\n", in: root)
+        try write(".drakkar/workspace/lib.sh", "echo lib\n", in: root)
         let revision = project.workspaceConfigRevision
         #expect(!(await project.allowChangedScripts(shown: stale)))
         #expect(project.workspaceConfigRevision == revision + 1)
-        #expect(project.workspaceSettings().changedScripts == [".drakkar/lib.sh", ".drakkar/setup.sh"])
+        #expect(
+            project.workspaceSettings().changedScripts == [".drakkar/workspace/lib.sh", ".drakkar/workspace/setup.sh"]
+        )
 
         let shown = try #require(project.workspaceSettings().approvable)
         #expect(await project.allowChangedScripts(shown: shown))
@@ -444,7 +459,7 @@ extension WorkspaceSettingsTests {
 
     @Test("Move to this Mac: approved commands run as allowed ones, checked against the scripts")
     func moveApproved() async throws {
-        let config = #"{"setup": "sh .drakkar/setup.sh\n", "teardown": "make down"}"#
+        let config = #"{"setup": "sh .drakkar/workspace/setup.sh\n", "teardown": "make down"}"#
         let root = try projectFolder(config: config, scripts: ["setup.sh": "echo one\n"])
         let harness = Harness(root: root)
         let project = await harness.open()
@@ -453,7 +468,7 @@ extension WorkspaceSettingsTests {
 
         #expect(await project.moveWorkspaceSettingsToThisMac())
         let saved = harness.store.preferences(for: root)
-        #expect(saved.setupCommand == "sh .drakkar/setup.sh")
+        #expect(saved.setupCommand == "sh .drakkar/workspace/setup.sh")
         #expect(saved.teardownCommand == "make down")
         #expect(saved.commandsCheckScripts)
         #expect(saved.pendingCommands == nil)
@@ -462,7 +477,7 @@ extension WorkspaceSettingsTests {
         #expect(settings.source == .drakkar)
         #expect(settings.pending == nil)
         #expect(settings.isApproved)
-        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
         settings = project.workspaceSettings()
         #expect(!settings.isApproved)
     }
@@ -474,7 +489,7 @@ extension WorkspaceSettingsTests {
         let project = await harness.open()
         project.updatePreferences { $0.setupCommand = "make mine" }
         let before = harness.store.preferences(for: root)
-        let folder = root.appending(path: ".drakkar").path(percentEncoded: false)
+        let folder = root.appending(path: ".drakkar/workspace").path(percentEncoded: false)
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder) }
 
@@ -694,13 +709,14 @@ extension WorkspaceSettingsTests {
 
     // MARK: - Helpers
 
-    /// A project folder with `.drakkar/workspace.json` when `config` is given and scripts in `.drakkar/`.
+    /// A project folder with `.drakkar/workspace/workspace.json` when `config` is given and scripts in
+    /// `.drakkar/workspace/`.
     private func projectFolder(config: String? = nil, scripts: [String: String] = [:]) throws -> URL {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-ws-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         if let config { try write(WorkspaceConfig.relativePath, config, in: root) }
-        for (name, text) in scripts { try write(".drakkar/\(name)", text, in: root) }
+        for (name, text) in scripts { try write(".drakkar/workspace/\(name)", text, in: root) }
         return root
     }
 
@@ -733,7 +749,7 @@ extension WorkspaceSettingsTests {
         let harness = Harness(root: try projectFolder(scripts: ["setup.sh": "echo one\n"]))
         let project = await harness.open()
         project.updatePreferences { entry in
-            entry.setupCommand = "sh .drakkar/setup.sh"
+            entry.setupCommand = "sh .drakkar/workspace/setup.sh"
             entry.commandsCheckScripts = true
         }
         let allowed = try #require(project.workspaceSettings().approvable)
@@ -812,7 +828,7 @@ extension WorkspaceSettingsTests {
         let root = try projectFolder(scripts: ["setup.sh": "echo one\n"])
         let harness = Harness(root: root)
         let project = try await allowedProject(harness)
-        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
         let (_, asked) = try await askQuestion(in: project, harness)
 
         let shown = try #require(project.workspaceSettings().pending).commands
@@ -828,7 +844,7 @@ extension WorkspaceSettingsTests {
         let root = try projectFolder(scripts: ["setup.sh": "echo one\n"])
         let harness = Harness(root: root)
         let project = try await allowedProject(harness)
-        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
         let (workspace, asked) = try await askQuestion(in: project, harness)
 
         let shown = try #require(project.workspaceSettings().pending).commands
@@ -845,7 +861,7 @@ extension WorkspaceSettingsTests {
         let harness = Harness(root: try projectFolder(scripts: ["setup.sh": "echo one\n"]))
         let project = await harness.open()
         project.updatePreferences { entry in
-            entry.setupCommand = "sh .drakkar/setup.sh"
+            entry.setupCommand = "sh .drakkar/workspace/setup.sh"
             entry.teardownCommand = "make mine"
             entry.commandsCheckScripts = true
         }
@@ -888,7 +904,7 @@ extension WorkspaceSettingsTests {
         let harness = Harness(root: try projectFolder(scripts: ["setup.sh": "echo one\n"]))
         let project = await harness.open()
         project.updatePreferences { entry in
-            entry.setupCommand = "sh .drakkar/setup.sh"
+            entry.setupCommand = "sh .drakkar/workspace/setup.sh"
             entry.fullSetupCommand = "make full"
             entry.commandsCheckScripts = true
         }
@@ -912,16 +928,16 @@ extension WorkspaceSettingsTests {
 
     // MARK: - Run and Allow never approve what the user did not see
 
-    /// A project with its setup allowed against `.drakkar/setup.sh`, the script changed since.
+    /// A project with its setup allowed against `.drakkar/workspace/setup.sh`, the script changed since.
     private func allowedProjectWithChangedScript(_ harness: Harness, root: URL) async throws -> ProjectStore {
         let project = await harness.open()
         project.updatePreferences { entry in
-            entry.setupCommand = "sh .drakkar/setup.sh"
+            entry.setupCommand = "sh .drakkar/workspace/setup.sh"
             entry.commandsCheckScripts = true
         }
         let allowed = try #require(project.workspaceSettings().approvable)
         project.updatePreferences { $0.approvedCommands = [allowed] }
-        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
         return project
     }
 
@@ -942,7 +958,7 @@ extension WorkspaceSettingsTests {
         #expect(saved.fullSetupCommand == "true" && saved.pendingCommands == nil && saved.commandsCheckScripts)
         #expect(saved.approvedCommands == approvedBefore)
         let after = project.workspaceSettings()
-        #expect(!after.runsWithoutAsking && after.changedScripts == [".drakkar/setup.sh"])
+        #expect(!after.runsWithoutAsking && after.changedScripts == [".drakkar/workspace/setup.sh"])
     }
 
     @Test("Allow with an edit beside an agent's text does not pass a changed script; the agent's text stays checked")
@@ -1013,15 +1029,15 @@ extension WorkspaceSettingsTests {
         let harness = Harness(root: root)
         let project = await harness.open()
         project.updatePreferences { entry in
-            entry.setupCommand = "sh .drakkar/setup.sh"
+            entry.setupCommand = "sh .drakkar/workspace/setup.sh"
             entry.commandsCheckScripts = true
         }
         let (_, asked) = try await askQuestion(in: project, harness)
-        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
 
         await project.approveSetup(hash: try #require(project.setupApproval).hash)
         #expect(harness.store.preferences(for: root).approvedCommands == [asked])
-        #expect(project.setupApproval?.changedFiles == [".drakkar/setup.sh"])
+        #expect(project.setupApproval?.changedFiles == [".drakkar/workspace/setup.sh"])
         #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
     }
 }

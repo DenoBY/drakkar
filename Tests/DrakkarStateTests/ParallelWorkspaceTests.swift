@@ -6,11 +6,11 @@ import Testing
 
 @testable import DrakkarState
 
-/// A project folder on disk with a `.drakkar/workspace.json` whose setup needs approval.
+/// A project folder on disk with a `.drakkar/workspace/workspace.json` whose setup needs approval.
 private func folderWithSetup() throws -> URL {
     let root = FileManager.default.temporaryDirectory
         .appending(path: "drakkar-parallel-\(UUID().uuidString)", directoryHint: .isDirectory)
-    let folder = root.appending(path: ".drakkar", directoryHint: .isDirectory)
+    let folder = root.appending(path: ".drakkar/workspace", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try Data(#"{"setup": "make up"}"#.utf8).write(to: folder.appending(path: "workspace.json"))
     return root

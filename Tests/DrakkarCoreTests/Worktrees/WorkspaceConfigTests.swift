@@ -35,15 +35,24 @@ struct WorkspaceConfigTests {
         #expect(WorkspaceConfig.copyListPatterns("").isEmpty)
     }
 
-    @Test("A copy pattern naming .drakkar/ itself is recognised and left out; one inside it is not")
+    @Test("A copy pattern naming .drakkar/workspace/ or the .drakkar/ holding it is left out; one inside them is not")
     func drakkarFolderPattern() {
-        for pattern in [".drakkar", ".drakkar/", "/.drakkar", "/.drakkar/", " .drakkar/ "] {
+        for pattern in [
+            ".drakkar", ".drakkar/", "/.drakkar", "/.drakkar/", ".drakkar/workspace", ".drakkar/workspace/",
+            "/.drakkar/workspace", "/.drakkar/workspace/", " .drakkar/workspace/ ",
+        ] {
             #expect(WorkspaceConfig.namesDrakkarFolder(pattern), "\(pattern)")
         }
-        for pattern in [".drakkar/lib.sh", ".drakkar*", "x/.drakkar/", ".drakkar.kept/", "drakkar/"] {
+        for pattern in [
+            ".drakkar/workspace/lib.sh", ".drakkar/automations/", ".drakkar*", "x/.drakkar/workspace/",
+            ".drakkar.kept/",
+            "drakkar/",
+        ] {
             #expect(!WorkspaceConfig.namesDrakkarFolder(pattern), "\(pattern)")
         }
-        #expect(WorkspaceConfig.withoutDrakkarFolder([".env*", ".drakkar/", "vendor/"]) == [".env*", "vendor/"])
+        #expect(
+            WorkspaceConfig.withoutDrakkarFolder([".env*", ".drakkar/workspace/", "vendor/"]) == [".env*", "vendor/"]
+        )
     }
 
     @Test("Command hash is stable and changes with either command")
@@ -61,8 +70,12 @@ struct WorkspaceConfigTests {
 
     @Test("Commands compare and hash with their file fingerprints; old records decode without them")
     func commandsWithFiles() throws {
-        let plain = WorkspaceCommands(setup: "sh .drakkar/s.sh", teardown: nil)
-        let withFile = WorkspaceCommands(setup: "sh .drakkar/s.sh", teardown: nil, files: [".drakkar/s.sh": "aa"])
+        let plain = WorkspaceCommands(setup: "sh .drakkar/workspace/s.sh", teardown: nil)
+        let withFile = WorkspaceCommands(
+            setup: "sh .drakkar/workspace/s.sh",
+            teardown: nil,
+            files: [".drakkar/workspace/s.sh": "aa"]
+        )
         #expect(plain != withFile)
         #expect(plain.hash != withFile.hash)
         let old = try JSONDecoder().decode(WorkspaceCommands.self, from: Data(#"{"setup": "x"}"#.utf8))
@@ -91,9 +104,13 @@ struct WorkspaceConfigTests {
 
     @Test("An approval made before the full setup decodes without one and matches settings without one")
     func approvalBeforeFullSetup() throws {
-        let old = #"{"setup": "make up", "teardown": "make down", "files": {".drakkar/up.sh": "aa"}}"#
+        let old = #"{"setup": "make up", "teardown": "make down", "files": {".drakkar/workspace/up.sh": "aa"}}"#
         let decoded = try JSONDecoder().decode(WorkspaceCommands.self, from: Data(old.utf8))
-        let current = WorkspaceCommands(setup: "make up", teardown: "make down", files: [".drakkar/up.sh": "aa"])
+        let current = WorkspaceCommands(
+            setup: "make up",
+            teardown: "make down",
+            files: [".drakkar/workspace/up.sh": "aa"]
+        )
         #expect(decoded.fullSetup == nil)
         #expect(decoded == current)
         #expect(decoded.hash == current.hash)
@@ -104,11 +121,11 @@ struct WorkspaceConfigTests {
 
     @Test("Without a full setup the hash is the pair's as before; a changed or moved full setup changes it")
     func fullSetupHash() {
-        let files = [".drakkar/b.sh": "2", ".drakkar/a.sh": "1"]
+        let files = [".drakkar/workspace/b.sh": "2", ".drakkar/workspace/a.sh": "1"]
         let plain = WorkspaceCommands(setup: "make up", teardown: "make down", files: files)
         let pairHash = WorkspaceConfig.commandHash(
             setup: "make up",
-            teardown: "make down\u{0}.drakkar/a.sh=1\n.drakkar/b.sh=2"
+            teardown: "make down\u{0}.drakkar/workspace/a.sh=1\n.drakkar/workspace/b.sh=2"
         )
         #expect(plain.hash == pairHash)
         let full = WorkspaceCommands(setup: "make up", teardown: "make down", fullSetup: "make full", files: files)

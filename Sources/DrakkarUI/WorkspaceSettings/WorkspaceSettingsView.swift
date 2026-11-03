@@ -109,7 +109,7 @@ struct WorkspaceSettingsView: View {
     var cancel: () -> Void
     var askAgent: () -> Void
     var addFiles: () -> Void
-    /// This Mac → Project: asks first when `.drakkar/` has scripts git does not track.
+    /// This Mac → Project: asks first when `.drakkar/workspace/` has scripts git does not track.
     var moveToProject: () -> Void
     /// Project → This Mac: asks before the file is deleted.
     var moveToThisMac: () -> Void
@@ -412,7 +412,7 @@ struct WorkspaceSettingsView: View {
         }
     }
 
-    /// The box over commands allowed before the scripts of `.drakkar/` changed, with the files that did.
+    /// The box over commands allowed before the scripts of `.drakkar/workspace/` changed, with the files that did.
     @ViewBuilder
     private var changedScriptsBox: some View {
         if !form.isOverridden, let commands = form.snapshot.approvable, !form.snapshot.changedScripts.isEmpty {
@@ -722,7 +722,8 @@ struct WorkspaceSettingsView: View {
             case .scripts:
                 rowLabel(
                     "scripts",
-                    help: "Drakkar keeps .drakkar/ out of git and gives every workspace and agent copy its scripts"
+                    help:
+                        "Drakkar keeps .drakkar/workspace/ out of git and gives every workspace and agent copy its scripts"
                 )
             case .line:
                 if let preset = row.preset {
@@ -807,7 +808,7 @@ struct WorkspaceSettingsView: View {
         .fixedSize()
     }
 
-    /// The grey label of a line: the agent that reads a preset, `scripts` of `.drakkar/`.
+    /// The grey label of a line: the agent that reads a preset, `scripts` of `.drakkar/workspace/`.
     private func rowLabel(_ text: String, help: String) -> some View {
         Text(text)
             .font(fonts.font(DesignTokens.Text.caption))

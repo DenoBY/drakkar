@@ -5,17 +5,17 @@ import Foundation
 /// The lines of the copy list in Workspace settings and what they say.
 extension WorkspaceSettingsForm {
     /// The lines of the copy list as shown: the synced first (the presets the project keeps out of git
-    /// without a line of their own, then the synced lines), `.drakkar/` while Drakkar carries it, then the
+    /// without a line of their own, then the synced lines), `.drakkar/workspace/` while Drakkar carries it, then the
     /// copied (the default rules that find something, then the rest), each in the list's order.
     ///
-    /// A preset shows only while the project has it; a line that names `.drakkar/` never shows. With
+    /// A preset shows only while the project has it; a line that names `.drakkar/workspace/` never shows. With
     /// `order`, the lines keep the places it gives them, and the ones it lacks go last.
     ///
     /// - Parameters:
     ///   - lines: The lines of the list, in the order they were read or added.
     ///   - removedPresets: The presets the user removed.
     ///   - disk: What the main checkout says about the lines and the presets.
-    ///   - carriesDrakkarFolder: True while Drakkar brings `.drakkar/` itself.
+    ///   - carriesDrakkarFolder: True while Drakkar brings `.drakkar/workspace/` itself.
     ///   - order: The places of the lines, by ``WorkspaceCopyRow/orderKey``; `nil` for the order above.
     /// - Returns: The rows top to bottom.
     static func copyRows(
@@ -77,7 +77,7 @@ extension WorkspaceSettingsForm {
     /// Adds files or folders picked under `root` to `draft` as copied lines; a folder is written `name/`.
     ///
     /// A path the list already shows is left out, a preset synced without a line among them; so is
-    /// `.drakkar/`, which Drakkar brings itself, and anything outside `root`.
+    /// `.drakkar/workspace/`, which Drakkar brings itself, and anything outside `root`.
     static func addPicked(_ urls: [URL], root: URL, to draft: inout WorkspaceSettingsDraft) {
         let base = root.standardizedFileURL.path(percentEncoded: false)
         for url in urls {

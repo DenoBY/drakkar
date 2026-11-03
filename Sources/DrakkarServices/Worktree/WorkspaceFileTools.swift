@@ -114,12 +114,12 @@ package protocol WorkspaceFileTools: Sendable {
     /// - Returns: The entries in that order; none when git cannot tell.
     func notCopied(in project: URL, copy: [String]) async -> [NotCopiedEntry]
 
-    /// Returns what the project's `.drakkar/` holds and whether git tracks any of it.
+    /// Returns what the project's `.drakkar/workspace/` holds and whether git tracks any of it.
     func drakkarFolder(in project: URL) async -> DrakkarFolderFiles
 
     /// Links `request.synced` of the workspace an agent's copy was made from into it (``AgentFileLinks``),
     /// then, unless the copy is reused, copies the files `request.patterns` names from there, but those of
-    /// `request.marked` that workspace's git sees, and that workspace's `.drakkar/` when the copy has none.
+    /// `request.marked` that workspace's git sees, and that workspace's `.drakkar/workspace/` when the copy has none.
     ///
     /// A synced root not linked because git would see the link is cloned with the copied files instead:
     /// its edits then stay in the copy, but the agent has the files.
@@ -235,7 +235,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
     @concurrent
     package func drakkarFolder(in project: URL) async -> DrakkarFolderFiles {
         let files = DrakkarFolder.files(in: project)
-        let prefix = DrakkarFolder.name + "/"
+        let prefix = DrakkarFolder.workspacePath + "/"
         let scripts = files.filter { $0 != WorkspaceConfig.relativePath }.map { String($0.dropFirst(prefix.count)) }
         var result = DrakkarFolderFiles(
             scripts: scripts,
@@ -245,11 +245,13 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         // An empty folder hides nothing from git, whatever its index says.
         guard result.hasFiles else { return result }
         do {
-            let tracked = try await trackedFiles(in: [DrakkarFolder.name], of: project)
+            let tracked = try await trackedFiles(in: [DrakkarFolder.workspacePath], of: project)
             result.isTracked = !tracked.isEmpty
             result.isConfigTracked = tracked.contains(WorkspaceConfig.relativePath)
         } catch {
-            Self.log.error("Cannot tell whether git tracks .drakkar: \(String(describing: error), privacy: .private)")
+            Self.log.error(
+                "Cannot tell whether git tracks .drakkar/workspace: \(String(describing: error), privacy: .private)"
+            )
             result.isTracked = nil
         }
         return result
@@ -274,10 +276,12 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         else { throw WorktreeError.syncedFilesNotLinked(request.copy) }
         guard !request.reused else { return CopiedFiles() }
         var patterns = WorkspaceConfig.withoutDrakkarFolder(request.patterns) + visible.map { "/" + $0 }
-        // As a workspace gets the main checkout's: a `.drakkar/` the branch brings, tracked files and
+        // As a workspace gets the main checkout's: a `.drakkar/workspace/` the branch brings, tracked files and
         // all, stays the branch's.
-        if !Self.exists(DrakkarFolder.name, in: request.copy), Self.exists(DrakkarFolder.name, in: parent) {
-            patterns.append("/\(DrakkarFolder.name)/")
+        if !Self.exists(DrakkarFolder.workspacePath, in: request.copy),
+            Self.exists(DrakkarFolder.workspacePath, in: parent)
+        {
+            patterns.append("/\(DrakkarFolder.workspacePath)/")
         }
         let linked = request.synced.map(WorkspaceCopyList.normalizedPath).filter { !visible.contains($0) }
         let result = await copier.copy(

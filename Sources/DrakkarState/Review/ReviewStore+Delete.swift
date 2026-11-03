@@ -930,11 +930,11 @@ extension ReviewStore {
         case .keptChanges(let file):
             return "Teardown did not run: \(file) was changed in this workspace; what it cleans up is still there."
         case .needsApproval(_, _, .repository):
-            return "Teardown from .drakkar/workspace.json is not approved, so it did not run."
+            return "Teardown from .drakkar/workspace/workspace.json is not approved, so it did not run."
         case .needsApproval(_, _, .agent):
             return "Teardown waits for Allow, so it did not run."
         case .needsApproval(_, _, .projectFile):
-            return "Teardown moved from .drakkar/workspace.json waits for Allow, so it did not run."
+            return "Teardown moved from .drakkar/workspace/workspace.json waits for Allow, so it did not run."
         case .needsApproval(_, _, .thisMac):
             return "Teardown is not approved, so it did not run."
         }
@@ -954,11 +954,11 @@ extension ReviewStore {
         case .keptChanges(let file):
             "Teardown won’t run: \(file) was changed in this workspace; what it cleans up stays."
         case .needsApproval(_, _, .repository):
-            "Teardown from .drakkar/workspace.json is not approved, so it won’t run."
+            "Teardown from .drakkar/workspace/workspace.json is not approved, so it won’t run."
         case .needsApproval(_, _, .agent):
             "Teardown waits for Allow, so it won’t run."
         case .needsApproval(_, _, .projectFile):
-            "Teardown moved from .drakkar/workspace.json waits for Allow, so it won’t run."
+            "Teardown moved from .drakkar/workspace/workspace.json waits for Allow, so it won’t run."
         case .needsApproval(_, _, .thisMac):
             "Teardown is not approved, so it won’t run."
         case .couldNotStart(let reason):

@@ -276,9 +276,9 @@ package struct GitWorktreeManager: WorktreeManager {
         await provideAgentFiles(from: agentFilesBase ?? project, into: workspace.path, roots: synced)
         created.copied = copy.copied
         created.failedCopies = copy.failures
-        // A `.drakkar/` the checkout lacks, such as one kept out of git, comes along; the branch's own
+        // A `.drakkar/workspace/` the checkout lacks, such as one kept out of git, comes along; the branch's own
         // stays until a command needs the main checkout's scripts, so the new workspace starts clean.
-        let folder = workspace.path.appending(path: DrakkarFolder.name, directoryHint: .isDirectory)
+        let folder = workspace.path.appending(path: DrakkarFolder.workspacePath, directoryHint: .isDirectory)
         if !FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)),
             case .failed(let failures) = await copyDrakkarFolder(from: project, to: workspace.path, for: .setup)
         {
@@ -305,7 +305,7 @@ package struct GitWorktreeManager: WorktreeManager {
 
     /// Gives the folder the entries the root's copy list copies, cloned, with their fingerprints noted, the
     /// root's synced files their own copy with a snapshot, as a workspace's are (``AgentFileCopies``), and the
-    /// root's `.drakkar/`: through a link the agent and setup would write into the root itself.
+    /// root's `.drakkar/workspace/`: through a link the agent and setup would write into the root itself.
     package func provideRootFiles(
         _ root: URL,
         into folder: URL,
@@ -363,7 +363,7 @@ package struct GitWorktreeManager: WorktreeManager {
         try PlainRootCopies.note(names, in: folder)
     }
 
-    /// Gives the worktree of a root that is a repository its agent files and the `.drakkar/` its checkout
+    /// Gives the worktree of a root that is a repository its agent files and the `.drakkar/workspace/` its checkout
     /// lacks, as
     /// ``prepare(_:ports:groupPorts:projects:in:agentFilesBase:preferences:progress:runsSetup:setupStarted:)``
     /// does, without its copy list.
@@ -372,7 +372,7 @@ package struct GitWorktreeManager: WorktreeManager {
     {
         let settings = ProjectWorkspaceSettings.read(project: root, preferences: preferences, agents: agents)
         await provideAgentFiles(from: root, into: folder, roots: settings.syncedRoots)
-        let drakkar = folder.appending(path: DrakkarFolder.name, directoryHint: .isDirectory)
+        let drakkar = folder.appending(path: DrakkarFolder.workspacePath, directoryHint: .isDirectory)
         guard !FileManager.default.fileExists(atPath: drakkar.path(percentEncoded: false)),
             case .failed(let failures) = await copyDrakkarFolder(from: root, to: folder, for: .setup)
         else { return [] }
@@ -427,7 +427,7 @@ package struct GitWorktreeManager: WorktreeManager {
         guard let command = settings[keyPath: command] else {
             return nil
         }
-        // Both use `.setup`: a changed `.drakkar/` of the workspace stays, and the command does not run.
+        // Both use `.setup`: a changed `.drakkar/workspace/` of the workspace stays, and the command does not run.
         return await run(
             command,
             settings: settings,
@@ -505,13 +505,13 @@ package struct GitWorktreeManager: WorktreeManager {
     /// Runs a setup or teardown command in a workspace, unless it needs an approval it lacks.
     ///
     /// Every command, the repository's and those typed in Drakkar, runs with the main checkout's
-    /// `.drakkar/`: the workspace's branch or its agent may have changed the scripts it calls. One the
+    /// `.drakkar/workspace/`: the workspace's branch or its agent may have changed the scripts it calls. One the
     /// user did not type (the repository's, one waiting for Allow, one allowed) runs only when that copy
     /// is exactly what was approved. Uncommitted changes there are never erased for it: setup does not
     /// run then, teardown moves them aside first.
     ///
     /// - Returns: How the command ended, the run as the workspace run log keeps it, and where the
-    ///   workspace's own `.drakkar/` went if it was moved aside.
+    ///   workspace's own `.drakkar/workspace/` went if it was moved aside.
     private func run(
         _ command: String,
         settings: ProjectWorkspaceSettings,
@@ -552,7 +552,7 @@ package struct GitWorktreeManager: WorktreeManager {
         return (await launch(command, in: place.workspace, environment: environment), ready.setAside)
     }
 
-    /// Checks the command's approval and makes the workspace's `.drakkar/` the main checkout's, as
+    /// Checks the command's approval and makes the workspace's `.drakkar/workspace/` the main checkout's, as
     /// ``run(_:settings:preferences:in:environment:)`` needs before it starts the command.
     private func ready(
         _ command: String,
@@ -598,7 +598,7 @@ package struct GitWorktreeManager: WorktreeManager {
     /// Runs a teardown Delete readied, in `folder`: the trashed worktree at the purge, or the worktree
     /// itself right before it is erased instead.
     ///
-    /// The repository's approved command runs only while `.drakkar/` there is still what was approved.
+    /// The repository's approved command runs only while `.drakkar/workspace/` there is still what was approved.
     ///
     /// - Parameters:
     ///   - teardown: The command and its environment.
@@ -613,7 +613,7 @@ package struct GitWorktreeManager: WorktreeManager {
         let start = clock.now
         let outcome: SetupOutcome
         if let approved = teardown.approvedFiles, DrakkarFolder.fingerprints(in: folder) != approved {
-            let reason = "\(DrakkarFolder.name)/ is not the approved version (it changed since Delete)."
+            let reason = "\(DrakkarFolder.workspacePath)/ is not the approved version (it changed since Delete)."
             outcome = .couldNotStart(reason: reason)
         } else {
             outcome = await launch(teardown.command, in: folder, environment: teardown.environment, limit: limit)
@@ -649,13 +649,13 @@ package struct GitWorktreeManager: WorktreeManager {
         }
     }
 
-    /// Makes the workspace's `.drakkar/` the main checkout's before a command.
+    /// Makes the workspace's `.drakkar/workspace/` the main checkout's before a command.
     ///
     /// - Parameters:
     ///   - approved: The repository's approved commands, whose fingerprints the copy must match.
     ///   - place: Where the command runs.
     /// - Returns: Why the command must not run, `nil` when it may, and where the workspace's own
-    ///   `.drakkar/` went if it was moved aside.
+    ///   `.drakkar/workspace/` went if it was moved aside.
     private func prepareScripts(
         approved: WorkspaceCommands?,
         in place: CommandPlace
@@ -665,13 +665,15 @@ package struct GitWorktreeManager: WorktreeManager {
             guard let approved, DrakkarFolder.fingerprints(in: place.workspace) != approved.files else {
                 return (nil, setAside)
             }
-            let reason = "\(DrakkarFolder.name)/ is not the approved version (the main checkout's changed meanwhile)."
+            let reason =
+                "\(DrakkarFolder.workspacePath)/ is not the approved version (the main checkout's changed meanwhile)."
             return (.couldNotStart(reason: reason), setAside)
         case .kept(let path):
             return (.keptChanges(path: path), nil)
         case .failed(let failures):
             let reason = failures.first.map { "\($0.path): \($0.reason)" } ?? ""
-            return (.couldNotStart(reason: "\(DrakkarFolder.name)/ is not the main checkout's (\(reason))."), nil)
+            let text = "\(DrakkarFolder.workspacePath)/ is not the main checkout's (\(reason))."
+            return (.couldNotStart(reason: text), nil)
         }
     }
 
@@ -759,7 +761,7 @@ package struct GitWorktreeManager: WorktreeManager {
     /// Readies the project's teardown for a worktree going to the trash, or runs it now when the worktree
     /// is erased instead.
     ///
-    /// Readying does at Delete everything but the run: the approval, the main checkout's `.drakkar/`
+    /// Readying does at Delete everything but the run: the approval, the main checkout's `.drakkar/workspace/`
     /// in the worktree (the workspace's own moved aside) and the variables. What stops the teardown then
     /// is reported now, and nothing runs at the purge.
     private func teardownStep(
@@ -803,7 +805,7 @@ package struct GitWorktreeManager: WorktreeManager {
     ///
     /// Re-checked right before, after the plan: an agent or a teardown may have changed files since the
     /// user confirmed, and only the `confirmed` ones may go. A folder erased instead of trashed runs the
-    /// teardown readied for it first and is checked again after it. The `.drakkar/` Drakkar copied for
+    /// teardown readied for it first and is checked again after it. The `.drakkar/workspace/` Drakkar copied for
     /// the teardown is its own change; the `.drakkar.kept/` it moved aside, which git does not see, goes
     /// to the trash, so it stops only an erase for good.
     private func remove(
@@ -847,7 +849,7 @@ package struct GitWorktreeManager: WorktreeManager {
     }
 
     /// The changed and untracked files of the worktree the user did not confirm, leaving out the
-    /// `.drakkar/` Drakkar copied there.
+    /// `.drakkar/workspace/` Drakkar copied there.
     private func unconfirmedChanges(of step: PlannedRemoval) async throws -> [String] {
         let worktree = step.worktree
         var unconfirmed = try await git.status(in: worktree).changes.map(\.path).filter { !step.confirmed.contains($0) }

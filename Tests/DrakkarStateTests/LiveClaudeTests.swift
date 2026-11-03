@@ -314,7 +314,7 @@ struct LiveClaudeTests {
         // After the parent is made, so the question is the children's alone; the mark goes next to each
         // folder, out of the branches the test merges.
         let setup = #"{"setup": "touch \"$PWD.setup-ran\""}"#
-        try fixture.disk.write(".drakkar/workspace.json", setup, in: fixture.disk.repo())
+        try fixture.disk.write(".drakkar/workspace/workspace.json", setup, in: fixture.disk.repo())
         let (project, parent) = (fixture.project, fixture.parent)
         let activeBefore = project.activeTabID
         // Drakkar's instructions state facts and leave claude free to split work with its own subagents

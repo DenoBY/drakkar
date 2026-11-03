@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the repository's `.drakkar/` holds, and whether git keeps any of it.
+/// What the repository's `.drakkar/workspace/` holds, and whether git keeps any of it.
 package struct DrakkarFolderFiles: Sendable, Hashable {
     /// The files beside `workspace.json`, by path inside the folder (`lib.sh`), sorted: the scripts the
     /// commands run.
@@ -36,7 +36,7 @@ package struct DrakkarFolderFiles: Sendable, Hashable {
     /// into every workspace and agent copy: the settings are on this Mac, or in the project's file Kept local.
     ///
     /// - Parameters:
-    ///   - inProjectFile: True when the settings are in `.drakkar/workspace.json`.
+    ///   - inProjectFile: True when the settings are in `.drakkar/workspace/workspace.json`.
     ///   - keptLocal: True when that file is Kept local.
     /// - Returns: Whether Drakkar carries the folder.
     package func isCarried(inProjectFile: Bool, keptLocal: Bool) -> Bool {

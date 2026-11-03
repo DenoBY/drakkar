@@ -32,12 +32,12 @@ extension MultiRepoWorkspaceScenario {
     }
 
     /// The folder copies `.idea/` and syncs `notes/` for its workspaces, api and web commit their setups in
-    /// `.drakkar/workspace.json`; Workspace settings open on the folder and show api's once it is picked.
+    /// `.drakkar/workspace/workspace.json`; Workspace settings open on the folder and show api's once it is picked.
     static func settings(root: URL, project: ProjectStore, window: NSWindow, s: ScenarioContext) async throws -> URL {
         let flag = s.root.url.appending(path: "web-is-broken")
         try await s.prepare(
             "\(rootName) copies .idea/ and syncs notes/ (Add file or folder's open panel is beyond a scenario); "
-                + "api and web commit their setups in .drakkar/workspace.json"
+                + "api and web commit their setups in .drakkar/workspace/workspace.json"
         ) {
             try s.disk.write(ideaText, to: ".idea/workspace.xml", in: root)
             try s.disk.write(notesText, to: "notes/todo.md", in: root)
