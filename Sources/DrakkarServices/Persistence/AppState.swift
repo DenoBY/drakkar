@@ -120,8 +120,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
     /// Where the user left the Scratch window and how large they made it; `nil` keeps its default frame.
     package var scratchWindow: ScratchPanelFrame?
 
-    // `reviewFilesWidth` of the Review tab's column is gone with the tab and ignored when read, as is
-    // `scratchPanel`, a frame inside a project window, which says nothing of where a window goes on the screens.
+    // `reviewFilesWidth` of the Review tab's column is gone with the tab and ignored when read.
     private enum CodingKeys: String, CodingKey {
         case sidebarWidth, gitLogHeight, gitTreeWidth, gitDetailsWidth, gitCommitFilesShare, pushCommitsWidth
         case sessionPromptsWidth, dialogs, scratchWindow

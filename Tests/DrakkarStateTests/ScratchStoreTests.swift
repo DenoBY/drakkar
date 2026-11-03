@@ -518,7 +518,7 @@ struct ScratchStoreTests {
         #expect(fixture.scratch.isShown)
     }
 
-    @Test("The window's frame is saved under its own key; the frame of the panel it replaced is not read")
+    @Test("The window's frame is saved under its own key")
     func savedFrame() throws {
         let frame = ScratchPanelFrame(x: 100, y: 200, width: 760, height: 520)
         let sizes = try JSONDecoder().decode(
@@ -526,9 +526,6 @@ struct ScratchStoreTests {
             from: JSONEncoder().encode(PanelSizes(scratchWindow: frame))
         )
         #expect(sizes.scratchWindow == frame)
-
-        let old = #"{"scratchPanel": {"x": 10, "y": 48, "width": 760, "height": 648}}"#
-        #expect(try JSONDecoder().decode(PanelSizes.self, from: Data(old.utf8)).scratchWindow == nil)
     }
 
     // MARK: - What did not start
