@@ -35,21 +35,21 @@ private enum RowMetrics {
 
 /// The grid of the rows under a workspace or main: tabs, `⑂ N agent worktrees` and copies.
 ///
-/// Left: a row of level L has the icon in a 14-point column, a gap of 2, then the name; each level is 16
+/// Left: a row of level L has the icon in a 14-point column, a gap of 3, then the name; each level is 17
 /// further in, so a level's icon stands under its parent's text. The group's 10-point chevron ends 3 before
 /// the icon, its centre under the workspace's ring. Right: one status column 71 wide ending 10 from the
 /// edge, the dot at its start and the word after it, everything else before it.
 package enum SidebarGridMetrics {
     /// How far each level sits in from the one above.
-    package static let levelStep = Scale.length(16)
+    package static let levelStep = Scale.length(17)
     /// Where level 0 would have its icon column; level 1, tabs and the group, is one step further.
-    static let firstLevel = Scale.length(6)
+    static let firstLevel = Scale.length(5)
     static let chevronSlot: CGFloat = 10
     /// Between the chevron and the icon column.
     static let chevronGap: CGFloat = DesignTokens.Space.s3
     static let iconColumn = Scale.length(14)
     /// Between the icon column and the name.
-    static let nameGap = Scale.length(2)
+    static let nameGap = Scale.length(3)
     /// The status column's least width, 10 from the row's right edge.
     package static let statusColumn: CGFloat = DesignTokens.Size.statusColumn
     package static let rightPadding = Scale.length(10)
@@ -58,17 +58,17 @@ package enum SidebarGridMetrics {
     /// Between `+N −M` and the dot.
     static let countsGap = Scale.length(8)
 
-    /// Left edge of the chevron slot of a row at `level`, 1 for a tab: 9, 25, 41.
+    /// Left edge of the chevron slot of a row at `level`, 1 for a tab: 9, 26, 43.
     static func chevronX(level: Int) -> CGFloat {
         iconX(level: level) - (chevronSlot + chevronGap)
     }
 
-    /// Left edge of the icon column of a row at `level`: 22, 38, 54.
+    /// Left edge of the icon column of a row at `level`: 22, 39, 56.
     static func iconX(level: Int) -> CGFloat {
         firstLevel + CGFloat(level) * levelStep
     }
 
-    /// Left edge of the name of a row at `level`: 38, 54, 70.
+    /// Left edge of the name of a row at `level`: 39, 56, 73.
     static func nameX(level: Int) -> CGFloat {
         iconX(level: level) + iconColumn + nameGap
     }

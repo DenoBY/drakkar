@@ -27,11 +27,11 @@ struct SidebarGridTests {
         }
     }
 
-    @Test("Each level is 16 further in: chevrons at 9, 25 and 41, icons at 22, 38 and 54, names at 38, 54 and 70")
+    @Test("Each level is 17 further in: chevrons at 9, 26 and 43, icons at 22, 39 and 56, names at 39, 56 and 73")
     func levels() {
-        #expect((1...3).map(SidebarGridMetrics.chevronX(level:)) == [9, 25, 41])
-        #expect((1...3).map(SidebarGridMetrics.iconX(level:)) == [22, 38, 54])
-        #expect((1...3).map(SidebarGridMetrics.nameX(level:)) == [38, 54, 70])
+        #expect((1...3).map(SidebarGridMetrics.chevronX(level:)) == [9, 26, 43])
+        #expect((1...3).map(SidebarGridMetrics.iconX(level:)) == [22, 39, 56])
+        #expect((1...3).map(SidebarGridMetrics.nameX(level:)) == [39, 56, 73])
     }
 
     @Test("The status column is 71 wide, wider only for a word that does not fit")
@@ -42,7 +42,7 @@ struct SidebarGridTests {
 
     @Test("The links under a copy start at the text of its name")
     func copyLinks() {
-        #expect(WorktreeRowMetrics.copyActionIndent == 56)
+        #expect(WorktreeRowMetrics.copyActionIndent == 58)
     }
 
     @Test("The group's ⑂ stands in the tabs' glyph column, its copies' one step in; under a tab one more")
@@ -54,12 +54,12 @@ struct SidebarGridTests {
         // The chevron, then the ⑂ centred in its 14-point column.
         let groupIcons = frames(of: IconView.self, in: laidOut(group))
         #expect(groupIcons.map(\.minX) == [9, 22.5])
-        #expect(frames(of: IconView.self, in: laidOut(copy)).first?.minX == 38.5)
+        #expect(frames(of: IconView.self, in: laidOut(copy)).first?.minX == 39.5)
 
         group.tabIndent = SidebarGridMetrics.levelStep
         copy.tabIndent = SidebarGridMetrics.levelStep
-        #expect(frames(of: IconView.self, in: laidOut(group)).map(\.minX) == [25, 38.5])
-        #expect(frames(of: IconView.self, in: laidOut(copy)).first?.minX == 54.5)
+        #expect(frames(of: IconView.self, in: laidOut(group)).map(\.minX) == [26, 39.5])
+        #expect(frames(of: IconView.self, in: laidOut(copy)).first?.minX == 56.5)
     }
 
     @Test("A copy's dot starts the status column 81 from the right; a long word moves only its own dot")
@@ -115,13 +115,13 @@ struct SidebarGridTests {
         }
     }
 
-    @Test("In Review's target list a copy's ⑂ sits at 22, its name at 38 and its state 8 from the right")
+    @Test("In Review's target list a copy's ⑂ sits at 22, its name at 39 and its state 8 from the right")
     func targetListColumns() {
         let row = AgentCopyRow(level: 1, rightPadding: 8)
         row.show(name: "fix/flaky-stale-lock", state: .state(.working), hint: nil)
         _ = laidOut(row)
         #expect(frames(of: IconView.self, in: row).first?.minX == 22.5)
-        #expect(frames(of: TextLabel.self, in: row).first?.minX == 38)
+        #expect(frames(of: TextLabel.self, in: row).first?.minX == 39)
         let state = row.subviews.compactMap { $0 as? CopyStateView }.first
         #expect(state?.frame.maxX == width - 8)
     }
@@ -198,8 +198,8 @@ struct SidebarGridTests {
     }
 
     @Test(
-        "The bar stays while the whole name fits, from 230 at 81%; the share while the name keeps three letters, from 179",
-        arguments: [(81, 230.0, 179.0), (53, 232.0, 181.0), (100, 237.0, 186.0)]
+        "The bar stays while the whole name fits, from 231 at 81%; the share while the name keeps three letters, from 180",
+        arguments: [(81, 231.0, 180.0), (53, 233.0, 182.0), (100, 238.0, 187.0)]
     )
     func meterGivesWay(percent: Int, withBar: CGFloat, withShare: CGFloat) throws {
         let whole = agentRow(context: percent, rowWidth: withBar)
@@ -305,8 +305,8 @@ struct SidebarGridTests {
     }
 
     @Test(
-        "A row of the default sidebar, 256 wide, keeps the share and the work without the bar; 24 more bring it back",
-        arguments: [(81, 252.0, 280.0), (53, 254.0, 282.0), (100, 259.0, 287.0)]
+        "A row of the default sidebar, 256 wide, keeps the share and the work without the bar; 25 more bring it back",
+        arguments: [(81, 253.0, 281.0), (53, 255.0, 283.0), (100, 260.0, 288.0)]
     )
     func barGivesWayToTheWork(percent: Int, least: CGFloat, withBar: CGFloat) throws {
         let row = agentRow(.waiting(agents: 1), context: percent, rowWidth: least)
@@ -427,8 +427,8 @@ struct SidebarGridTests {
         let name = try #require(nameFrame(underTab[0]))
         #expect(name.width > WorktreeRowMetrics.minCopyName)
 
-        // One point more leaves the name its 33.
-        let barely = group(displays, tabIndent: SidebarGridMetrics.levelStep, rowWidth: 257)
+        // Enough more to leave the name its 33.
+        let barely = group(displays, tabIndent: SidebarGridMetrics.levelStep, rowWidth: 260)
         #expect(labelEnd("+327", in: barely[0]) != nil)
         #expect(labelEnd("+13", in: barely[1]) != nil)
 
