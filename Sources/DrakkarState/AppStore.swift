@@ -1145,7 +1145,7 @@ package final class AppStore {
     /// A pane moved to another tab since it was notified is followed to the tab it is in now.
     package func showTab(id: String) {
         if id == NoticeSource.scratchTab.uuidString {
-            showScratch()
+            scratch.show()
             return
         }
         if let paneID = notifiedPanes[id] {

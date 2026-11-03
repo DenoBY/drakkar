@@ -103,8 +103,6 @@ package enum Metrics {
 package enum Typography {
     /// Tab rows, field text and pane text in chrome (12.5 pt).
     package static var row: NSFont { DesignTokens.Text.body.resized(to: Scale.font(12.5)) }
-    /// Workspace names in rows of 12.5 pt, medium.
-    package static var rowStrong: NSFont { DesignTokens.Text.bodyStrong.resized(to: Scale.font(12.5)) }
     /// ``row`` with digits of one width, so dates and times stack in an even column.
     package static var rowDigits: NSFont {
         let font = row

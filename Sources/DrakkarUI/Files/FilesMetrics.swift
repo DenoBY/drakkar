@@ -111,8 +111,6 @@ enum FilesMetrics {
     /// Widest line the editor lays out without wrapping; TextKit 2 does not lay out in an
     /// infinitely wide container.
     static let maximumLineWidth: CGFloat = 1_000_000
-    /// Space at the bottom of the text, so the last line can scroll up from the edge.
-    static let bottomOverscroll: CGFloat = 200
 
     // MARK: - Popups
 
@@ -154,7 +152,6 @@ enum FilesMetrics {
     static let findFieldWidth = Scale.length(320)
     static let findBarOption = Scale.length(24)
     static let findBarOptionHeight = Scale.length(22)
-    static let findLabelWidth = Scale.length(64)
     static let findReplaceIndent = Scale.length(40)
     /// The Replace row: `min-height: 36px`.
     static let findReplaceRow = Scale.length(36)

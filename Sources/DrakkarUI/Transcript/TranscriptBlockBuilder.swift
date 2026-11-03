@@ -90,7 +90,7 @@ nonisolated struct TranscriptBlockBuilder {
     /// A pasted block inside the prompt card: one row `Pasted text · N lines` that unfolds the first lines, then `… +N lines`.
     private func paste(_ text: String) -> [TranscriptLine] {
         let rows = text.split(separator: "\n", omittingEmptySubsequences: false)
-        let title = "Pasted text · \(TranscriptWords.plural(rows.count, "line"))"
+        let title = "Pasted text · \(TranscriptPhrase.plural(rows.count, "line"))"
         let closed = TranscriptLine(
             [run("▸ " + title, .muted)],
             level: 0,
@@ -287,11 +287,11 @@ nonisolated struct TranscriptBlockBuilder {
         )
         let text: String
         if edit.createsFile {
-            text = "Wrote \(TranscriptWords.plural(edit.additions, "line"))"
+            text = "Wrote \(TranscriptPhrase.plural(edit.additions, "line"))"
         } else {
-            var counts = [TranscriptWords.plural(edit.additions, "addition")]
+            var counts = [TranscriptPhrase.plural(edit.additions, "addition")]
             if edit.deletions > 0 || edit.additions == 0 {
-                counts.append(TranscriptWords.plural(edit.deletions, "removal"))
+                counts.append(TranscriptPhrase.plural(edit.deletions, "removal"))
             }
             text = "Updated \(path) with \(counts.joined(separator: " and "))"
         }
@@ -458,11 +458,6 @@ nonisolated struct TranscriptBlockBuilder {
 
 /// Small text helpers of the transcript view.
 nonisolated enum TranscriptWords {
-    /// `1 line`, `3 lines`.
-    static func plural(_ count: Int, _ word: String) -> String {
-        "\(count) \(word)\(count == 1 ? "" : "s")"
-    }
-
     /// The label of a fold: `… +N lines` while folded, `▾ N more lines` while open.
     static func foldLabel(hidden: Int, isOpen: Bool) -> String {
         isOpen ? "▾ \(hidden) more lines" : "… +\(hidden) lines"

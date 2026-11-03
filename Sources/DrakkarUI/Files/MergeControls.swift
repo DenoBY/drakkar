@@ -17,13 +17,8 @@ enum MergeIcon {
 /// a joined conflict on the result's band only changes colour.
 final class IconButton: NSControl {
     var onPress: (() -> Void)?
-    /// The icon's colour at rest and while hovered.
-    var idle: RGBA {
-        didSet { if idle != oldValue { needsDisplay = true } }
-    }
-    var hover: RGBA {
-        didSet { if hover != oldValue { needsDisplay = true } }
-    }
+    /// The icon's colour at rest.
+    private let idle: RGBA
     private let icon: CGPath
     private let fillsOnHover: Bool
     private var hovering = false
@@ -31,12 +26,10 @@ final class IconButton: NSControl {
     init(
         _ icon: String,
         idle: RGBA = Theme.Color.textBody,
-        hover: RGBA = Theme.Color.textPrimary,
         fillsOnHover: Bool = true
     ) {
         self.icon = SVGPath.path(icon)
         self.idle = idle
-        self.hover = hover
         self.fillsOnHover = fillsOnHover
         super.init(frame: .zero)
     }
@@ -61,7 +54,7 @@ final class IconButton: NSControl {
         context.translateBy(x: (bounds.width - size) / 2, y: (bounds.height - size) / 2)
         context.scaleBy(x: scale, y: scale)
         context.addPath(icon)
-        context.setStrokeColor((hovering ? hover : idle).nsColor.cgColor)
+        context.setStrokeColor((hovering ? Theme.Color.textPrimary : idle).nsColor.cgColor)
         context.setLineWidth(MergeEditorMetrics.rowIconStroke / scale)
         context.setLineCap(.round)
         context.setLineJoin(.round)

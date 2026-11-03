@@ -118,11 +118,6 @@ final class TranscriptDocument {
 
     // MARK: - Folding
 
-    /// True when some block has something to fold.
-    var hasFoldable: Bool {
-        blocks.contains { $0.content.isFoldable }
-    }
-
     /// True when every foldable block is unfolded.
     var isAllExpanded: Bool {
         let foldable = blocks.filter(\.content.isFoldable)

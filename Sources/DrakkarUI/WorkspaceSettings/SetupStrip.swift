@@ -12,7 +12,6 @@ private enum SetupStripMetrics {
     static let sign: CGFloat = 14
     static let buttonHeight = Scale.length(28)
     static let closeWidth: CGFloat = 22
-    static let closeIcon: CGFloat = 12
     /// Labels carry a little slack on the right; the gaps take it back.
     static let slack: CGFloat = 2
 }

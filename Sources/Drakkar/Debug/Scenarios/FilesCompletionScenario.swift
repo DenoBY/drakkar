@@ -20,7 +20,6 @@ enum FilesCompletionScenario {
     private static let file = "app.py"
     private static let source = "value = 1\none\n"
     private static let oneDetail = "def alpha_one() -> int"
-    private static let twoDetail = "def alpha_two(\n    name: str,\n) -> str"
     private static let twoRow = "def alpha_two( name: str, ) -> str"
     private static let lagDetail = "def alpha_lag() -> None"
     private static let farDetail = "def alpha_far() -> bool"

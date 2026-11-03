@@ -840,7 +840,11 @@ private final class MergeEditorCanvas: FlippedView {
         textView.clipsToBounds = true
         textView.textContainerInset = NSSize(width: MergeEditorMetrics.codePadding, height: 0)
         textView.textContentStorage?.delegate = folded
-        textView.underlay = { [weak self] rect in self?.drawResultRows(in: rect) }
+        // The result's rows under its text, in the code view's coordinates, on the part of the view the column shows.
+        textView.underlay = { [weak self] rect in
+            guard let self else { return }
+            drawResultBands(in: rect, left: shift, width: resultClip.bounds.width, words: true)
+        }
         resultClip.autoresizingMask = []
         resultClip.clipsToBounds = true
         resultClip.addSubview(textView)
@@ -1539,11 +1543,6 @@ private final class MergeEditorCanvas: FlippedView {
             case .right: change.rightRange
             }
         return lines.isEmpty ? nil : lines.lowerBound
-    }
-
-    /// The result's rows under its text, in the code view's coordinates, on the part of the view the column shows.
-    private func drawResultRows(in rect: NSRect) {
-        drawResultBands(in: rect, left: shift, width: resultClip.bounds.width, words: true)
     }
 
     /// The result's code padding, in the code view's rows: its background, the caret line's band and the rows'

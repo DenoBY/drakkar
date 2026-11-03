@@ -94,8 +94,6 @@ package final class ScratchStore {
     @ObservationIgnored package var holdsWindow: (() -> Bool)?
     /// Answers whether the Scratch window is on the desktop on screen; the UI sets it.
     @ObservationIgnored package var isOnActiveDesktop: (() -> Bool)?
-    /// True while the start the window asked for is prepared, before its pane exists.
-    package private(set) var isPreparing = false
     /// The event the user did not see: done, needs you or error; `nil` when there is none.
     package private(set) var unseenEvent: AgentStatus?
     /// The session the window continues.
@@ -220,7 +218,7 @@ package final class ScratchStore {
         let wasHidden = !isShown
         if wasHidden { isShown = true }
         wantsKeyboard = true
-        if pane == nil, startFailure == nil, !isPreparing {
+        if pane == nil, startFailure == nil, preparingID == nil {
             begin(.continueCurrent)
         } else if wasHidden, case .agentMissing = screen {
             // Whether the program was installed meanwhile is looked at again each time the window shows.
@@ -267,7 +265,6 @@ package final class ScratchStore {
 
     /// Takes the unseen event off: the user sees the window.
     func markSeen() {
-        pane?.answeredSinceSeen = false
         // Observers wake on every write, even one that changes nothing.
         if unseenEvent != nil { unseenEvent = nil }
     }
@@ -301,7 +298,6 @@ package final class ScratchStore {
         stopAgent()
         lastRequest = request
         startFailure = nil
-        isPreparing = true
         let id = UUID()
         preparingID = id
         Task { [weak self] in
@@ -368,7 +364,6 @@ package final class ScratchStore {
     }
 
     private func start(_ target: ScratchTarget) {
-        isPreparing = false
         preparingID = nil
         if let empty = target.replacedEmptySession { forget(empty) }
         guard folderIsReady(target.folder) else {
@@ -378,18 +373,17 @@ package final class ScratchStore {
             return
         }
         let pane = PaneModel(kind: .defaultAgent, directory: target.folder)
-        var session: String?
+        let session: String
         switch target.start {
-        case .new(let id), .request(let id, _): session = id.uuidString.lowercased()
+        case .new(let id), .request(let id, _), .fork(_, let id): session = id.uuidString.lowercased()
         case .resume(let id):
             session = id
             // What a resumed session reports before its first work is old news.
             pane.isQuietAfterRestore = true
-        case .fork(_, let id): session = id.uuidString.lowercased()
         }
         pane.sessionID = session
         self.pane = pane
-        if let session { makeCurrent(ScratchSessionRecord(id: session, folder: target.folder)) }
+        makeCurrent(ScratchSessionRecord(id: session, folder: target.folder))
         app?.launchAgent(in: pane, start: target.start)
         app?.scheduleSave()
     }
@@ -500,11 +494,4 @@ private struct ScratchTarget {
     ///
     /// It goes only when the start goes ahead: a newer request may be about the same session.
     var replacedEmptySession: String?
-}
-
-extension AppStore {
-    /// Shows the Scratch window after a click on its notification, whatever other windows are open.
-    package func showScratch() {
-        scratch.show()
-    }
 }

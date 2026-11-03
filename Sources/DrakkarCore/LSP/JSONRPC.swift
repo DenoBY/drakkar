@@ -57,12 +57,8 @@ package struct RPCResponseError: Sendable, Hashable, Codable, Error {
     package static let methodNotFound = -32601
     /// The parameters do not have the shape the method needs.
     package static let invalidParams = -32602
-    /// The receiver failed while handling a valid request.
-    package static let internalError = -32603
     /// The server got a request before `initialize` finished.
     package static let serverNotInitialized = -32002
-    /// The client cancelled the request with `$/cancelRequest`.
-    package static let requestCancelled = -32800
 }
 
 /// One JSON-RPC 2.0 message in either direction.

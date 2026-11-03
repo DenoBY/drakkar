@@ -93,7 +93,10 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         }
         [back, slash, glyph, titleLabel, favourite].forEach(pathBar.addSubview)
         findButton.toolTip = "Find (⌘F)"
-        findButton.onPress = { [weak self] in self?.toggleFind() }
+        findButton.onPress = { [weak self] in
+            guard let self else { return }
+            setFind(open: !isFindOpen)
+        }
         expandButton.onPress = { [weak self] in self?.transcript.toggleAllExpanded() }
         forkButton.onPress = { [weak self] in self?.fork() }
         continueButton.onPress = { [weak self] in self?.continueOrGo() }
@@ -169,7 +172,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         let promptCount = viewer.outline.count
         let branch = row.branch
         info.attributedStringValue = StatusText.make(
-            "\(branch) · \(TranscriptCount.plural(promptCount, "prompt")) · \(TranscriptCount.plural(summary.messageCount, "message"))",
+            "\(branch) · \(TranscriptPhrase.plural(promptCount, "prompt")) · \(TranscriptPhrase.plural(summary.messageCount, "message"))",
             mark: "⎇"
         )
         if let live = row.liveness.status {
@@ -539,13 +542,6 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
             width: side,
             height: side
         )
-    }
-}
-
-/// Counts in words, as the session bar writes them: `6 prompts`, `1 message`.
-enum TranscriptCount {
-    static func plural(_ count: Int, _ word: String) -> String {
-        "\(count) \(word)\(count == 1 ? "" : "s")"
     }
 }
 
