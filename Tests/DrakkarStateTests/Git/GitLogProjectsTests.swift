@@ -62,12 +62,10 @@ struct GitLogProjectsTests {
         let log = log(of: disk, project)
         await log.reload()
         var filters = LogFilters()
-        filters.branch = "main"
-        filters.branchProject = "web"
+        filters.branches = [LogBranch(ref: "main", project: "web")]
         log.filters = filters
         #expect(await eventually { log.commits.map(\.subject) == ["web 2", "web 1", "initial"] })
-        filters.branch = "feature"
-        filters.branchProject = nil
+        filters.branches = [LogBranch(ref: "feature")]
         log.filters = filters
         #expect(await eventually { log.commits.map(\.subject) == ["web 1", "initial"] })
         #expect(log.commits.allSatisfy { $0.project == "web" })
@@ -107,6 +105,23 @@ struct GitLogProjectsTests {
         withExtendedLifetime(disk) {}
     }
 
+    @Test("Branches added from two projects each read their own project; one a project lacks is left out there")
+    func branchesOfProjects() async throws {
+        let (disk, project) = try await openRoot()
+        try await disk.git("branch", "feature", "HEAD~1", in: disk.repo("ivroshe/web"))
+        let log = log(of: disk, project)
+        await log.reload()
+        let expected = ["api 1", "api 2", "initial", "initial", "web 1"]
+        var filters = LogFilters()
+        filters.branches = [LogBranch(ref: "main", project: "api"), LogBranch(ref: "feature", project: "web")]
+        log.filters = filters
+        #expect(await eventually { log.commits.map(\.subject).sorted() == expected })
+        filters.branches = [LogBranch(ref: "feature"), LogBranch(ref: "main", project: "api")]
+        log.filters = filters
+        #expect(await eventually { log.commits.map(\.subject).sorted() == expected })
+        withExtendedLifetime(disk) {}
+    }
+
     @Test("The paths of each project are its own; a project with none of the chosen paths is left out")
     func filtersOfProject() {
         var filters = LogFilters()
@@ -118,7 +133,7 @@ struct GitLogProjectsTests {
         filters.paths = ["web/src/"]
         #expect(GitLogStore.filters(filters, of: "api", prefix: "api/", nested: nested) == nil)
         filters.paths = []
-        filters.branchProject = "web"
+        filters.branches = [LogBranch(ref: "main", project: "web")]
         #expect(GitLogStore.filters(filters, of: "api", prefix: "api/", nested: nested) == nil)
         #expect(GitLogStore.filters(filters, of: "web", prefix: "web/", nested: nested) == filters)
     }

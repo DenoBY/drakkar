@@ -172,7 +172,7 @@ final class GitHarness {
         await settle()
         switch state {
         case "log-filtered":
-            log.filters.branch = "main"
+            log.filters.branches = [LogBranch(ref: "main")]
             log.filters.author = "K.Novak"
         case "log-none":
             log.filters.author = "K.Novak"

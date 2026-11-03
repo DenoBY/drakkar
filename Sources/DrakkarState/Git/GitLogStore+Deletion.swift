@@ -173,19 +173,17 @@ extension GitLogStore {
         )
     }
 
-    /// Clears the Branch filter when its branch was deleted from every project it showed.
+    /// Drops from the Branch filter each branch deleted from every project it showed.
     private func clearBranchFilter(ifDeleted deleted: [BranchDeletionPlan.Item]) {
-        guard let branch = filters.branch else { return }
-        let gone = Set(deleted.filter { $0.ref.name == branch }.map(\.key.project))
-        guard !gone.isEmpty else { return }
-        let left = projectOrder.contains { name in
-            (filters.branchProject == nil || filters.branchProject == name) && !gone.contains(name)
-                && refs(of: name).contains { $0.name == branch }
-        }
-        guard !left else { return }
         var cleared = filters
-        cleared.branch = nil
-        cleared.branchProject = nil
+        cleared.branches.removeAll { branch in
+            let gone = Set(deleted.filter { $0.ref.name == branch.ref }.map(\.key.project))
+            guard !gone.isEmpty else { return false }
+            return !projectOrder.contains { name in
+                (branch.project == nil || branch.project == name) && !gone.contains(name)
+                    && refs(of: name).contains { $0.name == branch.ref }
+            }
+        }
         filters = cleared
     }
 

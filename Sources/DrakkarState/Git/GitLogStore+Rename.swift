@@ -346,18 +346,20 @@ extension GitLogStore {
         }
     }
 
-    /// Moves the Branch filter from `old` to `name` when every project it showed the branch in renamed it.
+    /// Moves the Branch filter from `old` to `name` where every project it showed the branch in renamed it.
     private func moveBranchFilter(from old: String, to name: String, renamedIn renamed: Set<String?>) {
-        guard filters.branch == old else { return }
-        let showing: [String?] =
-            if let only = filters.branchProject {
-                [only]
-            } else {
-                projectOrder.filter { project in refs(of: project).contains { $0.kind == .local && $0.name == old } }
-            }
-        guard showing.allSatisfy(renamed.contains) else { return }
         var moved = filters
-        moved.branch = name
+        for (index, branch) in filters.branches.enumerated() where branch.ref == old {
+            let showing: [String?] =
+                if let only = branch.project {
+                    [only]
+                } else {
+                    projectOrder.filter { project in
+                        refs(of: project).contains { $0.kind == .local && $0.name == old }
+                    }
+                }
+            if showing.allSatisfy(renamed.contains) { moved.branches[index].ref = name }
+        }
         filters = moved
     }
 

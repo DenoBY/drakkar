@@ -5,7 +5,7 @@ import Foundation
 
 /// The filters of the Git log: Esc in the search clears its text, and once it is empty leaves the field; the
 /// Branch popover lists the branches, typing narrows them and a press picks one; the Paths popover checks a
-/// file and stays open.
+/// file and stays open; a double-click in the branch tree adds a branch to the filter.
 enum GitLogFiltersScenario {
     static let branch = "topic"
     static let file = "README.md"
@@ -19,10 +19,13 @@ enum GitLogFiltersScenario {
             "Sources/DrakkarUI/Components/DrawnRowElement.swift",
             "Sources/DrakkarUI/Components/TextStamp.swift",
             "Sources/DrakkarState/Git/GitLogStore.swift",
+            "Sources/DrakkarState/Git/GitLogStore+BranchFilter.swift",
+            "Sources/Drakkar/Debug/Scenarios/GitLogFiltersScenario+BranchTree.swift",
         ),
         summary:
             "Git log filters: Esc clears the search, Esc again leaves it; Branch lists, narrows and picks a branch; "
-            + "Paths checks a file and stays open"
+            + "Paths checks a file and stays open; a double-click in the branch tree adds a branch to the filter, "
+            + "picked rows read as one block"
     ) { s in
         let repo = try await s.prepare("Make the repository shop with the branch \(branch)") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -79,6 +82,7 @@ enum GitLogFiltersScenario {
             _ = try s.ui.label(file, in: window, inside: try chip("Paths", in: window, s: s))
         }
         await s.shot("paths-filter", of: window)
+        try await branchTree(repo: repo, in: window, s: s)
     }
 
     /// Esc in the search with text clears it and shows every commit again; Esc on the empty search leaves it.
@@ -144,7 +148,7 @@ enum GitLogFiltersScenario {
         (window.firstResponder as? NSTextView)?.delegate === field
     }
 
-    private static func chip(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> FilterChip {
+    static func chip(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> FilterChip {
         try s.found(
             s.ui.views(in: window).lazy.compactMap { $0 as? FilterChip }.first { $0.name == name },
             "the \(name) filter"

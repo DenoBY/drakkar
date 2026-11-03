@@ -26,10 +26,28 @@ package enum LogDateFilter: Sendable, Hashable {
     }
 }
 
+/// A branch the log is filtered by.
+package struct LogBranch: Sendable, Hashable {
+    /// A branch, remote branch or tag.
+    package var ref: String
+    /// The project of a folder of several the ref is of; `nil` for the ref in every project that has it.
+    package var project: String?
+
+    package init(ref: String, project: String? = nil) {
+        self.ref = ref
+        self.project = project
+    }
+
+    /// True when this filter entry shows `other`: the same ref, of its project or of every project.
+    func covers(_ other: LogBranch) -> Bool {
+        ref == other.ref && (project == nil || project == other.project)
+    }
+}
+
 /// Filters of the Git log; they apply together.
 package struct LogFilters: Sendable, Hashable {
-    /// A branch, remote branch or tag; `nil` for all of them.
-    package var branch: String?
+    /// The branches whose commits show; empty for all of them.
+    package var branches: [LogBranch] = []
     /// An author name.
     package var author: String?
     package var date: LogDateFilter?
@@ -39,19 +57,22 @@ package struct LogFilters: Sendable, Hashable {
     package var text = ""
     /// Projects of a folder of several repositories whose commits show; empty for all of them.
     package var projects: Set<String> = []
-    /// The project whose `branch` the branch tree picked; `nil` for the branch in every project that has it.
-    package var branchProject: String?
 
     package init() {}
 
     /// True when any filter is set.
     package var isActive: Bool {
-        branch != nil || author != nil || date != nil || !paths.isEmpty || !text.isEmpty || !projects.isEmpty
+        !branches.isEmpty || author != nil || date != nil || !paths.isEmpty || !text.isEmpty || !projects.isEmpty
     }
 
     /// True when the filters drop commits from inside the history, so the graph has gaps.
     package var cutsHistory: Bool {
         author != nil || date != nil || !paths.isEmpty || !text.isEmpty
+    }
+
+    /// True when the filter shows `branch`.
+    package func contains(_ branch: LogBranch) -> Bool {
+        branches.contains { $0.covers(branch) }
     }
 
     /// The filters git applies; the text and the projects are matched here.
@@ -103,6 +124,8 @@ package final class GitLogStore {
     /// The repositories of a folder of several with commits, each with its branches; empty for one repository,
     /// whose branches are ``refs``.
     package internal(set) var projects: [LogProject] = []
+    /// The last plain click on a branch of the tree, which the second click of a double-click takes back.
+    var lastBranchClick: BranchClick?
     /// Commits read of each project of a folder of several, by name, for the Project filter.
     package internal(set) var projectCounts: [String: Int] = [:]
     /// Commits shown, newest first.
@@ -287,7 +310,7 @@ package final class GitLogStore {
     ) -> LogQuery {
         let bounds = filters.date?.bounds(now: now, calendar: calendar)
         return LogQuery(
-            scope: filters.branch.map { .revisions([$0]) } ?? .all,
+            scope: filters.branches.isEmpty ? .all : .revisions(filters.branches.map(\.ref)),
             author: filters.author,
             since: bounds?.since,
             until: bounds?.until,

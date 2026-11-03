@@ -66,7 +66,7 @@ extension GitLogStore {
                         let read = try await Self.read(
                             folder,
                             query: query,
-                            branch: own?.branch,
+                            branches: own?.branches.map(\.ref) ?? [],
                             git: git,
                             details: details
                         )
@@ -143,11 +143,11 @@ extension GitLogStore {
     }
 
     /// Reads one project: whether it has commits, its branches, remotes and merged branches, and the commits
-    /// of `query`; none when the filters leave it out (`nil`) or name a `branch` it does not have.
+    /// of `query`, of those of `branches` it has; none when the filters leave it out (`nil`) or it has none of them.
     private static func read(
         _ folder: URL,
         query: LogQuery?,
-        branch: String?,
+        branches: [String],
         git: any GitClient,
         details: any GitDetails
     ) async throws -> ProjectRead {
@@ -156,8 +156,10 @@ extension GitLogStore {
         var read = ProjectRead(hasCommits: true)
         read.refs = try await git.refs(in: folder)
         read.remotes = try await details.remotes(in: folder)
-        if let query, branch.map({ name in read.refs.contains { $0.name == name } }) ?? true {
-            read.log = try await git.log(query, in: folder)
+        if var query {
+            let held = branches.filter { name in read.refs.contains { $0.name == name } }
+            if !held.isEmpty { query.scope = .revisions(held) }
+            if branches.isEmpty || !held.isEmpty { read.log = try await git.log(query, in: folder) }
         }
         read.merged = await merged
         return read
@@ -170,7 +172,7 @@ extension GitLogStore {
     ///   - name: The project's name.
     ///   - prefix: Where its paths start in the folder, `web/`; empty for the root itself.
     ///   - nested: The prefixes of the projects inside the folder.
-    /// - Returns: `nil` when the filters leave the project out: another project's branch was picked, or
+    /// - Returns: `nil` when the filters leave the project out: only other projects' branches were picked, or
     ///   every path chosen lies in other projects.
     package static func filters(
         _ filters: LogFilters,
@@ -178,7 +180,11 @@ extension GitLogStore {
         prefix: String,
         nested: [String]
     ) -> LogFilters? {
-        if let picked = filters.branchProject, picked != name { return nil }
+        var filters = filters
+        if !filters.branches.isEmpty {
+            filters.branches.removeAll { $0.project != nil && $0.project != name }
+            if filters.branches.isEmpty { return nil }
+        }
         guard !filters.paths.isEmpty else { return filters }
         let own =
             prefix.isEmpty

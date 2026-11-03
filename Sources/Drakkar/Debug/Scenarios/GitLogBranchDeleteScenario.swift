@@ -264,7 +264,7 @@ enum GitLogBranchDeleteScenario {
     }
 
     /// Fails unless the branches picked in the tree, drawn selected, are `names`.
-    private static func requirePicked(_ names: Set<String>, in window: NSWindow, s: ScenarioContext) throws {
+    static func requirePicked(_ names: Set<String>, in window: NSWindow, s: ScenarioContext) throws {
         let rows = try treeRows(in: window, s: s)
         let picked = rows.filter { ($0.row as? Surface)?.background == Theme.Color.surfaceSelected }.map(\.name)
         try s.check(
@@ -275,7 +275,7 @@ enum GitLogBranchDeleteScenario {
     }
 
     /// Fails unless the Branch filter shows `branch`, or no branch for `nil`.
-    private static func requireFilter(_ branch: String?, in window: NSWindow, s: ScenarioContext) throws {
+    static func requireFilter(_ branch: String?, in window: NSWindow, s: ScenarioContext) throws {
         let chip = try s.found(
             s.ui.views(in: window).lazy.compactMap { $0 as? FilterChip }.first { $0.name == "Branch" },
             "the Branch filter"
