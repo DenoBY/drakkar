@@ -374,14 +374,7 @@ package final class ConflictBanner: Surface {
         let height = bounds.height
         var right = bounds.width - Dims.barPadding
         for button in [close, keep, take, show] where !button.isHidden {
-            let width = button.intrinsicContentSize.width
-            button.frame = NSRect(
-                x: right - width,
-                y: (height - Dims.bannerButtonHeight) / 2,
-                width: width,
-                height: Dims.bannerButtonHeight
-            )
-            right -= width + Dims.barGap
+            placeBannerButton(button, right: &right)
         }
         var x = Dims.barPadding
         if !star.isHidden {
@@ -438,14 +431,7 @@ package final class SaveFailedBanner: Surface {
         typealias Dims = FilesMetrics
         let height = bounds.height
         var right = bounds.width - Dims.barPadding
-        let width = tryAgain.intrinsicContentSize.width
-        tryAgain.frame = NSRect(
-            x: right - width,
-            y: (height - Dims.bannerButtonHeight) / 2,
-            width: width,
-            height: Dims.bannerButtonHeight
-        )
-        right -= width + Dims.barGap
+        placeBannerButton(tryAgain, right: &right)
         let iconSize = Dims.bannerIcon
         icon.frame = NSRect(x: Dims.barPadding, y: (height - iconSize) / 2, width: iconSize, height: iconSize)
         let x = icon.frame.maxX + Dims.barGap - DesignTokens.Space.s2
@@ -508,14 +494,7 @@ final class ServerPermissionBar: Surface {
         let height = bounds.height
         var right = bounds.width - Dims.barPadding
         for button in [notNow, start] {
-            let width = button.intrinsicContentSize.width
-            button.frame = NSRect(
-                x: right - width,
-                y: (height - Dims.bannerButtonHeight) / 2,
-                width: width,
-                height: Dims.bannerButtonHeight
-            )
-            right -= width + Dims.barGap
+            placeBannerButton(button, right: &right)
         }
         let iconSize = Dims.bannerIcon
         icon.frame = NSRect(x: Dims.barPadding, y: (height - iconSize) / 2, width: iconSize, height: iconSize)
@@ -524,6 +503,21 @@ final class ServerPermissionBar: Surface {
         // The question wraps onto a second line in a narrow window, centred like a one-line message.
         let textHeight = min(height, message.fittingHeight(width: width))
         message.frame = NSRect(x: x, y: ((height - textHeight) / 2).rounded(), width: width, height: textHeight)
+    }
+}
+
+extension Surface {
+    /// Puts a banner's button against `right`, centred in the bar, and moves `right` past it and the gap.
+    fileprivate func placeBannerButton(_ button: NSView, right: inout CGFloat) {
+        typealias Dims = FilesMetrics
+        let width = button.intrinsicContentSize.width
+        button.frame = NSRect(
+            x: right - width,
+            y: (bounds.height - Dims.bannerButtonHeight) / 2,
+            width: width,
+            height: Dims.bannerButtonHeight
+        )
+        right -= width + Dims.barGap
     }
 }
 
