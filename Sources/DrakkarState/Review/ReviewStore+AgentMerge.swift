@@ -160,13 +160,7 @@ extension ReviewStore {
             return refuse(&report, "\(workspace.name) holds several projects: they merge together, by project.")
         }
         if let reason = detachedParentRefusal(of: workspace, into: into) { return refuse(&report, reason) }
-        if let open = openDialogName(of: workspace) {
-            return refuse(&report, "\(workspace.name) is open in Review's \(open) dialog.")
-        }
-        let busy = busyAgents(in: workspace, besides: caller)
-        if !busy.isEmpty {
-            return refuse(&report, Self.busyRefusal(of: workspace, statuses: busy.map(\.displayStatus)))
-        }
+        if let reason = occupiedRefusal(of: workspace, besides: caller) { return refuse(&report, reason) }
         guard !isRunning else {
             return refuse(&report, "Review is running another merge, push or delete. Try again when it is done.")
         }
@@ -189,6 +183,16 @@ extension ReviewStore {
         // Not named: on a detached HEAD its name is its ws-N folder, which agents are never shown.
         return "\(workspace.name)'s parent workspace has no branch checked out, so the merge would go into "
             + "\(into.name) instead. Try again once the parent is back on its branch."
+    }
+
+    /// Returns why an agent's merge or delete leaves `workspace` alone: open in a Review dialog, or agents other
+    /// than `caller` busy there; `nil` when neither.
+    func occupiedRefusal(of workspace: WorkspaceModel, besides caller: String?) -> String? {
+        if let open = openDialogName(of: workspace) {
+            return "\(workspace.name) is open in Review's \(open) dialog."
+        }
+        let busy = busyAgents(in: workspace, besides: caller)
+        return busy.isEmpty ? nil : Self.busyRefusal(of: workspace, statuses: busy.map(\.displayStatus))
     }
 
     /// True when an agent pane of `workspace` other than the caller's works or waits; `nil` counts all.
@@ -509,7 +513,7 @@ extension ReviewStore {
         }
         let key = PathKey.normalized(workspace.path)
         guard !isRunning, project.finishingByUser.insert(key).inserted else {
-            _ = keepAfterTurn(workspace, "It is being merged or removed right now.", merged: waiting.merged)
+            _ = keep(workspace, "It is being merged or removed right now.", merged: waiting.merged)
             return
         }
         isRunning = true
@@ -521,7 +525,7 @@ extension ReviewStore {
         // Re-check after the wait: the workspace may have gone, the agent may work again.
         guard isCurrent(workspace) else { return }
         if let reason = keepsAfterTurn(waiting, paneID: paneID) {
-            _ = keepAfterTurn(workspace, reason, merged: waiting.merged)
+            _ = keep(workspace, reason, merged: waiting.merged)
             return
         }
         _ = await deleteMerged(facts, caller: paneID, afterTurn: true, waiting: waiting)
@@ -541,14 +545,6 @@ extension ReviewStore {
         guard !programs.isEmpty else { return nil }
         let names = programs.flatMap(\.names)
         return names.isEmpty ? "A program runs in it." : "A program runs in it: " + names.joined(separator: ", ") + "."
-    }
-
-    /// Keeps a workspace its agent merged with delete, with the notice "Merged; ws kept", or asked to
-    /// delete alone, with "ws not deleted".
-    @discardableResult
-    func keepAfterTurn(_ workspace: WorkspaceModel, _ reason: String, merged: Bool) -> DeleteAfterMerge {
-        notice = .failure(title: Self.keptTitle(workspace.name, merged: merged), detail: reason)
-        return .kept(reason)
     }
 
     /// Forgets the deletion waiting for the turn of `paneID` to end: the turn ended otherwise (a new

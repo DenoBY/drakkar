@@ -69,13 +69,18 @@ extension ProjectStore {
         guard parent.isMain || workspaces.contains(where: { $0 === parent }) else {
             return requests.map { _ in .failure(.parentGone) }
         }
-        let chosen = nameGroupChildren(&planned, takenBranches: branches)
+        let chosen = nameChildren(&planned, takenBranches: branches) { request in
+            // The folder first: its workspaces are where the name goes.
+            [project.root] + request.projects.map(\.projectRoot)
+        }
         reservedChildNames.formUnion(chosen)
         defer { reservedChildNames.subtract(chosen) }
         for (index, plan) in planned.enumerated() {
             if case .failure(let failure) = plan { observer?.finished(index, .failure(failure)) }
         }
-        let results = await createGroupChildren(planned, observer: observer)
+        let results = await create(planned, observer: observer) { [self] request, index in
+            await createGroupChild(request, index: index, observer: observer)
+        }
         if caller.notifies {
             app?.notifyCreated(
                 results.compactMap { try? $0.get().name },
@@ -168,56 +173,6 @@ extension ProjectStore {
     private func branch(ofMember member: WorkspaceGroup.Member) -> String? {
         let key = PathKey.normalized(member.worktree)
         return projectStore(at: member.project)?.copies.first { PathKey.normalized($0.path) == key }?.branch
-    }
-
-    /// Checks the name each planned request asks for: free among the folder's workspaces and the batch, its
-    /// branch in every chosen project; a request whose name is taken fails.
-    ///
-    /// - Returns: The names of the requests that go on, lowercased.
-    private func nameGroupChildren(
-        _ planned: inout [Result<NewWorkspaceRequest, ChildWorkspaceFailure>],
-        takenBranches: [URL: Set<String>]
-    ) -> Set<String> {
-        var chosen: Set<String> = []
-        for index in planned.indices {
-            guard case .success(let request) = planned[index], let name = request.branchName else { continue }
-            // The folder first: its workspaces are where the name goes.
-            let roots = [project.root] + request.projects.map(\.projectRoot)
-            let branch = BranchName.compose(type: request.branchType, name: name)
-            if let conflict = nameConflict(
-                name,
-                branch: branch,
-                in: roots,
-                chosen: chosen,
-                takenBranches: takenBranches
-            ) {
-                planned[index] = .failure(.nameTaken(name, conflict))
-            } else {
-                chosen.insert(name.lowercased())
-            }
-        }
-        return chosen
-    }
-
-    /// Creates the planned workspaces side by side and tells `observer` of each as it ends.
-    private func createGroupChildren(
-        _ planned: [Result<NewWorkspaceRequest, ChildWorkspaceFailure>],
-        observer: ChildCreationObserver?
-    ) async -> [ChildWorkspaceResult] {
-        await withTaskGroup(of: (Int, ChildWorkspaceResult).self) { group in
-            for (index, plan) in planned.enumerated() {
-                guard case .success(let request) = plan else { continue }
-                group.addTask { [self] in (index, await createGroupChild(request, index: index, observer: observer)) }
-            }
-            var results: [ChildWorkspaceResult] = planned.map { plan in
-                plan.flatMap { _ in .failure(.creation(.unavailable("The workspace was not created."))) }
-            }
-            for await (index, result) in group {
-                results[index] = result
-                observer?.finished(index, result)
-            }
-            return results
-        }
     }
 
     /// Creates one planned workspace of several repositories through ``createGroupWorkspace(_:onAdded:)``.
