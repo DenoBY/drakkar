@@ -74,17 +74,6 @@ extension FileDiff {
         hunks.flatMap(\.changeBlocks)
     }
 
-    /// Returns the block a changed line belongs to, `nil` for an unchanged line.
-    ///
-    /// - Parameters:
-    ///   - kind: The line's kind: a removed line is found by its old number, an added one by its new.
-    ///   - oldNumber: One-based number in the old file.
-    ///   - newNumber: One-based number in the new file.
-    /// - Returns: The block, `nil` for a context line or a number outside every block.
-    package func changeBlock(of kind: DiffLine.Kind, oldNumber: Int?, newNumber: Int?) -> ChangeBlock? {
-        changeBlocks.block(of: kind, oldNumber: oldNumber, newNumber: newNumber)
-    }
-
     /// The unchanged and removed lines of the hunks by zero-based index in the old file: what the old
     /// side must still hold for blocks of this diff to go back to it.
     package var oldSideLines: [Int: String] {

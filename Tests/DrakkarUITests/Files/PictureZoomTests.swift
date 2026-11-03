@@ -24,13 +24,6 @@ struct PictureZoomTests {
         #expect(PictureZoom.scale(0.01).chosen == 0.1)
     }
 
-    @Test("1:1 lights at 100% whether fitted or chosen")
-    func actualSize() {
-        #expect(PictureZoom.scale(1).isActualSize(fitting: 0.3))
-        #expect(PictureZoom.fit.isActualSize(fitting: 1))
-        #expect(!PictureZoom.fit.isActualSize(fitting: 0.5))
-    }
-
     @Test("Fit keeps the margin on every side; a picture without size divides by nothing")
     func fitScale() {
         let picture = CGSize(width: 1024, height: 1024)

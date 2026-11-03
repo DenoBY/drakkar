@@ -404,13 +404,6 @@ struct SessionStoreTests {
         #expect(!(await store.hasTranscript(ofSession: "0b1c7a3e-2b4d-4e8f-9a01-3c5d7e9f1a2b")))
         #expect(!(await store.hasTranscript(ofSession: "../escape")))
     }
-
-    @Test("The liveness check sees this process and not a free pid")
-    func processAlive() {
-        #expect(ClaudeSessionStore.isProcessAlive(getpid()))
-        #expect(!ClaudeSessionStore.isProcessAlive(0))
-        #expect(!ClaudeSessionStore.isProcessAlive(-1))
-    }
 }
 
 /// The index of transcripts a store keeps on disk between launches.

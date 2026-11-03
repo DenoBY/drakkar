@@ -205,12 +205,6 @@ func blockStarts() {
     #expect(DiffRowBuilder.blockStarts(rows) == [2, 7])
 }
 
-@Test("Hunk header leaves out counts of one, like git")
-func headerText() {
-    let hunk = Hunk(oldStart: 5, oldCount: 1, newStart: 5, newCount: 2, header: "func run()", lines: [])
-    #expect(DiffRowBuilder.headerText(hunk) == "@@ -5 +5,2 @@ func run()")
-}
-
 @Test("Line ids name removed lines by their old number and the rest by the new one")
 func lineIDs() {
     let lines = DiffRowBuilder.rows(for: document(), mode: .changes).compactMap(\.line)

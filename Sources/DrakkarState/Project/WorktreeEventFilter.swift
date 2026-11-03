@@ -32,11 +32,6 @@ nonisolated struct WorktreeEventFilter: Sendable, Hashable {
         return !ignored.contains(where: item.hasPrefix)
     }
 
-    /// Returns whether a batch of events calls for a refresh: one relevant event or a rescan is enough.
-    func needsRefresh(_ events: [FileEvent]) -> Bool {
-        refreshScope(for: events) != nil
-    }
-
     /// Returns what a batch of events calls for: the whole pass after a rescan or an empty batch (the
     /// paths are not known), the relevant paths otherwise, `nil` when none is relevant.
     func refreshScope(for events: [FileEvent]) -> GitRefreshScope? {

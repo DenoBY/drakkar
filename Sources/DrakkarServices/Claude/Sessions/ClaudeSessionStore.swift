@@ -637,12 +637,6 @@ package actor ClaudeSessionStore: SessionStore {
         return Date(timeIntervalSince1970: Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1_000_000)
     }
 
-    /// True when a process with `pid` exists, ours or not.
-    package static func isProcessAlive(_ pid: Int32) -> Bool {
-        guard pid > 0 else { return false }
-        return kill(pid, 0) == 0 || errno == EPERM
-    }
-
     // MARK: - Rename
 
     package nonisolated let renameNote = "Claude Code shows it too (/rename)"

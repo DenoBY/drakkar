@@ -361,11 +361,6 @@ package final class ProjectStore: Identifiable {
         AgentStatus.rollup(tabs.map(\.status))
     }
 
-    /// The most important status among the workspaces.
-    package var workspacesStatus: AgentStatus {
-        AgentStatus.rollup(workspaces.flatMap(tabs(for:)).map(\.status))
-    }
-
     /// The most important status of the main checkout's tabs.
     package var mainStatus: AgentStatus {
         AgentStatus.rollup(mainTabs.map(\.status))

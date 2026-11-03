@@ -42,12 +42,6 @@ package struct DefinitionLink: Sendable {
         answers[word]
     }
 
-    /// ⌘ was pressed or released.
-    package mutating func commandChanged(isDown: Bool) -> Action {
-        isCommandDown = isDown
-        return settle()
-    }
-
     /// The mouse moved: the identifier under it, `nil` off any identifier or off the view.
     package mutating func hover(_ word: Range<Int>?, isCommandDown: Bool) -> Action {
         hovered = word

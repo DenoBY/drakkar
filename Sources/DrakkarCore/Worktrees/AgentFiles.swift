@@ -54,33 +54,6 @@ package struct AgentFileSet: Sendable, Hashable {
         return !neverCarried.contains { path == $0 || path.hasPrefix($0 + "/") }
     }
 
-    /// The root a copy-list pattern names, such as `.claude` for `.claude/skills/`; `nil` for a pattern
-    /// that names no root or only what the set never carries.
-    ///
-    /// A glob counts only past a root named literally (`.claude/*.json`): `*.md` is not `CLAUDE.md`'s
-    /// pattern. A negation (`!CLAUDE.md`) names nothing to copy.
-    package func agentRoot(ofPattern pattern: String) -> String? {
-        guard !pattern.hasPrefix("!") else { return nil }
-        var path = pattern.hasPrefix("/") ? String(pattern.dropFirst()) : pattern
-        while true {
-            if path.hasSuffix("/") {
-                path.removeLast()
-            } else if path.hasSuffix("/**") {
-                path.removeLast(3)
-            } else {
-                break
-            }
-        }
-        guard path.contains(where: { "*?[".contains($0) }) else {
-            return carries(path) ? path.split(separator: "/").first.map(String.init) : nil
-        }
-        let components = path.split(separator: "/", omittingEmptySubsequences: false)
-        guard let first = components.first.map(String.init), roots.contains(first),
-            components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." })
-        else { return nil }
-        return neverCarried.contains { path == $0 || path.hasPrefix($0 + "/") } ? nil : first
-    }
-
     /// True when `content` is text a line merge may join: no NUL in its first bytes and not too large.
     package static func isText(_ content: Data) -> Bool {
         content.count <= textLimit && !content.prefix(binaryProbe).contains(0)

@@ -221,17 +221,6 @@ extension ProjectStore {
         return marked
     }
 
-    /// Settles one conflict in the agent files of `copy` as the user chose.
-    package func resolveAgentFileConflict(
-        _ conflict: AgentFileConflict,
-        in copy: WorkspaceModel,
-        choice: AgentFileChoice
-    ) async {
-        _ = await runAgentFiles(of: copy) { base throws(AgentFilesError) in
-            try await services.agentFiles.resolve(conflict, choice: choice, copy: copy.path, base: base)
-        }
-    }
-
     /// Writes what the user chose for the agent files a merge of `copy` stops on, right before that merge:
     /// each into the copy, with the base's version as the agreed one, so the carry after it takes the copy's.
     ///

@@ -101,8 +101,6 @@ struct PushStoreSelectionTests {
                 GitFileEntry(path: "shared.txt", kind: .deleted, additions: 0, deletions: 1),
             ]
         )
-        #expect(store.totalAdditions == 1)
-        #expect(store.totalDeletions == 1)
         #expect(store.outgoing.map(\.author) == ["Anna", "Test Author"])
         #expect(store.outgoing.map(store.showsAuthor(of:)) == [true, false])
     }

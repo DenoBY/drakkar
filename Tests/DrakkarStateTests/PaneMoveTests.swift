@@ -125,7 +125,6 @@ struct PaneMoveTests {
         harness.store.handle(ClaudeHookEvent(name: .permissionRequest, sessionID: "s", agentID: agent.agentID))
         #expect(project.note(for: workspace) == "needs you · 2 tabs")
         #expect(project.status(of: workspace) == .needsYou)
-        #expect(project.workspacesStatus == .needsYou)
         #expect(project.tab(for: workspace) === moved)
 
         project.openMain()

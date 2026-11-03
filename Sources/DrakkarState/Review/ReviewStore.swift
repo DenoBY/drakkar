@@ -246,11 +246,6 @@ package final class ReviewStore {
         ReviewMarkdown.render(notes)
     }
 
-    /// How many of the target's notes are outdated: their code is no longer where they were written.
-    package var notesOnChangedLines: Int {
-        notes.count(where: \.isOutdated)
-    }
-
     /// The pull request of the target's branch.
     package var targetPullRequest: ReviewPullRequest? {
         target.flatMap { pullRequests[Self.key($0)] }
