@@ -2,12 +2,12 @@ import AppKit
 import DrakkarCore
 
 /// Sizes of the Scratch window and what it shows.
-enum ScratchWindowMetrics {
+package enum ScratchWindowMetrics {
     /// The first of the window's buttons, from the window's edge.
-    static let lightsInset: CGFloat = 8
+    package static let lightsInset: CGFloat = 8
     /// The agent's mark, from the window's edge: past the three buttons and the gap after them.
     static let headerLeft = lightsInset + AppChromeMetrics.trafficLight + Metrics.trafficLightSpacing * 2 + 14
-    static let headerHeight = Scale.length(28)
+    package static let headerHeight = Scale.length(28)
     static let headerRight = Scale.length(6)
     /// More room before the status than the header's usual gap.
     static let statusExtraGap = Scale.length(4)

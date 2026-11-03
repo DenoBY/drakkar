@@ -310,7 +310,9 @@ struct UIProbe {
                 actual: "\(NSStringFromRect(view.visibleRect)) of its \(NSStringFromRect(view.bounds)) shown"
             )
         }
-        let inTitleBar = sequence(first: view, next: \.superview).contains { $0 is TitleBarView }
+        // The Scratch window's header is its title bar, and the system's bar there is taller than it.
+        let drawsOwnBar = window.windowController is ScratchWindowController
+        let inTitleBar = drawsOwnBar || sequence(first: view, next: \.superview).contains { $0 is TitleBarView }
         let area = inTitleBar ? (window.contentView?.frame ?? .zero) : window.contentLayoutRect
         let rect = view.convert(view.bounds, to: nil)
         guard area.insetBy(dx: -slack, dy: -slack).contains(rect) else {

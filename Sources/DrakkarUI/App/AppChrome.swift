@@ -7,7 +7,7 @@ package enum AppChromeMetrics {
     /// The status bar under Welcome and Settings: `min-height: 28px`.
     package static let statusBarHeight = Scale.length(28)
     /// Window buttons: 12-point circles.
-    static let trafficLight: CGFloat = 12
+    package static let trafficLight: CGFloat = 12
     /// Gap between items of the status bar: `gap: 20px`.
     static let statusGap = Scale.length(20)
 }

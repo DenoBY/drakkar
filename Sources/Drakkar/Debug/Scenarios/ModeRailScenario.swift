@@ -13,7 +13,8 @@ import Foundation
 /// padding in each, and with a workspace the copy picker of Files takes its own row under the header. View › Review in
 /// Review hides and shows its panel; View › Hide Sidebar is off in Sessions. ⌘3 shows the Backlog, the third icon.
 /// The Git log icon at the rail's bottom, under Files and Scratch, opens and closes the log without changing the mode
-/// and is lit while the log is open; the title bar has no Git log button.
+/// and is lit while the log is open; the title bar has no Git log button. The Scratch icon, no mode either, shows and
+/// hides the Scratch window without changing the mode and is lit while the window is shown.
 enum ModeRailScenario {
     static let scenario = Scenario(
         block: .workspaces,
@@ -30,7 +31,8 @@ enum ModeRailScenario {
             + "panel and then shows the status dot, gone again with the list; Files shows its tree; the panel names "
             + "no mode and its first row is level in Workspaces, Review and Files, the copy picker of Files on its own "
             + "row under it; View › Review in Review hides and shows its panel; View › Hide Sidebar is off in Sessions; "
-            + "⌘3 shows the Backlog; the Git log icon at the foot opens and closes the log in place, lit while it is open"
+            + "⌘3 shows the Backlog; the Git log icon at the foot opens and closes the log in place, lit while it "
+            + "is open; the Scratch icon shows and hides the Scratch window in place, lit while it is shown"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -153,6 +155,7 @@ enum ModeRailScenario {
         }
 
         try await gitLogIcon(window: window, project: project, s: s)
+        try await scratchIcon(window: window, project: project, s: s)
         try await copyPickerRow(window: window, project: project, s: s)
     }
 
@@ -200,6 +203,34 @@ enum ModeRailScenario {
             try s.check(!icon.isAccessibilitySelected(), "the Git log icon not lit", got: "lit")
         }
         await s.shot("git-log-closed", of: window)
+    }
+
+    /// The Scratch icon shows and hides the Scratch window, the mode and the keyboard of the window where they were.
+    private static func scratchIcon(window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws {
+        let scratch = s.app.store.scratch
+        let scratchWindow = NSApp.windows.first { $0.windowController is ScratchWindowController }
+        let focus = window.firstResponder
+        try await s.step("Click Scratch in the rail: its window shows, the mode as it was") {
+            try s.user.press(try s.ui.railButton(ScratchStore.name, in: window))
+        } expect: {
+            try s.check(scratch.isShown, "the Scratch window shown", got: "hidden")
+            try s.check(scratchWindow?.isVisible == true, "the Scratch window on screen", got: "off the screen")
+            let icon = try s.ui.railButton(ScratchStore.name, in: window)
+            try s.check(icon.isAccessibilitySelected(), "the Scratch icon lit", got: "not lit")
+            try ScenarioCheckFailure.requireEqual(icon.toolTip, "Scratch (⌘J)", "the Scratch icon's tooltip")
+            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+            try s.check(window.firstResponder === focus, "the keyboard where it was", got: s.ui.focus(in: window))
+        }
+
+        try await s.step("Click Scratch in the rail again: its window hides, the mode as it was") {
+            try s.user.press(try s.ui.railButton(ScratchStore.name, in: window))
+        } expect: {
+            try s.check(!scratch.isShown, "the Scratch window hidden", got: "shown")
+            try s.check(scratchWindow?.isVisible == false, "the Scratch window off the screen", got: "on screen")
+            let icon = try s.ui.railButton(ScratchStore.name, in: window)
+            try s.check(!icon.isAccessibilitySelected(), "the Scratch icon not lit", got: "lit")
+            try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
+        }
     }
 
     /// With a workspace, Files shows the copy picker on its own row under its header row.

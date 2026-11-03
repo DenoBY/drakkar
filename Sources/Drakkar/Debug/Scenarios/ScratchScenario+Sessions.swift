@@ -11,78 +11,14 @@ extension ScratchScenario {
     /// What the transcript of a session of the history asks, which titles it.
     static let oldTitle = "Flush DNS cache on macOS"
 
-    // MARK: - The filter field
-
-    /// A filter field with the cursor gets it back when the panel hides, though its field editor left it as soon as
-    /// the panel's terminal took the keyboard.
-    static func filterFieldGetsKeyboardBack(_ run: ScratchRun) async throws {
-        let (s, window, project) = (run.s, run.window, run.project)
-        try await s.step("Press ⌘2 (Sessions)") {
-            try s.user.press("2", .command, in: window)
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .sessions, "the mode")
-            _ = try s.ui.drawnRow(oldTitle, inListLabeled: "Sessions", in: window)
-        }
-        try await s.step("Press ⌘F: the cursor in the filter field") {
-            try s.user.press("f", .command, in: window)
-        } expect: {
-            try requireEditingFilter(run)
-        }
-        try await s.step("Press ⌘J over the filter field") {
-            try s.user.press("j", .command, in: window)
-        } expect: {
-            try run.requireOpen()
-            try s.requireTyping(into: try run.agent(), in: window)
-        }
-        try await s.step("Press ⌘J: the cursor is back in the filter field") {
-            try s.user.press("j", .command, in: window)
-        } expect: {
-            try run.requireHidden()
-            try requireEditingFilter(run)
-        }
-        let typed = "typed-in-filter"
-        try await s.step("Type: it reaches the filter field") {
-            s.user.type(typed, in: window)
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(try filterField(run).stringValue, typed, "the filter's text")
-        }
-        try await s.step("Press Esc: the filter is empty") {
-            s.user.pressInFocus("\u{1b}", [], in: window)
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(try filterField(run).stringValue, "", "the filter's text")
-            _ = try s.ui.drawnRow(oldTitle, inListLabeled: "Sessions", in: window)
-        }
-        try await s.step("Press ⌘1 (Workspaces)") {
-            try s.user.press("1", .command, in: window)
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
-            try s.requireTyping(into: run.projectAgent, in: window)
-        }
-    }
-
-    /// The text filter of Sessions.
-    private static func filterField(_ run: ScratchRun) throws -> NSTextField {
-        let field = run.s.ui.views(in: run.window).lazy.compactMap { $0 as? NSTextField }.first {
-            $0.placeholderAttributedString?.string == "Filter by title or branch"
-        }
-        return try run.s.found(field, "the filter field of Sessions")
-    }
-
-    /// Fails unless the keyboard is in the filter field: its field editor has it.
-    private static func requireEditingFilter(_ run: ScratchRun) throws {
-        let field = try filterField(run)
-        let editing = (run.window.firstResponder as? NSTextView)?.delegate === field
-        try run.s.check(editing, "the filter field focused", got: run.s.ui.focus(in: run.window))
-    }
-
     // MARK: - New
 
-    /// New without a question while the agent is free, with one while it is busy; over the question ⌘W and ⌘J keep the
-    /// panel, Cancel gives the keyboard back to the agent and ⌘↩ answers.
+    /// New without a question while the agent is free, with one while it is busy; over the question ⌘W, ⌘J, red and
+    /// the rail's icon keep the window, Cancel gives the keyboard back to the agent and Return answers.
     ///
     /// - Returns: The sessions it left behind, oldest first.
     static func newSession(_ run: ScratchRun) async throws -> [String] {
-        let (s, window) = (run.s, run.window)
+        let (s, window) = (run.s, run.scratchWindow)
         let first = try run.agent()
         let firstSession = try s.found(first.sessionID, "the first session")
         let firstProcess = try s.found(try s.ui.terminal(of: first).foregroundProcessID, "its process")
@@ -101,7 +37,7 @@ extension ScratchScenario {
             try s.check(!s.disk.isRunning(firstProcess), "the old agent's process gone", got: "still running")
             try s.requireTyping(into: agent, in: window)
             try ScenarioCheckFailure.requireEqual(run.scratch.currentSession, agent.sessionID, "the current one")
-            _ = try s.ui.label(ScratchStore.newSessionTitle, in: window, inside: try run.panel())
+            _ = try s.ui.label(ScratchStore.newSessionTitle, in: window, inside: try run.content())
             second = agent
         }
         let agent = try s.found(second, "the new agent")
@@ -129,6 +65,8 @@ extension ScratchScenario {
         }
         await s.shot("new-question", of: window)
 
+        // With the keyboard in the window ⌘J would hide it: only the question holds it now.
+        try await run.windowHasKeyboard(true)
         try await s.step("Press ⌘W over the question: nothing closes") {
             try s.user.press("w", .command, in: window)
         } expect: {
@@ -140,9 +78,23 @@ extension ScratchScenario {
             try s.user.press("j", .command, in: window)
         } expect: {
             _ = try s.ui.requireDialog(newQuestion, in: window)
-            try s.check(run.scratch.isShown, "the window kept", got: "hidden")
             try run.requireOpen()
         }
+
+        try await s.step("Click the red button over the question: nothing closes") {
+            try run.clickRed()
+        } expect: {
+            _ = try s.ui.requireDialog(newQuestion, in: window)
+            try run.requireOpen()
+        }
+
+        try await s.step("Click the Scratch icon on the rail over the question: nothing closes") {
+            try s.user.press(try s.ui.railButton(ScratchStore.name, in: run.window))
+        } expect: {
+            _ = try s.ui.requireDialog(newQuestion, in: window)
+            try run.requireOpen()
+        }
+        try await run.windowHasKeyboard(false)
 
         try await s.step("Click Cancel: the agent goes on") {
             let dialog = try s.ui.requireDialog(newQuestion, in: window)
@@ -155,7 +107,7 @@ extension ScratchScenario {
         }
 
         let typedAfterQuestion = "typed-after-question"
-        try await s.step("Type: it reaches the agent in the panel") {
+        try await s.step("Type: it reaches the agent") {
             s.user.type("\(typedAfterQuestion)\n", in: window)
         } expect: {
             let screen = try s.ui.screen(of: agent)
@@ -168,8 +120,8 @@ extension ScratchScenario {
             _ = try s.ui.requireDialog(newQuestion, in: window)
         }
 
-        try await s.step("Press ⌘↩ over the question: a new session") {
-            try s.user.press("\r", .command, in: window)
+        try await s.step("Press Return over the question: a new session") {
+            s.user.type("\n", in: window)
         } expect: {
             try s.check(s.ui.dialog(newQuestion, in: window) == nil, "the question closed", got: "open")
             let fresh = try run.agent()
@@ -190,7 +142,7 @@ extension ScratchScenario {
     ///   - earlier: The sessions the agent left behind, oldest first.
     /// - Throws: ``ScenarioCheckFailure`` when a step finds something else than it expects.
     static func history(_ run: ScratchRun, earlier: [String]) async throws {
-        let (s, window) = (run.s, run.window)
+        let (s, window) = (run.s, run.scratchWindow)
         let agent = try run.agent()
         let old = try s.found(earlier.first, "a session left behind")
         try await s.prepare("The earliest session has a transcript, as Claude Code writes it") {
@@ -217,7 +169,7 @@ extension ScratchScenario {
             let resumed = try run.agent()
             try s.check(resumed !== agent, "a new agent", got: "the same")
             try ScenarioCheckFailure.requireEqual(resumed.sessionID, old, "its session")
-            _ = try s.ui.label(oldTitle, in: window, inside: try run.panel())
+            _ = try s.ui.label(oldTitle, in: window, inside: try run.content())
             try s.requireTyping(into: resumed, in: window)
         }
         await s.shot("resumed", of: window)
@@ -315,102 +267,55 @@ extension ScratchScenario {
 
     // MARK: - Place and size
 
-    /// A drag of the header moves the panel, a drag of its edge resizes it; both outlive hiding, and a double click
-    /// on the header puts it back.
+    /// The frame the user gives the window outlives hiding; at its smallest all its controls fit.
+    ///
+    /// The frame comes from `prepare`: only the system moves a window.
     static func placeAndSize(_ run: ScratchRun) async throws {
-        let (s, window) = (run.s, run.window)
-        let start = try run.cardFrame()
-        let offset = NSSize(width: -60, height: 40)
-        var moved = NSRect.zero
-        try await s.step("Drag the panel by its header") {
-            try s.user.drag(at: try headerSpot(run), by: offset, in: window)
-        } expect: {
-            let frame = try run.cardFrame()
-            try ScenarioCheckFailure.requireEqual(frame.origin.x, start.origin.x + offset.width, "the panel's left")
-            try ScenarioCheckFailure.requireEqual(frame.origin.y, start.origin.y + offset.height, "the panel's top")
-            try ScenarioCheckFailure.requireEqual(frame.size, start.size, "the panel's size")
-            moved = frame
+        let (s, window) = (run.s, run.scratchWindow)
+        let start = window.frame
+        let frame = NSRect(
+            x: start.minX - 60,
+            y: start.minY - 40,
+            width: start.width - 100,
+            height: start.height - 60
+        )
+        try await s.prepare("The user moves the window and makes it smaller") {
+            window.setFrame(frame, display: true)
         }
-
-        var resized = NSRect.zero
-        try await s.step("Drag the panel's right edge") {
-            let panel = try run.panel().convert(try run.panel().bounds, to: nil)
-            let edge = NSPoint(x: panel.maxX - ScratchRun.gripOverhang, y: panel.midY)
-            try s.user.drag(at: edge, by: NSSize(width: -100, height: 0), in: window)
+        try await s.step("Look at the window: the frame is kept") {
         } expect: {
-            let frame = try run.cardFrame()
-            try ScenarioCheckFailure.requireEqual(frame.width, moved.width - 100, "the panel's width")
-            try ScenarioCheckFailure.requireEqual(frame.origin, moved.origin, "the panel's place")
-            resized = frame
+            try run.requireFrame(frame)
         }
         await s.shot("moved-and-resized", of: window)
 
-        try await s.step("Press ⌘J twice: hidden and back, in the same place at the same size") {
-            try s.user.press("j", .command, in: window)
-            await Task.yield()
-            try s.user.press("j", .command, in: window)
+        try await s.step("Press ⌘W") {
+            try s.user.press("w", .command, in: window)
+        } expect: {
+            try run.requireHidden()
+        }
+        try await s.step("Press ⌘J: in the same place at the same size") {
+            try s.user.press("j", .command, in: run.window)
         } expect: {
             try run.requireOpen()
-            try ScenarioCheckFailure.requireEqual(try run.cardFrame(), resized, "the panel's frame")
-            let saved = try s.found(s.app.store.scratchWindowFrame, "the frame kept for the next launch")
-            try ScenarioCheckFailure.requireEqual(saved.width, resized.width, "the width kept")
+            try run.requireFrame(frame)
+            try s.requireTyping(into: try run.agent(), in: window)
         }
 
-        try await s.step("Drag the panel's top left corner") {
-            let panel = try run.panel().convert(try run.panel().bounds, to: nil)
-            let corner = NSPoint(x: panel.minX + ScratchRun.gripOverhang, y: panel.maxY - ScratchRun.gripOverhang)
-            try s.user.drag(at: corner, by: NSSize(width: 30, height: 20), in: window)
-        } expect: {
-            let frame = try run.cardFrame()
-            try ScenarioCheckFailure.requireEqual(frame.minX, resized.minX + 30, "the panel's left")
-            try ScenarioCheckFailure.requireEqual(frame.minY, resized.minY + 20, "the panel's top")
-            try ScenarioCheckFailure.requireEqual(frame.maxX, resized.maxX, "the panel's right")
-            try ScenarioCheckFailure.requireEqual(frame.maxY, resized.maxY, "the panel's bottom")
-        }
-
-        try await s.step("Double-click the header: the panel goes back to its place") {
-            try s.user.doubleClick(at: try headerSpot(run), in: window)
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(try run.cardFrame(), start, "the panel's frame")
-            try ScenarioCheckFailure.requireEqual(s.app.store.scratchWindowFrame, nil, "the frame kept")
-        }
-
-        try await smallestWindow(run, defaultFrame: start)
-    }
-
-    /// In the smallest window the panel stays inside its limits with all its controls.
-    private static func smallestWindow(_ run: ScratchRun, defaultFrame: NSRect) async throws {
-        let (s, window) = (run.s, run.window)
-        let frameBefore = window.frame
         try await s.useSmallestWindow(window)
-        try await s.step("Look at the panel in the smallest window") {
+        try await s.step("Look at the window at its smallest: the controls whole, the list clear of New") {
         } expect: {
-            let content = try s.found(window.contentView, "the window's content").bounds
-            let card = try run.cardFrame()
-            try s.check(card.maxX <= content.maxX, "the panel inside the window", got: NSStringFromRect(card))
-            try s.check(card.maxY <= content.maxY, "the panel inside the window", got: NSStringFromRect(card))
-            let controls: [NSView] = [try run.hideButton(), try run.newButton(), try run.historyButton()]
+            let controls: [NSView] = [try run.newButton(), try run.historyButton()]
             for control in controls { try UIProbe.requireWhole(control, UIProbe.name(of: control)) }
             let history = try run.historyButton().frame
             try s.check(history.maxX <= (try run.newButton().frame.minX), "the list clear of New", got: "over it")
         }
-        await s.shot("smallest-window", of: window)
+        await s.shot("smallest", of: window)
         try await s.prepare("The user makes the window large again") {
-            window.setFrame(frameBefore, display: true)
-            window.contentView?.layoutSubtreeIfNeeded()
+            window.setFrame(start, display: true)
         }
-        try await s.step("Look at the panel: back in its place") {
+        try await s.step("Look at the window: the frame is kept") {
         } expect: {
-            try ScenarioCheckFailure.requireEqual(try run.cardFrame(), defaultFrame, "the panel's frame")
+            try run.requireFrame(start)
         }
-    }
-
-    /// A point of the panel's header where no control is.
-    private static func headerSpot(_ run: ScratchRun) throws -> NSPoint {
-        let history = try run.historyButton()
-        let panel = try run.panel()
-        let frame = panel.convert(panel.bounds, to: nil)
-        // Past the status at the left, before the controls at the right.
-        return NSPoint(x: frame.minX + frame.width * 0.4, y: history.convert(history.bounds, to: nil).midY)
     }
 }
