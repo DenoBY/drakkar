@@ -24,7 +24,8 @@ enum QuitBusyScenario {
             "⌘Q with two claude tabs busy on your branch: “Quit Drakkar?” fits and lists the place once, "
             + "2 agents, needs you; Cancel keeps the app and both agents running"
     ) { s in
-        let (repo, window, project, claudes) = try await twoClaudeTabs(in: "shop", s: s)
+        let tabs = try await twoClaudeTabs(in: "shop", s: s)
+        let (repo, window, project, claudes) = (tabs.repo, tabs.window, tabs.project, tabs.claudes)
         try await s.prepare("The user gives both claudes a task; the second asks to run Bash") {
             for pane in claudes {
                 s.app.store.handle(
@@ -88,10 +89,16 @@ enum QuitBusyScenario {
         }
     }
 
+    /// An open repository with two claude tabs.
+    struct TwoClaudeTabs {
+        let repo: URL
+        let window: NSWindow
+        let project: ProjectStore
+        let claudes: [PaneModel]
+    }
+
     /// Makes the repository `name`, opens it and starts two claude tabs in it.
-    static func twoClaudeTabs(in name: String, s: ScenarioContext) async throws
-        -> (repo: URL, window: NSWindow, project: ProjectStore, claudes: [PaneModel])
-    {
+    static func twoClaudeTabs(in name: String, s: ScenarioContext) async throws -> TwoClaudeTabs {
         let repo = try await s.prepare("Make the repository \(name) on main") {
             try await s.disk.makeGitRepository(name)
         }
@@ -108,7 +115,7 @@ enum QuitBusyScenario {
                 if claudes.count < count { claudes.append(pane) }
             }
         }
-        return (repo, window, project, claudes)
+        return TwoClaudeTabs(repo: repo, window: window, project: project, claudes: claudes)
     }
 
     /// Presses ⌘Q in the step `title`, then waits for `expect`.

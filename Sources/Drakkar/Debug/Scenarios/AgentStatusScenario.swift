@@ -50,7 +50,8 @@ enum AgentStatusScenario {
             + "for the 3 s monitor its finished background agent a3 armed — 1 agent ● waiting, no Finished; past its "
             + "deadline — done, one Finished"
     ) { s in
-        let (repo, window, project, claudes) = try await QuitBusyScenario.twoClaudeTabs(in: "backend", s: s)
+        let tabs = try await QuitBusyScenario.twoClaudeTabs(in: "backend", s: s)
+        let (repo, window, project, claudes) = (tabs.repo, tabs.window, tabs.project, tabs.claudes)
         let agent = claudes[0]
         let first = try s.found(project.tab(of: agent), "the first claude tab")
         let second = try s.found(project.tab(of: claudes[1]), "the second claude tab")
