@@ -466,8 +466,9 @@ struct WorktreeEventFilterTests {
 
     @Test("A batch refreshes when one event counts or events were dropped")
     func batches() {
-        #expect(filter.refreshScope(for: [event("/repo/.claude/worktrees/agent-a/a"), event("/repo/tmp/other/b")]) == nil)
-        #expect(filter.refreshScope(for: [event("/repo/.claude/worktrees/agent-a/a"), event("/repo/README.md")]) != nil)
+        let ignored = event("/repo/.claude/worktrees/agent-a/a")
+        #expect(filter.refreshScope(for: [ignored, event("/repo/tmp/other/b")]) == nil)
+        #expect(filter.refreshScope(for: [ignored, event("/repo/README.md")]) != nil)
         #expect(filter.refreshScope(for: [event("/repo/.claude/worktrees/agent-a/a", .mustRescan)]) != nil)
         #expect(filter.refreshScope(for: []) != nil)
     }
