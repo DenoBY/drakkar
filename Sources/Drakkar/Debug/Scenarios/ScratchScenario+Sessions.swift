@@ -304,10 +304,7 @@ extension ScratchScenario {
         try await s.useSmallestWindow(window)
         try await s.step("Look at the window at its smallest: the controls whole, the list clear of New") {
         } expect: {
-            let controls: [NSView] = [try run.newButton(), try run.historyButton()]
-            for control in controls { try UIProbe.requireWhole(control, UIProbe.name(of: control)) }
-            let history = try run.historyButton().frame
-            try s.check(history.maxX <= (try run.newButton().frame.minX), "the list clear of New", got: "over it")
+            try run.requireHeaderFits()
         }
         await s.shot("smallest", of: window)
         try await s.prepare("The user makes the window large again") {

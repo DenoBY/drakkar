@@ -153,6 +153,25 @@ struct ScratchRun {
         return try s.found(inside.first, "the list of sessions in the header")
     }
 
+    /// Fails unless a click in the middle of each header control and of the terminal lands in that view.
+    func requireClicksReachControls() throws {
+        let terminal = try s.ui.terminal(of: try agent())
+        let targets: [NSView] = [try newButton(), try historyButton(), terminal]
+        for target in targets {
+            let found = try s.user.viewAt(target.convert(target.bounds, to: nil).center, in: scratchWindow)
+            let name = UIProbe.name(of: target)
+            try s.check(found.isDescendant(of: target), "\(name) under a click", got: "\(type(of: found))")
+        }
+    }
+
+    /// Fails unless the header's controls show whole and the list of sessions stays clear of New.
+    func requireHeaderFits() throws {
+        let controls: [NSView] = [try newButton(), try historyButton()]
+        for control in controls { try UIProbe.requireWhole(control, UIProbe.name(of: control)) }
+        let history = try historyButton().frame
+        try s.check(history.maxX <= (try newButton().frame.minX), "the list clear of New", got: "over it")
+    }
+
     /// Fails unless the header tells `word` next to a dot of `dot`.
     func requireStatus(_ word: String, _ dot: DotStyle) throws {
         let content = try content()

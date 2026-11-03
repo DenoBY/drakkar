@@ -127,13 +127,7 @@ enum ScratchScenario {
 
         try await s.step("Look at what a click finds in the window: each control, the terminal") {
         } expect: {
-            let terminal = try s.ui.terminal(of: try run.agent())
-            let targets: [NSView] = [try run.newButton(), try run.historyButton(), terminal]
-            for target in targets {
-                let found = try s.user.viewAt(target.convert(target.bounds, to: nil).center, in: scratchWindow)
-                let name = UIProbe.name(of: target)
-                try s.check(found.isDescendant(of: target), "\(name) under a click", got: "\(type(of: found))")
-            }
+            try run.requireClicksReachControls()
         }
 
         let record = s.root.url.appending(path: "first-start-arguments")
