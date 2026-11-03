@@ -84,7 +84,7 @@ final class GitLogPanel: FlippedView {
     /// The branches picked in the tree, for its right-click menu.
     private var selection = BranchTreeSelection()
     /// The Branch filter the selection last followed: a filter set anywhere picks its branch in the tree.
-    private var followedFilter: BranchTree.Pick?
+    private var followedFilter: [LogBranch] = []
     private var loop: ObservationLoop?
     private var sizeLoop: ObservationLoop?
     private var gitSignature: String?
@@ -151,6 +151,7 @@ final class GitLogPanel: FlippedView {
         treeScroll.documentView = tree
         tableScroll.documentView = table
         tree.onClickBranch = { [weak self] row, modifiers in self?.click(row, modifiers: modifiers) }
+        tree.onDoubleClickBranch = { [weak self] row in self?.doubleClick(row) }
         tree.onMenu = { [weak self] row in self?.showMenu(of: row) }
         tree.onToggleGroup = { [weak self] group in
             guard let self else { return }
@@ -169,7 +170,7 @@ final class GitLogPanel: FlippedView {
             bar.addSubview(chip)
         }
         projectChip.onClear = { [weak self] in self?.store.filters.projects = [] }
-        branchChip.onClear = { [weak self] in self?.pickBranch(nil, in: nil) }
+        branchChip.onClear = { [weak self] in self?.store.filters.branches = [] }
         userChip.onClear = { [weak self] in self?.store.filters.author = nil }
         dateChip.onClear = { [weak self] in self?.store.filters.date = nil }
         pathsChip.onClear = { [weak self] in self?.store.filters.paths = [] }
@@ -328,8 +329,7 @@ final class GitLogPanel: FlippedView {
         tree.show(rows: isMultiRepo ? projectTreeRows() : treeRows(), selected: selection.keys)
         projectChip.isHidden = !isMultiRepo
         projectChip.show(value: Self.projectsName(filters.projects), isOpen: openChip === projectChip)
-        let branch = filters.branch.map { name in filters.branchProject.map { "\(name) · \($0)" } ?? name }
-        branchChip.show(value: branch, isOpen: openChip === branchChip)
+        branchChip.show(value: Self.branchesName(filters.branches), isOpen: openChip === branchChip)
         userChip.show(value: filters.author, isOpen: openChip === userChip)
         dateChip.show(value: filters.date.map(Self.dateName), isOpen: openChip === dateChip)
         let paths = filters.paths
@@ -614,21 +614,29 @@ final class GitLogPanel: FlippedView {
         return row
     }
 
-    /// A click on a branch row: picks one branch and filters, ⇧ picks a range, ⌘ adds or removes one.
+    /// A click on a branch row: picks one branch, ⇧ picks a range, ⌘ adds or removes one.
     ///
-    /// A plain click filters the log by the branch, or clears the filter when the log is filtered by it already;
-    /// ⇧ picks the range from the last branch clicked. ⇧ and ⌘ leave the log as it is: picking several is for
-    /// Delete.
+    /// ⇧ picks the range from the last branch clicked. Every click leaves the log as it is: a double-click filters.
     private func click(_ row: BranchTree.Row, modifiers: NSEvent.ModifierFlags) {
-        guard let key = row.key, let ref = row.ref else { return }
+        guard let key = row.key else { return }
         if modifiers.contains(.shift), selection.anchor != nil {
             selection.extend(to: key, shown: tree.shownBranches)
         } else if modifiers.contains(.command) {
             selection.toggle(key)
         } else {
             selection.pick(key)
-            toggleBranch(BranchTree.Pick(ref: ref, project: row.project))
         }
+        render()
+    }
+
+    /// A double-click on a branch row: adds the branch to the Branch filter and leaves it picked alone.
+    ///
+    /// The selection stays on the row, even when the filter holds the branch for every project.
+    private func doubleClick(_ row: BranchTree.Row) {
+        guard let key = row.key, let ref = row.ref else { return }
+        selection.pick(key)
+        store.addBranch(LogBranch(ref: ref, project: row.project))
+        followedFilter = store.filters.branches
         render()
     }
 
@@ -651,10 +659,12 @@ final class GitLogPanel: FlippedView {
 
     /// Picks the branch of a Branch filter set anywhere, as the Branch chip or Show in Git log, and drops the
     /// picked branches gone from the repositories after a reload.
+    ///
+    /// A filter of several leaves the picks alone: picked, its branches would leave the menu Delete on them all.
     private func updateSelection() {
         guard !store.isLoading else { return }
         let filters = store.filters
-        let filter = filters.branch.map { BranchTree.Pick(ref: $0, project: filters.branchProject) }
+        let filter = filters.branches
         let names: [String?] = store.isMultiRepo ? store.projects.map(\.name) : [nil]
         var existing: Set<BranchKey> = []
         var filtered: [BranchKey] = []
@@ -662,33 +672,24 @@ final class GitLogPanel: FlippedView {
             for ref in store.refs(of: name) where ref.kind != .tag {
                 let key = BranchKey(project: name, ref: ref.fullName)
                 existing.insert(key)
-                if let filter, ref.name == filter.ref, filter.project == nil || filter.project == name {
-                    filtered.append(key)
-                }
+                if filters.contains(LogBranch(ref: ref.name, project: name)) { filtered.append(key) }
             }
         }
         selection.keep(only: existing)
         // A filter by a tag, or by a branch not read yet, is followed once its branch shows.
-        guard filter != followedFilter, filter == nil || !filtered.isEmpty else { return }
+        guard filter != followedFilter, filter.isEmpty || !filtered.isEmpty else { return }
         followedFilter = filter
-        guard let first = filtered.first else { return }
+        guard filter.count == 1, let first = filtered.first else { return }
         selection.pick(first)
         for key in filtered.dropFirst() { selection.toggle(key) }
     }
 
-    /// Filters by the branch clicked in the tree, or clears the filter when it is the branch filtered by.
-    private func toggleBranch(_ pick: BranchTree.Pick) {
-        let filters = store.filters
-        let isPicked = filters.branch == pick.ref && filters.branchProject == pick.project
-        pickBranch(isPicked ? nil : pick.ref, in: isPicked ? nil : pick.project)
-    }
-
-    /// Sets the Branch filter in one go: a branch of one project, or in each project that has it.
-    private func pickBranch(_ ref: String?, in project: String?) {
-        var filters = store.filters
-        filters.branch = ref
-        filters.branchProject = project
-        store.filters = filters
+    /// The Branch chip's value: none for all branches, the one branch with its project, the first of several and
+    /// how many more.
+    private static func branchesName(_ branches: [LogBranch]) -> String? {
+        guard let first = branches.first else { return nil }
+        let name = first.project.map { "\(first.ref) · \($0)" } ?? first.ref
+        return branches.count == 1 ? name : "\(name) +\(branches.count - 1)"
     }
 
     /// The Project chip's value: none for all projects, the name of one, how many of several.
@@ -756,16 +757,16 @@ final class GitLogPanel: FlippedView {
     }
 
     private func branchContent(_ query: String) -> PopoverContent {
-        let current = store.filters.branch
+        let filters = store.filters
         var rows: [PopoverRow] = [
             .option(
                 title: "All branches",
                 icon: .list,
                 iconColor: Theme.Color.textMuted,
                 note: nil,
-                isOn: current == nil
+                isOn: filters.branches.isEmpty
             ) { [weak self] in
-                self?.pickBranch(nil, in: nil)
+                self?.store.filters.branches = []
             },
             .divider,
         ]
@@ -786,8 +787,8 @@ final class GitLogPanel: FlippedView {
                             favourite: favourite
                         ),
                         note: nil,
-                        isOn: current == ref.name
-                    ) { [weak self] in self?.pickBranch(ref.name, in: nil) }
+                        isOn: filters.contains(LogBranch(ref: ref.name))
+                    ) { [weak self] in self?.store.chooseBranch(LogBranch(ref: ref.name)) }
                 )
             }
         }
@@ -830,9 +831,9 @@ final class GitLogPanel: FlippedView {
                 icon: .list,
                 iconColor: Theme.Color.textMuted,
                 note: nil,
-                isOn: filters.branch == nil
+                isOn: filters.branches.isEmpty
             ) { [weak self] in
-                self?.pickBranch(nil, in: nil)
+                self?.store.filters.branches = []
             }
         ]
         let kinds: [Ref.Kind] = [.local, .remote, .tag]
@@ -845,7 +846,8 @@ final class GitLogPanel: FlippedView {
             rows.append(.label(name.uppercased()))
             for ref in refs {
                 let favourite = owner?.isFavourite(ref) ?? false
-                let isOn = filters.branch == ref.name && (filters.branchProject ?? name) == name
+                let branch = LogBranch(ref: ref.name, project: name)
+                let isOn = filters.contains(branch)
                 rows.append(
                     .option(
                         title: ref.name,
@@ -857,7 +859,7 @@ final class GitLogPanel: FlippedView {
                         ),
                         note: nil,
                         isOn: isOn
-                    ) { [weak self] in self?.pickBranch(ref.name, in: name) }
+                    ) { [weak self] in self?.store.chooseBranch(branch) }
                 )
             }
         }
@@ -1258,13 +1260,13 @@ extension GitLogPanel: NSTextFieldDelegate {
     }
 }
 
-/// The branches column: Local and Remote, folders, branches; a click filters the log.
+/// The branches column: Local and Remote, folders, branches; a click picks a branch, a double-click filters the log.
 package final class BranchTree: FlippedView {
     struct Row: Equatable {
         var title: String
         var depth: Int
         var icon: GitIcon?
-        /// The ref a click filters by.
+        /// The ref a double-click filters by.
         var ref: String?
         /// The project of a folder of several repositories the ref is of.
         var project: String?
@@ -1287,14 +1289,10 @@ package final class BranchTree: FlippedView {
         }
     }
 
-    /// What a click on a branch row filters by: the ref, of one project or of each that has it.
-    struct Pick: Equatable {
-        var ref: String
-        var project: String?
-    }
-
     /// A click on a branch row, with the ⇧ and ⌘ it was made with.
     var onClickBranch: ((Row, NSEvent.ModifierFlags) -> Void)?
+    /// The second click of a double-click on a branch row, made without ⇧ and ⌘; the first came as a click.
+    var onDoubleClickBranch: ((Row) -> Void)?
     var onToggleGroup: ((String) -> Void)?
     /// A right click on a branch row.
     var onMenu: ((Row) -> Void)?
@@ -1316,18 +1314,33 @@ package final class BranchTree: FlippedView {
         return (chevron, chevron + LogPanelMetrics.treeIcon + DesignTokens.Space.s6)
     }
 
+    /// The corners each row rounds: selected rows next to each other read as one block, rounded at its ends.
+    static func selectionCorners(_ selected: [Bool]) -> [CACornerMask] {
+        selected.indices.map { index in
+            guard selected[index] else { return .all }
+            var corners = CACornerMask.all
+            if index > 0, selected[index - 1] { corners.subtract(.top) }
+            if index < selected.count - 1, selected[index + 1] { corners.subtract(.bottom) }
+            return corners
+        }
+    }
+
     func show(rows: [Row], selected: Set<BranchKey>) {
         // The panel renders on every key typed in its search; the branches rarely change.
         if let shown, shown.rows == rows, shown.selected == selected { return }
         shown = (rows, selected)
         views.forEach { $0.removeFromSuperview() }
-        views = rows.map { row in
-            let view = TreeRowView(row: row, isSelected: row.key.map(selected.contains) ?? false)
+        let picked = rows.map { row in row.key.map(selected.contains) ?? false }
+        let corners = Self.selectionCorners(picked)
+        views = rows.indices.map { index in
+            let row = rows[index]
+            let view = TreeRowView(row: row, isSelected: picked[index], corners: corners[index])
             view.onPress = { [weak self] modifiers in
                 if let group = row.group { self?.onToggleGroup?(group) }
                 if row.key != nil { self?.onClickBranch?(row, modifiers) }
             }
             if row.branch != nil {
+                view.onDoubleClick = { [weak self] in self?.onDoubleClickBranch?(row) }
                 view.onMenu = { [weak self] in self?.onMenu?(row) }
             }
             addSubview(view)
@@ -1351,8 +1364,8 @@ package final class BranchTree: FlippedView {
     }
 }
 
-/// The branches picked in the tree for Delete, apart from the Branch filter: a click picks one and filters, a
-/// ⇧-click picks a range and a ⌘-click adds or removes one without touching the log.
+/// The branches picked in the tree for Delete, apart from the Branch filter: a click picks one, a ⇧-click picks a
+/// range and a ⌘-click adds or removes one, all without touching the log.
 ///
 /// Kept as branches rather than rows: the rows are built again on every reload and every fold.
 struct BranchTreeSelection: Equatable {
@@ -1402,6 +1415,8 @@ private final class TreeRowView: ClickableSurface {
     var onPress: ((NSEvent.ModifierFlags) -> Void)? {
         didSet { onClick = onPress.map { press in { press([]) } } }
     }
+    /// The second click of a double-click made without ⇧ and ⌘; without it, every click is a press.
+    var onDoubleClick: (() -> Void)?
     /// A right click, or a ⌃-click.
     var onMenu: (() -> Void)?
     private let row: BranchTree.Row
@@ -1409,7 +1424,7 @@ private final class TreeRowView: ClickableSurface {
     private let icon: GitIconView?
     private let title: TextLabel
     private let detail: TextLabel?
-    /// The ⌃-click opened the menu; its mouse-up must not filter.
+    /// The ⌃-click opened the menu; its mouse-up must not count as a click.
     private var isMenuClick = false
     private let isSelected: Bool
     /// The pointer is over the row: a fainter fill than the selected rows'.
@@ -1418,7 +1433,7 @@ private final class TreeRowView: ClickableSurface {
     }
     private var hoverArea: NSTrackingArea?
 
-    init(row: BranchTree.Row, isSelected: Bool) {
+    init(row: BranchTree.Row, isSelected: Bool, corners: CACornerMask) {
         self.isSelected = isSelected
         self.row = row
         chevron =
@@ -1440,6 +1455,7 @@ private final class TreeRowView: ClickableSurface {
             background: isSelected ? Theme.Color.surfaceSelected : nil,
             cornerRadius: DesignTokens.Radius.sm
         )
+        roundedCorners = corners
         if let chevron { addSubview(chevron) }
         if let icon { addSubview(icon) }
         addSubview(title)
@@ -1510,7 +1526,12 @@ private final class TreeRowView: ClickableSurface {
             isMenuClick = false
             return
         }
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { onPress?(event.modifierFlags) }
+        guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        if event.clickCount == 2, event.modifierFlags.isDisjoint(with: [.shift, .command]), let onDoubleClick {
+            onDoubleClick()
+        } else {
+            onPress?(event.modifierFlags)
+        }
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -1559,7 +1580,8 @@ extension TreeRowView: NSViewToolTipOwner {
         userData data: UnsafeMutableRawPointer?
     ) -> String {
         guard let ref = row.ref else { return "" }
-        return row.project.map { "Show commits of \(ref) in \($0)" } ?? "Show commits of \(ref)"
+        return row.project.map { "Double-click to show commits of \(ref) in \($0)" }
+            ?? "Double-click to show commits of \(ref)"
     }
 }
 

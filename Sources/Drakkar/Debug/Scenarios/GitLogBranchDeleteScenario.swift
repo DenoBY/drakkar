@@ -4,8 +4,8 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Branches of the Git log's tree picked and deleted: a click filters the log, ⇧ and ⌘ pick more branches and
-/// leave the log as it is; the right-click menu deletes the merged ones at once, keeping main, and Undo brings
+/// Branches of the Git log's tree picked and deleted: a click picks one, ⇧ and ⌘ pick more, all leaving the log as
+/// it is, and a double-click filters; the right-click menu deletes the merged ones at once, keeping main, and Undo brings
 /// them back with their upstream; a branch with work of its own and its origin branch go after the question, on
 /// the remote too.
 ///
@@ -34,7 +34,7 @@ enum GitLogBranchDeleteScenario {
             "Sources/DrakkarServices/Git/CLIGitClient+Branches.swift",
         ).adding(Scenarios.notices),
         summary:
-            "Git log branches: click filters, ⇧ and ⌘ pick without filtering; Delete 2 branches with 1 kept, Undo "
+            "Git log branches: click, ⇧ and ⌘ pick without filtering, double-click filters; Delete 2 branches with 1 kept, Undo "
             + "brings them back with their upstream; an unmerged branch and its origin branch go after Delete "
             + "anyway, on the bare remote too"
     ) { s in
@@ -82,8 +82,17 @@ enum GitLogBranchDeleteScenario {
         try await s.step("Click \(cleanup) in the branch tree") {
             try s.user.press(try treeRow(cleanup, in: window, s: s))
         } expect: {
+            try requireFilter(nil, in: window, s: s)
+            try requirePicked([cleanup], in: window, s: s)
+        }
+
+        try await s.step("Double-click \(cleanup)") {
+            try GitLogFiltersScenario.doubleClick(cleanup, in: window, s: s)
+        } expect: {
             try requireFilter(cleanup, in: window, s: s)
             try requirePicked([cleanup], in: window, s: s)
+            let rows = try commits(in: window, s: s)
+            try s.check(!rows.map(\.name).contains(couponsCommit), "the log on \(cleanup)", got: names(rows))
         }
         let filtered = try commits(in: window, s: s).map(\.name)
 
@@ -155,8 +164,8 @@ enum GitLogBranchDeleteScenario {
             _ = try treeRow("origin/\(coupons)", in: window, s: s)
         }
 
-        try await s.step("Click \(coupons)") {
-            try s.user.press(try treeRow(coupons, in: window, s: s))
+        try await s.step("Double-click \(coupons)") {
+            try GitLogFiltersScenario.doubleClick(coupons, in: window, s: s)
         } expect: {
             try requireFilter(coupons, in: window, s: s)
             try requirePicked([coupons], in: window, s: s)
@@ -264,7 +273,7 @@ enum GitLogBranchDeleteScenario {
     }
 
     /// Fails unless the branches picked in the tree, drawn selected, are `names`.
-    private static func requirePicked(_ names: Set<String>, in window: NSWindow, s: ScenarioContext) throws {
+    static func requirePicked(_ names: Set<String>, in window: NSWindow, s: ScenarioContext) throws {
         let rows = try treeRows(in: window, s: s)
         let picked = rows.filter { ($0.row as? Surface)?.background == Theme.Color.surfaceSelected }.map(\.name)
         try s.check(
@@ -275,7 +284,7 @@ enum GitLogBranchDeleteScenario {
     }
 
     /// Fails unless the Branch filter shows `branch`, or no branch for `nil`.
-    private static func requireFilter(_ branch: String?, in window: NSWindow, s: ScenarioContext) throws {
+    static func requireFilter(_ branch: String?, in window: NSWindow, s: ScenarioContext) throws {
         let chip = try s.found(
             s.ui.views(in: window).lazy.compactMap { $0 as? FilterChip }.first { $0.name == "Branch" },
             "the Branch filter"

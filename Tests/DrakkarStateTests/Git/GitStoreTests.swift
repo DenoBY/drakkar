@@ -227,7 +227,7 @@ struct GitLogQueryTests {
     @Test("Filters become the git log query; text stays out of it")
     func query() {
         var filters = LogFilters()
-        filters.branch = "main"
+        filters.branches = [LogBranch(ref: "main")]
         filters.author = "anna"
         filters.paths = ["docs/"]
         filters.text = "fix"

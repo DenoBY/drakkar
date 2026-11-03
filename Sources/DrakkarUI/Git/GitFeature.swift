@@ -214,7 +214,7 @@ package final class GitFeature {
         }
         if case .branch(let branch) = focus {
             var filters = LogFilters()
-            filters.branch = branch
+            filters.branches = [LogBranch(ref: branch)]
             var gitSide = log.filters
             gitSide.text = ""
             log.filters = filters
@@ -606,9 +606,8 @@ package final class GitFeature {
             guard let self, let project else { return }
             let log = self.state(of: project).log
             var filters = log.filters
-            filters.branch = ref.name
             // In a folder of several, the branch of this project, not of each one that has it.
-            filters.branchProject = project.repositoryName
+            filters.branches = [LogBranch(ref: ref.name, project: project.repositoryName)]
             log.filters = filters
             self.showLog(project)
         }

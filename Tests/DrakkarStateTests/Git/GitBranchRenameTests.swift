@@ -400,11 +400,11 @@ struct GitBranchRenameTests {
             project.toggleFavourite(try #require(log.refs.first { $0.name == name }))
         }
         var filters = LogFilters()
-        filters.branch = "feature/a"
+        filters.branches = [LogBranch(ref: "feature/a"), LogBranch(ref: "main")]
         log.filters = filters
 
         _ = try await log.renameBranch(Self.local("feature/a"), to: "feature/b", onOrigin: true)
-        #expect(log.filters.branch == "feature/b")
+        #expect(log.filters.branches == [LogBranch(ref: "feature/b"), LogBranch(ref: "main")])
         #expect(project.branchFavourites.starred == ["refs/heads/feature/b", "refs/remotes/origin/feature/b"])
         let renamed = try #require(log.refs.first { $0.name == "feature/b" })
         #expect(project.isFavourite(renamed))

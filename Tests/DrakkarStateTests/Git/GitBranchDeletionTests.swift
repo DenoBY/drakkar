@@ -119,7 +119,7 @@ struct GitBranchDeletionTests {
         let escape = try #require(log.refs.first { $0.name == "feature/escape-fields" })
         project.toggleFavourite(escape)
         var filters = LogFilters()
-        filters.branch = "feature/escape-fields"
+        filters.branches = [LogBranch(ref: "feature/escape-fields")]
         log.filters = filters
         #expect(await eventually { log.commits.first?.subject == "escape 2" })
         let tips = try await disk.git(
@@ -133,7 +133,7 @@ struct GitBranchDeletionTests {
         #expect(result.deleted.count == 6)
         #expect(result.failures.isEmpty)
         #expect(result.keptLine == "Kept: main — current branch, worktree-wf_2586755e — checked out in a worktree")
-        #expect(log.filters.branch == nil)
+        #expect(log.filters.branches.isEmpty)
         let left = try await disk.git("for-each-ref", "--format=%(refname:short)", "refs/heads", in: repo)
         #expect(left.split(separator: "\n") == ["main", "worktree-wf_2586755e"])
         let onOrigin = try await disk.git("for-each-ref", "--format=%(refname:short)", "refs/heads", in: fixture.remote)
