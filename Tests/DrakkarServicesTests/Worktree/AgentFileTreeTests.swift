@@ -96,22 +96,4 @@ struct AgentFileTreeTests {
         }
         #expect(try String(contentsOf: file, encoding: .utf8) == "locked\n")
     }
-
-    @Test("One path reads only when it and every folder above it do; one that is not there reads")
-    func isReadable() throws {
-        let folder = try TempFolder()
-        try folder.write("skill\n", to: ".claude/skills/build/SKILL.md")
-        try folder.write("open\n", to: ".claude/agents/open.md")
-        #expect(AgentFileTree.isReadable(".claude/skills/build/SKILL.md", in: folder.url))
-        #expect(AgentFileTree.isReadable(".claude/agents/missing.md", in: folder.url))
-        try Self.with(0, at: ".claude/agents/open.md", in: folder) {
-            #expect(!AgentFileTree.isReadable(".claude/agents/open.md", in: folder.url))
-        }
-        for mode: mode_t in [0, 0o644, 0o311] {
-            try Self.with(mode, at: ".claude/skills/build", in: folder) {
-                #expect(!AgentFileTree.isReadable(".claude/skills/build/SKILL.md", in: folder.url))
-                #expect(!AgentFileTree.isReadable(".claude/skills/build/missing.md", in: folder.url))
-            }
-        }
-    }
 }

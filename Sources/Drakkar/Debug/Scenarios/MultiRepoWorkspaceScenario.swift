@@ -51,6 +51,8 @@ enum MultiRepoWorkspaceScenario {
             "Sources/DrakkarServices/Worktree/GitWorktreeManager+Ports.swift",
             "Sources/Drakkar/Debug/Scenarios/MultiRepoWorkspaceScenario+Setup.swift",
             "Scripts/fake-claude.sh",
+            "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario.swift",
+            "Sources/Drakkar/Debug/Scenarios/AgentCopiesScenario.swift",
         ).adding(Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "A folder of api and web: ⌘N checks both, web's Based on menu lists main from the main folder and "
@@ -145,18 +147,7 @@ enum MultiRepoWorkspaceScenario {
             try s.check(texts.contains("develop"), "web based on develop", got: texts.joined(separator: " | "))
         }
 
-        try await s.step("Type \(name) as the branch name") {
-            let dialog = try s.ui.requireDialog(title, in: window)
-            let field = try s.found(
-                UIProbe.subtree(dialog).compactMap { $0 as? FieldBox }.first,
-                "the branch name field"
-            )
-            try s.user.focus(field.field)
-            s.user.type(name, in: window)
-        } expect: {
-            let dialog = try s.ui.requireDialog(title, in: window)
-            let create = try s.ui.button("Create workspace", in: window, inside: dialog)
-            try s.check(create.isEnabled, "Create workspace on", got: "off")
+        try await typeBranchName(name, title: title, in: window, s: s) { dialog in
             let texts = UIProbe.subtree(dialog).compactMap { ($0 as? NSTextField)?.stringValue }
             try s.check(
                 texts.contains { $0.hasPrefix("Each checked project gets a worktree on ") && $0.contains("/\(name) ") },
@@ -361,7 +352,7 @@ enum MultiRepoWorkspaceScenario {
         }
     }
 
-    /// Runs the app's `worktree-create` with the environment of `pane` and the input Claude Code gives it.
+    /// Runs the app's `worktree-create` as a subagent of `pane` would.
     ///
     /// - Returns: The path the hook printed.
     private static func runCreateHook(
@@ -370,26 +361,13 @@ enum MultiRepoWorkspaceScenario {
         session: String,
         s: ScenarioContext
     ) async throws -> URL {
-        let support = AppSupportFolder(url: s.root.url.appending(path: "support", directoryHint: .isDirectory))
-        let environment = try s.found(pane.command?.environment, "the claude pane's environment")
-        let input = try JSONSerialization.data(withJSONObject: [
-            "session_id": session, "cwd": folder.path(percentEncoded: false),
-            "hook_event_name": "WorktreeCreate", "name": copyName,
-        ])
-        var request = ProcessRequest(
-            executable: WorktreeHooks.paths(in: support).create.path(percentEncoded: false),
-            currentDirectory: folder,
-            environment: environment,
-            input: input,
-            timeout: .seconds(120)
+        let result = try await AgentCopiesScenario.runWorktreeCreate(
+            for: pane,
+            in: folder,
+            session: session,
+            name: copyName,
+            s: s
         )
-        // Only the pane's own: a Drakkar the scenarios run from may have put its variables in the app's.
-        request.removedEnvironment = Set(
-            ProcessInfo.processInfo.environment.keys.filter {
-                ($0.hasPrefix("DRAKKAR_") || $0 == "PORT") && environment[$0] == nil
-            }
-        )
-        let result = try await SystemProcessRunner().run(request)
         guard result.succeeded else {
             throw ScenarioCheckFailure(expected: "worktree-create to make \(copyName)", actual: result.stderrText)
         }
@@ -486,6 +464,31 @@ enum MultiRepoWorkspaceScenario {
 
     // MARK: - Looking
 
+    /// Types `name` into the form `title`: Create workspace goes on; `typed` says what else the form shows.
+    static func typeBranchName(
+        _ name: String,
+        title: String,
+        in window: NSWindow,
+        s: ScenarioContext,
+        typed: (DialogView) throws -> Void
+    ) async throws {
+        try await s.step("Type \(name) as the branch name") {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            let field = try s.found(
+                UIProbe.subtree(dialog).compactMap { $0 as? FieldBox }.first,
+                "the branch name field"
+            )
+            try s.user.focus(field.field)
+            s.user.type(name, in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            let create = try s.ui.button("Create workspace", in: window, inside: dialog)
+            try s.check(create.isEnabled, "Create workspace on", got: "off")
+            try typed(dialog)
+        }
+    }
+
+    /// The project row `name` of the New workspace form: a checkbox VoiceOver reads by the project's name.
     static func projectRow(_ name: String, in dialog: DialogView, s: ScenarioContext) throws -> NSView {
         try s.found(
             UIProbe.subtree(dialog).first { $0.accessibilityRole() == .checkBox && $0.accessibilityLabel() == name },

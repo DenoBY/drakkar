@@ -311,7 +311,9 @@ struct RowMenuEndToEndTests {
         project = try #require(disk.app.project(at: repo))
         #expect(project.tabs.isEmpty)
         #expect(project.activeTab == nil)
-        let restored = try #require(project.listedWorkspace(at: workspace.path))
+        let restored = try #require(
+            project.workspaces.first { $0.path.standardizedFileURL == workspace.path.standardizedFileURL }
+        )
         #expect(project.tab(for: restored) == nil)
 
         disk.app.closeProject(project)
@@ -324,7 +326,9 @@ struct RowMenuEndToEndTests {
         project = try #require(disk.app.project(at: repo))
         #expect(project.tabs.map { $0.orderedPanes.map(\.kind) } == [[.shell]])
         #expect(project.tabs.first?.workspacePath == project.main.path)
-        let again = try #require(project.listedWorkspace(at: workspace.path))
+        let again = try #require(
+            project.workspaces.first { $0.path.standardizedFileURL == workspace.path.standardizedFileURL }
+        )
         #expect(project.tab(for: again) == nil)
         let menu = try #require(await project.clickRow(again, now: now))
         #expect(menu.sessions.map(\.id) == ["ws"])

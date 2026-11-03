@@ -152,22 +152,12 @@ struct BranchDeletionDialog {
     private static func text(of group: BranchDeletionQuestion.Group) -> NSAttributedString {
         let sans = DesignTokens.Text.small.nsFont
         let mono = DesignTokens.Text.code.resized(to: BranchDeletionMetrics.listFont)
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.paragraphSpacing = BranchDeletionMetrics.lineGap
-        let text = NSMutableAttributedString()
-        func append(_ string: String, _ font: NSFont, _ color: RGBA) {
-            text.append(
-                NSAttributedString(
-                    string: string,
-                    attributes: [.font: font, .foregroundColor: color.nsColor, .paragraphStyle: paragraph]
-                )
-            )
-        }
-        append(group.header, sans, Theme.Color.textMuted)
+        let text = RichText(lineGap: BranchDeletionMetrics.lineGap)
+        text.add(group.header, sans, Theme.Color.textMuted)
         for line in group.lines {
-            append("\n" + line.name, mono, Theme.Color.textBody)
-            if let word = line.word { append("  " + word, sans, Theme.Color.textMuted) }
+            text.add("\n" + line.name, mono, Theme.Color.textBody)
+            if let word = line.word { text.add("  " + word, sans, Theme.Color.textMuted) }
         }
-        return text
+        return text.value
     }
 }

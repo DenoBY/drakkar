@@ -230,15 +230,7 @@ package final class ReviewCoordinator {
         } else if upToDate {
             push.isEnabled = false
         }
-        let entries: [MenuEntry] = [.item(merge), .divider, .item(push), .item(pullRequest)]
-        let menu = PopupMenu(entries, width: ReviewMetrics.endMenuWidth)
-        let rect = anchor.convert(anchor.bounds, to: nil)
-        let height = ReviewMetrics.menuPadding * 2 + Metrics.menuRowHeight * 3 + ReviewMetrics.menuDivider
-        let top = NSPoint(x: rect.maxX - ReviewMetrics.endMenuWidth, y: rect.maxY + ReviewMetrics.endMenuGap + height)
-        if let split = anchor as? FooterSplitButton { split.more.isOn = true }
-        menu.show(in: window, anchor: nil, placement: .at(top)) {
-            (anchor as? FooterSplitButton)?.more.isOn = false
-        }
+        showEndMenu(merge: merge, push: push, pullRequest: pullRequest, anchor: anchor, window: window)
     }
 
     /// Merge N projects… / Push branch / Push and create N PRs… of a workspace of several repositories.
@@ -272,6 +264,11 @@ package final class ReviewCoordinator {
             pullRequest.note = block.note
             pullRequest.hint = block.reason
         }
+        showEndMenu(merge: merge, push: push, pullRequest: pullRequest, anchor: anchor, window: window)
+    }
+
+    /// Opens the end menu above `anchor`, its right edge on the anchor's.
+    private func showEndMenu(merge: MenuItem, push: MenuItem, pullRequest: MenuItem, anchor: NSView, window: NSWindow) {
         let entries: [MenuEntry] = [.item(merge), .divider, .item(push), .item(pullRequest)]
         let menu = PopupMenu(entries, width: ReviewMetrics.endMenuWidth)
         let rect = anchor.convert(anchor.bounds, to: nil)

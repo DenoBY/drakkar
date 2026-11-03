@@ -17,20 +17,6 @@ extension Settings {
         case keymap
     }
 
-    /// A key named after an agent, such as `claudePath`.
-    struct AgentKey: CodingKey {
-        var stringValue: String
-        var intValue: Int? { nil }
-
-        init(stringValue: String) {
-            self.stringValue = stringValue
-        }
-
-        init?(intValue: Int) {
-            nil
-        }
-    }
-
     /// The key of an agent's program path in the settings file: `claudePath`.
     package static func pathKey(of agent: AgentKind) -> String {
         agent.rawValue + "Path"
@@ -108,14 +94,14 @@ extension Settings {
         values.update(&updateReferencesOnRename, .updateReferencesOnRename)
         values.update(&shortcutsFollowKeyPosition, .shortcutsFollowKeyPosition)
         values.update(&keymap, .keymap)
-        let agentValues = try decoder.container(keyedBy: AgentKey.self)
+        let agentValues = try decoder.container(keyedBy: AnyKey.self)
         for agent in AgentKind.agents {
             // An explicit `null` reads as absent: the agent is looked up, and its line not chosen yet.
-            let pathKey = AgentKey(stringValue: Self.pathKey(of: agent))
+            let pathKey = AnyKey(stringValue: Self.pathKey(of: agent))
             if let path = try? agentValues.decodeIfPresent(String.self, forKey: pathKey) {
                 agentPaths[agent] = path
             }
-            let modeKey = AgentKey(stringValue: Self.statusLineKey(of: agent))
+            let modeKey = AnyKey(stringValue: Self.statusLineKey(of: agent))
             if let mode = try? agentValues.decodeIfPresent(StatusLineMode.self, forKey: modeKey) {
                 statusLines[agent] = mode
             }
@@ -156,12 +142,12 @@ extension Settings {
         try values.encode(updateReferencesOnRename, forKey: .updateReferencesOnRename)
         try values.encode(shortcutsFollowKeyPosition, forKey: .shortcutsFollowKeyPosition)
         try values.encode(keymap, forKey: .keymap)
-        var agentValues = encoder.container(keyedBy: AgentKey.self)
+        var agentValues = encoder.container(keyedBy: AnyKey.self)
         for agent in AgentKind.agents {
-            try agentValues.encodeIfPresent(agentPaths[agent], forKey: AgentKey(stringValue: Self.pathKey(of: agent)))
+            try agentValues.encodeIfPresent(agentPaths[agent], forKey: AnyKey(stringValue: Self.pathKey(of: agent)))
             try agentValues.encodeIfPresent(
                 statusLines[agent],
-                forKey: AgentKey(stringValue: Self.statusLineKey(of: agent))
+                forKey: AnyKey(stringValue: Self.statusLineKey(of: agent))
             )
         }
     }

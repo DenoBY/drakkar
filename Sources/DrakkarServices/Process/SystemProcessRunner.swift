@@ -275,6 +275,8 @@ private final class RunningProcess: Sendable {
             pipe.readabilityHandler = nil
         }
         state.withLock { $0.finished = true }
+        // Breaks the process → handler → self cycle, which would keep the pipes open.
+        process.terminationHandler = nil
         if let script { ScriptFile.remove(script) }
         continuation.finish(
             throwing: ProcessError.launchFailed(executable: name, reason: error.localizedDescription)

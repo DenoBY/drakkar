@@ -151,15 +151,6 @@ package nonisolated enum DiffRowBuilder {
         return isFinal ? resolveCutMarkers(rows) : rows
     }
 
-    /// The `@@` line git prints for a hunk, counts of 1 left out the way git does.
-    package static func headerText(_ hunk: Hunk) -> String {
-        func range(_ start: Int, _ count: Int) -> String {
-            count == 1 ? "\(start)" : "\(start),\(count)"
-        }
-        let ranges = "@@ -\(range(hunk.oldStart, hunk.oldCount)) +\(range(hunk.newStart, hunk.newCount)) @@"
-        return hunk.header.isEmpty ? ranges : ranges + " " + hunk.header
-    }
-
     /// Indices of rows where a block of changes starts, for `[` and `]`.
     package static func blockStarts(_ rows: [DiffRow]) -> [Int] {
         var starts: [Int] = []

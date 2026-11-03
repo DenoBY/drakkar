@@ -414,14 +414,7 @@ final class DiffContentView: NSView {
     }
 
     override func updateTrackingAreas() {
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-        )
+        resetTrackingArea([.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect])
         super.updateTrackingAreas()
     }
 

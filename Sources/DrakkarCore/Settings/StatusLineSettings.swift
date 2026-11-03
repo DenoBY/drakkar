@@ -62,34 +62,21 @@ package struct StatusLineSegments: Sendable, Hashable, Codable {
         }
     }
 
-    private struct Key: CodingKey {
-        var stringValue: String
-        var intValue: Int? { nil }
-
-        init(stringValue: String) {
-            self.stringValue = stringValue
-        }
-
-        init?(intValue: Int) {
-            nil
-        }
-    }
-
     /// Decodes the parts by name; a missing or broken one keeps its default.
     package init(from decoder: any Decoder) throws {
         self.init()
-        let values = try decoder.container(keyedBy: Key.self)
+        let values = try decoder.container(keyedBy: AnyKey.self)
         for segment in StatusLineSegment.allCases {
-            if let shown = try? values.decodeIfPresent(Bool.self, forKey: Key(stringValue: segment.rawValue)) {
+            if let shown = try? values.decodeIfPresent(Bool.self, forKey: AnyKey(stringValue: segment.rawValue)) {
                 self[segment] = shown
             }
         }
     }
 
     package func encode(to encoder: any Encoder) throws {
-        var values = encoder.container(keyedBy: Key.self)
+        var values = encoder.container(keyedBy: AnyKey.self)
         for segment in StatusLineSegment.allCases {
-            try values.encode(self[segment], forKey: Key(stringValue: segment.rawValue))
+            try values.encode(self[segment], forKey: AnyKey(stringValue: segment.rawValue))
         }
     }
 }

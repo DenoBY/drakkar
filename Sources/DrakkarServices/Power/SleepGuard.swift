@@ -14,18 +14,17 @@ package protocol SleepGuard: Sendable {
 ///
 /// Only system sleep is paused: the display still turns off, and closing the lid still sleeps.
 package final class SystemSleepGuard: SleepGuard {
-    private let reason: String
+    /// What `pmset -g assertions` shows as the assertion's name.
+    private static let reason = "Agents are working"
+
     private let activity = Mutex<(any NSObjectProtocol)?>(nil)
 
-    /// - Parameter reason: What `pmset -g assertions` shows as the assertion's name.
-    package init(reason: String = "Agents are working") {
-        self.reason = reason
-    }
+    package init() {}
 
     package func hold() {
         activity.withLock { activity in
             guard activity == nil else { return }
-            activity = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled], reason: reason)
+            activity = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled], reason: Self.reason)
         }
     }
 

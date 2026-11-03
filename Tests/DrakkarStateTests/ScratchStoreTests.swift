@@ -593,7 +593,7 @@ struct ScratchStoreTests {
 
     @Test("The window's frame is saved under its own key")
     func savedFrame() throws {
-        let frame = ScratchPanelFrame(x: 100, y: 200, width: 760, height: 520)
+        let frame = ScratchWindowSavedFrame(x: 100, y: 200, width: 760, height: 520)
         let sizes = try JSONDecoder().decode(
             PanelSizes.self,
             from: JSONEncoder().encode(PanelSizes(scratchWindow: frame))

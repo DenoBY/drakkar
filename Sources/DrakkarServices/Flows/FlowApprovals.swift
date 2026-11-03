@@ -1,4 +1,3 @@
-import CryptoKit
 import DrakkarCore
 import Foundation
 import os
@@ -80,9 +79,7 @@ package struct FlowApprovals: Sendable {
     ///   - loading: What the agents run as they load a skill's text.
     /// - Returns: The SHA-256 of its approval text in hex, `nil` when the line runs nothing.
     package static func key(for line: FlowLine, inFlow flow: String, loading: any FlowLoadCommands) -> String? {
-        line.approvalText(inFlow: flow, loading: loading).map { text in
-            SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
-        }
+        line.approvalText(inFlow: flow, loading: loading).map { Data($0.utf8).sha256Hex }
     }
 
     /// Whether `line` may run: it runs nothing, or the user allowed its current text.

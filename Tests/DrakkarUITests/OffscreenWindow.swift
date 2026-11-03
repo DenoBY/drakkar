@@ -24,6 +24,9 @@ final class OffscreenWindow: NSWindow {
             defer: false
         )
         isReleasedWhenClosed = false
+        // Ordering a window in or out starts an animation that waits on a dispatch thread for a main run loop the
+        // tests never run: 64 such windows take every thread of the pool, and every process run stalls with it.
+        animationBehavior = .none
         // The origin given to init is not kept: macOS places a new window itself.
         setFrameOrigin(Self.origin)
     }

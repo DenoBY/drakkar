@@ -226,12 +226,6 @@ extension ProjectStore {
         childWorkspaces[workspace.path] ?? []
     }
 
-    /// The workspace at `path`, compared as git and Foundation spell folders.
-    package func listedWorkspace(at path: URL) -> WorkspaceModel? {
-        let key = PathKey.normalized(path)
-        return workspaces.first { PathKey.normalized($0.path) == key }
-    }
-
     /// Every workspace in tree order, each child right under its parent, with its depth: 0 for a
     /// top-level one, 1 for its child.
     package var workspaceTree: [(workspace: WorkspaceModel, depth: Int)] {

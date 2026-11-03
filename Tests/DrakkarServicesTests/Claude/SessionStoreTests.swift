@@ -21,8 +21,8 @@ private struct Fixture {
         worktree = try temp.folder("work/sundial/.worktrees/ws-1")
     }
 
-    var rootPath: String { ClaudeHome.plainPath(of: root) }
-    var worktreePath: String { ClaudeHome.plainPath(of: worktree) }
+    var rootPath: String { FilePaths.plainPath(of: root) }
+    var worktreePath: String { FilePaths.plainPath(of: worktree) }
 
     func folderName(_ path: String) -> String {
         ProjectFolderName.encode(path)
@@ -403,13 +403,6 @@ struct SessionStoreTests {
         #expect(await store.hasTranscript(ofSession: id))
         #expect(!(await store.hasTranscript(ofSession: "0b1c7a3e-2b4d-4e8f-9a01-3c5d7e9f1a2b")))
         #expect(!(await store.hasTranscript(ofSession: "../escape")))
-    }
-
-    @Test("The liveness check sees this process and not a free pid")
-    func processAlive() {
-        #expect(ClaudeSessionStore.isProcessAlive(getpid()))
-        #expect(!ClaudeSessionStore.isProcessAlive(0))
-        #expect(!ClaudeSessionStore.isProcessAlive(-1))
     }
 }
 

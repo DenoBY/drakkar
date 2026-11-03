@@ -60,23 +60,6 @@ struct AgentFilesTests {
         #expect(set.carries("CLAUDE.local.md"))
     }
 
-    @Test("A copy-list pattern names an agent root only through a root it spells out")
-    func agentRootOfPattern() {
-        let set = TestAgents.files
-        #expect(set.agentRoot(ofPattern: "/CLAUDE.md") == "CLAUDE.md")
-        #expect(set.agentRoot(ofPattern: "CLAUDE.local.md") == "CLAUDE.local.md")
-        #expect(set.agentRoot(ofPattern: ".claude/") == ".claude")
-        #expect(set.agentRoot(ofPattern: ".claude/**") == ".claude")
-        #expect(set.agentRoot(ofPattern: ".claude/skills/") == ".claude")
-        #expect(set.agentRoot(ofPattern: ".claude/*.json") == ".claude")
-        #expect(set.agentRoot(ofPattern: ".claude/settings.local.json") == nil)
-        #expect(set.agentRoot(ofPattern: ".claude/worktrees/*") == nil)
-        #expect(set.agentRoot(ofPattern: ".claude/../*.md") == nil)
-        #expect(set.agentRoot(ofPattern: "!CLAUDE.md") == nil)
-        #expect(set.agentRoot(ofPattern: "*.md") == nil)
-        #expect(set.agentRoot(ofPattern: ".env*") == nil)
-    }
-
     @Test("Only a commit made in the copy since the last sync counts as its own work")
     func commitsMade() {
         let entries = [

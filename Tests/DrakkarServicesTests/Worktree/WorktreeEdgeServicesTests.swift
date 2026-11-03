@@ -10,13 +10,13 @@ struct WorktreeEdgeServicesTests {
     @Test("A real path resolves through the nearest existing folder when the path itself is gone")
     func realPathOfMissingFolder() throws {
         let temporary = FileManager.default.temporaryDirectory
-        let real = ClaudeHome.realPath(of: temporary)
+        let real = FilePaths.realPath(of: temporary)
         try #require(real.hasPrefix("/private/"))
         let missing = temporary.appending(path: "gone-\(UUID().uuidString)/sub", directoryHint: .isDirectory)
         let privateSpelling = URL(filePath: real, directoryHint: .isDirectory)
             .appending(path: missing.pathComponents.suffix(2).joined(separator: "/"), directoryHint: .isDirectory)
-        #expect(ClaudeHome.realPath(of: missing) == ClaudeHome.realPath(of: privateSpelling))
-        #expect(ClaudeHome.realPath(of: missing).hasPrefix("/private/"))
+        #expect(FilePaths.realPath(of: missing) == FilePaths.realPath(of: privateSpelling))
+        #expect(FilePaths.realPath(of: missing).hasPrefix("/private/"))
     }
 
     @Test("Two workspaces at the copy's base leave a Claude copy without a session under the main checkout")

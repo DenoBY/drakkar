@@ -33,7 +33,6 @@ enum HTTPStatus: Int, Sendable {
     case notFound = 404
     case methodNotAllowed = 405
     case payloadTooLarge = 413
-    case internalServerError = 500
     case serviceUnavailable = 503
 
     var reason: String {
@@ -45,7 +44,6 @@ enum HTTPStatus: Int, Sendable {
         case .notFound: "Not Found"
         case .methodNotAllowed: "Method Not Allowed"
         case .payloadTooLarge: "Payload Too Large"
-        case .internalServerError: "Internal Server Error"
         case .serviceUnavailable: "Service Unavailable"
         }
     }

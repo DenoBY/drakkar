@@ -145,14 +145,7 @@ final class DiffRollbackButton: NSView {
     }
 
     override func updateTrackingAreas() {
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-        )
+        resetTrackingArea()
         super.updateTrackingAreas()
     }
 

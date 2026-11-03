@@ -928,9 +928,10 @@ extension ReviewStore {
         return .kept(detail)
     }
 
-    /// Keeps a merged workspace a Delete after the merge would remove, or one an agent asked to delete
-    /// alone (`merged` false), with a notice of why.
-    private func keep(_ workspace: WorkspaceModel, _ reason: String, merged: Bool = true) -> DeleteAfterMerge {
+    /// Keeps a merged workspace a Delete after the merge would remove, with the notice "Merged; ws kept", or
+    /// one an agent asked to delete alone (`merged` false), with "ws not deleted".
+    @discardableResult
+    func keep(_ workspace: WorkspaceModel, _ reason: String, merged: Bool) -> DeleteAfterMerge {
         notice = .failure(title: Self.keptTitle(workspace.name, merged: merged), detail: reason)
         return .kept(reason)
     }

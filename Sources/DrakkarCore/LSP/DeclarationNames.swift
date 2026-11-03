@@ -36,13 +36,7 @@ package enum DeclarationNames {
             let root = tree.rootNode
         else { return diagnostics }
         let declarations = MemberSyntax.of(language)?.declarations ?? []
-        var lineStarts: [Int] = []
-        var offset = 0
-        for line in lines {
-            lineStarts.append(offset)
-            offset += line.utf16.count + 1
-        }
-        let file = File(lines: lines, lineStarts: lineStarts, encoding: encoding)
+        let file = File(lines: lines, lineStarts: lines.utf16LineStarts, encoding: encoding)
         var narrowed = diagnostics
         for index in wide {
             guard let range = file.utf16Range(of: diagnostics[index].range),

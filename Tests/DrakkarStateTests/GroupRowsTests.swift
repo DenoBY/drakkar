@@ -29,7 +29,6 @@ struct GroupRowsTests {
 
     @Test("A row shows two projects and counts the rest")
     func labels() {
-        #expect(GroupRowProjects(["api"]) == GroupRowProjects(["api"]))
         #expect(GroupRowProjects(["api"]).shown == ["api"])
         #expect(GroupRowProjects(["api"]).more == 0)
         let three = GroupRowProjects(["api", "web", "docs"])

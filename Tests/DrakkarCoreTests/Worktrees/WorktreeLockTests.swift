@@ -23,10 +23,10 @@ struct WorktreeLockTests {
         #expect(WorktreeLock(reason: "", agents: agents) == .other(""))
     }
 
-    @Test("Drakkar's own reasons round-trip")
+    @Test("Drakkar's own reasons are recognised")
     func drakkar() {
-        #expect(WorktreeLock(reason: WorktreeLock.drakkarReason("removing"), agents: agents) == .drakkar("removing"))
-        #expect(WorktreeLock(reason: WorktreeLock.drakkarReason(""), agents: agents) == .drakkar(""))
+        #expect(WorktreeLock(reason: "drakkar removing", agents: agents) == .drakkar("removing"))
+        #expect(WorktreeLock(reason: "drakkar", agents: agents) == .drakkar(""))
         #expect(WorktreeLock(reason: "drakkarish", agents: agents) == .other("drakkarish"))
     }
 }

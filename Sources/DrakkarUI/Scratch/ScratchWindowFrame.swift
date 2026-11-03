@@ -125,12 +125,12 @@ enum ScratchWindowLevel {
 
 extension NSRect {
     /// This rect as it is saved.
-    var savedFrame: ScratchPanelFrame {
-        ScratchPanelFrame(x: minX, y: minY, width: width, height: height)
+    var savedFrame: ScratchWindowSavedFrame {
+        ScratchWindowSavedFrame(x: minX, y: minY, width: width, height: height)
     }
 
     /// The rect of a saved frame.
-    init(_ frame: ScratchPanelFrame) {
+    init(_ frame: ScratchWindowSavedFrame) {
         self.init(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
     }
 }

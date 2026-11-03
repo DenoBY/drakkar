@@ -48,6 +48,7 @@ enum WorkspaceSettingsScenario {
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario+Synced.swift",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario+Removed.swift",
             "Sources/DrakkarCore/Worktrees/WorkspaceConfig.swift",
+            "Sources/Drakkar/Debug/Scenarios/AgentFilesScenario.swift",
         ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "⌘N asks Set up workspaces for shop? with Not copied yet: vendor; Set up… and Done make the workspace "
@@ -219,20 +220,28 @@ enum WorkspaceSettingsScenario {
         }
     }
 
+    /// The ▾ next to New workspace, whose menu has Workspace settings….
+    static func moreButton(in window: NSWindow, s: ScenarioContext) throws -> ChromeButton {
+        let more = s.ui.views(in: window).compactMap { $0 as? ChromeButton }.first { $0.toolTip == "Shell or options" }
+        return try s.found(more, "the ▾ of New workspace")
+    }
+
+    /// Clicks ▾ next to New workspace, up to its menu.
+    static func clickMore(in window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Click ▾ next to New workspace") {
+            try s.user.press(try moreButton(in: window, s: s))
+        } expect: {
+            _ = try s.ui.menuItem("Workspace settings…", in: window)
+        }
+    }
+
     /// Opens the sheet from ▾ next to New workspace › Workspace settings….
     static func openSheet(
         in window: NSWindow,
         showing text: String = "Only you see these settings.",
         s: ScenarioContext
     ) async throws {
-        try await s.step("Click ▾ next to New workspace") {
-            let more = s.ui.views(in: window).compactMap { $0 as? ChromeButton }.first {
-                $0.toolTip == "Shell or options"
-            }
-            try s.user.press(try s.found(more, "the ▾ of New workspace"))
-        } expect: {
-            _ = try s.ui.menuItem("Workspace settings…", in: window)
-        }
+        try await clickMore(in: window, s: s)
         try await s.step("Click Workspace settings…") {
             try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
         } expect: {
@@ -259,14 +268,7 @@ enum WorkspaceSettingsScenario {
         s: ScenarioContext
     ) async throws {
         let file = repo.appending(path: WorkspaceConfig.relativePath)
-        try await s.step("Click ▾ next to New workspace") {
-            let more = s.ui.views(in: window).compactMap { $0 as? ChromeButton }.first {
-                $0.toolTip == "Shell or options"
-            }
-            try s.user.press(try s.found(more, "the ▾ of New workspace"))
-        } expect: {
-            _ = try s.ui.menuItem("Workspace settings…", in: window)
-        }
+        try await clickMore(in: window, s: s)
         try await s.step("Click Workspace settings…") {
             try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
         } expect: {
@@ -534,14 +536,7 @@ enum WorkspaceSettingsScenario {
             )
             try s.check(saved, "the copy list saved", got: "refused")
         }
-        try await s.step("Click ▾ next to New workspace") {
-            let more = s.ui.views(in: window).compactMap { $0 as? ChromeButton }.first {
-                $0.toolTip == "Shell or options"
-            }
-            try s.user.press(try s.found(more, "the ▾ of New workspace"))
-        } expect: {
-            _ = try s.ui.menuItem("Workspace settings…", in: window)
-        }
+        try await clickMore(in: window, s: s)
         try await s.step("Click Workspace settings…") {
             try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
         } expect: {

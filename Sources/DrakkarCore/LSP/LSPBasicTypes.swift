@@ -135,3 +135,16 @@ package enum PositionEncoding: String, Sendable, Hashable, Codable {
     case utf16 = "utf-16"
     case utf32 = "utf-32"
 }
+
+extension [String] {
+    /// The UTF-16 offset each line starts at in the text these lines were split from by `\n`.
+    var utf16LineStarts: [Int] {
+        var starts: [Int] = []
+        var offset = 0
+        for line in self {
+            starts.append(offset)
+            offset += line.utf16.count + 1
+        }
+        return starts
+    }
+}

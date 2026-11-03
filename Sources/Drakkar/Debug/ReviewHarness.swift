@@ -750,11 +750,6 @@ final class ReviewHarness {
         split?.more.onPress?()
     }
 
-    private func views<T: NSView>(of type: T.Type, in root: NSView?) -> [T] {
-        guard let root else { return [] }
-        return ((root as? T).map { [$0] } ?? []) + root.subviews.flatMap { views(of: type, in: $0) }
-    }
-
     private func settle(_ seconds: Double = 1.2) async {
         try? await Task.sleep(for: .seconds(seconds))
     }

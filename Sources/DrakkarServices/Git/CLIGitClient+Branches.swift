@@ -77,12 +77,12 @@ extension CLIGitClient {
 
     package func deleteRemoteBranch(_ name: String, remote: String, in repository: URL) async throws {
         // A full ref name: a tag of the same name must not be the one deleted.
-        try await pushDeletion(["push", "--porcelain", remote, "--delete", "refs/heads/\(name)"], in: repository)
+        try await runPush(["push", "--porcelain", remote, "--delete", "refs/heads/\(name)"], in: repository)
     }
 
     package func deleteRemoteBranch(_ name: String, remote: String, at tip: String, in repository: URL) async throws {
         let ref = "refs/heads/\(name)"
-        try await pushDeletion(
+        try await runPush(
             ["push", "--porcelain", "--force-with-lease=\(ref):\(tip)", remote, "--delete", ref],
             in: repository
         )
@@ -114,20 +114,5 @@ extension CLIGitClient {
     package func isAncestor(_ commit: String, of revision: String, in repository: URL) async throws -> Bool {
         // Exit status 1: not an ancestor.
         try await git(["merge-base", "--is-ancestor", commit, revision], in: repository, accepting: [0, 1]).succeeded
-    }
-
-    /// Runs a `git push --porcelain` that deletes a remote branch and throws on the remote's refusal.
-    private func pushDeletion(_ arguments: [String], in repository: URL) async throws {
-        let result = try await git(arguments, in: repository, timeout: Self.networkTimeout, accepting: [0, 1])
-        if let rejection = GitParser.pushRejection(result.stdoutText, errors: result.stderrText) {
-            throw GitError.pushRejected(rejection)
-        }
-        guard result.succeeded else {
-            throw GitError.commandFailed(
-                command: "push",
-                status: result.status,
-                message: Self.firstLine(result.stderrText)
-            )
-        }
     }
 }

@@ -24,22 +24,8 @@ enum QuitBusyScenario {
             "⌘Q with two claude tabs busy on your branch: “Quit Drakkar?” fits and lists the place once, "
             + "2 agents, needs you; Cancel keeps the app and both agents running"
     ) { s in
-        let repo = try await s.prepare("Make the repository shop on main") {
-            try await s.disk.makeGitRepository("shop")
-        }
-        let window = try await s.openProject(repo)
-        let project = try s.ui.project(at: repo)
-
-        var claudes: [PaneModel] = []
-        for count in 1...2 {
-            try await s.step("Choose File › New Claude Tab (tab \(count))", within: .seconds(30)) {
-                try s.user.choose("File", "New Claude Tab", in: window)
-            } expect: {
-                let pane = try s.runningClaude(in: project)
-                try s.check(!claudes.contains { $0 === pane }, "a new claude pane", got: "the one before")
-                if claudes.count < count { claudes.append(pane) }
-            }
-        }
+        let tabs = try await twoClaudeTabs(in: "shop", s: s)
+        let (repo, window, project, claudes) = (tabs.repo, tabs.window, tabs.project, tabs.claudes)
         try await s.prepare("The user gives both claudes a task; the second asks to run Bash") {
             for pane in claudes {
                 s.app.store.handle(
@@ -60,18 +46,7 @@ enum QuitBusyScenario {
             )
         }
 
-        // The quit waits in AppKit's terminate, in a run loop of its own, until the question is answered. The
-        // press goes from the run loop, not the main queue: a main queue block waiting there would hold back
-        // the rest of the scenario, which answers it.
-        var pressed: (any Error)?
-        try await s.step("Press ⌘Q") {
-            RunLoop.main.perform(inModes: [.default]) {
-                MainActor.assumeIsolated {
-                    do { try s.user.press("q", .command, in: window) } catch { pressed = error }
-                }
-            }
-        } expect: {
-            if let pressed { throw pressed }
+        try await pressQuit("Press ⌘Q", in: window, s: s) {
             let dialog = try s.ui.requireDialog(question, in: window)
             _ = try s.ui.label(
                 "2 agents are still working or waiting for you. Quitting stops them; their sessions can be resumed "
@@ -111,6 +86,59 @@ enum QuitBusyScenario {
         } expect: {
             let screen = try s.ui.screen(of: claudes[1])
             try s.check(screen.contains(FakeClaude.reply), "“\(FakeClaude.reply)” in its pane", got: s.tail(screen))
+        }
+    }
+
+    /// An open repository with two claude tabs.
+    struct TwoClaudeTabs {
+        let repo: URL
+        let window: NSWindow
+        let project: ProjectStore
+        let claudes: [PaneModel]
+    }
+
+    /// Makes the repository `name`, opens it and starts two claude tabs in it.
+    static func twoClaudeTabs(in name: String, s: ScenarioContext) async throws -> TwoClaudeTabs {
+        let repo = try await s.prepare("Make the repository \(name) on main") {
+            try await s.disk.makeGitRepository(name)
+        }
+        let window = try await s.openProject(repo)
+        let project = try s.ui.project(at: repo)
+
+        var claudes: [PaneModel] = []
+        for count in 1...2 {
+            try await s.step("Choose File › New Claude Tab (tab \(count))", within: .seconds(30)) {
+                try s.user.choose("File", "New Claude Tab", in: window)
+            } expect: {
+                let pane = try s.runningClaude(in: project)
+                try s.check(!claudes.contains { $0 === pane }, "a new claude pane", got: "the one before")
+                if claudes.count < count { claudes.append(pane) }
+            }
+        }
+        return TwoClaudeTabs(repo: repo, window: window, project: project, claudes: claudes)
+    }
+
+    /// Presses ⌘Q in the step `title`, then waits for `expect`.
+    ///
+    /// The quit waits in AppKit's terminate, in a run loop of its own, until the question is answered. The
+    /// press goes from the run loop, not the main queue: a main queue block waiting there would hold back
+    /// the rest of the scenario, which answers it.
+    static func pressQuit(
+        _ title: String,
+        in window: NSWindow,
+        s: ScenarioContext,
+        expect: () async throws -> Void
+    ) async throws {
+        var pressed: (any Error)?
+        try await s.step(title) {
+            RunLoop.main.perform(inModes: [.default]) {
+                MainActor.assumeIsolated {
+                    do { try s.user.press("q", .command, in: window) } catch { pressed = error }
+                }
+            }
+        } expect: {
+            if let pressed { throw pressed }
+            try await expect()
         }
     }
 }

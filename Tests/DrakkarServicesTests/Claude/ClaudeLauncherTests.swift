@@ -102,12 +102,11 @@ struct ClaudeLauncherTests {
             .fork(sessionID: "abc", newSessionID: forkID),
         ]
         for start in starts {
-            let arguments = launcher.launch(
+            let arguments = try launcher.launch(
                 start,
                 program: claude,
                 agentID: "p",
-                in: directory,
-                additionalDirectories: [docs]
+                in: AgentLaunchPlace(directory: directory, additionalDirectories: [docs])
             ).arguments
             let tail = [
                 "--add-dir", "/Users/dev/docs/", "--mcp-config", config.path(percentEncoded: false), "--settings",
@@ -133,13 +132,11 @@ struct ClaudeLauncherTests {
             .fork(sessionID: "abc", newSessionID: forkID),
         ]
         for start in starts {
-            let launch = launcher.launch(
+            let launch = try launcher.launch(
                 start,
                 program: claude,
                 agentID: "p",
-                in: directory,
-                additionalDirectories: [docs],
-                pluginFolder: plugins
+                in: AgentLaunchPlace(directory: directory, additionalDirectories: [docs], pluginFolder: plugins)
             )
             let arguments = launch.arguments
             let index = try #require(arguments.firstIndex(of: "--add-dir"))
@@ -155,12 +152,17 @@ struct ClaudeLauncherTests {
             #expect(arguments.filter { $0 == "--plugin-dir" }.count == 1)
             #expect(launch.commandLine.contains("--plugin-dir '/Users/dev/Library/Application Support/"))
         }
-        let without = launcher.launch(.new(sessionID: sessionID), program: claude, agentID: "p", in: directory)
+        let without = try launcher.launch(
+            .new(sessionID: sessionID),
+            program: claude,
+            agentID: "p",
+            in: AgentLaunchPlace(directory: directory)
+        )
         #expect(!without.arguments.contains("--plugin-dir"))
     }
 
     private func launch(_ start: AgentStart) throws -> AgentLaunch {
-        try launcher().launch(start, program: claude, agentID: "pane-3", in: directory)
+        try launcher().launch(start, program: claude, agentID: "pane-3", in: AgentLaunchPlace(directory: directory))
     }
 
     @Test("A new session gets the chosen id and the hook settings")
@@ -184,8 +186,7 @@ struct ClaudeLauncherTests {
             .request(sessionID: sessionID, prompt: "Set up $KEY"),
             program: claude,
             agentID: "pane-3",
-            in: directory,
-            additionalDirectories: [docs]
+            in: AgentLaunchPlace(directory: directory, additionalDirectories: [docs])
         )
         #expect(
             launch.arguments == [
@@ -232,8 +233,7 @@ struct ClaudeLauncherTests {
                 start,
                 program: claude,
                 agentID: "pane-3",
-                in: directory,
-                additionalDirectories: [front, docs]
+                in: AgentLaunchPlace(directory: directory, additionalDirectories: [front, docs])
             )
             #expect(Array(launch.arguments.suffix(6)) == added + settings)
             #expect(launch.workingDirectory == directory)
@@ -301,8 +301,12 @@ struct ClaudeLauncherTests {
     @Test("Loopback joins the user's proxy exceptions so hooks never go through a proxy")
     func proxyExceptions() throws {
         let launcher = try launcher(environment: ["NO_PROXY": "corp.example, localhost", "no_proxy": ".internal"])
-        let environment = launcher.launch(.resume(sessionID: "abc"), program: claude, agentID: "p", in: directory)
-            .environment
+        let environment = try launcher.launch(
+            .resume(sessionID: "abc"),
+            program: claude,
+            agentID: "p",
+            in: AgentLaunchPlace(directory: directory)
+        ).environment
         #expect(environment["NO_PROXY"] == "corp.example,localhost,.internal,127.0.0.1")
         #expect(environment["no_proxy"] == environment["NO_PROXY"])
     }

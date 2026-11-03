@@ -59,14 +59,7 @@ final class PathButton: NSControl {
     }
 
     override func updateTrackingAreas() {
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-        )
+        resetTrackingArea()
         super.updateTrackingAreas()
     }
 
@@ -234,9 +227,6 @@ extension Icon {
 
 /// A one-line text field without its own chrome, for the panels' query rows.
 class PlainField: NSTextField {
-    /// Keys the panel handles before the field: ↑ ↓ ↵ ⇥ Esc.
-    var onCommand: ((Selector) -> Bool)?
-
     init(font: NSFont, placeholder: String) {
         super.init(frame: .zero)
         isBordered = false

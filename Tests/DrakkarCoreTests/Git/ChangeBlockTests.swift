@@ -59,9 +59,9 @@ struct ChangeBlockTests {
                 ChangeBlock(old: 26..<27, new: 26..<27),
             ]
         )
-        #expect(diff.changeBlock(of: .removed, oldNumber: 15, newNumber: nil) == diff.changeBlocks[1])
-        #expect(diff.changeBlock(of: .added, oldNumber: nil, newNumber: 27) == diff.changeBlocks[2])
-        #expect(diff.changeBlock(of: .context, oldNumber: 14, newNumber: 14) == nil)
+        #expect(diff.changeBlocks.block(of: .removed, oldNumber: 15, newNumber: nil) == diff.changeBlocks[1])
+        #expect(diff.changeBlocks.block(of: .added, oldNumber: nil, newNumber: 27) == diff.changeBlocks[2])
+        #expect(diff.changeBlocks.block(of: .context, oldNumber: 14, newNumber: 14) == nil)
     }
 
     @Test("An empty side of a zero-context hunk names the line before it")
@@ -170,8 +170,8 @@ struct ChangeBlockTests {
 
     @Test("Lines are split as git counts them")
     func lines() {
-        #expect(BlockRollback.lines(of: "a\r\nb\n") == ["a", "b"])
-        #expect(BlockRollback.lines(of: "a\nb") == ["a", "b"])
-        #expect(BlockRollback.lines(of: "") == [])
+        #expect(DiffDocument.lines(of: "a\r\nb\n") == ["a", "b"])
+        #expect(DiffDocument.lines(of: "a\nb") == ["a", "b"])
+        #expect(DiffDocument.lines(of: "") == [])
     }
 }

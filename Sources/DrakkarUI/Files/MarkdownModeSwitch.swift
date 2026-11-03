@@ -118,14 +118,7 @@ final class MarkdownModeSwitch: Surface {
         }
 
         override func updateTrackingAreas() {
-            trackingAreas.forEach(removeTrackingArea)
-            addTrackingArea(
-                NSTrackingArea(
-                    rect: .zero,
-                    options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                    owner: self
-                )
-            )
+            resetTrackingArea()
             super.updateTrackingAreas()
         }
 

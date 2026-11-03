@@ -35,7 +35,6 @@ private enum CommitMetrics {
     static let noteLift = Scale.length(2)
     static let noteDot: CGFloat = 7
     static let noteDotTop = Scale.length(5)
-    static let noteLine = Scale.length(18)
     static let errorTop = Scale.length(6)
 }
 

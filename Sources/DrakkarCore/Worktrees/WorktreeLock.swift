@@ -55,9 +55,4 @@ package enum WorktreeLock: Sendable, Hashable {
             self = .other(reason)
         }
     }
-
-    /// Returns the reason Drakkar passes to `git worktree lock --reason`.
-    package static func drakkarReason(_ detail: String) -> String {
-        detail.isEmpty ? drakkarPrefix : "\(drakkarPrefix) \(detail)"
-    }
 }

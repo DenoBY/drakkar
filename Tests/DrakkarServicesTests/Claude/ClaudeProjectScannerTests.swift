@@ -17,7 +17,7 @@ struct ClaudeProjectScannerTests {
     }
 
     private func path(_ url: URL) -> String {
-        ClaudeHome.plainPath(of: url)
+        FilePaths.plainPath(of: url)
     }
 
     @Test("Folders come from the transcripts' cwd, newest first, with their session counts")

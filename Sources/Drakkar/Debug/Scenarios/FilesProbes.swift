@@ -38,6 +38,17 @@ extension UIProbe {
         return row
     }
 
+    /// The tree row of `file`, whatever status follows its name.
+    func treeRow(startingWith file: String, in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
+        guard let row = treeRows(in: window).first(where: { $0.accessibilityLabel()?.hasPrefix(file) == true }) else {
+            throw ScenarioCheckFailure(
+                expected: "a tree row \(file)",
+                actual: treeRowNames(in: window).joined(separator: " | ")
+            )
+        }
+        return row
+    }
+
     /// A row is a cell of the tree's table; the sidebar's other buttons (the eye, Project | Changes) are not.
     private static func isTreeRow(_ view: NSView) -> Bool {
         var parent = view.superview
@@ -149,6 +160,26 @@ extension UIProbe {
 // MARK: - Merge…
 
 extension UIProbe {
+    /// The control VoiceOver calls `label` in Merge…, such as Resolve simple in its toolbar.
+    func mergeControl(_ label: String, in editor: NSView) throws(ScenarioCheckFailure) -> NSControl {
+        let controls = Self.subtree(editor).compactMap { $0 as? NSControl }
+        guard let found = controls.first(where: { Self.isOnScreen($0) && $0.accessibilityLabel() == label }) else {
+            throw ScenarioCheckFailure(
+                expected: "“\(label)” in Merge…",
+                actual: controls.compactMap { $0.accessibilityLabel() }.joined(separator: " | ")
+            )
+        }
+        return found
+    }
+
+    /// The text of Merge…'s Result: its one editable column.
+    func mergeResult(in editor: NSView) throws(ScenarioCheckFailure) -> String {
+        guard let text = Self.subtree(editor).compactMap({ $0 as? NSTextView }).first(where: \.isEditable) else {
+            throw ScenarioCheckFailure(expected: "the Result column", actual: "none")
+        }
+        return text.string
+    }
+
     /// The `×` of the right side of a conflict whose left side is taken, once the right gutter shows that side
     /// still waiting: `«` to append it and `×` to ignore it.
     ///
@@ -170,5 +201,77 @@ extension UIProbe {
             )
         }
         return ignore
+    }
+}
+
+// MARK: - Steps in Files
+
+extension ScenarioContext {
+    /// Makes shop with `file` holding `text`, opens it, then ⌘5 and `file` in the tree; `opened` says what the
+    /// editor has to show besides `text`.
+    func openNewFile(
+        _ file: String,
+        holding text: String,
+        task: String,
+        opened: (NSTextView) throws -> Void
+    ) async throws -> NSWindow {
+        let repo = try await prepare(task) {
+            let repo = try await disk.makeGitRepository("shop")
+            try await disk.commit("Add \(file)", writing: [file: text], in: repo)
+            return repo
+        }
+        let window = try await openProject(repo)
+
+        try await step("Press ⌘5 (Files)") {
+            try user.press("5", .command, in: window)
+        } expect: {
+            _ = try ui.treeRow(file, in: window)
+        }
+
+        try await step("Click \(file) in the tree") {
+            try user.press(try ui.treeRow(file, in: window))
+        } expect: {
+            let editor = try ui.editorText(in: window)
+            try ScenarioCheckFailure.requireEqual(editor.string, text, "the editor's text")
+            try opened(editor)
+        }
+        return window
+    }
+
+    /// ⌘5, `file` in the tree, Merge… over it; `opened` says what the open Merge… has to show.
+    func openMerge(
+        of file: String,
+        project: ProjectStore,
+        in window: NSWindow,
+        opened: (DialogView) throws -> Void
+    ) async throws {
+        try await step("Press ⌘5 (Files)") {
+            try user.press("5", .command, in: window)
+        } expect: {
+            try check(project.mode == .files, "the Files mode", got: "\(project.mode)")
+            _ = try ui.treeRow(startingWith: file, in: window)
+        }
+
+        try await step("Click \(file) in the tree") {
+            try user.press(try ui.treeRow(startingWith: file, in: window))
+        } expect: {
+            _ = try ui.button("Merge…", in: window)
+        }
+
+        try await step("Click Merge… over the file", within: .seconds(30)) {
+            try user.press(try ui.button("Merge…", in: window))
+        } expect: {
+            try opened(try ui.requireDialog("Merge \(file)", in: window))
+        }
+    }
+
+    /// Presses Return outside the editor: the keyboard goes into it.
+    func pressReturnIntoEditor(in window: NSWindow) async throws {
+        try await step("Press Return to go into the editor") {
+            user.type("\n", in: window)
+        } expect: {
+            let editor = try ui.editorText(in: window)
+            try check(window.firstResponder === editor, "the editor focused", got: "\(ui.focus(in: window)) focused")
+        }
     }
 }

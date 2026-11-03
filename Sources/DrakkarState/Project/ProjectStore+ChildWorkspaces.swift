@@ -201,13 +201,15 @@ extension ProjectStore {
         guard parent.isMain || workspaces.contains(where: { $0 === parent }) else {
             return requests.map { _ in .failure(.parentGone) }
         }
-        let chosen = nameChildren(&planned, takenBranches: branches)
+        let chosen = nameChildren(&planned, takenBranches: branches) { _ in [project.root] }
         reservedChildNames.formUnion(chosen)
         defer { reservedChildNames.subtract(chosen) }
         for (index, plan) in planned.enumerated() {
             if case .failure(let failure) = plan { observer?.finished(index, .failure(failure)) }
         }
-        let results = await create(planned, observer: observer)
+        let results = await create(planned, observer: observer) { [self] request, index in
+            await createChild(request, index: index, observer: observer)
+        }
         if notifies {
             app?.notifyCreated(results.compactMap { try? $0.get().name }, parent: parent, in: self, asker: asker)
         }
@@ -251,20 +253,24 @@ extension ProjectStore {
     /// Drakkar's tools take a workspace only by its name, so a taken one is refused rather than changed:
     /// the agent goes on calling its workspace by the name it asked for.
     ///
+    /// - Parameters:
+    ///   - planned: The requests; one whose name is taken becomes a failure.
+    ///   - takenBranches: The branches each project has, by its root.
+    ///   - roots: The projects a request goes to.
     /// - Returns: The names of the requests that go on, lowercased.
-    private func nameChildren(
+    func nameChildren(
         _ planned: inout [Result<NewWorkspaceRequest, ChildWorkspaceFailure>],
-        takenBranches: [URL: Set<String>]
+        takenBranches: [URL: Set<String>],
+        roots: (NewWorkspaceRequest) -> [URL]
     ) -> Set<String> {
         var chosen: Set<String> = []
         for index in planned.indices {
             guard case .success(let request) = planned[index], let name = request.branchName else { continue }
-            let roots = [project.root]
             let branch = BranchName.compose(type: request.branchType, name: name)
             if let conflict = nameConflict(
                 name,
                 branch: branch,
-                in: roots,
+                in: roots(request),
                 chosen: chosen,
                 takenBranches: takenBranches
             ) {
@@ -306,15 +312,17 @@ extension ProjectStore {
         return nil
     }
 
-    /// Creates the planned workspaces side by side and tells `observer` of each as it ends.
-    private func create(
+    /// Creates the planned workspaces side by side, each through `child`, and tells `observer` of each as it
+    /// ends.
+    func create(
         _ planned: [Result<NewWorkspaceRequest, ChildWorkspaceFailure>],
-        observer: ChildCreationObserver?
+        observer: ChildCreationObserver?,
+        child: @escaping @MainActor @Sendable (NewWorkspaceRequest, Int) async -> ChildWorkspaceResult
     ) async -> [ChildWorkspaceResult] {
         await withTaskGroup(of: (Int, ChildWorkspaceResult).self) { group in
             for (index, plan) in planned.enumerated() {
                 guard case .success(let request) = plan else { continue }
-                group.addTask { [self] in (index, await createChild(request, index: index, observer: observer)) }
+                group.addTask { (index, await child(request, index)) }
             }
             var results: [ChildWorkspaceResult] = planned.map { plan in
                 plan.flatMap { _ in .failure(.creation(.unavailable("The workspace was not created."))) }

@@ -15,28 +15,19 @@ enum MergeIcon {
 
 /// A stroked icon on an 18-point square: in its hover colour and on a selected-surface square while hovered; `×` of
 /// a joined conflict on the result's band only changes colour.
-final class IconButton: NSControl {
-    var onPress: (() -> Void)?
-    /// The icon's colour at rest and while hovered.
-    var idle: RGBA {
-        didSet { if idle != oldValue { needsDisplay = true } }
-    }
-    var hover: RGBA {
-        didSet { if hover != oldValue { needsDisplay = true } }
-    }
+final class IconButton: PressControl {
+    /// The icon's colour at rest.
+    private let idle: RGBA
     private let icon: CGPath
     private let fillsOnHover: Bool
-    private var hovering = false
 
     init(
         _ icon: String,
         idle: RGBA = Theme.Color.textBody,
-        hover: RGBA = Theme.Color.textPrimary,
         fillsOnHover: Bool = true
     ) {
         self.icon = SVGPath.path(icon)
         self.idle = idle
-        self.hover = hover
         self.fillsOnHover = fillsOnHover
         super.init(frame: .zero)
     }
@@ -45,8 +36,6 @@ final class IconButton: NSControl {
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
     }
-
-    override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
         if hovering, fillsOnHover {
@@ -61,7 +50,7 @@ final class IconButton: NSControl {
         context.translateBy(x: (bounds.width - size) / 2, y: (bounds.height - size) / 2)
         context.scaleBy(x: scale, y: scale)
         context.addPath(icon)
-        context.setStrokeColor((hovering ? hover : idle).nsColor.cgColor)
+        context.setStrokeColor((hovering ? Theme.Color.textPrimary : idle).nsColor.cgColor)
         context.setLineWidth(MergeEditorMetrics.rowIconStroke / scale)
         context.setLineCap(.round)
         context.setLineJoin(.round)
@@ -69,47 +58,7 @@ final class IconButton: NSControl {
         context.restoreGState()
     }
 
-    override func updateTrackingAreas() {
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-        )
-        super.updateTrackingAreas()
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        hovering = true
-        needsDisplay = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hovering = false
-        needsDisplay = true
-    }
-
-    override func resetCursorRects() {
-        addPointingHand()
-    }
-
-    // The code view under the gutter's edge must not take the click.
-    override func mouseDown(with event: NSEvent) {}
-
-    override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { onPress?() }
-    }
-
-    override func accessibilityRole() -> NSAccessibility.Role? { .button }
-
     override func accessibilityLabel() -> String? { toolTip }
-
-    override func accessibilityPerformPress() -> Bool {
-        onPress?()
-        return true
-    }
 }
 
 /// The controls riding on one column's rows, as tall and wide as the canvas; a click between them goes on to the rows

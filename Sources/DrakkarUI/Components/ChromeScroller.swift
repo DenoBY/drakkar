@@ -402,14 +402,7 @@ package class ChromeScroller: NSScroller {
     }
 
     override package func updateTrackingAreas() {
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-        )
+        resetTrackingArea()
         super.updateTrackingAreas()
     }
 

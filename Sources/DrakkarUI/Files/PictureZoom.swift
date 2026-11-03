@@ -52,11 +52,6 @@ struct PictureZoom: Equatable {
         return Self.steps.last { $0 < now - Self.tolerance }.map(Self.scale)
     }
 
-    /// True when the scale shown is 100%.
-    func isActualSize(fitting fitScale: CGFloat) -> Bool {
-        abs(scale(fitting: fitScale) - 1) < Self.tolerance
-    }
-
     /// The scale that fits a picture into an area with a margin on every side, from 10% up to `limit`.
     ///
     /// - Parameters:

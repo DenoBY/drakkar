@@ -190,17 +190,53 @@ final class IconCaption: FlippedView {
     }
 }
 
-/// A text link whose words mix sans and mono: `Use feature/login-redirect-2`.
-final class RichLink: FlippedView {
+extension FieldBox {
+    /// The text without the spaces around it, `nil` when none is left.
+    var typedName: String? {
+        let text = field.stringValue.trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : text
+    }
+}
+
+extension FormSelect {
+    /// Opens the branch types under the select: types from Settings, then "no type", then "Edit types…".
+    func showBranchTypeMenu(
+        types: [String],
+        selected: String?,
+        onChoose: @escaping (String?) -> Void,
+        onEditTypes: @escaping () -> Void
+    ) {
+        guard let window else { return }
+        func choice(_ title: String, type: String?) -> MenuItem {
+            var item = MenuItem(title) { onChoose(type) }
+            item.tick = type == selected
+            return item
+        }
+        var entries: [MenuEntry] = types.map { .item(choice($0, type: $0)) }
+        if !entries.isEmpty { entries.append(.divider) }
+        entries.append(.item(choice("no type", type: nil)))
+        entries.append(.divider)
+        var edit = MenuItem("Edit types…", icon: .gear, action: onEditTypes)
+        edit.hint = "Settings › Workspaces & Git"
+        entries.append(.item(edit))
+        let menu = PopupMenu(entries, width: NewWorkspaceMetrics.typeMenuWidth)
+        isOpen = true
+        let anchor = convert(bounds, to: nil)
+        menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak self] in self?.isOpen = false }
+    }
+}
+
+/// A link in the small face, with the pointing hand, whose subclass renders its label as the pointer comes and goes.
+class HoverLink: FlippedView {
     var onPress: (() -> Void)?
-    private let label = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.accentText)
-    private var parts: [(text: String, mono: Bool)] = []
-    private var hovering = false {
+    fileprivate let label: TextLabel
+    fileprivate var hovering = false {
         didSet { render() }
     }
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
+    fileprivate init(color: RGBA) {
+        label = TextLabel("", style: DesignTokens.Text.small, color: color)
+        super.init(frame: .zero)
         addSubview(label)
         showsPointingHand = true
     }
@@ -210,24 +246,9 @@ final class RichLink: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Sets the text: plain parts in the small sans face, mono parts in the small mono one.
-    func show(_ parts: [(text: String, mono: Bool)]) {
-        self.parts = parts
-        render()
-    }
-
     var fittingWidth: CGFloat { label.fittingWidth }
 
-    private func render() {
-        let color = (hovering ? Theme.Color.accentTextHover : Theme.Color.accentText).nsColor
-        let text = NSMutableAttributedString()
-        for part in parts {
-            let font = part.mono ? DesignTokens.Text.monoSmall.nsFont : DesignTokens.Text.small.nsFont
-            text.append(NSAttributedString(string: part.text, attributes: [.font: font, .foregroundColor: color]))
-        }
-        label.attributedStringValue = text
-        needsLayout = true
-    }
+    fileprivate func render() {}
 
     override func layout() {
         super.layout()
@@ -256,20 +277,39 @@ final class RichLink: FlippedView {
     }
 }
 
-/// A link in the small muted face that turns body-coloured and underlined under the pointer: `· no setup`.
-final class MutedLink: FlippedView {
-    var onPress: (() -> Void)?
-    private let text: String
-    private let label = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    private var hovering = false {
-        didSet { render() }
+/// A text link whose words mix sans and mono: `Use feature/login-redirect-2`.
+final class RichLink: HoverLink {
+    private var parts: [(text: String, mono: Bool)] = []
+
+    convenience init() {
+        self.init(color: Theme.Color.accentText)
     }
+
+    /// Sets the text: plain parts in the small sans face, mono parts in the small mono one.
+    func show(_ parts: [(text: String, mono: Bool)]) {
+        self.parts = parts
+        render()
+    }
+
+    override fileprivate func render() {
+        let color = (hovering ? Theme.Color.accentTextHover : Theme.Color.accentText).nsColor
+        let text = NSMutableAttributedString()
+        for part in parts {
+            let font = part.mono ? DesignTokens.Text.monoSmall.nsFont : DesignTokens.Text.small.nsFont
+            text.append(NSAttributedString(string: part.text, attributes: [.font: font, .foregroundColor: color]))
+        }
+        label.attributedStringValue = text
+        needsLayout = true
+    }
+}
+
+/// A link in the small muted face that turns body-coloured and underlined under the pointer: `· no setup`.
+final class MutedLink: HoverLink {
+    private let text: String
 
     init(_ text: String) {
         self.text = text
-        super.init(frame: .zero)
-        addSubview(label)
-        showsPointingHand = true
+        super.init(color: Theme.Color.textMuted)
         render()
     }
 
@@ -278,41 +318,13 @@ final class MutedLink: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    var fittingWidth: CGFloat { label.fittingWidth }
-
-    private func render() {
+    override fileprivate func render() {
         var attributes: [NSAttributedString.Key: Any] = [
             .font: DesignTokens.Text.small.nsFont,
             .foregroundColor: (hovering ? Theme.Color.textBody : Theme.Color.textMuted).nsColor,
         ]
         if hovering { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
         label.attributedStringValue = NSAttributedString(string: text, attributes: attributes)
-    }
-
-    override func layout() {
-        super.layout()
-        place(label, x: 0, height: bounds.height, width: bounds.width)
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.filter { $0.owner === self && $0.options.contains(.mouseEnteredAndExited) }
-            .forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self)
-        )
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        hovering = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hovering = false
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        onPress?()
     }
 
     override func isAccessibilityElement() -> Bool { true }

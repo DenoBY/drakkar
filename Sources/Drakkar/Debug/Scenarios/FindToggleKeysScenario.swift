@@ -37,24 +37,7 @@ enum FindToggleKeysScenario {
         ),
         summary: "⌥C, ⌥W and ⌥X flip the find options in both searches; tooltips and Keymap name them"
     ) { s in
-        let repo = try await s.prepare("Make shop with \(file)") {
-            let repo = try await s.disk.makeGitRepository("shop")
-            try await s.disk.commit("Add \(file)", writing: [file: text], in: repo)
-            return repo
-        }
-        let window = try await s.openProject(repo)
-
-        try await s.step("Press ⌘5 (Files)") {
-            try s.user.press("5", .command, in: window)
-        } expect: {
-            _ = try s.ui.treeRow(file, in: window)
-        }
-
-        try await s.step("Click \(file) in the tree") {
-            try s.user.press(try s.ui.treeRow(file, in: window))
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(try s.ui.editorText(in: window).string, text, "the editor's text")
-        }
+        let window = try await s.openNewFile(file, holding: text, task: "Make shop with \(file)") { _ in }
 
         try await s.step("Put the keyboard in the editor") {
             try s.user.focus(try s.ui.editorText(in: window))

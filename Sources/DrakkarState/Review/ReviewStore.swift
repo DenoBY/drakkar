@@ -246,11 +246,6 @@ package final class ReviewStore {
         ReviewMarkdown.render(notes)
     }
 
-    /// How many of the target's notes are outdated: their code is no longer where they were written.
-    package var notesOnChangedLines: Int {
-        notes.count(where: \.isOutdated)
-    }
-
     /// The pull request of the target's branch.
     package var targetPullRequest: ReviewPullRequest? {
         target.flatMap { pullRequests[Self.key($0)] }
@@ -648,7 +643,7 @@ package final class ReviewStore {
     /// Splits file contents into lines as git counts them: no extra line after a final newline, no `\r`.
     nonisolated static func lines(of text: String) -> [String] {
         // The same split the block rollback checks the file on disk with.
-        BlockRollback.lines(of: text)
+        DiffDocument.lines(of: text)
     }
 
     // MARK: - Notes

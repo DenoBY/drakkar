@@ -45,10 +45,8 @@ enum FavouriteStar {
 /// The 22-point ★ toggle after the title of the Session screen.
 ///
 /// It is the one control of the path bar, so it carries a tooltip.
-final class FavouriteButton: NSControl {
-    var onPress: (() -> Void)?
+final class FavouriteButton: PressControl {
     private var isFavourite = false
-    private var hovering = false
 
     func show(isFavourite: Bool) {
         guard isFavourite != self.isFavourite || toolTip == nil else { return }
@@ -56,8 +54,6 @@ final class FavouriteButton: NSControl {
         toolTip = FavouriteStar.menuTitle(isFavourite: isFavourite)
         needsDisplay = true
     }
-
-    override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
         typealias Dims = SessionScreenMetrics
@@ -74,46 +70,11 @@ final class FavouriteButton: NSControl {
         )
     }
 
-    override func updateTrackingAreas() {
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-        )
-        super.updateTrackingAreas()
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        hovering = true
-        needsDisplay = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hovering = false
-        needsDisplay = true
-    }
-
-    override func resetCursorRects() {
-        addPointingHand()
-    }
-
     override func mouseUp(with event: NSEvent) {
         // The second click of a double click would take the star off again.
         guard event.clickCount <= 1 else { return }
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { onPress?() }
+        super.mouseUp(with: event)
     }
-
-    override func mouseDown(with event: NSEvent) {}
-
-    override func accessibilityRole() -> NSAccessibility.Role? { .button }
 
     override func accessibilityLabel() -> String? { FavouriteStar.menuTitle(isFavourite: isFavourite) }
-
-    override func accessibilityPerformPress() -> Bool {
-        onPress?()
-        return true
-    }
 }

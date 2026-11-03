@@ -135,7 +135,7 @@ final class AgentWorkspacesHarness {
             center.store(for: backend).review(child)
             backend.show(.review)
             await settle()
-            let chips = NSApp.windows.flatMap { Self.views(of: ReviewTargetChip.self, in: $0.contentView) }
+            let chips = NSApp.windows.flatMap { views(of: ReviewTargetChip.self, in: $0.contentView) }
             chips.first { !$0.isHiddenOrHasHiddenAncestor }?.onPress?()
         } else if state == "delete" {
             center.store(for: backend).review(parent)
@@ -169,11 +169,6 @@ final class AgentWorkspacesHarness {
                 store.handle(ClaudeHookEvent(name: name, sessionID: session, agentID: pane.agentID))
             }
         }
-    }
-
-    private static func views<T: NSView>(of type: T.Type, in root: NSView?) -> [T] {
-        guard let root else { return [] }
-        return ((root as? T).map { [$0] } ?? []) + root.subviews.flatMap { views(of: type, in: $0) }
     }
 
     private func settle(_ seconds: Double = 1.2) async {

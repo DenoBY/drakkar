@@ -74,17 +74,6 @@ extension FileDiff {
         hunks.flatMap(\.changeBlocks)
     }
 
-    /// Returns the block a changed line belongs to, `nil` for an unchanged line.
-    ///
-    /// - Parameters:
-    ///   - kind: The line's kind: a removed line is found by its old number, an added one by its new.
-    ///   - oldNumber: One-based number in the old file.
-    ///   - newNumber: One-based number in the new file.
-    /// - Returns: The block, `nil` for a context line or a number outside every block.
-    package func changeBlock(of kind: DiffLine.Kind, oldNumber: Int?, newNumber: Int?) -> ChangeBlock? {
-        changeBlocks.block(of: kind, oldNumber: oldNumber, newNumber: newNumber)
-    }
-
     /// The unchanged and removed lines of the hunks by zero-based index in the old file: what the old
     /// side must still hold for blocks of this diff to go back to it.
     package var oldSideLines: [Int: String] {
@@ -110,22 +99,12 @@ extension FileDiff {
 /// Rolls blocks of changes of a file back to the old text, keeping every other change, as familiar's
 /// `revert_op` (`modules/vcs/diff.py`).
 package enum BlockRollback {
-    /// Splits file contents into lines as git counts them: no extra line after a final newline, no `\r`.
-    package static func lines(of text: String) -> [String] {
-        // Split on bytes: `\r\n` is one `Character`, so a character split would miss it.
-        var lines = text.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).map { line in
-            String(Substring(line.last == UInt8(ascii: "\r") ? line.dropLast() : line))
-        }
-        if lines.last == "" { lines.removeLast() }
-        return lines
-    }
-
     /// True when the old file is still the one the blocks were cut from: every block lies inside both
     /// files, and the old lines hold `expected`, the lines of ``FileDiff/oldSideLines``.
     ///
     /// - Parameters:
     ///   - blocks: Blocks of the diff from `old` to `new`.
-    ///   - old: Lines of the old file, from ``lines(of:)``.
+    ///   - old: Lines of the old file, from ``DiffDocument/lines(of:)``.
     ///   - newCount: Number of lines of the new file.
     ///   - expected: Old lines the diff showed, by zero-based index.
     /// - Returns: False when a block reaches past either file or an old line is not what the diff showed.

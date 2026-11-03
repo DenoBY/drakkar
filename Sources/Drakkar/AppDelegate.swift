@@ -38,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Before libghostty spawns anything: terminals inherit this process environment.
-        SessionEnvironment.scrubProcess(sessions: AgentAdapters.sessionVariables)
+        SessionEnvironment.scrubProcess()
         let folder = Self.supportFolder()
         let harness = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS"]
         // A harness keeps its state in scratch folders and may run beside the user's Drakkar.

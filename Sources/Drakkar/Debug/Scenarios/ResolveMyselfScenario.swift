@@ -70,6 +70,7 @@ enum ResolveMyselfScenario {
             "Sources/DrakkarServices/Git/CLIGitClient+Operation.swift",
             "Sources/DrakkarServices/Git/CLIGitClient+Merge.swift",
             "Sources/Drakkar/Debug/Scenarios/MergeToolScenario.swift",
+            "Sources/Drakkar/Debug/Scenarios/ConflictChoicesScenario.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "Can’t merge cleanly offers Resolve myself: Conflicts lists both files, Accept main takes one, Merge… "
@@ -147,7 +148,7 @@ enum ResolveMyselfScenario {
                 in: window,
                 inside: dialog
             )
-            for path in [cart, checkout] { _ = try conflictRow(path, in: dialog, s: s) }
+            for path in [cart, checkout] { _ = try ConflictChoicesScenario.conflictRow(path, in: dialog, s: s) }
             _ = try s.ui.label(
                 "2 files with conflicts. Double-click opens Merge…; ⌘-click and ⇧-click select several.",
                 in: window,
@@ -167,7 +168,7 @@ enum ResolveMyselfScenario {
 
         try await s.step("Click \(cart), then Accept main") {
             let dialog = try s.ui.requireDialog("Conflicts", in: window)
-            let row = try conflictRow(cart, in: dialog, s: s)
+            let row = try ConflictChoicesScenario.conflictRow(cart, in: dialog, s: s)
             try s.user.click(at: try UIProbe.emptySpot(of: row), in: window)
             try s.user.press(try s.ui.button("Accept main", in: window, inside: dialog))
         } expect: {
@@ -183,7 +184,7 @@ enum ResolveMyselfScenario {
 
         try await s.step("Double-click \(checkout)", within: .seconds(30)) {
             let dialog = try s.ui.requireDialog("Conflicts", in: window)
-            let row = try conflictRow(checkout, in: dialog, s: s)
+            let row = try ConflictChoicesScenario.conflictRow(checkout, in: dialog, s: s)
             try s.user.doubleClick(at: try UIProbe.emptySpot(of: row), in: window)
         } expect: {
             let editor = try s.ui.requireDialog("Merge \(checkout)", in: window)
@@ -193,7 +194,7 @@ enum ResolveMyselfScenario {
             }
             // The result starts from the version both sides changed.
             try ScenarioCheckFailure.requireEqual(
-                try result(in: editor, s: s),
+                try s.ui.mergeResult(in: editor),
                 String(lines([:]).dropLast()),
                 "the Result"
             )
@@ -207,7 +208,7 @@ enum ResolveMyselfScenario {
         } expect: {
             let editor = try s.ui.requireDialog("Merge \(checkout)", in: window)
             _ = try s.ui.label("1 conflict left", in: window, inside: editor)
-            let text = try result(in: editor, s: s)
+            let text = try s.ui.mergeResult(in: editor)
             try s.check(
                 text.contains("step 1: cart with coupons") && text.contains("step 9: thanks")
                     && text.contains("step 5: review\n"),
@@ -231,7 +232,7 @@ enum ResolveMyselfScenario {
             _ = try s.ui.label("1 conflict left", in: window, inside: editor)
             ignore = try s.ui.mergeRightSideWaiting(in: editor)
             try ScenarioCheckFailure.requireEqual(
-                try result(in: editor, s: s),
+                try s.ui.mergeResult(in: editor),
                 String(mergedCheckout.dropLast()),
                 "the Result"
             )
@@ -243,7 +244,7 @@ enum ResolveMyselfScenario {
             let editor = try s.ui.requireDialog("Merge \(checkout)", in: window)
             _ = try s.ui.label("All changes resolved", in: window, inside: editor)
             try ScenarioCheckFailure.requireEqual(
-                try result(in: editor, s: s),
+                try s.ui.mergeResult(in: editor),
                 String(mergedCheckout.dropLast()),
                 "the Result"
             )
@@ -541,17 +542,8 @@ enum ResolveMyselfScenario {
         }
     }
 
-    /// The rows of the Conflicts table on screen, top to bottom, by their path.
     private static func rowsOf(_ dialog: NSView) -> [(path: String, row: NSView)] {
-        UIProbe.subtree(dialog)
-            .filter { $0.accessibilityRole() == .row && UIProbe.isOnScreen($0) }
-            .compactMap { row in row.accessibilityLabel().map { (path: $0, row: row) } }
-            .sorted { $0.row.convert($0.row.bounds, to: nil).maxY > $1.row.convert($1.row.bounds, to: nil).maxY }
-    }
-
-    private static func conflictRow(_ path: String, in dialog: NSView, s: ScenarioContext) throws -> NSView {
-        let rows = rowsOf(dialog)
-        return try s.found(rows.first { $0.path == path }?.row, "the row \(path)", got: "\(rows.map(\.path))")
+        ConflictChoicesScenario.rowsOf(dialog)
     }
 
     /// The control VoiceOver calls `label` in `dialog`, such as `»« All` of Merge…'s toolbar.
@@ -560,12 +552,6 @@ enum ResolveMyselfScenario {
             view is NSControl && UIProbe.isOnScreen(view) && view.accessibilityLabel() == label
         }
         return try s.found(found, "“\(label)” in \(UIProbe.name(of: dialog))")
-    }
-
-    /// The text of Merge…'s Result: its one editable column.
-    private static func result(in editor: NSView, s: ScenarioContext) throws -> String {
-        let text = UIProbe.subtree(editor).compactMap { $0 as? NSTextView }.first(where: \.isEditable)
-        return try s.found(text, "the Result column").string
     }
 
     /// Fails unless the strip of Conflicts reads that the rebase stopped at commit `step` of `total`, on the

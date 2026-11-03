@@ -111,16 +111,7 @@ enum FilesCompareScenario {
             try ScenarioCheckFailure.requireEqual(editor.string, base, "the editor's text")
         }
 
-        try await s.step("Press Return to go into the editor") {
-            s.user.type("\n", in: window)
-        } expect: {
-            let editor = try s.ui.editorText(in: window)
-            try s.check(
-                window.firstResponder === editor,
-                "the editor focused",
-                got: "\(s.ui.focus(in: window)) focused"
-            )
-        }
+        try await s.pressReturnIntoEditor(in: window)
 
         try await s.step("Type “\(typed)” at the start of lines 1, 4, 7 and 13, going down with ↓ and ⌘←") {
             s.user.type(typed, in: window)
@@ -163,7 +154,7 @@ enum FilesCompareScenario {
             }
             _ = try s.found(age, "“on disk, … ago” over the agent's column")
             _ = try s.ui.label(summary, in: window, inside: editor)
-            try ScenarioCheckFailure.requireEqual(try resultText(in: editor, s: s), result, "the Result")
+            try ScenarioCheckFailure.requireEqual(try s.ui.mergeResult(in: editor), result, "the Result")
             let active = try s.found(mode.active, "the open file")
             try s.check(active.diskMerge != nil, "Merge… on the tab", got: "none")
             try s.check((try? s.ui.button("Show difference", in: window)) == nil, "the banner hidden", got: "shown")
@@ -185,7 +176,7 @@ enum FilesCompareScenario {
                 try s.user.press(try gutterButton(pick.label, right: pick.right, in: editor, s: s))
             } expect: {
                 let editor = try s.ui.requireDialog("Merge \(file)", in: window)
-                try ScenarioCheckFailure.requireEqual(try resultText(in: editor, s: s), pick.result, "the Result")
+                try ScenarioCheckFailure.requireEqual(try s.ui.mergeResult(in: editor), pick.result, "the Result")
                 let summary = pick.left == 1 ? "1 conflict left" : "\(pick.left) conflicts left"
                 _ = try s.ui.label(summary, in: window, inside: editor)
                 // The gutters are made anew with each pick and laid out on the next pass.
@@ -308,11 +299,5 @@ enum FilesCompareScenario {
             "“\(label)” in the \(right ? "right" : "left") gutter",
             got: labels.joined(separator: " | ")
         )
-    }
-
-    /// The text of Merge…'s Result: its one editable column.
-    private static func resultText(in editor: NSView, s: ScenarioContext) throws -> String {
-        let text = UIProbe.subtree(editor).compactMap { $0 as? NSTextView }.first(where: \.isEditable)
-        return try s.found(text, "the Result column").string
     }
 }

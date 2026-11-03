@@ -166,21 +166,13 @@ extension WorkspaceSettingsScenario {
             try await s.disk.commit("Add the cart", writing: ["cart.txt": "cart\n"], in: made.path)
         }
 
-        try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
-            try s.user.press("4", .command, in: window)
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
-            _ = try s.ui.label("SYNCED FILES", in: window)
-            // On once Review has read the commit the workspace is ahead with.
-            let merge = try s.ui.button("Merge into main…", in: window)
-            try s.check(merge.isEnabled, "Merge into main… enabled", got: "disabled")
-        }
-
-        try await s.step("Click Merge into main…") {
-            try s.user.press(try s.ui.button("Merge into main…", in: window))
-        } expect: {
-            _ = try s.ui.requireDialog("Merge into", in: window)
-        }
+        try await AgentFilesScenario.reviewToMerge(
+            within: .seconds(30),
+            showing: "SYNCED FILES",
+            project: project,
+            window: window,
+            s: s
+        )
 
         var sawNotice = false
         try await s.step("Click Merge", within: .seconds(30)) {
@@ -249,10 +241,7 @@ extension WorkspaceSettingsScenario {
             try s.user.press("1", .command, in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
-            let more = s.ui.views(in: window).compactMap { $0 as? ChromeButton }.first {
-                $0.toolTip == "Shell or options"
-            }
-            _ = try s.found(more, "the ▾ of New workspace")
+            _ = try moreButton(in: window, s: s)
         }
         try await openSheet(window: window, s: s) {
             for path in [ownFile, agentFile] { try requireMode(.sync, of: try copyRow(path, in: window, s: s), path) }
@@ -440,14 +429,7 @@ extension WorkspaceSettingsScenario {
         s: ScenarioContext,
         sheet: () async throws -> Void
     ) async throws {
-        try await s.step("Click ▾ next to New workspace") {
-            let more = s.ui.views(in: window).compactMap { $0 as? ChromeButton }.first {
-                $0.toolTip == "Shell or options"
-            }
-            try s.user.press(try s.found(more, "the ▾ of New workspace"))
-        } expect: {
-            _ = try s.ui.menuItem("Workspace settings…", in: window)
-        }
+        try await clickMore(in: window, s: s)
         try await s.step("Click Workspace settings…") {
             try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
         } expect: {

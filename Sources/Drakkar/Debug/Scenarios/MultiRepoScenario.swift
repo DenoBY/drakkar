@@ -61,6 +61,7 @@ enum MultiRepoScenario {
             "Sources/DrakkarUI/Git/GitLogFilters.swift",
             "Sources/DrakkarUI/Git/GitLogTable.swift",
             "Scripts/fake-claude.sh",
+            "Sources/Drakkar/Debug/Scenarios/MultiRepoWorkspaceScenario.swift",
         ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "A folder without git holding api, web and infra: YOUR FOLDER reads 3 projects; ⌘N checks api and web, "
@@ -139,7 +140,7 @@ enum MultiRepoScenario {
         } expect: {
             let dialog = try s.ui.requireDialog(title, in: window)
             for name in projects {
-                let row = try projectRow(name, in: dialog, s: s)
+                let row = try MultiRepoWorkspaceScenario.projectRow(name, in: dialog, s: s)
                 try s.check(row.accessibilityValue() as? Bool == false, "\(name) not checked", got: "checked")
             }
             let create = try s.ui.button("Create workspace", in: window, inside: dialog)
@@ -149,27 +150,16 @@ enum MultiRepoScenario {
         for name in ["api", "web"] {
             try await s.step("Check \(name)") {
                 let dialog = try s.ui.requireDialog(title, in: window)
-                try s.user.press(try projectRow(name, in: dialog, s: s))
+                try s.user.press(try MultiRepoWorkspaceScenario.projectRow(name, in: dialog, s: s))
             } expect: {
                 let dialog = try s.ui.requireDialog(title, in: window)
-                let row = try projectRow(name, in: dialog, s: s)
+                let row = try MultiRepoWorkspaceScenario.projectRow(name, in: dialog, s: s)
                 try s.check(row.accessibilityValue() as? Bool == true, "\(name) checked", got: "not checked")
                 _ = try s.ui.button("Create workspace", in: window, inside: dialog)
             }
         }
 
-        try await s.step("Type \(name) as the branch name") {
-            let dialog = try s.ui.requireDialog(title, in: window)
-            let field = try s.found(
-                UIProbe.subtree(dialog).compactMap { $0 as? FieldBox }.first,
-                "the branch name field"
-            )
-            try s.user.focus(field.field)
-            s.user.type(name, in: window)
-        } expect: {
-            let dialog = try s.ui.requireDialog(title, in: window)
-            let create = try s.ui.button("Create workspace", in: window, inside: dialog)
-            try s.check(create.isEnabled, "Create workspace on", got: "off")
+        try await MultiRepoWorkspaceScenario.typeBranchName(name, title: title, in: window, s: s) { dialog in
             // Folder is the workspace's path alone; api and web, checked without a setup, say so in their rows.
             _ = try s.ui.label("Folder", in: window, inside: dialog)
             let texts = UIProbe.subtree(dialog).filter { !$0.isHiddenOrHasHiddenAncestor }
@@ -180,7 +170,7 @@ enum MultiRepoScenario {
                 got: texts.joined(separator: " | ")
             )
             for name in ["api", "web"] {
-                let row = try projectRow(name, in: dialog, s: s)
+                let row = try MultiRepoWorkspaceScenario.projectRow(name, in: dialog, s: s)
                 let marks = UIProbe.subtree(row).filter {
                     !$0.isHiddenOrHasHiddenAncestor && $0.accessibilityLabel()?.hasPrefix("No setup") == true
                 }
@@ -606,7 +596,7 @@ enum MultiRepoScenario {
             try s.user.press("9", .command, in: window)
         } expect: {
             try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
-            _ = try chip("Project", in: window, s: s)
+            _ = try s.ui.filterChip("Project", in: window)
             let names = try commits(in: window, s: s)
             for name in projects {
                 try s.check(
@@ -618,7 +608,7 @@ enum MultiRepoScenario {
             try s.check(names.contains(message), "“\(message)” in the log", got: names.joined(separator: " | "))
         }
         try await s.step("Click the Project filter") {
-            try s.user.press(try chip("Project", in: window, s: s))
+            try s.user.press(try s.ui.filterChip("Project", in: window))
         } expect: {
             let rows = try s.found(s.ui.drawnRows(inListLabeled: "Project", in: window), "the Project popover")
             try ScenarioCheckFailure.requireEqual(
@@ -632,7 +622,7 @@ enum MultiRepoScenario {
         } expect: {
             let row = try s.ui.drawnRow("infra", inListLabeled: "Project", in: window)
             try s.check(row.value?.hasPrefix("checked") == true, "infra checked", got: row.value ?? "no value")
-            _ = try s.ui.label("infra", in: window, inside: try chip("Project", in: window, s: s))
+            _ = try s.ui.label("infra", in: window, inside: try s.ui.filterChip("Project", in: window))
             try ScenarioCheckFailure.requireEqual(try commits(in: window, s: s), [start("infra")], "the commits shown")
         }
         await s.shot("git-log-project", of: window)
@@ -645,25 +635,10 @@ enum MultiRepoScenario {
 
     // MARK: - Looking
 
-    /// The project row `name` of the New workspace form: a checkbox VoiceOver reads by the project's name.
-    private static func projectRow(_ name: String, in dialog: DialogView, s: ScenarioContext) throws -> NSView {
-        try s.found(
-            UIProbe.subtree(dialog).first { $0.accessibilityRole() == .checkBox && $0.accessibilityLabel() == name },
-            "the project row \(name) in the form"
-        )
-    }
-
     /// What VoiceOver reads on the project rows of CHANGED FILES, top to bottom: `api vs main`.
     static func projectRows(in window: NSWindow, s: ScenarioContext) -> [String] {
         let labels = s.ui.changedFileRows(in: window).map(\.name)
         return labels.filter { label in projects.contains { label == $0 || label.hasPrefix("\($0) vs ") } }
-    }
-
-    private static func chip(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> FilterChip {
-        try s.found(
-            s.ui.views(in: window).lazy.compactMap { $0 as? FilterChip }.first { $0.name == name },
-            "the \(name) filter"
-        )
     }
 
     private static func commits(in window: NSWindow, s: ScenarioContext) throws -> [String] {

@@ -42,6 +42,7 @@ enum ScratchScenario {
             "Sources/Drakkar/Debug/Scenarios/ScratchScenario+Windows.swift",
             "Sources/Drakkar/Debug/Scenarios/ScratchScenario+Failures.swift",
             "Sources/Drakkar/Debug/Scenarios/ScratchProbes.swift",
+            "Sources/Drakkar/Debug/Scenarios/QuitBusyScenario.swift",
         ),
         summary:
             "⌘J opens the Scratch window beside an unchanged project, the keyboard in its terminal, no tools of "
@@ -349,17 +350,7 @@ enum ScratchScenario {
         }
         await s.shot("hidden-working", of: window)
 
-        // The quit waits in a run loop of AppKit's own until it is answered: the press goes from the run loop, not
-        // the main queue, whose block would hold back the rest of the scenario.
-        var quitPress: (any Error)?
-        try await s.step("Press ⌘Q: Quit Drakkar? counts the hidden agent") {
-            RunLoop.main.perform(inModes: [.default]) {
-                MainActor.assumeIsolated {
-                    do { try s.user.press("q", .command, in: window) } catch { quitPress = error }
-                }
-            }
-        } expect: {
-            if let quitPress { throw quitPress }
+        try await QuitBusyScenario.pressQuit("Press ⌘Q: Quit Drakkar? counts the hidden agent", in: window, s: s) {
             let dialog = try s.ui.requireDialog(QuitBusyScenario.question, in: window)
             _ = try s.ui.label(ScratchStore.name, in: window, inside: dialog)
             _ = try s.ui.label("scratch", in: window, inside: dialog)

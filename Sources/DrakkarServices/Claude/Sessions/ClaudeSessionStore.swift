@@ -210,7 +210,7 @@ package actor ClaudeSessionStore: SessionStore {
         guard let indexFile else { return }
         unsaved = true
         guard saveTask == nil else { return }
-        let soonest = lastWrite.map { $0 + indexFile.minimumInterval } ?? .now
+        let soonest = lastWrite.map { $0 + SessionIndexFile.minimumInterval } ?? .now
         let deadline = max(ContinuousClock.now + indexFile.quiet, soonest)
         saveTask = Task {
             try? await Task.sleep(until: deadline)
@@ -235,8 +235,8 @@ package actor ClaudeSessionStore: SessionStore {
     ///
     /// - Returns: True when it dropped any.
     private func forgetUnlisted() -> Bool {
-        guard let indexFile else { return false }
-        let cutoff = Date.now - indexFile.forgetUnlisted
+        guard indexFile != nil else { return false }
+        let cutoff = Date.now - SessionIndexFile.forgetUnlisted
         let forgotten = Set(listedFolders.filter { $0.value < cutoff }.keys)
         guard !forgotten.isEmpty else { return false }
         listedFolders = listedFolders.filter { $0.value >= cutoff }
@@ -270,7 +270,7 @@ package actor ClaudeSessionStore: SessionStore {
         func kept(_ summaries: [SessionSummary], byPrefix: Bool) -> [SessionSummary] {
             guard byPrefix else { return summaries }
             return summaries.filter { summary in
-                let cwd = ClaudeHome.plainPath(of: summary.cwd) + "/"
+                let cwd = FilePaths.plainPath(of: summary.cwd) + "/"
                 return workspacesFolders.contains { cwd.hasPrefix($0 + "/") }
             }
         }
@@ -635,12 +635,6 @@ package actor ClaudeSessionStore: SessionStore {
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
         return Date(timeIntervalSince1970: Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1_000_000)
-    }
-
-    /// True when a process with `pid` exists, ours or not.
-    package static func isProcessAlive(_ pid: Int32) -> Bool {
-        guard pid > 0 else { return false }
-        return kill(pid, 0) == 0 || errno == EPERM
     }
 
     // MARK: - Rename

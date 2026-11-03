@@ -65,28 +65,18 @@ struct CleanCopiesDialog {
     private static func stayingList(_ staying: [StayingCopy]) -> NSAttributedString {
         let sans = DesignTokens.Text.small.nsFont
         let mono = DesignTokens.Text.code.resized(to: CleanCopiesMetrics.listFont)
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.paragraphSpacing = CleanCopiesMetrics.lineGap
-        let text = NSMutableAttributedString()
-        func append(_ string: String, _ font: NSFont, _ color: RGBA) {
-            text.append(
-                NSAttributedString(
-                    string: string,
-                    attributes: [.font: font, .foregroundColor: color.nsColor, .paragraphStyle: paragraph]
-                )
-            )
-        }
-        append("\(staying.count) WITH WORK STAY", sans, Theme.Color.textMuted)
+        let text = RichText(lineGap: CleanCopiesMetrics.lineGap)
+        text.add("\(staying.count) WITH WORK STAY", sans, Theme.Color.textMuted)
         for copy in staying.prefix(CleanCopiesMetrics.listed) {
-            append("\n" + copy.name, mono, Theme.Color.textBody)
+            text.add("\n" + copy.name, mono, Theme.Color.textBody)
             for (word, color) in counts(of: copy.reason) {
-                append(" " + word, mono, color)
+                text.add(" " + word, mono, color)
             }
         }
         if staying.count > CleanCopiesMetrics.listed {
-            append("\nand \(staying.count - CleanCopiesMetrics.listed) more", sans, Theme.Color.textMuted)
+            text.add("\nand \(staying.count - CleanCopiesMetrics.listed) more", sans, Theme.Color.textMuted)
         }
-        return text
+        return text.value
     }
 
     /// The words after a staying copy's name: lines green and red, else what else it holds, muted; then

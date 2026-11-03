@@ -22,7 +22,7 @@ struct DefinitionLinkTests {
         var link = DefinitionLink()
         var action = link.hover(4..<11, isCommandDown: false)
         #expect(action == .none)
-        action = link.commandChanged(isDown: true)
+        action = link.hover(4..<11, isCommandDown: true)
         guard case .request(let request) = action else {
             Issue.record("⌘ over a word should ask")
             return
@@ -35,11 +35,11 @@ struct DefinitionLinkTests {
         let changed = link.answered(request, hasTarget: true)
         #expect(changed)
         #expect(link.link == 4..<11)
-        action = link.commandChanged(isDown: false)
+        action = link.hover(4..<11, isCommandDown: false)
         #expect(action == .none)
         #expect(link.link == nil)
         // The answer is kept: ⌘ again shows the link without asking.
-        action = link.commandChanged(isDown: true)
+        action = link.hover(4..<11, isCommandDown: true)
         #expect(action == .none)
         #expect(link.link == 4..<11)
     }
@@ -90,7 +90,7 @@ struct DefinitionLinkTests {
             Issue.record("Expected a request")
             return
         }
-        action = link.commandChanged(isDown: false)
+        action = link.hover(5..<8, isCommandDown: false)
         #expect(action == .cancel)
         changed = link.answered(third, hasTarget: true)
         #expect(!changed)

@@ -40,6 +40,7 @@ enum WorkspaceScenario {
             "Sources/DrakkarUI/Window/ProjectPickerMenu.swift",
             "Sources/DrakkarUI/Components/KeyHintLine.swift",
             "Scripts/fake-claude.sh",
+            "Sources/Drakkar/Debug/Scenarios/MultiRepoScenario.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "Open a repository: + lists it in OPEN PROJECTS, a search shows Esc clear, Esc clears it and Esc again "
@@ -591,10 +592,7 @@ enum WorkspaceScenario {
         branch == name || branch?.hasSuffix("/\(name)") == true
     }
 
-    private static func same(_ first: URL, _ second: URL) -> Bool {
-        first.standardizedFileURL.resolvingSymlinksInPath().path
-            == second.standardizedFileURL.resolvingSymlinksInPath().path
-    }
+    private static func same(_ first: URL, _ second: URL) -> Bool { MultiRepoScenario.same(first, second) }
 
     /// Writes the transcript of `session` as Claude Code does, a prompt and its answer, where sessions
     /// that ran in `cwd` go.

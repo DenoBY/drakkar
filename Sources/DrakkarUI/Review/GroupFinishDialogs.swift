@@ -235,18 +235,7 @@ final class GroupPullRequestDialog {
         let count = facts.projects.count
         create = FilledButton(count > 1 ? "Create \(count) PRs" : "Create PR", fill: Theme.Color.accent)
         titleField = FieldBox(text: facts.title, font: DesignTokens.Text.body.nsFont)
-        nameField = facts.proposal.map { proposal in
-            BranchNameField(
-                type: proposal.type,
-                name: proposal.name,
-                current: proposal.current,
-                types: store.project?.app?.settings.branchTypes ?? BranchName.defaultTypes,
-                note: .pullRequest(sessionTitle: proposal.sessionTitle),
-                noteGap: DesignTokens.Space.s4,
-                workspace: facts.workspace,
-                store: store
-            )
-        }
+        nameField = facts.proposal.map { BranchNameField(pullRequest: $0, workspace: facts.workspace, store: store) }
         let label = TextLabel("Title", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
         let box = GroupRows.box(facts.projects) { project in
             [

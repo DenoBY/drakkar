@@ -157,7 +157,7 @@ struct ReviewSavedNotesTests {
             state.missingFiles = ["a.py"]
         }
         review.reload()
-        #expect(await eventually { review.notesOnChangedLines == 2 })
+        #expect(await eventually { review.notes.count(where: \.isOutdated) == 2 })
         #expect(review.files.first { $0.path == "a.py" }?.isKeptForNotes == true)
         withExtendedLifetime(harness) {}
     }
@@ -172,7 +172,7 @@ struct ReviewSavedNotesTests {
         review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "one", text: "Fine")
         setFile("one\nnewer\n", in: harness)
         review.reload()
-        #expect(await eventually { review.notesOnChangedLines == 1 })
+        #expect(await eventually { review.notes.count(where: \.isOutdated) == 1 })
         review.updateNote(note.id, text: "Why newer?")
         #expect(review.notes.first { $0.id == note.id }?.isOutdated == true)
         #expect(review.notes.first { $0.id == note.id }?.note.text == "Why newer?")

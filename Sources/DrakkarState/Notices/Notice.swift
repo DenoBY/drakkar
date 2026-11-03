@@ -100,11 +100,6 @@ package enum NoticeDismissal: Sendable, Hashable {
     case replaced
     /// The user opened its tab.
     case seen
-
-    /// True when the user reacted to it: × or an action.
-    var isReaction: Bool {
-        self == .closed || self == .acted
-    }
 }
 
 /// A problem that stays until it is solved: it turns the bell red and is pinned on top of the history.

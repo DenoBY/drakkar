@@ -38,11 +38,6 @@ package nonisolated struct QuickOpenQuery: Sendable, Hashable {
         self.column = self.line == nil ? nil : column.flatMap { Int($0) }.flatMap { $0 > 0 ? $0 : nil }
     }
 
-    /// Whether ``path`` starts at the root of the disk, as a path copied from a terminal or a stack trace does.
-    package var isAbsolute: Bool {
-        path.hasPrefix("/")
-    }
-
     /// The editor's place for ``line`` and ``column``; `nil` without a line.
     package var place: TextReveal.Place? {
         line.map { .line($0, column: max(0, (column ?? 1) - 1), length: 0) }

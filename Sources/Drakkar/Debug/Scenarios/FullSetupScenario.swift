@@ -26,6 +26,7 @@ enum FullSetupScenario {
             "Sources/DrakkarUI/WorkspaceSettings/RunSetupDialog.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Run.swift",
             "Sources/DrakkarServices/Worktree/GitWorktreeManager.swift",
+            "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "claude saves shop's full setup, run_workspace_setup full: true is refused until Allow; Run full setup "
@@ -105,14 +106,7 @@ enum FullSetupScenario {
 
     /// Workspace settings shows the full setup waiting for Allow; Allow makes it the project's.
     private static func allow(project: ProjectStore, window: NSWindow, s: ScenarioContext) async throws {
-        try await s.step("Click ▾ next to New workspace") {
-            let more = s.ui.views(in: window).compactMap { $0 as? ChromeButton }.first {
-                $0.toolTip == "Shell or options"
-            }
-            try s.user.press(try s.found(more, "the ▾ of New workspace"))
-        } expect: {
-            _ = try s.ui.menuItem("Workspace settings…", in: window)
-        }
+        try await WorkspaceSettingsScenario.clickMore(in: window, s: s)
         try await s.step("Click Workspace settings…") {
             try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
         } expect: {

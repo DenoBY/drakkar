@@ -50,15 +50,6 @@ package struct WorkspaceTaskArguments: Sendable, Hashable {
         self.backlogTask = backlogTask
     }
 
-    /// What is wrong with the arguments, in one sentence for the agent.
-    package struct ParseError: Error, Sendable, Hashable {
-        package var message: String
-
-        init(_ message: String) {
-            self.message = message
-        }
-    }
-
     /// Reads the `tasks` of a `create_workspaces` call.
     ///
     /// In a folder of several repositories each task must name the projects it changes; in a single repository

@@ -144,15 +144,6 @@ package enum BacklogMCPTools {
 
 /// The arguments of a backlog tool, checked for shape.
 package enum BacklogToolArguments {
-    /// What is wrong with the arguments, in one sentence for the agent.
-    package struct ParseError: Error, Sendable, Hashable {
-        package var message: String
-
-        init(_ message: String) {
-            self.message = message
-        }
-    }
-
     /// A change `backlog_update` asks for; `nil` fields stay as they are.
     package struct Update: Sendable, Hashable {
         package var number: Int

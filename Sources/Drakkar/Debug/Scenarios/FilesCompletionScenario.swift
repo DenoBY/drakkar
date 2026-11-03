@@ -20,7 +20,6 @@ enum FilesCompletionScenario {
     private static let file = "app.py"
     private static let source = "value = 1\none\n"
     private static let oneDetail = "def alpha_one() -> int"
-    private static let twoDetail = "def alpha_two(\n    name: str,\n) -> str"
     private static let twoRow = "def alpha_two( name: str, ) -> str"
     private static let lagDetail = "def alpha_lag() -> None"
     private static let farDetail = "def alpha_far() -> bool"
@@ -35,6 +34,7 @@ enum FilesCompletionScenario {
             "Sources/DrakkarCore/LSP/LSPFeatureTypes.swift",
             "Sources/DrakkarCore/LSP/CompletionRanking.swift",
             "Sources/DrakkarServices/LSP/LanguageServer.swift",
+            "Sources/Drakkar/Debug/Scenarios/LanguageServerScenario.swift",
         ),
         summary:
             "Completion: selecting a row fills its detail from completionItem/resolve; a row left drops its answer, "
@@ -336,25 +336,7 @@ enum FilesCompletionScenario {
         docs = {}
 
 
-        def read():
-            headers = {}
-            while True:
-                line = sys.stdin.buffer.readline()
-                if not line:
-                    return None
-                line = line.strip()
-                if not line:
-                    break
-                name, _, value = line.partition(b':')
-                headers[name.strip().lower()] = value.strip()
-            return json.loads(sys.stdin.buffer.read(int(headers[b'content-length'])))
-
-
-        def send(message):
-            message['jsonrpc'] = '2.0'
-            body = json.dumps(message).encode('utf-8')
-            sys.stdout.buffer.write(b'Content-Length: %d\r\n\r\n' % len(body) + body)
-            sys.stdout.buffer.flush()
+        \#(LanguageServerScenario.pythonRPC)
 
 
         def note(text):
@@ -362,13 +344,7 @@ enum FilesCompletionScenario {
                 log.write(text + '\n')
 
 
-        while True:
-            message = read()
-            if message is None:
-                break
-            method = message.get('method')
-            ident = message.get('id')
-            params = message.get('params') or {}
+        \#(LanguageServerScenario.pythonLoopHead)
             if method == 'initialize':
                 send({'id': ident, 'result': {'capabilities': {
                     'textDocumentSync': {'openClose': True, 'change': 1},
@@ -413,11 +389,6 @@ enum FilesCompletionScenario {
                     params['additionalTextEdits'] = [IMPORT]
                 note('answered ' + label)
                 send({'id': ident, 'result': params})
-            elif method == 'shutdown':
-                send({'id': ident, 'result': None})
-            elif method == 'exit':
-                break
-            elif ident is not None and method is not None:
-                send({'id': ident, 'error': {'code': -32601, 'message': method + ' not supported'}})
+        \#(LanguageServerScenario.pythonLoopTail)
         """#
 }

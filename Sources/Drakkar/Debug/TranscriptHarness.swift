@@ -66,20 +66,7 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
         if isWide {
             window.title = "Transcript · wide"
             transcript.setItems(TranscriptWideSample.items)
-            if environment["DRAKKAR_TRANSCRIPT_UNFOLD"] == "1" {
-                transcript.setAllExpanded(true)
-            }
-            if let prompt = environment["DRAKKAR_TRANSCRIPT_PROMPT"].flatMap({ Int($0) }) {
-                transcript.scrollToPrompt(prompt)
-            }
-            if let x = environment["DRAKKAR_TRANSCRIPT_SCROLL_X"].flatMap({ Double($0) }) {
-                transcript.scrollStripsSideways(to: x)
-            }
-            if let query = environment["DRAKKAR_TRANSCRIPT_FIND"] {
-                searchField.stringValue = query
-                showsFirstMatch = true
-                transcript.search(query)
-            }
+            applyNavigation()
         } else if isBoard {
             transcript.setItems(TranscriptBoardSample.items)
             if environment["DRAKKAR_TRANSCRIPT_UNFOLD"] == "1" {

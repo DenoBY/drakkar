@@ -93,7 +93,10 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         }
         [back, slash, glyph, titleLabel, favourite].forEach(pathBar.addSubview)
         findButton.toolTip = "Find (⌘F)"
-        findButton.onPress = { [weak self] in self?.toggleFind() }
+        findButton.onPress = { [weak self] in
+            guard let self else { return }
+            setFind(open: !isFindOpen)
+        }
         expandButton.onPress = { [weak self] in self?.transcript.toggleAllExpanded() }
         forkButton.onPress = { [weak self] in self?.fork() }
         continueButton.onPress = { [weak self] in self?.continueOrGo() }
@@ -169,7 +172,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         let promptCount = viewer.outline.count
         let branch = row.branch
         info.attributedStringValue = StatusText.make(
-            "\(branch) · \(TranscriptCount.plural(promptCount, "prompt")) · \(TranscriptCount.plural(summary.messageCount, "message"))",
+            "\(branch) · \(TranscriptPhrase.plural(promptCount, "prompt")) · \(TranscriptPhrase.plural(summary.messageCount, "message"))",
             mark: "⎇"
         )
         if let live = row.liveness.status {
@@ -328,10 +331,6 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         guard count > 0 else { return }
         let current = transcript.currentPrompt ?? (offset > 0 ? -1 : count)
         transcript.scrollToPrompt(min(max(current + offset, 0), count - 1))
-    }
-
-    private func toggleFind() {
-        setFind(open: !isFindOpen)
     }
 
     /// Opens the find bar with the cursor in it, or closes it and clears the highlights.
@@ -542,20 +541,9 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
     }
 }
 
-/// Counts in words, as the session bar writes them: `6 prompts`, `1 message`.
-enum TranscriptCount {
-    static func plural(_ count: Int, _ word: String) -> String {
-        "\(count) \(word)\(count == 1 ? "" : "s")"
-    }
-}
-
 /// `‹ Sessions`: the way back to the list, in link colour.
-private final class BackLink: NSControl {
-    var onPress: (() -> Void)?
-    private var hovering = false
+private final class BackLink: PressControl {
     private let title = "Sessions"
-
-    override var isFlipped: Bool { true }
 
     private var attributes: [NSAttributedString.Key: Any] {
         [
@@ -587,44 +575,5 @@ private final class BackLink: NSControl {
         )
     }
 
-    override func updateTrackingAreas() {
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-        )
-        super.updateTrackingAreas()
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        hovering = true
-        needsDisplay = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hovering = false
-        needsDisplay = true
-    }
-
-    override func resetCursorRects() {
-        addPointingHand()
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { onPress?() }
-    }
-
-    override func mouseDown(with event: NSEvent) {}
-
-    override func accessibilityRole() -> NSAccessibility.Role? { .button }
-
     override func accessibilityLabel() -> String? { "Back to sessions (Esc)" }
-
-    override func accessibilityPerformPress() -> Bool {
-        onPress?()
-        return true
-    }
 }

@@ -713,14 +713,7 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        for area in trackingAreas { removeTrackingArea(area) }
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-        )
+        resetTrackingArea([.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect])
     }
 
     override func mouseMoved(with event: NSEvent) {

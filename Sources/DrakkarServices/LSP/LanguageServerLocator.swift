@@ -70,7 +70,7 @@ package struct LanguageServerLocator: Sendable {
     func searchPath() -> [String] {
         let present = (environment["PATH"] ?? "").split(separator: ":").map(String.init).filter { $0.hasPrefix("/") }
         let additions = Self.runtimePaths.map(expandTilde).filter { path in
-            !present.contains(path) && isDirectory(path)
+            !present.contains(path) && FilePaths.isFolder(atPath: path)
         }
         return present + additions
     }
@@ -108,7 +108,9 @@ package struct LanguageServerLocator: Sendable {
     package func projectRoot(for file: String, spec: LanguageServerSpec, repositoryRoot: String) -> String {
         guard spec.rootsMode == .nearest, !spec.roots.isEmpty else { return repositoryRoot }
         return ProjectRoot.resolve(
-            directory: Self.standardized(isDirectory(file) ? file : (file as NSString).deletingLastPathComponent),
+            directory: Self.standardized(
+                FilePaths.isFolder(atPath: file) ? file : (file as NSString).deletingLastPathComponent
+            ),
             repositoryRoot: Self.standardized(repositoryRoot)
         ) { folder in
             spec.roots.contains { FileManager.default.fileExists(atPath: folder + "/" + $0) }
@@ -139,11 +141,6 @@ package struct LanguageServerLocator: Sendable {
 
     private func expandTilde(_ path: String) -> String {
         path.hasPrefix("~/") ? homeDirectory + path.dropFirst() : path
-    }
-
-    private func isDirectory(_ path: String) -> Bool {
-        var directory: ObjCBool = false
-        return FileManager.default.fileExists(atPath: path, isDirectory: &directory) && directory.boolValue
     }
 
     private static func standardized(_ path: String) -> String {

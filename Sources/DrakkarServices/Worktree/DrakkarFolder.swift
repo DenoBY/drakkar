@@ -1,4 +1,3 @@
-import CryptoKit
 import DrakkarCore
 import Foundation
 
@@ -113,7 +112,7 @@ package enum DrakkarFolder {
             guard let data = FileManager.default.contents(atPath: file.path(percentEncoded: false)) else {
                 return unreadable
             }
-            return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            return data.sha256Hex
         }
     }
 

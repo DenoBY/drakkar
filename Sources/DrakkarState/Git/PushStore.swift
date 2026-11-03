@@ -161,11 +161,6 @@ package final class PushStore {
         self.updateMode = updateMode
     }
 
-    /// Lines added by everything that leaves.
-    package var totalAdditions: Int { totals.reduce(0) { $0 + ($1.additions ?? 0) } }
-    /// Lines removed by everything that leaves.
-    package var totalDeletions: Int { totals.reduce(0) { $0 + ($1.deletions ?? 0) } }
-
     /// The selected commits, newest first; none for all changes.
     package var selectedCommits: [Commit] {
         outgoing.filter { selection.contains($0.hash) }

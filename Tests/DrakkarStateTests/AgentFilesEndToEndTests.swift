@@ -91,11 +91,6 @@ struct AgentFilesEndToEndTests {
         #expect(summary.conflicts == [conflict])
         let versions = try #require(await project.agentFileVersions(of: Self.skill, in: workspace))
         #expect(versions.base == Data("one\nmain's\nthree\nfour\n".utf8))
-
-        await project.resolveAgentFileConflict(conflict, in: workspace, choice: .useSource)
-        #expect(workspace.agentFileConflicts.isEmpty)
-        #expect(read(Self.skill, in: repo) == "one\nworkspace's\nthree\nfour\n")
-        #expect(project.agentFilesCarry?.byUser == true)
     }
 
     @Test("Carry now takes the edits without a merge")

@@ -44,13 +44,7 @@ extension ReviewStore {
             outcome: .refused(""),
             workspace: project?.toolName(of: workspace) ?? workspace.name
         )
-        if let open = openDialogName(of: workspace) {
-            return refuse(&report, "\(workspace.name) is open in Review's \(open) dialog.")
-        }
-        let busy = busyAgents(in: workspace, besides: caller)
-        if !busy.isEmpty {
-            return refuse(&report, Self.busyRefusal(of: workspace, statuses: busy.map(\.displayStatus)))
-        }
+        if let reason = occupiedRefusal(of: workspace, besides: caller) { return refuse(&report, reason) }
         guard !isRunning else {
             return refuse(&report, "Review is running another merge, push or delete. Try again when it is done.")
         }
@@ -126,7 +120,7 @@ extension ReviewStore {
         let workspace = waiting.workspace
         let key = PathKey.normalized(workspace.path)
         guard !isRunning, project.finishingByUser.insert(key).inserted else {
-            keepAfterTurn(workspace, "It is being merged or removed right now.", merged: waiting.merged)
+            keep(workspace, "It is being merged or removed right now.", merged: waiting.merged)
             return
         }
         try? await Task.sleep(for: Self.turnSettle)
@@ -135,11 +129,11 @@ extension ReviewStore {
         // Re-check after the wait: the workspace may have gone, the agent may work again.
         guard isCurrent(workspace) else { return }
         if let reason = keepsAfterTurn(waiting, paneID: paneID) {
-            keepAfterTurn(workspace, reason, merged: waiting.merged)
+            keep(workspace, reason, merged: waiting.merged)
             return
         }
         guard !isRunning else {
-            keepAfterTurn(workspace, "It is being merged or removed right now.", merged: waiting.merged)
+            keep(workspace, "It is being merged or removed right now.", merged: waiting.merged)
             return
         }
         let facts: GroupDeleteFacts
@@ -147,7 +141,7 @@ extension ReviewStore {
         case .success(let read):
             facts = read
         case .failure(let refusal):
-            keepAfterTurn(workspace, refusal.reason, merged: waiting.merged)
+            keep(workspace, refusal.reason, merged: waiting.merged)
             return
         }
         notice = nil

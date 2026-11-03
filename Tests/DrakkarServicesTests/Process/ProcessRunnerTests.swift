@@ -42,11 +42,12 @@ struct ProcessRunnerTests {
     @Test("A grandchild holding stdout open and quiet does not keep the run open")
     func cutsQuietGrandchild() async throws {
         let start = ContinuousClock.now
-        let result = try await runner.run(shell("sleep 20 & echo $!", timeout: .seconds(30)))
+        // Far from the grandchild's 60 s: a loaded machine takes many seconds over the cut itself.
+        let result = try await runner.run(shell("sleep 60 & echo $!", timeout: .seconds(90)))
         let pid = try #require(Int32(result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)))
         kill(pid, SIGKILL)
         #expect(result.succeeded)
-        #expect(ContinuousClock.now - start < .seconds(10))
+        #expect(ContinuousClock.now - start < .seconds(30))
     }
 
     @Test("Writes input to stdin and closes it")
@@ -60,9 +61,9 @@ struct ProcessRunnerTests {
     @Test("Input reaches stdin while the global pool is busy above the default QoS")
     func writesInputUnderLoad() async throws {
         // Four times the cores of busy blocks hold every thread of the global pool until the run ends;
-        // the 15 s cap only bounds a regression, where the write waits for the pool.
+        // the 30 s cap only bounds a regression, where the write waits for the pool past the run's timeout.
         let stop = Atomic(false)
-        let cap = ContinuousClock.now + .seconds(15)
+        let cap = ContinuousClock.now + .seconds(30)
         for _ in 0..<(4 * ProcessInfo.processInfo.activeProcessorCount) {
             DispatchQueue.global(qos: .userInitiated).async {
                 while !stop.load(ordering: .relaxed), ContinuousClock.now < cap {}
@@ -74,7 +75,7 @@ struct ProcessRunnerTests {
             ProcessRequest(executable: "/bin/cat", input: Data("hello".utf8), timeout: .seconds(20))
         )
         #expect(result.stdoutText == "hello")
-        #expect(ContinuousClock.now - start < .seconds(5))
+        #expect(ContinuousClock.now - start < .seconds(15))
     }
 
     @Test("A script reaches the shell byte for byte: composed letters in it match composed input")

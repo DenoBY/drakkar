@@ -160,14 +160,12 @@ struct AgentFilesSyncTests {
         #expect(versions.copy == Data(Self.edited("four", to: "second's").utf8))
         #expect(versions.base == Data(Self.edited("four", to: "first's").utf8))
 
-        // Retrying changes nothing while both still differ; taking the workspace's settles it.
-        let retried = try await project.sync.resolve(conflict, choice: .retry, copy: second.path, base: project.base)
-        #expect(retried.conflicts == [conflict])
-        let taken = try await project.sync.resolve(conflict, choice: .useSource, copy: second.path, base: project.base)
-        #expect(taken.conflicts.isEmpty)
-        #expect(project.read(Self.skill) == Self.edited("four", to: "second's"))
+        // Joining the base's lines into the workspace settles it there; main stays as it is.
+        let joined = try await project.sync.resolve(conflict, copy: second.path, base: project.base)
+        #expect(joined.conflicts.isEmpty)
+        #expect(project.read(Self.skill) == Self.edited("four", to: "first's"))
         await #expect(throws: AgentFilesError.noConflict) {
-            try await project.sync.resolve(conflict, choice: .keepTarget, copy: second.path, base: project.base)
+            try await project.sync.resolve(conflict, copy: second.path, base: project.base)
         }
     }
 
@@ -276,26 +274,6 @@ struct AgentFilesSyncTests {
         #expect(try #require(await project.sync.versions(of: notes, copy: workspace.path)).snapshot == plan.base)
     }
 
-    @Test("Keeping the base's version drops the workspace's change from the sync")
-    func keepTargetSettles() async throws {
-        let project = try await Project()
-        let first = try await project.workspace()
-        let second = try await project.workspace()
-        try project.repo.write(Self.skill, Self.edited("four", to: "first's"), in: first.path)
-        try project.repo.write(Self.skill, Self.edited("four", to: "second's"), in: second.path)
-        for workspace in [first, second] {
-            try await project.commitWork(in: workspace)
-            _ = await project.check(workspace)
-            try await project.mergeIntoMain(workspace)
-            _ = await project.check(workspace)
-        }
-        let conflict = AgentFileConflict(path: Self.skill, direction: .toBase, reason: .bothChanged)
-        let kept = try await project.sync.resolve(conflict, choice: .keepTarget, copy: second.path, base: project.base)
-        #expect(kept.conflicts.isEmpty)
-        #expect(project.read(Self.skill) == Self.edited("four", to: "first's"))
-        #expect(try await project.sync.carry(.toBase, copy: second.path, base: project.base).isEmpty)
-    }
-
     /// A workspace whose skill and main's changed line four, after main was merged into it and main's
     /// lines were joined into its skill between conflict markers, as the app does; the skill starts with
     /// `lead` on both sides, such as a quoted conflict.
@@ -312,7 +290,7 @@ struct AgentFilesSyncTests {
         let brought = try #require(Self.carry(of: await project.check(workspace)))
         let open = AgentFileConflict(path: Self.skill, direction: .fromBase, reason: .bothChanged)
         #expect(brought.conflicts == [open])
-        _ = try await project.sync.resolve(open, choice: .joinIntoCopy, copy: workspace.path, base: project.base)
+        _ = try await project.sync.resolve(open, copy: workspace.path, base: project.base)
         let joined = try #require(project.read(Self.skill, in: workspace.path))
         let (ours, theirs) = (workspace.path.lastPathComponent, project.repo.url.lastPathComponent)
         #expect(ConflictMarkers.wholeConflict(in: joined, ours: ours, theirs: theirs))
@@ -421,17 +399,14 @@ struct AgentFilesSyncTests {
         #expect(versions.snapshot == Data(Self.edited("four", to: "main's").utf8))
         #expect(versions.copy == Data(joined.utf8))
 
-        // Taking the workspace's or carrying now writes nothing while the markers are in.
-        let base = project.base
-        let taken = try await project.sync.resolve(conflict, choice: .useSource, copy: workspace.path, base: base)
-        #expect(taken.conflicts == [conflict])
+        // Carrying now writes nothing while the markers are in.
         let now = try await project.sync.carry(.toBase, copy: workspace.path, base: project.base)
         #expect(now.carried.isEmpty)
         #expect(now.conflicts == [conflict])
         #expect(project.read(Self.skill) == Self.edited("four", to: "main's"))
 
         try project.repo.write(Self.skill, Self.edited("four", to: "both"), in: workspace.path)
-        let settled = try await project.sync.resolve(conflict, choice: .retry, copy: workspace.path, base: base)
+        let settled = try await project.sync.carry(.toBase, copy: workspace.path, base: project.base)
         #expect(settled.conflicts.isEmpty)
         #expect(settled.carried == [AgentFileChange(path: Self.skill, kind: .modified)])
         #expect(project.read(Self.skill) == Self.edited("four", to: "both"))
@@ -992,65 +967,6 @@ struct AgentFilesSyncTests {
         #expect(await project.sync.record(of: workspace.path)?.skipped == [:])
     }
 
-    /// A second workspace whose skill's line four conflicts with the first one's, merged into main first,
-    /// and its open conflict.
-    private static func sameLinesConflict(_ project: Project) async throws -> (Workspace, AgentFileConflict) {
-        let first = try await project.workspace()
-        let second = try await project.workspace()
-        try project.repo.write(Self.skill, Self.edited("four", to: "first's"), in: first.path)
-        try project.repo.write(Self.skill, Self.edited("four", to: "second's"), in: second.path)
-        for workspace in [first, second] {
-            try await project.commitWork(in: workspace)
-            _ = await project.check(workspace)
-            try await project.mergeIntoMain(workspace)
-            _ = await project.check(workspace)
-        }
-        let conflict = AgentFileConflict(path: Self.skill, direction: .toBase, reason: .bothChanged)
-        #expect(await project.sync.record(of: second.path)?.conflicts == [conflict])
-        return (second, conflict)
-    }
-
-    @Test("Settling a conflict whose workspace file cannot be read leaves main's file and the conflict")
-    func settleUnreadableSource() async throws {
-        let project = try await Project()
-        let (workspace, conflict) = try await Self.sameLinesConflict(project)
-        let locked = try LockedPath(Self.skill, in: workspace.path, mode: 0)
-        defer { locked.open() }
-        for choice in [AgentFileChoice.useSource, .retry, .keepTarget] {
-            let settled = try await project.sync.resolve(
-                conflict,
-                choice: choice,
-                copy: workspace.path,
-                base: project.base
-            )
-            #expect(settled.conflicts == [conflict])
-        }
-        #expect(project.read(Self.skill) == Self.edited("four", to: "first's"))
-        locked.open()
-        #expect(project.read(Self.skill, in: try Self.snapshot(of: workspace)) == Self.lines)
-        #expect(project.read(Self.skill, in: workspace.path) == Self.edited("four", to: "second's"))
-    }
-
-    @Test("Taking the workspace's version over a main file that cannot be read leaves it and the conflict")
-    func settleUnreadableTarget() async throws {
-        let project = try await Project()
-        let (workspace, conflict) = try await Self.sameLinesConflict(project)
-        let locked = try LockedPath(Self.skill, in: project.repo.url, mode: 0)
-        defer { locked.open() }
-        for choice in [AgentFileChoice.useSource, .retry] {
-            let settled = try await project.sync.resolve(
-                conflict,
-                choice: choice,
-                copy: workspace.path,
-                base: project.base
-            )
-            #expect(settled.conflicts == [conflict])
-        }
-        locked.open()
-        #expect(project.read(Self.skill) == Self.edited("four", to: "first's"))
-        #expect(project.read(Self.skill, in: try Self.snapshot(of: workspace)) == Self.lines)
-    }
-
     @Test("After a partial carry an edit made in the copy stays out of main, when main moves and when the rest goes")
     func laterEditStaysAfterPartialCarry() async throws {
         let project = try await Project()
@@ -1127,9 +1043,7 @@ struct AgentFilesSyncTests {
         let unread = AgentFilesError.failed("its synced files record could not be read")
         let conflict = AgentFileConflict(path: Self.skill, direction: .toBase, reason: .bothChanged)
         await #expect(throws: unread) { try await project.sync.carry(.toBase, copy: copy, base: base) }
-        await #expect(throws: unread) {
-            try await project.sync.resolve(conflict, choice: .useSource, copy: copy, base: base)
-        }
+        await #expect(throws: unread) { try await project.sync.resolve(conflict, copy: copy, base: base) }
         await #expect(throws: unread) { try await project.sync.joinIntoCopy([Self.skill], copy: copy, base: base) }
         try FileManager.default.removeItem(at: file)
         await #expect(throws: AgentFilesError.notSynced) {

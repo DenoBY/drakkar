@@ -5,11 +5,23 @@ import DrakkarState
 /// Text made of runs in different fonts and colours: `+56 −8 · 3 files`.
 struct RichText {
     private(set) var value = NSMutableAttributedString()
+    private let paragraph: NSParagraphStyle?
+
+    /// Creates empty text; `lineGap` is the space under each of its lines.
+    init(lineGap: CGFloat? = nil) {
+        paragraph = lineGap.map { gap in
+            let style = NSMutableParagraphStyle()
+            style.paragraphSpacing = gap
+            return style
+        }
+    }
 
     /// Appends a run.
     @discardableResult
     func add(_ text: String, _ font: NSFont, _ color: RGBA) -> RichText {
-        value.append(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color.nsColor]))
+        var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color.nsColor]
+        if let paragraph { attributes[.paragraphStyle] = paragraph }
+        value.append(NSAttributedString(string: text, attributes: attributes))
         return self
     }
 

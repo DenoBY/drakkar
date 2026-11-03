@@ -22,7 +22,7 @@ package struct AddWorkspaceProjectArguments: Sendable, Hashable {
     package static func parse(
         _ arguments: [String: JSONValue],
         rootProjects: [String]
-    ) -> Result<AddWorkspaceProjectArguments, WorkspaceTaskArguments.ParseError> {
+    ) -> Result<AddWorkspaceProjectArguments, ParseError> {
         let known = WorkspaceTaskArguments.list(rootProjects)
         for key in ["project", "workspace"] {
             if let value = arguments[key], value.stringValue == nil, !value.isNull {

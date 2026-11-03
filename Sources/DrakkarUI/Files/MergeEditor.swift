@@ -840,7 +840,11 @@ private final class MergeEditorCanvas: FlippedView {
         textView.clipsToBounds = true
         textView.textContainerInset = NSSize(width: MergeEditorMetrics.codePadding, height: 0)
         textView.textContentStorage?.delegate = folded
-        textView.underlay = { [weak self] rect in self?.drawResultRows(in: rect) }
+        // The result's rows under its text, in the code view's coordinates, on the part of the view the column shows.
+        textView.underlay = { [weak self] rect in
+            guard let self else { return }
+            drawResultBands(in: rect, left: shift, width: resultClip.bounds.width, words: true)
+        }
         resultClip.autoresizingMask = []
         resultClip.clipsToBounds = true
         resultClip.addSubview(textView)
@@ -1541,11 +1545,6 @@ private final class MergeEditorCanvas: FlippedView {
         return lines.isEmpty ? nil : lines.lowerBound
     }
 
-    /// The result's rows under its text, in the code view's coordinates, on the part of the view the column shows.
-    private func drawResultRows(in rect: NSRect) {
-        drawResultBands(in: rect, left: shift, width: resultClip.bounds.width, words: true)
-    }
-
     /// The result's code padding, in the code view's rows: its background, the caret line's band and the rows'
     /// fills and outlines, without text or words.
     private func drawResultPadding(in rect: NSRect) {
@@ -1957,14 +1956,7 @@ private final class ToolButton: NSControl {
     }
 
     override func updateTrackingAreas() {
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-        )
+        resetTrackingArea()
         super.updateTrackingAreas()
     }
 
@@ -2003,11 +1995,9 @@ private final class ToolButton: NSControl {
 }
 
 /// `┈┈┈┈ ⋯ 8 unchanged lines ┈┈┈┈` across a column where its unchanged lines are folded; a click opens it.
-private final class FoldStrip: NSControl {
-    var onPress: (() -> Void)?
+private final class FoldStrip: PressControl {
     private let count: Int
     private let isAccessible: Bool
-    private var hovering = false
 
     init(count: Int, isAccessible: Bool) {
         self.count = count
@@ -2021,8 +2011,6 @@ private final class FoldStrip: NSControl {
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
     }
-
-    override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
         typealias Dims = MergeEditorMetrics
@@ -2047,47 +2035,7 @@ private final class FoldStrip: NSControl {
         }
     }
 
-    override func updateTrackingAreas() {
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-        )
-        super.updateTrackingAreas()
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        hovering = true
-        needsDisplay = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hovering = false
-        needsDisplay = true
-    }
-
-    override func resetCursorRects() {
-        addPointingHand()
-    }
-
-    // The code view under the strip must not take the click.
-    override func mouseDown(with event: NSEvent) {}
-
-    override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { onPress?() }
-    }
-
     override func isAccessibilityElement() -> Bool { isAccessible }
 
-    override func accessibilityRole() -> NSAccessibility.Role? { .button }
-
     override func accessibilityLabel() -> String? { "Show \(count) unchanged lines" }
-
-    override func accessibilityPerformPress() -> Bool {
-        onPress?()
-        return true
-    }
 }

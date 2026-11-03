@@ -42,13 +42,7 @@ extension ReviewStore {
         guard let project, canMerge(workspace) else {
             return refuse(&report, "\(workspace.name) is not a workspace: only workspaces are deleted here.")
         }
-        if let open = openDialogName(of: workspace) {
-            return refuse(&report, "\(workspace.name) is open in Review's \(open) dialog.")
-        }
-        let busy = busyAgents(in: workspace, besides: caller)
-        if !busy.isEmpty {
-            return refuse(&report, Self.busyRefusal(of: workspace, statuses: busy.map(\.displayStatus)))
-        }
+        if let reason = occupiedRefusal(of: workspace, besides: caller) { return refuse(&report, reason) }
         if let running = Self.commandRefusal(of: workspace, in: project) { return refuse(&report, running) }
         guard !isRunning else {
             return refuse(&report, "Review is running another merge, push or delete. Try again when it is done.")

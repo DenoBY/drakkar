@@ -68,32 +68,6 @@ package struct ClaudeLauncher: AgentLauncher {
         return entries.joined(separator: ",")
     }
 
-    /// Describes how to start `claude` in a pane.
-    ///
-    /// - Parameters:
-    ///   - start: New session, resume or fork.
-    ///   - program: Path of the `claude` executable.
-    ///   - agentID: Id of the pane, sent back with every hook event.
-    ///   - directory: Working directory; a resumed session must start in the folder it ran in.
-    ///   - additionalDirectories: Folders passed with `--add-dir`, together with their `CLAUDE.md`.
-    ///   - pluginFolder: The project's folder of flow plugins, passed with `--plugin-dir`; `nil` for none.
-    /// - Returns: The command, environment and folder for the terminal surface.
-    package func launch(
-        _ start: AgentStart,
-        program: URL,
-        agentID: String,
-        in directory: URL,
-        additionalDirectories: [URL] = [],
-        pluginFolder: URL? = nil
-    ) -> AgentLaunch {
-        let place = AgentLaunchPlace(
-            directory: directory,
-            additionalDirectories: additionalDirectories,
-            pluginFolder: pluginFolder
-        )
-        return launch(start, program: program, agentID: agentID, in: place, settingsFile: settingsFile)
-    }
-
     package func launch(
         _ start: AgentStart,
         program: URL,

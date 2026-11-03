@@ -154,18 +154,12 @@ package enum ProjectUsage {
             let root = tree.rootNode
         else { return [] }
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        var lineStarts: [Int] = []
-        var offset = 0
-        for line in lines {
-            lineStarts.append(offset)
-            offset += line.utf16.count + 1
-        }
         let file = ParsedFile(
             syntax: syntax,
             source: source,
             root: root,
             lines: lines,
-            lineStarts: lineStarts,
+            lineStarts: lines.utf16LineStarts,
             encoding: encoding,
             names: codeNames(under: root, source: source),
             tests: fileName.map { testFile($0, runner: syntax.tests) } ?? .none

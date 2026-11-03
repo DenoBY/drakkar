@@ -94,12 +94,12 @@ package struct BlockRollbacker: Sendable {
         // The diff is a snapshot and the file is live: claude or the editor may have written it since.
         guard case .bytes(let current) = try await files.snapshot(file, readingAtMost: .max),
             let text = String(data: current, encoding: .utf8),
-            BlockRollback.lines(of: text) == request.expectedLines
+            DiffDocument.lines(of: text) == request.expectedLines
         else { return .changedOnDisk }
         let repository = request.repository
         guard let old = try await git.checkoutContents(request.basePath, at: .ref(request.revision), in: repository)
         else { throw BlockRollbackError.missingBase(path: request.basePath, revision: request.revision) }
-        let oldLines = String(data: old, encoding: .utf8).map(BlockRollback.lines(of:)) ?? []
+        let oldLines = String(data: old, encoding: .utf8).map(DiffDocument.lines(of:)) ?? []
         guard
             BlockRollback.fits(
                 request.blocks,

@@ -130,9 +130,14 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     private var base: String
     private var agent: AgentKind = .defaultAgent
     private var branchType: String?
-    /// The problem of the branch last checked, with what it was checked for.
-    private var checked: BranchCheck?
-    private var checkTask: Task<Void, Never>?
+    private lazy var branchCheck = BranchCheck<BranchInput>(
+        project: project,
+        input: { [weak self] in self?.input },
+        onFound: { [weak self] in
+            self?.update()
+            self?.onResize?()
+        }
+    )
 
     private let agentLabel = TextLabel("Agent", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let baseLabel = TextLabel("Based on", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
@@ -204,7 +209,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         baseButton.setAccessibilityLabel("Based on")
         typeButton.setAccessibilityLabel("Branch type")
         useFree.onPress = { [weak self] in
-            guard let self, let suggestion = self.checked?.suggestion else { return }
+            guard let self, let suggestion = self.branchCheck.suggestion else { return }
             self.nameField.field.stringValue = suggestion
             self.nameDidChange()
         }
@@ -252,39 +257,29 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     }
 
     /// What the branch is made of: the chosen type and the typed name.
-    private struct BranchInput: Equatable {
+    private struct BranchInput: BranchCheckInput, Equatable {
         var type: String?
         var name: String?
-    }
 
-    /// What the last check found for an input; "Use …" offers `suggestion`.
-    private struct BranchCheck {
-        var input: BranchInput
-        var problem: BranchNameProblem?
-        var suggestion: String?
-    }
+        func problem(in project: ProjectStore) async -> BranchNameProblem? {
+            await project.branchNameProblem(type: type, name: name)
+        }
 
-    private var typedName: String? {
-        let text = nameField.field.stringValue.trimmingCharacters(in: .whitespaces)
-        return text.isEmpty ? nil : text
+        func freeName(_ name: String, in project: ProjectStore) async -> String? {
+            await project.freeBranchName(type: type, name: name)
+        }
     }
 
     private var input: BranchInput {
-        BranchInput(type: branchType, name: typedName)
-    }
-
-    /// The problem of the branch in the fields; `nil` while it is being checked or when it can be used.
-    private var currentProblem: (problem: BranchNameProblem, suggestion: String?)? {
-        guard let checked, checked.input == input, let problem = checked.problem else { return nil }
-        return (problem, checked.suggestion)
+        BranchInput(type: branchType, name: nameField.typedName)
     }
 
     /// The request, or `nil` while the branch cannot be used.
     func request() -> NewWorkspaceRequest? {
-        guard currentProblem == nil else { return nil }
+        guard branchCheck.problem == nil else { return nil }
         return NewWorkspaceRequest(
             branchType: branchType,
-            branchName: typedName,
+            branchName: nameField.typedName,
             base: base,
             agent: agent
         )
@@ -298,75 +293,27 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         branchType = request.branchType
         nameField.field.stringValue = request.branchName ?? ""
         update()
-        scheduleCheck()
+        branchCheck.schedule()
     }
 
     /// Stops a branch check still waiting; the form is closing.
     func stopChecking() {
         warningLoop?.cancel()
-        checkTask?.cancel()
-        checkTask = nil
+        branchCheck.stop()
     }
 
     private func nameDidChange() {
         update()
         onResize?()
-        scheduleCheck()
-    }
-
-    /// Checks the branch once typing pauses: git is asked for the branch list each time.
-    private func scheduleCheck() {
-        checkTask?.cancel()
-        let input = input
-        guard input.name != nil else {
-            checked = nil
-            return
-        }
-        checkTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.checkDelay)
-            guard !Task.isCancelled, let project = self?.project else { return }
-            let check = await Self.check(input, in: project)
-            // Re-check after await: the fields may have changed or the form closed.
-            guard !Task.isCancelled, let self, self.input == input else { return }
-            self.show(check)
-        }
+        branchCheck.schedule()
     }
 
     /// The request once the branch in the fields is checked, without waiting for typing to pause; `nil`
     /// while it cannot be used, with its problem shown, or when the fields changed meanwhile.
     func checkedRequest() async -> NewWorkspaceRequest? {
-        let input = input
-        if input.name != nil, checked?.input != input, let project {
-            checkTask?.cancel()
-            let check = await Self.check(input, in: project)
-            // Re-check after await: the fields may have changed or the form closed.
-            guard self.input == input, self.project != nil else { return nil }
-            show(check)
-        }
+        guard await branchCheck.checkNow() else { return nil }
         return request()
     }
-
-    private static func check(_ input: BranchInput, in project: ProjectStore) async -> BranchCheck {
-        let problem = await project.branchNameProblem(type: input.type, name: input.name)
-        var suggestion: String?
-        switch problem {
-        case .taken, .takenIn:
-            if let name = input.name {
-                suggestion = await project.freeBranchName(type: input.type, name: name)
-            }
-        case .noLetters, .invalid, nil:
-            break
-        }
-        return BranchCheck(input: input, problem: problem, suggestion: suggestion)
-    }
-
-    private func show(_ check: BranchCheck) {
-        checked = check
-        update()
-        onResize?()
-    }
-
-    private static let checkDelay = Duration.milliseconds(250)
 
     private func update() {
         guard let project else { return }
@@ -385,14 +332,14 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         baseNote.attributedStringValue = baseNoteText(project)
         typeButton.show(name: branchType ?? "no type", muted: branchType == nil)
 
-        let branch = typedName.map { BranchName.compose(type: branchType, name: $0) } ?? suggestedName
+        let branch = nameField.typedName.map { BranchName.compose(type: branchType, name: $0) } ?? suggestedName
         branchPreview.text = branch
         let folder = project.newWorkspaceFolder(named: suggestedName)
         folderPreview.text =
             folder.map { ($0.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath } ?? ""
         branchNote.stringValue = noteText()
 
-        let problem = currentProblem
+        let problem = branchCheck.problem
         nameField.isInvalid = problem != nil
         branchPreview.isHidden = problem != nil
         branchNote.isHidden = problem != nil
@@ -422,7 +369,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
 
     /// The note under the preview: what the folder and the branch are called and when that changes.
     private func noteText() -> String {
-        guard let typedName else {
+        guard let typedName = nameField.typedName else {
             let later = (branchType.map { "\($0)/" } ?? "") + "<session title>"
             return "No name: the branch is \(suggestedName) until its first push; "
                 + "Push and Create PR offer \(later) and rename it."
@@ -513,31 +460,16 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         }
     }
 
-    /// Types from Settings, then "no type", then "Edit types…".
     private func showTypeMenu() {
-        guard let window else { return }
-        func choice(_ title: String, type: String?) -> MenuItem {
-            var item = MenuItem(title) { [weak self] in self?.choose(type: type) }
-            item.tick = type == branchType
-            return item
-        }
-        var entries: [MenuEntry] = branchTypes.map { .item(choice($0, type: $0)) }
-        if !entries.isEmpty { entries.append(.divider) }
-        entries.append(.item(choice("no type", type: nil)))
-        entries.append(.divider)
-        var edit = MenuItem("Edit types…", icon: .gear) { [weak self] in self?.onEditBranchTypes?() }
-        edit.hint = "Settings › Workspaces & Git"
-        entries.append(.item(edit))
-        let menu = PopupMenu(entries, width: NewWorkspaceMetrics.typeMenuWidth)
-        typeButton.isOpen = true
-        let anchor = typeButton.convert(typeButton.bounds, to: nil)
-        menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak self] in self?.typeButton.isOpen = false
-        }
-    }
-
-    private func choose(type: String?) {
-        branchType = type
-        nameDidChange()
+        typeButton.showBranchTypeMenu(
+            types: branchTypes,
+            selected: branchType,
+            onChoose: { [weak self] type in
+                self?.branchType = type
+                self?.nameDidChange()
+            },
+            onEditTypes: { [weak self] in self?.onEditBranchTypes?() }
+        )
     }
 
     // MARK: - Layout
@@ -592,7 +524,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         let nameX = slashX + slashWidth + Dims.slashGap
         set(nameField, NSRect(x: nameX, y: y, width: width - inset - nameX, height: DesignTokens.Size.field))
         y += DesignTokens.Size.field + Dims.labelGap
-        if currentProblem != nil {
+        if branchCheck.problem != nil {
             set(problemDot, NSRect(x: inset, y: y + Dims.errorDotTop, width: Dims.errorDot, height: Dims.errorDot))
             let textX = inset + Dims.errorTextOffset
             let textWidth = min(problemText.fittingWidth, inner - Dims.errorTextOffset)

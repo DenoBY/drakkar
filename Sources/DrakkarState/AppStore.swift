@@ -118,7 +118,7 @@ package final class AppStore {
     /// listed opens at its default size.
     package internal(set) var dialogSizes: [String: DialogSize] = [:]
     /// Where the user left the Scratch window; `nil` for its default frame.
-    package internal(set) var scratchWindowFrame: ScratchPanelFrame?
+    package internal(set) var scratchWindowFrame: ScratchWindowSavedFrame?
     /// Workspaces of folders of several repositories, open or not.
     package internal(set) var workspaceGroups: [WorkspaceGroup] = []
     /// Roots, normalized, of the projects whose language servers the user answered with Not now.
@@ -568,7 +568,7 @@ package final class AppStore {
     /// the next launch.
     ///
     /// - Parameter frame: The window's frame on the screens; `nil` goes back to the default frame.
-    package func moveScratchWindow(to frame: ScratchPanelFrame?) {
+    package func moveScratchWindow(to frame: ScratchWindowSavedFrame?) {
         guard scratchWindowFrame != frame else { return }
         scratchWindowFrame = frame
         scheduleSave()
@@ -1145,7 +1145,7 @@ package final class AppStore {
     /// A pane moved to another tab since it was notified is followed to the tab it is in now.
     package func showTab(id: String) {
         if id == NoticeSource.scratchTab.uuidString {
-            showScratch()
+            scratch.show()
             return
         }
         if let paneID = notifiedPanes[id] {

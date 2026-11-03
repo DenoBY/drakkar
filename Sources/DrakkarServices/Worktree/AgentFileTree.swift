@@ -163,37 +163,6 @@ enum AgentFileTree {
         return try? state(atPath: full, info: info)
     }
 
-    /// Whether `relative` under `folder` reads as ``read(_:roots:set:)`` would: the file or link and every
-    /// folder above it, which must list; true when it is not there.
-    ///
-    /// ``state(of:in:)`` gives `nil` for a file that is not there and for one that cannot be read alike.
-    static func isReadable(_ relative: String, in folder: URL) -> Bool {
-        let components = relative.split(separator: "/").map(String.init)
-        var current = ""
-        for (index, component) in components.enumerated() {
-            current = current.isEmpty ? component : current + "/" + component
-            let full = path(current, in: folder)
-            var info = stat()
-            guard lstat(full, &info) == 0 else {
-                let code = errno
-                return code == ENOENT || code == ENOTDIR
-            }
-            let isLast = index == components.count - 1
-            switch info.st_mode & S_IFMT {
-            case S_IFDIR:
-                guard !isLast else { return true }
-                guard let listing = opendir(full) else { return false }
-                closedir(listing)
-            case S_IFREG, S_IFLNK:
-                guard isLast else { return true }
-                return (try? state(atPath: full, info: info)) != nil
-            default:
-                return true
-            }
-        }
-        return true
-    }
-
     /// Why a file or link could not be read, in the system's words.
     private struct Unreadable: Error {
         let reason: String
@@ -211,7 +180,7 @@ enum AgentFileTree {
             } catch {
                 throw Unreadable(reason: error.localizedDescription)
             }
-            return AgentFileState(kind: .link, digest: digest(Data(destination.utf8)), isText: false)
+            return AgentFileState(kind: .link, digest: Data(destination.utf8).sha256Hex, isText: false)
         case S_IFREG:
             return try fileState(full)
         default:
@@ -261,10 +230,6 @@ enum AgentFileTree {
         guard descriptor >= 0 else { return nil }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         return try? handle.readToEnd() ?? Data()
-    }
-
-    private static func digest(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     // MARK: - Staging

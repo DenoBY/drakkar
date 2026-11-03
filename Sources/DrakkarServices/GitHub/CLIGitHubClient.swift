@@ -9,12 +9,10 @@ package struct CLIGitHubClient: GitHubClient {
     private static let log = Logger(subsystem: "dev.drakkar", category: "github")
 
     private let runner: any ProcessRunner
-    private let executable: String
 
-    /// Creates a client that starts `executable` (looked up in `PATH`) through `runner`.
-    package init(runner: any ProcessRunner, executable: String = "gh") {
+    /// Creates a client that starts `gh` (looked up in `PATH`) through `runner`.
+    package init(runner: any ProcessRunner) {
         self.runner = runner
-        self.executable = executable
     }
 
     package func availability(in repository: URL) async throws -> GitHubAvailability {
@@ -238,7 +236,7 @@ package struct CLIGitHubClient: GitHubClient {
 
     private func request(_ arguments: [String], in repository: URL, input: Data? = nil) -> ProcessRequest {
         ProcessRequest(
-            executable: executable,
+            executable: "gh",
             arguments: arguments,
             currentDirectory: repository,
             environment: [

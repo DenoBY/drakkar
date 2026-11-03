@@ -15,7 +15,6 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
     private let list = FlippedView()
     private let noMatch = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private var rows: [(row: WelcomeRow, view: any WelcomeListRow)] = []
-    private var openMenuRow: NSView?
     private var loop: ObservationLoop?
     /// The rows changed while the window was off screen; they are built when it shows again.
     private var isStale = false
@@ -60,7 +59,6 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         }
         isStale = false
         rows.forEach { $0.view.removeFromSuperview() }
-        openMenuRow = nil
         rows = wanted.map { row in
             let view: any WelcomeListRow =
                 switch row {

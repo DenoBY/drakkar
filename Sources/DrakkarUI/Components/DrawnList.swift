@@ -92,16 +92,9 @@ final class DrawnList: NSView {
 
     /// Creates the list.
     ///
-    /// - Parameters:
-    ///   - label: What VoiceOver calls the list.
-    ///   - selectionFill: The fill under the selected row.
-    ///   - selectionRadius: The corner radius of that fill.
-    init(
-        label: String,
-        selectionFill: RGBA = Theme.Color.surfaceSelected,
-        selectionRadius: CGFloat = DesignTokens.Radius.sm
-    ) {
-        selection = Surface(background: selectionFill, cornerRadius: selectionRadius)
+    /// - Parameter label: What VoiceOver calls the list.
+    init(label: String) {
+        selection = Surface(background: Theme.Color.surfaceSelected, cornerRadius: DesignTokens.Radius.sm)
         canvas = DrawnListCanvas(label: label)
         super.init(frame: .zero)
         scroll.drawsBackground = false
