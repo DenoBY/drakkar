@@ -333,10 +333,6 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         transcript.scrollToPrompt(min(max(current + offset, 0), count - 1))
     }
 
-    private func toggleFind() {
-        setFind(open: !isFindOpen)
-    }
-
     /// Opens the find bar with the cursor in it, or closes it and clears the highlights.
     func setFind(open: Bool) {
         isFindOpen = open

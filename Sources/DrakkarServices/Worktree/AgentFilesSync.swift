@@ -72,9 +72,11 @@ package protocol AgentFilesSyncing: Sendable {
     func carry(_ direction: AgentFilesDirection, copy: URL, base: AgentFilesBase) async throws(AgentFilesError)
         -> AgentFilesCarry
 
-    /// Settles one open conflict: brings the base's changes into the copy's file, the lines both changed
-    /// between conflict markers, whichever way the conflict went. The base's version becomes the agreed one,
-    /// so once the user settles the markers a carry into the base takes the copy's file as it is.
+    /// Settles one open conflict by joining the base's changes into the copy's file.
+    ///
+    /// The lines both changed go between conflict markers, whichever way the conflict went. The base's version
+    /// becomes the agreed one, so once the user settles the markers a carry into the base takes the copy's file
+    /// as it is.
     ///
     /// - Throws: `AgentFilesError`.
     func resolve(_ conflict: AgentFileConflict, copy: URL, base: AgentFilesBase)
