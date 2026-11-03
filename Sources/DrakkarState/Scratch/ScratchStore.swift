@@ -121,8 +121,9 @@ package final class ScratchStore {
 
     // MARK: - Reading
 
-    /// Whether the user can see the agent: the Scratch window is on the desktop on screen, with Drakkar in front. It
-    /// need not have the keyboard: the window stands beside the one the user types in.
+    /// Whether the user can see the agent: the Scratch window is on the desktop on screen, with Drakkar in front.
+    ///
+    /// It need not have the keyboard: the window stands beside the one the user types in.
     package var isVisible: Bool {
         guard let app, app.isActive, isShown else { return false }
         return isOnActiveDesktop?() ?? true

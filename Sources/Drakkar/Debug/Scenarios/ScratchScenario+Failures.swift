@@ -9,8 +9,9 @@ extension ScratchScenario {
     private static let didNotStart = "claude didn't start"
     private static let exitedTitle = "claude exited"
 
-    /// `/exit` after the agent started: quiet, its last screen over the strip. Other keys go nowhere; Return and New
-    /// session start anew, Resume goes back to the conversation.
+    /// `/exit` after the agent started: quiet, its last screen over the strip.
+    ///
+    /// Other keys go nowhere; Return and New session start anew, Resume goes back to the conversation.
     static func exitAfterStart(_ run: ScratchRun) async throws {
         let (s, window) = (run.s, run.scratchWindow)
         let agent = try run.agent()
