@@ -802,7 +802,10 @@ final class FakeSessions: SessionStore, Sendable {
         [root.appending(path: ".agent/worktrees", directoryHint: .isDirectory)]
     }
 
-    func sessions(in scope: SessionScope) async -> [SessionSummary] { [] }
+    /// What every list of sessions gives.
+    let summaries = Mutex<[SessionSummary]>([])
+
+    func sessions(in scope: SessionScope) async -> [SessionSummary] { summaries.withLock { $0 } }
     func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> { AsyncStream { _ in } }
     func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { [] }
     func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
@@ -981,6 +984,7 @@ struct Harness {
     ///   - asksFirstWorkspaceSetup: Whether the first New workspace asks "Set up workspaces for …?".
     ///   - probe: Finds servers among background shells instead of ``serverProbe``, such as the real one.
     ///   - backlog: Keeps the backlogs; none by default, so they live only in memory.
+    ///   - supportFolder: Drakkar's data folder; none by default.
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
@@ -996,7 +1000,8 @@ struct Harness {
         workspaceFiles: (any WorkspaceFileTools)? = nil,
         asksFirstWorkspaceSetup: Bool = false,
         probe: (any ServerProbe)? = nil,
-        backlog: (any BacklogStorage)? = nil
+        backlog: (any BacklogStorage)? = nil,
+        supportFolder: URL? = nil
     ) {
         self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         files.add(self.root, .folder)
@@ -1004,6 +1009,7 @@ struct Harness {
         worktrees = FakeWorktrees(git: git)
         inventory = FakeInventory(worktrees: worktrees)
         let entries = entries
+        let files = files
         store = AppStore(
             services: StoreServices(
                 git: client ?? git,
@@ -1029,7 +1035,9 @@ struct Harness {
                 commandLines: commandLines,
                 serverProbe: probe ?? serverProbe,
                 workspaceFiles: workspaceFiles,
-                asksFirstWorkspaceSetup: asksFirstWorkspaceSetup
+                asksFirstWorkspaceSetup: asksFirstWorkspaceSetup,
+                supportFolder: supportFolder,
+                createFolder: { files.add($0, .folder) }
             )
         )
         // A shell serves as soon as it is found to listen; the tests of the wait before that set it.

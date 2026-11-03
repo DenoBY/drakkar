@@ -22,6 +22,74 @@ struct ClaudeLauncherTests {
         )
     }
 
+    @Test("A clean start has neither the MCP config nor plugins, and its settings file comes last")
+    func cleanStart() throws {
+        let clean = URL(filePath: "/Users/dev/Library/Application Support/Drakkar/claude-hooks-clean.json")
+        let url = try #require(URL(string: "http://127.0.0.1:50000/hook"))
+        let launcher = ClaudeLauncher(
+            endpoint: HookEndpoint(url: url, token: "t0k"),
+            settingsFile: settingsFile,
+            mcpConfigFile: URL(filePath: "/Users/dev/claude-mcp.json"),
+            cleanSettingsFile: clean,
+            environment: [:]
+        )
+        let starts: [AgentStart] = [
+            .new(sessionID: sessionID),
+            .resume(sessionID: "abc"),
+            .fork(sessionID: "abc", newSessionID: forkID),
+        ]
+        for start in starts {
+            let place = AgentLaunchPlace(
+                directory: directory,
+                pluginFolder: URL(filePath: "/Users/dev/plugins/"),
+                profile: .clean(permissionMode: .acceptEdits)
+            )
+            let arguments = try launcher.launch(start, program: claude, agentID: "p", in: place).arguments
+            #expect(!arguments.contains("--mcp-config"))
+            #expect(!arguments.contains("--plugin-dir"))
+            #expect(!arguments.contains(settingsFile.path(percentEncoded: false)))
+            let file = clean.path(percentEncoded: false)
+            #expect(arguments.suffix(4) == ["--permission-mode", "acceptEdits", "--settings", file])
+        }
+    }
+
+    @Test("Manual goes to claude as default, each other mode under its own name")
+    func permissionModes() throws {
+        let url = try #require(URL(string: "http://127.0.0.1:50000/hook"))
+        let launcher = ClaudeLauncher(
+            endpoint: HookEndpoint(url: url, token: "t0k"),
+            settingsFile: settingsFile,
+            cleanSettingsFile: URL(filePath: "/clean.json"),
+            environment: [:]
+        )
+        let expected: [(AgentPermissionMode, String)] = [
+            (.manual, "default"), (.acceptEdits, "acceptEdits"), (.auto, "auto"), (.dontAsk, "dontAsk"),
+            (.plan, "plan"), (.bypassPermissions, "bypassPermissions"),
+        ]
+        #expect(expected.count == AgentPermissionMode.allCases.count)
+        for (mode, value) in expected {
+            let place = AgentLaunchPlace(directory: directory, profile: .clean(permissionMode: mode))
+            let arguments = try launcher.launch(.new(sessionID: sessionID), program: claude, agentID: "p", in: place)
+                .arguments
+            let index = try #require(arguments.firstIndex(of: "--permission-mode"))
+            #expect(arguments[index + 1] == value)
+        }
+    }
+
+    @Test("A clean start without its settings file fails rather than take the regular file; a regular start goes on")
+    func cleanStartWithoutItsFile() throws {
+        let launcher = try launcher()
+        let clean = AgentLaunchPlace(directory: directory, profile: .clean(permissionMode: .manual))
+        #expect(throws: AgentLaunchError.cleanSettingsMissing) {
+            try launcher.launch(.new(sessionID: sessionID), program: claude, agentID: "p", in: clean)
+        }
+        let regular = AgentLaunchPlace(directory: directory)
+        let arguments = try launcher.launch(.new(sessionID: sessionID), program: claude, agentID: "p", in: regular)
+            .arguments
+        #expect(arguments.suffix(2) == ["--settings", settingsFile.path(percentEncoded: false)])
+        #expect(!arguments.contains("--permission-mode"))
+    }
+
     @Test("Every kind of start passes Drakkar's MCP config before --settings, after --add-dir")
     func mcpConfig() throws {
         let config = URL(filePath: "/Users/dev/Library/Application Support/Drakkar/claude-mcp.json")

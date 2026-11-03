@@ -25,11 +25,19 @@
 # background, as claude runs an async one, and prints `Woken: <its stderr>`
 # when it exits 2, as claude wakes the agent with it, or `Not woken.`.
 #
+# A line `args <file>` writes the arguments it was started with to <file>, one a line.
+#
+# A line holding the Esc byte prints `Esc received.`: the terminal let the key through.
+#
+# A line `/exit` ends it with status 0, as claude's command does. A line `fail <status>` prints
+# `Fake claude failed.` and ends it with that status, as a claude that cannot start does.
+#
 # The scenarios look for these texts (FakeClaude in
 # Sources/Drakkar/Debug/Scenarios/Scenarios.swift); change both together.
 session=fake
 settings=
 previous=
+esc=$(printf '\033')
 for argument in "$@"; do
     [ "$previous" = --session-id ] && session=$argument
     [ "$previous" = --settings ] && settings=$argument
@@ -38,6 +46,20 @@ done
 printf '\033[38;5;173m*\033[0m Fake claude is ready\n> '
 while IFS= read -r line; do
     case $line in
+    *"$esc"*)
+        printf 'Esc received.\nFake claude: done.\n> '
+        ;;
+    /exit)
+        exit 0
+        ;;
+    "args "*)
+        printf '%s\n' "$@" >"${line#args }"
+        printf 'Fake claude: done.\n> '
+        ;;
+    "fail "*)
+        printf 'Fake claude failed.\n'
+        exit "${line#fail }"
+        ;;
     "edit "*)
         rest=${line#edit }
         tool=${rest%% *}

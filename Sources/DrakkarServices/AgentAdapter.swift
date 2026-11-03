@@ -197,7 +197,27 @@ package protocol AgentLauncher: Sendable {
     ///   - agentID: Id of the pane, sent back with every hook event.
     ///   - place: The folder it starts in and what it may read besides.
     /// - Returns: The command, environment and folder for the terminal surface.
-    func launch(_ start: AgentStart, program: URL, agentID: String, in place: AgentLaunchPlace) -> AgentLaunch
+    /// - Throws: ``AgentLaunchError`` when what this start needs is missing; a regular start never throws.
+    func launch(
+        _ start: AgentStart,
+        program: URL,
+        agentID: String,
+        in place: AgentLaunchPlace
+    ) throws(AgentLaunchError) -> AgentLaunch
+}
+
+/// Why an agent cannot be started.
+package enum AgentLaunchError: Error, Sendable, Hashable {
+    /// The settings of a clean start could not be written, and a regular file would bring Drakkar's tools.
+    case cleanSettingsMissing
+}
+
+/// What Drakkar gives an agent it starts.
+package enum AgentLaunchProfile: Sendable, Hashable {
+    /// Drakkar's tools, flows and copies, in the agent's own permission mode.
+    case regular
+    /// Only what reports its status to Drakkar, in `permissionMode`: the agent runs as the user's own.
+    case clean(permissionMode: AgentPermissionMode)
 }
 
 /// Where an agent starts in a pane and what it may read besides.
@@ -209,11 +229,19 @@ package struct AgentLaunchPlace: Sendable, Hashable {
     package var additionalDirectories: [URL]
     /// The project's folder of flow plugins; `nil` for none.
     package var pluginFolder: URL?
+    /// What Drakkar gives the agent.
+    package var profile: AgentLaunchProfile
 
-    package init(directory: URL, additionalDirectories: [URL] = [], pluginFolder: URL? = nil) {
+    package init(
+        directory: URL,
+        additionalDirectories: [URL] = [],
+        pluginFolder: URL? = nil,
+        profile: AgentLaunchProfile = .regular
+    ) {
         self.directory = directory
         self.additionalDirectories = additionalDirectories
         self.pluginFolder = pluginFolder
+        self.profile = profile
     }
 }
 

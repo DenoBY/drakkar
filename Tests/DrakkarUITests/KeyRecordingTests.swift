@@ -25,8 +25,8 @@ struct KeyRecordingTests {
     @Test("A free shortcut is saved at once and the row stops recording")
     func freeShortcut() throws {
         var row = recording("push")
-        let saved = row.record(try key("⌘J"), for: try command("push"), in: [:], fixed: copy)
-        #expect(saved == ["push": "⌘J"])
+        let saved = row.record(try key("⌘Y"), for: try command("push"), in: [:], fixed: copy)
+        #expect(saved == ["push": "⌘Y"])
         #expect(row.command == nil)
         #expect(row.conflict == nil)
     }

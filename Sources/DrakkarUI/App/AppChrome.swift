@@ -7,7 +7,7 @@ package enum AppChromeMetrics {
     /// The status bar under Welcome and Settings: `min-height: 28px`.
     package static let statusBarHeight = Scale.length(28)
     /// Window buttons: 12-point circles.
-    static let trafficLight: CGFloat = 12
+    package static let trafficLight: CGFloat = 12
     /// Gap between items of the status bar: `gap: 20px`.
     static let statusGap = Scale.length(20)
 }
@@ -43,29 +43,11 @@ package final class AppTitleBar: Surface {
 
     /// Centres the window buttons in the bar, 16 points from the left edge.
     package func positionTrafficLights() {
-        guard let nsWindow = window, !nsWindow.styleMask.contains(.fullScreen),
-            let close = nsWindow.standardWindowButton(.closeButton),
-            let container = close.superview?.superview
-        else { return }
-        let barHeight = DesignTokens.Size.titlebar
-        if container.frame.height != barHeight {
-            container.frame = NSRect(
-                x: container.frame.minX,
-                y: nsWindow.frame.height - barHeight,
-                width: container.frame.width,
-                height: barHeight
-            )
-        }
-        let kinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
-        for (index, kind) in kinds.enumerated() {
-            guard let button = nsWindow.standardWindowButton(kind), let parent = button.superview else { continue }
-            let size = button.frame.size
-            let centerY = parent.convert(NSPoint(x: 0, y: container.frame.height / 2), from: container).y
-            let x =
-                Metrics.trafficLightInset - (size.width - AppChromeMetrics.trafficLight) / 2
-                + CGFloat(index) * Metrics.trafficLightSpacing
-            button.setFrameOrigin(NSPoint(x: x, y: (centerY - size.height / 2).rounded()))
-        }
+        AppWindow.positionTrafficLights(
+            of: window,
+            barHeight: DesignTokens.Size.titlebar,
+            inset: Metrics.trafficLightInset
+        )
     }
 
     override package func mouseDown(with event: NSEvent) {
@@ -230,6 +212,32 @@ package final class MarkView: NSView {
 /// Makes the dark, title-less window the app screens share.
 @MainActor
 package enum AppWindow {
+    /// Centres the buttons of `window` in a title bar `barHeight` high, the first `inset` from the left edge.
+    package static func positionTrafficLights(of window: NSWindow?, barHeight: CGFloat, inset: CGFloat) {
+        guard let window, !window.styleMask.contains(.fullScreen),
+            let close = window.standardWindowButton(.closeButton),
+            let container = close.superview?.superview
+        else { return }
+        if container.frame.height != barHeight {
+            container.frame = NSRect(
+                x: container.frame.minX,
+                y: window.frame.height - barHeight,
+                width: container.frame.width,
+                height: barHeight
+            )
+        }
+        let kinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+        for (index, kind) in kinds.enumerated() {
+            guard let button = window.standardWindowButton(kind), let parent = button.superview else { continue }
+            let size = button.frame.size
+            let centerY = parent.convert(NSPoint(x: 0, y: container.frame.height / 2), from: container).y
+            let x =
+                inset - (size.width - AppChromeMetrics.trafficLight) / 2
+                + CGFloat(index) * Metrics.trafficLightSpacing
+            button.setFrameOrigin(NSPoint(x: x, y: (centerY - size.height / 2).rounded()))
+        }
+    }
+
     /// A window of `size` whose content draws its own title bar.
     package static func make(size: NSSize, minSize: NSSize, title: String) -> NSWindow {
         let window = NSWindow(

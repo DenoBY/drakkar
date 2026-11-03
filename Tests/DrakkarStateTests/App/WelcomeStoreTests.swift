@@ -313,6 +313,22 @@ struct WelcomeStoreTests {
         #expect(reopened.tabs.count == 1)
     }
 
+    @Test("Found folders skip Scratch's default folder, but not a folder the user chose for it")
+    func foundSkipsScratchFolder() async {
+        let support = project("/Users/me/support")
+        let harness = Harness(supportFolder: support)
+        await harness.store.start(launchDirectory: nil)
+        var settings = harness.store.settings
+        settings.scratch.folder = "/Users/me/notes"
+        await harness.store.saveSettings(settings)
+        let found = [harness.store.scratch.defaultFolder, project("/Users/me/notes")].map {
+            AgentProject(folder: $0, sessions: 1, lastActivity: Date())
+        }
+        let welcome = WelcomeStore(app: harness.store, finder: FakeFinder(found: found), home: project("/Users/me"))
+        await welcome.refresh()
+        #expect(welcome.found.map(\.folder.lastPathComponent) == ["notes"])
+    }
+
     @Test("Found folders skip home and listed projects; paths show ~ for home")
     func foundFolders() async {
         let harness = Harness()

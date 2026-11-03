@@ -13,6 +13,8 @@ package final class WindowCoordinator {
     private var showsWelcome = false
     /// Welcome and the first run, shown while no project window is open.
     package var welcome: WelcomeWindowController?
+    /// The Scratch window, which outlives every project window.
+    private var scratchWindow: ScratchWindowController?
     private var loop: ObservationLoop?
     /// Where the last Install in terminal typed its command, for See the pane.
     private var lastInstall = InstallTarget()
@@ -43,6 +45,7 @@ package final class WindowCoordinator {
 
     /// Starts following the store's windows.
     package func start() {
+        scratchWindow = ScratchWindowController(store: store, pool: pool, hooks: hooks)
         loop = ObservationLoop { [weak self] in self?.sync() }
     }
 
@@ -60,7 +63,8 @@ package final class WindowCoordinator {
         panel.allowsMultipleSelection = false
         panel.prompt = "Open"
         panel.message = "Choose a project folder"
-        let target = window ?? frontController?.model
+        // The window in front may be Scratch or Settings, which hold no project.
+        let target = window ?? frontmostController?.model
         panel.begin { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             Task { @MainActor [weak self] in

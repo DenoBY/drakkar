@@ -8,6 +8,10 @@ import Foundation
 /// `--mcp-config` with Drakkar's MCP server, so a resumed agent keeps its tools, and `--plugin-dir`
 /// with the project's flow plugins (`FlowPluginWriter`), so a resumed or forked agent keeps its
 /// skills and roles.
+///
+/// A clean start (``AgentLaunchProfile/clean(permissionMode:)``) passes neither: `--settings` names the
+/// file that only reports status (``HookSettings/cleanJSON(for:statusLine:)``), and `--permission-mode`
+/// the mode of the start.
 package struct ClaudeLauncher: AgentLauncher {
     /// Hosts that must not go through a proxy: the hook server listens on loopback.
     static let loopbackHosts = ["127.0.0.1", "localhost"]
@@ -20,8 +24,12 @@ package struct ClaudeLauncher: AgentLauncher {
     /// The option that loads plugins for one session; a folder of plugins loads each child.
     static let pluginDirOption = "--plugin-dir"
 
+    /// The option that sets the permission mode of one session.
+    static let permissionModeOption = "--permission-mode"
+
     private let endpoint: HookEndpoint
     private let settingsFile: URL
+    private let cleanSettingsFile: URL?
     private let mcpConfigFile: URL?
     private let noProxy: String
 
@@ -32,16 +40,20 @@ package struct ClaudeLauncher: AgentLauncher {
     ///   - settingsFile: The file `HookSettings.write(for:in:)` wrote for `endpoint`.
     ///   - mcpConfigFile: The file `MCPConfig.write(for:in:)` wrote for `endpoint`; `nil` starts
     ///     agents without Drakkar's tools.
+    ///   - cleanSettingsFile: The file `HookSettings.writeClean(for:in:)` wrote for `endpoint`; `nil` makes
+    ///     clean starts fail.
     ///   - environment: The environment panes inherit, for the user's proxy exceptions.
     package init(
         endpoint: HookEndpoint,
         settingsFile: URL,
         mcpConfigFile: URL? = nil,
+        cleanSettingsFile: URL? = nil,
         environment: [String: String] = SessionEnvironment.current
     ) {
         self.endpoint = endpoint
         self.settingsFile = settingsFile
         self.mcpConfigFile = mcpConfigFile
+        self.cleanSettingsFile = cleanSettingsFile
         noProxy = Self.noProxy(adding: Self.loopbackHosts, to: [environment["NO_PROXY"], environment["no_proxy"]])
     }
 
@@ -79,13 +91,31 @@ package struct ClaudeLauncher: AgentLauncher {
             additionalDirectories: additionalDirectories,
             pluginFolder: pluginFolder
         )
-        return launch(start, program: program, agentID: agentID, in: place)
+        return launch(start, program: program, agentID: agentID, in: place, settingsFile: settingsFile)
     }
 
-    package func launch(_ start: AgentStart, program: URL, agentID: String, in place: AgentLaunchPlace) -> AgentLaunch {
+    package func launch(
+        _ start: AgentStart,
+        program: URL,
+        agentID: String,
+        in place: AgentLaunchPlace
+    ) throws(AgentLaunchError) -> AgentLaunch {
+        guard case .clean = place.profile else {
+            return launch(start, program: program, agentID: agentID, in: place, settingsFile: settingsFile)
+        }
+        guard let cleanSettingsFile else { throw .cleanSettingsMissing }
+        return launch(start, program: program, agentID: agentID, in: place, settingsFile: cleanSettingsFile)
+    }
+
+    private func launch(
+        _ start: AgentStart,
+        program: URL,
+        agentID: String,
+        in place: AgentLaunchPlace,
+        settingsFile: URL
+    ) -> AgentLaunch {
         let directory = place.directory
         let additionalDirectories = place.additionalDirectories
-        let pluginFolder = place.pluginFolder
         let sessionArguments: [String]
         let sessionID: String
         var prompt: String?
@@ -109,10 +139,7 @@ package struct ClaudeLauncher: AgentLauncher {
         let directoryArguments = additionalDirectories.flatMap {
             [Self.addDirOption, $0.path(percentEncoded: false)]
         }
-        // One value; it also ends the values of `--add-dir`.
-        let pluginArguments = pluginFolder.map { [Self.pluginDirOption, $0.path(percentEncoded: false)] } ?? []
-        // `--mcp-config` takes several values too; `--settings` after it ends the list.
-        let mcpArguments = mcpConfigFile.map { [Self.mcpConfigOption, $0.path(percentEncoded: false)] } ?? []
+        let toolArguments = toolArguments(for: place)
         var environment = [
             DrakkarEnvironment.agentID: agentID,
             DrakkarEnvironment.token: endpoint.token,
@@ -128,12 +155,35 @@ package struct ClaudeLauncher: AgentLauncher {
         return AgentLaunch(
             executable: program,
             // The prompt goes last, after `--`: Claude Code starts interactive and sends it.
-            arguments: sessionArguments + directoryArguments + pluginArguments + mcpArguments + [
+            arguments: sessionArguments + directoryArguments + toolArguments + [
                 "--settings", settingsFile.path(percentEncoded: false),
             ] + (prompt.map { ["--", $0] } ?? []),
             environment: environment,
             workingDirectory: directory,
             sessionID: sessionID
         )
+    }
+
+    /// What goes between the folders and `--settings`: the plugins and the MCP config, or the permission mode
+    /// of a clean start.
+    private func toolArguments(for place: AgentLaunchPlace) -> [String] {
+        if case .clean(let mode) = place.profile { return [Self.permissionModeOption, Self.argument(for: mode)] }
+        // One value; it also ends the values of `--add-dir`.
+        let plugins = place.pluginFolder.map { [Self.pluginDirOption, $0.path(percentEncoded: false)] } ?? []
+        // `--mcp-config` takes several values too; `--settings` after it ends the list.
+        let mcp = mcpConfigFile.map { [Self.mcpConfigOption, $0.path(percentEncoded: false)] } ?? []
+        return plugins + mcp
+    }
+
+    /// The value of `--permission-mode`; `default`, the mode's older name, every version of `claude` accepts.
+    private static func argument(for mode: AgentPermissionMode) -> String {
+        switch mode {
+        case .manual: "default"
+        case .acceptEdits: "acceptEdits"
+        case .auto: "auto"
+        case .dontAsk: "dontAsk"
+        case .plan: "plan"
+        case .bypassPermissions: "bypassPermissions"
+        }
     }
 }

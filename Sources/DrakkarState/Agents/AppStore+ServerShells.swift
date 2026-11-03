@@ -27,16 +27,16 @@ extension AppStore {
     ///
     /// - Returns: True while there is more to check.
     private func probeServerShells(ofAgent agentID: String) async -> Bool {
-        guard let place = place(ofAgent: agentID) else { return false }
-        let shells = shellsToProbe(of: place.pane)
+        guard let agent = runningAgent(agentID) else { return false }
+        let shells = shellsToProbe(of: agent.pane)
         guard !shells.isEmpty else { return false }
         // The registry has not listed the agent's process yet.
-        guard let pid = place.pane.processID else { return true }
-        place.pane.subagents.noteProbed(shells.keys, at: .now)
+        guard let pid = agent.pane.processID else { return true }
+        agent.pane.subagents.noteProbed(shells.keys, at: .now)
         let activity = await services.serverProbe.activity(of: shells, under: pid)
         // Re-check after the probe: the agent may work again, its tab may have closed.
-        guard let place = self.place(ofAgent: agentID) else { return true }
-        let pane = place.pane
+        guard let agent = runningAgent(agentID) else { return true }
+        let pane = agent.pane
         let servers = pane.subagents.noteActivity(
             activity,
             among: shells.keys,
@@ -49,12 +49,14 @@ extension AppStore {
         let wasWaiting = pane.status.isWaiting
         pane.noteServers(servers)
         let turnFailed = wasWaiting && endTurn(of: pane)
-        statusChanged(of: pane, in: place.tab, of: place.project, from: before)
+        statusChanged(of: agent, from: before)
         guard wasWaiting, pane.status == .done || turnFailed else { return true }
         // The turn is over, as at a Stop with nothing running.
-        place.project.scheduleMergeChecks(after: [place.project.workspace(of: place.tab)])
-        if pane.holdingWorkspaces == 0 {
-            endDeferredDelete(of: pane, in: place.project, turnFailed: turnFailed)
+        if let place = agent.place {
+            place.project.scheduleMergeChecks(after: [place.project.workspace(of: place.tab)])
+            if pane.holdingWorkspaces == 0 {
+                endDeferredDelete(of: pane, in: place.project, turnFailed: turnFailed)
+            }
         }
         return false
     }

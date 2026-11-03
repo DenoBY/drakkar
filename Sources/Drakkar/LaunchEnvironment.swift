@@ -7,8 +7,8 @@ import Foundation
 ///
 /// The user's launch (``user(folder:)``) works on the user's own folders, claude and Notification
 /// Center. An end-to-end scenario launches the same app with ``scenario(root:fakeClaude:)``: everything
-/// under its root, its shells on its own home folder, a stand-in claude, no notifications, no update check, and it
-/// never comes in front of the user's apps. Nothing else differs.
+/// under its root, its shells on its own home folder, a stand-in claude, no notifications, no sounds, no update
+/// check, and it never comes in front of the user's apps. Nothing else differs.
 struct LaunchEnvironment {
     /// Settings, saved windows, hook files and flows.
     var folder: AppSupportFolder
@@ -23,6 +23,8 @@ struct LaunchEnvironment {
     /// False never asks macOS to make the app active: a scenario runs behind the user's apps, their keys
     /// stay there, and switching between them never takes the key from its window and closes its menus.
     var activatesApp = true
+    /// False keeps the speakers out of it, notices going on as ever: no notification sound and no terminal bell.
+    var playsSounds = true
     /// Variables set on the app's process before the shell environment is read, so the resolving shell
     /// and every pane's shell inherit them; empty for the user's launch.
     var processVariables: [String: String] = [:]
@@ -51,6 +53,7 @@ struct LaunchEnvironment {
             postsNotifications: false,
             checksForUpdates: false,
             activatesApp: false,
+            playsSounds: false,
             // zsh reads its startup files and history from `ZDOTDIR`, the rest of the shell from `HOME`:
             // neither the user's rc files nor their history are touched.
             processVariables: ["HOME": homePath, "ZDOTDIR": homePath],
@@ -103,5 +106,14 @@ struct LaunchEnvironment {
     /// Posts macOS notifications; `playSound` plays their sounds inside the app.
     func notifier(playSound: @escaping @Sendable (NotificationSound) -> Void) -> any Notifier {
         postsNotifications ? UserNotifier(playSound: playSound) : HarnessNotifier()
+    }
+
+    /// What plays a notification's sound, in the window and as the preview in Settings › Notifications: `play`,
+    /// or nothing for a launch that plays no sounds.
+    func playSound(
+        with play: @escaping @MainActor (NotificationSound) -> Void
+    ) -> @MainActor (NotificationSound) -> Void {
+        guard playsSounds else { return { _ in } }
+        return play
     }
 }

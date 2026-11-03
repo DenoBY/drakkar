@@ -941,7 +941,14 @@ final class ReviewHarness {
 struct HarnessLocator: AgentLocator {
     let lookupDescription = LoginShellClaudeLocator.lookupDescription()
     let claude: URL
-    func locate(configuredPath: String?) async -> AgentLocation { .found(claude) }
+    func locate(configuredPath: String?) async -> AgentLocation {
+        // As the real one: a path in Settings that names no program means no agent.
+        if let configuredPath, !FileManager.default.isExecutableFile(atPath: configuredPath) {
+            return .notFound(configuredPath: configuredPath)
+        }
+        return .found(claude)
+    }
+
     func forget() async {}
 }
 

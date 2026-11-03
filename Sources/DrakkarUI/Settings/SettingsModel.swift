@@ -6,7 +6,7 @@ import os
 
 /// A page of the Settings window.
 package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
-    case general, appearance, terminal, agents, notifications, flows, git, languages, keymap
+    case general, appearance, terminal, agents, scratch, notifications, flows, git, languages, keymap
 
     package var id: String { rawValue }
 
@@ -17,6 +17,7 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         case .appearance: "Appearance"
         case .terminal: "Terminal"
         case .agents: "Agents"
+        case .scratch: "Scratch"
         case .notifications: "Notifications"
         case .flows: "Flows"
         case .git: "Workspaces & Git"
@@ -32,6 +33,7 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         case .appearance: "M4 7V4h16v3M9 20h6M12 4v16"
         case .terminal: "m4 17 6-6-6-6M12 19h8"
         case .agents: "M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"
+        case .scratch: Icon.scratch.pathData
         case .notifications:
             "M6 9.5a6 6 0 0 1 12 0c0 4.6 1.3 6.9 2.4 8H3.6C4.7 16.4 6 14.1 6 9.5ZM10 20.6a2.3 2.3 0 0 0 4 0"
         case .flows: "M5 3v6a3 3 0 0 0 3 3h8a3 3 0 0 1 3 3v6M5 21v-4M19 3v4M3 9h4M17 15h4"

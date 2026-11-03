@@ -46,7 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         start(folder: folder, harness: harness)
     }
 
-    /// Starts the terminal and the menu, then a harness or the app itself.
+    /// Starts the menu and the terminal, then a harness or the app itself.
     private func start(folder: AppSupportFolder, harness: String?) {
         BundledFonts.register()
         guard let resources = Self.ghosttyResources() else {
@@ -54,26 +54,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             TerminalStartAlert.showAndQuit(.resourcesMissing)
             return
         }
-        let settingsStore = FileSettingsStore(folder: folder)
-        let terminalApp: TerminalApp
-        do {
-            terminalApp = try TerminalApp(
-                configuration: TerminalConfiguration(settings: Settings()),
-                resourcesDirectory: resources
-            )
-        } catch {
-            log.fault("Terminal failed to start: \(String(describing: error), privacy: .public)")
-            TerminalStartAlert.showAndQuit(.engine(error))
-            return
-        }
         NSApp.mainMenu = MainMenu.make()
-        // Scenarios and harnesses run behind the user's apps; their terminals draw all the same.
-        terminalApp.drawsCoveredWindows = harness != nil
         if harness == ScenarioRun.harness {
-            runScenario(terminalApp: terminalApp)
+            runScenario(resources: resources)
             return
         }
         if let harness {
+            guard let terminalApp = startTerminal(resources: resources, drawsCoveredWindows: true) else { return }
             Self.scaleInterface(fontSize: nil)
             // A harness that did not open quits: the app itself would run on the user's real state.
             guard Harnesses.show(harness, terminalApp: terminalApp) else {
@@ -83,12 +70,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate()
             return
         }
+        let settingsStore = FileSettingsStore(folder: folder)
         Task {
             // Before any service, terminal or language server starts: children inherit this environment.
             await ShellEnvironment.load()
+            guard let terminalApp = startTerminal(resources: resources, drawsCoveredWindows: false) else { return }
             // Before any window or model is built: they read the interface sizes as they are made.
             Self.scaleInterface(fontSize: await settingsStore.load().interfaceFontSize)
             launch(terminalApp: terminalApp, settingsStore: settingsStore, environment: .user(folder: folder))
+        }
+    }
+
+    /// Starts libghostty, or shows why it cannot start and quits.
+    ///
+    /// Call it after the last change to this process's environment: libghostty keeps reading the environment block
+    /// `ghostty_init` found, and `setenv` frees that block when the variables outgrow it.
+    ///
+    /// - Parameters:
+    ///   - resources: Ghostty's resources folder.
+    ///   - drawsCoveredWindows: True for scenarios and harnesses, which run behind the user's apps.
+    /// - Returns: The terminal app; `nil` when it did not start.
+    private func startTerminal(resources: URL, drawsCoveredWindows: Bool) -> TerminalApp? {
+        do {
+            let terminalApp = try TerminalApp(
+                configuration: TerminalConfiguration(settings: Settings()),
+                resourcesDirectory: resources
+            )
+            terminalApp.drawsCoveredWindows = drawsCoveredWindows
+            return terminalApp
+        } catch {
+            log.fault("Terminal failed to start: \(String(describing: error), privacy: .public)")
+            TerminalStartAlert.showAndQuit(.engine(error))
+            return nil
         }
     }
 
@@ -97,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ///
     /// It holds its own data folder under the scenario's root and listens there for later launches, as
     /// the user's launch does: it never meets the user's Drakkar.
-    private func runScenario(terminalApp: TerminalApp) {
+    private func runScenario(resources: URL) {
         // The FAIL line says why; a run that did not start must not look like a pass.
         guard let run = ScenarioRun.requested(), let lock = run.holdFolder() else { ScenarioRun.quit(1) }
         if !run.environment.activatesApp {
@@ -109,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for (name, value) in run.environment.processVariables { setenv(name, value, 1) }
         Task {
             await ShellEnvironment.load()
+            guard let terminalApp = startTerminal(resources: resources, drawsCoveredWindows: true) else { return }
             let environment = run.environment
             let settingsStore = FileSettingsStore(folder: environment.folder)
             let saved = await settingsStore.load().interfaceFontSize
@@ -145,6 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         git.install(in: hooks)
         let pool = TerminalPool(app: terminalApp, store: store)
+        if !environment.playsSounds { pool.ringBell = {} }
         hooks.sessions = SessionsMode()
         hooks.backlog = BacklogMode(hooks: hooks)
         let welcome = WelcomeStore(
@@ -185,7 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             coordinator?.installInTerminal(command)
         }
         screens.settingsModel.showInstallPane = { [weak coordinator] in coordinator?.showInstallPane() }
-        screens.settingsModel.playSound = { [sounds] in sounds.play($0) }
+        screens.settingsModel.playSound = environment.playSound { [sounds] in sounds.play($0) }
         screens.settingsModel.flowsFolder = folder.url.appending(
             path: FileFlowStore.folderName,
             directoryHint: .isDirectory
@@ -302,7 +317,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag, openingRequests == 0, store?.windows.isEmpty == true { coordinator?.showWelcome() }
+        // macOS counts the Scratch window as a visible one, though no project can be opened from it.
+        let hasNoOtherWindow = !flag || store?.scratch.isShown == true
+        if hasNoOtherWindow, openingRequests == 0, store?.windows.isEmpty == true { coordinator?.showWelcome() }
         return true
     }
 
@@ -318,6 +335,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func showAbout(_ sender: Any?) {
         screens?.showAbout()
+    }
+
+    /// Shows or hides the Scratch window (⌘J), from every window of the app.
+    @objc func toggleScratch(_ sender: Any?) {
+        store?.scratch.toggle()
     }
 
     // MARK: - One Drakkar per data folder
@@ -492,8 +514,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             integrationReady = false
             shellLog.error("Shell integration files not written: \(String(describing: error), privacy: .private)")
         }
+        let play = environment.playSound { sounds.play($0) }
         let playSound: @Sendable (NotificationSound) -> Void = { sound in
-            Task { @MainActor in sounds.play(sound) }
+            Task { @MainActor in play(sound) }
         }
         let adapters = AgentAdapterSet([
             ClaudeAdapter(

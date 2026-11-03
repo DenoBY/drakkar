@@ -8,8 +8,9 @@ package struct AppState: Sendable, Hashable, Codable {
     /// Version 2 added `projectPreferences`, version 3 `closedProjects`; older files load without them.
     /// `panels` and `workspaceGroups` came without a new version: an older Drakkar that drops them only
     /// resets the sizes and forgets which workspaces are of several repositories; `Project.lastOpened` too:
-    /// such a Drakkar only forgets when projects were opened. The `links` of linked
-    /// workspaces, gone from Drakkar, are not read: their members open as workspaces of their own.
+    /// such a Drakkar only forgets when projects were opened; `scratch` too: such a Drakkar only forgets the
+    /// Scratch sessions. The `links` of linked workspaces, gone from Drakkar, are not read: their members open
+    /// as workspaces of their own.
     package static let currentVersion = 3
 
     package var version = Self.currentVersion
@@ -27,9 +28,12 @@ package struct AppState: Sendable, Hashable, Codable {
     package var panels: PanelSizes
     /// Workspaces of folders of several repositories.
     package var workspaceGroups: [WorkspaceGroup]
+    /// The sessions of the Scratch agent; `nil` before its first.
+    package var scratch: ScratchState?
 
     private enum CodingKeys: String, CodingKey {
         case version, projects, groups, windows, projectPreferences, closedProjects, panels, workspaceGroups
+        case scratch
     }
 
     package init(
@@ -39,7 +43,8 @@ package struct AppState: Sendable, Hashable, Codable {
         projectPreferences: [ProjectPreferences] = [],
         closedProjects: [ProjectLayout] = [],
         panels: PanelSizes = PanelSizes(),
-        workspaceGroups: [WorkspaceGroup] = []
+        workspaceGroups: [WorkspaceGroup] = [],
+        scratch: ScratchState? = nil
     ) {
         self.projects = projects
         self.groups = groups
@@ -48,6 +53,7 @@ package struct AppState: Sendable, Hashable, Codable {
         self.closedProjects = closedProjects
         self.panels = panels
         self.workspaceGroups = workspaceGroups
+        self.scratch = scratch
     }
 
     package init(from decoder: any Decoder) throws {
@@ -64,6 +70,32 @@ package struct AppState: Sendable, Hashable, Codable {
         panels = (try? container.decodeIfPresent(PanelSizes.self, forKey: .panels)) ?? PanelSizes()
         // The members' markers keep the group id, so the root finds its workspaces again without the list.
         workspaceGroups = (try? container.decodeIfPresent([WorkspaceGroup].self, forKey: .workspaceGroups)) ?? []
+        // Only the list of its sessions: their transcripts stay with the agent.
+        scratch = (try? container.decodeIfPresent(ScratchState.self, forKey: .scratch)) ?? nil
+    }
+}
+
+/// The sessions of the Scratch agent, which outlive the window and Drakkar.
+package struct ScratchState: Sendable, Hashable, Codable {
+    /// The session the window continues on its next open; `nil` before the first.
+    package var currentSession: String?
+    /// Every session the agent ran, newest first; a resumed session must start in its folder.
+    package var sessions: [ScratchSessionRecord]
+
+    package init(currentSession: String? = nil, sessions: [ScratchSessionRecord] = []) {
+        self.currentSession = currentSession
+        self.sessions = sessions
+    }
+}
+
+/// A session of the Scratch agent and the folder it runs in.
+package struct ScratchSessionRecord: Sendable, Hashable, Codable {
+    package var id: String
+    package var folder: URL
+
+    package init(id: String, folder: URL) {
+        self.id = id
+        self.folder = folder
     }
 }
 
@@ -85,11 +117,13 @@ package struct PanelSizes: Sendable, Hashable, Codable {
     package var sessionPromptsWidth: Double?
     /// Sizes of the resizable dialogs by dialog, such as `commit`; a dialog not listed opens at its default size.
     package var dialogs: [String: DialogSize]
+    /// Where the user left the Scratch window and how large they made it; `nil` keeps its default frame.
+    package var scratchWindow: ScratchPanelFrame?
 
     // `reviewFilesWidth` of the Review tab's column is gone with the tab and ignored when read.
     private enum CodingKeys: String, CodingKey {
         case sidebarWidth, gitLogHeight, gitTreeWidth, gitDetailsWidth, gitCommitFilesShare, pushCommitsWidth
-        case sessionPromptsWidth, dialogs
+        case sessionPromptsWidth, dialogs, scratchWindow
     }
 
     package init(
@@ -100,7 +134,8 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         gitCommitFilesShare: Double? = nil,
         pushCommitsWidth: Double? = nil,
         sessionPromptsWidth: Double? = nil,
-        dialogs: [String: DialogSize] = [:]
+        dialogs: [String: DialogSize] = [:],
+        scratchWindow: ScratchPanelFrame? = nil
     ) {
         self.sidebarWidth = sidebarWidth
         self.gitLogHeight = gitLogHeight
@@ -110,6 +145,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         self.pushCommitsWidth = pushCommitsWidth
         self.sessionPromptsWidth = sessionPromptsWidth
         self.dialogs = dialogs
+        self.scratchWindow = scratchWindow
     }
 
     package init(from decoder: any Decoder) throws {
@@ -124,6 +160,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         sessionPromptsWidth = try? container.decodeIfPresent(Double.self, forKey: .sessionPromptsWidth)
         let dialogs = try? container.decodeIfPresent([String: ReadableSize].self, forKey: .dialogs)
         self.dialogs = (dialogs ?? nil)?.compactMapValues(\.size) ?? [:]
+        scratchWindow = try? container.decodeIfPresent(ScratchPanelFrame.self, forKey: .scratchWindow)
     }
 
     /// A dialog's size, or `nil` when this Drakkar cannot read it: one bad size costs only its dialog.

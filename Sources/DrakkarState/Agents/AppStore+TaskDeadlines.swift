@@ -27,23 +27,25 @@ extension AppStore {
     ///
     /// - Returns: How long to wait before the next check; `nil` when there is nothing more to check.
     private func expireTasks(ofAgent agentID: String) -> Duration? {
-        guard let place = place(ofAgent: agentID), let next = nextTaskDeadline(of: place.pane) else { return nil }
+        guard let agent = runningAgent(agentID), let next = nextTaskDeadline(of: agent.pane) else { return nil }
         let now = now()
         let left = next.timeIntervalSince(now)
         if left > 0 { return min(.seconds(left), taskDeadlineCheckInterval) }
-        let pane = place.pane
+        let pane = agent.pane
         let before = pane.displayStatus
         let statusBefore = pane.status
         let over = pane.expireTasks(at: now)
         log.info("Background tasks past their deadline are over: \(over.sorted(), privacy: .public)")
         let turnFailed = endTurn(of: pane)
-        statusChanged(of: pane, in: place.tab, of: place.project, from: before)
+        statusChanged(of: agent, from: before)
         if pane.status == .waiting(agents: 0), statusBefore != pane.status { awaitWake(of: pane) }
         guard pane.status == .done || turnFailed else { return .zero }
         // The turn is over, as at a Stop with nothing running.
-        place.project.scheduleMergeChecks(after: [place.project.workspace(of: place.tab)])
-        if pane.holdingWorkspaces == 0 {
-            endDeferredDelete(of: pane, in: place.project, turnFailed: turnFailed)
+        if let place = agent.place {
+            place.project.scheduleMergeChecks(after: [place.project.workspace(of: place.tab)])
+            if pane.holdingWorkspaces == 0 {
+                endDeferredDelete(of: pane, in: place.project, turnFailed: turnFailed)
+            }
         }
         return nil
     }

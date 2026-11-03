@@ -1,0 +1,193 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+extension PaneModel {
+    /// Forgets what the last process of the pane left behind, as a new one starts.
+    func prepareForStart() {
+        exit = nil
+        startFailure = nil
+        agentMissing = nil
+        usage = nil
+        isInShell = false
+        processID = nil
+    }
+}
+
+/// An agent's pane wherever it runs.
+struct RunningAgent {
+    let pane: PaneModel
+    /// Its project and tab; `nil` for the Scratch agent, which has neither.
+    let place: AppStore.AgentPlace?
+}
+
+/// What an agent's start takes from what owns its pane.
+private struct AgentStartPlace {
+    var place: AgentLaunchPlace
+    /// What the pane's environment adds to the launcher's.
+    var environment: [String: String] = [:]
+}
+
+extension AppStore {
+    /// The agent `agentID`, in a project or in Scratch.
+    func runningAgent(_ agentID: String) -> RunningAgent? {
+        if let place = place(ofAgent: agentID) { return RunningAgent(pane: place.pane, place: place) }
+        guard let pane = scratch.pane, pane.agentID == agentID else { return nil }
+        return RunningAgent(pane: pane, place: nil)
+    }
+
+    /// Starts the agent of `pane`: a new session when `start` is `nil`, a fork of a session that runs
+    /// elsewhere.
+    func launchAgent(in pane: PaneModel, start: AgentStart?) {
+        pane.isStarting = true
+        if case .request = start { pane.startsWithPrompt = true } else { pane.startsWithPrompt = false }
+        pane.status = .idle
+        pane.subagents = PaneSubagents()
+        if case .resume(let session) = start {
+            pane.hasTranscript = true
+            // Known before the await below, so a second resume of it started meanwhile sees this one.
+            pane.sessionID = session
+        }
+        agentStarts(in: pane)
+        let start = start ?? .new(sessionID: UUID())
+        Task { [weak self] in
+            guard let self else { return }
+            let start = await forkingRunningSession(start, of: pane)
+            await startAgent(in: pane, start: start)
+        }
+    }
+
+    /// `start`, or a fork of its session when that session already runs in another pane or another
+    /// process of the agent: two processes resuming one session would both write its transcript.
+    private func forkingRunningSession(_ start: AgentStart, of pane: PaneModel) async -> AgentStart {
+        guard case .resume(let session) = start else { return start }
+        let live = await services.sessions.liveSessions()
+        // Read the panes after the await: one may have started or exited meanwhile.
+        let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + (scratch.pane.map { [$0] } ?? [])
+        let inPane = panes.contains { other in
+            other !== pane && other.kind.isAgent && other.sessionID == session && other.exit == nil
+                && (other.command != nil || other.isStarting)
+        }
+        // The agent of a pane Drakkar just closed may still be on its way out.
+        let elsewhere = live.contains { $0.sessionID == session && !stoppedAgentPIDs.contains($0.pid) }
+        guard inPane || elsewhere else { return start }
+        let fork = UUID()
+        // As for any fork: the new session has a transcript once the agent reports it. The new id is
+        // the pane's at once, so a resume of the same session started meanwhile does not fork too.
+        pane.hasTranscript = false
+        pane.sessionID = fork.uuidString.lowercased()
+        // The agent starts on the new session, so no event tells of the change.
+        followSession(of: pane, from: session)
+        return .fork(sessionID: session, newSessionID: fork)
+    }
+
+    /// Starts the pane's agent, or marks the pane when the agent's program cannot be found.
+    func startAgent(in pane: PaneModel, start: AgentStart) async {
+        if pane === scratch.pane {
+            await startAgent(in: pane, start: start) {
+                true
+            } place: {
+                guard pane === self.scratch.pane else { return nil }
+                return AgentStartPlace(
+                    place: AgentLaunchPlace(
+                        directory: pane.directory,
+                        profile: .clean(permissionMode: self.settings.scratch.permissionMode)
+                    )
+                )
+            }
+            return
+        }
+        var pluginFolder: URL?
+        await startAgent(in: pane, start: start) {
+            guard let root = self.owner(of: pane)?.0.project.root else { return false }
+            pluginFolder = await self.flows.preparePluginFolder(forProject: root)
+            return true
+        } place: {
+            guard let (project, tab) = self.owner(of: pane) else { return nil }
+            return AgentStartPlace(
+                place: AgentLaunchPlace(
+                    directory: pane.directory,
+                    additionalDirectories: project.additionalDirectories(of: tab),
+                    pluginFolder: pluginFolder
+                ),
+                environment: project.workspaceEnvironment(of: tab)
+            )
+        }
+    }
+
+    /// Finds the agent's program and the launcher, and runs the start in the pane.
+    ///
+    /// - Parameters:
+    ///   - pane: The pane.
+    ///   - start: What it runs.
+    ///   - prepare: Work the start waits for; false when the pane is gone.
+    ///   - place: Where it runs, read after every wait; `nil` when the pane is gone by then.
+    private func startAgent(
+        in pane: PaneModel,
+        start: AgentStart,
+        prepare: () async -> Bool,
+        place: () -> AgentStartPlace?
+    ) async {
+        remindOfLostHookServer(agent: pane.kind)
+        var source = self.launcher
+        guard let adapter = services.adapters[pane.kind], var launchers = await source?.value else {
+            cannotLaunchAgent(in: pane, start: start)
+            return
+        }
+        let location = await adapter.locator.locate(configuredPath: settings.agentPaths[pane.kind])
+        guard await prepare() else { return }
+        // Re-check after await: Restart listening may have replaced the launchers meanwhile, and the
+        // ones taken above would start the agent with the old port.
+        while let current = self.launcher, current != source {
+            source = current
+            guard let fresh = await current.value else { break }
+            launchers = fresh
+        }
+        // Re-check after await: the pane may have been closed meanwhile.
+        guard let startPlace = place(), let agent = runningAgent(pane.agentID) else { return }
+        switch location {
+        case .notFound(let configuredPath):
+            let before = pane.displayStatus
+            pane.unlaunchedStart = start
+            pane.agentMissing = AgentMissing(configuredPath: configuredPath, lookup: adapter.locator.lookupDescription)
+            pane.command = nil
+            statusChanged(of: agent, from: before)
+        case .found(let executable):
+            guard let launcher = launchers.byAgent[pane.kind] else { return }
+            let launch: AgentLaunch
+            do {
+                launch = try launcher.launch(start, program: executable, agentID: pane.agentID, in: startPlace.place)
+            } catch {
+                cannotLaunchAgent(in: pane, start: start)
+                return
+            }
+            pane.unlaunchedStart = nil
+            pane.sessionID = launch.sessionID
+            pane.agentMissing = nil
+            pane.command = PaneCommand(
+                command: launch.commandLine,
+                directory: launch.workingDirectory,
+                environment: launch.environment.merging(startPlace.environment) { _, own in own }
+            )
+            pane.generation += 1
+        }
+        scheduleSave()
+    }
+
+    /// Marks the pane whose agent has no way to start: Restart runs `start` once there is one.
+    private func cannotLaunchAgent(in pane: PaneModel, start: AgentStart) {
+        pane.unlaunchedStart = start
+        pane.agentMissing = nil
+        pane.isStarting = false
+        pane.status = .error
+    }
+
+    /// Notifies a status that needs it, wherever the agent runs.
+    func statusChanged(of agent: RunningAgent, from before: AgentStatus) {
+        if let place = agent.place {
+            statusChanged(of: place.pane, in: place.tab, of: place.project, from: before)
+        } else {
+            scratchStatusChanged(of: agent.pane, from: before)
+        }
+    }
+}

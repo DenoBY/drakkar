@@ -104,12 +104,7 @@ extension ProjectStore {
 
     /// Starts the program of a pane: a shell at once, an agent through the app's launchers.
     func launch(_ pane: PaneModel, start: AgentStart?) {
-        pane.exit = nil
-        pane.startFailure = nil
-        pane.agentMissing = nil
-        pane.usage = nil
-        pane.isInShell = false
-        pane.processID = nil
+        pane.prepareForStart()
         if !pane.kind.isAgent {
             pane.isStarting = false
             pane.status = .idle
@@ -128,49 +123,9 @@ extension ProjectStore {
             pane.command = PaneCommand(command: shell, directory: pane.directory, environment: environment)
             pane.generation += 1
         } else {
-            pane.isStarting = true
-            if case .request = start { pane.startsWithPrompt = true } else { pane.startsWithPrompt = false }
-            pane.status = .idle
-            pane.subagents = PaneSubagents()
-            if case .resume(let session) = start {
-                pane.hasTranscript = true
-                // Known before the await below, so a second resume of it started meanwhile sees this one.
-                pane.sessionID = session
-            }
-            app?.agentStarts(in: pane)
-            let start = start ?? .new(sessionID: UUID())
-            Task { [weak self] in
-                guard let self else { return }
-                let start = await self.forkingRunningSession(start, of: pane)
-                await self.app?.startAgent(in: pane, start: start)
-            }
+            app?.launchAgent(in: pane, start: start)
         }
         app?.scheduleSave()
-    }
-
-    /// `start`, or a fork of its session when that session already runs in another pane or another
-    /// process of the agent: two processes resuming one session would both write its transcript.
-    private func forkingRunningSession(_ start: AgentStart, of pane: PaneModel) async -> AgentStart {
-        guard case .resume(let session) = start else { return start }
-        let live = await services.sessions.liveSessions()
-        // Read the panes after the await: one may have started or exited meanwhile.
-        let panes = app?.projects.flatMap(\.tabs).flatMap(\.orderedPanes) ?? tabs.flatMap(\.orderedPanes)
-        let inPane = panes.contains { other in
-            other !== pane && other.kind.isAgent && other.sessionID == session && other.exit == nil
-                && (other.command != nil || other.isStarting)
-        }
-        // The agent of a pane Drakkar just closed may still be on its way out.
-        let stopped = app?.stoppedAgentPIDs ?? []
-        let elsewhere = live.contains { $0.sessionID == session && !stopped.contains($0.pid) }
-        guard inPane || elsewhere else { return start }
-        let fork = UUID()
-        // As for any fork: the new session has a transcript once the agent reports it. The new id is
-        // the pane's at once, so a resume of the same session started meanwhile does not fork too.
-        pane.hasTranscript = false
-        pane.sessionID = fork.uuidString.lowercased()
-        // The agent starts on the new session, so no event tells of the change.
-        app?.followSession(of: pane, from: session)
-        return .fork(sessionID: session, newSessionID: fork)
     }
 
     /// The newest session in `directory` that runs nowhere, to continue it.
@@ -600,12 +555,7 @@ extension ProjectStore {
         review?.dropDeferredDelete(of: pane.agentID)
         app?.endSubagentSessions(of: [pane])
         let before = pane.displayStatus
-        pane.exit = PaneExit(code: code, date: Date())
-        pane.lastActivity = pane.exit?.date
-        pane.isStarting = false
-        pane.reportWakeOpen = false
-        // The code is often the one of the `login` wrapper, not of the agent, so 0 does not mean a clean exit.
-        pane.status = .exited(code: code)
+        pane.noteExit(code: code)
         if let tab = tab(of: pane) { app?.statusChanged(of: pane, in: tab, of: self, from: before) }
         app?.scheduleSave()
     }

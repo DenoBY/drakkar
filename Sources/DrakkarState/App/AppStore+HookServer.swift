@@ -80,13 +80,8 @@ extension AppStore {
     }
 
     private func hookServerLost() {
-        let running = Set(
-            projects.flatMap { project in
-                project.tabs.flatMap { tab in
-                    tab.orderedPanes.filter { $0.kind.isAgent && $0.exit == nil }.map(\.kind)
-                }
-            }
-        )
+        let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + (scratch.pane.map { [$0] } ?? [])
+        let running = Set(panes.filter { $0.kind.isAgent && $0.exit == nil }.map(\.kind))
         let agent = running.count > 1 ? nil : running.first ?? .defaultAgent
         hookServerLostAgent = agent
         isHookServerDown = true
@@ -119,11 +114,8 @@ extension AppStore {
         }
         // An outage during the restart sets it again; no reminder while the restart runs.
         isHookServerDown = false
-        let startedEarlier = projects.contains { project in
-            project.tabs.contains { tab in
-                tab.orderedPanes.contains { $0.kind.isAgent && $0.exit == nil && $0.command != nil }
-            }
-        }
+        let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + (scratch.pane.map { [$0] } ?? [])
+        let startedEarlier = panes.contains { $0.kind.isAgent && $0.exit == nil && $0.command != nil }
         let previous = launcher
         let attempt = Task { [weak self, services, flows] in
             let made = await Self.makeLauncher(services, flows: flows, listeningAgain: true)

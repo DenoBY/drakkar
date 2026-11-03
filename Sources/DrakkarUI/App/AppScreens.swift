@@ -94,7 +94,14 @@ package final class AppScreens {
     }
 
     private static var frontWindow: NSWindow? {
-        NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.orderedWindows.first { $0.isVisible && $0.contentView != nil }
+        let shown = NSApp.orderedWindows.filter { $0.isVisible && $0.contentView != nil }
+        return frontWindow(among: [NSApp.keyWindow, NSApp.mainWindow].compactMap(\.self) + shown)
+    }
+
+    /// The window that takes a question about the whole app, of `windows` from the front: the first but the Scratch
+    /// window, which stands beside the others, and that one only when nothing else is open.
+    static func frontWindow(among windows: [NSWindow]) -> NSWindow? {
+        windows.first { !($0 is ScratchWindow) } ?? windows.first
     }
 
     // MARK: - Quit

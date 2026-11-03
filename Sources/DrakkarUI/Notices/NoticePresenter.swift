@@ -187,6 +187,9 @@ package final class NoticePresenter {
     /// Go to tab on a notice of a tab: opens it; in the history only while the tab is still there.
     private func goToTab(of notice: Notice, inHistory: Bool, title: String = "Go to tab") -> [NoticeAction] {
         guard let tab = notice.source.tab else { return [] }
+        if notice.source.isScratch {
+            return [NoticeAction("Open Scratch", role: .open) { [store] in store.goToTab(of: notice) }]
+        }
         if inHistory, !store.projects.contains(where: { $0.tab(id: tab) != nil }) { return [] }
         return [NoticeAction(title, role: .open) { [store] in store.goToTab(of: notice) }]
     }

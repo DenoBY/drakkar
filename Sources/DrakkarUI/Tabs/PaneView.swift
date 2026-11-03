@@ -284,37 +284,15 @@ package final class PaneView: Surface {
 
     private func makeNotFound(_ missing: AgentMissing) -> EmptyStateView {
         let kind = pane.kind
-        let choose = ChromeButton("Choose \(kind.name)…", style: .primary) { [weak self] in self?.chooseAgent(kind) }
-        let install = ChromeButton("How to install", style: .link) {
-            if let url = kind.installGuide { NSWorkspace.shared.open(url) }
-        }
-        let settings = ChromeButton("Open Settings › Agents", style: .link) { [weak self] in
-            self?.hooks.openSettings?("agents")
-        }
-        let detail =
-            missing.configuredPath.map { "\($0) → not an executable" } ?? "\(missing.lookup) → nothing"
-        return EmptyStateView(
-            glyph: (kind.mark, kind.markColor),
-            dot: .error,
-            title: "\(kind.name) not found",
-            message: "Drakkar looks in your login shell PATH. Install it, or choose where it is.",
-            detail: detail,
-            actions: [choose, install, settings]
+        return EmptyStateView.agentNotFound(
+            kind,
+            missing: missing,
+            choose: { [weak self] in
+                guard let self, let window, let app = project?.app else { return }
+                AgentProgramPanel.ask(for: kind, over: window, app: app)
+            },
+            openSettings: { [weak self] in self?.hooks.openSettings?("agents") }
         )
-    }
-
-    private func chooseAgent(_ kind: AgentKind) {
-        guard let window, let app = project?.app else { return }
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.message = "Choose the \(kind.name) program"
-        panel.prompt = "Choose"
-        panel.beginSheetModal(for: window) { response in
-            guard response == .OK, let url = panel.url else { return }
-            Task { @MainActor in await app.useAgent(kind, at: url.path(percentEncoded: false)) }
-        }
     }
 
     private func displayPath(in project: ProjectStore) -> String {

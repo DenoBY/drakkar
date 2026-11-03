@@ -10,9 +10,15 @@ import os
 /// Drakkar's proxy (``StatusLineScript``): it overrides the user's own, which it runs itself in the
 /// Mine mode. Everything else stays with the user's `~/.claude/settings.json`, which Claude Code
 /// merges with this file.
+///
+/// A clean start (``AgentLaunchProfile/clean(permissionMode:)``) has a file of its own that only reports
+/// status: no reports of workspaces, no copies of subagents, no `worktree` and no rule for the tools it does
+/// not get, so the user's own settings decide those.
 package enum HookSettings {
     /// Name of the file in the Application Support folder.
     package static let fileName = "claude-hooks.json"
+    /// Name of the file of a clean start in the Application Support folder.
+    package static let cleanFileName = "claude-hooks-clean.json"
 
     /// Events sent over HTTP: everything `ClaudeHookEvent.agentStatus` reads, plus `SessionEnd` and
     /// `SubagentStop`, after which Drakkar removes a subagent's clean copy.
@@ -63,17 +69,9 @@ package enum HookSettings {
         worktreeHooks: WorktreeHooks.Paths? = nil,
         statusLine: URL? = nil
     ) -> Data {
-        var hooks: [String: [Matcher]] = [:]
+        var hooks = statusHooks(for: endpoint)
         let http = Handler.http(url: endpoint.url.absoluteString, timeout: timeoutSeconds)
-        for event in httpEvents {
-            hooks[event] = [Matcher(hooks: [http])]
-        }
         hooks["Stop"] = [Matcher(hooks: [http, .reports(reportsCommand, timeout: reportWaitSeconds + 60)])]
-        // `SubagentStart` takes the same command: its reply adds context to the subagent, which
-        // does not inherit the `SessionStart` context of its parent.
-        let contextHook = [Matcher(hooks: [.command(sessionStartCommand, timeout: timeoutSeconds)])]
-        hooks["SessionStart"] = contextHook
-        hooks["SubagentStart"] = contextHook
         if let worktreeHooks {
             let create = Handler.command(
                 WorktreeHooks.command(worktreeHooks.create),
@@ -87,14 +85,49 @@ package enum HookSettings {
             hooks["WorktreeRemove"] = [Matcher(hooks: [remove])]
         }
 
+        return encoded(
+            File(
+                hooks: hooks,
+                worktree: Worktree(baseRef: "head"),
+                permissions: Permissions(allow: [MCPConfig.permission]),
+                statusLine: statusLine.map { StatusLine(command: StatusLineScript.command($0)) }
+            )
+        )
+    }
+
+    /// The settings JSON of a clean start for `endpoint`: only the hooks that report its status.
+    ///
+    /// - Parameters:
+    ///   - endpoint: The hook server.
+    ///   - statusLine: The script `StatusLineScript.write(in:)` wrote; `nil` leaves the user's own line.
+    /// - Returns: The JSON of the settings file.
+    package static func cleanJSON(for endpoint: HookEndpoint, statusLine: URL? = nil) -> Data {
+        encoded(
+            File(
+                hooks: statusHooks(for: endpoint),
+                statusLine: statusLine.map { StatusLine(command: StatusLineScript.command($0)) }
+            )
+        )
+    }
+
+    /// The hooks that tell Drakkar what an agent does, which every start has.
+    private static func statusHooks(for endpoint: HookEndpoint) -> [String: [Matcher]] {
+        var hooks: [String: [Matcher]] = [:]
+        let http = Handler.http(url: endpoint.url.absoluteString, timeout: timeoutSeconds)
+        for event in httpEvents {
+            hooks[event] = [Matcher(hooks: [http])]
+        }
+        // `SubagentStart` takes the same command: its reply adds context to the subagent, which
+        // does not inherit the `SessionStart` context of its parent.
+        let contextHook = [Matcher(hooks: [.command(sessionStartCommand, timeout: timeoutSeconds)])]
+        hooks["SessionStart"] = contextHook
+        hooks["SubagentStart"] = contextHook
+        return hooks
+    }
+
+    private static func encoded(_ file: File) -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let file = File(
-            hooks: hooks,
-            worktree: Worktree(baseRef: "head"),
-            permissions: Permissions(allow: [MCPConfig.permission]),
-            statusLine: statusLine.map { StatusLine(command: StatusLineScript.command($0)) }
-        )
         // The value holds only strings and integers; encoding cannot fail.
         return (try? encoder.encode(file)) ?? Data()
     }
@@ -167,12 +200,33 @@ package enum HookSettings {
         return file
     }
 
+    /// Writes the settings of a clean start for `endpoint` into `folder`, replacing the file of an earlier
+    /// launch; when the status line proxy cannot be written the user's own line stays.
+    ///
+    /// - Returns: The path to pass to `claude --settings`.
+    /// - Throws: `PersistenceError.writeFailed`.
+    package static func writeClean(
+        for endpoint: HookEndpoint,
+        in folder: AppSupportFolder
+    ) throws(PersistenceError) -> URL {
+        let statusLine: URL?
+        do {
+            statusLine = try StatusLineScript.write(in: folder)
+        } catch {
+            statusLine = nil
+            log.error("Status line script not written: \(String(describing: error), privacy: .private)")
+        }
+        let file = folder.file(cleanFileName)
+        try JSONFile.write(cleanJSON(for: endpoint, statusLine: statusLine), to: file)
+        return file
+    }
+
     private static let log = Logger(subsystem: "dev.drakkar", category: "claude")
 
     private struct File: Encodable {
         var hooks: [String: [Matcher]]
-        var worktree: Worktree
-        var permissions: Permissions
+        var worktree: Worktree?
+        var permissions: Permissions?
         var statusLine: StatusLine?
     }
 

@@ -71,10 +71,10 @@ enum KeymapSearchScenario {
         }
         await s.shot("found", of: window)
 
-        try await s.step("Press ⌘J, which nothing uses: it replaces ⌘K") {
-            s.user.postKey("j", .command, in: window)
+        try await s.step("Press ⌘Y, which nothing uses: it replaces ⌘K") {
+            s.user.postKey("y", .command, in: window)
         } expect: {
-            try requireText("No command uses ⌘J.", in: window, s: s)
+            try requireText("No command uses ⌘Y.", in: window, s: s)
             try requireNoRow("Commit…", in: window, s: s)
         }
 

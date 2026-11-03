@@ -79,6 +79,7 @@ enum Scenarios {
         ("backlog-notices", BacklogNoticesScenario.scenario),
         ("mode-rail", ModeRailScenario.scenario),
         ("notifications", NotificationsScenario.scenario),
+        ("scratch", ScratchScenario.scenario),
     ])
 
     /// Code every scenario goes through: a change here runs them all on `--changed`.
@@ -299,6 +300,10 @@ enum FakeClaude {
     static let context = "Context: "
     /// What `bg <command>` prints before the pids of what it left running.
     static let leftRunning = "Left running: "
+    /// What a line holding the Esc byte prints.
+    static let escReceived = "Esc received."
+    /// What `fail <status>` prints before it ends with that status.
+    static let failed = "Fake claude failed."
 }
 
 extension ScenarioContext {

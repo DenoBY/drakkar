@@ -63,6 +63,8 @@ package struct StoreServices: Sendable {
     package var supportFolder: URL?
     /// What the agents' adapters tell about their files, copies and locks.
     package var agents: AgentRegistry
+    /// Makes a folder of Drakkar's own, with what leads to it.
+    package var createFolder: @Sendable (URL) throws -> Void
 
     package init(
         git: any GitClient,
@@ -95,9 +97,11 @@ package struct StoreServices: Sendable {
         asksFirstWorkspaceSetup: Bool = false,
         workspaceRuns: any WorkspaceRunRecording = WorkspaceRunLog(file: nil),
         supportFolder: URL? = nil,
-        agents: AgentRegistry = AgentAdapters.registry
+        agents: AgentRegistry = AgentAdapters.registry,
+        createFolder: @escaping @Sendable (URL) throws -> Void = StoreServices.createFolder(at:)
     ) {
         self.agents = agents
+        self.createFolder = createFolder
         self.git = git
         fetcher = RepositoryFetcher(git: git)
         self.worktrees = worktrees
@@ -129,6 +133,11 @@ package struct StoreServices: Sendable {
         self.asksFirstWorkspaceSetup = asksFirstWorkspaceSetup
         self.workspaceRuns = workspaceRuns
         self.supportFolder = supportFolder
+    }
+
+    /// Makes the folder `url` with what leads to it.
+    nonisolated static func createFolder(at url: URL) throws {
+        try FolderMaker().make(at: url)
     }
 
     /// Drops the entry `<common dir>/worktrees/<id>/` with `WorktreeAdmin`, which first checks that it

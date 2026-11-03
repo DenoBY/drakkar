@@ -1,8 +1,10 @@
 import AppKit
+import DrakkarCore
 import DrakkarServices
 import Foundation
 import Testing
 
+@testable import DrakkarState
 @testable import DrakkarUI
 
 @MainActor
@@ -10,6 +12,24 @@ import Testing
 struct AppScreensTests {
     /// Every row of Settings, with the default agent's flow words.
     private static let settings = SettingsCatalog.entries(flows: ClaudeFlowDialect())
+    private static let settingsPath = "~/Library/Application Support/Drakkar/settings.json"
+
+    private static func settingsModel(_ bench: BenchProject) -> SettingsModel {
+        let app = AppStore(services: bench.store.services)
+        return SettingsModel(
+            app: app,
+            updates: UpdateChecker(feed: NoReleases(), currentVersion: "0.1.0", app: app),
+            languages: LanguageServersStore(scanner: NoLanguageServers()),
+            settingsPath: settingsPath
+        )
+    }
+
+    /// Waits for what a change of the settings starts on the main actor.
+    private static func settle(until isDone: () -> Bool) async {
+        for _ in 0..<200 where !isDone() {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+    }
 
     @Test("Shortcuts parse the glyph form and print it back with modifiers in ⌃⌥⇧⌘ order")
     func shortcutText() throws {
@@ -32,6 +52,42 @@ struct AppScreensTests {
         // only while a tree has the keyboard).
         let menu = Keymap.commands.filter { $0.group != "TREES" }.compactMap { Shortcut($0.defaultKeys) }
         #expect(Set(menu).count == menu.count)
+    }
+
+    @Test("A question about the whole app goes to the front window but Scratch, to Scratch when it is alone")
+    func frontWindowForQuestions() {
+        let frame = NSRect(x: 0, y: 0, width: 460, height: 240)
+        let scratch = ScratchWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: true)
+        let project = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: true)
+        #expect(AppScreens.frontWindow(among: [scratch, project]) === project)
+        #expect(AppScreens.frontWindow(among: [project, scratch]) === project)
+        #expect(AppScreens.frontWindow(among: [scratch]) === scratch)
+        #expect(AppScreens.frontWindow(among: []) == nil)
+    }
+
+    @Test("Quit Drakkar? fits the Scratch window at its smallest")
+    func quitQuestionFitsScratch() throws {
+        let window = OffscreenWindow(size: ScratchWindowFrame.minimumSize)
+        let dontAsk = Checkbox("Don't ask again", isOn: false)
+        let place = BusyPlace(project: "Scratch", name: "Scratch", kind: .scratch, agents: 1, status: .working)
+        let confirmation = BusyAgentsDialog(
+            title: "Quit Drakkar?",
+            consequence: "Quitting stops them; their sessions can be resumed later.",
+            places: [place],
+            action: "Quit",
+            extra: [dontAsk]
+        )
+        let dialog = confirmation.dialog
+        dialog.show(in: window)
+        defer { dialog.close() }
+        let host = try #require(OverlayHost.of(window))
+        host.layoutSubtreeIfNeeded()
+        #expect(host.bounds.contains(dialog.frame))
+        let quit = dialog.convert(confirmation.confirm.frame, from: confirmation.confirm.superview)
+        #expect(dialog.bounds.contains(quit))
+        // The body is taller than the card leaves it: it scrolls, and scrolled to its end the box is whole.
+        dialog.reveal(dontAsk)
+        #expect(dontAsk.visibleRect.contains(dontAsk.bounds))
     }
 
     @Test("⇧⌘O opens Open file")
@@ -170,6 +226,8 @@ struct AppScreensTests {
             ("mcp", "agentWorkspaces"), ("branch types", "branchTypes"), ("location", "worktrees"),
             ("worktrees", "worktrees"),
             ("lsp", "languageServers"), ("keyboard layout", "layout"), ("keymap", "layout"), ("awake", "sleep"),
+            ("scratch folder", "scratchFolder"), ("use default", "scratchFolder"), ("skills", "scratchFolder"),
+            ("permission mode", "scratchMode"), ("bypass", "scratchMode"), ("unsafe", "scratchMode"),
         ]
     )
     func settingsSearchFindsNewerSettings(query: String, id: String) {
@@ -187,6 +245,83 @@ struct AppScreensTests {
         #expect(SettingsCatalog.page(for: [], current: .terminal) == .terminal)
     }
 
+    @Test("Settings › Scratch follows Agents and opens by the ids a link names, as Settings › Agents does")
+    func scratchPageRoutes() async throws {
+        let pages = SettingsPage.allCases
+        #expect(pages.firstIndex(of: .scratch) == pages.firstIndex(of: .agents).map { $0 + 1 })
+        #expect(SettingsPage.scratch.title == "Scratch")
+        #expect(SettingsPage.scratch.icon == Icon.scratch.pathData)
+
+        let bench = try BenchProject(name: "scratch-page")
+        defer { bench.remove() }
+        let model = Self.settingsModel(bench)
+        model.show(try #require(SettingsPage(rawValue: "scratch")))
+        #expect(model.page == .scratch)
+        #expect(model.footerPath == Self.settingsPath)
+        model.show(try #require(SettingsPage(rawValue: "agents")))
+        #expect(model.page == .agents)
+        model.query = "permission mode"
+        #expect(model.page == .scratch)
+        #expect(model.visiblePages == [.scratch])
+        #expect(model.isHighlighted(.scratchMode))
+    }
+
+    @Test("Settings › Scratch lists the modes with the unsafe one last, behind a divider, and says what each does")
+    func scratchPageModes() {
+        let options = ScratchModeControl.options
+        #expect(options.map(\.label) == ["Manual", "Accept edits", "Auto", "Don't ask", "Plan", "Bypass permissions"])
+        #expect(options.map(\.id) == AgentPermissionMode.allCases.map(\.rawValue))
+        #expect(options.compactMap(\.note) == ["unsafe"])
+        #expect(options.last?.note == "unsafe")
+        #expect(options.last?.noteColor == Theme.Color.statusWaiting)
+        #expect(options.filter(\.isSeparated).map(\.label) == ["Plan"])
+        #expect(AgentPermissionMode.allCases.filter(\.isUnsafe) == [.bypassPermissions])
+        #expect(
+            AgentPermissionMode.allCases.map(\.explanation) == [
+                "Asks before edits and commands.",
+                "Edits files and runs common file commands without asking; asks before other commands.",
+                "A safety check reviews each action and blocks risky ones. Needs a supported model and plan.",
+                "Never asks. Anything not already allowed is refused.",
+                "Reads and proposes changes; edits nothing until you approve.",
+                "Skips prompts and safety checks. Use only in an isolated environment.",
+            ]
+        )
+    }
+
+    @Test("Settings › Scratch shows the default folder until one is chosen; Use default or choosing it clears it")
+    func scratchPageFolder() async throws {
+        let bench = try BenchProject(name: "scratch-folder")
+        defer { bench.remove() }
+        let model = Self.settingsModel(bench)
+        let defaultFolder = model.app.scratch.defaultFolder
+        #expect(model.usesDefaultScratchFolder)
+        #expect(model.scratchFolderText + "/" == defaultFolder.path(percentEncoded: false))
+
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let notes = home.appending(path: "Notes", directoryHint: .isDirectory)
+        model.useScratchFolder(notes)
+        await Self.settle { !model.usesDefaultScratchFolder }
+        #expect(!model.usesDefaultScratchFolder)
+        #expect(model.scratchFolderText == "~/Notes")
+        #expect(model.settings.scratch.folder == notes.path(percentEncoded: false))
+        #expect(model.app.scratch.folderFromSettings == notes)
+
+        model.useScratchFolder(nil)
+        await Self.settle { model.usesDefaultScratchFolder }
+        #expect(model.settings.scratch.folder == nil)
+
+        model.useScratchFolder(notes)
+        await Self.settle { !model.usesDefaultScratchFolder }
+        model.useScratchFolder(defaultFolder)
+        await Self.settle { model.usesDefaultScratchFolder }
+        #expect(model.settings.scratch.folder == nil)
+
+        var spaces = model.settings
+        spaces.scratch.folder = "  "
+        await model.app.saveSettings(spaces)
+        #expect(model.usesDefaultScratchFolder)
+    }
+
     @Test("Ages read as now, minutes, hours, days and weeks")
     func shortAges() {
         let now = Date()
@@ -196,4 +331,16 @@ struct AppScreensTests {
         #expect(ShortAge.text(since: now.addingTimeInterval(-3 * 86400), now: now) == "3d")
         #expect(ShortAge.text(since: now.addingTimeInterval(-15 * 86400), now: now) == "2w")
     }
+}
+
+private struct NoReleases: ReleaseFeed {
+    func latest() async throws(ReleaseFeedError) -> Release {
+        Release(version: "0.1.0", page: URL(filePath: "/"))
+    }
+}
+
+private struct NoLanguageServers: LanguageServerScanning {
+    let userConfigPath = "/nowhere/lsp.json"
+    func scan() async -> LanguageServerScan { LanguageServerScan(entries: [], found: [:], homeDirectory: "/") }
+    func createUserConfigIfMissing() async throws {}
 }

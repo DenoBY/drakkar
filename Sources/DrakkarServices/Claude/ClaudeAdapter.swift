@@ -36,6 +36,7 @@ package struct ClaudeAdapter: AgentAdapter {
             endpoint: endpoint,
             settingsFile: files.settings,
             mcpConfigFile: files.mcpConfig,
+            cleanSettingsFile: files.cleanSettings,
             environment: environment
         )
     }

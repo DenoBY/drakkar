@@ -16,10 +16,9 @@ extension AppStore {
             project.forgetUnseen(of: tab, from: pane)
             return
         }
-        guard let event = UnseenEvents.event(for: after), !pane.isQuietAfterRestore, !isVisible(tab, in: project)
+        guard UnseenEvents.event(for: after, from: before) != nil, !pane.isQuietAfterRestore,
+            !isVisible(tab, in: project)
         else { return }
-        if event == .done, !before.isBusy { return }
-        if event == .error, before.isFailure { return }
         project.noteUnseen(after, of: tab, from: pane)
     }
 

@@ -28,6 +28,7 @@ struct KeymapShortcutSearchTests {
     func exactKeys() throws {
         #expect(try names("⌘K") == ["Commit…"])
         #expect(try names("⇧⌘K") == ["Push…"])
+        #expect(try names("⌘J") == ["Show or hide Scratch"])
     }
 
     @Test("A press finds what it reaches in every scope, however the key is typed")
@@ -41,9 +42,9 @@ struct KeymapShortcutSearchTests {
 
     @Test("Keys nothing uses find no command and say so, as pressed")
     func freeKeys() throws {
-        #expect(try names("⌘J").isEmpty)
-        #expect(KeySearch.shown(try shortcut("⌘J"), in: [:], fixed: menu).text == "⌘J")
-        #expect(try note("⌘J") == "No command uses ⌘J.")
+        #expect(try names("⌘Y").isEmpty)
+        #expect(KeySearch.shown(try shortcut("⌘Y"), in: [:], fixed: menu).text == "⌘Y")
+        #expect(try note("⌘Y") == "No command uses ⌘Y.")
     }
 
     @Test("Rows that say it all need no note")

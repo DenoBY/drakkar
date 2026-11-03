@@ -8,9 +8,12 @@ import os
 ///
 /// A pane's terminal survives tab switches, "Keep running in the background" and moving its
 /// project to another window. It is released when its pane leaves the store, which stops the
-/// process, or replaced when the pane starts a new process (Restart, Open shell here).
+/// process, or replaced when the pane starts a new process (Restart, Open shell here). The Scratch
+/// agent's pane is in no project: it counts for as long as it is that agent's current one.
 @MainActor
 package final class TerminalPool {
+    /// Answers a program ringing the terminal bell.
+    package var ringBell: () -> Void = { NSSound.beep() }
     private let app: TerminalApp
     private let store: AppStore
     private var terminals: [UUID: Entry] = [:]
@@ -38,6 +41,22 @@ package final class TerminalPool {
 
     /// The terminal of `pane`, created for its current process; `nil` until there is something to run.
     package func terminal(for pane: PaneModel, in project: ProjectStore) -> TerminalView? {
+        makeTerminal(for: pane) { [weak self, weak project, weak pane] event in
+            guard let self, let project, let pane else { return }
+            if case .workingDirectoryChanged = event { self.promptIsUp(in: pane.id) }
+            self.handle(event, pane: pane, project: project)
+        }
+    }
+
+    /// The terminal of the Scratch agent's `pane`, created for its process; `nil` until there is something to run.
+    package func scratchTerminal(for pane: PaneModel) -> TerminalView? {
+        makeTerminal(for: pane) { [weak self, weak pane] event in
+            guard let self, let pane else { return }
+            self.handleScratch(event, pane: pane)
+        }
+    }
+
+    private func makeTerminal(for pane: PaneModel, onEvent: @escaping (TerminalEvent) -> Void) -> TerminalView? {
         guard let command = pane.command else { return nil }
         if let entry = terminals[pane.id], entry.generation == pane.generation { return entry.view }
         terminals[pane.id]?.view.removeFromSuperview()
@@ -49,11 +68,7 @@ package final class TerminalPool {
             exitNotice: pane.kind.isAgent ? .app : .terminal
         )
         let view = TerminalView(app: app, launch: launch)
-        view.onEvent = { [weak self, weak project, weak pane] event in
-            guard let self, let project, let pane else { return }
-            if case .workingDirectoryChanged = event { self.promptIsUp(in: pane.id) }
-            self.handle(event, pane: pane, project: project)
-        }
+        view.onEvent = onEvent
         terminals[pane.id] = Entry(generation: pane.generation, view: view)
         return view
     }
@@ -110,7 +125,8 @@ package final class TerminalPool {
     }
 
     private func prune() {
-        let alive = Set(store.projects.flatMap(\.tabs).flatMap(\.orderedPanes).map(\.id))
+        var alive = Set(store.projects.flatMap(\.tabs).flatMap(\.orderedPanes).map(\.id))
+        if let scratch = store.scratch.pane { alive.insert(scratch.id) }
         for (id, entry) in terminals where !alive.contains(id) {
             entry.view.removeFromSuperview()
             terminals[id] = nil
@@ -130,26 +146,39 @@ package final class TerminalPool {
             project.paneExited(pane, code: Int32(truncatingIfNeeded: code))
         case .closeRequested:
             project.paneRequestedClose(pane)
+        case .focusChanged(true):
+            project.paneFocused(pane)
+        case .desktopNotification(let title, let body):
+            store.terminalNotified(pane: pane, in: project, title: title, body: body)
         default:
-            handleScreenEvent(event, pane: pane, project: project)
+            handleScreenEvent(event, pane: pane)
+        }
+    }
+
+    private func handleScratch(_ event: TerminalEvent, pane: PaneModel) {
+        switch event {
+        case .started:
+            store.scratch.paneStarted(pane)
+        case .startFailed:
+            store.scratch.paneDidNotStart(pane)
+        case .childExited(let code, _):
+            store.scratch.paneExited(pane, code: Int32(truncatingIfNeeded: code))
+        default:
+            handleScreenEvent(event, pane: pane)
         }
     }
 
     /// What the program shows or asks for on screen, as opposed to its start and end.
-    private func handleScreenEvent(_ event: TerminalEvent, pane: PaneModel, project: ProjectStore) {
+    private func handleScreenEvent(_ event: TerminalEvent, pane: PaneModel) {
         switch event {
         case .titleChanged(let title):
             pane.terminalTitle = title
         case .gridSizeChanged(let size):
             pane.terminalGrid = TerminalGrid(columns: size.columns, rows: size.rows)
-        case .focusChanged(true):
-            project.paneFocused(pane)
         case .openURL(let link):
             if let url = URL(string: link), ["http", "https"].contains(url.scheme) { NSWorkspace.shared.open(url) }
         case .bell:
-            NSSound.beep()
-        case .desktopNotification(let title, let body):
-            store.terminalNotified(pane: pane, in: project, title: title, body: body)
+            ringBell()
         default:
             // Payloads such as paths are user data; only the kind is public.
             let kind = String(describing: event).prefix { $0 != "(" }
