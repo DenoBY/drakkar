@@ -75,9 +75,9 @@ package struct AppState: Sendable, Hashable, Codable {
     }
 }
 
-/// The sessions of the Scratch agent, which outlive the panel and Drakkar.
+/// The sessions of the Scratch agent, which outlive the window and Drakkar.
 package struct ScratchState: Sendable, Hashable, Codable {
-    /// The session the panel continues on its next open; `nil` before the first.
+    /// The session the window continues on its next open; `nil` before the first.
     package var currentSession: String?
     /// Every session the agent ran, newest first; a resumed session must start in its folder.
     package var sessions: [ScratchSessionRecord]

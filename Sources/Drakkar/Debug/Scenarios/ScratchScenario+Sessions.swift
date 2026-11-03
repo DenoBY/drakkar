@@ -140,7 +140,7 @@ extension ScratchScenario {
             try s.user.press("j", .command, in: window)
         } expect: {
             _ = try s.ui.requireDialog(newQuestion, in: window)
-            try s.check(run.scratch.windowID != nil, "the panel kept", got: "hidden")
+            try s.check(run.scratch.isShown, "the window kept", got: "hidden")
             try run.requireOpen()
         }
 

@@ -16,8 +16,8 @@ private enum RailMetrics {
 /// Review and Files at the bottom, and under them, set apart, the Scratch and Git log buttons.
 ///
 /// It stays on screen in every mode, also while the side panel is hidden. The Scratch and Git log buttons are
-/// no modes: each opens and closes its view over the current one. A folder without repositories has neither
-/// Review nor Git log, but keeps Scratch.
+/// no modes: the first shows and hides the Scratch window, the second opens and closes the log over the current
+/// mode. A folder without repositories has neither Review nor Git log, but keeps Scratch.
 package final class ModeRail: Surface {
     private weak var project: ProjectStore?
     private let top: [RailButton]
@@ -47,7 +47,7 @@ package final class ModeRail: Surface {
         }
         scratch.onPick = { [weak project] in project?.app?.scratch.switchShown() }
         gitLog.onPick = { [weak project] in project?.toggleGitLog() }
-        scratch.identifier = ScratchPanelView.toggleIdentifier
+        scratch.acceptsClickThrough = true
         addSubview(scratch)
         addSubview(gitLog)
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -131,12 +131,12 @@ package final class ModeRail: Surface {
     }
 }
 
-/// One button of the rail: the mode's icon on a soft square while it is the current mode; the icon of Scratch or
-/// the Git log while its view is open.
+/// One button of the rail: the mode's icon on a soft square while it is the current mode; the icon of Scratch while
+/// its window is shown, of the Git log while the log is open.
 private final class RailButton: Surface {
     enum Selection {
         case off
-        /// The current mode, its panel on screen or a mode without one; Scratch or the Git log while it is open.
+        /// The current mode, its panel on screen or a mode without one; Scratch or the Git log while on screen.
         case on
         /// The current mode with its panel hidden: a quieter square.
         case panelHidden
@@ -148,6 +148,8 @@ private final class RailButton: Surface {
     /// The Keymap command of the button, whose shortcut the tooltip names.
     let command: String
     var onPick: (() -> Void)?
+    /// True when a click acts at once while another window has the keyboard, not only bringing this one forward.
+    var acceptsClickThrough = false
     var selection = Selection.off {
         didSet { if selection != oldValue { restyle() } }
     }
@@ -231,6 +233,8 @@ private final class RailButton: Surface {
         hovering = false
         restyle()
     }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { acceptsClickThrough }
 
     override func mouseDown(with event: NSEvent) {
         onPick?()

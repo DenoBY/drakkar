@@ -63,7 +63,8 @@ package final class WindowCoordinator {
         panel.allowsMultipleSelection = false
         panel.prompt = "Open"
         panel.message = "Choose a project folder"
-        let target = window ?? frontController?.model
+        // The window in front may be Scratch or Settings, which hold no project.
+        let target = window ?? frontmostController?.model
         panel.begin { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             Task { @MainActor [weak self] in

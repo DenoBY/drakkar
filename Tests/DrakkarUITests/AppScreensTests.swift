@@ -54,6 +54,38 @@ struct AppScreensTests {
         #expect(Set(menu).count == menu.count)
     }
 
+    @Test("A question about the whole app goes to the front window but Scratch, to Scratch when it is alone")
+    func frontWindowForQuestions() {
+        let frame = NSRect(x: 0, y: 0, width: 460, height: 240)
+        let scratch = ScratchWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: true)
+        let project = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: true)
+        #expect(AppScreens.frontWindow(among: [scratch, project]) === project)
+        #expect(AppScreens.frontWindow(among: [project, scratch]) === project)
+        #expect(AppScreens.frontWindow(among: [scratch]) === scratch)
+        #expect(AppScreens.frontWindow(among: []) == nil)
+    }
+
+    @Test("Quit Drakkar? fits the Scratch window at its smallest")
+    func quitQuestionFitsScratch() throws {
+        let window = OffscreenWindow(size: ScratchWindowFrame.minimumSize)
+        let place = BusyPlace(project: "Scratch", name: "Scratch", kind: .scratch, agents: 1, status: .working)
+        let confirmation = BusyAgentsDialog(
+            title: "Quit Drakkar?",
+            consequence: "Quitting stops them; their sessions can be resumed later.",
+            places: [place],
+            action: "Quit",
+            extra: [Checkbox("Don't ask again", isOn: false)]
+        )
+        let dialog = confirmation.dialog
+        dialog.show(in: window)
+        defer { dialog.close() }
+        let host = try #require(OverlayHost.of(window))
+        host.layoutSubtreeIfNeeded()
+        #expect(host.bounds.contains(dialog.frame))
+        let quit = dialog.convert(confirmation.confirm.frame, from: confirmation.confirm.superview)
+        #expect(dialog.bounds.contains(quit))
+    }
+
     @Test("⇧⌘O opens Open file")
     func openFileShortcut() {
         #expect(Keymap.keys(ofCommand: "openFile", in: [:], fixed: []) == "⇧⌘O")

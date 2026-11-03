@@ -28,7 +28,7 @@ package enum ScratchStartFailure: Sendable, Hashable {
     }
 }
 
-/// What the Scratch panel shows under its header.
+/// What the Scratch window shows under its header.
 package enum ScratchScreen: Sendable, Hashable {
     /// Nothing to run yet.
     case starting
@@ -49,26 +49,26 @@ package struct ScratchHistoryRow: Identifiable, Sendable, Hashable {
     package var title: String
     /// When it was last written; `nil` until it has a transcript.
     package var date: Date?
-    /// True for the session in the panel.
+    /// True for the session in the window.
     package var isCurrent: Bool
 }
 
-/// The agent of the Scratch panel: one session on top of every project window, which hiding the panel leaves
-/// running and a relaunch resumes.
+/// The agent of the Scratch window: one session beside every project window, which hiding the window leaves running
+/// and a relaunch resumes.
 ///
 /// Its pane belongs to no tab and no project, so project statuses, flows, workspace reports and the
 /// agent's session context never see it. Each start takes a new pane: late events of the process it replaces
 /// name the old one and go nowhere.
 @Observable
 package final class ScratchStore {
-    /// The panel's name.
+    /// The window's name.
     package static let name = "Scratch"
     /// The title of a session that has no transcript yet.
     package static let newSessionTitle = "New session"
     /// The title of ``ScratchScreen/ended``.
     package static let endedTitle = "Session ended"
 
-    /// What the panel asked to run; Try again asks the same.
+    /// What the window asked to run; Try again asks the same.
     private enum Request {
         /// The current session when it has a transcript, else a new one.
         case continueCurrent
@@ -84,15 +84,15 @@ package final class ScratchStore {
     package private(set) var isKey = false
     /// True when the Scratch window is to come forward with the keyboard; the UI takes it from there.
     package private(set) var wantsKeyboard = false
-    /// The project window whose panel shows the agent; `nil` while none does.
-    package private(set) var windowID: UUID?
     /// Answers whether something over the Scratch window must be dealt with before it hides; the UI sets it.
     @ObservationIgnored package var holdsWindow: (() -> Bool)?
-    /// True while the start the panel asked for is prepared, before its pane exists.
+    /// Answers whether the Scratch window is on the desktop on screen; the UI sets it.
+    @ObservationIgnored package var isOnActiveDesktop: (() -> Bool)?
+    /// True while the start the window asked for is prepared, before its pane exists.
     package private(set) var isPreparing = false
     /// The event the user did not see: done, needs you or error; `nil` when there is none.
     package private(set) var unseenEvent: AgentStatus?
-    /// The session the panel continues.
+    /// The session the window continues.
     package private(set) var currentSession: String?
     private var startFailure: ScratchStartFailure?
     private var sessions: [ScratchSessionRecord] = []
@@ -111,16 +111,14 @@ package final class ScratchStore {
 
     // MARK: - Reading
 
-    /// Whether the user looks at the agent, with Drakkar in front: the Scratch window has the keyboard, or the panel
-    /// is open in the key window.
+    /// Whether the user can see the agent: the Scratch window is on the desktop on screen, with Drakkar in front. It
+    /// need not have the keyboard: the window stands beside the one the user types in.
     package var isVisible: Bool {
-        guard let app, app.isActive else { return false }
-        if isKey { return true }
-        guard let windowID else { return false }
-        return app.keyWindowID == windowID
+        guard let app, app.isActive, isShown else { return false }
+        return isOnActiveDesktop?() ?? true
     }
 
-    /// What the panel shows under its header.
+    /// What the window shows under its header.
     package var screen: ScratchScreen {
         if let startFailure { return .didNotStart(startFailure) }
         guard let pane else { return .starting }
@@ -131,7 +129,7 @@ package final class ScratchStore {
         return pane.status == .error ? .didNotStart(.hooksUnavailable) : .starting
     }
 
-    /// The status for the panel's dot and the rail's.
+    /// The status for the window's dot and the rail's.
     package var status: AgentStatus {
         switch screen {
         case .agentMissing, .didNotStart: .error
@@ -139,7 +137,7 @@ package final class ScratchStore {
         }
     }
 
-    /// The word next to the panel's dot.
+    /// The word next to the window's dot.
     package var statusWord: String {
         switch screen {
         case .starting: "starting"
@@ -174,7 +172,7 @@ package final class ScratchStore {
             .appending(path: ScratchSettings.defaultFolderName, directoryHint: .isDirectory)
     }
 
-    /// The sessions of the panel: the current one first, the others newest first, without those the agent
+    /// The sessions of the window: the current one first, the others newest first, without those the agent
     /// does not know any more.
     package func history() async -> [ScratchHistoryRow] {
         let folders = Set(sessions.map(\.folder))
@@ -234,28 +232,20 @@ package final class ScratchStore {
         app?.visibilityChanged()
     }
 
-    /// Shows the panel in `window`, from another window too, and starts the agent if it never ran.
-    package func open(in window: WindowModel) {
-        windowID = window.id
-        if pane == nil, startFailure == nil, !isPreparing { begin(.continueCurrent) }
+    /// The desktop on screen changed, or the window moved to another one.
+    package func desktopChanged() {
         app?.visibilityChanged()
     }
 
-    /// Hides the window and the panel, unless something over the window holds it there; the agent goes on.
+    /// Hides the window, unless something over it holds it there; the agent goes on.
     package func hide() {
         guard holdsWindow?() != true else { return }
-        if windowID != nil { windowID = nil }
         if isShown { isShown = false }
         if isKey { isKey = false }
         keyboardRequestHandled()
     }
 
-    /// Hides the panel when `window` shows it, else shows it there.
-    package func toggle(in window: WindowModel) {
-        if windowID == window.id { hide() } else { open(in: window) }
-    }
-
-    /// Takes the unseen event off: the user sees the panel.
+    /// Takes the unseen event off: the user sees the window.
     func markSeen() {
         pane?.answeredSinceSeen = false
         // Observers wake on every write, even one that changes nothing.
@@ -298,7 +288,7 @@ package final class ScratchStore {
         }
     }
 
-    /// Replaces the agent of the panel: the terminal of its pane stops once the pane is gone.
+    /// Replaces the agent of the window: the terminal of its pane stops once the pane is gone.
     private func stopAgent() {
         guard let pane else { return }
         app?.agentsStopped([pane])
@@ -392,7 +382,7 @@ package final class ScratchStore {
         }
     }
 
-    /// Moves the panel onto the session its pane is on now: `/clear` or a fork of a session that runs elsewhere
+    /// Moves the window onto the session its pane is on now: `/clear` or a fork of a session that runs elsewhere
     /// started it instead of the old one, which stays in the history.
     func followSession(of pane: PaneModel) {
         guard pane === self.pane, let session = pane.sessionID else { return }
@@ -410,7 +400,7 @@ package final class ScratchStore {
 
     /// The terminal of `pane` is up.
     package func paneStarted(_ pane: PaneModel) {
-        // Every new terminal reports here, from inside layout; a write would wake the panel for nothing.
+        // Every new terminal reports here, from inside layout; a write would wake the window for nothing.
         if pane.startFailure != nil { pane.startFailure = nil }
     }
 
@@ -450,7 +440,7 @@ package final class ScratchStore {
         sessions.isEmpty ? nil : ScratchState(currentSession: currentSession, sessions: sessions)
     }
 
-    /// Takes the saved sessions back; the agent starts when the panel first opens.
+    /// Takes the saved sessions back; the agent starts when the window first opens.
     func restore(_ state: ScratchState?) {
         guard let state else { return }
         sessions = state.sessions

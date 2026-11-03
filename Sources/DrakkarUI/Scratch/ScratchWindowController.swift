@@ -52,7 +52,14 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
             guard let window else { return false }
             return OverlayHost.of(window)?.isPresenting == true
         }
+        store.scratch.isOnActiveDesktop = { [weak window] in window?.isOnActiveSpace ?? false }
         followKeyWindowAndActivity()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(desktopChanged),
+            name: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil
+        )
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -98,7 +105,8 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         let screens = NSScreen.screens.map(\.visibleFrame)
         let preferred = (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame
         let saved = store.scratchWindowFrame.map(NSRect.init)
-        window.setFrame(ScratchWindowFrame.opening(saved: saved, screens: screens, preferred: preferred), display: false)
+        let frame = ScratchWindowFrame.opening(saved: saved, screens: screens, preferred: preferred)
+        window.setFrame(frame, display: false)
     }
 
     private func showHeader() {
@@ -229,6 +237,10 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
 
     @objc private func keyWindowOrActivityChanged() {
         updateLevel()
+    }
+
+    @objc private func desktopChanged() {
+        store.scratch.desktopChanged()
     }
 
     private func updateLevel() {

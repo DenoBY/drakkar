@@ -20,7 +20,6 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private let hooks: WindowHooks
     private let root = RootView()
     private let titleBar: TitleBarView
-    private let scratchPanel: ScratchPanelView
     private var projectViews: [URL: ProjectView] = [:]
     private var shownProjectID: URL?
     private var presentedDialog: (ProjectDialog, DialogView)?
@@ -56,8 +55,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         self.pool = pool
         self.hooks = hooks
         titleBar = TitleBarView(window: model, store: store, hooks: hooks, projectList: projectList)
-        scratchPanel = ScratchPanelView(store: store, windowID: model.id, pool: pool, hooks: hooks)
-        let window = ProjectWindow(
+        let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: WindowMetrics.defaultSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
@@ -74,12 +72,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         window.delegate = self
         root.titleBar = titleBar
         root.addSubview(titleBar)
-        root.addSubview(scratchPanel)
-        root.scratchPanel = scratchPanel
         window.contentView = root
-        window.keyboardGate = { [weak scratchPanel] responder in scratchPanel?.allowsKeyboard(for: responder) ?? true }
-        window.onMouseDown = { [weak scratchPanel] event in scratchPanel?.mousePressed(event) }
-        scratchPanel.onFocusProject = { [weak self] in self?.projectView?.focusWorkspaces() }
         OverlayHost.of(window)?.dialogSizes = store
         if let frame = model.frame {
             window.setFrame(NSRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height), display: false)
@@ -414,13 +407,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         showNewWorkspaceDialog(for: project, filledWith: request)
     }
 
-    /// Closes the focused pane, or its tab when it is the last (⌘W); while the Scratch panel is open, hides the
-    /// panel unless a dialog is over it: the pane is out of sight.
+    /// Closes the focused pane, or its tab when it is the last (⌘W).
     @objc package func closePane(_ sender: Any?) {
-        if scratchPanel.isOpen {
-            if let window, OverlayHost.of(window)?.isPresenting != true { store.scratch.hide() }
-            return
-        }
         guard let project, project.mode == .workspaces else { return }
         project.requestCloseFocusedPane(pool.foregroundOfFocusedPane(in: project))
     }
@@ -626,7 +614,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         switch menuItem.action {
         case #selector(closePane(_:)):
             // Files closes its own tabs with ⌘W; a hidden terminal pane must not close instead.
-            return project.mode == .workspaces || scratchPanel.isOpen
+            return project.mode == .workspaces
         case #selector(movePaneToNewTab(_:)):
             guard project.mode == .workspaces, let pane = project.activeTab?.focusedPane else { return false }
             return project.canMoveToNewTab(pane)
@@ -662,11 +650,10 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     }
 }
 
-/// The window's content: title bar on top, project views below it, the Scratch panel over them.
+/// The window's content: title bar on top, project views below it.
 private final class RootView: FlippedView {
     weak var titleBar: TitleBarView?
     var projectViews: [ProjectView] = []
-    weak var scratchPanel: ScratchPanelView?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -689,16 +676,5 @@ private final class RootView: FlippedView {
         for overlay in subviews where overlay is OverlayHost {
             overlay.frame = bounds
         }
-        let shown = projectViews.first { !$0.isHidden }
-        scratchPanel?.place(workAreaLeft: shown?.workAreaLeft ?? CGFloat(DesignTokens.Size.rail))
-    }
-
-    /// While the Scratch panel is open, a key equivalent goes to it, then to the menus and dialogs over it, then
-    /// to the app's menu: the views of the project under it, which act on keys wherever the keyboard is, never see
-    /// it.
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard let scratchPanel, scratchPanel.isOpen else { return super.performKeyEquivalent(with: event) }
-        if scratchPanel.performKeyEquivalent(with: event) { return true }
-        return subviews.first { $0 is OverlayHost }?.performKeyEquivalent(with: event) ?? false
     }
 }

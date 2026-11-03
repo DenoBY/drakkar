@@ -95,7 +95,7 @@ extension ScratchScenario {
             try s.user.press("W", .command, in: second)
         } expect: {
             try s.check(!second.isVisible, "the second window closed", got: "open")
-            try ScenarioCheckFailure.requireEqual(run.scratch.windowID, nil, "the window that shows the panel")
+            try s.check(!run.scratch.isShown, "the window hidden", got: "shown")
             try s.check(run.scratch.pane === agent, "the same agent", got: "another")
             try s.check(agent.exit == nil, "the agent running", got: "ended")
             try s.check(s.disk.isRunning(process), "its process alive", got: "gone")
@@ -128,7 +128,7 @@ extension ScratchScenario {
             try s.user.press("W", .command, in: window)
         } expect: {
             try s.check(!window.isVisible, "the window closed", got: "open")
-            try ScenarioCheckFailure.requireEqual(run.scratch.windowID, nil, "the window that shows the panel")
+            try s.check(!run.scratch.isShown, "the window hidden", got: "shown")
             try s.check(run.scratch.pane === agent, "the same agent", got: "another")
             try s.check(s.disk.isRunning(process), "its process alive", got: "gone")
             try s.check(s.app.store.windows.isEmpty, "no project window", got: "\(s.app.store.windows.count)")

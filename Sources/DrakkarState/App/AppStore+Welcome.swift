@@ -13,7 +13,7 @@ package struct BusyPlace: Sendable, Hashable {
         case workspace
         case agentWorktree
         case external
-        /// The agent of the Scratch panel.
+        /// The agent of the Scratch window.
         case scratch
     }
 

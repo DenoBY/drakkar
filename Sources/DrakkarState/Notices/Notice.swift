@@ -43,7 +43,7 @@ package struct NoticeSource: Sendable, Hashable {
         NoticeSource(projectName: ScratchStore.name, tab: scratchTab, agent: agent)
     }
 
-    /// True for a notice of the Scratch agent: its link opens the panel, not a tab.
+    /// True for a notice of the Scratch agent: its link opens the window, not a tab.
     package var isScratch: Bool {
         tab == Self.scratchTab
     }

@@ -77,7 +77,7 @@ struct ScratchRun {
     /// Fails unless the panel is hidden everywhere and off the screen of `window`, its rail icon not lit.
     func requireHidden(in window: NSWindow? = nil) throws {
         let window = window ?? self.window
-        try ScenarioCheckFailure.requireEqual(scratch.windowID, nil, "the window that shows the panel")
+        try s.check(!scratch.isShown, "the window hidden", got: "shown")
         try s.check((try? panel(in: window)) == nil, "the panel off the screen", got: "on screen")
         let icon = try s.ui.railButton(ScratchStore.name, in: window)
         try s.check(!icon.isAccessibilitySelected(), "the Scratch icon not lit", got: "lit")

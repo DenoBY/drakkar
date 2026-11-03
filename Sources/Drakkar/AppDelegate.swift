@@ -324,7 +324,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag, openingRequests == 0, store?.windows.isEmpty == true { coordinator?.showWelcome() }
+        // macOS counts the Scratch window as a visible one, though no project can be opened from it.
+        let hasNoOtherWindow = !flag || store?.scratch.isShown == true
+        if hasNoOtherWindow, openingRequests == 0, store?.windows.isEmpty == true { coordinator?.showWelcome() }
         return true
     }
 

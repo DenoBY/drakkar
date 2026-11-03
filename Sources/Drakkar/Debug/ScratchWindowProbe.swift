@@ -256,6 +256,7 @@ final class ScratchWindowProbe {
             dialog?.close()
             dialog = nil
             return "ok"
+        case "open-folder": return pressOpenFolder()
         case "cancel-open-panel": return cancelOpenPanel()
         case "close-project-window":
             projectWindow?.performClose(nil)
@@ -338,6 +339,17 @@ final class ScratchWindowProbe {
         let shown = DialogView(title: "Probe", width: 320, body: ProbeDialogBody(), hint: [], buttons: [])
         shown.show(in: window)
         dialog = shown
+        return "ok"
+    }
+
+    /// Picks File › Open Folder…, which has no key of its own unless the user gave it one in the keymap.
+    private func pressOpenFolder() -> String {
+        guard let menu = NSApp.mainMenu, let item = Self.item(with: #selector(AppDelegate.openFolder(_:)), in: menu),
+            let parent = item.menu
+        else { return "no such item" }
+        parent.update()
+        guard item.isEnabled else { return "item off" }
+        parent.performActionForItem(at: parent.index(of: item))
         return "ok"
     }
 

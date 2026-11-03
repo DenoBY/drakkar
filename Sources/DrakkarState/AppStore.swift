@@ -57,8 +57,6 @@ package final class AppStore {
         didSet {
             let open = Set(windows.map(\.id))
             for window in oldValue where !open.contains(window.id) { noticeCenter.windowClosed(.project(window.id)) }
-            // The agent goes on, and the panel can open in another window.
-            if let shown = scratch.windowID, !open.contains(shown) { scratch.hide() }
         }
     }
     /// Projects listed on Welcome, newest first.
@@ -133,7 +131,7 @@ package final class AppStore {
     package let flows: FlowsStore
     /// Runs the checks of the flows when the agents' hooks post them.
     @ObservationIgnored let flowChecks: FlowCheckRunner
-    /// The agent of the Scratch panel, outside every project.
+    /// The agent of the Scratch window, outside every project.
     package let scratch: ScratchStore
 
     @ObservationIgnored let services: StoreServices
@@ -1019,7 +1017,7 @@ package final class AppStore {
         )
     }
 
-    /// Tells the user that the Scratch agent needs them, finished or failed, unless they look at the panel.
+    /// Tells the user that the Scratch agent needs them, finished or failed, unless they can see the window.
     private func notifyScratch(_ kind: AgentStateNotice.Kind, pane: PaneModel) {
         guard !pane.isQuietAfterRestore, !scratch.isVisible else { return }
         post(kind, of: pane, place: ScratchStore.name, from: .scratch(agent: pane.kind), in: appNoticeWindow)
