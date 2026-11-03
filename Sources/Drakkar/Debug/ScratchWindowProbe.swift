@@ -283,6 +283,8 @@ final class ScratchWindowProbe {
             Task { app.store.select(await app.store.open(project)) }
             return "ok"
         case "type": return sendToAgent(argument)
+        case "key": return postKey(argument)
+        case "press-change-folder": return pressChangeFolder()
         case "scratch-new":
             app.store.scratch.new()
             return "ok"
@@ -319,13 +321,52 @@ final class ScratchWindowProbe {
         return "ok"
     }
 
+    /// Posts a key to this app's own event queue: it goes through `NSApplication.sendEvent` like any key and cannot
+    /// reach another app. `argument` is the key code, the flags' raw value and the characters.
+    private func postKey(_ argument: String) -> String {
+        let parts = argument.split(separator: " ", maxSplits: 2).map(String.init)
+        guard parts.count == 3, let code = UInt16(parts[0]), let flags = UInt(parts[1]) else { return "bad key" }
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = NSEvent.keyEvent(
+                with: type,
+                location: .zero,
+                modifierFlags: NSEvent.ModifierFlags(rawValue: flags),
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: NSApp.keyWindow?.windowNumber ?? 0,
+                context: nil,
+                characters: parts[2],
+                charactersIgnoringModifiers: parts[2],
+                isARepeat: false,
+                keyCode: code
+            )
+            guard let event else { return "no event" }
+            NSApp.postEvent(event, atStart: false)
+        }
+        return "ok"
+    }
+
+    private var settingsWindow: NSWindow? {
+        NSApp.windows.first { $0.windowController is SettingsWindowController }
+    }
+
+    /// Presses Change… on Settings › Scratch from inside the app, as VoiceOver presses it; it needs no permission.
+    ///
+    /// SwiftUI builds the tree only after it is asked to, so a first call can answer `not found`.
+    private func pressChangeFolder() -> String {
+        guard let settingsWindow else { return "no Settings" }
+        AccessibleElement.exposeSwiftUI()
+        let buttons = AccessibleElement.all(in: settingsWindow).filter { $0.role == .button && $0.reads("Change…") }
+        guard let change = buttons.first else { return "not found" }
+        return change.press() ? "ok" : "refused"
+    }
+
     private func makeKey(_ argument: String) -> String {
         let window: NSWindow? =
             switch argument {
             case "project": projectWindow
             case "scratch": scratchWindow
             case "welcome": welcomeWindow
-            case "settings": NSApp.windows.first { $0.windowController is SettingsWindowController }
+            case "settings": settingsWindow
             default: nil
             }
         guard let window else { return "no such window" }
