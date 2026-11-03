@@ -73,10 +73,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             runScenario(terminalApp: terminalApp)
             return
         }
-        if harness == ScratchWindowProbe.harness {
-            runScratchWindowProbe(terminalApp: terminalApp)
-            return
-        }
         if let harness {
             Self.scaleInterface(fontSize: nil)
             // A harness that did not open quits: the app itself would run on the user's real state.
@@ -119,23 +115,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Self.scaleInterface(fontSize: run.scenario.interfaceFontSize ?? saved)
             let app = launch(terminalApp: terminalApp, settingsStore: settingsStore, environment: environment)
             await run.perform(on: ScenarioApp(delegate: self, launched: app))
-        }
-    }
-
-    /// Runs the real app under the probe's root for a driver outside the process; quits when it cannot run.
-    private func runScratchWindowProbe(terminalApp: TerminalApp) {
-        guard let probe = ScratchWindowProbe.requested(), let lock = probe.holdFolder() else {
-            NSApp.terminate(nil)
-            return
-        }
-        hold(lock, folder: probe.environment.folder)
-        for (name, value) in probe.environment.processVariables { setenv(name, value, 1) }
-        Task {
-            await ShellEnvironment.load()
-            let settingsStore = FileSettingsStore(folder: probe.environment.folder)
-            Self.scaleInterface(fontSize: await settingsStore.load().interfaceFontSize)
-            let app = launch(terminalApp: terminalApp, settingsStore: settingsStore, environment: probe.environment)
-            await probe.perform(on: ScenarioApp(delegate: self, launched: app))
         }
     }
 
