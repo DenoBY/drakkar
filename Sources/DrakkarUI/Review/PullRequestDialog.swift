@@ -132,18 +132,7 @@ private final class PullRequestForm: FlippedView, DialogBody {
         self.facts = facts
         base = facts.defaultBase
         branch = DialogParts.branch(facts.localBranch)
-        nameField = facts.proposal.map { proposal in
-            BranchNameField(
-                type: proposal.type,
-                name: proposal.name,
-                current: proposal.current,
-                types: store.project?.app?.settings.branchTypes ?? BranchName.defaultTypes,
-                note: .pullRequest(sessionTitle: proposal.sessionTitle),
-                noteGap: DesignTokens.Space.s4,
-                workspace: facts.workspace,
-                store: store
-            )
-        }
+        nameField = facts.proposal.map { BranchNameField(pullRequest: $0, workspace: facts.workspace, store: store) }
         titleField = FieldBox(text: facts.title, font: DesignTokens.Text.body.nsFont)
         super.init(frame: .zero)
         basePicker.textFont = Typography.monoRow

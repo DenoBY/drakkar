@@ -2,8 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of New branch.
-private enum NewBranchMetrics {
+/// Sizes of New branch; Rename branch has the same form.
+enum NewBranchMetrics {
     static let width = Scale.length(460)
     /// A two-column form: labels 44 wide, 12 to the fields, 10 between rows; `padding: 16px 16px 4px`.
     static let top = Scale.length(16)

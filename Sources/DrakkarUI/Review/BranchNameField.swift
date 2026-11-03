@@ -88,6 +88,20 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
         refusalLoop = ObservationLoop { [weak self] in self?.followRefusal() }
     }
 
+    /// Creates the field of Create pull request, offering `proposal`.
+    convenience init(pullRequest proposal: BranchProposal, workspace: WorkspaceModel, store: ReviewStore) {
+        self.init(
+            type: proposal.type,
+            name: proposal.name,
+            current: proposal.current,
+            types: store.project?.app?.settings.branchTypes ?? BranchName.defaultTypes,
+            note: .pullRequest(sessionTitle: proposal.sessionTitle),
+            noteGap: DesignTokens.Space.s4,
+            workspace: workspace,
+            store: store
+        )
+    }
+
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")

@@ -2,16 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of Rename branch: the form of New branch.
+/// Sizes of Rename branch besides ``NewBranchMetrics``, whose form it has.
 private enum RenameBranchMetrics {
-    static let width = Scale.length(460)
-    /// A two-column form: labels 44 wide, 12 to the fields, 10 between rows; `padding: 16px 16px 4px`.
-    static let top = Scale.length(16)
-    static let bottom = Scale.length(4)
-    static let labelWidth = Scale.length(44)
-    static let columnGap = Scale.length(12)
-    static let rowGap = Scale.length(10)
-    static let messageGap = Scale.length(6)
     static let checkboxRow = Scale.length(28)
     /// The explanation sits 2 under the box's row, its text in line with the box's label.
     static let explanationGap = Scale.length(2)
@@ -42,7 +34,7 @@ enum RenameBranchDialog {
         let dialog = DialogView(
             title: title,
             accessory: DialogParts.branch(store.branch),
-            width: RenameBranchMetrics.width,
+            width: NewBranchMetrics.width,
             body: body,
             hint: [.confirm("rename"), .cancel],
             buttons: [cancel, rename]
@@ -205,7 +197,7 @@ private final class RenameBranchBody: FlippedView, DialogBody, NSTextFieldDelega
     // MARK: - Layout
 
     private func fieldWidth(_ width: CGFloat) -> CGFloat {
-        width - DesignTokens.Space.s16 * 2 - RenameBranchMetrics.labelWidth - RenameBranchMetrics.columnGap
+        width - DesignTokens.Space.s16 * 2 - NewBranchMetrics.labelWidth - NewBranchMetrics.columnGap
     }
 
     private func messageHeight(_ width: CGFloat) -> CGFloat {
@@ -218,32 +210,32 @@ private final class RenameBranchBody: FlippedView, DialogBody, NSTextFieldDelega
 
     func height(forWidth width: CGFloat) -> CGFloat {
         let inner = fieldWidth(width)
-        var height = RenameBranchMetrics.top + DesignTokens.Size.field + RenameBranchMetrics.messageGap
+        var height = NewBranchMetrics.top + DesignTokens.Size.field + NewBranchMetrics.messageGap
         height += messageHeight(inner)
         if showsOrigin {
-            height += RenameBranchMetrics.rowGap + RenameBranchMetrics.checkboxRow
+            height += NewBranchMetrics.rowGap + RenameBranchMetrics.checkboxRow
             height += RenameBranchMetrics.explanationGap + explanation.fittingHeight(width: explanationWidth(inner))
         }
-        if store.error != nil { height += RenameBranchMetrics.rowGap + error.height(forWidth: inner) }
-        return height + RenameBranchMetrics.bottom
+        if store.error != nil { height += NewBranchMetrics.rowGap + error.height(forWidth: inner) }
+        return height + NewBranchMetrics.bottom
     }
 
     override func layout() {
         super.layout()
         let left = DesignTokens.Space.s16
-        let x = left + RenameBranchMetrics.labelWidth + RenameBranchMetrics.columnGap
+        let x = left + NewBranchMetrics.labelWidth + NewBranchMetrics.columnGap
         let width = fieldWidth(bounds.width)
         let fieldHeight = DesignTokens.Size.field
-        var y = RenameBranchMetrics.top
-        place(nameLabel, x: left, top: y, height: fieldHeight, width: RenameBranchMetrics.labelWidth)
+        var y = NewBranchMetrics.top
+        place(nameLabel, x: left, top: y, height: fieldHeight, width: NewBranchMetrics.labelWidth)
         field.frame = NSRect(x: x, y: y, width: width, height: fieldHeight)
-        y += fieldHeight + RenameBranchMetrics.messageGap
+        y += fieldHeight + NewBranchMetrics.messageGap
         let messageHeight = messageHeight(width)
         note.frame = NSRect(x: x, y: y, width: width, height: messageHeight)
         problemLine.frame = NSRect(x: x, y: y, width: width, height: messageHeight)
         y += messageHeight
         if showsOrigin {
-            y += RenameBranchMetrics.rowGap
+            y += NewBranchMetrics.rowGap
             let size = onOrigin.fittingSize
             onOrigin.frame = NSRect(
                 x: x,
@@ -263,7 +255,7 @@ private final class RenameBranchBody: FlippedView, DialogBody, NSTextFieldDelega
             y += explanationHeight
         }
         if store.error != nil {
-            y += RenameBranchMetrics.rowGap
+            y += NewBranchMetrics.rowGap
             error.frame = NSRect(x: x, y: y, width: width, height: error.height(forWidth: width))
         }
     }
