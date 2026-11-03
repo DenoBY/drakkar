@@ -72,11 +72,17 @@ enum MarkdownScrollerScenario {
         )
         await s.shot("rest", of: window)
 
+        let middle = shown.convert(NSPoint(x: shown.bounds.midX, y: shown.bounds.midY), to: nil)
+        var lastWheel = ContinuousClock.now
         try await s.step("Scroll the page with the wheel") {
-            let middle = shown.convert(NSPoint(x: shown.bounds.midX, y: shown.bounds.midY), to: nil)
             try s.user.scroll(at: middle, by: NSSize(width: 0, height: 300), in: window)
         } expect: {
             let scroller = try s.found(scroller(of: shown), "the page's scroller")
+            // WebKit can drop a wheel that comes soon after the load; the next one scrolls.
+            if scroller.doubleValue == 0, ContinuousClock.now - lastWheel > .seconds(1) {
+                try s.user.scroll(at: middle, by: NSSize(width: 0, height: 300), in: window)
+                lastWheel = .now
+            }
             try s.check(scroller.isShown, "the scroller shown by the wheel", got: "hidden")
             try s.check(scroller.doubleValue > 0, "the page moved", got: "\(scroller.doubleValue)")
         }
