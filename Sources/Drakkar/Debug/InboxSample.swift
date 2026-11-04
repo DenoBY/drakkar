@@ -92,7 +92,6 @@ enum InboxSample {
                         detail: "`InvoiceTotals::convert()`. The limit of the plan is 3,000 a day.",
                         group: "Payments",
                         severity: .normal,
-                        state: "all the time",
                         tag: "rates",
                         summary: "The night export makes 2,400 identical requests to the rates service.",
                         solution: "Cache the rate for a day."
@@ -102,7 +101,6 @@ enum InboxSample {
                         detail: "`PaymentWebhookController.handle()` only writes the rate limit to its log.",
                         group: "Payments",
                         severity: .urgent,
-                        state: "12 times overnight",
                         tag: "webhook",
                         summary: "After a `429` the event is dropped with no retry. **Paid invoices** stay `pending`.",
                         solution: "Keep the event and retry with a growing pause."
@@ -112,7 +110,6 @@ enum InboxSample {
                         detail: "`CsvExporter::row()` turns the number into a number.",
                         group: "Export",
                         severity: .normal,
-                        state: "since last week",
                         tag: "export",
                         summary: "Numbers such as `00412` arrive as `412`, and accounting can't find the invoices.",
                         solution: "Write the number as text."
@@ -121,7 +118,6 @@ enum InboxSample {
                         title: urgentProblem,
                         detail: urgentAnalysis,
                         severity: .urgent,
-                        state: "41 times since 02:10",
                         tag: "export",
                         summary: "`InvoiceExporter` reads a customer that is gone. **Invoice export is down** for "
                             + "everyone with a deleted customer.",

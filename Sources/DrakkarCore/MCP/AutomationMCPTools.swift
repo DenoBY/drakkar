@@ -38,7 +38,7 @@ package enum AutomationMCPTools {
 
     private static let reportNote =
         " When you, the agent, write the prompt, don't set a format for problems inside `body`: a run reports through "
-        + "inbox_report, where each problem is a `plan` point with `group`, `severity`, `state`, `tag`, `summary`, "
+        + "inbox_report, where each problem is a `plan` point with `group`, `severity`, `tag`, `summary`, "
         + "`solution` and `detail`, and `body` is only the overall conclusion."
 
     private static let automationProperty: JSONValue = [

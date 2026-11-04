@@ -18,8 +18,8 @@ package final class InboxProblemCard: Surface {
     private let details: ChromeButton?
     private let dot: StatusDotView?
     private let name: TextLabel
-    /// `state`, then the chips, which follow the title while they fit.
-    private let marks: [NSView]
+    /// The chips, which follow the title while they fit.
+    private let chips: [InboxRepositoryChip]
     private let texts: [SelectableText]
     private let taken: InboxTakenLine?
     private let refusal: InboxRefusalLine?
@@ -49,11 +49,7 @@ package final class InboxProblemCard: Surface {
                 ? Theme.Color.statusError : (point.taken == nil ? Theme.Color.textPrimary : Theme.Color.textBody)
         ).wraps()
         dot = isUrgent ? StatusDotView(.error, diameter: Metrics.dotLarge) : nil
-        let state = point.state.map {
-            TextLabel($0, style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps() as NSView
-        }
-        let chips = ([point.tag].compactMap(\.self) + point.repositories).map(InboxRepositoryChip.init(name:))
-        marks = [state].compactMap(\.self) + chips
+        chips = ([point.tag].compactMap(\.self) + point.repositories).map(InboxRepositoryChip.init(name:))
         texts = point.taken == nil ? Self.texts(of: point, onEscape: onEscape) : []
         taken = point.taken.map(InboxTakenLine.init(taken:))
         self.refusal = refusal.map(InboxRefusalLine.init(reason:))
@@ -64,7 +60,8 @@ package final class InboxProblemCard: Surface {
             cornerRadius: InboxMetrics.boxRadius
         )
         [dot, name].compactMap(\.self).forEach(addSubview)
-        (marks + texts).forEach(addSubview)
+        chips.forEach(addSubview)
+        texts.forEach(addSubview)
         if let taken {
             addSubview(taken)
             taken.onUndo = { [weak self] in self?.onUndo?() }
@@ -180,8 +177,8 @@ package final class InboxProblemCard: Surface {
         return y + Dims.problemTop
     }
 
-    /// The title, with the dot of an urgent problem before it and `state` and the chips after it while they fit: they
-    /// go on lines of their own otherwise, and a title that wraps leaves them no room on its last line.
+    /// The title, with the dot of an urgent problem before it and the chips after it while they fit: they go on lines
+    /// of their own otherwise, and a title that wraps leaves them no room on its last line.
     private func arrangeHead(x: CGFloat, y: CGFloat, width: CGFloat, places: Bool) -> CGFloat {
         typealias Chip = InboxRepositoryChipMetrics
         let room = dot == nil ? 0 : Metrics.dotLarge + DesignTokens.Space.s6
@@ -202,28 +199,22 @@ package final class InboxProblemCard: Surface {
         var used = isOneLine ? room + shownWidth : width
         var lineTop = y
         var lineHeight = max(titleHeight, firstLine)
-        for mark in marks {
-            let isChip = mark is InboxRepositoryChip
-            let markWidth = min(Self.width(of: mark), width)
-            let markHeight = isChip ? Chip.height : (mark as? TextLabel)?.fittingHeight(width: markWidth) ?? 0
-            if used + Chip.gap + markWidth > width {
+        for chip in chips {
+            let chipWidth = min(chip.fittingWidth, width)
+            if used + Chip.gap + chipWidth > width {
                 lineTop += lineHeight + DesignTokens.Space.s2
                 lineHeight = 0
                 used = 0
             }
             let start = used > 0 ? used + Chip.gap : 0
             if places {
-                let top = lineTop + (isChip ? (firstLine - markHeight) / 2 : 0)
-                mark.frame = NSRect(x: x + start, y: top, width: markWidth, height: markHeight)
+                let top = lineTop + (firstLine - Chip.height) / 2
+                chip.frame = NSRect(x: x + start, y: top, width: chipWidth, height: Chip.height)
             }
-            used = start + markWidth
-            lineHeight = max(lineHeight, max(markHeight, firstLine))
+            used = start + chipWidth
+            lineHeight = max(lineHeight, max(Chip.height, firstLine))
         }
         return lineTop + lineHeight
-    }
-
-    private static func width(of mark: NSView) -> CGFloat {
-        (mark as? InboxRepositoryChip)?.fittingWidth ?? (mark as? TextLabel)?.fittingWidth ?? 0
     }
 
     /// The buttons, or the line of what became of the point, with `Details` at the right edge of the first line in

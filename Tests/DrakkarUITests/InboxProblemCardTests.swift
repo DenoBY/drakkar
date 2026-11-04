@@ -36,7 +36,6 @@ struct InboxProblemCardTests {
         detail: "All of it.",
         group: "Prod",
         severity: .urgent,
-        state: "happening now",
         tag: "server",
         summary: "Open to the **internet**.",
         solution: "Close the port."
@@ -186,7 +185,6 @@ struct InboxProblemCardTests {
         #expect(Self.subtree(first).contains { $0 is StatusDotView })
         #expect(Self.label("calm", in: cards[1])?.color == Theme.Color.textPrimary)
         #expect(!Self.subtree(cards[1]).contains { $0 is StatusDotView })
-        #expect(Self.label("happening now", in: first) != nil)
         #expect(Self.label("server", in: first) != nil)
         let texts = Self.subtree(first).compactMap { $0 as? SelectableText }.map(\.text)
         #expect(texts == ["Open to the internet.", "Solution: Close the port."])
@@ -224,14 +222,13 @@ struct InboxProblemCardTests {
         #expect(Set(edges).count == 1)
     }
 
-    @Test("A long title and state wrap and stay inside the card, and the card grows for them")
+    @Test("A long title wraps and stays inside the card, and the card grows for it")
     func longHead() throws {
         let actions = Actions()
         let plan = [
             InboxPlanPoint(
                 title: String(repeating: "A very long title of a problem ", count: 8),
                 severity: .urgent,
-                state: String(repeating: "a very long state ", count: 12),
                 tag: "export"
             )
         ]
@@ -330,7 +327,7 @@ struct InboxProblemCardTests {
         #expect(Self.button("Go to workspace", in: first) != nil)
         #expect(Self.button("Details", in: first) != nil)
         #expect(Self.button("Start agent", in: first) == nil)
-        #expect(Self.label("happening now", in: first) != nil)
+        #expect(Self.label("server", in: first) != nil)
         #expect(Self.label("In billing backlog", in: cards[1]) != nil)
         #expect(Self.button("Undo", in: cards[1]) != nil)
     }

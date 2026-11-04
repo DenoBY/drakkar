@@ -389,8 +389,8 @@ final class AutomationToolBroker {
         for point in plan {
             let fields: [(String, String?)] = [
                 ("title", point.title), ("group", point.group), ("severity", point.severity?.rawValue),
-                ("state", point.state), ("tag", point.tag), ("summary", point.summary),
-                ("solution", point.solution), ("detail", point.detail),
+                ("tag", point.tag), ("summary", point.summary), ("solution", point.solution),
+                ("detail", point.detail),
             ]
             let present = fields.compactMap { key, value in value.map { (key, $0) } }
             used += present.reduce(0) { $0 + $1.1.count }

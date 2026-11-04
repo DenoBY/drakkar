@@ -63,7 +63,6 @@ struct AutomationRecordsTests {
         #expect(!InboxPlanPoint(title: "A", group: "", summary: "").isProblem)
         #expect(InboxPlanPoint(title: "A", group: "B").isProblem)
         #expect(InboxPlanPoint(title: "A", severity: .normal).isProblem)
-        #expect(InboxPlanPoint(title: "A", state: "B").isProblem)
         #expect(InboxPlanPoint(title: "A", tag: "B").isProblem)
         #expect(InboxPlanPoint(title: "A", summary: "B").isProblem)
         #expect(InboxPlanPoint(title: "A", solution: "B").isProblem)
@@ -125,7 +124,6 @@ struct AutomationRecordsTests {
                         detail: "Full analysis",
                         group: "Prod",
                         severity: .urgent,
-                        state: "happening now",
                         tag: "server",
                         summary: "**Open** to the internet.",
                         solution: "Close the port."

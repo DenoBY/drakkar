@@ -18,7 +18,7 @@ struct AutomationToolBrokerTests {
         let tools = AutomationMCPTools.definitions(inScratch: inScratch)
         let save = try #require(tools.first { $0.name == AutomationMCPTools.automationSave })
         for word in [
-            "`body`", "`plan`", "`group`", "`severity`", "`state`", "`tag`", "`summary`", "`solution`", "`detail`",
+            "`body`", "`plan`", "`group`", "`severity`", "`tag`", "`summary`", "`solution`", "`detail`",
         ] {
             #expect(save.description.contains(word), "\(word)")
         }
@@ -377,7 +377,6 @@ struct AutomationToolBrokerTests {
         #expect(point?["group"]?.stringValue == "Prod")
         #expect(point?["solution"]?.stringValue == "Close 3306.")
         #expect(point?["detail"]?.stringValue == "Port 3306 listens on every address.")
-        #expect(point?["state"] == nil)
     }
 
     @Test("A project's agent proposes a connection: it waits for Allow, nothing runs, and Allow makes it work")

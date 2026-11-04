@@ -240,14 +240,13 @@ package struct AutomationMCPServer: Sendable {
                         + "`normal`, the default, for everything else."
                 ),
             ],
-            "state": [
-                "type": "string",
-                "description": "How it stands, in a few words: `happening now`, `3 times overnight`.",
-            ],
             "tag": ["type": "string", "description": "A short label of what it concerns: `code`, `server`."],
             "summary": [
                 "type": "string",
-                "description": "What is wrong, in 1 or 2 sentences. Bold, `code` and links work here.",
+                "description": .string(
+                    "What is wrong, in 1 or 2 sentences, with how long or how often when it matters. "
+                        + "Bold, `code` and links work here."
+                ),
             ],
             "solution": [
                 "type": "string",
@@ -289,7 +288,7 @@ package struct AutomationMCPServer: Sendable {
                         "type": "array",
                         "description": .string(
                             "The problems you found and the things to do next, each of which the user can "
-                                + "send to an agent or the backlog. A point with any of `group`, `severity`, `state`, "
+                                + "send to an agent or the backlog. A point with any of `group`, `severity`, "
                                 + "`tag`, `summary` or `solution` shows as a card of a problem; one with `title` and "
                                 + "`detail` alone shows as a plain step."
                         ),
@@ -407,7 +406,6 @@ package struct AutomationMCPServer: Sendable {
                     repositories: (point["repositories"]?.arrayValue ?? []).compactMap(Self.text),
                     group: Self.text(point["group"]),
                     severity: severity,
-                    state: Self.text(point["state"]),
                     tag: Self.text(point["tag"]),
                     summary: Self.text(point["summary"]),
                     solution: Self.text(point["solution"])

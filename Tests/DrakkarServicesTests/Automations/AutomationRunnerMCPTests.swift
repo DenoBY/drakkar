@@ -174,7 +174,6 @@ struct AutomationRunnerMCPTests {
                         "detail": "All of it.",
                         "group": " Prod ",
                         "severity": "urgent",
-                        "state": "happening now",
                         "tag": "server",
                         "summary": "Open to the **internet**.",
                         "solution": "Close the port.",
@@ -194,7 +193,6 @@ struct AutomationRunnerMCPTests {
                             detail: "All of it.",
                             group: "Prod",
                             severity: .urgent,
-                            state: "happening now",
                             tag: "server",
                             summary: "Open to the **internet**.",
                             solution: "Close the port."
@@ -232,7 +230,7 @@ struct AutomationRunnerMCPTests {
         let tools = answer["result"]?["tools"]?.arrayValue ?? []
         let report = try #require(tools.first { $0["name"]?.stringValue == AutomationInboxTools.report })
         let point = try #require(report["inputSchema"]?["properties"]?["plan"]?["items"]?["properties"])
-        for field in ["group", "severity", "state", "tag", "summary", "solution", "detail", "title"] {
+        for field in ["group", "severity", "tag", "summary", "solution", "detail", "title"] {
             #expect(point[field]?["description"]?.stringValue?.isEmpty == false, "\(field)")
         }
         #expect(point["severity"]?["enum"]?.arrayValue?.compactMap(\.stringValue) == ["urgent", "normal"])

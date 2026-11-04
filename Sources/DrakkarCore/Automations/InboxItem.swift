@@ -46,8 +46,6 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
     /// The group the problem is listed in, by name.
     package var group: String?
     package var severity: Severity?
-    /// How the problem stands, in the agent's words: `happening now`.
-    package var state: String?
     /// A short label of the agent's: `code`.
     package var tag: String?
     /// What is wrong, as inline Markdown.
@@ -56,7 +54,7 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
     package var solution: String?
 
     private enum CodingKeys: String, CodingKey {
-        case title, detail, taken, repositories, group, severity, state, tag, summary, solution
+        case title, detail, taken, repositories, group, severity, tag, summary, solution
         case suggestedProject = "suggested_project"
     }
 
@@ -68,7 +66,6 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
         repositories: [String] = [],
         group: String? = nil,
         severity: Severity? = nil,
-        state: String? = nil,
         tag: String? = nil,
         summary: String? = nil,
         solution: String? = nil
@@ -80,7 +77,6 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
         self.repositories = repositories
         self.group = group
         self.severity = severity
-        self.state = state
         self.tag = tag
         self.summary = summary
         self.solution = solution
@@ -95,7 +91,6 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
         repositories = try container.decodeIfPresent([String].self, forKey: .repositories) ?? []
         group = try container.decodeIfPresent(String.self, forKey: .group)
         severity = try container.decodeIfPresent(Severity.self, forKey: .severity)
-        state = try container.decodeIfPresent(String.self, forKey: .state)
         tag = try container.decodeIfPresent(String.self, forKey: .tag)
         summary = try container.decodeIfPresent(String.self, forKey: .summary)
         solution = try container.decodeIfPresent(String.self, forKey: .solution)
@@ -103,9 +98,9 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
 
     /// True when the point is a problem found, not a plain thing to do.
     ///
-    /// Any of ``group``, ``severity``, ``state``, ``tag``, ``summary`` and ``solution`` filled in makes it one.
+    /// Any of ``group``, ``severity``, ``tag``, ``summary`` and ``solution`` filled in makes it one.
     package var isProblem: Bool {
-        severity != nil || [group, state, tag, summary, solution].contains { $0?.isEmpty == false }
+        severity != nil || [group, tag, summary, solution].contains { $0?.isEmpty == false }
     }
 
     /// True when the problem can't wait; one with no ``severity`` can.
