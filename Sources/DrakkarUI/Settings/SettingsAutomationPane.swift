@@ -2,7 +2,7 @@ import DrakkarCore
 import DrakkarState
 import SwiftUI
 
-/// The right of Settings › Automations: the automation or skill selected, or the examples of an empty page.
+/// The right of Settings › Automations: the automation or skill selected, or the empty text of an empty page.
 struct AutomationPane: View {
     var model: SettingsModel
     var ui: AutomationsPageUI
@@ -37,39 +37,16 @@ struct AutomationPane: View {
                 .padding(.bottom, DesignTokens.Space.s2)
             Text(
                 "An automation is a folder with a prompt and skills: it runs on a schedule and leaves its result in "
-                    + "the Inbox. Start from an example:"
+                    + "the Inbox."
             )
             .font(fonts.body)
             .foregroundStyle(Theme.Color.textMuted.color)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: AutomationsMetrics.emptyTextWidth)
-            VStack(spacing: 0) {
-                ForEach(AutomationExample.all) { example in
-                    exampleRow(example)
-                }
-            }
-            .frame(maxWidth: AutomationsMetrics.exampleWidth)
-            .overlay(alignment: .top) { Theme.Color.borderDivider.color.frame(height: 1) }
-            .padding(.top, DesignTokens.Space.s10)
         }
         .padding(DesignTokens.Space.s24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func exampleRow(_ example: AutomationExample) -> some View {
-        HStack(spacing: DesignTokens.Space.s12) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(example.name).font(fonts.body).foregroundStyle(Theme.Color.textPrimary.color)
-                Text(example.about).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            SettingsButton(title: "Use") { ui.use(example) }
-                .accessibilityLabel("Use \(example.name)")
-        }
-        .padding(.vertical, DesignTokens.Space.s8)
-        .padding(.horizontal, DesignTokens.Space.s2)
-        .overlay(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
     }
 }
 

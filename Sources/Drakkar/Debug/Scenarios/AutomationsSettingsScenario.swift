@@ -145,7 +145,12 @@ enum AutomationsSettingsScenario {
         } expect: {
             _ = try s.ui.accessibleButton("Run automations", in: settings)
             try s.check(s.ui.showsText("No automations yet", in: settings), "the empty page", got: "not there")
-            _ = try s.ui.accessibleButton("Use Morning logs", in: settings)
+            _ = try s.ui.accessibleButton("Add", in: settings)
+            try s.check(
+                s.ui.showsText("Morning logs", in: settings) == false,
+                "no examples on the empty page",
+                got: "an example"
+            )
         }
         await s.shot("empty", of: settings)
         return settings

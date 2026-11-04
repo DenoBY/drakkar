@@ -90,29 +90,25 @@ final class AutomationsPageUI {
 
     /// `+ Add`: a new automation, its name ready to be typed.
     func add() {
-        create(name: automations.newAutomationName, schedule: .manual, prompt: Self.newPrompt, section: .general)
-    }
-
-    /// `Use` of an example.
-    func use(_ example: AutomationExample) {
-        create(name: example.name, schedule: example.schedule, prompt: example.prompt, section: .tools)
+        perform { [self] in
+            let automation = Automation(
+                id: UUID(),
+                name: automations.newAutomationName,
+                schedule: .manual,
+                model: Self.newModel
+            )
+            let entry = try await automations.create(automation, prompt: Self.newPrompt)
+            await reload()
+            state.select(slug: entry.slug)
+            state.expanded.insert(entry.slug)
+            state.section = .general
+            state.focusesName = true
+        }
     }
 
     private static let newPrompt = "What should the agent do on each run?"
     /// The model a new automation starts with.
     private static let newModel = FlowRole.Model.sonnet.rawValue
-
-    private func create(name: String, schedule: AutomationSchedule, prompt: String, section: AutomationSection) {
-        perform { [self] in
-            let automation = Automation(id: UUID(), name: name, schedule: schedule, model: Self.newModel)
-            let entry = try await automations.create(automation, prompt: prompt)
-            await reload()
-            state.select(slug: entry.slug)
-            state.expanded.insert(entry.slug)
-            state.section = section
-            state.focusesName = section == .general
-        }
-    }
 
     /// Renames the automation; a name that can't be taken never gets here.
     func rename(_ slug: String, to name: String) {
@@ -420,39 +416,6 @@ final class AutomationsPageUI {
     func reveal(_ path: String, in entry: AutomationEntry) {
         model.reveal(path.isEmpty ? entry.folder : entry.folder.appending(path: path))
     }
-}
-
-/// An automation to start from on the empty page.
-struct AutomationExample: Identifiable {
-    var name: String
-    var about: String
-    var schedule: AutomationSchedule
-    var prompt: String
-
-    var id: String { name }
-
-    /// The examples of the empty page.
-    static let all: [AutomationExample] = [
-        AutomationExample(
-            name: "Morning logs",
-            about: "Every day at 08:00: read logs and metrics, report with a plan.",
-            schedule: AutomationTime(hour: 8, minute: 0).map(AutomationSchedule.daily) ?? .manual,
-            prompt: "Read last night's logs and metrics.\nReport new errors and a plan to fix them."
-        ),
-        AutomationExample(
-            name: "Chat requests",
-            about: "Every 10 minutes: find work requests in chats, ask when unclear.",
-            schedule: .everyTenMinutes,
-            prompt: "Check the new messages in the chats.\nWrite each work request down as a draft task.\n"
-                + "If it is unclear, ask me."
-        ),
-        AutomationExample(
-            name: "Weekly prices",
-            about: "Mondays at 09:00: compare prices with competitors, report the gaps.",
-            schedule: AutomationTime(hour: 9, minute: 0).map(AutomationSchedule.mondays) ?? .manual,
-            prompt: "Compare our prices with the competitors' pages.\nReport where ours are higher."
-        ),
-    ]
 }
 
 extension SettingsModel {
