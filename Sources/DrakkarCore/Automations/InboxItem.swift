@@ -128,34 +128,25 @@ package struct InboxTaskRequest: Sendable, Hashable, Codable {
     }
 }
 
-/// The row that sends the user to an automation's Tools: the agent lacked a tool on this run.
+/// The row of a tool the agent was refused on this run, which can send the user to the automation's Tools.
 package struct InboxReasonRow: Sendable, Hashable {
-    /// The tool's exact name; `nil` when the agent described it in words instead, which is no name to show.
-    package var tool: String?
+    package var tool: String
 
-    /// Creates the row of what the run or the agent called a tool.
-    ///
-    /// - Parameter named: The name; the agent's own words count as no name.
-    package init(named: String) {
-        let isName = named.count <= Self.longestName && named.unicodeScalars.allSatisfy(Self.nameCharacters.contains)
-        tool = isName && !named.isEmpty ? named : nil
+    /// Creates the row of a refused tool.
+    package init(tool: String) {
+        self.tool = tool
     }
 
     /// The row's text.
     package var text: String {
-        tool.map { "Agent wasn't allowed to use \($0)" } ?? "The agent needed a tool it can't use here"
+        "Agent wasn't allowed to use \(tool)"
     }
 
     /// True for what the automation's Tools can list: a connection's tool, `jira.search`, and not a built-in
     /// one such as `Bash`, which has no row there.
     package var isConnectionTool: Bool {
-        tool?.contains(".") == true
+        tool.contains(".")
     }
-
-    private static let longestName = 80
-    private static let nameCharacters = CharacterSet(
-        charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-"
-    )
 }
 
 /// A result of a run in the Inbox: what `inbox/<item>.json` holds.
@@ -189,8 +180,6 @@ package struct InboxItem: Sendable, Hashable, Codable {
     /// The text under the title, as Markdown.
     package var body: String
     package var kind: Kind
-    /// Tools the agent itself said it needed.
-    package var missingTools: [String]
     /// Tools the agent asked for and was refused.
     package var deniedTools: [String]
     package var durationSeconds: Double?
@@ -212,7 +201,6 @@ package struct InboxItem: Sendable, Hashable, Codable {
         title: String,
         body: String = "",
         kind: Kind,
-        missingTools: [String] = [],
         deniedTools: [String] = [],
         durationSeconds: Double? = nil,
         tokens: AutomationTokens? = nil,
@@ -230,7 +218,6 @@ package struct InboxItem: Sendable, Hashable, Codable {
         self.title = title
         self.body = body
         self.kind = kind
-        self.missingTools = missingTools
         self.deniedTools = deniedTools
         self.durationSeconds = durationSeconds
         self.tokens = tokens
@@ -239,10 +226,10 @@ package struct InboxItem: Sendable, Hashable, Codable {
         self.taskRequest = taskRequest
     }
 
-    /// One row for each tool the agent lacked, refused ones first, without repeats.
+    /// One row for each tool the agent was refused, without repeats.
     package var reasonRows: [InboxReasonRow] {
-        var seen = Set<InboxReasonRow>()
-        return (deniedTools + missingTools).map(InboxReasonRow.init(named:)).filter { seen.insert($0).inserted }
+        var seen = Set<String>()
+        return deniedTools.filter { seen.insert($0).inserted }.map(InboxReasonRow.init(tool:))
     }
 
     /// Reads an item.
@@ -270,7 +257,6 @@ package struct InboxItem: Sendable, Hashable, Codable {
         case title, body, kind, plan, options, answer, reason, task
         case startedTasks = "started_tasks"
         case lastOutput = "last_output"
-        case missingTools = "missing_tools"
         case deniedTools = "denied_tools"
         case durationSeconds = "duration_seconds"
         case tokens
@@ -291,7 +277,6 @@ package struct InboxItem: Sendable, Hashable, Codable {
         title = try container.decode(String.self, forKey: .title)
         body = try container.decodeIfPresent(String.self, forKey: .body) ?? ""
         kind = try Self.decodeKind(from: container)
-        missingTools = try container.decodeIfPresent([String].self, forKey: .missingTools) ?? []
         deniedTools = try container.decodeIfPresent([String].self, forKey: .deniedTools) ?? []
         durationSeconds = try container.decodeIfPresent(Double.self, forKey: .durationSeconds)
         tokens = try container.decodeIfPresent(AutomationTokens.self, forKey: .tokens)
@@ -360,7 +345,6 @@ package struct InboxItem: Sendable, Hashable, Codable {
             try container.encode("started", forKey: .kind)
             try container.encode(task, forKey: .task)
         }
-        try container.encode(missingTools, forKey: .missingTools)
         try container.encode(deniedTools, forKey: .deniedTools)
         try container.encodeIfPresent(durationSeconds, forKey: .durationSeconds)
         try container.encodeIfPresent(tokens, forKey: .tokens)

@@ -21,7 +21,6 @@ struct AutomationRecordsTests {
             title: "3 errors in the night logs",
             body: "Three new errors.",
             kind: kind,
-            missingTools: ["logs.search"],
             deniedTools: ["Edit"],
             durationSeconds: 192,
             tokens: AutomationTokens(input: 18_000, output: 400)
@@ -80,20 +79,14 @@ struct AutomationRecordsTests {
         #expect(again.archivedAt == Self.later)
     }
 
-    @Test("Reason rows name each tool once, refused ones first")
+    @Test("Reason rows name each refused tool once")
     func reasonRows() {
         var item = Self.item(.digest)
         item.deniedTools = ["Edit", "chats.post", "Edit"]
-        item.missingTools = ["logs.search", "chats.post"]
-        #expect(item.reasonRows.map(\.tool) == ["Edit", "chats.post", "logs.search"])
+        #expect(item.reasonRows.map(\.tool) == ["Edit", "chats.post"])
         #expect(item.reasonRows.first?.text == "Agent wasn't allowed to use Edit")
-        #expect(item.reasonRows.map(\.isConnectionTool) == [false, true, true])
-        item.missingTools = ["Shell-инструмент (Bash) для чтения времени", "the shell tool"]
-        #expect(item.reasonRows.last?.tool == nil)
-        #expect(item.reasonRows.last?.text == "The agent needed a tool it can't use here")
-        #expect(item.reasonRows.filter { $0.tool == nil }.count == 1)
+        #expect(item.reasonRows.map(\.isConnectionTool) == [false, true])
         item.deniedTools = []
-        item.missingTools = []
         #expect(item.reasonRows.isEmpty)
     }
 
@@ -101,7 +94,7 @@ struct AutomationRecordsTests {
     func inboxMinimal() throws {
         let json = #"""
             {"id": "\#(UUID().uuidString)", "automation_id": "\#(UUID().uuidString)", "automation_name": "A",
-             "created_at": "2026-11-04T08:00:00Z", "title": "T", "kind": "digest"}
+             "created_at": "2026-11-04T08:00:00Z", "title": "T", "kind": "digest", "missing_tools": ["zabbix"]}
             """#
         let item = try InboxItem.parse(Data(json.utf8))
         #expect(item.body.isEmpty)

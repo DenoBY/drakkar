@@ -586,9 +586,8 @@ struct InboxStoreTests {
     @Test("A row leads to Tools only for what they can list")
     func reasonRowLeadsToTools() throws {
         let fixture = try AutomationsFixture()
-        #expect(fixture.inbox.canTurnOn(InboxReasonRow(named: "jira.search")))
-        #expect(!fixture.inbox.canTurnOn(InboxReasonRow(named: "Bash")))
-        #expect(!fixture.inbox.canTurnOn(InboxReasonRow(named: "доступ к shell")))
+        #expect(fixture.inbox.canTurnOn(InboxReasonRow(tool: "jira.search")))
+        #expect(!fixture.inbox.canTurnOn(InboxReasonRow(tool: "Bash")))
     }
 
     @Test("The rail's mark: error, needs you, work to look at, an unread result; a run alone has none")

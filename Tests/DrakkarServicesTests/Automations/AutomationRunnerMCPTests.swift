@@ -91,7 +91,6 @@ struct AutomationRunnerMCPTests {
         let server = try await Server(fixture: fixture) { $0.tools = ["logs.search"] }
         let text = try #require(try await server.send("initialize")["result"]?["instructions"]?.stringValue)
         #expect(text.contains("jira"))
-        #expect(text.contains("missing_tools"))
         #expect(!text.contains("logs"))
         #expect(!text.contains("PLAIN_SECRET"))
         #expect(!text.contains("secret-part"))
@@ -134,7 +133,6 @@ struct AutomationRunnerMCPTests {
                     ],
                     ["no": "title"],
                 ],
-                "missing_tools": ["jira"],
             ]
         )
         #expect(!answer.isError)
@@ -143,7 +141,6 @@ struct AutomationRunnerMCPTests {
         #expect(item.sessionID == "session-1")
         #expect(item.title == "Errors in billing")
         #expect(item.body == "See below.")
-        #expect(item.missingTools == ["jira"])
         #expect(
             item.kind
                 == .report(

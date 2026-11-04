@@ -169,7 +169,6 @@ package struct AutomationMCPServer: Sendable {
         var kind: InboxItem.Kind
         var title: String
         var body: String
-        var missing: [String] = []
     }
 
     private func allowedAutomation() async -> RunContext? {
@@ -208,7 +207,7 @@ package struct AutomationMCPServer: Sendable {
         guard !turnedOff.isEmpty else { return nil }
         return "These connections are turned off for this automation, so you can't use them: "
             + turnedOff.joined(separator: ", ")
-            + ". If you need one of them, name it in missing_tools when you call \(AutomationInboxTools.report)."
+            + ". If the work can't be done without one of them, say so in your result."
     }
 
     /// The tool that reports a result.
@@ -253,12 +252,6 @@ package struct AutomationMCPServer: Sendable {
                         "enum": ["report", "digest"],
                         "description":
                             "`digest` when the result is only to read; `report`, the default, for one to act on.",
-                    ],
-                    "missing_tools": [
-                        "type": "array",
-                        "items": ["type": "string"],
-                        "description":
-                            "Exact names of tools or connections you lacked, such as jira.search or jira; no descriptions.",
                     ],
                 ],
                 "required": ["title"],
@@ -358,10 +351,9 @@ package struct AutomationMCPServer: Sendable {
             )
         }
         let isDigest = arguments["kind"]?.stringValue == "digest"
-        let missing = (arguments["missing_tools"]?.arrayValue ?? []).compactMap(\.stringValue)
         let kind: InboxItem.Kind = isDigest ? .digest : .report(plan: plan, startedTasks: [])
         return deliver(
-            Delivery(kind: kind, title: title, body: body, missing: missing),
+            Delivery(kind: kind, title: title, body: body),
             run: run,
             automation: automation
         )
@@ -400,8 +392,7 @@ package struct AutomationMCPServer: Sendable {
                     createdAt: now(),
                     title: delivery.title,
                     body: delivery.body,
-                    kind: delivery.kind,
-                    missingTools: delivery.missing
+                    kind: delivery.kind
                 )
             )
         } catch {
