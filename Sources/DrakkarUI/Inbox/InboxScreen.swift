@@ -37,9 +37,8 @@ final class InboxScreen: FlippedView, InboxCardActions {
         self.hooks = hooks
         list = InboxListColumn(store: store)
         pane = InboxTerminalPane(store: store, pool: pool, hooks: hooks)
-        statusBar = InboxStatusBar(store: store)
+        statusBar = InboxStatusBar()
         super.init(frame: .zero)
-        statusBar.onInterrupt = { [weak pool] pane in pool?.existingTerminal(for: pane.id)?.sendText("\u{1b}") }
         list.onSelect = { [weak self] id in self?.select(id) }
         list.onClose = { [weak project] in project?.closeInbox() }
         scroll.drawsBackground = true
@@ -482,34 +481,19 @@ final class InboxEmptyState: FlippedView {
     }
 }
 
-/// The status bar while the Inbox is open: where it is, what runs, and its keys.
+/// The status bar while the Inbox is open: where it is and its keys.
 final class InboxStatusBar: Surface {
-    private let store: AppStore
-    /// Sends the agent of a pane what interrupts it.
-    var onInterrupt: ((PaneModel) -> Void)?
     private let location = TextLabel(
         "This Mac · Inbox",
         style: DesignTokens.Text.monoSmall,
         color: Theme.Color.textMuted
     )
-    private let runningDot = TextLabel("●", style: DesignTokens.Text.monoSmall, color: Theme.Color.statusWorking)
-    private let running = ChromeButton("", style: .link)
-    private let separator = TextLabel("·", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let stopAll = ChromeButton("Stop all", style: .link)
     private let hints = KeyHintLine([KeyHint("↑↓", "select"), KeyHint("Esc", "close")])
 
-    init(store: AppStore) {
-        self.store = store
+    init() {
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
-        running.textFont = DesignTokens.Text.monoSmall.nsFont
-        stopAll.textFont = DesignTokens.Text.monoSmall.nsFont
-        running.onPress = { [weak store] in store?.inboxPanes.showRunning() }
-        stopAll.onPress = { [weak self] in
-            guard let self else { return }
-            store.inboxPanes.stopAll { [weak self] pane in self?.onInterrupt?(pane) }
-        }
-        [location, runningDot, running, separator, stopAll, hints].forEach(addSubview)
+        [location, hints].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -517,11 +501,8 @@ final class InboxStatusBar: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows what runs now; while a terminal holds the keyboard, the keys of the list don't apply.
+    /// While a terminal holds the keyboard, the keys of the list don't apply.
     func render(showsHints: Bool) {
-        let count = store.inboxPanes.runningCount
-        running.title = "\(count) running"
-        [runningDot, running, separator, stopAll].forEach { $0.isHidden = count == 0 }
         hints.isHidden = !showsHints
         needsLayout = true
     }
@@ -530,23 +511,7 @@ final class InboxStatusBar: Surface {
         super.layout()
         typealias Dims = InboxMetrics
         let height = bounds.height
-        var x = Dims.barSide
-        let locationWidth = location.fittingWidth
-        place(location, x: x, height: height, width: locationWidth)
-        x += locationWidth + Dims.barGap
-        if !running.isHidden {
-            let gap = DesignTokens.Space.s4
-            let dotWidth = runningDot.fittingWidth
-            place(runningDot, x: x, height: height, width: dotWidth)
-            x += dotWidth + gap
-            let width = running.intrinsicContentSize.width
-            running.frame = NSRect(x: x, y: 0, width: width, height: height)
-            x += width + gap
-            let separatorWidth = separator.fittingWidth
-            place(separator, x: x, height: height, width: separatorWidth)
-            x += separatorWidth + gap
-            stopAll.frame = NSRect(x: x, y: 0, width: stopAll.intrinsicContentSize.width, height: height)
-        }
+        place(location, x: Dims.barSide, height: height, width: location.fittingWidth)
         let hintsWidth = hints.fittingWidth
         hints.frame = NSRect(x: bounds.width - Dims.barSide - hintsWidth, y: 0, width: hintsWidth, height: height)
     }

@@ -33,6 +33,8 @@ package final class WindowModel: Identifiable {
     package let id = UUID()
     package internal(set) var projects: [ProjectStore] = []
     package internal(set) var selectedProjectID: URL?
+    /// True while the Inbox covers the project shown: it holds every project's items, so it stays over them all.
+    var isInboxOpen = false
     /// Frame in screen points; the window reports it after moves and resizes.
     package var frame: WindowGeometry?
 
@@ -501,6 +503,7 @@ package final class AppStore {
         let target = window ?? windows.first ?? makeWindow(frame: nil)
         target.projects.append(store)
         if focus || target.selectedProjectID == nil { target.selectedProjectID = store.id }
+        if focus { target.isInboxOpen = false }
         remember(store.project)
         // Taken before the load: a save while it runs, or closing the project, keeps it.
         let layout = takeSavedLayout(for: root)
@@ -527,9 +530,15 @@ package final class AppStore {
     }
 
     /// Shows `project` in its window and brings the window forward.
-    package func select(_ project: ProjectStore) {
+    ///
+    /// - Parameters:
+    ///   - project: The project to show.
+    ///   - keepsInbox: True when the Inbox stays over it, as for a click on a project tab. Whatever else leads to a
+    ///     project means to show it.
+    package func select(_ project: ProjectStore, keepsInbox: Bool = false) {
         guard let window = window(of: project) else { return }
         window.selectedProjectID = project.id
+        if !keepsInbox { window.isInboxOpen = false }
         windowToFocus = window.id
         visibilityChanged()
         scheduleSave()

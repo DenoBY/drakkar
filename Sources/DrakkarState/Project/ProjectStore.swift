@@ -74,7 +74,10 @@ package final class ProjectStore: Identifiable {
     /// The Git log panel at the bottom of the work area (⌘9).
     package var isGitLogOpen = false
     /// True while the Inbox covers the side panel and the work area of this project; no mode, so the mode stays.
-    package private(set) var isInboxOpen = false
+    package var isInboxOpen: Bool {
+        guard let window = app?.window(of: self) else { return false }
+        return window.isInboxOpen && window.selectedProject === self
+    }
     /// Counts changes of the files that hold workspace settings; open Workspace settings reload on it.
     package internal(set) var workspaceConfigRevision = 0
     /// How many Workspace settings sheets of the project are open.
@@ -551,15 +554,15 @@ package final class ProjectStore: Identifiable {
 
     /// Opens the Inbox over whatever the project shows.
     package func openInbox() {
-        guard !isInboxOpen else { return }
-        isInboxOpen = true
+        guard !isInboxOpen, let window = app?.window(of: self) else { return }
+        window.isInboxOpen = true
         app?.visibilityChanged()
     }
 
     /// Closes the Inbox: the project shows what it showed; a session in it goes on.
     package func closeInbox() {
-        guard isInboxOpen else { return }
-        isInboxOpen = false
+        guard isInboxOpen, let window = app?.window(of: self) else { return }
+        window.isInboxOpen = false
         app?.visibilityChanged()
     }
 

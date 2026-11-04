@@ -50,7 +50,6 @@ enum InboxMetrics {
     static let filterMenuWidth = Scale.length(230)
     static let projectMenuWidth = Scale.length(220)
     static let barSide = Scale.length(14)
-    static let barGap = Scale.length(18)
     static let backHeight = Scale.length(20)
 }
 

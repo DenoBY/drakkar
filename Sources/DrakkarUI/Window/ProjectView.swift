@@ -180,8 +180,11 @@ package final class ProjectView: FlippedView {
             inbox.statusBar.removeFromSuperview()
             inbox.removeFromSuperview()
             self.inbox = nil
-            // The window would be left with no first responder, and the mode's keys with nowhere to go.
-            if project.mode == .workspaces { workspaces.focusActiveTab() } else { window?.makeFirstResponder(self) }
+            // The window would be left with no first responder, and the mode's keys with nowhere to go. A project
+            // left for another under the Inbox gives up the screen only; the keyboard is the next one's.
+            if project.app?.window(of: project)?.selectedProject === project {
+                if project.mode == .workspaces { workspaces.focusActiveTab() } else { window?.makeFirstResponder(self) }
+            }
         }
         needsLayout = true
     }

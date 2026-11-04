@@ -129,7 +129,7 @@ package final class TitleBarView: Surface {
             let tab = ProjectTabButton(project: project, isSelected: project === selected)
             tab.onSelect = { [weak self, weak project] in
                 guard let self, let project else { return }
-                self.store.select(project)
+                self.store.select(project, keepsInbox: true)
             }
             tab.onDetach = { [weak self, weak project] screenPoint in
                 guard let self, let project else { return }
@@ -315,7 +315,7 @@ package final class TitleBarView: Surface {
             let key = index < 9 ? String(index + 1) : nil
             var item = MenuItem(project.project.name, key: key) { [weak self, weak project] in
                 guard let self, let project else { return }
-                self.store.select(project)
+                self.store.select(project, keepsInbox: true)
                 // ↵ right away picks the selected project, which the wheel may have taken out of sight.
                 self.reveal.reset()
                 self.needsLayout = true

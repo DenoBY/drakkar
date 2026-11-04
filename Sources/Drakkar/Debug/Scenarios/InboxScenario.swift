@@ -687,6 +687,7 @@ enum InboxScenario {
             try s.check(run.panes.showsTerminal(ofItem: item.id), "the terminal on show", got: "the card")
             try s.requireTyping(into: try run.session(of: item), in: window)
         }
+        try await overAnotherProject(run, item: item)
         try await s.step("Close the Inbox: the session goes on") {
             try s.user.press(try s.ui.railButton("Inbox", in: window))
         } expect: {
@@ -703,6 +704,41 @@ enum InboxScenario {
         } expect: {
             try s.check(run.project.isInboxOpen, "the Inbox open", got: "closed")
         }
+    }
+
+    /// Clicks the tab of a project in the title bar, the highest label of that name in the window.
+    private static func clickProjectTab(_ name: String, _ run: InboxRun) throws {
+        let (s, window) = (run.s, run.window)
+        let middles = s.ui.labels(name, in: window).map { label in
+            label.convert(NSPoint(x: label.bounds.midX, y: label.bounds.midY), to: nil)
+        }
+        let tab = try s.found(middles.max { $0.y < $1.y }, "the tab of \(name)")
+        try s.user.click(at: tab, in: window)
+    }
+
+    /// A click on another project's tab leaves the Inbox and its terminal where they are.
+    private static func overAnotherProject(_ run: InboxRun, item: InboxItem) async throws {
+        let (s, window) = (run.s, run.window)
+        let other = try await s.prepare("Another project in the window") {
+            let repo = try await s.disk.makeRepository("ledger")
+            return await s.app.store.open(repo, in: s.app.store.window(of: run.project), focus: false)
+        }
+        try await s.step("Click the tab of ledger: the Inbox stays, with the terminal") {
+            try clickProjectTab("ledger", run)
+        } expect: {
+            try s.check(other.isInboxOpen, "the Inbox over ledger", got: "closed")
+            try s.check(!run.project.isInboxOpen, "billing behind it", got: "open")
+            try s.check(run.panes.showsTerminal(ofItem: item.id), "the terminal on show", got: "the card")
+            try s.requireTyping(into: try run.session(of: item), in: window)
+        }
+        await s.shot("inbox-over-another-project", of: window)
+        try await s.step("Click the tab of billing: the same Inbox") {
+            try clickProjectTab("billing", run)
+        } expect: {
+            try s.check(run.project.isInboxOpen, "the Inbox over billing", got: "closed")
+            try s.requireTyping(into: try run.session(of: item), in: window)
+        }
+        try await s.prepare("Close ledger") { s.app.store.closeProject(other) }
     }
 
     private static func archiveSession(_ run: InboxRun) async throws {
