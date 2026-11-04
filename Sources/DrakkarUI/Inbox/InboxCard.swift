@@ -428,6 +428,7 @@ final class InboxBodyView: FlippedView, MarkdownPreviewOwner {
         preview = MarkdownPreviewView(directory: "", flush: Theme.Color.surfaceTerminal) { _ in nil }
         super.init(frame: .zero)
         preview.owner = self
+        preview.passScrollUp()
         addSubview(preview)
     }
 

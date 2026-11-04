@@ -233,6 +233,11 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     }
 
     /// The wheel over the scroller scrolls the page under it.
+    /// Hands the wheel to the scroll view around: the page is as tall as its text and has nothing to scroll.
+    func passScrollUp() {
+        webView.passesScrollUp = true
+    }
+
     package override func scrollWheel(with event: NSEvent) {
         webView.scrollWheel(with: event)
     }
@@ -410,6 +415,17 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
 
 /// The web view with the editor's find and save keys.
 private final class PreviewWebView: WKWebView {
+    /// True when the view around scrolls the page's text, and the page itself never does: the wheel goes there.
+    var passesScrollUp = false
+
+    override func scrollWheel(with event: NSEvent) {
+        if passesScrollUp, let outer = enclosingScrollView {
+            outer.scrollWheel(with: event)
+        } else {
+            super.scrollWheel(with: event)
+        }
+    }
+
     enum Key {
         case find, next, previous, cancel, save
     }
