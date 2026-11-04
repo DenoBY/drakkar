@@ -1,0 +1,120 @@
+import Foundation
+
+/// An automation's settings: what `automation.json` holds.
+///
+/// The folder around the file holds `PROMPT.md`, skills and scripts; whether it is checked and allowed
+/// is kept on this Mac, outside the folder.
+package struct Automation: Sendable, Hashable {
+    /// How many hours a missed firing may still run when nothing else was chosen.
+    package static let defaultMissedWithinHours = 12
+    /// The name of the settings file in the folder.
+    package static let fileName = "automation.json"
+
+    package var id: UUID
+    package var name: String
+    /// Root folder of the one project the agent works with, `nil` for none.
+    package var projectPath: String?
+    package var schedule: AutomationSchedule
+    /// How long after a firing it may still run, in hours.
+    package var missedWithinHours: Int
+    /// Script run before the agent, by its path in the folder.
+    package var runFirst: String?
+    /// Script run after the agent, by its path in the folder.
+    package var runAfter: String?
+    /// Name of the connection whose secrets `runAfter` gets.
+    package var secretFrom: String?
+    package var showInInbox: AutomationInboxRule
+    package var agent: AgentKind
+    /// The model's name for the agent, `nil` for the agent's default.
+    package var model: String?
+    /// The tools turned on, such as `logs.search` or `drakkar.start_task`.
+    package var tools: [String]
+
+    package init(
+        id: UUID,
+        name: String,
+        projectPath: String? = nil,
+        schedule: AutomationSchedule = .manual,
+        missedWithinHours: Int = Automation.defaultMissedWithinHours,
+        runFirst: String? = nil,
+        runAfter: String? = nil,
+        secretFrom: String? = nil,
+        showInInbox: AutomationInboxRule = .whenSomethingToDo,
+        agent: AgentKind = .defaultAgent,
+        model: String? = nil,
+        tools: [String] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.projectPath = projectPath
+        self.schedule = schedule
+        self.missedWithinHours = missedWithinHours
+        self.runFirst = runFirst
+        self.runAfter = runAfter
+        self.secretFrom = secretFrom
+        self.showInInbox = showInInbox
+        self.agent = agent
+        self.model = model
+        self.tools = tools
+    }
+
+    /// How long after a firing it may still run.
+    package var missedWindow: Duration {
+        .seconds(missedWithinHours * 3600)
+    }
+
+    /// Says what the schedule asks for at `now`, with this automation's limit.
+    ///
+    /// See ``AutomationSchedule/firing(since:now:within:calendar:timeZone:)``.
+    package func firing(since: Date, now: Date, calendar: Calendar, timeZone: TimeZone) -> AutomationFiring {
+        schedule.firing(since: since, now: now, within: missedWindow, calendar: calendar, timeZone: timeZone)
+    }
+
+    /// Why `path` cannot be `runFirst` or `runAfter`, `nil` when it can.
+    ///
+    /// A script must be inside the folder and outside `data/`: Allow does not check that folder, so what
+    /// runs from there would run unchecked. The name is compared without case, as on a default macOS volume.
+    package static func scriptProblem(_ path: String) -> String? {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        let hasOddPart = parts.contains { ["", ".", ".."].contains($0) }
+        let leavesFolder = path.hasPrefix("/") || path.hasPrefix("~") || hasOddPart
+        if path.isEmpty || leavesFolder {
+            return "must be a path inside the automation's folder"
+        }
+        if parts[0].lowercased() == AutomationHashParts.dataFolder {
+            return "can't be in \(AutomationHashParts.dataFolder)/: Allow does not check that folder"
+        }
+        return nil
+    }
+}
+
+/// When a run's result gets an Inbox item.
+package enum AutomationInboxRule: String, Sendable, Hashable, CaseIterable {
+    case always
+    case whenSomethingToDo = "something_to_do"
+    case never
+
+    /// The name the interface gives it.
+    package var title: String {
+        switch self {
+        case .always: "Always"
+        case .whenSomethingToDo: "When there's something to do"
+        case .never: "Never"
+        }
+    }
+
+    /// Whether a finished run gets an Inbox item; a failure always does.
+    ///
+    /// - Parameters:
+    ///   - failed: The run failed.
+    ///   - agentReported: The agent called an Inbox tool, not only ended with text.
+    /// - Returns: Whether to write the item.
+    package func showsResult(failed: Bool, agentReported: Bool) -> Bool {
+        if failed { return true }
+        return switch self {
+        case .always: true
+        case .whenSomethingToDo: agentReported
+        case .never: false
+        }
+    }
+}
