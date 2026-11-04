@@ -536,15 +536,3 @@ struct ConnectionsConfigTests {
         #expect(fixture.keychain.items.isEmpty)
     }
 }
-
-struct ConnectionToolWarningTests {
-    @Test(arguments: ["prod-logs.exec", "bash", "shell", "x.bash", "x.shell", "drakkar.start_task", "PROD.EXEC"])
-    func warnsAbout(name: String) {
-        #expect(ConnectionToolWarning.runsCommands(name))
-    }
-
-    @Test(arguments: ["jira.search", "execute", "x.exec_all", "run_shell", "drakkar.other", ""])
-    func doesNotWarnAbout(name: String) {
-        #expect(!ConnectionToolWarning.runsCommands(name))
-    }
-}

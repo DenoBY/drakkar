@@ -106,11 +106,6 @@ package final class ConnectionsStore {
         return nil
     }
 
-    /// True when the tool gets the warning next to its checkbox: by its name, it runs commands.
-    package func runsCommands(tool name: String) -> Bool {
-        ConnectionToolWarning.runsCommands(name)
-    }
-
     /// True when a value of `secret` is in Keychain.
     ///
     /// - Throws: `AutomationActionError.refused`, with why Keychain can't tell.

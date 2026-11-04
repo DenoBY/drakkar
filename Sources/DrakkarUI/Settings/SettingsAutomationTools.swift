@@ -74,7 +74,6 @@ struct AutomationToolsTab: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     SettingsButton(title: "Add connection…") { model.openAddConnection() }
                 }
-                warnings
                 drakkarGroup
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(groups, id: \.name) { group($0) }
@@ -82,45 +81,6 @@ struct AutomationToolsTab: View {
             }
             .padding(AutomationsMetrics.toolsInsets)
         }
-    }
-
-    // MARK: - Warnings
-
-    @ViewBuilder private var warnings: some View {
-        let commands = automation.tools.filter { $0 != Self.startTask && connections.runsCommands(tool: $0) }
-        if !commands.isEmpty {
-            warning(
-                names: commands.joined(separator: ", "),
-                words: " \(commands.count == 1 ? "runs" : "run") commands: the agent can run anything this "
-                    + "connection allows."
-            )
-        }
-        if automation.tools.contains(Self.startTask) {
-            warning(
-                names: Self.startTask,
-                words: " starts agents on what this automation reads. Do not combine it with reading chats from "
-                    + "people you don’t trust."
-            )
-        }
-    }
-
-    private func warning(names: String, words: String) -> some View {
-        var text = AttributedString(names)
-        text.font = fonts.monoSmall
-        text += AttributedString(words)
-        return HStack(alignment: .top, spacing: DesignTokens.Space.s8) {
-            SettingsIcon(data: Icon.warning.pathData)
-                .icon(size: FlowsSettingsMetrics.icon, color: Theme.Color.statusWaiting.color)
-                .padding(.top, DesignTokens.Space.s2)
-            Text(text)
-                .font(fonts.field)
-                .foregroundStyle(Theme.Color.statusWaiting.color)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(AutomationsMetrics.warnInsets)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.promptFill.color))
-        .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.promptBorder.color))
     }
 
     // MARK: - Drakkar

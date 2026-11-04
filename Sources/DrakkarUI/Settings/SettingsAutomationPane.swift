@@ -241,14 +241,12 @@ private struct AutomationEntryPane: View {
 
     private var sections: some View {
         let tools = entry.automation?.tools ?? []
-        let warns = tools.contains(where: model.app.connections.runsCommands(tool:))
         return SettingsSegmented(
             options: AutomationSection.allCases.map { section in
                 SettingsSegment(
                     id: section.rawValue,
                     label: section.title,
-                    count: section == .tools ? "\(tools.count)" : nil,
-                    dot: section == .tools && warns ? Theme.Color.statusWaiting : nil
+                    count: section == .tools ? "\(tools.count)" : nil
                 )
             },
             selected: state.section.rawValue,
