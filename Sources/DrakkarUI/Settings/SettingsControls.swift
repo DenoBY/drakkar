@@ -387,9 +387,11 @@ struct SettingsSelect: View {
     var height: CGFloat = DesignTokens.Size.control
     /// 12.5-point text, as in the fields of a flow line.
     var compact = false
-    /// The current choice as Settings › Flows marks it: a ✓ and a semibold label, no background; the
+    /// The current choice as Settings › Flows marks it: a ✓, no background; the
     /// closed field without its note; details wrap.
     var ticksCurrent = false
+    /// The ticked row's label is semibold too, as in the menus of Settings › Flows.
+    var boldsCurrent = false
     /// Labels in the mono font, such as hook events.
     var monoLabels = false
     /// Notes in the caption font, such as `no setup`, rather than in mono.
@@ -493,7 +495,7 @@ struct SettingsSelect: View {
                                 SettingsTick(isOn: isOn).frame(width: SettingsMetrics.selectTick)
                                 VStack(alignment: .leading, spacing: SettingsMetrics.menuDetailGap) {
                                     Text(option.label).font(labelFont)
-                                        .fontWeight(isOn && ticksCurrent ? .semibold : nil)
+                                        .fontWeight(isOn && boldsCurrent ? .semibold : nil)
                                         .foregroundStyle(
                                             (option.isEnabled ? Theme.Color.textPrimary : Theme.Color.textDisabled)
                                                 .color
