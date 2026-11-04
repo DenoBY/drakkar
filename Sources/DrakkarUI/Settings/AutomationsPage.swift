@@ -432,6 +432,7 @@ package enum AutomationsPage {
     /// A line of what runs as the yellow block shows it: a command without what marks it in the file.
     static func runValue(_ item: AutomationRunItem) -> String {
         let value = item.value
+        if item.kind == .project { return (value as NSString).abbreviatingWithTildeInPath }
         guard item.kind == .command, value.hasPrefix("!`"), value.hasSuffix("`"), value.count > 3 else { return value }
         return String(value.dropFirst(2).dropLast())
     }
