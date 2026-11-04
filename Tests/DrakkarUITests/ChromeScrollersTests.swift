@@ -60,5 +60,11 @@ struct ChromeScrollersTests {
         hosting.rootView = view(height: 150)
         hosting.layoutSubtreeIfNeeded()
         #expect(scroll.verticalScrollElasticity == .none)
+
+        // SwiftUI sets it again on an update that does not reach the content.
+        scroll.verticalScrollElasticity = .allowed
+        scroll.horizontalScrollElasticity = .allowed
+        #expect(scroll.verticalScrollElasticity == .none)
+        #expect(scroll.horizontalScrollElasticity == .none)
     }
 }

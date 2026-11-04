@@ -35,6 +35,9 @@ private struct ChromeScrollersArea: NSViewRepresentable {
 /// The view of ``ChromeScrollersArea``: swaps the enclosing scroll view's scrollers once it is in one.
 final class ChromeScrollersView: NSView {
     var swapsScrollers = true
+    private var watchedScroll: NSScrollView?
+    /// SwiftUI sets its scroll view's elasticity again on updates that do not reach this view.
+    private var elasticityWatches: [NSKeyValueObservation] = []
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -47,8 +50,28 @@ final class ChromeScrollersView: NSView {
         guard let scroll = enclosingScrollView else { return }
         // `scrollBounceBehavior` has no value that never bounces.
         scroll.stopsAtEnds()
+        watchElasticity(of: scroll)
         guard swapsScrollers else { return }
         if !(scroll.verticalScroller is ChromeScroller) { scroll.verticalScroller = ChromeScroller() }
         if !(scroll.horizontalScroller is ChromeScroller) { scroll.horizontalScroller = ChromeScroller() }
     }
+
+    private func watchElasticity(of scroll: NSScrollView) {
+        guard watchedScroll !== scroll else { return }
+        watchedScroll = scroll
+        // AppKit calls its setters on the main thread, and KVO tells on the thread of the setter.
+        elasticityWatches = [
+            scroll.observe(\.verticalScrollElasticity) { scroll, _ in
+                MainActor.assumeIsolated {
+                    if scroll.verticalScrollElasticity != .none { scroll.verticalScrollElasticity = .none }
+                }
+            },
+            scroll.observe(\.horizontalScrollElasticity) { scroll, _ in
+                MainActor.assumeIsolated {
+                    if scroll.horizontalScrollElasticity != .none { scroll.horizontalScrollElasticity = .none }
+                }
+            },
+        ]
+    }
+
 }
