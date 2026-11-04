@@ -173,7 +173,7 @@ struct WorkspaceSettingsView: View {
             listAlignsTrailing: true,
             isOpen: $selection.isMenuOpen
         ) { id in
-            if let index = Int(id) { selection.select(index) }
+            if let index = Int(id) { selection.selectOnceRead(index) }
         }
         .accessibilityLabel("Project")
     }
@@ -225,7 +225,7 @@ struct WorkspaceSettingsView: View {
                     guard url.scheme == Self.projectLinkScheme,
                         let index = url.absoluteString.split(separator: ":").last.flatMap({ Int($0) })
                     else { return .discarded }
-                    selection.select(index)
+                    selection.selectOnceRead(index)
                     return .handled
                 }
             )

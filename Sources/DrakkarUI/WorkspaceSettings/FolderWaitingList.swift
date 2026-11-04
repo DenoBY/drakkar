@@ -40,7 +40,9 @@ struct FolderWaitingList: View {
             isPrimary: isPrimary,
             allow: { selection.allow(project) },
             head: {
-                SettingsLink(title: project.name, font: fonts.mono, hovers: true) { selection.select(project.index) }
+                SettingsLink(title: project.name, font: fonts.mono, hovers: true) {
+                    selection.selectOnceRead(project.index)
+                }
             },
             content: {
                 if let commands = project.waits.commands {

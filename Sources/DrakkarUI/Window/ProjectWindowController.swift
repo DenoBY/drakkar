@@ -25,6 +25,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private var presentedDialog: (ProjectDialog, DialogView)?
     /// "Run this setup?" on screen and the question it answers.
     private var presentedSetup: RunSetupSheet?
+    /// The last Workspace settings card asked for: a second click before it appears opens no second one.
+    private weak var workspaceSettingsSheet: WorkspaceSettingsSheet?
     /// "Run this setup?" of a new workspace of several repositories, with the question it answers.
     private var presentedGroupSetup: (approval: GroupSetupApproval, dialog: DialogView)?
     /// The notices of the window's stack.
@@ -225,12 +227,13 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         onDone: (() -> Void)? = nil,
         opensList: Bool = false
     ) {
-        guard let window else { return }
+        guard let window, workspaceSettingsSheet?.isAboutToAppear != true else { return }
         let sheet = WorkspaceSettingsSheet(
             project: project,
             askAgent: { project in SetupAssistant.ask(in: project) },
             onDone: onDone
         )
+        workspaceSettingsSheet = sheet
         sheet.show(in: window)
         if opensList { sheet.openProjectList() }
     }

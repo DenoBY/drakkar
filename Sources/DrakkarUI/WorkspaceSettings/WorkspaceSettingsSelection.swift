@@ -30,6 +30,11 @@ final class WorkspaceSettingsSelection {
     @ObservationIgnored private var isCounting = false
     /// The folder whose window the card is over.
     @ObservationIgnored private weak var root: ProjectStore?
+    /// Counts the entries picked: an entry still being read gives way to a later pick.
+    @ObservationIgnored private var picks = 0
+
+    /// How long the card waits for a read before it shows anyway: a slow git does not hold it back.
+    static let readLimit: Duration = .milliseconds(400)
 
     /// Shows `project`: in the list of its folder of several repositories when there is one.
     convenience init(project: ProjectStore) {
@@ -69,12 +74,42 @@ final class WorkspaceSettingsSelection {
 
     /// Shows the entry at `index`, with the edits it had when the card last showed it.
     func select(_ index: Int) {
+        picks += 1
         guard choices.indices.contains(index), index != selected else { return }
         guard let next = forms[index] ?? root.map({ Self.form(for: choices[index], in: $0) }) else { return }
         forms[index] = next
         selected = index
         form = next
         if isCounting { count(next.project) }
+    }
+
+    /// Shows the entry at `index` once its form has read the list, so the card changes height once; after
+    /// ``readLimit`` at the latest.
+    func selectOnceRead(_ index: Int) {
+        picks += 1
+        guard choices.indices.contains(index), index != selected else { return }
+        guard let next = forms[index] ?? root.map({ Self.form(for: choices[index], in: $0) }) else { return }
+        forms[index] = next
+        let pick = picks
+        let show = { [weak self] in
+            guard let self, pick == picks else { return }
+            select(index)
+        }
+        Task {
+            await next.firstRead()
+            show()
+        }
+        Task {
+            try? await Task.sleep(for: Self.readLimit)
+            show()
+        }
+    }
+
+    /// Waits for what the card first shows: the form's list and what each project waits for.
+    func firstRead() async {
+        let reads = choices.indices.map { index in Task { await readWaits(of: index) } }
+        await form.firstRead()
+        for read in reads { await read.value }
     }
 
     /// Shows the project `store` of the list, when it is one.

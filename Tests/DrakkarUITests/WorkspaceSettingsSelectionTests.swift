@@ -89,6 +89,42 @@ struct WorkspaceSettingsSelectionTests {
         #expect([fixture.folder, fixture.backend, fixture.admin].allSatisfy { $0.workspaceSettingsOpenCount == 0 })
     }
 
+    @Test("The form read at first has its list whole: a preset that exists shows")
+    func firstReadShowsWholeList() async throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let root = fixture.backend.project.root
+        try fixture.benches[1].run(["init", "-q", "-b", "main"])
+        try Data("CLAUDE.local.md\n".utf8).write(to: root.appending(path: ".gitignore"))
+        try Data().write(to: root.appending(path: "CLAUDE.local.md"))
+        let form = WorkspaceSettingsForm(project: fixture.backend)
+        #expect(!form.copyRows.contains { $0.title == "CLAUDE.local.md" })
+        await form.firstRead()
+        #expect(form.copyRows.contains { $0.title == "CLAUDE.local.md" })
+    }
+
+    @Test("An entry picked shows once its form has read, and a later pick takes over")
+    func pickShowsOnceRead() async throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let selection = fixture.selection(showing: fixture.folder)
+        selection.selectOnceRead(1)
+        #expect(selection.selected == 0)
+        selection.selectOnceRead(2)
+        #expect(await eventually { selection.selected == 2 })
+        #expect(selection.form.project === fixture.admin)
+        for form in selection.shownForms { await form.firstRead() }
+        #expect(selection.selected == 2)
+    }
+
+    private func eventually(_ condition: () -> Bool) async -> Bool {
+        for _ in 0..<1000 {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return condition()
+    }
+
     @Test("Outside a folder of several repositories the card has no list and Ask claude names no project")
     func noList() throws {
         let fixture = try fixture()

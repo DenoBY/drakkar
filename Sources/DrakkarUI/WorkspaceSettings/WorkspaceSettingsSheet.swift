@@ -50,12 +50,34 @@ final class WorkspaceSettingsSheet {
     /// The form shown.
     private var form: WorkspaceSettingsForm { selection.form }
 
-    /// Shows the card over `window`.
+    /// True from ``show(in:)`` until the card appears.
+    var isAboutToAppear: Bool { host != nil && loop == nil }
+
+    /// Shows the card over `window`, once it has read what it shows: its height is right from the start.
     func show(in window: NSWindow) {
         guard let host = OverlayHost.of(window) else { return }
         self.host = host
         openSelf = self
         selection.startCounting()
+        let selection = selection
+        Task { [weak self] in
+            await selection.firstRead()
+            self?.present()
+        }
+        Task { [weak self] in
+            try? await Task.sleep(for: WorkspaceSettingsSelection.readLimit)
+            self?.present()
+        }
+    }
+
+    private func present() {
+        guard loop == nil else { return }
+        guard let host else {
+            // The window closed while the card waited for its read.
+            selection.stopCounting()
+            openSelf = nil
+            return
+        }
         host.present(card, scrim: true, dismissOnOutsideClick: nil, focus: card)
         // The card grows with the copy list and shrinks to fit a short window.
         loop = ObservationLoop { [weak self] in self?.render() }

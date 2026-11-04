@@ -86,6 +86,8 @@ final class WorkspaceSettingsForm {
     private var order: [String]?
     /// Counts reads of the facts: only the latest one is kept.
     @ObservationIgnored private var factsReads = 0
+    /// The read the form starts with.
+    @ObservationIgnored private var initialRead: Task<Void, Never>?
     /// What `.drakkar/workspace/` holds and whether git tracks it, as last read.
     private(set) var drakkarFolder = DrakkarFolderFiles()
     private(set) var sharing: WorkspaceFileSharing = .committed
@@ -102,7 +104,12 @@ final class WorkspaceSettingsForm {
         draft = WorkspaceSettingsDraft(project.workspaceSettings())
         disk = CopyListDisk(presets: project.agents.presets, defaultCopy: project.agents.defaultCopy)
         projectName = project.project.name
-        Task { [weak self] in await self?.load() }
+        initialRead = Task { [weak self] in await self?.load() }
+    }
+
+    /// Waits for the read the form starts with, so the card first shows the list whole.
+    func firstRead() async {
+        await initialRead?.value
     }
 
     /// The settings the card shows, as last read.
@@ -241,20 +248,29 @@ final class WorkspaceSettingsForm {
     private func load() async {
         guard let project else { return }
         await project.app?.failedTeardowns()
-        if isFromRepository { sharing = await project.workspaceFileSharing() }
         // On this Mac the folder is kept out of git before the card says so.
-        drakkarFolder = await project.keepDrakkarFolderOutOfGit()
+        let folder = await project.keepDrakkarFolderOutOfGit()
+        let facts = await readFacts()
+        let sharing = isFromRepository ? await project.workspaceFileSharing() : sharing
+        // All in one turn: the card changes height once, not once per read.
+        self.sharing = sharing
+        drakkarFolder = folder
         order = nil
-        guard await refreshFacts() else { return }
+        guard let facts else { return }
+        disk = facts
         order = copyRows.map(\.orderKey)
     }
 
     /// Reads what the lines and the presets find and whether they may be synced.
+    private func refreshFacts() async {
+        if let facts = await readFacts() { disk = facts }
+    }
+
+    /// Reads what the lines and the presets find and whether they may be synced.
     ///
-    /// - Returns: False when a later read took over.
-    @discardableResult
-    private func refreshFacts() async -> Bool {
-        guard let project else { return false }
+    /// - Returns: `nil` when a later read took over.
+    private func readFacts() async -> CopyListDisk? {
+        guard let project else { return nil }
         factsReads += 1
         let read = factsReads
         let paths = draft.rows.map(\.path)
@@ -262,9 +278,8 @@ final class WorkspaceSettingsForm {
         let agents = project.agents
         let found = await project.copyMatches(paths + agents.presets.map(\.path))
         // Re-check after await: a later read, for lines added meanwhile, has the last word.
-        guard read == factsReads else { return false }
-        disk = CopyListDisk(facts: facts, matches: found, presets: agents.presets, defaultCopy: agents.defaultCopy)
-        return true
+        guard read == factsReads else { return nil }
+        return CopyListDisk(facts: facts, matches: found, presets: agents.presets, defaultCopy: agents.defaultCopy)
     }
 
     /// Committed or Kept local, for `.drakkar/workspace/workspace.json`; Kept local is not offered while git
