@@ -40,6 +40,7 @@ enum InboxScenario {
         let run = try await InboxRun.start(s)
         try await emptyScreens(run)
         try await openAndClose(run)
+        try await openedFromNotice(run)
         try await chipAndArchive(run)
         try await planOfProject(run)
         try await reasonRow(run)
@@ -174,6 +175,34 @@ enum InboxScenario {
     }
 
     // MARK: - The list
+
+    /// What a notice or a banner opens counts as read at once, with the Inbox closed before.
+    private static func openedFromNotice(_ run: InboxRun) async throws {
+        let (s, window) = (run.s, run.window)
+        let before = run.inbox.selectedID
+        let unread = try s.found(
+            run.inbox.items.first { item in
+                guard !item.isSeen, item.archivedAt == nil, case .report = item.kind else { return false }
+                return true
+            },
+            "an unread report"
+        )
+        try await s.step("Press ⌘8 to close the Inbox") {
+            try s.user.press("8", .command, in: window)
+        } expect: {
+            try s.check(!run.project.isInboxOpen, "the Inbox closed", got: "open")
+            try s.check(!run.inbox.isScreenOpen, "the screen told", got: "still open")
+        }
+        try await s.step("Click Show on a notice of an unread report: read at once") {
+            run.inbox.show(unread.id)
+        } expect: {
+            try s.check(run.project.isInboxOpen, "the Inbox open", got: "closed")
+            try ScenarioCheckFailure.requireEqual(run.inbox.selectedID, unread.id, "the selection")
+            try s.check(run.inbox.item(unread.id)?.isSeen == true, "the report read", got: "unread")
+        }
+        await s.shot("inbox-opened-from-notice", of: window)
+        try await s.prepare("Back to the row selected before") { run.inbox.select(before) }
+    }
 
     private static func chipAndArchive(_ run: InboxRun) async throws {
         let (s, window) = (run.s, run.window)

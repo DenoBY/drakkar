@@ -56,10 +56,17 @@ package final class WindowCoordinator {
     /// Tells the Inbox whether a window shows it, and opens what another part of the app wants shown.
     private func followInbox() {
         let inbox = store.inbox
+        // Opened first: a change made inside this pass does not start another, and what the screen
+        // selects counts as read only once it is told it opened.
+        openWhatInboxWants()
         let isShown = store.windows.contains { $0.selectedProject?.isInboxOpen == true }
         if isShown != inbox.isScreenOpen {
             if isShown { inbox.screenOpened() } else { inbox.screenClosed() }
         }
+    }
+
+    private func openWhatInboxWants() {
+        let inbox = store.inbox
         guard inbox.itemToShow != nil else { return }
         // A controller outlives its window for a moment: the project it shows may be closed already.
         let front = frontmostController?.project.flatMap { project in
