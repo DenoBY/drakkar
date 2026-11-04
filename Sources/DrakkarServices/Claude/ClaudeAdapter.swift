@@ -52,4 +52,15 @@ package struct ClaudeAdapter: AgentAdapter {
     package func runHeadless(_ request: AgentHeadlessRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error> {
         ClaudeHeadlessRun(locator: locator, runner: runner).stream(request)
     }
+
+    package func removeHeadlessSession(_ sessionID: String, ranIn folder: URL, environment: [String: String]) async {
+        // The id comes from a record a tool with a shell could change: only a real id may name files here.
+        guard UUID(uuidString: sessionID) != nil else { return }
+        for projectFolder in ClaudeHome(environment: environment).projectFolders(for: folder) {
+            let session = projectFolder.appending(path: sessionID, directoryHint: .isDirectory)
+            let transcript = projectFolder.appending(path: "\(sessionID).jsonl", directoryHint: .notDirectory)
+            try? FileManager.default.removeItem(at: transcript)
+            try? FileManager.default.removeItem(at: session)
+        }
+    }
 }

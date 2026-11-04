@@ -5,6 +5,8 @@ import DrakkarTerminal
 if let status = Scenarios.answerRequest() {
     exit(status)
 }
+// The background program and the MCP servers share this binary, for Keychain and the bundle id of banners.
+BackgroundCommands.answerIfAsked()
 
 let app = NSApplication.shared
 let delegate = AppDelegate()

@@ -97,10 +97,17 @@ package struct AutomationEntry: Sendable, Hashable {
     package var status: AutomationStatus
     /// The folder's hash as read now, `nil` when part of it cannot be checked; a form gives it back to an edit.
     package var hash: String?
-    /// The tick in the list. Only a schedule looks at it: `Run now` works without.
+    /// The tick in the list.
+    ///
+    /// Only a schedule looks at it: `Run now` works without.
     package var isEnabled: Bool
     /// When the background program last started it, `nil` for never.
     package var lastRun: Date?
+    /// When the tick was set, `nil` without a tick or from before this was kept.
+    ///
+    /// A schedule fires for nothing earlier, so a tick after a long time does not start a run for a firing the
+    /// user turned off.
+    package var enabledAt: Date?
 
     package init(
         slug: String,
@@ -109,7 +116,8 @@ package struct AutomationEntry: Sendable, Hashable {
         status: AutomationStatus,
         hash: String?,
         isEnabled: Bool,
-        lastRun: Date?
+        lastRun: Date?,
+        enabledAt: Date? = nil
     ) {
         self.slug = slug
         self.folder = folder
@@ -118,6 +126,7 @@ package struct AutomationEntry: Sendable, Hashable {
         self.hash = hash
         self.isEnabled = isEnabled
         self.lastRun = lastRun
+        self.enabledAt = enabledAt
     }
 }
 

@@ -1,0 +1,171 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+/// The subcommands of the binary: the composition root of what runs without the app.
+///
+/// Nothing here touches AppKit, so they start in 0.01 s and never show in the Dock.
+enum BackgroundCommands {
+    /// Answers a subcommand on the command line and exits; returns at once for anything else.
+    static func answerIfAsked() {
+        switch AutomationCommand.parse(CommandLine.arguments) {
+        case .app:
+            return
+        case .invalid(let usage):
+            FileHandle.standardError.write(Data("\(usage)\n".utf8))
+            exit(64)
+        case .command(let command):
+            Task { exit(await run(command)) }
+            dispatchMain()
+        }
+    }
+
+    private static func run(_ command: AutomationCommand) async -> Int32 {
+        let environment = ProcessInfo.processInfo.environment
+        let folder = AppSupportFolder.current(environment: environment)
+        let keychain = SystemKeychain.connections(interaction: .refused)
+        let connections = ConnectionsConfig(folder: folder, keychain: keychain)
+        let processes = SystemProcessRunner()
+        // A closed agent must end a write with an error, not end this process.
+        signal(SIGPIPE) { _ in }
+        switch command {
+        case .scheduleRun:
+            return await scheduleRun(folder, connections, processes, environment)
+        case .mcpRun(let runID):
+            let server = AutomationMCPServer(
+                runID: runID,
+                folder: folder,
+                catalog: FileAutomationCatalog(folder: folder, watcher: SystemFileWatcher()),
+                connections: connections,
+                appIsRunning: { InstanceLock.isHeld(folder) },
+                wakeApp: { await wakeApp(processes, environment) },
+                settings: { await FileSettingsStore(folder: folder).load() },
+                serverVersion: version
+            )
+            await server.responder.serve(input: .standardInput, output: .standardOutput)
+            return 0
+        case .mcpLaunch(let connection):
+            return await launch(connection, connections, environment)
+        case .mcpSSH(let connection, let exec):
+            let ssh = SSHConnectionRunner(folder: folder, connections: connections, processes: processes)
+            if let exec { return await runForScript(ssh, connection: connection, command: exec) }
+            await ssh.responder(connection: connection, serverVersion: version)
+                .serve(input: .standardInput, output: .standardOutput)
+            return 0
+        }
+    }
+
+    private static func scheduleRun(
+        _ folder: AppSupportFolder,
+        _ connections: ConnectionsConfig,
+        _ processes: SystemProcessRunner,
+        _ environment: [String: String]
+    ) async -> Int32 {
+        let watcher = SystemFileWatcher()
+        let locator = LoginShellClaudeLocator(runner: processes)
+        let adapters = AgentAdapterSet([
+            ClaudeAdapter(
+                locator: locator,
+                writeHookFiles: { _ in throw PersistenceError.writeFailed(path: "", reason: "no panes here") },
+                statusLineCommand: { nil },
+                runner: processes
+            )
+        ])
+        let services = AutomationRunnerServices(
+            folder: folder,
+            catalog: FileAutomationCatalog(folder: folder, watcher: watcher),
+            schedule: FileAutomationScheduleStore(folder: folder),
+            adapters: adapters,
+            connections: connections,
+            processes: processes,
+            banners: banners(folder, processes, environment),
+            sleepGuard: SystemSleepGuard(),
+            leftBehind: SystemLeftBehindProcesses(),
+            allPIDs: { Set(SystemWorktreeOccupancy.allPIDs()) },
+            resolveEnvironment: AutomationRunnerServices.shellEnvironment(runner: processes, environment: environment),
+            appIsRunning: { InstanceLock.isHeld(folder) },
+            settings: { await FileSettingsStore(folder: folder).load() },
+            program: program
+        )
+        return await AutomationBackgroundProgram.run(services: services, watcher: watcher)
+    }
+
+    private static func launch(
+        _ connection: String,
+        _ connections: ConnectionsConfig,
+        _ environment: [String: String]
+    ) async -> Int32 {
+        let error: ConnectionLaunchError
+        do throws(ConnectionLaunchError) {
+            let prepared = try await ConnectionLaunchCommand(connections: connections)
+                .prepare(connection, environment: environment)
+            signal(SIGPIPE, SIG_DFL)
+            error = ConnectionLaunchCommand.become(prepared, connection: connection)
+        } catch let refusal {
+            error = refusal
+        }
+        FileHandle.standardError.write(Data("\(error)\n".utf8))
+        return 1
+    }
+
+    private static func runForScript(
+        _ ssh: SSHConnectionRunner,
+        connection: String,
+        command: String
+    ) async -> Int32 {
+        do throws(SSHExecError) {
+            let result = try await ssh.exec(connection: connection, command: command)
+            FileHandle.standardOutput.write(result.stdout)
+            FileHandle.standardError.write(result.stderr)
+            return result.status
+        } catch {
+            FileHandle.standardError.write(Data("\(error)\n".utf8))
+            return 255
+        }
+    }
+
+    /// Banners only from a `.app`: the notification center traps in a process without one.
+    private static func banners(
+        _ folder: AppSupportFolder,
+        _ processes: SystemProcessRunner,
+        _ environment: [String: String]
+    ) -> any AutomationBanners {
+        guard isFromApp, environment["DRAKKAR_HARNESS"] == nil else { return SilentAutomationBanners() }
+        let notifier = UserNotifier()
+        Task {
+            // A click that comes here while this copy lives: the app shows the item.
+            for await activation in notifier.activations {
+                guard let notice = activation.notice else { continue }
+                _ = try? AutomationRequestFolder(folder: folder).submit(.showItem(notice), now: Date())
+                await wakeApp(processes, environment, inBackground: false)
+            }
+        }
+        return NotifierAutomationBanners(notifier: notifier)
+    }
+
+    /// Starts the app without taking the screen, or with it for a click.
+    ///
+    /// A harness never starts the real app.
+    private static func wakeApp(
+        _ processes: SystemProcessRunner,
+        _ environment: [String: String],
+        inBackground: Bool = true
+    ) async {
+        guard isFromApp, environment["DRAKKAR_HARNESS"] == nil else { return }
+        let path = Bundle.main.bundleURL.path(percentEncoded: false)
+        let arguments = (inBackground ? ["-g"] : []) + [path]
+        _ = try? await processes.run(ProcessRequest(executable: "/usr/bin/open", arguments: arguments))
+    }
+
+    private static var isFromApp: Bool {
+        Bundle.main.bundleURL.pathExtension == "app"
+    }
+
+    private static var program: String {
+        Bundle.main.executableURL?.path(percentEncoded: false) ?? CommandLine.arguments[0]
+    }
+
+    private static var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+    }
+}

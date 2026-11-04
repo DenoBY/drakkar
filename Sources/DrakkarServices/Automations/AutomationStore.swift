@@ -348,7 +348,7 @@ package actor FileAutomationStore: AutomationStore {
 
     package func setEnabled(_ isEnabled: Bool, for id: UUID) throws(AutomationStoreError) {
         do throws(PersistenceError) {
-            try places.ticks.update { $0.set(isEnabled, for: id) }
+            try places.ticks.update { $0.set(isEnabled, for: id, at: Date()) }
         } catch {
             throw AutomationStoreError(error)
         }

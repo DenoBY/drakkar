@@ -1,3 +1,4 @@
+import DrakkarCore
 import Foundation
 
 /// The folder Drakkar keeps its own files in: settings, restore state, Claude Code hook settings.
@@ -11,6 +12,19 @@ package struct AppSupportFolder: Sendable, Hashable {
     /// `~/Library/Application Support/Drakkar`.
     package static func standard() -> AppSupportFolder {
         AppSupportFolder(url: URL.applicationSupportDirectory.appending(path: "Drakkar", directoryHint: .isDirectory))
+    }
+
+    /// The folder `DrakkarEnvironment.supportFolder` names, and the user's own without it.
+    package static func current(environment: [String: String]) -> AppSupportFolder {
+        guard let custom = environment[DrakkarEnvironment.supportFolder],
+            let url = URL(absolutePath: custom, isDirectory: true)
+        else { return .standard() }
+        return AppSupportFolder(url: url)
+    }
+
+    /// Whether this is the user's own folder, not one a test or a harness chose.
+    package var isStandard: Bool {
+        FilePaths.realPath(of: url) == FilePaths.realPath(of: Self.standard().url)
     }
 
     /// The URL of a file in the folder.
@@ -63,7 +77,12 @@ enum JSONFile {
     /// The data goes to a temporary file created with `permissions`, which `rename(2)` then puts in
     /// its place: `replaceItemAt` would give it the permissions of the file it replaces.
     ///
-    /// - Parameter temporaryFolder: Where the temporary file goes, on the same volume; `nil` for next to `url`.
+    /// - Parameters:
+    ///   - data: The new content.
+    ///   - url: The file.
+    ///   - permissions: Its mode.
+    ///   - temporaryFolder: Where the temporary file goes, on the same volume; `nil` for next to `url`.
+    /// - Throws: `PersistenceError.writeFailed`.
     static func write(
         _ data: Data,
         to url: URL,

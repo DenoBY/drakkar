@@ -1,0 +1,392 @@
+import DrakkarCore
+import Foundation
+import Synchronization
+import Testing
+
+@testable import DrakkarServices
+
+@Suite("The MCP server of a run")
+struct AutomationRunnerMCPTests {
+    /// A running automation with its server.
+    private final class Server: Sendable {
+        let fixture: AutomationRunnerFixture
+        let entry: AutomationEntry
+        let run: AutomationRun
+        let wakes = Mutex(0)
+        let settings = Mutex(Settings())
+
+        init(fixture: AutomationRunnerFixture, change: (inout Automation) -> Void = { _ in }) async throws {
+            self.fixture = fixture
+            entry = try await fixture.make(ticked: false, change: change)
+            run = AutomationRun(
+                id: UUID(),
+                automationID: try fixture.id(of: entry),
+                status: .running,
+                startedAt: fixture.clock.now,
+                sessionID: "session-1"
+            )
+            try fixture.runs.write(run)
+        }
+
+        var responder: MCPStdioResponder {
+            AutomationMCPServer(
+                runID: run.id,
+                folder: fixture.support,
+                catalog: fixture.catalog,
+                connections: fixture.connections,
+                appIsRunning: { [self] in fixture.isAppRunning },
+                wakeApp: { [self] in wakes.withLock { $0 += 1 } },
+                settings: { [self] in settings.withLock { $0 } },
+                now: { [self] in fixture.clock.now },
+                serverVersion: "1.2.3"
+            )
+            .responder
+        }
+
+        func send(_ method: String, _ params: JSONValue = [:]) async throws -> JSONValue {
+            let message: JSONValue = ["jsonrpc": "2.0", "id": 1, "method": .string(method), "params": params]
+            let answer = try #require(await responder.reply(to: try JSONEncoder().encode(message)))
+            return try JSONDecoder().decode(JSONValue.self, from: answer)
+        }
+
+        func call(_ tool: String, _ arguments: JSONValue) async throws -> (text: String, isError: Bool) {
+            let answer = try await send("tools/call", ["name": .string(tool), "arguments": arguments])
+            let result = try #require(answer["result"])
+            let text = try #require(result["content"]?.arrayValue?.first?["text"]?.stringValue)
+            return (text, result["isError"]?.boolValue == true)
+        }
+
+        func toolNames() async throws -> [String] {
+            let answer = try await send("tools/list")
+            return (answer["result"]?["tools"]?.arrayValue ?? []).compactMap { $0["name"]?.stringValue }
+        }
+    }
+
+    @Test("Its name makes drakkar.start_task its tool, as an automation names it")
+    func serverName() async throws {
+        let tool = try #require(AgentHeadlessTool(name: AutomationInboxTools.startTaskName))
+        #expect(tool == .mcp(server: AutomationInboxTools.serverName, tool: AutomationInboxTools.startTask))
+        let server = try await Server(fixture: try AutomationRunnerFixture())
+        let answer = try await server.send("initialize", ["protocolVersion": "2025-06-18"])
+        #expect(answer["result"]?["serverInfo"]?["name"]?.stringValue == AutomationInboxTools.serverName)
+        #expect(answer["result"]?["serverInfo"]?["version"]?.stringValue == "1.2.3")
+    }
+
+    @Test("Instructions name the connections turned off, only their names, and none when there are none")
+    func instructions() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let empty = try await Server(fixture: fixture) { $0.tools = [] }
+        #expect(try await empty.send("initialize")["result"]?["instructions"] == nil)
+
+        _ = try await fixture.connections.saveFromForm(
+            Connection(name: "logs", kind: .mcpStdio(MCPStdioServer(command: "logs-server"))),
+            replacing: nil
+        )
+        _ = try await fixture.connections.saveFromForm(
+            Connection(name: "jira", kind: .mcpHTTP(MCPHTTPServer(url: "https://jira.example/secret-part"))),
+            replacing: nil
+        )
+        _ = try await fixture.connections.saveFromForm(try Connection.secret(name: "PLAIN_SECRET"), replacing: nil)
+        let server = try await Server(fixture: fixture) { $0.tools = ["logs.search"] }
+        let text = try #require(try await server.send("initialize")["result"]?["instructions"]?.stringValue)
+        #expect(text.contains("jira"))
+        #expect(text.contains("missing_tools"))
+        #expect(!text.contains("logs"))
+        #expect(!text.contains("PLAIN_SECRET"))
+        #expect(!text.contains("secret-part"))
+    }
+
+    @Test("inbox_report writes an item the Inbox reads, with the run, the session and the missing tools")
+    func report() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let server = try await Server(fixture: fixture)
+        let answer = try await server.call(
+            AutomationInboxTools.report,
+            [
+                "title": "Errors in billing",
+                "body": "See below.",
+                "plan": [["title": "Fix the job", "detail": "It fails at 3am."], ["no": "title"]],
+                "missing_tools": ["jira"],
+            ]
+        )
+        #expect(!answer.isError)
+        let item = try #require(try fixture.items(of: server.entry).first)
+        #expect(item.runID == server.run.id)
+        #expect(item.sessionID == "session-1")
+        #expect(item.title == "Errors in billing")
+        #expect(item.body == "See below.")
+        #expect(item.missingTools == ["jira"])
+        #expect(
+            item.kind
+                == .report(plan: [InboxPlanPoint(title: "Fix the job", detail: "It fails at 3am.")], startedTasks: [])
+        )
+        #expect(fixture.runs.wasReported(server.run))
+        let result = try String(contentsOf: fixture.runs.resultFile(of: server.run), encoding: .utf8)
+        #expect(result.contains("Errors in billing"))
+    }
+
+    @Test("A digest is a digest; a report needs a title")
+    func digest() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let server = try await Server(fixture: fixture)
+        _ = try await server.call(AutomationInboxTools.report, ["title": "Quiet night", "kind": "digest"])
+        #expect(try fixture.items(of: server.entry).first?.kind == .digest)
+        #expect(try await server.call(AutomationInboxTools.report, ["body": "No title"]).isError)
+    }
+
+    @Test("inbox_ask writes a question with its options; no options is refused")
+    func ask() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let server = try await Server(fixture: fixture)
+        #expect(try await server.call(AutomationInboxTools.ask, ["title": "Which?", "options": []]).isError)
+        let answer = try await server.call(
+            AutomationInboxTools.ask,
+            [
+                "title": "Restart it?",
+                "context": "It hung twice.",
+                "options": [["label": "Yes", "outcome": "I restart it"], ["label": "No", "outcome": "I leave it"]],
+            ]
+        )
+        #expect(!answer.isError)
+        let item = try #require(try fixture.items(of: server.entry).first)
+        #expect(
+            item.kind
+                == .question(
+                    options: [
+                        InboxOption(label: "Yes", outcome: "I restart it"),
+                        InboxOption(label: "No", outcome: "I leave it"),
+                    ],
+                    answer: nil
+                )
+        )
+        #expect(item.body == "It hung twice.")
+    }
+
+    @Test("With Never a report stays in Runs and the agent is told; nothing goes to the Inbox")
+    func neverRule() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let server = try await Server(fixture: fixture) { $0.showInInbox = .never }
+        let answer = try await server.call(AutomationInboxTools.report, ["title": "Quiet"])
+        #expect(!answer.isError)
+        #expect(answer.text.contains("Runs"))
+        #expect(try fixture.items(of: server.entry).isEmpty)
+        #expect(fixture.runs.wasReported(server.run))
+    }
+
+    @Test("A run that ended takes no more reports")
+    func endedRun() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let server = try await Server(fixture: fixture)
+        var ended = server.run
+        ended.status = .done
+        try fixture.runs.write(ended)
+        #expect(try await server.call(AutomationInboxTools.report, ["title": "Late"]).isError)
+        #expect(try fixture.items(of: server.entry).isEmpty)
+    }
+
+    @Test("A tool outside the list is an error of the protocol; a notification gets no answer")
+    func protocolEdges() async throws {
+        let server = try await Server(fixture: try AutomationRunnerFixture())
+        let answer = try await server.send("tools/call", ["name": "merge_workspace"])
+        #expect(answer["error"] != nil)
+        let note = try JSONEncoder().encode(["jsonrpc": "2.0", "method": "notifications/initialized"] as JSONValue)
+        #expect(await server.responder.reply(to: note) == nil)
+    }
+
+    // MARK: - start_task
+
+    @Test("start_task with the tool off isn't listed and is refused, and no request is written")
+    func startTaskOff() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let server = try await Server(fixture: fixture)
+        #expect(try await server.toolNames() == [AutomationInboxTools.report, AutomationInboxTools.ask])
+        let answer = try await server.call(AutomationInboxTools.startTask, ["title": "Fix", "prompt": "Fix it"])
+        #expect(answer.isError)
+        #expect(answer.text.contains(AutomationInboxTools.startTaskName))
+        #expect(fixture.requests.pending().isEmpty)
+    }
+
+    @Test("start_task with the tool on writes a request and wakes a closed app, in Always but not While open")
+    func startTaskOn() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let server = try await Server(fixture: fixture) {
+            $0.tools = [AutomationInboxTools.startTaskName]
+            $0.projectPath = fixture.temp.url.path(percentEncoded: false)
+        }
+        #expect(try await server.toolNames().contains(AutomationInboxTools.startTask))
+
+        let answer = try await server.call(AutomationInboxTools.startTask, ["title": "Fix", "prompt": "Fix it"])
+        #expect(!answer.isError)
+        let request = try #require(fixture.requests.pending().first)
+        #expect(
+            request.action == .startTask(AutomationTaskRequest(runID: server.run.id, title: "Fix", prompt: "Fix it"))
+        )
+        #expect(!request.action.isForBackgroundProgram)
+        #expect(server.wakes.withLock { $0 } == 1)
+
+        try fixture.modes.write(.whileOpen)
+        _ = try await server.call(AutomationInboxTools.startTask, ["title": "More", "prompt": "More"])
+        #expect(server.wakes.withLock { $0 } == 1)
+
+        try fixture.modes.write(.always)
+        fixture.isAppRunning = true
+        _ = try await server.call(AutomationInboxTools.startTask, ["title": "More", "prompt": "More"])
+        #expect(server.wakes.withLock { $0 } == 1)
+    }
+
+    @Test("start_task respects the setting that lets agents create workspaces")
+    func startTaskSetting() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let server = try await Server(fixture: fixture) {
+            $0.tools = [AutomationInboxTools.startTaskName]
+            $0.projectPath = fixture.temp.url.path(percentEncoded: false)
+        }
+        server.settings.withLock { $0.agentsCanCreateWorkspaces = false }
+        #expect(try await server.call(AutomationInboxTools.startTask, ["title": "F", "prompt": "F"]).isError)
+        #expect(fixture.requests.pending().isEmpty)
+    }
+
+    private func check(
+        _ fixture: AutomationRunnerFixture,
+        _ run: UUID,
+        canCreateWorkspaces: Bool = true
+    ) async -> AutomationTaskCheck {
+        await AutomationTaskChecker(folder: fixture.support, catalog: fixture.catalog).check(
+            AutomationTaskRequest(runID: run, title: "Fix", prompt: "Fix it"),
+            canCreateWorkspaces: canCreateWorkspaces,
+            now: fixture.clock.now
+        )
+    }
+
+    @Test("A request to start a task with the tool off is refused, whoever wrote it")
+    func taskCheckToolOff() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let server = try await Server(fixture: fixture)
+        guard case .refused(let reason) = await check(fixture, server.run.id) else {
+            Issue.record("The tool is off")
+            return
+        }
+        #expect(reason.contains(AutomationInboxTools.startTaskName))
+    }
+
+    @Test("A request is checked: run, Allow, project, setting; an ended run only for a while")
+    func taskChecks() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let project = fixture.temp.url.path(percentEncoded: false)
+        let server = try await Server(fixture: fixture) {
+            $0.tools = [AutomationInboxTools.startTaskName]
+            $0.projectPath = project
+        }
+        guard case .accepted(_, let path) = await check(fixture, server.run.id) else {
+            Issue.record("A live run with the tool on is accepted")
+            return
+        }
+        #expect(path == project)
+
+        guard case .refused = await check(fixture, UUID()) else {
+            Issue.record("No such run")
+            return
+        }
+        guard case .refused = await check(fixture, server.run.id, canCreateWorkspaces: false) else {
+            Issue.record("Agents can't create workspaces")
+            return
+        }
+
+        var ended = server.run
+        ended.status = .done
+        ended.finishedAt = fixture.clock.now
+        try fixture.runs.write(ended)
+        guard case .accepted = await check(fixture, server.run.id) else {
+            Issue.record("The app needs time to start after the run's last step")
+            return
+        }
+        fixture.clock.move(by: AutomationTaskChecker.graceAfterRun + 1)
+        guard case .refused = await check(fixture, server.run.id) else {
+            Issue.record("Long after the run")
+            return
+        }
+
+        fixture.clock.move(by: -(AutomationTaskChecker.graceAfterRun + 1))
+        try fixture.changeOutside(server.entry)
+        guard case .refused(let reason) = await check(fixture, server.run.id) else {
+            Issue.record("Changed: waits for Allow")
+            return
+        }
+        #expect(reason.contains("Allow"))
+    }
+
+    @Test("A report made through the server during a run ends as an Inbox item with the run's numbers")
+    func wholeRun() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make()
+        let id = try fixture.id(of: entry)
+        let support = fixture.support
+        let catalog = fixture.catalog
+        let connections = fixture.connections
+        let runs = fixture.runs
+        let session = UUID().uuidString
+        fixture.agent.plan { _, events in
+            events.yield(.started(sessionID: session))
+            let run = try #require(runs.running().first { $0.automationID == id })
+            let responder = AutomationMCPServer(
+                runID: run.id,
+                folder: support,
+                catalog: catalog,
+                connections: connections,
+                appIsRunning: { false },
+                wakeApp: {},
+                settings: { Settings() },
+                serverVersion: "1"
+            )
+            .responder
+            let call: JSONValue = [
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": ["name": "inbox_report", "arguments": ["title": "Found it"]],
+            ]
+            _ = await responder.reply(to: try JSONEncoder().encode(call))
+            events.yield(
+                .finished(
+                    AgentHeadlessResult(
+                        sessionID: session,
+                        isError: false,
+                        permissionDenials: ["logs.search"],
+                        tokens: AutomationTokens(input: 1, output: 2),
+                        exitStatus: 0
+                    )
+                )
+            )
+        }
+        let runner = fixture.runner()
+        await fixture.tickUntilFiring(runner)
+        await runner.waitForRuns()
+        let item = try #require(try fixture.items(of: entry).first)
+        #expect(item.title == "Found it")
+        #expect(item.sessionID == session)
+        #expect(item.deniedTools == ["logs.search"])
+        #expect(item.tokens?.total == 3)
+        #expect(item.durationSeconds != nil)
+        #expect(item.reasonRows.first?.text == "Agent wasn't allowed to use logs.search")
+        #expect(try fixture.records(of: entry).first?.summary == "report in Inbox")
+        #expect(fixture.banners.banners.first?.notice == item.id)
+    }
+
+    @Test("Messages travel as lines over pipes, and the server ends when the agent closes them")
+    func stdioLines() async throws {
+        let server = try await Server(fixture: try AutomationRunnerFixture())
+        let input = Pipe()
+        let output = Pipe()
+        let responder = server.responder
+        let serving = Task {
+            await responder.serve(input: input.fileHandleForReading, output: output.fileHandleForWriting)
+        }
+        let list: JSONValue = ["jsonrpc": "2.0", "id": 7, "method": "tools/list"]
+        try input.fileHandleForWriting.write(contentsOf: try JSONEncoder().encode(list) + Data([0x0A]))
+        try input.fileHandleForWriting.close()
+        await serving.value
+        try output.fileHandleForWriting.close()
+        let printed = try output.fileHandleForReading.readToEnd() ?? Data()
+        let answer = try JSONDecoder().decode(JSONValue.self, from: printed)
+        #expect(answer["id"]?.intValue == 7)
+        #expect(answer["result"]?["tools"]?.arrayValue?.count == 2)
+    }
+}

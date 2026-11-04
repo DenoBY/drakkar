@@ -609,10 +609,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `~/Library/Application Support/Drakkar`, or `DRAKKAR_SUPPORT_DIR` for test runs that must not
     /// touch the real settings and saved windows.
     private static func supportFolder() -> AppSupportFolder {
-        guard let custom = ProcessInfo.processInfo.environment["DRAKKAR_SUPPORT_DIR"],
-            let url = URL(absolutePath: custom, isDirectory: true)
-        else { return .standard() }
-        return AppSupportFolder(url: url)
+        .current(environment: ProcessInfo.processInfo.environment)
     }
 
     private func followDockBadge(_ store: AppStore) {

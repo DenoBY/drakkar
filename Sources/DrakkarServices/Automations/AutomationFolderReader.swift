@@ -51,7 +51,8 @@ struct AutomationFolderReader: Sendable {
                     status: status(of: scan, allowed: allowed, holdsPermission: holdsPermission),
                     hash: scan.hash,
                     isEnabled: id.map(ticks.contains) == true && !duplicates.contains(scan.slug),
-                    lastRun: id.flatMap { times[$0].lastRun }
+                    lastRun: id.flatMap { times[$0].lastRun },
+                    enabledAt: id.flatMap(ticks.moment(of:))
                 ),
                 contents: scan.contents,
                 holdsPermission: holdsPermission

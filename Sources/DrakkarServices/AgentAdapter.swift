@@ -45,11 +45,22 @@ package protocol AgentAdapter: Sendable {
     /// - Returns: What it does as it runs, up to `.finished`. It fails with ``AgentHeadlessRefusal`` before the
     ///   agent starts, or with `ProcessError`, `.timedOut` included.
     func runHeadless(_ request: AgentHeadlessRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error>
+
+    /// Removes what the agent keeps of one session of a run without a terminal, when its record goes.
+    ///
+    /// - Parameters:
+    ///   - sessionID: The session, as ``AgentHeadlessResult/sessionID`` named it.
+    ///   - folder: The folder the run started in.
+    ///   - environment: The environment the run had, which can say where the agent keeps its files.
+    func removeHeadlessSession(_ sessionID: String, ranIn folder: URL, environment: [String: String]) async
 }
 
 extension AgentAdapter {
     /// An agent without a status line has no line of the user's either.
     package func ownStatusLine() async -> String? { nil }
+
+    /// An agent that keeps nothing per session has nothing to remove.
+    package func removeHeadlessSession(_ sessionID: String, ranIn folder: URL, environment: [String: String]) async {}
 }
 
 /// The agent adapters of a launch, by kind.

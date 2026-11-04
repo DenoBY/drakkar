@@ -81,7 +81,9 @@ struct AutomationApprovals: Codable, Sendable {
     }
 
     var version = 1
-    /// By the automation's id in lowercase. One version each: an older one does not become allowed by coming back.
+    /// By the automation's id in lowercase.
+    ///
+    /// One version each: an older one does not become allowed by coming back.
     var approved: [String: Allowed] = [:]
 
     subscript(id: UUID) -> Allowed? {
@@ -95,17 +97,34 @@ struct AutomationTicks: Codable, Sendable {
     var version = 1
     /// The ticked automations by id in lowercase, sorted; one not listed, a new one included, is unticked.
     var enabled: [String] = []
+    /// When each ticked automation got its tick, by id in lowercase: a schedule counts firings from no earlier.
+    var tickedAt: [String: Date]?
+
+    private enum CodingKeys: String, CodingKey {
+        case version, enabled
+        case tickedAt = "ticked_at"
+    }
 
     func contains(_ id: UUID) -> Bool {
         enabled.contains(id.uuidString.lowercased())
     }
 
-    mutating func set(_ isEnabled: Bool, for id: UUID) {
+    /// When `id` got its tick; `nil` when it has none or has it from before this was kept.
+    func moment(of id: UUID) -> Date? {
+        tickedAt?[id.uuidString.lowercased()]
+    }
+
+    mutating func set(_ isEnabled: Bool, for id: UUID, at now: Date) {
         let key = id.uuidString.lowercased()
+        let wasEnabled = enabled.contains(key)
         enabled.removeAll { $0 == key }
         if isEnabled {
             enabled.append(key)
             enabled.sort()
+            // A second save of the same tick must not put off a firing that is already due.
+            if !wasEnabled { tickedAt = (tickedAt ?? [:]).merging([key: now]) { _, new in new } }
+        } else {
+            tickedAt?[key] = nil
         }
     }
 }

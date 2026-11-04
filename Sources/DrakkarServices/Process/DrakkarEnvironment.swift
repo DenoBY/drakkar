@@ -10,4 +10,8 @@ package enum DrakkarEnvironment {
     /// Set while a status line proxy runs the user's own command, so a user's line that is the proxy
     /// cannot call itself.
     package static let statusLineNested = "DRAKKAR_STATUS_LINE_NESTED"
+    /// A data folder other than the user's, for runs that must not touch the real settings and saved windows.
+    package static let supportFolder = "DRAKKAR_SUPPORT_DIR"
+    /// Id of the automation run a process belongs to, which finds what a crashed run left behind.
+    package static let automationRun = "DRAKKAR_AUTOMATION_RUN"
 }

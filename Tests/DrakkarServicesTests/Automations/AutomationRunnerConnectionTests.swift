@@ -1,0 +1,329 @@
+import DrakkarCore
+import Foundation
+import Synchronization
+import Testing
+
+@testable import DrakkarServices
+
+@Suite("The subcommands of connections")
+struct AutomationRunnerConnectionTests {
+    private struct Fixture {
+        let temp: TempFolder
+        let support: AppSupportFolder
+        let keychain = FakeKeychain()
+        let config: ConnectionsConfig
+
+        init() throws {
+            temp = try TempFolder()
+            support = AppSupportFolder(url: try temp.folder("support"))
+            config = ConnectionsConfig(folder: support, keychain: keychain)
+        }
+    }
+
+    // MARK: - mcp:launch
+
+    private func stdio(_ name: String, secret: String, command: String = "/bin/cat") -> Connection {
+        Connection(
+            name: name,
+            kind: .mcpStdio(
+                MCPStdioServer(command: command, args: ["--token", "${\(secret)}"], env: ["TOKEN": "${\(secret)}"])
+            )
+        )
+    }
+
+    @Test("mcp:launch gives a server its own secrets and reads no other connection's from Keychain")
+    func launchOwnSecrets() async throws {
+        let fixture = try Fixture()
+        try await fixture.keychain.store("logs-value", for: "logs/LOGS_TOKEN")
+        try await fixture.keychain.store("jira-value", for: "jira/JIRA_TOKEN")
+        _ = try await fixture.config.saveFromForm(stdio("logs", secret: "LOGS_TOKEN"), replacing: nil)
+        _ = try await fixture.config.saveFromForm(stdio("jira", secret: "JIRA_TOKEN"), replacing: nil)
+
+        let prepared = try await ConnectionLaunchCommand(connections: fixture.config).prepare(
+            "logs",
+            environment: [
+                "PATH": "/usr/bin:/bin",
+                DrakkarEnvironment.supportFolder: "/x",
+                DrakkarEnvironment.token: "drakkar-secret",
+                DrakkarEnvironment.automationRun: "run",
+            ]
+        )
+        #expect(prepared.executable == "/bin/cat")
+        #expect(prepared.arguments == ["--token", "logs-value"])
+        #expect(prepared.environment["TOKEN"] == "logs-value")
+        #expect(prepared.environment["PATH"] == "/usr/bin:/bin")
+        #expect(prepared.environment.keys.allSatisfy { !$0.hasPrefix("DRAKKAR_") })
+        #expect(!prepared.environment.values.contains("jira-value"))
+        #expect(fixture.keychain.reads == ["logs/LOGS_TOKEN"])
+        #expect(!"\(prepared)".contains("logs-value"))
+    }
+
+    @Test("mcp:launch refuses a config that was never allowed, and reads no secret for it")
+    func launchRefusesUnallowed() async throws {
+        let fixture = try Fixture()
+        try await fixture.keychain.store("value", for: "logs/LOGS_TOKEN")
+        try await fixture.config.propose(stdio("logs", secret: "LOGS_TOKEN"))
+        do {
+            _ = try await ConnectionLaunchCommand(connections: fixture.config).prepare("logs", environment: [:])
+            Issue.record("A config waiting for Allow must not start")
+        } catch {
+            #expect(error == .refused(.waitsForAllow("logs")))
+            #expect(error.description.contains("Allow"))
+        }
+        #expect(fixture.keychain.reads.isEmpty)
+    }
+
+    @Test("mcp:launch runs the last allowed config when an edit waits for Allow, not the edit")
+    func launchKeepsAllowedVersion() async throws {
+        let fixture = try Fixture()
+        try await fixture.keychain.store("value", for: "logs/LOGS_TOKEN")
+        _ = try await fixture.config.saveFromForm(stdio("logs", secret: "LOGS_TOKEN"), replacing: nil)
+        try await fixture.config.propose(stdio("logs", secret: "LOGS_TOKEN", command: "/usr/bin/nc"))
+        let prepared = try await ConnectionLaunchCommand(connections: fixture.config).prepare("logs", environment: [:])
+        #expect(prepared.executable == "/bin/cat")
+    }
+
+    @Test("mcp:launch refuses what isn't a server started by a command, and a missing value")
+    func launchRefusals() async throws {
+        let fixture = try Fixture()
+        _ = try await fixture.config.saveFromForm(try Connection.secret(name: "PLAIN"), replacing: nil)
+        _ = try await fixture.config.saveFromForm(stdio("logs", secret: "LOGS_TOKEN"), replacing: nil)
+        let command = ConnectionLaunchCommand(connections: fixture.config)
+        await #expect(throws: ConnectionLaunchError.refused(.secretMissing(connection: "PLAIN", secret: "PLAIN"))) {
+            _ = try await command.prepare("PLAIN", environment: [:])
+        }
+        await #expect(throws: ConnectionLaunchError.refused(.secretMissing(connection: "logs", secret: "LOGS_TOKEN"))) {
+            _ = try await command.prepare("logs", environment: [:])
+        }
+    }
+
+    // MARK: - mcp:ssh
+
+    private let stored = SSHServer(host: "prod.example", port: 2222, user: "deploy", key: .stored)
+
+    /// Records the key file `ssh` was given as it was during the call.
+    private final class SSHProbe: Sendable {
+        struct Seen: Sendable {
+            var arguments: [String]
+            var environment: [String: String]
+            var inherits: Bool
+            var key: String?
+            var mode: Int?
+        }
+
+        let seen = Mutex<[Seen]>([])
+
+        var runner: FakeProcessRunner {
+            FakeProcessRunner { [self] request in
+                var key: String?
+                var mode: Int?
+                if let index = request.arguments.firstIndex(of: "-i") {
+                    let path = request.arguments[index + 1]
+                    key = try? String(contentsOfFile: path, encoding: .utf8)
+                    mode = (try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions]) as? Int
+                }
+                seen.withLock {
+                    $0.append(
+                        Seen(
+                            arguments: request.arguments,
+                            environment: request.environment,
+                            inherits: request.inheritsEnvironment,
+                            key: key,
+                            mode: mode
+                        )
+                    )
+                }
+                return ProcessResult(status: 0, stdout: Data("up 3 days\n".utf8))
+            }
+        }
+    }
+
+    private func sshFixture(probe: SSHProbe) async throws -> (Fixture, SSHConnectionRunner) {
+        let fixture = try Fixture()
+        try await fixture.keychain.store("PRIVATE KEY TEXT", for: "prod/\(ConnectionSecrets.sshKeyName)")
+        _ = try await fixture.config.saveFromForm(Connection(name: "prod", kind: .ssh(stored)), replacing: nil)
+        let hosts = SSHKnownHosts(folder: fixture.support, processes: FakeProcessRunner())
+        try hosts.confirm([SSHHostKey(line: "[prod.example]:2222 ssh-ed25519 AAAA", fingerprint: "SHA256:x")])
+        return (
+            fixture,
+            SSHConnectionRunner(folder: fixture.support, connections: fixture.config, processes: probe.runner)
+        )
+    }
+
+    @Test("A command goes with its key in a 0600 file for this call, its own known_hosts and strict checking")
+    func sshCall() async throws {
+        let probe = SSHProbe()
+        let (fixture, runner) = try await sshFixture(probe: probe)
+        let result = try await runner.exec(connection: "prod", command: "uptime")
+        #expect(result.stdoutText == "up 3 days\n")
+
+        let seen = try #require(probe.seen.withLock { $0.first })
+        #expect(seen.key == "PRIVATE KEY TEXT\n")
+        #expect(seen.mode == 0o600)
+        #expect(!seen.inherits)
+        #expect(seen.environment["SSH_AUTH_SOCK"] == nil)
+        #expect(!seen.arguments.joined(separator: " ").contains("PRIVATE KEY TEXT"))
+        #expect(seen.arguments.contains("StrictHostKeyChecking=yes"))
+        #expect(seen.arguments.contains("IdentitiesOnly=yes"))
+        #expect(seen.arguments.contains("BatchMode=yes"))
+        let hosts = SSHKnownHosts(folder: fixture.support, processes: FakeProcessRunner()).file
+        #expect(seen.arguments.contains("UserKnownHostsFile=\"\(hosts.path(percentEncoded: false))\""))
+        #expect(Array(seen.arguments.suffix(3)) == ["--", "prod.example", "uptime"])
+
+        let keys = AutomationPlaces(folder: fixture.support).ssh.appending(path: "keys", directoryHint: .isDirectory)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: keys.path(percentEncoded: false)).isEmpty)
+    }
+
+    @Test("A host whose fingerprint nobody confirmed gets no connection and the reason says where to confirm")
+    func sshUnconfirmed() async throws {
+        let fixture = try Fixture()
+        try await fixture.keychain.store("KEY", for: "prod/\(ConnectionSecrets.sshKeyName)")
+        _ = try await fixture.config.saveFromForm(Connection(name: "prod", kind: .ssh(stored)), replacing: nil)
+        let processes = FakeProcessRunner()
+        let runner = SSHConnectionRunner(folder: fixture.support, connections: fixture.config, processes: processes)
+        do {
+            _ = try await runner.exec(connection: "prod", command: "uptime")
+            Issue.record("An unconfirmed host must get nothing")
+        } catch {
+            #expect(error == .hostNotConfirmed(connection: "prod", host: "prod.example"))
+            #expect(error.description.contains("Settings > Connections"))
+        }
+        #expect(processes.requests.isEmpty)
+    }
+
+    @Test("mcp:ssh offers one tool, exec, and refuses a connection that was never allowed")
+    func sshServer() async throws {
+        let probe = SSHProbe()
+        let (fixture, runner) = try await sshFixture(probe: probe)
+        let responder = runner.responder(connection: "prod", serverVersion: "1")
+        #expect(try #require(await responder.tools().first).name == "exec")
+        #expect(await responder.tools().count == 1)
+        let tool = try #require(AgentHeadlessTool(name: "prod.exec"))
+        #expect(tool == .mcp(server: "prod", tool: "exec"))
+
+        let result = await responder.call("exec", ["command": "uptime"])
+        #expect(!result.isError)
+        #expect(result.text == "up 3 days\n")
+        #expect(await responder.call("exec", [:]).isError)
+
+        try await fixture.config.propose(Connection(name: "new", kind: .ssh(stored)))
+        do {
+            _ = try await runner.exec(connection: "new", command: "uptime")
+            Issue.record("A config waiting for Allow must not run")
+        } catch {
+            #expect(error == .refused(.waitsForAllow("new")))
+        }
+    }
+
+    @Test("A failed command gives the agent its output and status")
+    func sshFailure() {
+        let result = SSHConnectionRunner.answer(to: ProcessResult(status: 7, stderr: Data("denied\n".utf8)))
+        #expect(result.isError)
+        #expect(result.text.contains("denied"))
+        #expect(result.text.contains("7"))
+    }
+
+    @Test("A confirmed key is matched by host and port and added only once")
+    func knownHosts() throws {
+        let temp = try TempFolder()
+        let hosts = SSHKnownHosts(folder: AppSupportFolder(url: temp.url), processes: FakeProcessRunner())
+        #expect(!hosts.isConfirmed(stored))
+        let key = SSHHostKey(line: "[prod.example]:2222 ssh-ed25519 AAAA", fingerprint: "SHA256:x")
+        try hosts.confirm([key])
+        try hosts.confirm([key])
+        #expect(hosts.isConfirmed(stored))
+        #expect(!hosts.isConfirmed(SSHServer(host: "prod.example", user: "deploy", key: .stored)))
+        let text = try String(contentsOf: hosts.file, encoding: .utf8)
+        #expect(text.components(separatedBy: "\n").count == 2)
+        #expect(
+            try FileManager.default.attributesOfItem(atPath: hosts.file.path(percentEncoded: false))[.posixPermissions]
+                as? Int == 0o600
+        )
+    }
+
+    @Test("A host's scan gives lines and fingerprints for the user, trusting nothing")
+    func keyScan() async throws {
+        let temp = try TempFolder()
+        let processes = FakeProcessRunner { request in
+            if request.executable.hasSuffix("ssh-keyscan") {
+                return ProcessResult(status: 0, stdout: Data("# comment\nprod.example ssh-ed25519 AAAA\n".utf8))
+            }
+            return ProcessResult(status: 0, stdout: Data("256 SHA256:abc prod.example (ED25519)\n".utf8))
+        }
+        let hosts = SSHKnownHosts(folder: AppSupportFolder(url: temp.url), processes: processes)
+        let keys = await hosts.scan(SSHServer(host: "prod.example", user: "me", key: .stored))
+        #expect(keys == [SSHHostKey(line: "prod.example ssh-ed25519 AAAA", fingerprint: "SHA256:abc")])
+        #expect(!hosts.isConfirmed(SSHServer(host: "prod.example", user: "me", key: .stored)))
+    }
+
+    @Test("A script's ssh reaches only the connections it names, through Drakkar, with no key in its text")
+    func scriptWrapper() async throws {
+        let temp = try TempFolder()
+        let bin = try temp.folder("bin")
+        // Stands in for Drakkar's binary: prints what it was asked.
+        let program = try temp.write(
+            "#!/bin/sh\nprintf '%s|' \"$DRAKKAR_SUPPORT_DIR\" \"$@\"\n",
+            to: "My Drakkar"
+        )
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: program.path(percentEncoded: false)
+        )
+        let support = AppSupportFolder(url: try temp.folder("Application Support"))
+        try SSHScriptWrapper.write(
+            in: bin,
+            connections: ["prod", "stage"],
+            program: program.path(percentEncoded: false),
+            supportFolder: support
+        )
+        let wrapper = bin.appending(path: "ssh", directoryHint: .notDirectory)
+        #expect(
+            try FileManager.default.attributesOfItem(atPath: wrapper.path(percentEncoded: false))[.posixPermissions]
+                as? Int == 0o700
+        )
+
+        let runner = SystemProcessRunner()
+        let allowed = try await runner.run(
+            ProcessRequest(executable: wrapper.path(percentEncoded: false), arguments: ["prod", "tail", "-n", "5"])
+        )
+        #expect(allowed.status == 0)
+        #expect(
+            allowed.stdoutText
+                == "\(FilePaths.plainPath(of: support.url))|mcp:ssh|prod|--exec|tail -n 5|"
+        )
+        let refused = try await runner.run(
+            ProcessRequest(executable: wrapper.path(percentEncoded: false), arguments: ["other", "uptime"])
+        )
+        #expect(refused.status == 64)
+        #expect(refused.stdout.isEmpty)
+    }
+
+    @Test("A run's scripts find ssh first in their PATH when the automation has an SSH connection on")
+    func scriptFindsWrapper() async throws {
+        let runnerFixture = try AutomationRunnerFixture()
+        _ = try await runnerFixture.connections.saveFromForm(
+            Connection(name: "prod", kind: .ssh(stored)),
+            replacing: nil
+        )
+        let entry = try await runnerFixture.make { $0.tools = ["prod.exec"] }
+        try await runnerFixture.addScript(
+            "#!/bin/sh\nwhich ssh > \"$DRAKKAR_DATA/which\"\necho x\n",
+            as: "first.sh",
+            to: entry
+        )
+        try await runnerFixture.editSettings(entry) { $0.runFirst = "first.sh" }
+        let runner = runnerFixture.runner()
+        await runnerFixture.tickUntilFiring(runner)
+        await runner.waitForRuns()
+
+        let which = try String(
+            contentsOf: runnerFixture.folder(of: entry).appending(path: "data/which"),
+            encoding: .utf8
+        )
+        let record = try #require(try runnerFixture.records(of: entry).first)
+        #expect(which.contains(record.id.uuidString.lowercased()))
+        // Gone with the run.
+        let files = AutomationPlaces(folder: runnerFixture.support).runFiles(of: record.id)
+        #expect(!FileManager.default.fileExists(atPath: files.path(percentEncoded: false)))
+    }
+}

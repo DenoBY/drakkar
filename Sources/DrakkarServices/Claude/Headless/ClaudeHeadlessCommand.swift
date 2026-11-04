@@ -140,8 +140,6 @@ enum ClaudeHeadlessCommand {
 enum ClaudeHeadlessEnvironment {
     /// Variables of a surrounding session that ``ClaudeAgent/sessionVariables`` does not name.
     private static let surroundingSession: Set<String> = ["CLAUDE_EFFORT", "AI_AGENT"]
-    /// Words that mark the name of a variable holding a secret, by convention.
-    private static let secretWords = ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "API_KEY", "APIKEY", "CREDENTIAL"]
     /// What `claude` signs in with, which it needs whatever the name says.
     private static let signInPrefixes = ["ANTHROPIC_", "AWS_"]
     private static let signInNames: Set<String> = ["CLAUDE_CODE_OAUTH_TOKEN", "GOOGLE_APPLICATION_CREDENTIALS"]
@@ -171,7 +169,6 @@ enum ClaudeHeadlessEnvironment {
 
     private static func holdsSecret(_ name: String) -> Bool {
         if signInNames.contains(name) || signInPrefixes.contains(where: { name.hasPrefix($0) }) { return false }
-        let upper = name.uppercased()
-        return upper.hasSuffix("_KEY") || secretWords.contains { upper.contains($0) }
+        return SecretVariableName.matches(name)
     }
 }
