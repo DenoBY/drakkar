@@ -37,8 +37,14 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
                 trailing: self.model.footerPath,
                 leadingViews: self.runningLinks.views(model: self.model)
             )
-            // The notices sit above the footers of the pages with a tree: Delete and History stay in reach.
-            let hasFooter = [.flows, .automations, .connections].contains(self.model.page)
+            // The notices sit above the footer of a page that shows one: Delete and History stay in reach.
+            let hasFooter =
+                switch self.model.page {
+                case .flows: true
+                case .automations: self.model.automationsPage.selection != nil
+                case .connections: !self.model.app.connections.snapshot.entries.isEmpty
+                default: false
+                }
             host?.noticeLift = hasFooter ? FlowsSettingsMetrics.footerHeight : 0
         }
         let presenter = NoticePresenter(store: model.app, hooks: nil, window: window)
