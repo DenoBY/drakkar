@@ -369,8 +369,35 @@ final class AutomationToolBroker {
             last["result"] = .string(String(text.prefix(Self.resultLimit)))
             if text.count > Self.resultLimit { last["result_cut"] = true }
         }
+        last.merge(planFields(of: run)) { _, new in new }
         object["last_run"] = .object(last)
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(object)))
+    }
+
+    /// What `automation_result` tells of the plan `run` reported; nothing when it has none.
+    private func planFields(of run: AutomationRun) -> [String: JSONValue] {
+        let plan = (app?.inbox.items ?? []).filter { $0.runID == run.id }.flatMap(\.planPoints)
+        guard !plan.isEmpty else { return [:] }
+        let (points, isCut) = Self.planJSON(plan)
+        return isCut ? ["plan": .array(points), "plan_cut": true] : ["plan": .array(points)]
+    }
+
+    /// The points of a run's plan, as many as fit in ``resultLimit``.
+    private static func planJSON(_ plan: [InboxPlanPoint]) -> (points: [JSONValue], isCut: Bool) {
+        var points: [JSONValue] = []
+        var used = 0
+        for point in plan {
+            let fields: [(String, String?)] = [
+                ("title", point.title), ("group", point.group), ("severity", point.severity?.rawValue),
+                ("state", point.state), ("tag", point.tag), ("summary", point.summary),
+                ("solution", point.solution), ("detail", point.detail),
+            ]
+            let present = fields.compactMap { key, value in value.map { (key, $0) } }
+            used += present.reduce(0) { $0 + $1.1.count }
+            if used > resultLimit { return (points, true) }
+            points.append(.object(Dictionary(uniqueKeysWithValues: present.map { ($0.0, JSONValue.string($0.1)) })))
+        }
+        return (points, false)
     }
 
     // MARK: - Connections

@@ -34,7 +34,8 @@ enum InboxScenario {
             + "to an agent; an answer resumes the stand-in claude; the reason row leads to Tools; Continue in terminal "
             + "runs the session with its run's flags and a config outside the run files; Esc goes to the agent; "
             + "Archive asks about a busy agent and ends an idle one quietly; a banner's click with no project window "
-            + "opens the last project and the Inbox"
+            + "opens the last project and the Inbox; a report of problems shows cards whose Details opens in place and "
+            + "whose Start agent puts a workspace on them, while a report with a plain plan stays as it was"
     ) { s in
         let run = try await InboxRun.start(s)
         try await emptyScreens(run)
@@ -45,6 +46,9 @@ enum InboxScenario {
         try await noProject(run)
         try await question(run)
         try await otherCards(run)
+        try await problemCards(run)
+        try await problemNoProject(run)
+        try await oldPlanStays(run)
         try await terminal(run)
         try await archiveSession(run)
         try await sessionEnds(run)
@@ -384,6 +388,239 @@ enum InboxScenario {
         }
     }
 
+    // MARK: - Problems
+
+    private static func problemCards(_ run: InboxRun) async throws {
+        let (s, window, project) = (run.s, run.window, run.project)
+        try await run.addProblemReports()
+        try await s.step("The reports came: their rows are in the list") {
+        } expect: {
+            _ = try run.row(InboxSample.Title.problems)
+            _ = try run.row(InboxSample.Title.problemsNoProject)
+        }
+        let report = try await run.selectRow(InboxSample.Title.problems)
+        try await s.step("The problems show as cards: counts, what has no group first, urgent first, one page of text")
+        {
+        } expect: {
+            _ = try s.ui.label("Urgent: 2 · Normal: 3", in: window)
+            let cards = try run.problemCards()
+            try s.check(cards.count == 5, "5 cards", got: "\(cards.count)")
+            let first = try s.found(cards.first, "the first card")
+            _ = try s.ui.label(InboxSample.urgentProblem, in: window, inside: first)
+            _ = try s.ui.label("export", in: window, inside: first)
+            let pages = try run.pages()
+            try s.check(pages == 1, "the page of the body alone", got: "\(pages) pages")
+            try s.check(try run.isCardSettled(), "the card's text laid out", got: "hidden")
+            let page = try s.found(try run.pageViews().first, "the page of the body")
+            let shape = await run.shape(of: page)
+            try ScenarioCheckFailure.requireEqual(shape.breaks, 2, "the line breaks of the body")
+            try ScenarioCheckFailure.requireEqual(shape.code, 0, "the code blocks of the body")
+        }
+        await s.shot("inbox-problems", of: window)
+        try await s.step("Scroll the card down: the other groups") {
+            try s.user.scroll(at: try run.pointOverCard(), by: NSSize(width: 0, height: 300), in: window)
+        } expect: {
+            let top = try run.cardScroll().documentVisibleRect.minY
+            try s.check(top > 0, "the card scrolled", got: "\(top)")
+            _ = try s.ui.label("PAYMENTS", in: window)
+        }
+        await s.shot("inbox-problems-scrolled", of: window)
+        let firstCard = try run.problemCard(InboxSample.urgentProblem)
+        var top: CGFloat = 0
+        var closedHeight: CGFloat = 0
+        try await s.step("Click Details of the card on show: its analysis opens in place, the scroll stays") {
+            let details = try s.ui.button("Details", in: window, inside: firstCard)
+            try UIProbe.revealWhole(details, "Details")
+            top = try run.cardScroll().documentVisibleRect.minY
+            closedHeight = firstCard.frame.height
+            try s.user.press(details)
+        } expect: {
+            let pages = try run.pages()
+            try s.check(pages == 2, "a page for the open Details", got: "\(pages) pages")
+            try s.check(firstCard.frame.height > closedHeight + 20, "the card grown", got: "\(firstCard.frame)")
+            let now = try run.cardScroll().documentVisibleRect.minY
+            try ScenarioCheckFailure.requireEqual(now, top, "the scroll")
+            let page = try s.found(try run.pageViews().last, "the page of the analysis")
+            let shape = await run.shape(of: page)
+            try ScenarioCheckFailure.requireEqual(shape.breaks, 1, "the line break of the analysis")
+            try ScenarioCheckFailure.requireEqual(shape.code, 1, "the fenced code of the analysis")
+        }
+        await s.shot("inbox-problem-details", of: window)
+        try await s.step("Click Details again: it closes, its page goes, the scroll stays") {
+            try s.user.press(try s.ui.button("Details", in: window, inside: firstCard))
+        } expect: {
+            let pages = try run.pages()
+            try s.check(pages == 1, "the page of the body alone", got: "\(pages) pages")
+            try ScenarioCheckFailure.requireEqual(firstCard.frame.height, closedHeight, "the card's height")
+            let now = try run.cardScroll().documentVisibleRect.minY
+            try ScenarioCheckFailure.requireEqual(now, top, "the scroll")
+        }
+        let workspaces = project.workspaces.count
+        func plan() throws -> [InboxPlanPoint] {
+            guard case .report(let plan, _)? = run.inbox.item(report.id)?.kind else {
+                throw ScenarioCheckFailure(expected: "the report", actual: "gone")
+            }
+            return plan
+        }
+        try await s.step("Double-click Start agent on the urgent card: one workspace on it", within: .seconds(30)) {
+            let card = try run.problemCard("The payment webhook loses an event after a 429")
+            let start = try s.ui.button("Start agent", in: window, inside: card)
+            try s.user.press(start)
+            try s.user.press(start)
+        } expect: {
+            let taken = try plan().first { $0.title.hasPrefix("The payment webhook") }?.taken
+            try s.check(taken?.workspace != nil, "the point names its workspace", got: "\(String(describing: taken))")
+            let card = try run.problemCard("The payment webhook loses an event after a 429")
+            _ = try s.ui.button("Go to workspace", in: window, inside: card)
+            _ = try s.ui.button("Details", in: window, inside: card)
+            try s.check(
+                (try? s.ui.button("Start agent", in: window, inside: card)) == nil,
+                "its buttons gone",
+                got: "still there"
+            )
+            let name = try s.ui.label("The payment webhook loses an event after a 429", in: window, inside: card)
+            try ScenarioCheckFailure.requireEqual(
+                (name as? TextLabel)?.color,
+                Theme.Color.textBody,
+                "the title's colour, no longer urgent"
+            )
+            try s.check(
+                UIProbe.subtree(card).allSatisfy { !($0 is SelectableText) },
+                "summary and solution gone",
+                got: "still there"
+            )
+            _ = try s.ui.label("Urgent: 2 · Normal: 3", in: window)
+        }
+        await s.shot("inbox-problem-started", of: window)
+        try await s.step("Click Add to Backlog on the next card: a task, no second agent") {
+            let card = try run.problemCard("Currency rate asked for on every invoice")
+            try s.user.press(try s.ui.button("Add to Backlog", in: window, inside: card))
+        } expect: {
+            let card = try run.problemCard("Currency rate asked for on every invoice")
+            _ = try s.ui.label("In billing backlog", in: window, inside: card)
+            try s.check(
+                project.workspaces.count == workspaces + 1,
+                "a single workspace, for the double click too",
+                got: "\(project.workspaces.count - workspaces)"
+            )
+            let edges = try [
+                InboxSample.urgentProblem, "The payment webhook loses an event after a 429",
+                "Currency rate asked for on every invoice",
+            ]
+            .map { title in
+                let details = try s.ui.button("Details", in: window, inside: try run.problemCard(title))
+                return details.convert(details.bounds, to: nil).maxX
+            }
+            try s.check(Set(edges).count == 1, "Details at one edge, taken or not", got: "\(edges)")
+        }
+        await s.shot("inbox-problem-backlog", of: window)
+        try await s.step("Click Undo: the card can be taken again") {
+            let card = try run.problemCard("Currency rate asked for on every invoice")
+            try s.user.press(try s.ui.button("Undo", in: window, inside: card))
+        } expect: {
+            let card = try run.problemCard("Currency rate asked for on every invoice")
+            _ = try s.ui.button("Add to Backlog", in: window, inside: card)
+            try s.check(
+                UIProbe.subtree(card).contains { $0 is SelectableText },
+                "summary and solution back",
+                got: "gone"
+            )
+        }
+        try await refusedAtItsCard(run)
+    }
+
+    /// A failing `post-checkout` hook refuses the worktree: the refusal stands on the card that was clicked, and goes
+    /// once taking it works.
+    private static func refusedAtItsCard(_ run: InboxRun) async throws {
+        let (s, window, project) = (run.s, run.window, run.project)
+        let title = "Currency rate asked for on every invoice"
+        let hook = try await s.prepare("billing gets a post-checkout hook that fails") {
+            let hooks = URL(
+                filePath: try await s.disk.git(
+                    ["rev-parse", "--path-format=absolute", "--git-path", "hooks"],
+                    in: run.repo
+                )
+            )
+            try FileManager.default.createDirectory(at: hooks, withIntermediateDirectories: true)
+            let hook = hooks.appending(path: "post-checkout")
+            try Data("#!/bin/sh\necho 'post-checkout: refused' >&2\nexit 1\n".utf8).write(to: hook)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o755],
+                ofItemAtPath: hook.path(percentEncoded: false)
+            )
+            return hook
+        }
+        let workspaces = project.workspaces.count
+        try await s.step("Click Start agent on a card: the refusal stands on that card", within: .seconds(30)) {
+            let card = try run.problemCard(title)
+            try s.user.press(try s.ui.button("Start agent", in: window, inside: card))
+        } expect: {
+            let card = try run.problemCard(title)
+            let line = UIProbe.subtree(card).first { $0 is InboxRefusalLine }
+            let shown = try s.found(line, "the refusal on the card")
+            try s.check(UIProbe.isOnScreen(shown), "the refusal on screen", got: "out of sight")
+            try s.check(project.workspaces.count == workspaces, "no workspace made", got: "\(project.workspaces.count)")
+            _ = try s.ui.button("Start agent", in: window, inside: card)
+        }
+        await s.shot("inbox-problem-refused", of: window)
+        try await s.prepare("The hook goes away") {
+            try FileManager.default.removeItem(at: hook)
+        }
+        try await s.step("Click Start agent again: it works and the refusal goes", within: .seconds(30)) {
+            let card = try run.problemCard(title)
+            try s.user.press(try s.ui.button("Start agent", in: window, inside: card))
+        } expect: {
+            let card = try run.problemCard(title)
+            _ = try s.ui.button("Go to workspace", in: window, inside: card)
+            let line = UIProbe.subtree(card).first { $0 is InboxRefusalLine }
+            try s.check(line == nil, "no refusal left", got: "still there")
+        }
+    }
+
+    private static func problemNoProject(_ run: InboxRun) async throws {
+        let (s, window, project) = (run.s, run.window, run.project)
+        _ = try await run.selectRow(InboxSample.Title.problemsNoProject)
+        let backlog = try s.found(project.rootBacklog, "the backlog of billing")
+        let before = backlog.tasks.count
+        try await s.step("Click Add to Backlog of a card with no project: the same menu asks") {
+            try s.user.press(try s.ui.button("Add to Backlog", in: window))
+        } expect: {
+            let billing = run.texts(of: try s.ui.menuItem("billing", in: window))
+            try s.check(billing.contains("suggested"), "billing marked suggested", got: "\(billing)")
+            try s.check(backlog.tasks.count == before, "nothing added yet", got: "\(backlog.tasks.count)")
+        }
+        await s.shot("inbox-problem-project-menu", of: window)
+        try await s.step("Choose billing: the task has the title and the analysis") {
+            try s.user.press(try s.ui.menuItem("billing", in: window))
+        } expect: {
+            try s.check(backlog.tasks.count == before + 1, "the task added", got: "\(backlog.tasks.count)")
+            let task = backlog.tasks.first { $0.title == "VAT field is missing on the invoice form" }
+            try ScenarioCheckFailure.requireEqual(task?.body, "#billing-dev · Anna", "the task's text")
+            _ = try s.ui.label("In billing backlog", in: window)
+        }
+    }
+
+    private static func oldPlanStays(_ run: InboxRun) async throws {
+        let (s, window) = (run.s, run.window)
+        _ = try await run.selectRow(InboxSample.Title.repositories)
+        try await s.step("A report with a plain plan is as it was: its rows, buttons in their order, no counts") {
+        } expect: {
+            _ = try s.ui.label("PLAN", in: window)
+            _ = try s.ui.label("A competitor now charges less for the same plan.", in: window)
+            try s.check(try run.problemCards().isEmpty, "no cards of problems", got: "some")
+            try s.check((try? s.ui.button("Details", in: window)) == nil, "no Details", got: "Details")
+            let labels = s.ui.views(in: window).compactMap { $0 as? NSTextField }
+            let counts = labels.filter { $0.stringValue.hasPrefix("Urgent:") || $0.stringValue.hasPrefix("Normal:") }
+            try s.check(counts.isEmpty, "no counts", got: "\(counts.map(\.stringValue))")
+            let add = try s.ui.button("Add to Backlog", in: window)
+            let start = try s.ui.button("Start agent", in: window)
+            let addX = add.convert(add.bounds, to: nil).minX
+            let startX = start.convert(start.bounds, to: nil).minX
+            try s.check(addX < startX, "Add to Backlog before Start agent", got: "\(addX) and \(startX)")
+        }
+        await s.shot("inbox-plain-plan", of: window)
+    }
+
     // MARK: - The terminal
 
     private static func terminal(_ run: InboxRun) async throws {
@@ -619,6 +856,66 @@ private struct InboxRun {
             for item in items { try folder.write(item) }
             await inbox.reload()
         }
+    }
+
+    func addProblemReports() async throws {
+        try await s.prepare("The background program left two reports of problems") {
+            let folder = InboxFolder(folder: try s.found(inbox.supportFolder, "the data folder"))
+            let now = Date()
+            try folder.write(InboxSample.problemsReport(morning: morningID, project: repoPath, now: now))
+            try folder.write(InboxSample.problemNoProject(chats: chatsID, now: now))
+            await inbox.reload()
+        }
+    }
+
+    /// The scroll view of the card on show.
+    func cardScroll() throws(ScenarioCheckFailure) -> NSScrollView {
+        let card = s.ui.views(in: window).first { $0 is InboxCardView }
+        return try s.found(card?.enclosingScrollView, "the scroll view of the card")
+    }
+
+    /// The point in the window over the card's scroll view, for the wheel.
+    func pointOverCard() throws(ScenarioCheckFailure) -> NSPoint {
+        let scroll = try cardScroll()
+        let frame = scroll.convert(scroll.bounds, to: nil)
+        return NSPoint(x: frame.midX, y: frame.midY)
+    }
+
+    /// The problems on the card, in or out of sight, from the top down.
+    func problemCards() throws(ScenarioCheckFailure) -> [InboxProblemCard] {
+        guard let card = try cardScroll().documentView else { return [] }
+        return UIProbe.subtree(card).compactMap { $0 as? InboxProblemCard }
+    }
+
+    /// The card of the problem titled `title`.
+    func problemCard(_ title: String) throws(ScenarioCheckFailure) -> InboxProblemCard {
+        let found = try problemCards().first { card in
+            UIProbe.subtree(card).contains { ($0 as? NSTextField)?.stringValue == title }
+        }
+        return try s.found(found, "the card “\(title)”")
+    }
+
+    /// The pages of Markdown the card holds, in or out of sight, the body's first.
+    func pageViews() throws(ScenarioCheckFailure) -> [MarkdownPreviewView] {
+        guard let card = try cardScroll().documentView else { return [] }
+        return UIProbe.subtree(card).compactMap { $0 as? MarkdownPreviewView }
+    }
+
+    /// How many pages of Markdown the card holds.
+    func pages() throws(ScenarioCheckFailure) -> Int {
+        try pageViews().count
+    }
+
+    /// Whether the card is on show at its full opacity, its page's height known.
+    func isCardSettled() throws(ScenarioCheckFailure) -> Bool {
+        (try cardScroll().documentView?.alphaValue ?? 0) == 1
+    }
+
+    /// The line breaks and code blocks of what `page` shows, -1 while it can't tell: a snapshot of a page proves nothing.
+    func shape(of page: MarkdownPreviewView) async -> (breaks: Int, code: Int) {
+        let breaks = await page.evaluate("return document.querySelectorAll('#md-root br').length", [:])
+        let code = await page.evaluate("return document.querySelectorAll('#md-root pre').length", [:])
+        return ((breaks as? NSNumber)?.intValue ?? -1, (code as? NSNumber)?.intValue ?? -1)
     }
 
     /// What the labels inside `view` read.

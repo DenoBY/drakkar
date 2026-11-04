@@ -34,6 +34,15 @@ package struct MarkdownLocation: Sendable, Hashable {
     }
 }
 
+/// How the renderer reads the lines of its text.
+package enum MarkdownLines: Sendable {
+    /// By CommonMark, as a file is written: a single line break is a space, an indented line after a blank one is code.
+    case commonMark
+    /// As an agent's text is written, line by line: a single line break stays one, an indented line is text with
+    /// its indent gone. Code in fences stays code.
+    case asWritten
+}
+
 /// Turns Markdown (CommonMark with GitHub's tables, task lists and strikethrough) into the
 /// preview's HTML.
 ///
@@ -47,11 +56,13 @@ package enum MarkdownHTML {
     ///   - text: The Markdown source.
     ///   - location: Where the file lives in its copy.
     ///   - options: What to link besides the links the text writes; none for a file of Files.
+    ///   - lines: How to read its lines.
     /// - Returns: The page.
     package static func render(
         _ text: String,
         at location: MarkdownLocation,
-        options: MarkdownLinkOptions = []
+        options: MarkdownLinkOptions = [],
+        lines: MarkdownLines = .commonMark
     ) -> MarkdownPage {
         let lineCount = text.reduce(into: 1) { count, character in
             if character == "\n" || character == "\r\n" { count += 1 }
@@ -59,10 +70,53 @@ package enum MarkdownHTML {
         guard !text.allSatisfy(\.isWhitespace) else {
             return MarkdownPage(html: "", lineCount: lineCount, isEmpty: true)
         }
-        let document = Document(parsing: text, options: [.disableSmartOpts])
+        let document: Document
         var writer = MarkdownHTMLWriter(location: location, options: options)
+        switch lines {
+        case .commonMark:
+            document = Document(parsing: text, options: [.disableSmartOpts])
+        case .asWritten:
+            document = documentWithoutIndentedCode(text)
+            writer.softBreak = "<br>\n"
+        }
         writer.blocks(of: document)
         return MarkdownPage(html: writer.html, lineCount: lineCount, isEmpty: false)
+    }
+
+    /// Parses `text`, taking the indent off the lines CommonMark would read as code.
+    private static func documentWithoutIndentedCode(_ text: String) -> Document {
+        let document = Document(parsing: text, options: [.disableSmartOpts])
+        var lines = text.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }
+            .map(String.init)
+        var changed = false
+        func look(in parent: any Markup) {
+            for child in parent.children {
+                guard let code = child as? CodeBlock else {
+                    look(in: child)
+                    continue
+                }
+                guard let range = code.range, !isFenced(range, in: lines) else { continue }
+                // cmark's column stands after the code's own indent of 4: what is before that is the blocks around it.
+                let around = max(0, range.lowerBound.column - 5)
+                let last = min(range.upperBound.line - 1, lines.count - 1)
+                for line in stride(from: range.lowerBound.line - 1, through: last, by: 1) {
+                    let text = lines[line]
+                    let start =
+                        text.utf8.index(text.startIndex, offsetBy: around, limitedBy: text.endIndex) ?? text.endIndex
+                    lines[line] = String(text[..<start]) + text[start...].drop { $0 == " " || $0 == "\t" }
+                }
+                changed = true
+            }
+        }
+        look(in: document)
+        return changed ? Document(parsing: lines.joined(separator: "\n"), options: [.disableSmartOpts]) : document
+    }
+
+    /// Whether the code block at `range` starts with a fence, not with an indent.
+    private static func isFenced(_ range: SourceRange, in lines: [String]) -> Bool {
+        guard lines.indices.contains(range.lowerBound.line - 1) else { return true }
+        let start = lines[range.lowerBound.line - 1].utf8.dropFirst(range.lowerBound.column - 1)
+        return start.starts(with: "```".utf8) || start.starts(with: "~~~".utf8)
     }
 
     /// Escapes text for HTML content and attribute values.
@@ -101,6 +155,8 @@ private struct MarkdownHTMLWriter {
     let location: MarkdownLocation
     let options: MarkdownLinkOptions
     var html = ""
+    /// What a single line break of the text becomes.
+    var softBreak = "\n"
     private var slugs: [String: Int] = [:]
     private var columnAlignments: [Table.ColumnAlignment?] = []
     private var existingFiles: Set<String>?
@@ -283,7 +339,7 @@ private struct MarkdownHTMLWriter {
         case is LineBreak:
             html += "<br>\n"
         case is SoftBreak:
-            html += "\n"
+            html += softBreak
         default:
             inlines(of: markup)
         }

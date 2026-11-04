@@ -36,6 +36,11 @@ package enum AutomationMCPTools {
         + "version runs until the user clicks Allow in Settings › Automations. You, the agent, can't allow it: name "
         + "where to allow it and stop; run it when the user comes back to you."
 
+    private static let reportNote =
+        " When you, the agent, write the prompt, don't set a format for problems inside `body`: a run reports through "
+        + "inbox_report, where each problem is a `plan` point with `group`, `severity`, `state`, `tag`, `summary`, "
+        + "`solution` and `detail`, and `body` is only the overall conclusion."
+
     private static let automationProperty: JSONValue = [
         "type": "string",
         "description": "The automation's folder or name, as automation_list shows it.",
@@ -53,7 +58,8 @@ package enum AutomationMCPTools {
                 description: "Create or change a Drakkar automation: a prompt that an agent runs on a schedule or by "
                     + "hand, leaving its result in the Inbox. Without `automation` it creates one; with it, fields you "
                     + "leave out stay as they are and null clears an optional one. An automation is a folder with "
-                    + "skills/<name>/SKILL.md and any scripts: `files` writes them." + allowNote + onlyWhenAsked,
+                    + "skills/<name>/SKILL.md and any scripts: `files` writes them." + reportNote + allowNote
+                    + onlyWhenAsked,
                 inputSchema: saveSchema(inScratch: inScratch)
             ),
             MCPTool(
@@ -77,8 +83,8 @@ package enum AutomationMCPTools {
             ),
             MCPTool(
                 name: automationResult,
-                description: "Read how an automation's last run went: status, when, what it reported, why it failed, "
-                    + "and the tools it was refused; and whether a run is under way.",
+                description: "Read how an automation's last run went: status, when, what it reported with the points "
+                    + "of its plan, why it failed, and the tools it was refused; and whether a run is under way.",
                 inputSchema: [
                     "type": "object",
                     "properties": ["automation": automationProperty],

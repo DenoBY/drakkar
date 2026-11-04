@@ -216,8 +216,43 @@ package struct AutomationMCPServer: Sendable {
     /// - Returns: The tool; a point of its plan can suggest a project only when the user has to choose one.
     private static func reportTool(names: [String]?) -> MCPTool {
         var point: [String: JSONValue] = [
-            "title": ["type": "string"],
-            "detail": ["type": "string"],
+            "title": ["type": "string", "description": "The problem or the step, in one line."],
+            "detail": [
+                "type": "string",
+                "description": .string(
+                    "The full analysis, in Markdown: what you saw and where, what to do, how to check it. Always fill "
+                        + "it in: an agent started on this point gets only `title` and `detail`, so it must be enough "
+                        + "to work from."
+                ),
+            ],
+            "group": [
+                "type": "string",
+                "description": .string(
+                    "The name of the group this problem belongs to, such as a service or an area. "
+                        + "Groups show in the order they first appear."
+                ),
+            ],
+            "severity": [
+                "type": "string",
+                "enum": .array(InboxPlanPoint.Severity.allCases.map { .string($0.rawValue) }),
+                "description": .string(
+                    "`urgent` only for what can't be put off, such as harm going on right now; "
+                        + "`normal`, the default, for everything else."
+                ),
+            ],
+            "state": [
+                "type": "string",
+                "description": "How it stands, in a few words: `happening now`, `3 times overnight`.",
+            ],
+            "tag": ["type": "string", "description": "A short label of what it concerns: `code`, `server`."],
+            "summary": [
+                "type": "string",
+                "description": "What is wrong, in 1 or 2 sentences. Bold, `code` and links work here.",
+            ],
+            "solution": [
+                "type": "string",
+                "description": "What to do about it, in one sentence. Bold, `code` and links work here.",
+            ],
             "repositories": [
                 "type": "array",
                 "items": ["type": "string"],
@@ -236,15 +271,28 @@ package struct AutomationMCPServer: Sendable {
             name: AutomationInboxTools.report,
             description:
                 "Report to the user. Call it for any result the user should see, once you have it. "
-                + "If you have nothing to tell the user, end without calling it.",
+                + "If you have nothing to tell the user, end without calling it. "
+                + "Give each problem you found a `plan` point of its own and fill in that point's fields, rather than "
+                + "writing the problems out in `body`: the user reads, starts and sorts them one by one.",
             inputSchema: [
                 "type": "object",
                 "properties": [
                     "title": ["type": "string", "description": "One line that says what you found."],
-                    "body": ["type": "string", "description": "The details, in Markdown."],
+                    "body": [
+                        "type": "string",
+                        "description": .string(
+                            "Your overall conclusion, in Markdown. Don't repeat the problems of `plan` here. "
+                                + "A line break stays a line break."
+                        ),
+                    ],
                     "plan": [
                         "type": "array",
-                        "description": "Things to do next, each of which the user can send to an agent or the backlog.",
+                        "description": .string(
+                            "The problems you found and the things to do next, each of which the user can "
+                                + "send to an agent or the backlog. A point with any of `group`, `severity`, `state`, "
+                                + "`tag`, `summary` or `solution` shows as a card of a problem; one with `title` and "
+                                + "`detail` alone shows as a plain step."
+                        ),
                         "items": ["type": "object", "properties": .object(point), "required": ["title"]],
                     ],
                     "kind": [
@@ -341,13 +389,29 @@ package struct AutomationMCPServer: Sendable {
     private func report(_ arguments: [String: JSONValue], run: AutomationRun, automation: Automation) -> MCPToolResult {
         guard let title = Self.text(arguments["title"]) else { return .error("title is required.") }
         let body = arguments["body"]?.stringValue ?? ""
-        let plan = (arguments["plan"]?.arrayValue ?? []).compactMap { point -> InboxPlanPoint? in
-            guard let title = Self.text(point["title"]) else { return nil }
-            return InboxPlanPoint(
-                title: title,
-                detail: point["detail"]?.stringValue,
-                suggestedProject: Self.text(point["suggested_project"]),
-                repositories: (point["repositories"]?.arrayValue ?? []).compactMap(Self.text)
+        var plan: [InboxPlanPoint] = []
+        for point in arguments["plan"]?.arrayValue ?? [] {
+            guard let title = Self.text(point["title"]) else { continue }
+            var severity: InboxPlanPoint.Severity?
+            if let value = point["severity"], value != .null {
+                guard let known = value.stringValue.flatMap(InboxPlanPoint.Severity.init(rawValue:)) else {
+                    return .error("severity of “\(title)” must be urgent or normal.")
+                }
+                severity = known
+            }
+            plan.append(
+                InboxPlanPoint(
+                    title: title,
+                    detail: point["detail"]?.stringValue,
+                    suggestedProject: Self.text(point["suggested_project"]),
+                    repositories: (point["repositories"]?.arrayValue ?? []).compactMap(Self.text),
+                    group: Self.text(point["group"]),
+                    severity: severity,
+                    state: Self.text(point["state"]),
+                    tag: Self.text(point["tag"]),
+                    summary: Self.text(point["summary"]),
+                    solution: Self.text(point["solution"])
+                )
             )
         }
         let isDigest = arguments["kind"]?.stringValue == "digest"

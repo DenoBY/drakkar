@@ -15,7 +15,31 @@ enum InboxSample {
         static let archived = "Nothing unusual in the logs"
         static let repositories = "Higher prices on 2 pages"
         static let connectionDeleted = "Can’t run: connection tracker deleted"
+        static let problems = "5 problems in the night logs"
+        static let problemsNoProject = "A problem from the chats"
     }
+
+    /// The urgent problem listed first in ``problemsReport(morning:project:now:)``.
+    static let urgentProblem = "500 on /invoices/export for customers with no card"
+    /// The text of the report, in lines and with an indent, as an agent writes one: 2 breaks and no code.
+    static let problemsBody = """
+        Five new problems overnight.
+        Two of them hurt customers right now:
+
+            invoice export is down,
+            and paid invoices stay pending.
+        """
+    /// The analysis of ``urgentProblem``, in lines and with a fence.
+    static let urgentAnalysis = """
+        **Where:** `InvoiceExporter.php:88` reads `$invoice->customer->name` with no check for null.
+        41 errors since 02:10, on 6 accounts.
+
+        ```
+        curl -s localhost:8000/invoices/export
+        ```
+
+        Check that export no longer fails on the account `acme-eu`.
+        """
 
     /// The model of the automation with a project, which a session goes on with.
     static let model = "sample-model"
@@ -45,6 +69,102 @@ enum InboxSample {
         4. [A faster JSON parser in Rust](https://example.com/news/4): the author answers questions.
         5. [Why we left our monorepo](https://example.com/news/5): the comments disagree.
         """
+
+    /// A report whose plan is problems, a plain step among them; `body` keeps the lines of an agent's text.
+    static func problemsReport(morning: UUID, project: String, now: Date) -> InboxItem {
+        InboxItem(
+            id: UUID(),
+            automationID: morning,
+            automationName: "Morning logs",
+            projectPath: project,
+            sessionID: UUID().uuidString.lowercased(),
+            createdAt: now,
+            title: Title.problems,
+            body: problemsBody,
+            kind: .report(
+                plan: [
+                    InboxPlanPoint(
+                        title: "Update the runbook of the night checks",
+                        detail: "What to do on new errors."
+                    ),
+                    InboxPlanPoint(
+                        title: "Currency rate asked for on every invoice",
+                        detail: "`InvoiceTotals::convert()`. The limit of the plan is 3,000 a day.",
+                        group: "Payments",
+                        severity: .normal,
+                        state: "all the time",
+                        tag: "rates",
+                        summary: "The night export makes 2,400 identical requests to the rates service.",
+                        solution: "Cache the rate for a day."
+                    ),
+                    InboxPlanPoint(
+                        title: "The payment webhook loses an event after a 429",
+                        detail: "`PaymentWebhookController.handle()` only writes the rate limit to its log.",
+                        group: "Payments",
+                        severity: .urgent,
+                        state: "12 times overnight",
+                        tag: "webhook",
+                        summary: "After a `429` the event is dropped with no retry. **Paid invoices** stay `pending`.",
+                        solution: "Keep the event and retry with a growing pause."
+                    ),
+                    InboxPlanPoint(
+                        title: "CSV loses the leading zeros of an invoice number",
+                        detail: "`CsvExporter::row()` turns the number into a number.",
+                        group: "Export",
+                        severity: .normal,
+                        state: "since last week",
+                        tag: "export",
+                        summary: "Numbers such as `00412` arrive as `412`, and accounting can't find the invoices.",
+                        solution: "Write the number as text."
+                    ),
+                    InboxPlanPoint(
+                        title: urgentProblem,
+                        detail: urgentAnalysis,
+                        severity: .urgent,
+                        state: "41 times since 02:10",
+                        tag: "export",
+                        summary: "`InvoiceExporter` reads a customer that is gone. **Invoice export is down** for "
+                            + "everyone with a deleted customer.",
+                        solution: "Skip invoices with no customer and list them at the end of the export."
+                    ),
+                    InboxPlanPoint(
+                        title: "Health-check warning fills the log",
+                        group: "Export",
+                        summary: "The check writes a `warning` on a normal answer. No harm, only noise.",
+                        solution: "Lower the entry to `debug`."
+                    ),
+                ],
+                startedTasks: []
+            ),
+            durationSeconds: 278,
+            tokens: AutomationTokens(input: 26000, output: 5200)
+        )
+    }
+
+    /// A problem in a report with no project, whose buttons ask for one.
+    static func problemNoProject(chats: UUID, now: Date) -> InboxItem {
+        InboxItem(
+            id: UUID(),
+            automationID: chats,
+            automationName: "Chat requests",
+            sessionID: UUID().uuidString.lowercased(),
+            createdAt: now.addingTimeInterval(-60),
+            title: Title.problemsNoProject,
+            body: "One request in the chats today.",
+            kind: .report(
+                plan: [
+                    InboxPlanPoint(
+                        title: "VAT field is missing on the invoice form",
+                        detail: "#billing-dev · Anna",
+                        suggestedProject: "billing",
+                        summary: "Client X can't enter its VAT number.",
+                        solution: "Add the field."
+                    )
+                ],
+                startedTasks: []
+            )
+        )
+    }
 
     /// The results, newest first, of the two automations.
     ///

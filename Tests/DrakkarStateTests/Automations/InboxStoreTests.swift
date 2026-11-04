@@ -555,6 +555,64 @@ struct InboxStoreTests {
         #expect(await eventually { tab.agentPane?.command?.command?.contains("Fix the 500") == true })
     }
 
+    @Test("A problem goes to the agent and the backlog as its title and detail, like any point")
+    func problemTakesTitleAndDetail() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let root = fixture.harness.root
+        let problem = InboxPlanPoint(
+            title: "MySQL is open",
+            detail: "The full analysis",
+            severity: .urgent,
+            summary: "The short summary",
+            solution: "The one solution"
+        )
+        let report = try fixture.item(
+            .report(plan: [problem, problem], startedTasks: []),
+            projectPath: root.path(percentEncoded: false)
+        )
+        await fixture.inbox.reload()
+
+        try await fixture.inbox.addToBacklog(report.id, point: 0)
+        let task = try #require(fixture.app.backlog(atRoot: root).backlog.tasks.first)
+        #expect(task.title == "MySQL is open")
+        #expect(task.body == "The full analysis")
+
+        try await fixture.inbox.startAgent(report.id, point: 1)
+        let project = try #require(fixture.app.project(at: root))
+        let tab = try #require(project.workspaces.first.flatMap(project.tab(for:)))
+        #expect(await eventually { tab.agentPane?.command?.command?.contains("The full analysis") == true })
+        let command = tab.agentPane?.command?.command ?? ""
+        #expect(command.contains("MySQL is open"))
+        #expect(!command.contains("The short summary"))
+        #expect(!command.contains("The one solution"))
+        #expect(fixture.inbox.pointsBeingTaken.isEmpty)
+    }
+
+    @Test("A second click while a point is being taken makes no second workspace or task")
+    func secondClickWhileTaking() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let root = fixture.harness.root
+        let plan = [InboxPlanPoint(title: "Fix the 500", detail: "On export"), InboxPlanPoint(title: "Retry")]
+        let report = try fixture.item(
+            .report(plan: plan, startedTasks: []),
+            projectPath: root.path(percentEncoded: false)
+        )
+        await fixture.inbox.reload()
+
+        async let first: Void = fixture.inbox.startAgent(report.id, point: 0)
+        async let second: Void = fixture.inbox.startAgent(report.id, point: 0)
+        _ = try await (first, second)
+        let project = try #require(fixture.app.project(at: root))
+        #expect(project.workspaces.count == 1)
+
+        async let task: Void = fixture.inbox.addToBacklog(report.id, point: 1)
+        async let again: Void = fixture.inbox.addToBacklog(report.id, point: 1)
+        _ = try await (task, again)
+        #expect(fixture.app.backlog(atRoot: root).backlog.tasks.map(\.title) == ["Retry"])
+    }
+
     // MARK: - Lists and marks
 
     @Test("The chip shows with a second source; the filter works in both lists; its menu has Any and No project")

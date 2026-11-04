@@ -23,6 +23,18 @@ extension InboxStore {
         }
     }
 
+    /// Runs `work` on the point unless that is under way already, as a second click during the first would do it twice.
+    private func takingPoint(
+        _ index: Int,
+        of id: UUID,
+        _ work: () async throws(InboxActionError) -> Void
+    ) async throws(InboxActionError) {
+        let ref = InboxPointRef(item: id, point: index)
+        guard pointsBeingTaken.insert(ref).inserted else { return }
+        defer { pointsBeingTaken.remove(ref) }
+        try await work()
+    }
+
     /// `Add to Backlog`: a task in the project's backlog; no agent starts.
     ///
     /// - Parameters:
@@ -33,19 +45,22 @@ extension InboxStore {
     package func addToBacklog(_ id: UUID, point index: Int, project: URL? = nil) async throws(InboxActionError) {
         guard let item = item(id), let app else { throw .noSuchPoint }
         let point = try point(index, of: item)
+        guard point.taken == nil else { return }
         let root = try root(for: item, chosen: project)
-        let backlog = app.backlog(atRoot: root)
-        await backlog.load()
-        do throws(BacklogError) {
-            let task = try backlog.add(title: point.title, body: point.detail ?? "")
-            let taken = InboxPlanPoint.Taken(
-                project: projectName(atPath: root.path(percentEncoded: false)),
-                backlogTask: task.number,
-                projectPath: root.path(percentEncoded: false)
-            )
-            setTaken(taken, point: index, of: id)
-        } catch {
-            throw .refused(reason: "Couldn't add it to the backlog: \(error)")
+        try await takingPoint(index, of: id) { () async throws(InboxActionError) in
+            let backlog = app.backlog(atRoot: root)
+            await backlog.load()
+            do throws(BacklogError) {
+                let task = try backlog.add(title: point.title, body: point.detail ?? "")
+                let taken = InboxPlanPoint.Taken(
+                    project: projectName(atPath: root.path(percentEncoded: false)),
+                    backlogTask: task.number,
+                    projectPath: root.path(percentEncoded: false)
+                )
+                setTaken(taken, point: index, of: id)
+            } catch {
+                throw .refused(reason: "Couldn't add it to the backlog: \(error)")
+            }
         }
     }
 
@@ -57,13 +72,15 @@ extension InboxStore {
         guard let taken = try point(index, of: item).taken, let number = taken.backlogTask,
             let path = taken.projectPath
         else { throw .noSuchPoint }
-        let backlog = app.backlog(atRoot: URL(filePath: path, directoryHint: .isDirectory))
-        await backlog.load()
-        do throws(BacklogError) {
-            _ = try backlog.delete(number)
-            setTaken(nil, point: index, of: id)
-        } catch {
-            throw .refused(reason: "Couldn't take it out of the backlog: \(error)")
+        try await takingPoint(index, of: id) { () async throws(InboxActionError) in
+            let backlog = app.backlog(atRoot: URL(filePath: path, directoryHint: .isDirectory))
+            await backlog.load()
+            do throws(BacklogError) {
+                _ = try backlog.delete(number)
+                setTaken(nil, point: index, of: id)
+            } catch {
+                throw .refused(reason: "Couldn't take it out of the backlog: \(error)")
+            }
         }
     }
 
@@ -80,28 +97,35 @@ extension InboxStore {
     package func startAgent(_ id: UUID, point index: Int, project: URL? = nil) async throws(InboxActionError) {
         guard let item = item(id), let app else { throw .noSuchPoint }
         let point = try point(index, of: item)
+        guard point.taken == nil else { return }
         let root = try root(for: item, chosen: project)
-        let store = await app.open(root, focus: false)
-        let prompt = [point.title, point.detail].compactMap(\.self).joined(separator: "\n\n")
-        let result = await store.startTaskWorkspace(title: point.title, prompt: prompt, isUsersOwn: true)
-        switch result {
-        case .success(let child):
-            let taken = InboxPlanPoint.Taken(
-                project: store.project.name,
-                workspace: child.name,
-                workspacePath: child.workspace.path.path(percentEncoded: false),
-                projectPath: store.project.root.path(percentEncoded: false)
-            )
-            setTaken(taken, point: index, of: id)
-            app.noticeCenter.post(
-                .message(
-                    NoticeMessage(.working, title: "Agent started", detail: "\(store.project.name) · \(child.name)")
-                ),
-                category: nil,
-                in: app.appNoticeWindow
-            )
-        case .failure(let failure):
-            throw .refused(reason: failure.message)
+        try await takingPoint(index, of: id) { () async throws(InboxActionError) in
+            let store = await app.open(root, focus: false)
+            let prompt = [point.title, point.detail].compactMap(\.self).joined(separator: "\n\n")
+            let result = await store.startTaskWorkspace(title: point.title, prompt: prompt, isUsersOwn: true)
+            switch result {
+            case .success(let child):
+                let taken = InboxPlanPoint.Taken(
+                    project: store.project.name,
+                    workspace: child.name,
+                    workspacePath: child.workspace.path.path(percentEncoded: false),
+                    projectPath: store.project.root.path(percentEncoded: false)
+                )
+                setTaken(taken, point: index, of: id)
+                app.noticeCenter.post(
+                    .message(
+                        NoticeMessage(
+                            .working,
+                            title: "Agent started",
+                            detail: "\(store.project.name) · \(child.name)"
+                        )
+                    ),
+                    category: nil,
+                    in: app.appNoticeWindow
+                )
+            case .failure(let failure):
+                throw .refused(reason: failure.message)
+            }
         }
     }
 

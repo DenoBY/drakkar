@@ -21,6 +21,10 @@ final class InboxScreen: FlippedView, InboxCardActions {
     private var blocks: [UUID: InboxResumeBlock] = [:] {
         didSet { loop?.renderNow() }
     }
+    /// Why taking a point of an item's plan last did nothing, by item and point.
+    private var refusals: [UUID: [Int: String]] = [:] {
+        didSet { loop?.renderNow() }
+    }
     /// The item whose terminal has the keyboard.
     private var terminalItem: UUID?
     /// The bar under the screen, which spans the rail too.
@@ -111,7 +115,9 @@ final class InboxScreen: FlippedView, InboxCardActions {
                 block: inbox.resumeBlock(of: item) ?? blocks[item.id],
                 hasSession: store.inboxPanes.pane(ofItem: item.id) != nil,
                 sentBy: store.automations.entry(id: item.automationID)?.automation?.runAfter,
-                hasProjects: !inbox.projectChoices.isEmpty
+                hasProjects: !inbox.projectChoices.isEmpty,
+                pointsBeingTaken: Set(inbox.pointsBeingTaken.filter { $0.item == item.id }.map(\.point)),
+                refusals: refusals[item.id] ?? [:]
             )
         )
         if hadTerminal { takeKeyboard() }
@@ -275,36 +281,40 @@ final class InboxScreen: FlippedView, InboxCardActions {
 
     func add(_ item: InboxItem, point: Int, from button: NSView) {
         guard item.projectPath == nil else {
-            take(item) { try await self.store.inbox.addToBacklog(item.id, point: point) }
+            take(item, point: point) { try await self.store.inbox.addToBacklog(item.id, point: point) }
             return
         }
         chooseProject(title: "ADD TO BACKLOG OF", for: planPoint(point, of: item), from: button) { [weak self] root in
-            self?.take(item) { try await self?.store.inbox.addToBacklog(item.id, point: point, project: root) }
+            self?.take(item, point: point) {
+                try await self?.store.inbox.addToBacklog(item.id, point: point, project: root)
+            }
         }
     }
 
     func start(_ item: InboxItem, point: Int, from button: NSView) {
         guard item.projectPath == nil else {
-            take(item) { try await self.store.inbox.startAgent(item.id, point: point) }
+            take(item, point: point) { try await self.store.inbox.startAgent(item.id, point: point) }
             return
         }
         chooseProject(title: "START AGENT IN", for: planPoint(point, of: item), from: button) { [weak self] root in
-            self?.take(item) { try await self?.store.inbox.startAgent(item.id, point: point, project: root) }
+            self?.take(item, point: point) {
+                try await self?.store.inbox.startAgent(item.id, point: point, project: root)
+            }
         }
     }
 
     func undoAdd(_ item: InboxItem, point: Int) {
-        take(item) { try await self.store.inbox.undoAddToBacklog(item.id, point: point) }
+        take(item, point: point) { try await self.store.inbox.undoAddToBacklog(item.id, point: point) }
     }
 
-    /// Runs what takes a point of the plan; what it refused stands on the card.
-    private func take(_ item: InboxItem, _ action: @escaping () async throws -> Void) {
+    /// Runs what takes a point of the plan; what it refused stands at the point, where the click was.
+    private func take(_ item: InboxItem, point: Int, _ action: @escaping () async throws -> Void) {
         Task { [weak self] in
             do {
                 try await action()
-                self?.blocks[item.id] = nil
+                self?.refusals[item.id]?[point] = nil
             } catch {
-                self?.blocks[item.id] = InboxResumeBlock(reason: "\(error)")
+                self?.refusals[item.id, default: [:]][point] = "\(error)"
             }
         }
     }

@@ -49,6 +49,90 @@ struct MarkdownHTMLTests {
         #expect(page.html.contains("<div align=\"center\">hi</div>"))
     }
 
+    // MARK: - Lines as written
+
+    private static let report = """
+        Срочно: 1 · Не срочно: 13
+
+        ПРОД
+        🔴 Срочно
+        П1. [сервер] MySQL прода открыт в интернет (идёт сейчас)
+            MySQL слушает 0.0.0.0:3306, файрвол выключен.
+            → Закрыть 3306 снаружи.
+
+            Отдельным абзацем с отступом, **жирно** и `код`.
+            И следующей строкой.
+        """
+
+    private static func asWritten(_ text: String) -> String {
+        MarkdownHTML.render(text, at: MarkdownLocation(path: "item.md"), lines: .asWritten).html
+    }
+
+    @Test("In a report a line stays a line, and an indented line is text and not code")
+    func reportKeepsLines() {
+        let html = Self.asWritten(Self.report)
+        #expect(html.contains("ПРОД<br>\n🔴 Срочно<br>\nП1. [сервер] MySQL прода открыт в интернет (идёт сейчас)<br>\n"))
+        #expect(html.contains("MySQL слушает 0.0.0.0:3306, файрвол выключен.<br>\n→ Закрыть 3306 снаружи.</p>"))
+        #expect(!html.contains("md-code"))
+        #expect(!html.contains("<pre"))
+        #expect(html.contains("Отдельным абзацем с отступом, <strong>жирно</strong> и <code>код</code>.<br>\n"))
+    }
+
+    @Test("A file keeps CommonMark: the same text joins its lines and has its code block")
+    func fileKeepsCommonMark() {
+        let html = render(Self.report).html
+        #expect(!html.contains("<br>"))
+        #expect(html.contains("ПРОД\n🔴 Срочно\n"))
+        #expect(html.contains("md-code"))
+    }
+
+    @Test("In a report fenced code stays code, with its lines and its indent")
+    func reportKeepsFences() {
+        let html = Self.asWritten("Смотри:\n```\n    a\nb\n```\nдальше\n\n~~~\n    c\n~~~\n")
+        #expect(html.contains("<code>    a\nb</code>"))
+        #expect(html.contains("<code>    c</code>"))
+        #expect(html.contains("дальше</p>"))
+    }
+
+    @Test("In a report an indented line stays in its list or quote, and a deeper indent is text too")
+    func reportIndentsInBlocks() {
+        let list = Self.asWritten("- one\n\n      still one\n      and more\n- two\n")
+        #expect(list.contains("still one<br>\nand more</p>"))
+        #expect(list.components(separatedBy: "<li").count == 3)
+        #expect(!list.contains("<pre"))
+
+        #expect(Self.asWritten("> quote\n>\n>     quoted\n").contains("<blockquote"))
+        #expect(!Self.asWritten("> quote\n>\n>     quoted\n").contains("<pre"))
+        #expect(!Self.asWritten("top\n\n        deep\n\n\ttab\n").contains("<pre"))
+    }
+
+    @Test("In a report a nested list stays nested")
+    func reportNestedList() {
+        let html = Self.asWritten("- a\n    - b\n")
+        #expect(html.components(separatedBy: "<ul").count == 3)
+    }
+
+    @Test("Inline Markdown of a short text: bold, italic, code and only links that go somewhere")
+    func inlineRuns() {
+        #expect(
+            MarkdownInline.runs("**Деньги** и `code`, *важно*\nещё [сайт](https://example.com) [файл](a.md)")
+                == [
+                    MarkdownInlineRun(text: "Деньги", isStrong: true),
+                    MarkdownInlineRun(text: " и "),
+                    MarkdownInlineRun(text: "code", isCode: true),
+                    MarkdownInlineRun(text: ", "),
+                    MarkdownInlineRun(text: "важно", isEmphasis: true),
+                    MarkdownInlineRun(text: "\n"),
+                    MarkdownInlineRun(text: "ещё "),
+                    MarkdownInlineRun(text: "сайт", link: URL(string: "https://example.com")),
+                    MarkdownInlineRun(text: " "),
+                    MarkdownInlineRun(text: "файл"),
+                ]
+        )
+        #expect(MarkdownInline.runs("1. Fix it") == [MarkdownInlineRun(text: "1. Fix it")])
+        #expect(MarkdownInline.runs("  ").isEmpty)
+    }
+
     @Test("With file-line links, inline code that names a file is a link to it at its line")
     func fileLineLinks() {
         let text =

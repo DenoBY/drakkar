@@ -115,6 +115,17 @@ package enum InboxArchiveOutcome: Sendable, Hashable {
     case asksFirst
 }
 
+/// A point of a report's plan.
+package struct InboxPointRef: Sendable, Hashable {
+    package var item: UUID
+    package var point: Int
+
+    package init(item: UUID, point: Int) {
+        self.item = item
+        self.point = point
+    }
+}
+
 /// Why taking a point of a plan did nothing.
 package enum InboxActionError: Error, Sendable, Hashable, CustomStringConvertible {
     case noSuchPoint
@@ -158,6 +169,8 @@ package final class InboxStore {
     package private(set) var itemToShow: UUID?
     /// The answers sent that the program has not taken up yet, by item.
     package private(set) var pendingAnswers: [UUID: String] = [:]
+    /// The points on their way to an agent or the backlog, whose buttons take no second click.
+    package internal(set) var pointsBeingTaken: Set<InboxPointRef> = []
     /// The failed items whose `Run again` was asked for, whose cards say a new item comes when the run ends.
     package var rerunning: Set<UUID> {
         Set(rerunAsked.keys)

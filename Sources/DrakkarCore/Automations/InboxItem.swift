@@ -1,7 +1,13 @@
 import Foundation
 
-/// A point of a report's plan.
+/// A point of a report's plan: a thing to do or, with any of its fields of a problem filled in, a problem found.
 package struct InboxPlanPoint: Sendable, Hashable, Codable {
+    /// How long a problem can wait.
+    package enum Severity: String, Sendable, Hashable, Codable, CaseIterable {
+        case urgent
+        case normal
+    }
+
     /// What became of a point the user took.
     package struct Taken: Sendable, Hashable, Codable {
         /// The project it went to.
@@ -37,9 +43,20 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
     package var suggestedProject: String?
     /// The repositories of a folder of several the point touches, by name.
     package var repositories: [String]
+    /// The group the problem is listed in, by name.
+    package var group: String?
+    package var severity: Severity?
+    /// How the problem stands, in the agent's words: `happening now`.
+    package var state: String?
+    /// A short label of the agent's: `code`.
+    package var tag: String?
+    /// What is wrong, as inline Markdown.
+    package var summary: String?
+    /// What to do about it, as inline Markdown.
+    package var solution: String?
 
     private enum CodingKeys: String, CodingKey {
-        case title, detail, taken, repositories
+        case title, detail, taken, repositories, group, severity, state, tag, summary, solution
         case suggestedProject = "suggested_project"
     }
 
@@ -48,13 +65,25 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
         detail: String? = nil,
         taken: Taken? = nil,
         suggestedProject: String? = nil,
-        repositories: [String] = []
+        repositories: [String] = [],
+        group: String? = nil,
+        severity: Severity? = nil,
+        state: String? = nil,
+        tag: String? = nil,
+        summary: String? = nil,
+        solution: String? = nil
     ) {
         self.title = title
         self.detail = detail
         self.taken = taken
         self.suggestedProject = suggestedProject
         self.repositories = repositories
+        self.group = group
+        self.severity = severity
+        self.state = state
+        self.tag = tag
+        self.summary = summary
+        self.solution = solution
     }
 
     package init(from decoder: any Decoder) throws {
@@ -64,6 +93,84 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
         taken = try container.decodeIfPresent(Taken.self, forKey: .taken)
         suggestedProject = try container.decodeIfPresent(String.self, forKey: .suggestedProject)
         repositories = try container.decodeIfPresent([String].self, forKey: .repositories) ?? []
+        group = try container.decodeIfPresent(String.self, forKey: .group)
+        severity = try container.decodeIfPresent(Severity.self, forKey: .severity)
+        state = try container.decodeIfPresent(String.self, forKey: .state)
+        tag = try container.decodeIfPresent(String.self, forKey: .tag)
+        summary = try container.decodeIfPresent(String.self, forKey: .summary)
+        solution = try container.decodeIfPresent(String.self, forKey: .solution)
+    }
+
+    /// True when the point is a problem found, not a plain thing to do.
+    ///
+    /// Any of ``group``, ``severity``, ``state``, ``tag``, ``summary`` and ``solution`` filled in makes it one.
+    package var isProblem: Bool {
+        severity != nil || [group, state, tag, summary, solution].contains { $0?.isEmpty == false }
+    }
+
+    /// True when the problem can't wait; one with no ``severity`` can.
+    package var isUrgent: Bool {
+        severity == .urgent
+    }
+
+    /// The analysis to read, `nil` when there is none.
+    package var analysis: String? {
+        detail?.isEmpty == false ? detail : nil
+    }
+}
+
+/// How a report's card lists its plan, by the points' places in the plan.
+package struct InboxPlanLayout: Sendable, Hashable {
+    /// Problems listed under a name, or under none.
+    package struct Group: Sendable, Hashable {
+        /// The group's name, `nil` for the problems with none.
+        package var name: String?
+        /// The points, urgent ones first.
+        package var points: [Int]
+
+        package init(name: String?, points: [Int]) {
+            self.name = name
+            self.points = points
+        }
+    }
+
+    /// How many problems of each severity the report found.
+    package struct Counts: Sendable, Hashable {
+        package var urgent: Int
+        package var normal: Int
+
+        package init(urgent: Int, normal: Int) {
+            self.urgent = urgent
+            self.normal = normal
+        }
+    }
+
+    /// The problems: those with no group first, then the groups as they first appear in the report.
+    package var groups: [Group]
+    /// The points that are not problems, in the plan's order.
+    package var plain: [Int]
+    /// `nil` when no point says how urgent it is.
+    package var counts: Counts?
+
+    /// Lays out `plan`.
+    package init(plan: [InboxPlanPoint]) {
+        let problems = plan.indices.filter { plan[$0].isProblem }
+        plain = plan.indices.filter { !plan[$0].isProblem }
+        var names: [String?] = problems.contains { plan[$0].group == nil } ? [nil] : []
+        for index in problems {
+            if let name = plan[index].group, !names.contains(name) { names.append(name) }
+        }
+        groups = names.map { name in
+            let members = problems.filter { plan[$0].group == name }
+            return Group(
+                name: name,
+                points: members.filter { plan[$0].isUrgent } + members.filter { !plan[$0].isUrgent }
+            )
+        }
+        let urgent = problems.count { plan[$0].isUrgent }
+        counts =
+            problems.contains { plan[$0].severity != nil }
+            ? Counts(urgent: urgent, normal: problems.count - urgent) : nil
     }
 }
 
@@ -189,6 +296,11 @@ package struct InboxItem: Sendable, Hashable, Codable {
     package var archivedAt: Date?
     /// The task behind the item, `nil` for an item of a run's own result.
     package var taskRequest: InboxTaskRequest?
+
+    /// The points of a report's plan; none for any other kind.
+    package var planPoints: [InboxPlanPoint] {
+        if case .report(let plan, _) = kind { plan } else { [] }
+    }
 
     package init(
         id: UUID,

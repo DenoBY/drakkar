@@ -42,11 +42,15 @@ struct InboxCardContent: Equatable {
     /// The script that also sent a digest.
     var sentBy: String?
     var hasProjects: Bool
+    /// The points of its plan on their way to an agent or the backlog.
+    var pointsBeingTaken: Set<Int> = []
+    /// Why taking each point last did nothing.
+    var refusals: [Int: String] = [:]
 }
 
 /// The card of an item, read from top to bottom: title, context, the block of decisions, the quiet line of
 /// `Continue in terminal` and `Archive`, the run's numbers.
-final class InboxCardView: FlippedView {
+package final class InboxCardView: FlippedView {
     private struct Block {
         var view: NSView
         var gap: CGFloat
@@ -58,16 +62,14 @@ final class InboxCardView: FlippedView {
     private let body: InboxBodyView
     private var blocks: [Block] = []
     private var shown: InboxCardContent?
+    /// The pages of the points with `Details` open: they outlive the card's building again, and only they are kept.
+    private var openDetails: [Int: InboxBodyView] = [:]
 
     init(actions: any InboxCardActions) {
         self.actions = actions
         body = InboxBodyView(actions: actions)
         super.init(frame: .zero)
-        body.onHeightChange = { [weak self] in
-            self?.needsLayout = true
-            self?.superview?.needsLayout = true
-            self?.onHeightChange?()
-        }
+        body.onHeightChange = { [weak self] in self?.heightChanged() }
         body.onSettled = { [weak self] in self?.alphaValue = 1 }
     }
 
@@ -79,12 +81,20 @@ final class InboxCardView: FlippedView {
     /// Told when the card's height changed by itself, as its text finished laying out.
     var onHeightChange: (() -> Void)?
 
+    private func heightChanged() {
+        needsLayout = true
+        superview?.needsLayout = true
+        blocks.forEach { $0.view.needsLayout = true }
+        onHeightChange?()
+    }
+
     /// The page of the item's text.
     var bodyView: InboxBodyView { body }
 
     /// Shows `content`; the same again changes nothing.
     func show(_ content: InboxCardContent) {
         guard content != shown else { return }
+        if shown?.item.id != content.item.id { openDetails = [:] }
         shown = content
         alphaValue = 1
         subviews.forEach { $0.removeFromSuperview() }
@@ -119,11 +129,12 @@ final class InboxCardView: FlippedView {
     private func build(_ content: InboxCardContent) {
         let item = content.item
         addText(item.title, style: DesignTokens.Text.title, color: Theme.Color.textPrimary, gap: 0)
+        if case .report(let plan, _) = item.kind { addCounts(of: plan) }
         let gapBefore = blocks.count
         switch item.kind {
         case .report(let plan, let started):
             addBody(item.body)
-            addPlan(plan, of: item, hasProject: item.projectPath != nil)
+            addPlan(plan, content)
             addStarted(started, of: item)
         case .digest:
             addBody(item.body)
@@ -153,9 +164,90 @@ final class InboxCardView: FlippedView {
 
     // MARK: - Decisions
 
-    private func addPlan(_ plan: [InboxPlanPoint], of item: InboxItem, hasProject: Bool) {
-        let rows = plan.enumerated().map { index, point -> NSView in
-            let row = InboxPlanRow(point: point, needsProject: !hasProject)
+    private func addCounts(of plan: [InboxPlanPoint]) {
+        guard let counts = InboxPlanLayout(plan: plan).counts else { return }
+        let label = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
+        label.attributedStringValue = InboxFormat.counts(counts)
+        add(label, gap: InboxMetrics.countsGap) { label.fittingHeight(width: $0) }
+    }
+
+    private func addPlan(_ plan: [InboxPlanPoint], _ content: InboxCardContent) {
+        let layout = InboxPlanLayout(plan: plan)
+        addProblems(layout.groups, of: plan, content)
+        addPlainPoints(layout.plain, of: plan, content)
+    }
+
+    private func addProblems(_ groups: [InboxPlanLayout.Group], of plan: [InboxPlanPoint], _ content: InboxCardContent)
+    {
+        var gap = InboxMetrics.boxGap
+        for group in groups {
+            if let name = group.name {
+                let label = TextLabel(
+                    name.uppercased(),
+                    style: DesignTokens.Text.labelCaps,
+                    color: Theme.Color.textMuted
+                )
+                .wraps()
+                add(label, gap: InboxMetrics.groupGap) { label.fittingHeight(width: $0) }
+                gap = InboxMetrics.groupBelow
+            }
+            for index in group.points {
+                let card = problemCard(plan[index], at: index, content)
+                add(card, gap: gap) { card.height(width: $0) }
+                gap = InboxMetrics.problemGap
+            }
+        }
+    }
+
+    private func problemCard(_ point: InboxPlanPoint, at index: Int, _ content: InboxCardContent) -> InboxProblemCard {
+        let item = content.item
+        let card = InboxProblemCard(
+            point: point,
+            needsProject: item.projectPath == nil,
+            isBeingTaken: content.pointsBeingTaken.contains(index),
+            refusal: content.refusals[index],
+            onEscape: { [weak self] in self?.actions?.cancelled() }
+        )
+        card.onAdd = { [weak self, weak card] in
+            guard let self, let card else { return }
+            actions?.add(item, point: index, from: card.addButton)
+        }
+        card.onStart = { [weak self, weak card] in
+            guard let self, let card else { return }
+            actions?.start(item, point: index, from: card.startButton)
+        }
+        card.onUndo = { [weak self] in self?.actions?.undoAdd(item, point: index) }
+        card.onGo = { [weak self] in self?.actions?.openWorkspace(of: item, point: index) }
+        card.onDetails = { [weak self, weak card] in
+            guard let self, let card, let analysis = point.analysis else { return }
+            toggleDetail(of: index, analysis: analysis, in: card)
+        }
+        if let page = openDetails[index] { card.show(detail: page) }
+        return card
+    }
+
+    private func toggleDetail(of index: Int, analysis: String, in card: InboxProblemCard) {
+        if openDetails.removeValue(forKey: index) != nil {
+            card.show(detail: nil)
+        } else if let actions {
+            let page = InboxBodyView(actions: actions, background: Theme.Color.surfaceChrome)
+            page.onHeightChange = { [weak self] in self?.heightChanged() }
+            _ = page.show(markdown: analysis)
+            openDetails[index] = page
+            card.show(detail: page)
+        }
+        heightChanged()
+    }
+
+    private func addPlainPoints(_ indices: [Int], of plan: [InboxPlanPoint], _ content: InboxCardContent) {
+        let item = content.item
+        let rows = indices.map { index -> NSView in
+            let row = InboxPlanRow(
+                point: plan[index],
+                needsProject: item.projectPath == nil,
+                isBeingTaken: content.pointsBeingTaken.contains(index),
+                refusal: content.refusals[index]
+            )
             row.onAdd = { [weak self, weak row] in
                 guard let self, let row else { return }
                 actions?.add(item, point: index, from: row.addButton)
@@ -390,7 +482,7 @@ final class InboxCardView: FlippedView {
         return y + Dims.cardTop
     }
 
-    override func layout() {
+    override package func layout() {
         super.layout()
         typealias Dims = InboxMetrics
         var y = Dims.cardTop
@@ -423,9 +515,14 @@ final class InboxBodyView: FlippedView, MarkdownPreviewOwner {
     private static let loadPoll = Duration.milliseconds(30)
     private static let loadPolls = 200
 
-    init(actions: any InboxCardActions) {
+    /// Creates the page.
+    ///
+    /// - Parameters:
+    ///   - actions: What takes its links and Esc.
+    ///   - background: What the page stands on.
+    init(actions: any InboxCardActions, background: RGBA = Theme.Color.surfaceTerminal) {
         self.actions = actions
-        preview = MarkdownPreviewView(directory: "", flush: Theme.Color.surfaceTerminal) { _ in nil }
+        preview = MarkdownPreviewView(directory: "", flush: background) { _ in nil }
         super.init(frame: .zero)
         preview.owner = self
         preview.passScrollUp()
@@ -444,7 +541,7 @@ final class InboxBodyView: FlippedView, MarkdownPreviewOwner {
         guard markdown != text else { return false }
         text = markdown
         preview.show(
-            MarkdownHTML.render(markdown, at: MarkdownLocation(path: "item.md")),
+            MarkdownHTML.render(markdown, at: MarkdownLocation(path: "item.md"), lines: .asWritten),
             split: false,
             line: nil
         )
@@ -704,8 +801,9 @@ final class InboxPlanRow: FlippedView, InboxSizedRow {
     private let chips: [InboxRepositoryChip]
     private let detail: TextLabel?
     private let taken: InboxTakenLine?
+    private let refusal: InboxRefusalLine?
 
-    init(point: InboxPlanPoint, needsProject: Bool) {
+    init(point: InboxPlanPoint, needsProject: Bool, isBeingTaken: Bool = false, refusal: String? = nil) {
         name = TextLabel(
             point.title,
             style: point.taken == nil ? DesignTokens.Text.bodyStrong : DesignTokens.Text.body,
@@ -718,10 +816,12 @@ final class InboxPlanRow: FlippedView, InboxSizedRow {
             } : nil
         taken = point.taken.map(InboxTakenLine.init(taken:))
         chips = point.repositories.map(InboxRepositoryChip.init(name:))
+        self.refusal = refusal.map(InboxRefusalLine.init(reason:))
         super.init(frame: .zero)
         addSubview(name)
         chips.forEach(addSubview)
         if let detail { addSubview(detail) }
+        if let line = self.refusal { addSubview(line) }
         if let taken {
             addSubview(taken)
             taken.onUndo = { [weak self] in self?.onUndo?() }
@@ -731,6 +831,8 @@ final class InboxPlanRow: FlippedView, InboxSizedRow {
                 addButton.trailingIcon = .chevronDown
                 startButton.trailingIcon = .chevronDown
             }
+            addButton.isEnabled = !isBeingTaken
+            startButton.isEnabled = !isBeingTaken
             addButton.onPress = { [weak self] in self?.onAdd?() }
             startButton.onPress = { [weak self] in self?.onStart?() }
             addSubview(addButton)
@@ -810,6 +912,7 @@ final class InboxPlanRow: FlippedView, InboxSizedRow {
         var lines = titleHeight(inner: inner).total + Dims.decisionGap
         if let detail { lines += detail.fittingHeight(width: inner) }
         if taken != nil { lines += Dims.decisionResult + DesignTokens.Space.s2 }
+        if let refusal { lines += DesignTokens.Space.s2 + refusal.height(width: inner) }
         return max(Dims.decisionMinHeight, Dims.decisionTop * 2 + lines)
     }
 
@@ -833,6 +936,16 @@ final class InboxPlanRow: FlippedView, InboxSizedRow {
             width: inner,
             height: Dims.decisionResult + DesignTokens.Space.s2
         )
+        if let refusal {
+            let above =
+                detail?.fittingHeight(width: inner) ?? (taken == nil ? 0 : Dims.decisionResult + DesignTokens.Space.s2)
+            refusal.frame = NSRect(
+                x: Dims.decisionSide,
+                y: below + above + DesignTokens.Space.s2,
+                width: inner,
+                height: refusal.height(width: inner)
+            )
+        }
         guard taken == nil else { return }
         let height = DesignTokens.Size.control
         let y = (bounds.height - height) / 2
@@ -846,7 +959,7 @@ final class InboxPlanRow: FlippedView, InboxSizedRow {
 }
 
 /// A repository next to a point's title.
-private final class InboxRepositoryChip: Surface {
+final class InboxRepositoryChip: Surface {
     private let label: TextLabel
 
     init(name: String) {
@@ -880,14 +993,14 @@ private final class InboxRepositoryChip: Surface {
     private typealias Dims = InboxRepositoryChipMetrics
 }
 
-private enum InboxRepositoryChipMetrics {
+enum InboxRepositoryChipMetrics {
     static let side: CGFloat = 5
     static let height: CGFloat = 17
     static let gap: CGFloat = 8
 }
 
 /// `✓ In billing backlog  Undo`, or `● Working in fix-login  Go to workspace`.
-private final class InboxTakenLine: FlippedView {
+final class InboxTakenLine: FlippedView {
     var onUndo: (() -> Void)?
     var onGo: (() -> Void)?
     private let dot = StatusDotView(.working, diameter: Metrics.dotLarge)
@@ -919,6 +1032,13 @@ private final class InboxTakenLine: FlippedView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    /// The width its mark, text and link take in a line.
+    var fittingWidth: CGFloat {
+        let side: CGFloat = isAgent ? Metrics.dotLarge : 12
+        return side + DesignTokens.Space.s6 + text.fittingWidth + DesignTokens.Space.s6
+            + link.intrinsicContentSize.width
     }
 
     override func layout() {

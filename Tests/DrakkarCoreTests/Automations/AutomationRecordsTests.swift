@@ -36,6 +36,77 @@ struct AutomationRecordsTests {
         }
     }
 
+    @Test("A report written before problems had fields reads as it did: only its plain points")
+    func oldReportReads() throws {
+        let text = """
+            {"id": "\(UUID().uuidString)", "automation_id": "\(UUID().uuidString)", "automation_name": "Logs",
+             "created_at": "2026-11-04T14:26:31Z", "title": "Errors", "body": "See.", "kind": "report",
+             "plan": [{"title": "Fix", "detail": "It fails", "repositories": []}, {"title": "Retry"}],
+             "started_tasks": [], "denied_tools": [], "seen": true}
+            """
+        let item = try InboxItem.parse(Data(text.utf8))
+        guard case .report(let plan, _) = item.kind else {
+            Issue.record("Not a report")
+            return
+        }
+        #expect(plan == [InboxPlanPoint(title: "Fix", detail: "It fails"), InboxPlanPoint(title: "Retry")])
+        #expect(plan.allSatisfy { !$0.isProblem })
+        let layout = InboxPlanLayout(plan: plan)
+        #expect(layout.groups.isEmpty)
+        #expect(layout.plain == [0, 1])
+        #expect(layout.counts == nil)
+    }
+
+    @Test("A point is a problem with any of the new fields filled in; title, detail and repositories don't make one")
+    func whatIsAProblem() {
+        #expect(!InboxPlanPoint(title: "A", detail: "B", suggestedProject: "C", repositories: ["D"]).isProblem)
+        #expect(!InboxPlanPoint(title: "A", group: "", summary: "").isProblem)
+        #expect(InboxPlanPoint(title: "A", group: "B").isProblem)
+        #expect(InboxPlanPoint(title: "A", severity: .normal).isProblem)
+        #expect(InboxPlanPoint(title: "A", state: "B").isProblem)
+        #expect(InboxPlanPoint(title: "A", tag: "B").isProblem)
+        #expect(InboxPlanPoint(title: "A", summary: "B").isProblem)
+        #expect(InboxPlanPoint(title: "A", solution: "B").isProblem)
+    }
+
+    @Test("Problems with no group come first, groups in the report's order, urgent first in each, plain ones apart")
+    func planLayout() {
+        let plan = [
+            InboxPlanPoint(title: "plain"),
+            InboxPlanPoint(title: "b1", group: "B", severity: .normal),
+            InboxPlanPoint(title: "a1", group: "A"),
+            InboxPlanPoint(title: "b2", group: "B", severity: .urgent),
+            InboxPlanPoint(title: "none1", summary: "s"),
+            InboxPlanPoint(title: "none2", severity: .urgent),
+            InboxPlanPoint(title: "plain2", detail: "d"),
+            InboxPlanPoint(title: "a2", group: "A", severity: .urgent),
+        ]
+        let layout = InboxPlanLayout(plan: plan)
+        #expect(
+            layout.groups == [
+                .init(name: nil, points: [5, 4]),
+                .init(name: "B", points: [3, 1]),
+                .init(name: "A", points: [7, 2]),
+            ]
+        )
+        #expect(layout.plain == [0, 6])
+        #expect(layout.counts == .init(urgent: 3, normal: 3))
+    }
+
+    @Test("Counts show only when a point has a severity, count what has none as normal, and don't move when taken")
+    func planCounts() {
+        #expect(InboxPlanLayout(plan: [InboxPlanPoint(title: "A", summary: "B")]).counts == nil)
+        let plan = [
+            InboxPlanPoint(title: "A", summary: "B"),
+            InboxPlanPoint(title: "C", severity: .normal),
+            InboxPlanPoint(title: "plain"),
+        ]
+        #expect(InboxPlanLayout(plan: plan).counts == .init(urgent: 0, normal: 2))
+        var taken = plan
+        taken[1].taken = .init(project: "billing")
+        #expect(InboxPlanLayout(plan: taken).counts == .init(urgent: 0, normal: 2))
+    }
+
     @Test(
         "Every kind survives writing and reading",
         arguments: [
@@ -49,6 +120,16 @@ struct AutomationRecordsTests {
                     ),
                     InboxPlanPoint(title: "Retry", taken: .init(project: "billing")),
                     InboxPlanPoint(title: "Quiet", taken: .init(project: "billing", workspace: "quiet-it")),
+                    InboxPlanPoint(
+                        title: "MySQL is open",
+                        detail: "Full analysis",
+                        group: "Prod",
+                        severity: .urgent,
+                        state: "happening now",
+                        tag: "server",
+                        summary: "**Open** to the internet.",
+                        solution: "Close the port."
+                    ),
                 ],
                 startedTasks: [
                     InboxStartedTask(title: "Fix", workspace: "fix-it", status: .needsYou),

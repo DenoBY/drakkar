@@ -32,6 +32,16 @@ enum InboxMetrics {
     static let boxHeader = Scale.length(26)
     static let planActionsRoom = Scale.length(250)
     static let statusRow = Scale.length(30)
+    /// Its text starts where the text of a row of decisions does, in from the box's edge.
+    static let problemSide = boxInset + decisionSide
+    static let problemTop = DesignTokens.Space.s10
+    static let problemGap = DesignTokens.Space.s8
+    static let problemActionsGap = DesignTokens.Space.s8
+    static let problemDetailGap = DesignTokens.Space.s10
+    static let detailsChevron: CGFloat = 10
+    static let countsGap = DesignTokens.Space.s4
+    static let groupGap = DesignTokens.Space.s16
+    static let groupBelow = DesignTokens.Space.s6
     static let secondaryGap = DesignTokens.Space.s8
     static let statsGap = Scale.length(18)
     static let logGap = DesignTokens.Space.s8
@@ -71,6 +81,24 @@ enum InboxFormat {
     /// `512 tokens`, `18.4k tokens`.
     static func tokens(_ count: Int) -> String {
         count < 1000 ? "\(count) tokens" : "\(String(format: "%.1f", Double(count) / 1000))k tokens"
+    }
+
+    /// `Urgent: 2 · Normal: 8`, the urgent ones in their colour and a count of none left out.
+    static func counts(_ counts: InboxPlanLayout.Counts) -> NSAttributedString {
+        let font = DesignTokens.Text.small.nsFont
+        let parts: [(String, RGBA)] = [
+            counts.urgent > 0 ? ("Urgent: \(counts.urgent)", Theme.Color.statusError) : nil,
+            counts.normal > 0 ? ("Normal: \(counts.normal)", Theme.Color.textMuted) : nil,
+        ].compactMap(\.self)
+        let line = NSMutableAttributedString()
+        for (index, part) in parts.enumerated() {
+            let muted: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
+            if index > 0 { line.append(NSAttributedString(string: " · ", attributes: muted)) }
+            line.append(
+                NSAttributedString(string: part.0, attributes: [.font: font, .foregroundColor: part.1.nsColor])
+            )
+        }
+        return line
     }
 
     /// When an automation runs next, for the empty Inbox: `tomorrow at 08:00`.

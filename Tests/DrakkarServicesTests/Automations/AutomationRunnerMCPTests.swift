@@ -160,6 +160,87 @@ struct AutomationRunnerMCPTests {
         #expect(result.contains("Errors in billing"))
     }
 
+    @Test("A point of a report carries its problem's fields, trimmed; empty ones are left out")
+    func reportProblem() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let server = try await Server(fixture: fixture)
+        let answer = try await server.call(
+            AutomationInboxTools.report,
+            [
+                "title": "Prod",
+                "plan": [
+                    [
+                        "title": "MySQL is open",
+                        "detail": "All of it.",
+                        "group": " Prod ",
+                        "severity": "urgent",
+                        "state": "happening now",
+                        "tag": "server",
+                        "summary": "Open to the **internet**.",
+                        "solution": "Close the port.",
+                    ],
+                    ["title": "Plain", "detail": "Step", "group": "  ", "summary": ""],
+                ],
+            ]
+        )
+        #expect(!answer.isError)
+        let item = try #require(try fixture.items(of: server.entry).first)
+        #expect(
+            item.kind
+                == .report(
+                    plan: [
+                        InboxPlanPoint(
+                            title: "MySQL is open",
+                            detail: "All of it.",
+                            group: "Prod",
+                            severity: .urgent,
+                            state: "happening now",
+                            tag: "server",
+                            summary: "Open to the **internet**.",
+                            solution: "Close the port."
+                        ),
+                        InboxPlanPoint(title: "Plain", detail: "Step"),
+                    ],
+                    startedTasks: []
+                )
+        )
+    }
+
+    @Test(
+        "A severity outside the list is refused by name and leaves nothing in the Inbox",
+        arguments: [JSONValue.string("critical"), .string("URGENT"), .string(""), .number(1)]
+    )
+    func reportBadSeverity(severity: JSONValue) async throws {
+        let fixture = try AutomationRunnerFixture()
+        let server = try await Server(fixture: fixture)
+        let answer = try await server.call(
+            AutomationInboxTools.report,
+            ["title": "Prod", "plan": [["title": "MySQL is open", "severity": severity]]]
+        )
+        #expect(answer.isError)
+        #expect(answer.text.contains("severity"))
+        #expect(answer.text.contains("urgent or normal"))
+        #expect(try fixture.items(of: server.entry).isEmpty)
+        #expect(!fixture.runs.wasReported(server.run))
+    }
+
+    @Test("The tool tells the agent what each field is for, with no agent's name in it")
+    func reportDescribesFields() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let server = try await Server(fixture: fixture)
+        let answer = try await server.send("tools/list")
+        let tools = answer["result"]?["tools"]?.arrayValue ?? []
+        let report = try #require(tools.first { $0["name"]?.stringValue == AutomationInboxTools.report })
+        let point = try #require(report["inputSchema"]?["properties"]?["plan"]?["items"]?["properties"])
+        for field in ["group", "severity", "state", "tag", "summary", "solution", "detail", "title"] {
+            #expect(point[field]?["description"]?.stringValue?.isEmpty == false, "\(field)")
+        }
+        #expect(point["severity"]?["enum"]?.arrayValue?.compactMap(\.stringValue) == ["urgent", "normal"])
+        #expect(report["inputSchema"]?["required"]?.arrayValue?.compactMap(\.stringValue) == ["title"])
+        let everything = "\(report)".lowercased()
+        #expect(!everything.contains("claude"))
+    }
+
     @Test("A digest is a digest; a report needs a title")
     func digest() async throws {
         let fixture = try AutomationRunnerFixture()

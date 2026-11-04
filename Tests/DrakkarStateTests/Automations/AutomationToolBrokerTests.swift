@@ -9,6 +9,22 @@ import Testing
 @Suite("Automation tools", .serialized, .timeLimit(.minutes(2)))
 @MainActor
 struct AutomationToolBrokerTests {
+
+    @Test(
+        "automation_save tells the agent writing a prompt that problems go in plan's fields, not in a format inside body",
+        arguments: [false, true]
+    )
+    func saveToolNamesReportFields(inScratch: Bool) throws {
+        let tools = AutomationMCPTools.definitions(inScratch: inScratch)
+        let save = try #require(tools.first { $0.name == AutomationMCPTools.automationSave })
+        for word in [
+            "`body`", "`plan`", "`group`", "`severity`", "`state`", "`tag`", "`summary`", "`solution`", "`detail`",
+        ] {
+            #expect(save.description.contains(word), "\(word)")
+        }
+        #expect(save.description.contains("you, the agent"))
+        #expect(!save.description.lowercased().contains("claude"))
+    }
     private struct Setup {
         let fixture: AutomationsFixture
         let project: ProjectStore
@@ -326,6 +342,42 @@ struct AutomationToolBrokerTests {
         let last = try json(read)["last_run"]
         #expect(last?["status"]?.stringValue == "failed" && last?["reason"]?.stringValue == "It fell over.")
         #expect(last?["tools_refused"] == ["logs.search"])
+        #expect(last?["plan"] == nil)
+
+        setup.fixture.inbox.add(
+            InboxItem(
+                id: UUID(),
+                automationID: id,
+                automationName: "Morning logs",
+                runID: run.id,
+                createdAt: Date(),
+                title: "1 problem",
+                kind: .report(
+                    plan: [
+                        InboxPlanPoint(
+                            title: "MySQL is open",
+                            detail: "Port 3306 listens on every address.",
+                            group: "Prod",
+                            severity: .urgent,
+                            solution: "Close 3306."
+                        )
+                    ],
+                    startedTasks: []
+                )
+            )
+        )
+        let withPlan = await setup.call(
+            AutomationMCPTools.automationResult,
+            ["automation": "Morning logs"],
+            agent: setup.mainAgent
+        )
+        let point = try json(withPlan)["last_run"]?["plan"]?.arrayValue?.first
+        #expect(point?["title"]?.stringValue == "MySQL is open")
+        #expect(point?["severity"]?.stringValue == "urgent")
+        #expect(point?["group"]?.stringValue == "Prod")
+        #expect(point?["solution"]?.stringValue == "Close 3306.")
+        #expect(point?["detail"]?.stringValue == "Port 3306 listens on every address.")
+        #expect(point?["state"] == nil)
     }
 
     @Test("A project's agent proposes a connection: it waits for Allow, nothing runs, and Allow makes it work")
