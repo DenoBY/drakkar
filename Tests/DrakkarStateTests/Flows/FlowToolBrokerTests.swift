@@ -51,7 +51,7 @@ struct FlowToolBrokerTests {
     @Test("Both tool sets are listed and each call goes to its own broker")
     func dispatch() async throws {
         let fixture = try await fixture()
-        let names = Set(await fixture.tools.tools().map(\.name))
+        let names = Set(await fixture.tools.tools(forAgent: fixture.agent).map(\.name))
         #expect(names.isSuperset(of: FlowMCPTools.names) && names.isSuperset(of: DrakkarMCPTools.names))
 
         let list = await fixture.call(FlowMCPTools.flowsList)
@@ -67,6 +67,36 @@ struct FlowToolBrokerTests {
         let line = try #require(try json(get)["lines"]?.arrayValue?.first)
         #expect(line["id"]?.stringValue == "reviewer" && line["model"]?.stringValue == "sonnet")
         #expect(line["text"]?.stringValue == "List real problems.")
+    }
+
+    @Test("The agent of Scratch has the flow tools: no flow is its own, so it names one; a save waits and tells")
+    func scratch() async throws {
+        let fixture = try await fixture()
+        let agent = try #require(await fixture.harness.scratchAgent())
+        let tools = await fixture.tools.tools(forAgent: agent)
+        #expect(Set(tools.map(\.name)).isSuperset(of: FlowMCPTools.names))
+        let get = try #require(tools.first { $0.name == FlowMCPTools.flowGet })
+        #expect(!get.description.contains("this project's flow"))
+
+        let list = try json(await fixture.call(FlowMCPTools.flowsList, agent: agent))
+        #expect(list["project"] == nil)
+        #expect(list["flows"]?.arrayValue?.contains { $0["this_project"]?.boolValue == true } == false)
+
+        let unnamed = await fixture.call(FlowMCPTools.flowGet, agent: agent)
+        #expect(unnamed.isError && unnamed.text.contains("name the flow"))
+
+        let named = await fixture.call(FlowMCPTools.flowGet, ["flow": "Strict review"], agent: agent)
+        #expect(!named.isError, "\(named.text)")
+        #expect(try json(named)["this_project"]?.boolValue == false)
+
+        let save: [String: JSONValue] = [
+            "flow": "default", "kind": "message-command", "title": "Say hi", "about": "Says hi", "text": "swift test",
+        ]
+        let saved = await fixture.call(FlowMCPTools.flowLineSave, save, agent: agent)
+        #expect(!saved.isError, "\(saved.text)")
+        #expect(try json(saved)["waiting_for_allow"]?.boolValue == true)
+        #expect(fixture.flows.isAwaitingApproval("say-hi", in: "default"))
+        #expect(fixture.flows.notices.last?.detail == "claude in Scratch")
     }
 
     @Test("An unknown pane, bad arguments and a missing flow give error results; nothing changes")
@@ -204,7 +234,7 @@ struct FlowToolBrokerTests {
         )
         #expect(fixture.flows.flow("docs-only") == nil)
 
-        let names = Set(await fixture.tools.tools().map(\.name))
+        let names = Set(await fixture.tools.tools(forAgent: fixture.agent).map(\.name))
         #expect(!names.contains("project_flow_set") && !names.contains("flow_set_default"))
         let list = await fixture.call(FlowMCPTools.flowsList)
         #expect(list.text.contains("Settings › Flows"))

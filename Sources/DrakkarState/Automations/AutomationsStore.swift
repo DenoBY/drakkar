@@ -92,6 +92,8 @@ package final class AutomationsStore {
     package private(set) var automationToShow: AutomationShowRequest?
     /// Moves whenever a run's record may have changed: a run can start and end between two reads of ``running``.
     package private(set) var runsRevision = 0
+    /// The agent that saved what is on disk, by automation, for those that saved it through Drakkar's tools.
+    private(set) var authors: [UUID: AgentChangeAuthor] = [:]
 
     @ObservationIgnored weak var app: AppStore?
     @ObservationIgnored let services: AutomationServices?
@@ -132,6 +134,17 @@ package final class AutomationsStore {
     /// The row of the automation `id`.
     package func entry(id: UUID) -> AutomationEntry? {
         entries.first { $0.automation?.id == id }
+    }
+
+    /// The agent whose save makes `entry` wait for Allow; `nil` when anything else changed it.
+    package func author(of entry: AutomationEntry) -> AgentChangeAuthor? {
+        guard entry.allowRequest != nil, let id = entry.automation?.id else { return nil }
+        return authors[id]
+    }
+
+    /// The current moment.
+    var currentMoment: Date {
+        services?.now() ?? Date()
     }
 
     /// True when any automation has its tick.
@@ -281,14 +294,28 @@ package final class AutomationsStore {
         refreshes += 1
         let current = refreshes
         let read = await services.store.list()
+        let found = await authors(of: read, services: services)
         // Re-check after await: a later read is newer.
         guard current == refreshes else { return }
         entries = read
+        if found != authors { authors = found }
         let isFirst = !isLoaded
         isLoaded = true
         await tellOfChanges(in: read, isFirstRead: isFirst, services: services)
         app?.inbox.noteAutomationsChanged()
         if jobHadTicks != hasTicks { await syncJob() }
+    }
+
+    /// Reads who saved the versions that wait for Allow.
+    private func authors(of read: [AutomationEntry], services: AutomationServices) async -> [UUID: AgentChangeAuthor] {
+        var waiting: [UUID: String] = [:]
+        for entry in read {
+            if let id = entry.automation?.id, let request = entry.allowRequest { waiting[id] = request.hash }
+        }
+        guard !waiting.isEmpty else { return [:] }
+        let log = AgentChangeLog(folder: services.folder)
+        let versions = waiting
+        return await readingFiles { log.authors(ofAutomations: versions) }
     }
 
     /// Reads the runs under way again.
@@ -525,6 +552,80 @@ package final class AutomationsStore {
         } catch {
             throw .refused(reason: error.description)
         }
+    }
+
+    /// Creates an automation an agent asked for, without its tick: it waits for the user's Allow.
+    ///
+    /// - Parameters:
+    ///   - automation: Its settings.
+    ///   - prompt: The text of `PROMPT.md`.
+    ///   - edits: Its other files, checked already: a folder must not be left half made.
+    ///   - author: The agent, which the yellow block names.
+    /// - Returns: The new row.
+    /// - Throws: `AutomationActionError`.
+    func propose(
+        _ automation: Automation,
+        prompt: String,
+        edits: [AutomationFolderEdit],
+        by author: AgentChangeAuthor
+    ) async throws(AutomationActionError) -> AutomationEntry {
+        guard let services else { throw .noSuchAutomation }
+        do throws(AutomationStoreError) {
+            var entry = try await services.store.propose(automation, prompt: prompt)
+            if !edits.isEmpty { entry = try await services.store.edit(entry.slug, shown: nil, edits: edits) }
+            return await told(entry, savedBy: author, services: services)
+        } catch {
+            throw .refused(reason: error.description)
+        }
+    }
+
+    /// Saves an agent's change to an automation: as nothing shown to the user covers it, it waits for Allow.
+    ///
+    /// - Parameters:
+    ///   - edits: The changes, in order.
+    ///   - slug: The automation's folder.
+    ///   - author: The agent, which the yellow block names.
+    /// - Returns: The row after the change.
+    /// - Throws: `AutomationActionError`.
+    func propose(
+        _ edits: [AutomationFolderEdit],
+        in slug: String,
+        by author: AgentChangeAuthor
+    ) async throws(AutomationActionError) -> AutomationEntry {
+        guard let services else { throw .noSuchAutomation }
+        let before = entry(slug: slug)?.hash
+        do throws(AutomationStoreError) {
+            let entry = try await services.store.edit(slug, shown: nil, edits: edits)
+            // The same bytes again: whatever waits was not this agent's doing.
+            return entry.hash == before ? entry : await told(entry, savedBy: author, services: services)
+        } catch {
+            throw .refused(reason: error.description)
+        }
+    }
+
+    /// Notes who saved what `entry` waits with, then reads the folders, which tells the user of it.
+    private func told(
+        _ entry: AutomationEntry,
+        savedBy author: AgentChangeAuthor,
+        services: AutomationServices
+    ) async -> AutomationEntry {
+        if let id = entry.automation?.id, let hash = entry.allowRequest?.hash {
+            let known = Set(entries.compactMap(\.automation?.id)).union([id])
+            let log = AgentChangeLog(folder: services.folder)
+            let failure: PersistenceError? = await readingFiles {
+                do throws(PersistenceError) {
+                    try log.noteSave(ofAutomation: id, hash: hash, by: author, known: known)
+                    return nil
+                } catch {
+                    return error
+                }
+            }
+            if let failure {
+                Self.log.error("Who saved a change was not noted: \(String(describing: failure), privacy: .private)")
+            }
+        }
+        await refresh()
+        return self.entry(slug: entry.slug) ?? entry
     }
 
     /// Renames an automation; its folder stays where it is, so nothing under way loses it.

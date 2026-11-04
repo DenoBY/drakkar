@@ -108,7 +108,9 @@ struct AutomationsFixture {
     /// - Parameters:
     ///   - root: The project folder; a new empty one by default.
     ///   - ownsJob: Whether this counts as the user's real launch: the job, all pretended, gets synced.
-    init(root: URL? = nil, ownsJob: Bool = false) throws {
+    ///   - repository: What the fake git describes.
+    /// - Throws: What making the folders throws.
+    init(root: URL? = nil, ownsJob: Bool = false, repository: FakeRepository = FakeRepository()) throws {
         let base = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-automations-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
@@ -151,7 +153,7 @@ struct AutomationsFixture {
         )
         self.base = base
         self.support = support
-        harness = Harness(root: project, automations: services)
+        harness = Harness(repository: repository, root: project, automations: services)
     }
 
     var app: AppStore { harness.store }

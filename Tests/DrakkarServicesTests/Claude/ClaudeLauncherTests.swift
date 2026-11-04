@@ -22,7 +22,7 @@ struct ClaudeLauncherTests {
         )
     }
 
-    @Test("A clean start has neither the MCP config nor plugins, and its settings file comes last")
+    @Test("A clean start has the MCP config with its tools allowed but no plugins, and its settings file comes last")
     func cleanStart() throws {
         let clean = URL(filePath: "/Users/dev/Library/Application Support/Drakkar/claude-hooks-clean.json")
         let url = try #require(URL(string: "http://127.0.0.1:50000/hook"))
@@ -45,11 +45,14 @@ struct ClaudeLauncherTests {
                 profile: .clean(permissionMode: .acceptEdits)
             )
             let arguments = try launcher.launch(start, program: claude, agentID: "p", in: place).arguments
-            #expect(!arguments.contains("--mcp-config"))
             #expect(!arguments.contains("--plugin-dir"))
             #expect(!arguments.contains(settingsFile.path(percentEncoded: false)))
-            let file = clean.path(percentEncoded: false)
-            #expect(arguments.suffix(4) == ["--permission-mode", "acceptEdits", "--settings", file])
+            #expect(
+                arguments.suffix(8) == [
+                    "--permission-mode", "acceptEdits", "--mcp-config", "/Users/dev/claude-mcp.json", "--allowedTools",
+                    "mcp__drakkar", "--settings", clean.path(percentEncoded: false),
+                ]
+            )
         }
     }
 
@@ -62,7 +65,9 @@ struct ClaudeLauncherTests {
             settingsFile: settingsFile,
             mcpConfigFile: URL(filePath: "/Users/dev/claude-mcp.json"),
             cleanSettingsFile: clean,
-            environment: ["GITHUB_TOKEN": "secret", "ANTHROPIC_API_KEY": "sign-in", "PATH": "/bin", "DRAKKAR_TOKEN": "t"]
+            environment: [
+                "GITHUB_TOKEN": "secret", "ANTHROPIC_API_KEY": "sign-in", "PATH": "/bin", "DRAKKAR_TOKEN": "t",
+            ]
         )
         let project = URL(filePath: "/Users/dev/Projects/sundial", directoryHint: .isDirectory)
         let files = AgentSessionFiles(

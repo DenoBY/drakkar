@@ -21,6 +21,8 @@ package final class ConnectionsStore {
     package private(set) var tools: [String: [MCPTool]] = [:]
     /// What the user is asked about SSH hosts, by connection.
     package private(set) var hostQuestions: [String: SSHHostQuestion] = [:]
+    /// The agent that saved what the file holds, by connection, for those that saved it through Drakkar's tools.
+    private(set) var authors: [String: AgentChangeAuthor] = [:]
 
     @ObservationIgnored weak var app: AppStore?
     @ObservationIgnored private let services: AutomationServices?
@@ -59,6 +61,11 @@ package final class ConnectionsStore {
     /// The entry named `name`.
     package func entry(named name: String) -> ConnectionEntry? {
         snapshot.entry(named: name)
+    }
+
+    /// The agent whose save makes `entry` wait for Allow; `nil` when anything else changed it.
+    package func author(of entry: ConnectionEntry) -> AgentChangeAuthor? {
+        entry.change == nil ? nil : authors[entry.name]
     }
 
     /// The automations with a tool of the connection on, or taking its secret, by their names.
@@ -114,15 +121,19 @@ package final class ConnectionsStore {
 
     /// Reads the files again.
     package func refresh() async {
-        guard let config = services?.connections else { return }
+        guard let services else { return }
         reads += 1
         let current = reads
-        let read = await config.snapshot()
+        let read = await services.connections.snapshot()
+        let log = AgentChangeLog(folder: services.folder)
+        let waiting = read.entries.filter { $0.change != nil }.compactMap(\.current)
+        let found = waiting.isEmpty ? [:] : await readingFiles { log.authors(ofConnections: waiting) }
         // Only an older read gives way: whoever awaits this one acts on the snapshot right after, so it must hold
         // what they just wrote even while a newer read, such as the watcher's, is still under way.
         guard current > applied else { return }
         applied = current
         snapshot = read
+        if found != authors { authors = found }
     }
 
     // MARK: - Checks
@@ -201,6 +212,43 @@ package final class ConnectionsStore {
         await refresh()
         if result == .allowed { check(connection.name) }
         return result
+    }
+
+    /// Saves what an agent proposes: only the file, so it waits for Allow and the last allowed config goes on working.
+    ///
+    /// - Parameters:
+    ///   - connection: The settings, with `${NAME}` for secrets.
+    ///   - author: The agent, which the yellow block names.
+    /// - Returns: The row after the save.
+    /// - Throws: `AutomationActionError`.
+    func propose(_ connection: Connection, by author: AgentChangeAuthor) async throws(AutomationActionError)
+        -> ConnectionEntry?
+    {
+        guard let services else { throw .noSuchAutomation }
+        let before = entry(named: connection.name)?.current
+        do throws(ConnectionsConfigError) {
+            try await services.connections.propose(connection)
+        } catch {
+            throw .refused(reason: error.description)
+        }
+        // The same settings again: whatever waits was not this agent's doing.
+        if before != connection {
+            let known = Set(snapshot.entries.map(\.name)).union([connection.name])
+            let log = AgentChangeLog(folder: services.folder)
+            let failure: PersistenceError? = await readingFiles {
+                do throws(PersistenceError) {
+                    try log.noteSave(of: connection, by: author, known: known)
+                    return nil
+                } catch {
+                    return error
+                }
+            }
+            if let failure {
+                Self.log.error("Who saved a change was not noted: \(String(describing: failure), privacy: .private)")
+            }
+        }
+        await refresh()
+        return entry(named: connection.name)
     }
 
     /// Allows the version the user was shown, if it is still what the file holds.

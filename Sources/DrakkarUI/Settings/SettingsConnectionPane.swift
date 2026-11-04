@@ -109,7 +109,8 @@ struct ConnectionPane: View {
     }
 
     private var allowBox: some View {
-        SettingsAllowBox(head: ConnectionsPage.allowHead(of: entry), allow: allow) {
+        let author = store.author(of: entry)
+        return SettingsAllowBox(head: ConnectionsPage.allowHead(of: entry, author: author), allow: allow) {
             ForEach(ConnectionsPage.allowRows(of: entry)) { row in
                 HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s6) {
                     Text(row.text)
@@ -120,7 +121,9 @@ struct ConnectionPane: View {
                     if row.isNew { ConnectionNewChip() }
                 }
             }
-            if let changed = store.snapshot.fileChanged {
+            if let author {
+                AllowBoxCaption(text: AutomationsPage.authorLine(author, now: .now))
+            } else if let changed = store.snapshot.fileChanged {
                 AllowBoxCaption(text: "Changed on disk · \(GitFormat.date(changed, now: .now, calendar: .current))")
             }
         }

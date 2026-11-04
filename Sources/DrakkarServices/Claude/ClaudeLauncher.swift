@@ -9,9 +9,9 @@ import Foundation
 /// with the project's flow plugins (`FlowPluginWriter`), so a resumed or forked agent keeps its
 /// skills and roles.
 ///
-/// A clean start (``AgentLaunchProfile/clean(permissionMode:)``) passes neither: `--settings` names the
-/// file that only reports status (``HookSettings/cleanJSON(for:statusLine:)``), and `--permission-mode`
-/// the mode of the start. A session of an automation (``AgentLaunchProfile/automationSession(tools:files:)``)
+/// A clean start (``AgentLaunchProfile/clean(permissionMode:)``) passes no plugins: `--settings` names the
+/// file that only reports status (``HookSettings/cleanJSON(for:statusLine:)``), `--permission-mode` the mode of the
+/// start, and `--mcp-config` the same server, which by the pane offers it no workspaces. A session of an automation (``AgentLaunchProfile/automationSession(tools:files:)``)
 /// takes that same file and what its run had instead, and starts without what reads as a secret in the
 /// environment: every server it starts would inherit it.
 package struct ClaudeLauncher: AgentLauncher {
@@ -28,6 +28,9 @@ package struct ClaudeLauncher: AgentLauncher {
 
     /// The option that sets the permission mode of one session.
     static let permissionModeOption = "--permission-mode"
+
+    /// The option that lets tools run without asking, for one session.
+    static let allowedToolsOption = "--allowedTools"
 
     private let endpoint: HookEndpoint
     private let settingsFile: URL
@@ -139,7 +142,9 @@ package struct ClaudeLauncher: AgentLauncher {
         }
         // The prompt goes last, after `--`: Claude Code starts interactive and sends it.
         let arguments =
-            sessionArguments + directoryArguments + toolArguments + ["--settings", settingsFile.path(percentEncoded: false)]
+            sessionArguments + directoryArguments + toolArguments + [
+                "--settings", settingsFile.path(percentEncoded: false),
+            ]
             + (prompt.map { ["--", $0] } ?? [])
         let unset = isSessionOfAutomation ? secretVariables : []
         return AgentLaunch(
@@ -152,12 +157,17 @@ package struct ClaudeLauncher: AgentLauncher {
         )
     }
 
-    /// What goes between the folders and `--settings`: the plugins and the MCP config, or the permission mode
-    /// of a clean start.
+    /// What goes between the folders and `--settings`: the plugins and the MCP config, or a clean start's permission
+    /// mode and the MCP config, whose tools Drakkar's server narrows by the pane.
     private func toolArguments(for place: AgentLaunchPlace) -> [String] {
         switch place.profile {
         case .clean(let mode):
-            return [Self.permissionModeOption, Self.argument(for: mode)]
+            // On the command line: the clean settings file also serves sessions of automations, where a connection
+            // may go by the name of Drakkar's server.
+            let tools = mcpConfigFile.map {
+                [Self.mcpConfigOption, $0.path(percentEncoded: false), Self.allowedToolsOption, MCPConfig.permission]
+            }
+            return [Self.permissionModeOption, Self.argument(for: mode)] + (tools ?? [])
         case .automationSession(let tools, let files):
             return ClaudeHeadlessCommand.sessionArguments(tools: tools, files: files)
         case .regular:

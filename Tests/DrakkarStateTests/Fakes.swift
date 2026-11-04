@@ -1052,6 +1052,13 @@ struct Harness {
         await store.start(launchDirectory: nil)
         return await store.open(root)
     }
+
+    /// Shows Scratch and returns its pane's id, which its agent calls Drakkar's tools with.
+    func scratchAgent() async -> String? {
+        store.scratch.show()
+        _ = await eventually { store.scratch.pane != nil }
+        return store.scratch.pane?.agentID
+    }
 }
 
 /// Waits until `condition` holds, for work the stores start in tasks.

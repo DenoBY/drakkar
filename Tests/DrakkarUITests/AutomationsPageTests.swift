@@ -7,6 +7,23 @@ import Testing
 @MainActor
 @Suite("What Settings › Automations works out from the stores")
 struct AutomationsPageTests {
+    @Test("The yellow block names the agent that saved it, and says only that it changed for anything else")
+    func allowHeadAndAuthor() throws {
+        let then = "It runs only after you allow it:"
+        let new = AutomationAllowRequest(hash: "h", isNewAutomation: true, changes: [], runs: [])
+        var changed = new
+        changed.isNewAutomation = false
+        let saved = try #require(
+            Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 4, hour: 11, minute: 2))
+        )
+        let author = AgentChangeAuthor(agent: .claude, place: "billing", savedAt: saved)
+        #expect(AutomationsPage.allowHead(changed, author: author) == "claude changed this automation. \(then)")
+        #expect(AutomationsPage.allowHead(new, author: author) == "claude created this automation. \(then)")
+        #expect(AutomationsPage.allowHead(changed) == "This automation changed. \(then)")
+        #expect(AutomationsPage.allowHead(new) == "This automation is new on this Mac. \(then)")
+        #expect(AutomationsPage.authorLine(author, now: saved) == "From the agent in billing · Today 11:02")
+    }
+
     private func row(_ path: String, executable: Bool = false) -> AutomationFileRow {
         AutomationFileRow(path: path, isExecutable: executable)
     }

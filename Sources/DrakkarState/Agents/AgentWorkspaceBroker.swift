@@ -32,6 +32,10 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         DrakkarMCPTools.definitions(branchTypes: app?.settings.branchTypes ?? BranchName.defaultTypes, agents: agents)
     }
 
+    func tools(forAgent agentID: String) async -> [MCPTool] {
+        info(forAgent: agentID) == nil ? [] : await tools()
+    }
+
     func instructions(forAgent agentID: String) async -> String? {
         guard let info = info(forAgent: agentID) else { return nil }
         let project = info.project

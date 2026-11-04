@@ -77,13 +77,15 @@ struct AutomationPane: View {
 /// paths would wrap; what is new has its mark.
 struct AutomationAllowBox: View {
     var request: AutomationAllowRequest
+    /// The agent that saved what waits; `nil` when anything else changed it.
+    var author: AgentChangeAuthor?
     var allow: () -> Void
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
         VStack(alignment: .leading, spacing: AllowBoxMetrics.gap) {
             HStack(alignment: .top, spacing: DesignTokens.Space.s12) {
-                AllowBoxHead(text: AutomationsPage.allowHead(request))
+                AllowBoxHead(text: AutomationsPage.allowHead(request, author: author))
                     .padding(.top, DesignTokens.Space.s4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 AllowButton(title: "Allow", action: allow)
@@ -100,6 +102,9 @@ struct AutomationAllowBox: View {
             }
             if let changes = AutomationsPage.allowChanges(request) {
                 AllowBoxCaption(text: changes)
+            }
+            if let author {
+                AllowBoxCaption(text: AutomationsPage.authorLine(author, now: .now))
             }
         }
         .padding(AllowBoxMetrics.insets)
@@ -158,7 +163,9 @@ private struct AutomationEntryPane: View {
                 if entry.automation != nil { sections }
             }
             if let request = entry.allowRequest {
-                AutomationAllowBox(request: request) { ui.allow(entry, shown: request) }
+                AutomationAllowBox(request: request, author: automations.author(of: entry)) {
+                    ui.allow(entry, shown: request)
+                }
             }
             if let problem = state.problem { AutomationProblemLine(text: problem) }
         }
@@ -341,8 +348,10 @@ private struct AutomationSkillPane: View {
             .onAppear(perform: takeFocusRequest)
             .onChange(of: state.focusesName) { _, _ in takeFocusRequest() }
             if let request = entry.allowRequest {
-                AutomationAllowBox(request: request) { ui.allow(entry, shown: request) }
-                    .padding(FlowsSettingsMetrics.allowMargins)
+                AutomationAllowBox(request: request, author: model.app.automations.author(of: entry)) {
+                    ui.allow(entry, shown: request)
+                }
+                .padding(FlowsSettingsMetrics.allowMargins)
             }
             if let problem = state.problem {
                 AutomationProblemLine(text: problem)

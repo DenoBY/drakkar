@@ -7,8 +7,11 @@ import Synchronization
 /// The caller is the pane id from `X-Drakkar-Agent`, which only Drakkar's own panes send with the
 /// token; nothing in the arguments says who is calling.
 package protocol MCPToolHandler: Sendable {
-    /// Returns the tools offered to every agent, with the branch types from Settings.
-    func tools() async -> [MCPTool]
+    /// Returns the tools the agent in the pane `agentID` may call, with the branch types from Settings.
+    ///
+    /// - Parameter agentID: The pane id from `X-Drakkar-Agent`.
+    /// - Returns: Its tools; none for a pane Drakkar does not know.
+    func tools(forAgent agentID: String) async -> [MCPTool]
 
     /// Returns what the agent in the pane `agentID` should know about its place in Drakkar, for
     /// `initialize`; `nil` when there is nothing to say, such as for a pane Drakkar does not know.
@@ -17,10 +20,10 @@ package protocol MCPToolHandler: Sendable {
     /// Runs a tool for the agent in the pane `agentID`.
     ///
     /// - Parameters:
-    ///   - tool: One of `DrakkarMCPTools.names`, `FlowMCPTools.names` or `WorkspaceSettingsMCPTools.names`.
+    ///   - tool: A name `MCPProtocol.step` knows, which this agent may not have.
     ///   - arguments: The `arguments` object as the agent sent it, unchecked.
     ///   - agentID: The pane id from `X-Drakkar-Agent`.
-    /// - Returns: The result; an unknown pane or bad arguments give an error result for the agent.
+    /// - Returns: The result; an unknown pane, a tool this agent does not have or bad arguments give an error result.
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult
 }
 
@@ -42,8 +45,6 @@ struct MCPResponder: Sendable {
     let tools: MCPToolSource
     /// Drakkar's version for `serverInfo`.
     let serverVersion: String
-    /// The agents whose files the tools list before the store is ready.
-    let agents: AgentRegistry
 
     /// The whole HTTP response to `request`.
     func response(to request: HTTPRequest) async -> Data {
@@ -69,12 +70,8 @@ struct MCPResponder: Sendable {
             )
             return HTTPStatus.ok.response(json: body)
         case .listTools(let id):
-            // Before the store is ready the agent still learns the tools; calls say to wait.
-            let list =
-                await handler?.tools()
-                ?? DrakkarMCPTools.definitions(branchTypes: BranchName.defaultTypes, agents: agents)
-                + FlowMCPTools.definitions() + WorkspaceSettingsMCPTools.definitions(agents: agents)
-                + BacklogMCPTools.definitions()
+            var list = Self.toolsForAnyone
+            if let agent, let handler { list = await handler.tools(forAgent: agent) }
             return HTTPStatus.ok.response(json: MCPProtocol.toolsResponse(id: id, tools: list))
         case .callTool(let id, let name, let arguments):
             let result: MCPToolResult
@@ -87,6 +84,13 @@ struct MCPResponder: Sendable {
             }
             return HTTPStatus.ok.response(json: MCPProtocol.callResponse(id: id, result: result))
         }
+    }
+
+    /// What is listed before the store is ready or without a pane; a call then says to wait.
+    ///
+    /// The caller may be an agent with no workspace tools, so none are listed.
+    static var toolsForAnyone: [MCPTool] {
+        FlowMCPTools.definitions() + BacklogMCPTools.definitions() + AutomationMCPTools.definitions()
     }
 
     /// The error of a call no pane is named for, from the agent `kind`.

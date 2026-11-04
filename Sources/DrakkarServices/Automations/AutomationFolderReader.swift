@@ -15,7 +15,7 @@ struct AutomationRow: Sendable {
 /// Both the app and the background program read through it, fresh on every call.
 struct AutomationFolderReader: Sendable {
     /// The name of the prompt file in the folder.
-    static let promptFile = "PROMPT.md"
+    static let promptFile = Automation.promptFileName
     private static let watchLatency = Duration.milliseconds(500)
 
     let places: AutomationPlaces

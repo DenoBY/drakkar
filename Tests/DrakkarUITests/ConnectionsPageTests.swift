@@ -1,4 +1,5 @@
 import DrakkarCore
+import Foundation
 import Testing
 
 @testable import DrakkarUI
@@ -64,6 +65,19 @@ struct ConnectionsPageTests {
             return
         }
         #expect(advice == "Check \"url\" in the config, or that the server is running.")
+    }
+
+    @Test("The Allow box's head names the agent that saved it, and says outside Drakkar for anything else")
+    func allowHead() {
+        let was = Connection(name: "logs", kind: .mcpHTTP(MCPHTTPServer(url: "https://a.example")))
+        let now = Connection(name: "logs", kind: .mcpHTTP(MCPHTTPServer(url: "https://b.example")))
+        let then = "It runs only after you allow it:"
+        let author = AgentChangeAuthor(agent: .claude, place: "Scratch", savedAt: Date())
+        let changed = ConnectionEntry(name: "logs", current: now, allowed: was)
+        let added = ConnectionEntry(name: "logs", current: now, allowed: nil)
+        #expect(ConnectionsPage.allowHead(of: changed, author: author) == "claude changed this config. \(then)")
+        #expect(ConnectionsPage.allowHead(of: added, author: author) == "claude added this config. \(then)")
+        #expect(ConnectionsPage.allowHead(of: changed) == "This config changed outside Drakkar. \(then)")
     }
 
     @Test("The Allow box lists all a config runs and sends, marking what was not allowed")

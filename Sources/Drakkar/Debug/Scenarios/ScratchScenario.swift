@@ -7,7 +7,7 @@ import Foundation
 
 /// The Scratch window beside a project window, with the stand-in claude in it.
 ///
-/// ⌘J opens it beside a project that does not change, the keyboard in its terminal, and without the tools of Drakkar.
+/// ⌘J opens it beside a project that does not change, the keyboard in its terminal, with Drakkar's server but no flows or copies.
 /// Hidden at once, it leaves the agent starting behind it. Esc goes to the agent and the window stays. ⌘W, red and the
 /// rail's icon hide it and the agent goes on; hidden, its status is on the rail and its notice opens it. ⌘J in the
 /// window with the keyboard hides it, elsewhere it only asks for the keyboard. A project goes on beside it, and the
@@ -132,16 +132,14 @@ enum ScratchScenario {
         }
 
         let record = s.root.url.appending(path: "first-start-arguments")
-        try await s.step("Have the agent write down how it was started: no tools of Drakkar") {
+        try await s.step("Have the agent write down how it was started: Drakkar's server, no flows, no copies") {
             s.user.type("args \(record.path(percentEncoded: false))\n", in: scratchWindow)
         } expect: {
             let arguments = try run.arguments(in: record)
-            for word in ["--session-id", "--permission-mode", "default", "--settings"] {
+            for word in ["--session-id", "--permission-mode", "default", "--mcp-config", "--settings"] {
                 try s.check(arguments.contains(word), "“\(word)” in its arguments", got: "\(arguments)")
             }
-            for word in ["--mcp-config", "--plugin-dir"] {
-                try s.check(!arguments.contains(word), "no “\(word)” in its arguments", got: "\(arguments)")
-            }
+            try s.check(!arguments.contains("--plugin-dir"), "no “--plugin-dir” in its arguments", got: "\(arguments)")
             let settings = try s.found(run.settingsFile(in: arguments), "--settings in \(arguments)")
             let text = try String(contentsOf: settings, encoding: .utf8)
             for word in ["WorktreeCreate", "WorktreeRemove", "mcp__", "reports"] {

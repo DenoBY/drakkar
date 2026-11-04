@@ -9,6 +9,8 @@ package struct Automation: Sendable, Hashable {
     package static let defaultMissedWithinHours = 12
     /// The name of the settings file in the folder.
     package static let fileName = "automation.json"
+    /// The name of the file in the folder that holds what the agent is told.
+    package static let promptFileName = "PROMPT.md"
 
     package var id: UUID
     package var name: String

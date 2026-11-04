@@ -41,7 +41,35 @@ package enum FlowMCPTools {
         " A set groups lines that work together; a line in a set works only while the set is on."
 
     /// Returns the tool definitions for `tools/list`.
-    package static func definitions() -> [MCPTool] {
+    ///
+    /// - Parameter inScratch: Whether the caller is the agent of Scratch: it has no project, so it names the flow.
+    /// - Returns: The definitions.
+    package static func definitions(inScratch: Bool = false) -> [MCPTool] {
+        guard inScratch else { return projectDefinitions }
+        return projectDefinitions.map { tool in
+            var tool = tool
+            tool.description = tool.description.replacing(
+                "Without `flow`, this project's flow.",
+                with: "You, the agent, are in Scratch, with no project of your own: name the flow."
+            )
+            if tool.name == flowsList { tool.description += " In Scratch no flow is this project's." }
+            tool.inputSchema = namingFlow(tool.inputSchema)
+            return tool
+        }
+    }
+
+    /// `schema`, whose `flow` argument, if any, says that the flow must be named.
+    private static func namingFlow(_ schema: JSONValue) -> JSONValue {
+        guard var object = schema.objectValue, var properties = object["properties"]?.objectValue,
+            var flow = properties["flow"]?.objectValue
+        else { return schema }
+        flow["description"] = "The flow's id or name; flows_list shows them."
+        properties["flow"] = .object(flow)
+        object["properties"] = .object(properties)
+        return .object(object)
+    }
+
+    private static var projectDefinitions: [MCPTool] {
         [
             MCPTool(
                 name: flowsList,

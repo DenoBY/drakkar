@@ -38,7 +38,7 @@ struct WorkspaceSettingsToolTests {
     @Test("The tool is listed beside the workspace and flow tools")
     func listed() async throws {
         let fixture = try await fixture(root: try projectFolder())
-        let names = Set(await fixture.tools.tools().map(\.name))
+        let names = Set(await fixture.tools.tools(forAgent: fixture.agent).map(\.name))
         #expect(names.contains(WorkspaceSettingsMCPTools.saveWorkspaceSettings))
         #expect(names.isSuperset(of: FlowMCPTools.names) && names.isSuperset(of: DrakkarMCPTools.names))
     }

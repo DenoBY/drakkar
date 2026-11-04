@@ -39,6 +39,38 @@ extension AppStore {
         )
     }
 
+    /// Tells the user that the agent of Scratch changed the backlog of the project at `root`, open or not.
+    ///
+    /// - Parameters:
+    ///   - change: What the agent did.
+    ///   - items: The tasks it did it to.
+    ///   - agent: The agent.
+    ///   - root: The project's root.
+    func noteBacklogFromScratch(
+        _ change: BacklogNotice.Change,
+        of items: [BacklogNotice.Item],
+        agent: AgentKind,
+        root: URL
+    ) {
+        guard !items.isEmpty else { return }
+        let now = noticeCenter.now
+        let notice = BacklogNotice(
+            change: change,
+            tabID: NoticeSource.scratchTab,
+            projectRoot: root,
+            place: ScratchStore.name,
+            items: items,
+            changedAt: now
+        )
+        noticeCenter.post(
+            .backlog(notice),
+            category: .projectChanged,
+            from: .scratch(agent: agent),
+            in: appNoticeWindow,
+            actionsLastUntil: change == .deleted ? now + BacklogNotice.undoWindow : nil
+        )
+    }
+
     /// Opens the Backlog of the notice's project on the task it tells of: Show and a click on the notice.
     package func showBacklog(of notice: BacklogNotice) {
         guard let project = project(at: notice.projectRoot) else { return }

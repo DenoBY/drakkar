@@ -1,0 +1,475 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+/// Answers the automation and connection tools of Drakkar's MCP server (`AutomationMCPTools`).
+///
+/// The caller is only the pane `X-Drakkar-Agent` names (``AppStore/toolCaller(ofAgent:)``); an unknown or retired pane
+/// gets an error. An agent of a project, in a workspace too, reaches only that project's automations, and what it saves
+/// belongs to that project; the agent of Scratch reaches them all. Everything saved here waits for the user's Allow
+/// (``AutomationsStore/propose(_:prompt:edits:by:)``, ``ConnectionsStore/propose(_:by:)``) and is written to Drakkar's
+/// folder on this Mac, never to a repository. Nothing here runs git (SEC-5).
+@MainActor
+final class AutomationToolBroker {
+    weak var app: AppStore?
+
+    /// The most of a run's result an answer holds.
+    private static let resultLimit = 50_000
+
+    init(app: AppStore) {
+        self.app = app
+    }
+
+    /// Where the calling agent runs.
+    private struct Caller {
+        /// The root of its project; `nil` in Scratch.
+        let root: URL?
+        let author: AgentKind
+        /// How the yellow block names where it runs.
+        let place: String
+    }
+
+    /// Why a call does nothing; the message goes to the agent.
+    private struct Refusal: Error {
+        let message: String
+
+        init(_ message: String) {
+            self.message = message
+        }
+    }
+
+    /// Runs tool `tool` for the agent in pane `agentID`.
+    func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
+        let unknown = MCPToolResult.error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
+        guard let app, caller(ofAgent: agentID) != nil else { return unknown }
+        guard app.automations.isLoaded else {
+            return .error("Drakkar is still reading the automations. Try again in a moment.")
+        }
+        await app.automations.refresh()
+        await app.connections.refresh()
+        // Re-check after await: the pane may have gone or retired meanwhile.
+        guard let caller = caller(ofAgent: agentID) else { return unknown }
+        do throws(Refusal) {
+            return try await run(tool, arguments, for: caller)
+        } catch {
+            return .error(error.message)
+        }
+    }
+
+    private func run(
+        _ tool: String,
+        _ arguments: [String: JSONValue],
+        for caller: Caller
+    ) async throws(Refusal) -> MCPToolResult {
+        switch tool {
+        case AutomationMCPTools.automationSave: try await save(arguments, for: caller)
+        case AutomationMCPTools.automationList: list(for: caller)
+        case AutomationMCPTools.automationRun: try await run(arguments, for: caller)
+        case AutomationMCPTools.automationResult: try await result(arguments, for: caller)
+        case AutomationMCPTools.connectionSave: try await saveConnection(arguments, for: caller)
+        case AutomationMCPTools.connectionList: await listConnections()
+        default: .error("Drakkar has no tool \(tool).")
+        }
+    }
+
+    private func caller(ofAgent agentID: String) -> Caller? {
+        switch app?.toolCaller(ofAgent: agentID) {
+        case .project(let place):
+            // A retired agent's workspace is gone: it may not act.
+            guard place.pane.retirement == nil else { return nil }
+            let project = (place.project.owner ?? place.project).project
+            return Caller(root: project.root, author: place.pane.kind, place: project.name)
+        case .scratch(let pane):
+            return Caller(root: nil, author: pane.kind, place: ScratchStore.name)
+        case nil:
+            return nil
+        }
+    }
+
+    // MARK: - Who sees what
+
+    /// The automations `caller` reaches: of its project, none without one; all of them for Scratch.
+    private func visible(to caller: Caller) -> [AutomationEntry] {
+        (app?.automations.entries ?? []).filter { isVisible($0, to: caller) }
+    }
+
+    private func isVisible(_ entry: AutomationEntry, to caller: Caller) -> Bool {
+        guard let root = caller.root else { return true }
+        guard let path = entry.automation?.projectPath else { return false }
+        return PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory)) == PathKey.normalized(root)
+    }
+
+    /// Finds an automation `caller` reaches by its folder, then its name; others might as well not be there.
+    private func entry(_ reference: String?, for caller: Caller) throws(Refusal) -> AutomationEntry {
+        guard let reference, !reference.isEmpty else { throw Refusal("`automation` is required.") }
+        let entries = visible(to: caller)
+        let found =
+            entries.first { $0.slug == reference }
+            ?? entries.first { $0.displayName.caseInsensitiveCompare(reference) == .orderedSame }
+        guard let found else {
+            throw Refusal("No automation \(reference) here; automation_list shows the ones you can reach.")
+        }
+        return found
+    }
+
+    // MARK: - Reading
+
+    private func list(for caller: Caller) -> MCPToolResult {
+        let items = visible(to: caller).map { json(of: $0) }
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: ["automations": .array(items)]))
+    }
+
+    /// An automation as the tools show it: its settings as its file has them, and how it stands.
+    private func json(of entry: AutomationEntry) -> JSONValue {
+        var object: [String: JSONValue] = [
+            "automation": .string(entry.slug),
+            "name": .string(entry.displayName),
+            "folder": .string(entry.folder.path(percentEncoded: false)),
+            "ticked": .bool(entry.isEnabled),
+        ]
+        switch entry.status {
+        case .runnable: object["state"] = "ready"
+        case .waitsForAllow: object["state"] = "waits_for_allow"
+        case .broken(let reason):
+            object["state"] = "broken"
+            object["reason"] = .string(reason)
+        }
+        if let lastRun = entry.lastRun { object["last_run"] = .string(Self.time(lastRun)) }
+        guard let automation = entry.automation,
+            let settings = try? JSONDecoder().decode(JSONValue.self, from: automation.encoded()).objectValue
+        else { return .object(object) }
+        for key in ["when", "run_first", "run_after", "secret_from", "show_in_inbox", "model", "tools"] {
+            if let value = settings[key] { object[key] = value }
+        }
+        if let path = automation.projectPath {
+            object["project"] = .string(projectName(atPath: path))
+            object["project_folder"] = .string(path)
+        }
+        return .object(object)
+    }
+
+    private func projectName(atPath path: String) -> String {
+        let root = URL(filePath: path, directoryHint: .isDirectory)
+        return app?.knownProject(at: root)?.name ?? root.lastPathComponent
+    }
+
+    private static func time(_ date: Date) -> String {
+        date.formatted(Date.ISO8601FormatStyle(timeZone: .current))
+    }
+
+    // MARK: - Saving
+
+    private func save(_ arguments: [String: JSONValue], for caller: Caller) async throws(Refusal) -> MCPToolResult {
+        guard let automations = app?.automations else { throw Refusal(Self.gone) }
+        try refuseUnknownKeys(of: arguments, for: caller)
+        let existing = arguments["automation"].map { $0.stringValue ?? "" }
+        let shown = try existing.map { reference throws(Refusal) in try entry(reference, for: caller) }
+        if let shown, shown.automation == nil {
+            throw Refusal(
+                "\(shown.slug) can't be read: \(shown.brokenReason ?? "its settings are broken"). Ask the user."
+            )
+        }
+        let automation = try settings(from: arguments, replacing: shown?.automation, for: caller)
+        if let problem = automations.nameProblem(automation.name, renaming: shown?.slug) { throw Refusal(problem) }
+        let files = try fileEdits(from: arguments)
+        let author = AgentChangeAuthor(agent: caller.author, place: caller.place, savedAt: automations.currentMoment)
+        let saved: AutomationEntry
+        do throws(AutomationActionError) {
+            if let shown {
+                var edits: [AutomationFolderEdit] = [.settings(automation)]
+                if let prompt = arguments["prompt"]?.stringValue {
+                    edits.append(.write(path: Automation.promptFileName, data: Data(prompt.utf8)))
+                }
+                saved = try await automations.propose(edits + files, in: shown.slug, by: author)
+            } else {
+                let prompt = arguments["prompt"]?.stringValue ?? ""
+                saved = try await automations.propose(automation, prompt: prompt, edits: files, by: author)
+            }
+        } catch {
+            throw Refusal(error.description)
+        }
+        return answer(saved, created: shown == nil)
+    }
+
+    private func refuseUnknownKeys(of arguments: [String: JSONValue], for caller: Caller) throws(Refusal) {
+        let isProjectGiven = arguments[AutomationMCPTools.projectKey] != nil
+        if isProjectGiven, caller.root != nil {
+            throw Refusal(
+                "An automation you, the agent, save stays in the project you work in: leave out `project`. "
+                    + "Other projects' automations are for Scratch."
+            )
+        }
+        let keys = AutomationMCPTools.saveKeys.union([AutomationMCPTools.projectKey])
+        if let unknown = arguments.keys.sorted().first(where: { !keys.contains($0) }) {
+            throw Refusal("`\(unknown)` isn't a field of automation_save.")
+        }
+    }
+
+    /// The settings the call asks for: those of `existing` with the fields it gives, checked as if read from the file.
+    private func settings(
+        from arguments: [String: JSONValue],
+        replacing existing: Automation?,
+        for caller: Caller
+    ) throws(Refusal) -> Automation {
+        var object: [String: JSONValue] = [:]
+        if let existing {
+            guard let data = try? existing.encoded(),
+                let read = try? JSONDecoder().decode(JSONValue.self, from: data).objectValue
+            else { throw Refusal(Self.gone) }
+            object = read
+        } else {
+            guard arguments["name"]?.stringValue?.isEmpty == false else {
+                throw Refusal("`name` is required for a new automation.")
+            }
+            guard arguments["prompt"]?.stringValue?.isEmpty == false else {
+                throw Refusal("`prompt` is required for a new automation.")
+            }
+            object["id"] = .string(UUID().uuidString.lowercased())
+            object["when"] = ["kind": "manual"]
+            if let root = caller.root { object["project"] = .string(Self.projectPath(of: root)) }
+        }
+        for key in Self.settingsKeys {
+            if let value = arguments[key] { object[key] = value }
+        }
+        if let project = arguments[AutomationMCPTools.projectKey] {
+            object[AutomationMCPTools.projectKey] = try projectValue(project)
+        }
+        do {
+            return try Automation.parse(try JSONEncoder().encode(JSONValue.object(object)))
+        } catch let error as AutomationFileError {
+            throw Refusal(error.description)
+        } catch {
+            throw Refusal("The settings can't be read: \(error.localizedDescription)")
+        }
+    }
+
+    /// The fields of `automation_save` that go to `automation.json` as they are.
+    private static let settingsKeys: Set<String> = [
+        "name", "when", "missed_within_hours", "run_first", "run_after", "secret_from", "show_in_inbox", "model",
+        "tools",
+    ]
+
+    /// What `automation.json` holds for the project Scratch's agent names; null or nothing is no project.
+    private func projectValue(_ value: JSONValue) throws(Refusal) -> JSONValue {
+        guard let reference = value.stringValue, !reference.isEmpty else { return .null }
+        guard let app else { throw Refusal(Self.gone) }
+        switch app.listedProject(reference) {
+        case .success(let project): return .string(Self.projectPath(of: project.root))
+        case .failure(let refusal): throw Refusal(refusal.message)
+        }
+    }
+
+    /// The folder of a project as an automation names it, with no `/` at its end.
+    private static func projectPath(of root: URL) -> String {
+        let path = root.path(percentEncoded: false)
+        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+    }
+
+    /// The changes `files` and `delete_files` ask for, checked before anything is written.
+    private func fileEdits(from arguments: [String: JSONValue]) throws(Refusal) -> [AutomationFolderEdit] {
+        var edits: [AutomationFolderEdit] = []
+        for file in arguments["files"]?.arrayValue ?? [] {
+            guard let path = file["path"]?.stringValue, let text = file["text"]?.stringValue else {
+                throw Refusal("Each of `files` needs its `path` and `text`.")
+            }
+            try checkFile(path)
+            edits.append(.write(path: path, data: Data(text.utf8), executable: file["executable"]?.boolValue))
+        }
+        for path in arguments["delete_files"]?.arrayValue ?? [] {
+            guard let path = path.stringValue else { throw Refusal("`delete_files` is a list of paths.") }
+            try checkFile(path)
+            edits.append(.delete(path: path))
+        }
+        return edits
+    }
+
+    private func checkFile(_ path: String) throws(Refusal) {
+        if let problem = Automation.scriptProblem(path) { throw Refusal("\(path) \(problem).") }
+        if path == Automation.fileName {
+            throw Refusal("\(Automation.fileName) changes only through the fields of automation_save.")
+        }
+    }
+
+    private func answer(_ entry: AutomationEntry, created: Bool) -> MCPToolResult {
+        let where_ = "It is saved in \(entry.folder.path(percentEncoded: false)) on this Mac, not in your branch."
+        let note: String
+        switch entry.status {
+        case .waitsForAllow:
+            note =
+                "\(where_) It waits for the user's Allow and does not run until then: tell the user to click Allow in "
+                + "Settings › Automations, and call automation_run when they come back to you."
+        case .runnable:
+            note = "Nothing changed that needs the user's Allow. \(where_)"
+        case .broken(let reason):
+            note = "\(where_) It can't run: \(reason)"
+        }
+        let json: JSONValue = [
+            "automation": .string(entry.slug),
+            "name": .string(entry.displayName),
+            "created": .bool(created),
+            "waits_for_allow": .bool(entry.allowRequest != nil),
+            "note": .string(note),
+        ]
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: json))
+    }
+
+    // MARK: - Running
+
+    private func run(_ arguments: [String: JSONValue], for caller: Caller) async throws(Refusal) -> MCPToolResult {
+        guard let automations = app?.automations else { throw Refusal(Self.gone) }
+        let entry = try entry(arguments["automation"]?.stringValue, for: caller)
+        guard let id = entry.automation?.id else {
+            throw Refusal("\(entry.slug) can't run: \(entry.brokenReason ?? "its settings can't be read").")
+        }
+        guard automations.runningRuns(of: id).isEmpty else {
+            throw Refusal("\(entry.displayName) is running already; automation_result tells how it goes.")
+        }
+        do throws(AutomationActionError) {
+            try await automations.runNow(id)
+        } catch .waitsForAllow(let name) {
+            throw Refusal(
+                "\(name) waits for the user's Allow, and nothing of it runs until then: tell the user to click Allow "
+                    + "in Settings › Automations, and call again when they come back to you."
+            )
+        } catch {
+            throw Refusal(error.description)
+        }
+        let json: JSONValue = [
+            "automation": .string(entry.slug),
+            "started": true,
+            "note": "Drakkar is starting it, which can take a moment; automation_result tells how it goes.",
+        ]
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: json))
+    }
+
+    private func result(_ arguments: [String: JSONValue], for caller: Caller) async throws(Refusal) -> MCPToolResult {
+        guard let automations = app?.automations else { throw Refusal(Self.gone) }
+        let entry = try entry(arguments["automation"]?.stringValue, for: caller)
+        guard let id = entry.automation?.id else {
+            throw Refusal("\(entry.slug) can't run: \(entry.brokenReason ?? "its settings can't be read").")
+        }
+        let runs = await automations.runs(of: id)
+        var object: [String: JSONValue] = ["automation": .string(entry.slug), "runs": .number(Double(runs.count))]
+        guard let run = runs.first else {
+            object["note"] = "It has no runs yet; one just asked for can take a moment to start."
+            return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(object)))
+        }
+        var last: [String: JSONValue] = [
+            "status": .string(run.status.rawValue),
+            "started_at": .string(Self.time(run.startedAt)),
+        ]
+        if let finished = run.finishedAt { last["finished_at"] = .string(Self.time(finished)) }
+        if let summary = run.summary { last["summary"] = .string(summary) }
+        if let reason = run.reason { last["reason"] = .string(reason) }
+        if !run.permissionDenials.isEmpty {
+            last["tools_refused"] = .array(run.permissionDenials.map(JSONValue.string))
+        }
+        if let text = await automations.result(of: run) {
+            last["result"] = .string(String(text.prefix(Self.resultLimit)))
+            if text.count > Self.resultLimit { last["result_cut"] = true }
+        }
+        object["last_run"] = .object(last)
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(object)))
+    }
+
+    // MARK: - Connections
+
+    private func saveConnection(
+        _ arguments: [String: JSONValue],
+        for caller: Caller
+    ) async throws(Refusal) -> MCPToolResult {
+        guard let app else { throw Refusal(Self.gone) }
+        let connection: Connection
+        do throws(ConnectionProposalError) {
+            connection = try ConnectionProposal.parse(arguments)
+        } catch {
+            throw Refusal(error.message)
+        }
+        let author = AgentChangeAuthor(
+            agent: caller.author,
+            place: caller.place,
+            savedAt: app.automations.currentMoment
+        )
+        let entry: ConnectionEntry?
+        do throws(AutomationActionError) {
+            entry = try await app.connections.propose(connection, by: author)
+        } catch {
+            throw Refusal(error.description)
+        }
+        let missing = await missingSecrets(of: connection)
+        let waits = entry?.change != nil
+        var note =
+            waits
+            ? "It is saved in a file on this Mac, not in your branch. It waits for the user's Allow and changes nothing "
+                + "until then: tell the user to click Allow in Settings › Connections."
+            : "Nothing changed that needs the user's Allow."
+        if !missing.isEmpty {
+            note += " Ask the user to set \(missing.joined(separator: ", ")) there: you, the agent, never see a value."
+        }
+        let json: JSONValue = [
+            "connection": .string(connection.name),
+            "waits_for_allow": .bool(waits),
+            "secrets_not_set": .array(missing.map(JSONValue.string)),
+            "note": .string(note),
+        ]
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: json))
+    }
+
+    private func missingSecrets(of connection: Connection) async -> [String] {
+        var missing: [String] = []
+        for secret in connection.secretNames {
+            let isSet: Bool
+            do throws(AutomationActionError) {
+                isSet = try await app?.connections.hasValue(secret, in: connection.name) ?? false
+            } catch {
+                // Keychain can't tell: the user sees it on the page.
+                isSet = false
+            }
+            if !isSet { missing.append(secret) }
+        }
+        return missing
+    }
+
+    private func listConnections() async -> MCPToolResult {
+        guard let store = app?.connections else { return .error(Self.gone) }
+        var items: [JSONValue] = []
+        for entry in store.snapshot.entries {
+            items.append(await json(of: entry, in: store))
+        }
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: ["connections": .array(items)]))
+    }
+
+    /// A connection as the tools show it: settings can hold what was pasted, so only what names no value.
+    private func json(of entry: ConnectionEntry, in store: ConnectionsStore) async -> JSONValue {
+        var object: [String: JSONValue] = [
+            "connection": .string(entry.name),
+            "waits_for_allow": .bool(entry.change != nil),
+        ]
+        guard let connection = entry.current ?? entry.allowed else { return .object(object) }
+        switch connection.kind {
+        case .mcpStdio(let server):
+            object["kind"] = "mcp"
+            object["command"] = .string(server.command)
+        case .mcpHTTP(let server):
+            object["kind"] = "mcp"
+            if let host = URLComponents(string: server.url)?.host { object["host"] = .string(host) }
+        case .ssh(let server):
+            object["kind"] = "ssh"
+            object["host"] = .string(server.host)
+            object["user"] = .string(server.user)
+            object["port"] = .number(Double(server.port))
+        case .secret:
+            object["kind"] = "secret"
+        }
+        let missing = await missingSecrets(of: connection)
+        object["secrets"] = .array(
+            connection.secretNames.map { ["name": .string($0), "set": .bool(!missing.contains($0))] }
+        )
+        if let tools = store.tools[entry.name] {
+            object["tools"] = .array(tools.map { .string($0.name) })
+        }
+        return .object(object)
+    }
+
+    private static let gone = "Drakkar is closing."
+}

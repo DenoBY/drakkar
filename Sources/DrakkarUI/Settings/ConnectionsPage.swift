@@ -179,10 +179,20 @@ package enum ConnectionsPage {
     }
 
     /// The head of the Allow box.
-    static func allowHead(of entry: ConnectionEntry) -> String {
-        entry.change == .removed
-            ? "This connection was removed outside Drakkar. It keeps working until you allow that:"
-            : "This config changed outside Drakkar. It runs only after you allow it:"
+    ///
+    /// - Parameters:
+    ///   - entry: What waits.
+    ///   - author: The agent that saved it through Drakkar's tools; `nil` when anything else changed it.
+    /// - Returns: The words.
+    static func allowHead(of entry: ConnectionEntry, author: AgentChangeAuthor? = nil) -> String {
+        if entry.change == .removed {
+            return "This connection was removed outside Drakkar. It keeps working until you allow that:"
+        }
+        if let author {
+            let verb = entry.change == .added ? "added" : "changed"
+            return "\(author.agent.name) \(verb) this config. It runs only after you allow it:"
+        }
+        return "This config changed outside Drakkar. It runs only after you allow it:"
     }
 
     /// Cuts `path` in its middle to `length` characters: its start and its file name stay.

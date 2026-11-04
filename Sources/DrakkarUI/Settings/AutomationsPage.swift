@@ -53,7 +53,7 @@ struct AutomationToolGroup: Equatable {
 /// What Settings › Automations shows, worked out from what the stores hold; no state of its own.
 package enum AutomationsPage {
     /// The name of the prompt in the folder.
-    package static let promptFile = "PROMPT.md"
+    package static let promptFile = Automation.promptFileName
     static let skillsPrefix = "skills/"
     package static let dataPrefix = "data/"
     private static let scriptSuffixes = [".sh", ".py"]
@@ -428,11 +428,24 @@ package enum AutomationsPage {
     }
 
     /// The first words of the yellow block.
-    static func allowHead(_ request: AutomationAllowRequest) -> String {
+    ///
+    /// - Parameters:
+    ///   - request: What waits.
+    ///   - author: The agent that saved it through Drakkar's tools; `nil` when anything else changed it.
+    /// - Returns: The words.
+    static func allowHead(_ request: AutomationAllowRequest, author: AgentChangeAuthor? = nil) -> String {
         let then = "It runs only after you allow it:"
+        if let author {
+            return "\(author.agent.name) \(request.isNewAutomation ? "created" : "changed") this automation. \(then)"
+        }
         return request.isNewAutomation
             ? "This automation is new on this Mac. \(then)"
             : "This automation changed. \(then)"
+    }
+
+    /// The muted line of a yellow block that names who changed it: `From the agent in billing · Today 11:02`.
+    static func authorLine(_ author: AgentChangeAuthor, now: Date, calendar: Calendar = .current) -> String {
+        "From the agent in \(author.place) · \(runDate(author.savedAt, now: now, calendar: calendar))"
     }
 
     /// The muted line of the yellow block: which files differ from the version last allowed.

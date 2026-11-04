@@ -43,6 +43,16 @@ package protocol AutomationStore: AutomationCatalog {
     @discardableResult
     func create(_ automation: Automation, prompt: String) async throws(AutomationStoreError) -> AutomationEntry
 
+    /// Creates an automation an agent asked for: unticked, and nothing allowed, so it waits for the user's Allow.
+    ///
+    /// - Parameters:
+    ///   - automation: Its settings.
+    ///   - prompt: The text of `PROMPT.md`.
+    /// - Returns: The new row.
+    /// - Throws: `AutomationStoreError`.
+    @discardableResult
+    func propose(_ automation: Automation, prompt: String) async throws(AutomationStoreError) -> AutomationEntry
+
     /// Saves a form's change to a folder.
     ///
     /// The permission stays only when there was one and the folder on disk was what the form showed; otherwise
@@ -208,6 +218,20 @@ package actor FileAutomationStore: AutomationStore {
 
     @discardableResult
     package func create(_ automation: Automation, prompt: String) throws(AutomationStoreError) -> AutomationEntry {
+        let (slug, written) = try makeFolder(of: automation, prompt: prompt)
+        try recordPermission(for: written, in: slug)
+        return try existing(slug).entry
+    }
+
+    @discardableResult
+    package func propose(_ automation: Automation, prompt: String) throws(AutomationStoreError) -> AutomationEntry {
+        try existing(try makeFolder(of: automation, prompt: prompt).slug).entry
+    }
+
+    /// Makes the folder of a new automation, whole; this allows nothing.
+    private func makeFolder(of automation: Automation, prompt: String) throws(AutomationStoreError) -> (
+        slug: String, written: AutomationFolderContents
+    ) {
         if let same = reader.rows().first(where: { $0.entry.automation?.id == automation.id }) {
             throw .refused(reason: "The automation in \(same.entry.slug) already has this id.")
         }
@@ -233,8 +257,7 @@ package actor FileAutomationStore: AutomationStore {
         var written = AutomationFolderContents()
         written.put(settings, path: Automation.fileName, executable: false)
         written.put(promptData, path: AutomationFolderReader.promptFile, executable: false)
-        try recordPermission(for: written, in: slug)
-        return try existing(slug).entry
+        return (slug, written)
     }
 
     @discardableResult

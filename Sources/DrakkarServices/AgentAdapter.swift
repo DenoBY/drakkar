@@ -276,7 +276,8 @@ package enum AgentLaunchError: Error, Sendable, Hashable {
 package enum AgentLaunchProfile: Sendable, Hashable {
     /// Drakkar's tools, flows and copies, in the agent's own permission mode.
     case regular
-    /// Only what reports its status to Drakkar, in `permissionMode`: the agent runs as the user's own.
+    /// What reports its status to Drakkar and Drakkar's tools, which for this agent hold no workspaces, in
+    /// `permissionMode`: no flows, no copies, and otherwise the agent runs as the user's own.
     case clean(permissionMode: AgentPermissionMode)
     /// What a run of an automation had and what reports its status, in the agent's usual permission mode: the session
     /// goes on in a terminal.

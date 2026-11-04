@@ -7,8 +7,9 @@ import Testing
 @Suite("MCP server on the hook listener", .timeLimit(.minutes(1)))
 struct MCPServerTests {
     private struct FakeTools: MCPToolHandler {
-        func tools() async -> [MCPTool] {
-            DrakkarMCPTools.definitions(branchTypes: ["feature", "bugfix"], agents: AgentAdapters.registry)
+        func tools(forAgent agentID: String) async -> [MCPTool] {
+            guard agentID == "pane-1" else { return [] }
+            return DrakkarMCPTools.definitions(branchTypes: ["feature", "bugfix"], agents: AgentAdapters.registry)
         }
 
         func instructions(forAgent agentID: String) async -> String? {
@@ -62,7 +63,33 @@ struct MCPServerTests {
         let list = try await post(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#, to: endpoint.mcpURL)
         let tools = try #require(list.json?["result"]?["tools"]?.arrayValue)
         #expect(tools.compactMap { $0["name"]?.stringValue }.count == DrakkarMCPTools.names.count)
+
+        let other = try await post(
+            #"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#,
+            to: endpoint.mcpURL,
+            agent: "pane-2"
+        )
+        #expect(other.json?["result"]?["tools"]?.arrayValue?.isEmpty == true)
         await server.stop()
+    }
+
+    @Test(
+        "Before the store is ready, or without a pane, the list has no tools of workspaces, for an agent that has none"
+    )
+    func listForAnyone() async throws {
+        let waiting = LocalHookServer(token: "t0k", version: "1.2.3")
+        let early = try await waiting.start()
+        let (ready, endpoint) = try await started()
+        let list = #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#
+        for reply in [
+            try await post(list, to: early.mcpURL), try await post(list, to: endpoint.mcpURL, agent: nil),
+        ] {
+            let tools = try #require(reply.json?["result"]?["tools"]?.arrayValue)
+            let names = Set(tools.compactMap { $0["name"]?.stringValue })
+            #expect(names == FlowMCPTools.names.union(BacklogMCPTools.names).union(AutomationMCPTools.names))
+        }
+        await waiting.stop()
+        await ready.stop()
     }
 
     @Test("A notification gets 202 without a body")
