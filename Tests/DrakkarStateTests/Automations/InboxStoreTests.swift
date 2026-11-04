@@ -591,7 +591,7 @@ struct InboxStoreTests {
         #expect(!fixture.inbox.canTurnOn(InboxReasonRow(named: "доступ к shell")))
     }
 
-    @Test("The rail's mark: error, then needs you, then work to look at, then a result; a run alone has none; the ring is what wasn't seen")
+    @Test("The rail's mark: error, needs you, work to look at, an unread result; a run alone has none")
     func railDot() async throws {
         let fixture = try AutomationsFixture()
         _ = await fixture.harness.open()
