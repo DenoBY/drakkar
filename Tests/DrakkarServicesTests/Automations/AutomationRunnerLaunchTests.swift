@@ -118,6 +118,22 @@ struct AutomationRunnerLaunchTests {
         #expect(text.contains("/Users/me/Apps/Drakkar.app"))
     }
 
+    @Test("A job turned off in Login Items is not put back, whatever bootstrap would do")
+    func turnedOffInLoginItems() async throws {
+        let fixture = try Fixture()
+        fixture.control.turnOffInLoginItems()
+        #expect(await fixture.agent.sync(state()) == .turnedOff)
+        #expect(!fixture.control.calls.contains("bootstrap"))
+    }
+
+    @Test("The job's file ties it to the app, so Login Items shows the app's name and icon")
+    func tiedToTheApp() async throws {
+        let fixture = try Fixture()
+        let plist = try PropertyListSerialization.propertyList(from: fixture.agent.plistData(), format: nil)
+        let keys = try #require(plist as? [String: Any])
+        #expect(keys["AssociatedBundleIdentifiers"] as? [String] == ["dev.drakkar.test"])
+    }
+
     @Test("A leaving copy asks for a retry on the next tick; a refusal with no copy means Login Items")
     func refusals() async throws {
         let leaving = try Fixture()

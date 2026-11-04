@@ -146,6 +146,7 @@ final class FakeLaunchControl: LaunchControl {
         var status = LaunchJobStatus.notLoaded
         var bootstrapStatus: Int32 = 0
         var kickstartStatus: Int32 = 113
+        var isTurnedOff = false
         var calls: [String] = []
     }
 
@@ -159,6 +160,14 @@ final class FakeLaunchControl: LaunchControl {
             if let bootstrapStatus { state.bootstrapStatus = bootstrapStatus }
             if let kickstartStatus { state.kickstartStatus = kickstartStatus }
         }
+    }
+
+    func turnOffInLoginItems() {
+        state.withLock { $0.isTurnedOff = true }
+    }
+
+    func isTurnedOff(plist: URL) async -> Bool {
+        state.withLock { $0.isTurnedOff }
     }
 
     func bootstrap(plist: URL) async -> Int32 {

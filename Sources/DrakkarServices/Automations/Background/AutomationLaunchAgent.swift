@@ -1,5 +1,6 @@
 import DrakkarCore
 import Foundation
+import ServiceManagement
 
 /// How launchd sees the background program's job.
 package enum LaunchJobStatus: Sendable, Hashable {
@@ -22,10 +23,23 @@ package protocol LaunchControl: Sendable {
 
     /// Says how launchd sees the job.
     func status(label: String) async -> LaunchJobStatus
+
+    /// Returns whether the user turned the job off in Login Items.
+    ///
+    /// `bootstrap` does not say: it loads a job turned off there, against the user's choice.
+    func isTurnedOff(plist: URL) async -> Bool
+}
+
+extension LaunchControl {
+    package func isTurnedOff(plist: URL) async -> Bool { false }
 }
 
 /// ``LaunchControl`` on `/bin/launchctl` in the user's GUI domain.
 package struct SystemLaunchControl: LaunchControl {
+    package func isTurnedOff(plist: URL) async -> Bool {
+        SMAppService.statusForLegacyPlist(at: plist) == .requiresApproval
+    }
+
     private static let timeout = Duration.seconds(10)
 
     private let processes: any ProcessRunner
@@ -112,6 +126,7 @@ package struct AutomationLaunchAgent: Sendable {
     /// The job's label.
     package let label: String
     /// The job's file.
+    private let bundleID: String
     package let plist: URL
     private let program: String
     private let control: any LaunchControl
@@ -124,6 +139,7 @@ package struct AutomationLaunchAgent: Sendable {
     ///   - program: The absolute path of Drakkar's binary.
     ///   - control: Talks to launchd.
     package init(bundleID: String, launchAgents: URL, program: String, control: any LaunchControl) {
+        self.bundleID = bundleID
         label = "\(bundleID).automations"
         plist = launchAgents.appending(path: "\(label).plist", directoryHint: .notDirectory)
         self.program = program
@@ -135,6 +151,8 @@ package struct AutomationLaunchAgent: Sendable {
         try PropertyListSerialization.data(
             fromPropertyList: [
                 "Label": label,
+                // Without it Login Items lists the job under the developer's name, with no icon.
+                "AssociatedBundleIdentifiers": [bundleID],
                 "ProgramArguments": [program] + AutomationCommand.scheduleRun.arguments,
                 "StartInterval": Self.startInterval,
                 "ExitTimeOut": Self.exitTimeOut,
@@ -171,6 +189,7 @@ package struct AutomationLaunchAgent: Sendable {
                 return .failed(reason: "\(plist.path(percentEncoded: false)) can't be written: \(error)")
             }
         }
+        if await control.isTurnedOff(plist: plist) { return .turnedOff }
         switch await control.status(label: label) {
         case .leaving:
             return .retryLater
@@ -181,7 +200,7 @@ package struct AutomationLaunchAgent: Sendable {
             break
         }
         guard await control.bootstrap(plist: plist) != 0 else { return .installed }
-        // Status 5 says both: a leaving copy shows in `print`, a job turned off in Login Items does not.
+        // Status 5 says both: a leaving copy shows in `print`, a job turned off with `launchctl disable` does not.
         return await control.status(label: label) == .notLoaded ? .turnedOff : .retryLater
     }
 
