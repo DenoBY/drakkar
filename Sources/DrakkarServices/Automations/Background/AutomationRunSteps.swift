@@ -224,19 +224,24 @@ struct AutomationRunSteps: Sendable {
         _ automation: Automation,
         into outcome: inout AutomationRunOutcome
     ) async throws -> String {
-        let extra = try await scriptVariables(place, sshNames: sshNames(of: automation))
+        var sshNames = await sshNames(of: automation)
+        let secrets = try await scriptSecrets(of: automation, step: "Run first", sshNames: &sshNames)
+        let extra = try await scriptVariables(place, sshNames: sshNames)
         let result = try await runScript(
             script,
             place.context,
             environment: AutomationScriptEnvironment.variables(from: place.environment)
-                .merging(extra) { _, new in new },
-            hiding: nil,
+                .merging(extra) { _, new in new }
+                .merging(Self.scriptValues(of: secrets)) { _, secret in secret },
+            hiding: secrets,
             into: &outcome
         )
         guard result.status == 0 else {
             throw StepEnd.failed("Run first (\(script)) failed with status \(result.status).")
         }
-        let text = result.stdout.lossyUTF8
+        // What it prints goes into the agent's prompt, so a value it printed by mistake stays out.
+        let printed = result.stdout.lossyUTF8
+        let text = secrets?.hiding(in: printed) ?? printed
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw StepEnd.nothingToDo }
         return text
     }
@@ -248,20 +253,10 @@ struct AutomationRunSteps: Sendable {
         into outcome: inout AutomationRunOutcome
     ) async throws {
         var sshNames = await sshNames(of: automation)
-        var secrets: ConnectionSecretSet?
-        if let name = automation.secretFrom {
-            do throws(ConnectionRefusal) {
-                let connection = try await services.connections.allowedConnection(named: name)
-                secrets = try await services.connections.secrets.select(for: connection)
-                if case .ssh = connection.kind, !sshNames.contains(name) { sshNames.append(name) }
-            } catch {
-                throw StepEnd.failed("Run after: \(error)")
-            }
-        }
+        let secrets = try await scriptSecrets(of: automation, step: "Run after", sshNames: &sshNames)
         var extra = try await scriptVariables(place, sshNames: sshNames)
         extra[AutomationScriptEnvironment.result] = runs.resultFile(of: place.context.run).path(percentEncoded: false)
-        // The key of an SSH connection stays with Drakkar: the `ssh` in PATH uses it for the script.
-        let values = (secrets?.values ?? [:]).filter { $0.key != ConnectionSecrets.sshKeyName }
+        let values = Self.scriptValues(of: secrets)
         let variables = AutomationScriptEnvironment.variables(from: place.environment).merging(extra) { _, new in new }
         let result = try await runScript(
             script,
@@ -273,6 +268,28 @@ struct AutomationRunSteps: Sendable {
         guard result.status == 0 else {
             throw StepEnd.failed("Run after (\(script)) failed with status \(result.status).")
         }
+    }
+
+    /// Reads the secrets of `secret_from` for a script; an SSH connection named there joins `sshNames`.
+    private func scriptSecrets(
+        of automation: Automation,
+        step: String,
+        sshNames: inout [String]
+    ) async throws -> ConnectionSecretSet? {
+        guard let name = automation.secretFrom else { return nil }
+        do throws(ConnectionRefusal) {
+            let connection = try await services.connections.allowedConnection(named: name)
+            let secrets = try await services.connections.secrets.select(for: connection)
+            if case .ssh = connection.kind, !sshNames.contains(name) { sshNames.append(name) }
+            return secrets
+        } catch {
+            throw StepEnd.failed("\(step): \(error)")
+        }
+    }
+
+    /// What a script gets as env: the key of an SSH connection stays with Drakkar, the `ssh` in PATH uses it for it.
+    private static func scriptValues(of secrets: ConnectionSecretSet?) -> [String: String] {
+        (secrets?.values ?? [:]).filter { $0.key != ConnectionSecrets.sshKeyName }
     }
 
     /// The SSH connections turned on for the automation, which its scripts can reach through `ssh`.

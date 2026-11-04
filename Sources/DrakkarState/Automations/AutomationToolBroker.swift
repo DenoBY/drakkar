@@ -68,6 +68,7 @@ final class AutomationToolBroker {
         case AutomationMCPTools.automationResult: try await result(arguments, for: caller)
         case AutomationMCPTools.connectionSave: try await saveConnection(arguments, for: caller)
         case AutomationMCPTools.connectionList: await listConnections()
+        case AutomationMCPTools.connectionDelete: try await deleteConnection(arguments)
         default: .error("Drakkar has no tool \(tool).")
         }
     }
@@ -373,6 +374,32 @@ final class AutomationToolBroker {
     }
 
     // MARK: - Connections
+
+    /// Deletes a connection nothing uses: the agent's word alone may not stop the user's automations.
+    private func deleteConnection(_ arguments: [String: JSONValue]) async throws(Refusal) -> MCPToolResult {
+        guard let app else { throw Refusal(Self.gone) }
+        guard let name = arguments["name"]?.stringValue, app.connections.entry(named: name) != nil else {
+            throw Refusal("There is no such connection: connection_list shows them.")
+        }
+        let users = app.connections.automations(using: name)
+        guard users.isEmpty else {
+            throw Refusal(
+                "\(name) is used by \(users.joined(separator: ", ")): ask the user to delete it in Settings › "
+                    + "Connections, or change those automations first."
+            )
+        }
+        do throws(AutomationActionError) {
+            try await app.connections.delete(name)
+        } catch {
+            throw Refusal(error.description)
+        }
+        let json: JSONValue = [
+            "connection": .string(name),
+            "deleted": true,
+            "note": "The user can undo it for a while from the notice.",
+        ]
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: json))
+    }
 
     private func saveConnection(
         _ arguments: [String: JSONValue],

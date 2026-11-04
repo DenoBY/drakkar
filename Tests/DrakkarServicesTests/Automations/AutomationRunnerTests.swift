@@ -867,6 +867,69 @@ struct AutomationRunnerTests {
         #expect(!fixture.keychain.reads.contains("OTHER/OTHER"))
     }
 
+    @Test("Run first gets the secret as env, and a value it printed reaches neither the prompt nor the output")
+    func runFirstSecret() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make()
+        try await fixture.keychain.store("the-deploy-value", for: "DEPLOY_KEY/DEPLOY_KEY")
+        _ = try await fixture.connections.saveFromForm(try Connection.secret(name: "DEPLOY_KEY"), replacing: nil)
+        try await fixture.addScript(
+            """
+            #!/bin/sh
+            env > "$DRAKKAR_DATA/env"
+            echo "value is $DEPLOY_KEY"
+            echo "and to stderr $DEPLOY_KEY" >&2
+
+            """,
+            as: "first.sh",
+            to: entry
+        )
+        try await fixture.editSettings(entry) {
+            $0.runFirst = "first.sh"
+            $0.secretFrom = "DEPLOY_KEY"
+        }
+        let runner = fixture.runner()
+        await fixture.tickUntilFiring(runner)
+        await runner.waitForRuns()
+
+        let prompt = try #require(fixture.agent.requests.first?.prompt)
+        #expect(prompt.contains("value is ••••"))
+        #expect(!prompt.contains("the-deploy-value"))
+        let data = fixture.folder(of: entry).appending(path: "data", directoryHint: .isDirectory)
+        #expect(try String(contentsOf: data.appending(path: "env"), encoding: .utf8).contains("DEPLOY_KEY=the-deploy"))
+        let record = try #require(try fixture.records(of: entry).first)
+        let output = try String(contentsOf: fixture.runs.outputFile(of: record), encoding: .utf8)
+        #expect(!output.contains("the-deploy-value"))
+    }
+
+    @Test("Run first with no secret_from sees no secret; one with no value fails and the agent doesn't start")
+    func runFirstNoSecret() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make()
+        try await fixture.keychain.store("the-deploy-value", for: "DEPLOY_KEY/DEPLOY_KEY")
+        _ = try await fixture.connections.saveFromForm(try Connection.secret(name: "DEPLOY_KEY"), replacing: nil)
+        try await fixture.addScript(
+            "#!/bin/sh\nenv > \"$DRAKKAR_DATA/env\"\necho data\n",
+            as: "first.sh",
+            to: entry
+        )
+        try await fixture.editSettings(entry) { $0.runFirst = "first.sh" }
+        let runner = fixture.runner()
+        await fixture.tickUntilFiring(runner)
+        await runner.waitForRuns()
+        let data = fixture.folder(of: entry).appending(path: "data", directoryHint: .isDirectory)
+        #expect(!(try String(contentsOf: data.appending(path: "env"), encoding: .utf8)).contains("the-deploy-value"))
+
+        let requests = fixture.agent.requests.count
+        try await fixture.editSettings(entry) { $0.secretFrom = "NOT_THERE" }
+        try fixture.requests.submit(.runNow(automationID: fixture.id(of: entry)), now: fixture.clock.now)
+        await runner.tick()
+        await runner.waitForRuns()
+        #expect(fixture.agent.requests.count == requests)
+        let record = try #require(try fixture.records(of: entry).first { $0.status != .done })
+        #expect(record.status == .failed)
+    }
+
     @Test("A question held open keeps Run after back; the answer's run does it")
     func runAfterAfterAnswer() async throws {
         let fixture = try AutomationRunnerFixture()

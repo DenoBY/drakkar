@@ -94,6 +94,30 @@ struct AutomationToolBrokerTests {
         #expect(instructions?.contains("in Scratch") == true)
     }
 
+    @Test("An agent deletes a connection nothing uses; one in use is refused with who uses it")
+    func deletesConnection() async throws {
+        let setup = try await setup()
+        let store = setup.fixture.connections
+        let config = ConnectionsConfig(folder: setup.fixture.support, keychain: setup.fixture.keychain)
+        try await config.propose(try Connection.secret(name: "UNUSED"))
+        try await config.propose(try Connection.secret(name: "USED"))
+        await store.refresh()
+        _ = try await setup.fixture.automations.create(
+            Automation(id: UUID(), name: "Morning", secretFrom: "USED"),
+            prompt: "Go."
+        )
+
+        let unknown = await setup.call(AutomationMCPTools.connectionDelete, ["name": "NOPE"], agent: setup.mainAgent)
+        #expect(unknown.isError)
+        let used = await setup.call(AutomationMCPTools.connectionDelete, ["name": "USED"], agent: setup.mainAgent)
+        #expect(used.isError && used.text.contains("Morning"), "\(used.text)")
+        #expect(store.entry(named: "USED") != nil)
+        let free = await setup.call(AutomationMCPTools.connectionDelete, ["name": "UNUSED"], agent: setup.mainAgent)
+        #expect(!free.isError, "\(free.text)")
+        #expect(store.entry(named: "UNUSED") == nil)
+        #expect(store.canUndoDelete("UNUSED"))
+    }
+
     @Test("A pane Drakkar does not know gets no tools and an error from every tool")
     func unknownPane() async throws {
         let setup = try await setup()

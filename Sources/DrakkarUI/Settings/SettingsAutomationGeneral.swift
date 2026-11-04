@@ -378,7 +378,10 @@ struct AutomationGeneralFields: View {
                 width: AutomationsMetrics.scriptWidth,
                 monoLabels: automation.runFirst != nil
             ) { id in
-                ui.change(slug) { $0.runFirst = id == Self.noScript ? nil : id }
+                ui.change(slug) {
+                    $0.runFirst = id == Self.noScript ? nil : id
+                    if $0.runFirst == nil, $0.runAfter == nil { $0.secretFrom = nil }
+                }
             }
             AutomationHint(
                 text: "A script that runs before the agent and spends no tokens. If it prints nothing, the agent does "
@@ -411,14 +414,14 @@ struct AutomationGeneralFields: View {
             ) { id in
                 ui.change(slug) {
                     $0.runAfter = id == Self.noScript ? nil : id
-                    if id == Self.noScript { $0.secretFrom = nil }
+                    if $0.runFirst == nil, $0.runAfter == nil { $0.secretFrom = nil }
                 }
             }
             AutomationHint(
                 text: "A script that runs after the agent and spends no tokens. It gets the result as a file. For "
                     + "example, send-telegram.sh sends it to you."
             )
-            if automation.runAfter != nil {
+            if automation.runFirst != nil || automation.runAfter != nil {
                 HStack(spacing: FlowsSettingsMetrics.controlGap) {
                     Text("Secret from").font(fonts.field).foregroundStyle(Theme.Color.textBody.color).fixedSize()
                     select(
@@ -430,7 +433,7 @@ struct AutomationGeneralFields: View {
                     ) { id in
                         ui.change(slug) { $0.secretFrom = id == Self.noScript ? nil : id }
                     }
-                    AutomationHint(text: "passed to the script as env")
+                    AutomationHint(text: "passed to Run first and Run after as env")
                 }
                 .frame(minHeight: DesignTokens.Size.control)
             }

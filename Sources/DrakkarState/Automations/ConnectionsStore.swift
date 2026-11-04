@@ -343,7 +343,8 @@ package final class ConnectionsStore {
         app?.noticeCenter.post(
             .automation(.connectionDeleted(name: name, stopped: stopped)),
             category: nil,
-            in: .settings,
+            // An agent deletes one with Settings closed: the notice with its Undo comes where the user is.
+            in: app?.isSettingsInFront == true ? .settings : app?.appNoticeWindow,
             actionsLastUntil: until
         )
         return stopped

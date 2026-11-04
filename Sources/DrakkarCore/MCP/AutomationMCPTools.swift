@@ -13,10 +13,12 @@ package enum AutomationMCPTools {
     package static let automationResult = "automation_result"
     package static let connectionSave = "connection_save"
     package static let connectionList = "connection_list"
+    package static let connectionDelete = "connection_delete"
 
     /// Every automation and connection tool name.
     package static let names: Set<String> = [
         automationSave, automationList, automationRun, automationResult, connectionSave, connectionList,
+        connectionDelete,
     ]
 
     /// The argument of `automation_save` that only the agent of Scratch has: an agent of a project works in its own.
@@ -91,8 +93,10 @@ package enum AutomationMCPTools {
                     + "this Mac and neither its new nor its old version changes anything until the user clicks Allow "
                     + "in Settings › Connections. A secret's value never goes through you, the agent: write "
                     + "${NAME} in its place and ask the user to set the value there; anything else in `env` or "
-                    + "`headers`, and what reads as a secret in `args` or `server.url`, is refused. Use only when the "
-                    + "user asks you to connect something.",
+                    + "`headers`, and what reads as a secret in `args` or `server.url`, is refused. A secret belongs "
+                    + "to its connection, so a ${NAME} here does not read a separate secret of that name. Another "
+                    + "name makes a second connection: connection_delete removes the old one. Use only when the user "
+                    + "asks you to connect something.",
                 inputSchema: connectionSchema
             ),
             MCPTool(
@@ -103,15 +107,27 @@ package enum AutomationMCPTools {
                     + "neither arguments nor headers, which can hold one.",
                 inputSchema: ["type": "object", "properties": [:], "additionalProperties": false]
             ),
+            MCPTool(
+                name: connectionDelete,
+                description: "Delete a connection no automation uses; the user can undo it for a while, and its "
+                    + "secrets' values go after that. One that an automation uses is refused with their names: "
+                    + "the user deletes it in Settings › Connections. Use only when the user asks you to.",
+                inputSchema: [
+                    "type": "object",
+                    "properties": ["name": ["type": "string", "description": "The connection's name."]],
+                    "required": ["name"],
+                    "additionalProperties": false,
+                ]
+            ),
         ]
     }
 
     private static func saveSchema(inScratch: Bool) -> JSONValue {
         let path: JSONValue = ["type": "string", "description": "A path inside the automation's folder."]
-        let script: JSONValue = [
-            "type": ["string", "null"],
-            "description": "A script's path inside the automation's folder, not in data/.",
-        ]
+        let scriptPath = "A script's path inside the automation's folder, not in data/."
+        let scriptGets =
+            "It gets LAST_RUN, the previous run's time, and DRAKKAR_DATA, the data folder, as env; `ssh <connection>` "
+            + "works for an SSH connection turned on or named in secret_from."
         var properties: [String: JSONValue] = [
             "automation": [
                 "type": "string",
@@ -135,11 +151,26 @@ package enum AutomationMCPTools {
                 "minimum": 1,
                 "description": "How long after a firing the Mac was asleep for it may still run.",
             ],
-            "run_first": script,
-            "run_after": script,
+            "run_first": [
+                "type": ["string", "null"],
+                "description": .string(
+                    "\(scriptPath) It runs before the agent, which gets what it prints; if it prints nothing, the "
+                        + "agent does not start. \(scriptGets)"
+                ),
+            ],
+            "run_after": [
+                "type": ["string", "null"],
+                "description": .string(
+                    "\(scriptPath) It runs after the agent and gets the result as the file in DRAKKAR_RESULT. "
+                        + scriptGets
+                ),
+            ],
             "secret_from": [
                 "type": ["string", "null"],
-                "description": "The connection whose secrets run_after gets, by name.",
+                "description": .string(
+                    "The connection whose secrets run_first and run_after get as env, by name. Print only the data "
+                        + "you need: Drakkar hides a value printed exactly, not an encoded one or one written to data/."
+                ),
             ],
             "show_in_inbox": [
                 "type": "string",
