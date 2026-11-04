@@ -11,6 +11,22 @@ package struct ClaudeHome: Sendable, Hashable {
         self.root = root
     }
 
+    /// Returns where Claude Code keeps its own MCP servers: in `CLAUDE_CONFIG_DIR` when it is set, else in the home.
+    ///
+    /// - Parameters:
+    ///   - environment: The environment Claude Code runs with.
+    ///   - home: The user's home folder.
+    /// - Returns: The path of `.claude.json`; nothing is read.
+    package static func userSettingsFile(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> URL {
+        let folder = environment["CLAUDE_CONFIG_DIR"].flatMap {
+            URL(absolutePath: ($0 as NSString).expandingTildeInPath, isDirectory: true)
+        }
+        return (folder ?? home).appending(path: ".claude.json", directoryHint: .notDirectory)
+    }
+
     /// The folder Claude Code uses with `environment`.
     package init(
         environment: [String: String] = ProcessInfo.processInfo.environment,

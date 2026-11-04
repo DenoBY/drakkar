@@ -32,14 +32,6 @@ package struct ConnectionImport: Sendable, Hashable {
 /// Every value in `env` and `headers` that has no `${NAME}` moves out, since nothing tells a token from a setting
 /// and the file must hold no value. What sits inside `args` or a URL stays: only the user can tell where it starts.
 package enum ConnectionImporter {
-    /// Returns where Claude Code keeps its own MCP servers; nothing is read until a caller passes it on.
-    ///
-    /// - Parameter home: The user's home folder.
-    /// - Returns: `~/.claude.json`.
-    package static func claudeSettingsFile(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
-        home.appending(path: ".claude.json", directoryHint: .notDirectory)
-    }
-
     /// Reads a settings file.
     ///
     /// - Parameters:
