@@ -338,6 +338,7 @@ enum ConnectionsSettingsScenario {
             try s.user.press(try s.ui.button("Add", in: settings))
         } expect: {
             try s.check(s.ui.dialog("Add connection", in: settings) == nil, "the dialog closed", got: "still up")
+            _ = try s.notice("prod-logs added", in: settings)
             guard case .failed(let reason)? = connections.statuses["prod-logs"], reason.contains("Could not reach")
             else {
                 throw ScenarioCheckFailure(

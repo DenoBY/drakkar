@@ -211,6 +211,7 @@ final class ConnectionsDialogs {
             )
             try await store.save(server, replacing: nil)
             state.select(server.name)
+            tell("\(server.name) added", detail: ConnectionsPage.noticeOfTools)
             store.check(server.name, asksToTrust: true)
         }
     }
