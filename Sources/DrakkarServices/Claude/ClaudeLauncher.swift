@@ -11,7 +11,9 @@ import Foundation
 ///
 /// A clean start (``AgentLaunchProfile/clean(permissionMode:)``) passes neither: `--settings` names the
 /// file that only reports status (``HookSettings/cleanJSON(for:statusLine:)``), and `--permission-mode`
-/// the mode of the start.
+/// the mode of the start. A session of an automation (``AgentLaunchProfile/automationSession(tools:files:)``)
+/// takes that same file and what its run had instead, and starts without what reads as a secret in the
+/// environment: every server it starts would inherit it.
 package struct ClaudeLauncher: AgentLauncher {
     /// Hosts that must not go through a proxy: the hook server listens on loopback.
     static let loopbackHosts = ["127.0.0.1", "localhost"]
@@ -32,6 +34,8 @@ package struct ClaudeLauncher: AgentLauncher {
     private let cleanSettingsFile: URL?
     private let mcpConfigFile: URL?
     private let noProxy: String
+    /// What the environment panes inherit holds under names that read as secrets.
+    private let secretVariables: [String]
 
     /// Creates a launcher.
     ///
@@ -55,6 +59,10 @@ package struct ClaudeLauncher: AgentLauncher {
         self.mcpConfigFile = mcpConfigFile
         self.cleanSettingsFile = cleanSettingsFile
         noProxy = Self.noProxy(adding: Self.loopbackHosts, to: [environment["NO_PROXY"], environment["no_proxy"]])
+        // Drakkar's own the launch sets again: unset after that, the session's hooks would lose their token.
+        secretVariables = environment.keys
+            .filter { !$0.hasPrefix("DRAKKAR_") && ClaudeHeadlessEnvironment.holdsSecret($0) }
+            .sorted()
     }
 
     /// The user's proxy exceptions with `hosts` added, without duplicates.
@@ -74,7 +82,7 @@ package struct ClaudeLauncher: AgentLauncher {
         agentID: String,
         in place: AgentLaunchPlace
     ) throws(AgentLaunchError) -> AgentLaunch {
-        guard case .clean = place.profile else {
+        if case .regular = place.profile {
             return launch(start, program: program, agentID: agentID, in: place, settingsFile: settingsFile)
         }
         guard let cleanSettingsFile else { throw .cleanSettingsMissing }
@@ -123,15 +131,21 @@ package struct ClaudeLauncher: AgentLauncher {
             "NO_PROXY": noProxy,
             "no_proxy": noProxy,
         ]
-        if !additionalDirectories.isEmpty {
+        var isSessionOfAutomation = false
+        if case .automationSession = place.profile { isSessionOfAutomation = true }
+        // The folder a session of an automation reads is not one whose instructions it follows.
+        if !additionalDirectories.isEmpty, !isSessionOfAutomation {
             environment[ClaudeEnvironment.additionalDirectoriesClaudeMD] = "1"
         }
+        // The prompt goes last, after `--`: Claude Code starts interactive and sends it.
+        let arguments =
+            sessionArguments + directoryArguments + toolArguments + ["--settings", settingsFile.path(percentEncoded: false)]
+            + (prompt.map { ["--", $0] } ?? [])
+        let unset = isSessionOfAutomation ? secretVariables : []
         return AgentLaunch(
-            executable: program,
-            // The prompt goes last, after `--`: Claude Code starts interactive and sends it.
-            arguments: sessionArguments + directoryArguments + toolArguments + [
-                "--settings", settingsFile.path(percentEncoded: false),
-            ] + (prompt.map { ["--", $0] } ?? []),
+            executable: unset.isEmpty ? program : URL(filePath: "/usr/bin/env"),
+            arguments: unset.isEmpty
+                ? arguments : unset.flatMap { ["-u", $0] } + [program.path(percentEncoded: false)] + arguments,
             environment: environment,
             workingDirectory: directory,
             sessionID: sessionID
@@ -141,7 +155,14 @@ package struct ClaudeLauncher: AgentLauncher {
     /// What goes between the folders and `--settings`: the plugins and the MCP config, or the permission mode
     /// of a clean start.
     private func toolArguments(for place: AgentLaunchPlace) -> [String] {
-        if case .clean(let mode) = place.profile { return [Self.permissionModeOption, Self.argument(for: mode)] }
+        switch place.profile {
+        case .clean(let mode):
+            return [Self.permissionModeOption, Self.argument(for: mode)]
+        case .automationSession(let tools, let files):
+            return ClaudeHeadlessCommand.sessionArguments(tools: tools, files: files)
+        case .regular:
+            break
+        }
         // One value; it also ends the values of `--add-dir`.
         let plugins = place.pluginFolder.map { [Self.pluginDirOption, $0.path(percentEncoded: false)] } ?? []
         // `--mcp-config` takes several values too; `--settings` after it ends the list.

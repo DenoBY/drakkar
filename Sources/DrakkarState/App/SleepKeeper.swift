@@ -60,7 +60,7 @@ extension AppStore {
     ///
     /// An agent that waits only for the workspaces it created does not: their agents count.
     var isAnyAgentWorking: Bool {
-        let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + (scratch.pane.map { [$0] } ?? [])
+        let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + panesOutsideTabs
         return panes.contains { pane in
             let status = pane.displayStatus
             return pane.kind.isAgent && (status == .working || status.isWaiting)

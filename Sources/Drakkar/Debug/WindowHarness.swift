@@ -10,7 +10,8 @@ import Synchronization
 /// The project window on made-up projects, in the states listed below, for comparing screenshots.
 ///
 /// Run with `DRAKKAR_HARNESS=window`, `DRAKKAR_DEMO_ROOT=<folder for the demo projects>`, `DRAKKAR_FAKE_CLAUDE=<script
-/// standing in for claude>` and `DRAKKAR_HARNESS_STATE=<state>`: main, close, closepane (Close the pane? over a shell
+/// standing in for claude>` and `DRAKKAR_HARNESS_STATE=<state>`: main, inbox (the Inbox with its sample results),
+/// close, closepane (Close the pane? over a shell
 /// running `npm run dev`), closepane-live (⌘W on real shells, see `closeLivePanes`), closetab, closetab-two,
 /// closeothers (see `askToCloseTabs`), ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken,
 /// nwname, created, exited, notfound, wserror, nogit, nogit-init, firstcommit, multi, multi-nw, multi-add, multi-added,
@@ -79,7 +80,9 @@ final class WindowHarness {
             backlog: BacklogHarness.storage(for: state),
             losesHookServer: state == "notices-history"
         )
-        store = AppStore(services: demo.services)
+        var services = demo.services
+        if state == "inbox" { services.automations = InboxHarnessServices.make(root: root) }
+        store = AppStore(services: services)
         if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) { store.resizeSidebar(to: width) }
         welcome = WelcomeStore(app: store, finder: DemoFinder(root: root), home: root)
         pool = TerminalPool(app: terminalApp, store: store)
@@ -624,6 +627,8 @@ final class WindowHarness {
             if let tab = fix.flatMap(project.tab(for:)) { project.requestClose(tab) }
         case "rename":
             if let fix { project.beginRename(.workspace(fix.path)) }
+        case "inbox":
+            InboxHarnessServices.fill(store, project: project)
         case "gitlog", "gitlog-sessions", "gitlog-files", "gitlog-nosidebar":
             project.toggleGitLog()
             showGitLogState(state, project: project)

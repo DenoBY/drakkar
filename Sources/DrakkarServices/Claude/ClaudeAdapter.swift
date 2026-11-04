@@ -53,6 +53,20 @@ package struct ClaudeAdapter: AgentAdapter {
         ClaudeHeadlessRun(locator: locator, runner: runner).stream(request)
     }
 
+    package func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal)
+        -> AgentSessionFiles
+    {
+        let written = try await Self.writing(session)
+        return AgentSessionFiles(mcpConfig: written.mcpConfig, plugin: written.plugin)
+    }
+
+    @concurrent
+    private static func writing(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal)
+        -> ClaudeHeadlessFiles
+    {
+        try ClaudeHeadlessFiles(writing: session)
+    }
+
     package func connectionsFile(environment: [String: String], home: URL) -> URL? {
         ClaudeHome.userSettingsFile(environment: environment, home: home)
     }

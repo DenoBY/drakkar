@@ -26,7 +26,23 @@ struct ClaudeHeadlessFiles: Sendable, Hashable {
     ///   - place: The folders of `request`.
     /// - Throws: ``AgentHeadlessRefusal``.
     init(writing request: AgentHeadlessRequest, place: ClaudeHeadlessPlace) throws(AgentHeadlessRefusal) {
-        let folder = URL(filePath: place.files, directoryHint: .isDirectory)
+        try self.init(servers: request.mcpServers, automation: place.folder, files: place.files)
+    }
+
+    /// Writes the files of a session in a terminal.
+    ///
+    /// - Parameter session: What the session gets.
+    /// - Throws: ``AgentHeadlessRefusal``.
+    init(writing session: AgentSessionRequest) throws(AgentHeadlessRefusal) {
+        try self.init(
+            servers: session.mcpServers,
+            automation: FilePaths.realPath(of: session.folder),
+            files: FilePaths.realPath(of: session.filesFolder)
+        )
+    }
+
+    private init(servers: [AgentMCPServer], automation: String, files: String) throws(AgentHeadlessRefusal) {
+        let folder = URL(filePath: files, directoryHint: .isDirectory)
         mcpConfig = folder.appending(path: Self.mcpConfigName, directoryHint: .notDirectory)
         do {
             try FileManager.default.createDirectory(
@@ -34,14 +50,14 @@ struct ClaudeHeadlessFiles: Sendable, Hashable {
                 withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700]
             )
-            try JSONFile.write(try Self.mcpConfigJSON(for: request.mcpServers), to: mcpConfig, permissions: 0o600)
+            try JSONFile.write(try Self.mcpConfigJSON(for: servers), to: mcpConfig, permissions: 0o600)
         } catch {
             throw AgentHeadlessRefusal(
                 cause: .filesNotWritten,
                 description: "The run's files could not be written: \(error.localizedDescription)"
             )
         }
-        let skills = URL(filePath: place.folder, directoryHint: .isDirectory)
+        let skills = URL(filePath: automation, directoryHint: .isDirectory)
             .appending(path: AgentHeadlessRequest.skillsFolderName, directoryHint: .isDirectory)
         plugin = try Self.buildPlugin(from: skills, in: folder)
     }

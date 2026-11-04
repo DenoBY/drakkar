@@ -30,6 +30,7 @@ enum Scenarios {
         ("tabs", TabsScenario.scenario),
         ("project-switch-focus", ProjectSwitchFocusScenario.scenario),
         ("flow-sets", FlowSetsScenario.scenario),
+        ("inbox", InboxScenario.scenario),
         ("second-launch", SecondLaunchScenario.scenario),
         ("welcome-recent", WelcomeRecentScenario.scenario),
         ("files-editor", FilesEditorScenario.scenario),

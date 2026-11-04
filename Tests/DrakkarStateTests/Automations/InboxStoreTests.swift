@@ -215,6 +215,17 @@ struct InboxStoreTests {
         #expect(fixture.inbox.item(report.id)?.archivedAt == nil)
     }
 
+    @Test("What the sessions of a Drakkar that crashed left goes at the next start")
+    func sessionLeftovers() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let support = try #require(fixture.inbox.supportFolder)
+        let files = AutomationSessionFolder(folder: support).files(ofItem: UUID())
+        try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
+        fixture.inbox.app?.inboxPanes.removeLeftovers()
+        #expect(!FileManager.default.fileExists(atPath: files.path(percentEncoded: false)))
+    }
+
     @Test("A digest not looked at, or with a session going on, stays when the selection moves")
     func digestStays() async throws {
         let fixture = try AutomationsFixture()

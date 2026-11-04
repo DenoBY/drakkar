@@ -336,7 +336,7 @@ extension AppStore {
     var liveAgentSessions: Set<String> {
         var sessions = Set<String>()
         let ended = subagentActivity.endedPanes
-        let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + (scratch.pane.map { [$0] } ?? [])
+        let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + panesOutsideTabs
         for pane in panes where pane.kind.isAgent && pane.exit == nil && !ended.contains(pane.agentID) {
             if let session = pane.sessionID { sessions.insert(session) }
         }

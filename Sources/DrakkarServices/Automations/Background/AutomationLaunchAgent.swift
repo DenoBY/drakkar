@@ -210,7 +210,8 @@ package struct AutomationBackgroundControl: Sendable {
     private let agent: AutomationLaunchAgent
     private let ownsJob: Bool
     private let processes: any ProcessRunner
-    private let program: String
+    /// The absolute path of Drakkar's own binary.
+    package let program: String
     private let now: @Sendable () -> Date
 
     /// Creates the control.

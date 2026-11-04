@@ -46,6 +46,34 @@ package enum AgentHeadlessTool: Sendable, Hashable {
     }
 }
 
+/// What a session in a terminal gets when it goes on from a run without a terminal.
+package struct AgentSessionRequest: Sendable, Hashable {
+    /// The automation's folder, whose skills are copied: check the folder before this.
+    package var folder: URL
+    /// A folder for this session's files alone, outside ``folder``: what they hold can be secret.
+    package var filesFolder: URL
+    package var mcpServers: [AgentMCPServer]
+
+    package init(folder: URL, filesFolder: URL, mcpServers: [AgentMCPServer]) {
+        self.folder = folder
+        self.filesFolder = filesFolder
+        self.mcpServers = mcpServers
+    }
+}
+
+/// The files ``AgentAdapter/writeSessionFiles(_:)`` wrote.
+package struct AgentSessionFiles: Sendable, Hashable {
+    /// The agent's config of ``AgentSessionRequest/mcpServers``, owner-only.
+    package var mcpConfig: URL
+    /// The folder of the automation's skills as a plugin, `nil` when it has none.
+    package var plugin: URL?
+
+    package init(mcpConfig: URL, plugin: URL?) {
+        self.mcpConfig = mcpConfig
+        self.plugin = plugin
+    }
+}
+
 /// One run of an agent without a terminal.
 ///
 /// The agent starts in ``folder`` and may write only in ``dataFolder``. Of what ``folder`` holds, only the

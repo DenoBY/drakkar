@@ -345,7 +345,8 @@ struct AutomationRunnerTests {
         #expect(try fixture.records(of: second).first?.status == .stopped)
         #expect(try fixture.records(of: third).first?.status == .stopped)
         #expect(fixture.inbox.all().isEmpty)
-        #expect(!fixture.sleepGuard.isHeld)
+        // The last run to end lets go of the guard after its record is gone, which ends the wait above.
+        #expect(await eventually { !fixture.sleepGuard.isHeld })
         #expect(fixture.sleepGuard.holdCount > 0)
     }
 

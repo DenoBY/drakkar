@@ -408,7 +408,7 @@ struct AutomationRunSteps: Sendable {
             prompt: turn.prompt,
             resumeSessionID: turn.resumeSessionID,
             mcpServers: try await servers(of: automation, run: run),
-            tools: AutomationInboxTools.always + automation.tools.compactMap(AgentHeadlessTool.init(name:)),
+            tools: AutomationAgentServers.tools(of: automation),
             project: automation.projectPath.map { URL(filePath: $0, directoryHint: .isDirectory) },
             model: automation.model,
             configuredProgram: await services.settings().agentPaths[automation.agent],
@@ -474,38 +474,18 @@ struct AutomationRunSteps: Sendable {
         }
     }
 
-    /// The servers the agent gets: Drakkar's own for this run, and the connections it has tools of.
     private func servers(of automation: Automation, run: AutomationRun) async throws -> [AgentMCPServer] {
-        var names: [String] = []
-        for tool in automation.tools.compactMap(AgentHeadlessTool.init(name:)) {
-            if case .mcp(let server, _) = tool, server != AutomationInboxTools.serverName, !names.contains(server) {
-                names.append(server)
-            }
-        }
-        let connections: [AgentMCPServer]
         do throws(ConnectionRefusal) {
-            connections = try await services.connections.agentServers(named: names, program: services.program)
+            return try await AutomationAgentServers.servers(
+                of: automation,
+                run: run.id,
+                folder: places.folder,
+                connections: services.connections,
+                program: services.program
+            )
         } catch {
             throw StepEnd.failed(error.description)
         }
-        // The run's environment drops Drakkar's variables, and a subcommand must find this data folder.
-        let folderVariable = [DrakkarEnvironment.supportFolder: FilePaths.plainPath(of: places.folder.url)]
-        let own = AgentMCPServer(
-            name: AutomationInboxTools.serverName,
-            transport: .stdio(
-                MCPStdioServer(
-                    command: services.program,
-                    args: AutomationCommand.mcpRun(runID: run.id).arguments,
-                    env: folderVariable
-                )
-            )
-        )
-        return [own]
-            + connections.map { server in
-                guard case .stdio(var stdio) = server.transport else { return server }
-                stdio.env.merge(folderVariable) { _, new in new }
-                return AgentMCPServer(name: server.name, transport: .stdio(stdio))
-            }
     }
 
     private func remainingTime(of run: AutomationRun) -> Duration {

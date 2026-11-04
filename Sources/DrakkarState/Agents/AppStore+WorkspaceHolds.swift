@@ -368,6 +368,8 @@ extension AppStore {
             scratch.followSession(of: pane)
             return
         }
+        // It creates no workspaces and has no backlog either, and its item names the pane, not the session.
+        if inboxPanes.item(of: pane) != nil { return }
         let agents = projects.flatMap(\.tabs).flatMap(\.orderedPanes).filter {
             $0.kind.isAgent && $0.retirement == nil
         }

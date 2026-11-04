@@ -16,6 +16,7 @@ package final class WindowCoordinator {
     /// The Scratch window, which outlives every project window.
     private var scratchWindow: ScratchWindowController?
     private var loop: ObservationLoop?
+    private var inboxLoop: ObservationLoop?
     /// Where the last Install in terminal typed its command, for See the pane.
     private var lastInstall = InstallTarget()
 
@@ -47,6 +48,22 @@ package final class WindowCoordinator {
     package func start() {
         scratchWindow = ScratchWindowController(store: store, pool: pool, hooks: hooks)
         loop = ObservationLoop { [weak self] in self?.sync() }
+        inboxLoop = ObservationLoop { [weak self] in self?.followInbox() }
+    }
+
+    /// Tells the Inbox whether a window shows it, and opens what another part of the app wants shown.
+    private func followInbox() {
+        let inbox = store.inbox
+        let isShown = store.windows.contains { $0.selectedProject?.isInboxOpen == true }
+        if isShown != inbox.isScreenOpen {
+            if isShown { inbox.screenOpened() } else { inbox.screenClosed() }
+        }
+        if inbox.itemToShow != nil, let project = frontmostController?.project ?? store.windows.first?.selectedProject {
+            store.select(project)
+            project.openInbox()
+            inbox.showHandled()
+        }
+        if store.automations.automationToShow != nil { hooks.openSettings?(InboxScreen.automationsPage) }
     }
 
     /// The project window in front, if any.

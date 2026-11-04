@@ -193,6 +193,11 @@ package final class InboxStore {
         services.map { InboxFolder(folder: $0.folder) }
     }
 
+    /// Drakkar's Application Support folder, where the background program's files are; `nil` without automations.
+    package var supportFolder: AppSupportFolder? {
+        services?.folder
+    }
+
     // MARK: - Start and stop
 
     /// Reads the items and the requests left for the app, and starts following both.

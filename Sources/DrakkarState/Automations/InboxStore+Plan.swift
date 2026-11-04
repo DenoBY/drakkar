@@ -124,6 +124,7 @@ extension InboxStore {
     private func openWorkspace(atPath path: String, projectPath root: String) {
         let rootURL = URL(filePath: root, directoryHint: .isDirectory)
         guard let app, let store = app.project(at: rootURL) else { return }
+        for project in app.projects { project.closeInbox() }
         app.select(store)
         store.mode = .workspaces
         if let workspace = store.workspace(at: URL(filePath: path, directoryHint: .isDirectory)),

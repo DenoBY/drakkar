@@ -313,6 +313,13 @@ package final class SegmentedControl: Surface {
         for (index, button) in buttons.enumerated() { button.isSelected = index == selectedIndex }
     }
 
+    /// Gives a segment a new title, such as with a number that changed.
+    package func setTitle(_ title: String, at index: Int) {
+        guard buttons.indices.contains(index) else { return }
+        buttons[index].setTitle(title)
+        needsLayout = true
+    }
+
     /// Greys out a segment that cannot be picked now, with a tooltip that says why; `nil` restores its hint.
     package func setDisabledReason(_ reason: String?, at index: Int) {
         guard buttons.indices.contains(index) else { return }
@@ -361,6 +368,11 @@ package final class SegmentedControl: Surface {
 
         var padding: CGFloat { compact ? ControlMetrics.compactPadding : DesignTokens.Space.s12 }
 
+        func setTitle(_ text: String) {
+            if title.stringValue != text { title.stringValue = text }
+            needsLayout = true
+        }
+
         private func updateColors() {
             guard isEnabled else {
                 title.color = Theme.Color.textDisabled
@@ -390,6 +402,14 @@ package final class SegmentedControl: Surface {
 
         override func mouseDown(with event: NSEvent) {
             if isEnabled { onPress?() }
+        }
+
+        override func isAccessibilityElement() -> Bool { true }
+        override func accessibilityRole() -> NSAccessibility.Role? { .radioButton }
+        override func accessibilityLabel() -> String? { title.stringValue }
+        override func accessibilityPerformPress() -> Bool {
+            if isEnabled { onPress?() }
+            return isEnabled
         }
     }
 }

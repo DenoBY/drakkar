@@ -9,7 +9,7 @@ package enum Icon: Sendable, CaseIterable {
     case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note, check, rollback, closeOthers
     case locate, expandAll, collapseAll, moveToNewTab, moveToTab, swap, markdownEditor, preview
     case eye, eyeOff, lock, symlink, gear, worktree, unlock, warning, info, noLineBreak, magicWand
-    case backlog, label, chevronLeft, bell, scratch
+    case backlog, label, chevronLeft, bell, scratch, inbox
 
     /// SVG path data on the 24×24 grid.
     package var pathData: String {
@@ -19,6 +19,7 @@ package enum Icon: Sendable, CaseIterable {
         case .plus: "M12 5v14M5 12h14"
         case .minus: "M5 12h14"
         case .chevronDown: "m6 9 6 6 6-6"
+        case .inbox: "M3 13h5l1.5 3h5L16 13h5M5.5 5h13L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z"
         case .chevronRight: "m9 6 6 6-6 6"
         case .chevronLeft: "m15 6-6 6 6 6"
         case .terminal: "m5 8 4 4-4 4M12 16h7"

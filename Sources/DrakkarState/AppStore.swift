@@ -143,6 +143,8 @@ package final class AppStore {
     package let connections: ConnectionsStore
     /// The results of runs, and the tasks automations started.
     package let inbox: InboxStore
+    /// The sessions of `Continue in terminal`.
+    package let inboxPanes: InboxPanes
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
@@ -266,12 +268,15 @@ package final class AppStore {
             watcher: services.fileWatcher,
             createFolder: services.createFolder
         )
+        inboxPanes = InboxPanes(services: services.automations, adapters: services.adapters)
+        inbox.sessions = inboxPanes
         flows.app = self
         flowChecks.app = self
         scratch.app = self
         automations.app = self
         connections.app = self
         inbox.app = self
+        inboxPanes.app = self
         trash.onPurge = { [weak self] result in self?.notePurge(result) }
         trash.onBatchGone = { [weak self] batch in self?.noteBatchPurgedInBacklogs(batch) }
         connectNoticeCenter()
@@ -385,6 +390,7 @@ package final class AppStore {
         // Changes made while the windows were restored were not saved yet.
         scheduleSave()
         // After the windows and settings: a task an automation asked for opens in them.
+        inboxPanes.removeLeftovers()
         await automations.start()
         await connections.start()
         await inbox.start()
@@ -401,6 +407,7 @@ package final class AppStore {
         automations.stop()
         connections.stop()
         inbox.stop()
+        inboxPanes.endAll()
         await save()
         await reviews?.saveNotes()
         await saveBacklogs()
@@ -707,6 +714,7 @@ package final class AppStore {
             }
         }
         if let pane = scratch.pane, pane.kind == kind, pane.agentMissing != nil { scratch.retry() }
+        inboxPanes.retryMissing(kind)
     }
 
     /// Tabs with a working agent close without asking from now on ("Don't ask again" in Close ✻ name?).
@@ -798,7 +806,7 @@ package final class AppStore {
                 }
             }
         }
-        if let pane = scratch.pane { adopt(bySession, in: RunningAgent(pane: pane, place: nil)) }
+        for pane in panesOutsideTabs { adopt(bySession, in: RunningAgent(pane: pane, place: nil)) }
     }
 
     /// Updates `agent` from the running agent processes, by session.
@@ -1035,9 +1043,17 @@ package final class AppStore {
     /// True when the user can see `tab`: Drakkar in front, its window key, the tab shown.
     package func isVisible(_ tab: TabModel, in project: ProjectStore) -> Bool {
         guard isActive, let window = window(of: project), window.id == keyWindowID,
-            window.selectedProject === project, project.mode == .workspaces
+            window.selectedProject === project, project.mode == .workspaces, !project.isInboxOpen
         else { return false }
         return project.activeTabID == tab.id
+    }
+
+    /// Notifies a status of the agent of an Inbox session that needs it; the row and the rail read its state themselves.
+    func inboxSessionStatusChanged(of pane: PaneModel, from before: AgentStatus) {
+        reportStatus(of: pane, from: before) {
+        } notify: { kind in
+            inboxPanes.notify(kind, pane: pane)
+        }
     }
 
     /// Tells the user that the agent of `tab` needs them, finished or failed, unless they look at its tab.
@@ -1196,6 +1212,7 @@ package final class AppStore {
             for project in projects {
                 guard let tab = project.tabs.first(where: { $0.panes[paneID] != nil }) else { continue }
                 select(project)
+                project.closeInbox()
                 project.activate(tab)
                 tab.focusedPaneID = paneID
                 return
@@ -1204,6 +1221,7 @@ package final class AppStore {
         for project in projects {
             guard let tab = project.tabs.first(where: { $0.id.uuidString == id }) else { continue }
             select(project)
+            project.closeInbox()
             project.activate(tab)
             return
         }

@@ -1,0 +1,322 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// The left side of the Inbox: `Inbox | Archive`, the Project chip and the rows.
+///
+/// It keeps the keyboard while no terminal does: ↑↓ move the selection, Esc closes the Inbox.
+final class InboxListColumn: Surface {
+    private let store: AppStore
+    /// Asks to select an item, which may bring back its terminal.
+    var onSelect: ((UUID) -> Void)?
+    /// Esc.
+    var onClose: (() -> Void)?
+    private let head = Surface()
+    private let segments = SegmentedControl([Segment("Inbox"), Segment("Archive")], selectedIndex: 0, compact: true)
+    private let shown = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let chip = FilterChip(name: "Project")
+    private var filterMenu: PopupMenu?
+    private let scroll = ChromeScrollView()
+    private let rows = InboxRowsView()
+    private var rowViews: [UUID: InboxRowView] = [:]
+    private var order: [UUID] = []
+
+    init(store: AppStore) {
+        self.store = store
+        super.init(background: Theme.Color.surfaceSidebar)
+        dividers = [.right]
+        head.dividers = [.bottom]
+        chip.emptyValue = "Any"
+        chip.onClick = { [weak self] in self?.toggleMenu() }
+        chip.onClear = { [weak store] in store?.inbox.setFilter(.any) }
+        segments.onChange = { [weak store] index in store?.inbox.setView(index == 0 ? .inbox : .archive) }
+        [segments, shown, chip].forEach(head.addSubview)
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.documentView = rows
+        rows.onKey = { [weak self] event in self?.key(event) ?? false }
+        addSubview(head)
+        addSubview(scroll)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// The view that takes the keyboard.
+    var keyView: NSView { rows }
+
+    /// Shows the list as the store has it.
+    func render() {
+        let inbox = store.inbox
+        segments.setTitle(inbox.inboxCount > 0 ? "Inbox \(inbox.inboxCount)" : "Inbox", at: 0)
+        segments.selectedIndex = inbox.view == .inbox ? 0 : 1
+        renderChip()
+        let items = inbox.visibleItems
+        let now = Date()
+        var kept: [UUID: InboxRowView] = [:]
+        for item in items {
+            let row =
+                rowViews[item.id]
+                ?? {
+                    let new = InboxRowView()
+                    let id = item.id
+                    new.onPress = { [weak self] in self?.onSelect?(id) }
+                    rows.addSubview(new)
+                    return new
+                }()
+            row.show(item, look: InboxItemLook(item, store: store), project: placeName(of: item), now: now)
+            row.isSelected = item.id == inbox.selectedID
+            kept[item.id] = row
+        }
+        for (id, row) in rowViews where kept[id] == nil { row.removeFromSuperview() }
+        rowViews = kept
+        order = items.map(\.id)
+        needsLayout = true
+    }
+
+    private func placeName(of item: InboxItem) -> String {
+        item.projectPath.map(store.inbox.projectName(atPath:)) ?? "no project"
+    }
+
+    private func renderChip() {
+        let inbox = store.inbox
+        chip.isHidden = !inbox.showsFilter
+        let choices = inbox.filterChoices
+        let current = choices.first { $0.filter == inbox.filter }
+        switch inbox.filter {
+        case .any:
+            chip.showsName = true
+            chip.show(value: nil, isOpen: filterMenu != nil)
+            shown.stringValue = ""
+        case .project, .noProject:
+            let title = current?.title ?? ""
+            // A long value takes the name's room, with the whole in the tooltip.
+            chip.showsName = title.count <= 6
+            chip.toolTip = title.count <= 6 ? nil : "Project: \(title)"
+            var style = FilterChip.ValueStyle.strong
+            if case .project = inbox.filter { style = .mono(Theme.Color.textBody) }
+            chip.show(value: title, isOpen: filterMenu != nil, style: style)
+            let total = choices.first { $0.filter == .any }?.count ?? 0
+            shown.stringValue = "\(inbox.visibleItems.count) of \(total)"
+        }
+    }
+
+    private func toggleMenu() {
+        if let filterMenu {
+            filterMenu.close()
+            return
+        }
+        guard let window else { return }
+        let view = PopupMenu(menuEntries(), width: InboxMetrics.filterMenuWidth)
+        filterMenu = view
+        view.show(in: window, anchor: chip.convert(chip.bounds, to: nil), placement: .belowTrailing) { [weak self] in
+            self?.filterMenu = nil
+            self?.render()
+        }
+        renderChip()
+    }
+
+    /// `Any`, then the projects with the one this window shows first, `No project` last; each with its number, the
+    /// current one ticked, one nothing falls under pale.
+    private func menuEntries() -> [MenuEntry] {
+        let inbox = store.inbox
+        let choices = inbox.filterChoices
+        func entry(_ choice: InboxFilterChoice, mono: Bool) -> MenuEntry {
+            let isOn = choice.filter == inbox.filter
+            var item = MenuItem(choice.title) { [weak inbox] in inbox?.setFilter(choice.filter) }
+            item.tick = isOn
+            item.note = "\(choice.count)"
+            item.noteColor = isOn ? Theme.Color.textBody : Theme.Color.textMuted
+            item.monoTitle = mono
+            item.titleColor = choice.count == 0 && !isOn ? Theme.Color.textMuted : Theme.Color.textBody
+            return .item(item)
+        }
+        let any = choices.filter { $0.filter == .any }.map { entry($0, mono: false) }
+        let none = choices.filter { $0.filter == .noProject }.map { entry($0, mono: false) }
+        let current = store.windows.first { $0.id == store.keyWindowID }?.selectedProject?.project.root
+            .path(percentEncoded: false)
+        let projects = choices.filter { choice in
+            if case .project = choice.filter { return true }
+            return false
+        }
+        let ordered = projects.filter { $0.filter == .project(current ?? "") }
+            + projects.filter { $0.filter != .project(current ?? "") }
+        return any + [.divider] + ordered.map { entry($0, mono: true) } + none
+    }
+
+    private func key(_ event: NSEvent) -> Bool {
+        switch event.keyCode {
+        case 53:
+            onClose?()
+        case 125:
+            move(by: 1)
+        case 126:
+            move(by: -1)
+        default:
+            return false
+        }
+        return true
+    }
+
+    private func move(by step: Int) {
+        guard !order.isEmpty else { return }
+        let current = order.firstIndex { $0 == store.inbox.selectedID }
+        let next = current.map { min(max($0 + step, 0), order.count - 1) } ?? 0
+        guard next != current else { return }
+        onSelect?(order[next])
+        if let row = rowViews[order[next]] { rows.scrollToVisible(row.frame) }
+    }
+
+    override func layout() {
+        super.layout()
+        typealias Dims = InboxMetrics
+        let width = bounds.width - 1
+        head.frame = NSRect(x: 0, y: 0, width: width, height: Dims.headHeight)
+        let segmentsSize = segments.fittingSize
+        segments.frame = NSRect(
+            x: Dims.headLeft,
+            y: (Dims.headHeight - segmentsSize.height) / 2,
+            width: segmentsSize.width,
+            height: segmentsSize.height
+        )
+        var right = width - Dims.headRight
+        if !chip.isHidden {
+            let chipSize = chip.fittingSize
+            right -= chipSize.width
+            chip.frame = NSRect(
+                x: right,
+                y: (Dims.headHeight - chipSize.height) / 2,
+                width: chipSize.width,
+                height: chipSize.height
+            )
+            right -= DesignTokens.Space.s8
+        }
+        let shownWidth = shown.stringValue.isEmpty ? 0 : shown.fittingWidth
+        head.place(shown, x: right - shownWidth, height: Dims.headHeight, width: shownWidth)
+        scroll.frame = NSRect(x: 0, y: Dims.headHeight, width: width, height: max(0, bounds.height - Dims.headHeight))
+        let documentWidth = scroll.contentSize.width
+        var y = Dims.rowsInset
+        for id in order {
+            rowViews[id]?.frame = NSRect(
+                x: Dims.rowsInset,
+                y: y,
+                width: documentWidth - Dims.rowsInset * 2,
+                height: Dims.rowHeight
+            )
+            y += Dims.rowHeight + Dims.rowGap
+        }
+        rows.setFrameSize(NSSize(width: documentWidth, height: max(y + Dims.rowsInset, scroll.contentSize.height)))
+    }
+}
+
+/// The document of the rows, which takes the keys of the list.
+private final class InboxRowsView: FlippedView {
+    var onKey: ((NSEvent) -> Bool)?
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        if onKey?(event) != true { super.keyDown(with: event) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+    }
+}
+
+/// A row of the list: the dot, the title and the time; under them the word, the automation and the project.
+final class InboxRowView: PressControl {
+    var isSelected = false {
+        didSet { if isSelected != oldValue { restyle() } }
+    }
+    private let dot = StatusDotView(diameter: Metrics.dotLarge)
+    private let title = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textBody)
+    private let time = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let sub = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private var isNew = false
+    private var look: InboxItemLook?
+    private var origin = ""
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        [dot, title, time, sub].forEach(addSubview)
+        setAccessibilityElement(true)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(_ item: InboxItem, look: InboxItemLook, project: String, now: Date) {
+        title.stringValue = item.title
+        time.stringValue = InboxFormat.rowTime(item.createdAt, now: now)
+        isNew = !item.isSeen
+        self.look = look
+        origin = "\(item.automationName) · \(project)"
+        dot.style = look.dot
+        dot.showsHalo = look.isLive
+        dot.unseenRing = isNew ? look.dot : nil
+        setAccessibilityLabel(item.title)
+        setAccessibilityValue("\(look.word) · \(origin)")
+        restyle()
+    }
+
+    private func restyle() {
+        guard let look else { return }
+        title.use(isNew ? DesignTokens.Text.bodyStrong : DesignTokens.Text.body)
+        title.color = isNew ? Theme.Color.textPrimary : Theme.Color.textBody
+        time.color = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
+        let rest = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
+        // A word that carries no state of its own reads as the rest of the line.
+        let wordColor = look.color == Theme.Color.textMuted ? rest : look.color
+        let font = DesignTokens.Text.small.nsFont
+        let line = NSMutableAttributedString(
+            string: look.word,
+            attributes: [.font: font, .foregroundColor: wordColor.nsColor]
+        )
+        line.append(
+            NSAttributedString(
+                string: " · \(origin)",
+                attributes: [.font: font, .foregroundColor: rest.nsColor]
+            )
+        )
+        sub.attributedStringValue = line
+        setAccessibilitySelected(isSelected)
+        needsDisplay = true
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let fill = isSelected ? Theme.Color.surfaceSelected : (hovering ? Theme.Color.surfaceSelectedInactive : nil)
+        guard let fill else { return }
+        fill.nsColor.setFill()
+        let radius = DesignTokens.Radius.sm
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+    }
+
+    override func layout() {
+        super.layout()
+        typealias Dims = InboxMetrics
+        let side = Metrics.dotLarge
+        dot.frame = NSRect(x: Dims.rowInset, y: (bounds.height - side) / 2, width: side, height: side)
+        let x = Dims.rowInset + side + DesignTokens.Space.s10
+        let right = bounds.width - Dims.rowInset
+        let timeWidth = time.fittingWidth
+        place(time, x: right - timeWidth, top: Dims.rowTop, height: Dims.rowTitle, width: timeWidth)
+        place(
+            title,
+            x: x,
+            top: Dims.rowTop,
+            height: Dims.rowTitle,
+            width: max(0, right - timeWidth - DesignTokens.Space.s10 - x)
+        )
+        place(sub, x: x, top: Dims.rowTop + Dims.rowTitle + DesignTokens.Space.s2, height: Dims.rowSub, width: right - x)
+    }
+}

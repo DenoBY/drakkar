@@ -85,7 +85,28 @@ enum ClaudeHeadlessCommand {
 
     /// The tools that exist in a run.
     static func tools(of request: AgentHeadlessRequest) -> [String] {
-        baseTools + (request.tools.contains(.shell) ? [shellTool] : [])
+        tools(from: request.tools)
+    }
+
+    private static func tools(from tools: [AgentHeadlessTool]) -> [String] {
+        baseTools + (tools.contains(.shell) ? [shellTool] : [])
+    }
+
+    /// Returns what a session in a terminal has of a run's arguments: nothing of the user's own settings, only the
+    /// run's servers, skills and tools.
+    ///
+    /// It asks about permissions in the usual way, so it names no rule and no mode.
+    ///
+    /// - Parameters:
+    ///   - tools: The tools the automation has on.
+    ///   - files: What ``ClaudeHeadlessFiles`` wrote; `--mcp-config` takes several values, so an option must follow.
+    /// - Returns: The arguments.
+    static func sessionArguments(tools: [AgentHeadlessTool], files: AgentSessionFiles) -> [String] {
+        var arguments = ["--setting-sources", "", "--strict-mcp-config"]
+        arguments += ["--tools", Self.tools(from: tools).joined(separator: ",")]
+        if let plugin = files.plugin { arguments += [ClaudeLauncher.pluginDirOption, FilePaths.plainPath(of: plugin)] }
+        arguments += [ClaudeLauncher.mcpConfigOption, FilePaths.plainPath(of: files.mcpConfig)]
+        return arguments
     }
 
     /// The tools allowed without asking. Never a bare `Read` or `Edit`: a bare one allows every path.
@@ -167,7 +188,7 @@ enum ClaudeHeadlessEnvironment {
             || holdsSecret(name)
     }
 
-    private static func holdsSecret(_ name: String) -> Bool {
+    static func holdsSecret(_ name: String) -> Bool {
         if signInNames.contains(name) || signInPrefixes.contains(where: { name.hasPrefix($0) }) { return false }
         return SecretVariableName.matches(name)
     }

@@ -54,6 +54,16 @@ package protocol AgentAdapter: Sendable {
     ///   - environment: The environment the run had, which can say where the agent keeps its files.
     func removeHeadlessSession(_ sessionID: String, ranIn folder: URL, environment: [String: String]) async
 
+    /// Writes what a session in a terminal needs to go on from a run without a terminal.
+    ///
+    /// Secrets of the servers stay in those files, owner-only, never in the pane's environment. Whoever asked removes
+    /// them when the session ends.
+    ///
+    /// - Parameter session: What the session gets.
+    /// - Returns: The files for ``AgentLaunchProfile/automationSession(tools:files:)``.
+    /// - Throws: ``AgentHeadlessRefusal``.
+    func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal) -> AgentSessionFiles
+
     /// Returns the file where the agent keeps the MCP servers the user set up for it, for Import.
     ///
     /// - Parameters:
@@ -69,6 +79,13 @@ extension AgentAdapter {
 
     /// An agent that keeps nothing per session has nothing to remove.
     package func removeHeadlessSession(_ sessionID: String, ranIn folder: URL, environment: [String: String]) async {}
+
+    /// An agent with no runs without a terminal has none to go on from.
+    package func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal)
+        -> AgentSessionFiles
+    {
+        throw AgentHeadlessRefusal(cause: .filesNotWritten, description: "\(kind.name) can't go on in a terminal.")
+    }
 
     /// An agent that keeps no servers of the user's has nothing to import.
     package func connectionsFile(environment: [String: String], home: URL) -> URL? { nil }
@@ -250,6 +267,9 @@ package enum AgentLaunchProfile: Sendable, Hashable {
     case regular
     /// Only what reports its status to Drakkar, in `permissionMode`: the agent runs as the user's own.
     case clean(permissionMode: AgentPermissionMode)
+    /// What a run of an automation had and what reports its status, in the agent's usual permission mode: the session
+    /// goes on in a terminal.
+    case automationSession(tools: [AgentHeadlessTool], files: AgentSessionFiles)
 }
 
 /// Where an agent starts in a pane and what it may read besides.

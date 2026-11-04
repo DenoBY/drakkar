@@ -9,7 +9,8 @@ import os
 /// A pane's terminal survives tab switches, "Keep running in the background" and moving its
 /// project to another window. It is released when its pane leaves the store, which stops the
 /// process, or replaced when the pane starts a new process (Restart, Open shell here). The Scratch
-/// agent's pane is in no project: it counts for as long as it is that agent's current one.
+/// agent's pane is in no project: it counts for as long as it is that agent's current one, and an Inbox session's for
+/// as long as it lives.
 @MainActor
 package final class TerminalPool {
     /// Answers a program ringing the terminal bell.
@@ -45,6 +46,14 @@ package final class TerminalPool {
             guard let self, let project, let pane else { return }
             if case .workingDirectoryChanged = event { self.promptIsUp(in: pane.id) }
             self.handle(event, pane: pane, project: project)
+        }
+    }
+
+    /// The terminal of an Inbox session's `pane`, created for its process; `nil` until there is something to run.
+    package func inboxTerminal(for pane: PaneModel) -> TerminalView? {
+        makeTerminal(for: pane) { [weak self, weak pane] event in
+            guard let self, let pane else { return }
+            self.handleInbox(event, pane: pane)
         }
     }
 
@@ -127,6 +136,7 @@ package final class TerminalPool {
     private func prune() {
         var alive = Set(store.projects.flatMap(\.tabs).flatMap(\.orderedPanes).map(\.id))
         if let scratch = store.scratch.pane { alive.insert(scratch.id) }
+        alive.formUnion(store.inboxPanes.allPanes.map(\.id))
         for (id, entry) in terminals where !alive.contains(id) {
             entry.view.removeFromSuperview()
             terminals[id] = nil
@@ -163,6 +173,21 @@ package final class TerminalPool {
             store.scratch.paneDidNotStart(pane)
         case .childExited(let code, _):
             store.scratch.paneExited(pane, code: Int32(truncatingIfNeeded: code))
+        default:
+            handleScreenEvent(event, pane: pane)
+        }
+    }
+
+    private func handleInbox(_ event: TerminalEvent, pane: PaneModel) {
+        switch event {
+        case .started:
+            store.inboxPanes.paneStarted(pane)
+        case .startFailed:
+            store.inboxPanes.paneDidNotStart(pane)
+        case .childExited(let code, _):
+            store.inboxPanes.paneExited(pane, code: Int32(truncatingIfNeeded: code))
+        case .focusChanged(let isFocused):
+            store.inboxPanes.paneFocusChanged(pane, isFocused: isFocused)
         default:
             handleScreenEvent(event, pane: pane)
         }

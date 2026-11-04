@@ -13,16 +13,17 @@ private enum RailMetrics {
 }
 
 /// The rail of mode buttons at the window's left edge: Workspaces, Sessions and Backlog at the top,
-/// Review and Files at the bottom, and under them, set apart, the Scratch and Git log buttons.
+/// Review and Files at the bottom, and under them, set apart, the Scratch, Inbox and Git log buttons.
 ///
-/// It stays on screen in every mode, also while the side panel is hidden. The Scratch and Git log buttons are
-/// no modes: the first shows and hides the Scratch window, the second opens and closes the log over the current
-/// mode. A folder without repositories has neither Review nor Git log, but keeps Scratch.
+/// It stays on screen in every mode, also while the side panel is hidden. The Scratch, Inbox and Git log buttons are
+/// no modes: the first shows and hides the Scratch window, the others open and close the Inbox and the log over the
+/// current mode. A folder without repositories has neither Review nor Git log, but keeps Scratch and the Inbox.
 package final class ModeRail: Surface {
     private weak var project: ProjectStore?
     private let top: [RailButton]
     private let bottom: [RailButton]
     private let scratch = RailButton(nil, name: ScratchStore.name, icon: .scratch, command: "scratch")
+    private let inbox = RailButton(nil, name: "Inbox", icon: .inbox, command: "inbox")
     private let gitLog = RailButton(nil, name: "Git log", icon: .commit, command: "gitlog")
     private var loop: ObservationLoop?
 
@@ -46,9 +47,11 @@ package final class ModeRail: Surface {
             addSubview(button)
         }
         scratch.onPick = { [weak project] in project?.app?.scratch.switchShown() }
+        inbox.onPick = { [weak project] in project?.toggleInbox() }
         gitLog.onPick = { [weak project] in project?.toggleGitLog() }
         scratch.acceptsClickThrough = true
         addSubview(scratch)
+        addSubview(inbox)
         addSubview(gitLog)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
@@ -65,15 +68,17 @@ package final class ModeRail: Surface {
         for button in top + bottom {
             guard let mode = button.mode else { continue }
             let current = project.mode == mode
-            button.selection = current ? (panelShown || !mode.hasPanel ? .on : .panelHidden) : .off
+            let isFull = (panelShown || !mode.hasPanel) && !project.isInboxOpen
+            button.selection = current ? (isFull ? .on : .panelHidden) : .off
             button.toolTip = Keymap.tip(button.name, command: button.command, in: keymap)
         }
         renderScratch(of: project, keymap: keymap)
+        renderInbox(of: project, keymap: keymap)
         gitLog.selection = project.isGitLogOpen ? .on : .off
         gitLog.toolTip = Keymap.tip(gitLog.name, command: gitLog.command, in: keymap)
         // The worst status of the project and the ring of an event not seen, as on the project tab, while
         // the list of workspaces is not on screen: shown, its rows tell the same.
-        let listShown = project.mode == .workspaces && panelShown
+        let listShown = project.mode == .workspaces && panelShown && !project.isInboxOpen
         let noDot = project.tabs.isEmpty || listShown
         top.first?.show(
             dot: noDot ? .hidden : project.status.dotStyle,
@@ -99,6 +104,27 @@ package final class ModeRail: Surface {
         }
     }
 
+    private func renderInbox(of project: ProjectStore, keymap: [String: String]) {
+        inbox.selection = project.isInboxOpen ? .on : .off
+        inbox.toolTip = Keymap.tip(inbox.name, command: inbox.command, in: keymap)
+        // Open, its rows tell the same.
+        guard !project.isInboxOpen, let dot = project.app?.inbox.railDot else {
+            inbox.show(dot: .hidden, unseen: nil)
+            return
+        }
+        let style = Self.dotStyle(of: dot.status)
+        inbox.show(dot: style, unseen: dot.isUnseen ? style : nil)
+    }
+
+    private static func dotStyle(of status: InboxRailDot.Status) -> DotStyle {
+        switch status {
+        case .error: .error
+        case .needsYou: .waiting
+        case .working: .working
+        case .done: .done
+        }
+    }
+
     /// The dot of the Scratch icon while the window is hidden: an agent at rest with nothing unseen wears none.
     static func scratchDot(_ status: AgentStatus, unseen: AgentStatus?) -> DotStyle {
         let isAtRest = status == .idle || status == .stopped || status == .done
@@ -121,8 +147,10 @@ package final class ModeRail: Surface {
             gitLog.frame = NSRect(x: x, y: y, width: side, height: side)
             y -= side + gap
         }
+        inbox.frame = NSRect(x: x, y: y, width: side, height: side)
+        y -= side + gap
         scratch.frame = NSRect(x: x, y: y, width: side, height: side)
-        // A wider gap sets Scratch and the Git log, which are no modes, apart from the mode buttons.
+        // A wider gap sets Scratch, the Inbox and the Git log, which are no modes, apart from the mode buttons.
         y -= side + DesignTokens.Space.s12
         for button in bottom.reversed() where !button.isHidden {
             button.frame = NSRect(x: x, y: y, width: side, height: side)
@@ -132,17 +160,18 @@ package final class ModeRail: Surface {
 }
 
 /// One button of the rail: the mode's icon on a soft square while it is the current mode; the icon of Scratch while
-/// its window is shown, of the Git log while the log is open.
+/// its window is shown, of the Inbox and the Git log while they are open.
 private final class RailButton: Surface {
     enum Selection {
         case off
-        /// The current mode, its panel on screen or a mode without one; Scratch or the Git log while on screen.
+        /// The current mode, its panel on screen or a mode without one; Scratch, the Inbox or the Git log while on
+        /// screen.
         case on
-        /// The current mode with its panel hidden: a quieter square.
+        /// The current mode with its panel hidden or under the Inbox: a quieter square.
         case panelHidden
     }
 
-    /// The mode the button shows; `nil` for Scratch and the Git log, which open over every mode.
+    /// The mode the button shows; `nil` for Scratch, the Inbox and the Git log, which open over every mode.
     let mode: WorkMode?
     let name: String
     /// The Keymap command of the button, whose shortcut the tooltip names.
