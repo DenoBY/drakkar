@@ -232,12 +232,12 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
         call("drakkar.scrollToPosition(position)", ["position": scroller.doubleValue])
     }
 
-    /// The wheel over the scroller scrolls the page under it.
     /// Hands the wheel to the scroll view around: the page is as tall as its text and has nothing to scroll.
     func passScrollUp() {
         webView.passesScrollUp = true
     }
 
+    /// The wheel over the scroller scrolls the page under it.
     package override func scrollWheel(with event: NSEvent) {
         webView.scrollWheel(with: event)
     }

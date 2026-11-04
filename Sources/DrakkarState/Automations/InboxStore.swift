@@ -446,7 +446,8 @@ package final class InboxStore {
             if case .started(let task) = item.kind { return task.status == .working }
             return false
         }
-        if app?.automations.running.isEmpty == false || states.contains(.busy) || startedWork {
+        // A run alone leaves no mark: it has no record here yet, so the Inbox would show nothing of it.
+        if states.contains(.busy) || startedWork {
             return InboxRailDot(status: .working, isUnseen: false)
         }
         // A result read asks nothing more of the user, so only an unread one marks the button.
