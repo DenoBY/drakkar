@@ -132,6 +132,13 @@ package actor UserNotifier: Notifier {
         delegate = NotificationDelegate(activations: continuation)
     }
 
+    /// Starts receiving clicks: a click that launched the app reaches it only with a delegate set before launching ends.
+    ///
+    /// The clicks wait in ``activations`` until someone listens.
+    package nonisolated func handleClicks() {
+        UNUserNotificationCenter.current().delegate = delegate
+    }
+
     /// The notification center with our delegate set, so no post precedes it.
     private func center() -> UNUserNotificationCenter {
         let center = UNUserNotificationCenter.current()

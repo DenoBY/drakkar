@@ -114,7 +114,10 @@ struct LaunchEnvironment {
 
     /// Posts macOS notifications; `playSound` plays their sounds inside the app.
     func notifier(playSound: @escaping @Sendable (NotificationSound) -> Void) -> any Notifier {
-        postsNotifications ? UserNotifier(playSound: playSound) : HarnessNotifier()
+        guard postsNotifications else { return HarnessNotifier() }
+        let notifier = UserNotifier(playSound: playSound)
+        notifier.handleClicks()
+        return notifier
     }
 
     /// What plays a notification's sound, in the window and as the preview in Settings › Notifications: `play`,
