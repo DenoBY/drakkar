@@ -10,6 +10,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
     private let content: NSHostingView<SettingsRootView>
     private var footer: ObservationLoop?
     private var flowsDialogs: FlowsDialogs?
+    private var connectionsDialogs: ConnectionsDialogs?
     private var notices: NoticeStack?
 
     /// Creates the window for `model`.
@@ -32,11 +33,13 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
             guard let self else { return }
             self.statusBar.show([AppStatusBar.item("Changes apply right away")], trailing: self.model.footerPath)
             // The notices sit above the footers of Settings › Flows: Delete and History stay in reach.
-            host?.noticeLift = self.model.page == .flows ? FlowsSettingsMetrics.footerHeight : 0
+            let hasFooters = self.model.page == .flows || self.model.page == .connections
+            host?.noticeLift = hasFooters ? FlowsSettingsMetrics.footerHeight : 0
         }
         let presenter = NoticePresenter(store: model.app, hooks: nil, window: window)
         notices = NoticeStack(store: model.app, window: window, place: .settings, presenter: presenter)
         flowsDialogs = FlowsDialogs(model: model, window: window)
+        connectionsDialogs = ConnectionsDialogs(model: model, window: window)
     }
 
     @available(*, unavailable)
@@ -50,6 +53,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
         flowsDialogs?.focus()
+        connectionsDialogs?.focus()
     }
 
     package func windowDidResize(_ notification: Notification) {

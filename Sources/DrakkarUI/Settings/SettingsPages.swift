@@ -20,6 +20,8 @@ struct SettingsRootView: View {
                             model.checkAgents()
                             model.checkStatusLines()
                         }
+                } else if model.page == .connections {
+                    SettingsConnectionsPage(model: model)
                 } else {
                     ScrollViewReader { scroller in
                         ScrollView {
@@ -237,7 +239,7 @@ struct SettingsPageView: View {
             case .agents: agents
             case .scratch: scratch
             case .notifications: NotificationsPage(model: model)
-            case .flows: EmptyView()
+            case .flows, .connections: EmptyView()
             case .git: git
             case .languages: LanguagesPage(model: model)
             case .keymap: KeymapPage(model: model)

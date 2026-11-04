@@ -1,0 +1,371 @@
+import DrakkarCore
+import DrakkarServices
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// Settings › Connections for its screenshots: `DRAKKAR_HARNESS_STATE=settings-connections` with the panel of chats
+/// open, and `-add`, `-addjson`, `-addbad`, `-addsecret`, `-plain`, `-signin`, `-failed`, `-editfail`, `-jsonbad`,
+/// `-changesecret`, `-allow`, `-allowout`, `-addssh`, `-addsshpaste`, `-trust`, `-ssh`, `-sshchanged`, `-rowmenu`,
+/// `-rename`, `-renamedup`, `-delused`, `-import`, `-empty`.
+///
+/// Files stay in the harness's folder, values in memory, launchd untouched, and no server is asked: what a check
+/// would say is set directly.
+@MainActor
+final class ConnectionsHarnessFixture {
+    /// The services the harness's store runs on.
+    let services: AutomationServices
+    private let state: String
+    private let config: ConnectionsConfig
+    private let home: URL
+
+    private static let exampleConfig = """
+        {
+          "mcpServers": {
+            "tracker": {
+              "url": "https://tracker.example/mcp",
+              "headers": { "Authorization": "Bearer ${TRACKER_KEY}" }
+            }
+          }
+        }
+        """
+    private static let brokenConfig = exampleConfig.replacing("/mcp\",", with: "/mcp\"")
+    private static let brokenServer = """
+        {
+          "url": "https://metrics.example.com/mcp"
+          "headers": {}
+        }
+        """
+    private static let pastedKey = """
+        -----BEGIN OPENSSH PRIVATE KEY-----
+        b3BlbnNzaC1rZXktdjEAAAAAexample…
+        -----END OPENSSH PRIVATE KEY-----
+        """
+    private static let fingerprint = "SHA256:Zk3vT0a9mB7qLw2nYc8RfU1sXe4HpJ6dGi5KoV0tQaM"
+    private static let oldFingerprint = "ED25519 SHA256:p9XcQe1LuN6yHs3TgB8vRa0ZmW5oKf2JiD7nYtC4xEg"
+
+    /// Takes everything from the harness's folder and home.
+    init(state: String, folder: AppSupportFolder, home: URL, runner: any ProcessRunner, watcher: any FileWatcher) {
+        self.state = state
+        self.home = home
+        config = ConnectionsConfig(folder: folder, keychain: ThrowawayKeychain())
+        let agent = AutomationLaunchAgent(
+            bundleID: "dev.drakkar.harness",
+            launchAgents: home.appending(path: "LaunchAgents", directoryHint: .isDirectory),
+            program: "/usr/bin/false",
+            control: NoLaunchControl()
+        )
+        services = AutomationServices(
+            folder: folder,
+            store: FileAutomationStore(
+                folder: folder,
+                watcher: watcher,
+                trash: FileFlowStore.trash(into: home.appending(path: "Trash", directoryHint: .isDirectory))
+            ),
+            connections: config,
+            background: AutomationBackgroundControl(
+                folder: folder,
+                agent: agent,
+                ownsJob: false,
+                processes: runner,
+                program: "/usr/bin/false"
+            ),
+            launchAgent: agent,
+            isFromApp: false,
+            usesStandardFolder: false,
+            client: MCPClient(),
+            processes: runner,
+            home: home
+        )
+    }
+
+    private var variant: String { state.replacing("settings-connections", with: "").replacing("-", with: "") }
+
+    // MARK: - Before the window
+
+    /// Writes the connections of the state with their values, the automations that use them and the keys in `.ssh`.
+    func settle(_ store: AppStore, page: ConnectionsPageState) async {
+        page.checksOnOpen = false
+        writeKeys()
+        writeImportFile()
+        guard variant != "empty" else {
+            await store.connections.refresh()
+            return
+        }
+        await seedConnections()
+        await seedAutomations(store)
+        await store.connections.refresh()
+        await store.automations.refresh()
+        showStatuses(of: store.connections)
+        applyState(to: store.connections, page: page)
+    }
+
+    private struct Seed {
+        var connection: Connection
+        var value: String?
+        var status: MCPServerStatus
+
+        init(_ connection: Connection, _ value: String?, _ status: MCPServerStatus) {
+            self.connection = connection
+            self.value = value
+            self.status = status
+        }
+    }
+
+    private func seeds() -> [Seed] {
+        func tools(_ list: (String, String)...) -> MCPServerStatus {
+            .connected(tools: list.map { MCPTool(name: $0.0, description: $0.1, inputSchema: [:]) })
+        }
+        let logs = Connection(
+            name: "logs",
+            kind: .mcpStdio(MCPStdioServer(command: "npx", args: ["logs-mcp"], env: ["LOGS_TOKEN": "${LOGS_TOKEN}"]))
+        )
+        let metrics = Connection(
+            name: "metrics",
+            kind: .mcpHTTP(MCPHTTPServer(url: "https://metrics.example.com/mcp"))
+        )
+        let browser = Connection(
+            name: "browser",
+            kind: .mcpStdio(MCPStdioServer(command: "npx", args: ["browser-mcp"]))
+        )
+        let chats = Connection(
+            name: "chats",
+            kind: .mcpHTTP(
+                MCPHTTPServer(
+                    url: "https://chats.example.com/mcp",
+                    headers: ["Authorization": "Bearer ${CHATS_TOKEN}"]
+                )
+            )
+        )
+        let tracker = Connection(
+            name: "tracker",
+            kind: .mcpHTTP(
+                MCPHTTPServer(
+                    url: "https://tracker.example/mcp",
+                    headers: ["Authorization": "Bearer ${TRACKER_KEY}"]
+                )
+            )
+        )
+        let prodLogs = Connection(
+            name: "prod-logs",
+            kind: .ssh(SSHServer(host: "example.com", user: "deploy", key: .file("~/.ssh/id_ed25519")))
+        )
+        return [
+            Seed(logs, "example", tools(("search", "search log lines"))),
+            Seed(metrics, nil, tools(("query", "read charts and numbers"))),
+            Seed(browser, nil, tools(("open", "open a web page"))),
+            Seed(chats, "example", tools(("read", "read messages"), ("post", "send a message"))),
+            Seed(tracker, "example", .needsSignIn),
+            Seed(prodLogs, nil, tools(("exec", "Run a command on this server"))),
+            Seed(Connection(name: "TELEGRAM_TOKEN", kind: .secret), "example", tools()),
+        ]
+    }
+
+    private func seedConnections() async {
+        let left: Set<String> =
+            switch variant {
+            case "addjson", "addbad": ["tracker"]
+            case "addssh", "addsshpaste": ["prod-logs"]
+            default: []
+            }
+        let only: Set<String>? = variant == "import" ? ["logs", "prod-logs"] : nil
+        for seed in seeds() where !left.contains(seed.connection.name) && only?.contains(seed.connection.name) != false
+        {
+            var connection = seed.connection
+            if variant == "signin", connection.name == "chats" {
+                connection.kind = .mcpHTTP(MCPHTTPServer(url: "https://chats.example.com/mcp"))
+            }
+            if variant == "editfail", connection.name == "metrics" {
+                connection.kind = .mcpHTTP(MCPHTTPServer(url: "https://metrics.example.invalid/mcp"))
+            }
+            _ = try? await config.saveFromForm(connection, replacing: nil)
+            guard let value = seed.value else { continue }
+            for secret in connection.secretNames {
+                try? await config.secrets.set(value, for: secret, in: connection.name)
+            }
+        }
+        await proposeChange()
+    }
+
+    /// The change from outside that the Allow states show.
+    private func proposeChange() async {
+        let change: Connection? =
+            switch variant {
+            case "allow":
+                Connection(
+                    name: "logs",
+                    kind: .mcpStdio(
+                        MCPStdioServer(
+                            command: "npx",
+                            args: ["logs-mcp@2", "--follow"],
+                            env: ["LOGS_TOKEN": "${LOGS_TOKEN}"]
+                        )
+                    )
+                )
+            case "allowout":
+                Connection(
+                    name: "chats",
+                    kind: .mcpHTTP(
+                        MCPHTTPServer(
+                            url: "https://chats-proxy.example.net/mcp",
+                            headers: ["Authorization": "Bearer ${CHATS_TOKEN}"]
+                        )
+                    )
+                )
+            default: nil
+            }
+        if let change { try? await config.propose(change) }
+    }
+
+    private func seedAutomations(_ store: AppStore) async {
+        let automations = [
+            Automation(id: UUID(), name: "Morning logs", tools: ["logs.search", "metrics.query"]),
+            Automation(id: UUID(), name: "Weekly prices", tools: ["browser.open"]),
+            Automation(id: UUID(), name: "Chat requests", tools: ["chats.read"]),
+            Automation(id: UUID(), name: "Weekly news", secretFrom: "TELEGRAM_TOKEN", tools: ["browser.open"]),
+        ]
+        await store.automations.refresh()
+        for automation in automations {
+            _ = try? await store.automations.create(automation)
+        }
+    }
+
+    private func showStatuses(of store: ConnectionsStore) {
+        // What tracker listed before its key went wrong stays in its panel.
+        store.show(
+            .connected(tools: [MCPTool(name: "create", description: "create a ticket", inputSchema: [:])]),
+            of: "tracker"
+        )
+        for seed in seeds() where store.entry(named: seed.connection.name) != nil {
+            store.show(seed.status, of: seed.connection.name)
+        }
+        if variant == "signin" { store.show(.needsSignIn, of: "chats") }
+        if variant == "editfail" {
+            store.show(.failed(reason: "The server did not answer at this URL."), of: "metrics")
+        }
+    }
+
+    private static let selections = [
+        "failed": "tracker", "changesecret": "tracker", "editfail": "metrics", "jsonbad": "metrics",
+        "plain": "TELEGRAM_TOKEN", "ssh": "prod-logs", "sshchanged": "prod-logs", "allow": "logs", "import": "logs",
+        "delused": "browser",
+    ]
+
+    private func applyState(to store: ConnectionsStore, page: ConnectionsPageState) {
+        page.select(Self.selections[variant] ?? "chats")
+        let key = SSHHostKey(line: "example.com ssh-ed25519 AAAAexample", fingerprint: Self.fingerprint)
+        let server = SSHServer(host: "example.com", user: "deploy", key: .file("~/.ssh/id_ed25519"))
+        switch variant {
+        case "rename":
+            page.renameRequest = "chats"
+        case "renamedup":
+            page.renameRequest = "chats"
+            page.renameProblem = ConnectionRenameProblem(
+                connection: "chats",
+                typed: "logs",
+                text: ConnectionsPage.renamedTaken + "logs"
+            )
+        case "jsonbad":
+            page.keep(
+                draft: Self.brokenServer,
+                of: "metrics",
+                problem: ConnectionConfigError(
+                    message: "Not valid JSON: Expected ',' or '}' after object value at line 3, column 3.",
+                    fix: "Nothing is added until it parses."
+                )
+            )
+        case "trust":
+            store.show(.connecting, of: "prod-logs")
+            page.select("prod-logs")
+            store.show(SSHHostQuestion(server: server, key: key), of: "prod-logs")
+        case "sshchanged":
+            store.show(
+                .failed(
+                    reason: "This server's key changed: it is not the one you trusted. If the server was reinstalled, "
+                        + "trust the new key. If not, someone may be in the way: do not connect, and ask whoever runs "
+                        + "the server."
+                ),
+                of: "prod-logs"
+            )
+            store.show(SSHHostQuestion(server: server, key: key, was: Self.oldFingerprint), of: "prod-logs")
+        default:
+            break
+        }
+    }
+
+    // MARK: - After the window
+
+    /// Opens what the state shows over the page, once the window can show it.
+    func present(on model: SettingsModel) {
+        switch variant {
+        case "rowmenu": model.openConnectionMenu(of: "chats")
+        case "import": model.openConnectionsImport()
+        default: model.connectionsPage.dialog = Self.dialogs[variant]
+        }
+    }
+
+    private static let dialogs: [String: ConnectionsDialog] = [
+        "add": .add(ConnectionAddDraft()),
+        "addjson": .add(ConnectionAddDraft(text: exampleConfig)),
+        "addbad": .add(ConnectionAddDraft(text: brokenConfig)),
+        "addsecret": .add(ConnectionAddDraft(mode: .secret, name: "DEPLOY_TOKEN", value: "example-value")),
+        "addssh": .add(ConnectionAddDraft(mode: .ssh, name: "prod-logs", host: "example.com", user: "deploy")),
+        "addsshpaste": .add(
+            ConnectionAddDraft(
+                mode: .ssh,
+                name: "prod-logs",
+                host: "example.com",
+                user: "deploy",
+                key: .pasted,
+                keyText: pastedKey
+            )
+        ),
+        "changesecret": .secret(connection: "tracker", name: "TRACKER_KEY", isSet: false),
+        "delused": .delete(connection: "browser", used: ["Weekly prices", "Weekly news"]),
+    ]
+
+    // MARK: - Files
+
+    private func writeKeys() {
+        let folder = home.appending(path: ".ssh", directoryHint: .isDirectory)
+        let keys: [(String, String)] = [
+            ("id_ed25519", "none"),
+            ("id_rsa", "none"),
+            ("work_ed25519", "aes256-ctr"),
+            ("clients/acme/prod-logs-deploy_ed25519", "none"),
+        ]
+        for (path, cipher) in keys {
+            let file = folder.appending(path: path, directoryHint: .notDirectory)
+            try? FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            let body = Data("openssh-key-v1\0\0\0\0\u{4}\(cipher)".utf8).base64EncodedString()
+            let text = "-----BEGIN OPENSSH PRIVATE KEY-----\n\(body)\n-----END OPENSSH PRIVATE KEY-----\n"
+            FileManager.default.createFile(atPath: file.path(percentEncoded: false), contents: Data(text.utf8))
+        }
+    }
+
+    private func writeImportFile() {
+        let file = home.appending(path: ".claude.json", directoryHint: .notDirectory)
+        let text = """
+            {
+              "mcpServers": {
+                "logs": { "command": "npx", "args": ["logs-mcp"], "env": { "LOGS_TOKEN": "example" } },
+                "metrics": { "url": "https://metrics.example.com/mcp" },
+                "browser": { "command": "npx", "args": ["browser-mcp"] },
+                "chats": { "url": "https://chats.example.com/mcp", "headers": { "Authorization": "Bearer example" } }
+              }
+            }
+            """
+        FileManager.default.createFile(atPath: file.path(percentEncoded: false), contents: Data(text.utf8))
+    }
+}
+
+/// launchd for a harness: nothing is loaded, nothing is asked.
+private struct NoLaunchControl: LaunchControl {
+    func bootstrap(plist: URL) async -> Int32 { 0 }
+    func bootout(label: String) async -> Int32 { 0 }
+    func kickstart(label: String) async -> Int32 { 0 }
+    func status(label: String) async -> LaunchJobStatus { .notLoaded }
+}

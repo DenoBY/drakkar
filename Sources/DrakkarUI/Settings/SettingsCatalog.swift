@@ -42,6 +42,7 @@ enum SettingsKey: String, CaseIterable {
     case scratchFolder, scratchMode
     case notifyNeedsYou, notifyFinished, notifyProject, notifyTerminal, notifyGit, notifyApp, dock
     case flowList, flowProjects, flowLines
+    case connectionList
     case worktrees, branchTypes, deleteBranch, agentWorkspaces, fetch, review
     case languageServers
     case layout
@@ -206,6 +207,16 @@ enum SettingsKey: String, CaseIterable {
                     "hook", "event", "matcher", "plugin", "History", "Allow", "When it finishes", "checkbox", "Undo",
                     "Rename", "Duplicate", "Reveal in Finder", "file", "tab", "Time limit", "Call it for", "Access",
                     "Loads when", "Fits when", "At session start", "When you send a message", "Other hooks",
+                ]
+            )
+        case .connectionList:
+            row(
+                .connections,
+                nil,
+                "Connections",
+                words: [
+                    "Add connection", "MCP server", "SSH", "Secret", "Keychain", "Import from", "mcpServers", "JSON",
+                    "config", "Change secret", "Test connection", "Allow", "tools", "fingerprint", "token", "key",
                 ]
             )
         case .worktrees:

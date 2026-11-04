@@ -37,10 +37,17 @@ package struct ConnectionsSnapshot: Sendable, Hashable {
     package var entries: [ConnectionEntry]
     /// Why `connections.json` cannot be read; the entries then show the last allowed config, which keeps working.
     package var fileProblem: ConnectionConfigError?
+    /// When `connections.json` last changed, for saying so beside what waits for Allow.
+    package var fileChanged: Date?
 
-    package init(entries: [ConnectionEntry] = [], fileProblem: ConnectionConfigError? = nil) {
+    package init(
+        entries: [ConnectionEntry] = [],
+        fileProblem: ConnectionConfigError? = nil,
+        fileChanged: Date? = nil
+    ) {
         self.entries = entries
         self.fileProblem = fileProblem
+        self.fileChanged = fileChanged
     }
 
     /// The entry named `name`.
@@ -134,6 +141,60 @@ package struct SSHHostKey: Sendable, Hashable {
     package init(line: String, fingerprint: String) {
         self.line = line
         self.fingerprint = fingerprint
+    }
+}
+
+extension SSHHostKey {
+    /// The key's type as the user reads it, such as `ED25519`.
+    package var typeName: String {
+        let words = line.split(separator: " ")
+        guard words.count > 1 else { return "" }
+        let type = words[1]
+        if type.hasPrefix("ecdsa") { return "ECDSA" }
+        return type.replacing("ssh-", with: "").uppercased()
+    }
+}
+
+/// Where an SSH host stands against the keys the user trusted.
+package enum SSHHostState: Sendable, Hashable {
+    /// The host showed no key.
+    case unreachable
+    /// Nobody trusted a key of this host yet; it shows `key`.
+    case unconfirmed(key: SSHHostKey)
+    /// The host shows `key`, and the one the user trusted was `was`.
+    case changed(key: SSHHostKey, was: String)
+    case confirmed
+}
+
+/// What the user is asked about an SSH host: trust the key it shows?
+package struct SSHHostQuestion: Sendable, Hashable {
+    package var server: SSHServer
+    package var key: SSHHostKey
+    /// The fingerprint trusted before when the key changed, `nil` on a first connection.
+    package var was: String?
+
+    package init(server: SSHServer, key: SSHHostKey, was: String? = nil) {
+        self.server = server
+        self.key = key
+        self.was = was
+    }
+}
+
+/// A private key in the user's `~/.ssh`.
+package struct SSHKeyFile: Sendable, Hashable {
+    /// Its path under `~/.ssh`, such as `clients/acme/deploy_ed25519`.
+    package var relativePath: String
+    /// Whether it asks for a passphrase.
+    package var isEncrypted: Bool
+
+    package init(relativePath: String, isEncrypted: Bool) {
+        self.relativePath = relativePath
+        self.isEncrypted = isEncrypted
+    }
+
+    /// The path a connection keeps, from the home folder.
+    package var path: String {
+        "~/.ssh/\(relativePath)"
     }
 }
 

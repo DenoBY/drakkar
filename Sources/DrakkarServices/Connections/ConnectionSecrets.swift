@@ -59,6 +59,8 @@ extension Connection {
 package struct ConnectionSecrets: Sendable {
     /// The name a pasted SSH key is kept under.
     package static let sshKeyName = "SSH_PRIVATE_KEY"
+    /// The name a passphrase the user typed for an SSH key is kept under.
+    package static let sshPassphraseName = "SSH_KEY_PASSPHRASE"
 
     private let keychain: any KeychainStore
 

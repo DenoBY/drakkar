@@ -31,6 +31,7 @@ enum Scenarios {
         ("project-switch-focus", ProjectSwitchFocusScenario.scenario),
         ("flow-sets", FlowSetsScenario.scenario),
         ("inbox", InboxScenario.scenario),
+        ("connections-settings", ConnectionsSettingsScenario.scenario),
         ("second-launch", SecondLaunchScenario.scenario),
         ("welcome-recent", WelcomeRecentScenario.scenario),
         ("files-editor", FilesEditorScenario.scenario),

@@ -38,7 +38,7 @@ private enum ControlMetrics {
 /// The border turns accent while editing and red when ``isInvalid`` is set.
 package final class FieldBox: Surface {
     /// The editable text field inside.
-    package let field = NSTextField()
+    package let field: NSTextField
     /// Red border, for a value that cannot be used.
     package var isInvalid = false {
         didSet { updateBorder() }
@@ -56,13 +56,16 @@ package final class FieldBox: Surface {
     ///   - placeholder: Muted text shown while empty.
     ///   - font: Text font; mono for names and commands.
     ///   - padding: Inner left and right padding.
+    ///   - isSecure: Shows dots for a value that must stay hidden.
     package init(
         text: String = "",
         placeholder: String = "",
         font: NSFont = Typography.monoRow,
-        padding: CGFloat = DesignTokens.Space.s10
+        padding: CGFloat = DesignTokens.Space.s10,
+        isSecure: Bool = false
     ) {
         horizontalPadding = padding
+        field = isSecure ? NSSecureTextField() : NSTextField()
         super.init(
             background: Theme.Color.surfaceTerminal,
             border: Theme.Color.borderControl,
@@ -405,11 +408,15 @@ package final class SegmentedControl: Surface {
         }
 
         override func isAccessibilityElement() -> Bool { true }
+
         override func accessibilityRole() -> NSAccessibility.Role? { .radioButton }
+
         override func accessibilityLabel() -> String? { title.stringValue }
+
         override func accessibilityPerformPress() -> Bool {
-            if isEnabled { onPress?() }
-            return isEnabled
+            guard isEnabled, let onPress else { return false }
+            onPress()
+            return true
         }
     }
 }

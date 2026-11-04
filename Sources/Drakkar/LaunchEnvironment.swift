@@ -34,6 +34,8 @@ struct LaunchEnvironment {
     /// Where a choice that resolves a conflict (Delete, Keep folder, Accept over an edit) moves what it takes
     /// off the disk: the Finder's Trash, or a scenario's own folder.
     var gitTrash: CLIGitClient.Trash = CLIGitClient.systemTrash
+    /// Where the values of connections go: the user's Keychain, or a scenario's memory.
+    var connectionsKeychain: any KeychainStore = SystemKeychain.connections(interaction: .allowed)
 
     /// The user's launch on the data folder `folder`.
     static func user(folder: AppSupportFolder) -> LaunchEnvironment {
@@ -64,7 +66,8 @@ struct LaunchEnvironment {
                     .path(percentEncoded: false),
             ],
             flowTrash: trash,
-            gitTrash: { _ = try trash($0) }
+            gitTrash: { _ = try trash($0) },
+            connectionsKeychain: ThrowawayKeychain()
         )
     }
 

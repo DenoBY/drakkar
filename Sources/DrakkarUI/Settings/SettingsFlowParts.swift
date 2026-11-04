@@ -374,6 +374,10 @@ struct FlowInlineField: View {
     var focusRequest = false
     /// The key hint shown under the field while it is typed in; empty for none.
     var keyHints: [KeyHint] = []
+    /// What the field shows in place of `value`, as a name that could not be taken stays there.
+    var typed: String?
+    /// Runs on Esc, after the field put back what it had.
+    var cancelled: (() -> Void)?
     var commit: (String) -> Void
     @State private var text = ""
     @State private var isHovered = false
@@ -432,21 +436,22 @@ struct FlowInlineField: View {
             .padding(.horizontal, -FlowsSettingsMetrics.inlineInset)
             .onHover { isHovered = $0 }
             .onAppear {
-                text = value
+                text = typed ?? value
                 if focusRequest { focused = true }
             }
             .onChange(of: focusRequest) { _, asked in if asked { focused = true } }
             .onChange(of: value) { _, new in if !focused { text = new } }
-            .onChange(of: focused) { _, isFocused in if !isFocused, text != value { commit(text) } }
+            .onChange(of: focused) { _, isFocused in if !isFocused, text != (typed ?? value) { commit(text) } }
             .onSubmit {
                 focused = false
-                if text != value { commit(text) }
+                if text != (typed ?? value) { commit(text) }
             }
             .onExitCommand {
                 text = value
                 focused = false
+                cancelled?()
             }
-            .onDisappear { if text != value { commit(text) } }
+            .onDisappear { if text != (typed ?? value) { commit(text) } }
     }
 }
 

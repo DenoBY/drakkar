@@ -14,22 +14,26 @@ struct FlowCodeEditor: View {
     var isEditable: Bool
     var placeholder: String
     var save: (String) -> Void
+    /// Esc gives up what was typed and shows the text this returns; `nil` leaves Esc alone.
+    var revert: (() -> String)?
     @State private var isEmpty = false
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
-        FlowCodeArea(text: text, language: language, isEditable: isEditable, save: save) { isEmpty = $0 }
-            .overlay(alignment: .topLeading) {
-                if isEmpty, !placeholder.isEmpty {
-                    Text(placeholder)
-                        .font(fonts.field)
-                        .foregroundStyle(Theme.Color.textFaint.color)
-                        .lineLimit(1)
-                        .frame(height: FilesMetrics.codeLineHeight)
-                        .padding(.leading, FilesMetrics.codeOrigin)
-                        .allowsHitTesting(false)
-                }
+        FlowCodeArea(text: text, language: language, isEditable: isEditable, save: save, revert: revert) {
+            isEmpty = $0
+        }
+        .overlay(alignment: .topLeading) {
+            if isEmpty, !placeholder.isEmpty {
+                Text(placeholder)
+                    .font(fonts.field)
+                    .foregroundStyle(Theme.Color.textFaint.color)
+                    .lineLimit(1)
+                    .frame(height: FilesMetrics.codeLineHeight)
+                    .padding(.leading, FilesMetrics.codeOrigin)
+                    .allowsHitTesting(false)
             }
+        }
     }
 }
 
@@ -39,6 +43,7 @@ private struct FlowCodeArea: NSViewRepresentable {
     var language: SyntaxLanguage?
     var isEditable: Bool
     var save: (String) -> Void
+    var revert: (() -> String)?
     var emptied: (Bool) -> Void
 
     func makeNSView(context: Context) -> FlowCodeView {
@@ -56,6 +61,7 @@ private struct FlowCodeArea: NSViewRepresentable {
 
     private func update(_ view: FlowCodeView) {
         view.save = save
+        view.revert = revert
         view.emptied = emptied
         view.textView.isEditable = isEditable
         if view.language != language {
@@ -74,6 +80,7 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
     let textView = CodeTextView.make()
     var language: SyntaxLanguage?
     var save: ((String) -> Void)?
+    var revert: (() -> String)?
     var emptied: ((Bool) -> Void)?
     private let scroll = ChromeScrollView()
     private let gutter: CodeGutter
@@ -197,6 +204,15 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
 
     func textViewDidChangeSelection(_ notification: Notification) {
         gutter.needsDisplay = true
+    }
+
+    func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(NSResponder.cancelOperation(_:)), let revert, textView.isEditable else {
+            return false
+        }
+        replaced = nil
+        load(revert())
+        return true
     }
 
     func textView(

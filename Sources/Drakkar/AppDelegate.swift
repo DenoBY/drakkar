@@ -605,7 +605,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return AutomationServices(
             folder: folder,
             store: FileAutomationStore(folder: folder, watcher: watcher, trash: environment.flowTrash),
-            connections: ConnectionsConfig(folder: folder, keychain: SystemKeychain.connections(interaction: .allowed)),
+            connections: ConnectionsConfig(folder: folder, keychain: environment.connectionsKeychain),
             background: AutomationBackgroundControl(
                 folder: folder,
                 agent: agent,

@@ -27,6 +27,7 @@ import os
 /// (Projects…), -history (History, no earlier versions), -line-menu, -set-menu, -file-menu (the
 /// right-click menus of the plan check, the Swift set and the collect.sh tab), -undo (after
 /// collect.sh was deleted), -rename-line (the release-notes skill's name typed in, its key hint under it);
+/// settings-connections and its states (``ConnectionsHarnessFixture``);
 /// settings-flows-delete,
 /// -delete-set, -rename, -git, -allow (the Flows dialogs over Strict review). A file deleted goes to
 /// a Trash inside the harness's folder.
@@ -42,6 +43,7 @@ final class AppScreensHarness {
     private let store: AppStore
     private let welcome: WelcomeStore
     private let screens: AppScreens
+    private let connections: ConnectionsHarnessFixture?
     private var window: WelcomeWindowController?
 
     init(terminalApp: TerminalApp) {
@@ -57,6 +59,17 @@ final class AppScreensHarness {
         let locator: any AgentLocator =
             state == "firstrun-missing" ? MissingClaude() : LoginShellClaudeLocator(runner: runner)
         homes = SandboxHomes(root: url)
+        let connections =
+            state.hasPrefix("settings-connections")
+            ? ConnectionsHarnessFixture(
+                state: state,
+                folder: folder,
+                home: homes.home,
+                runner: runner,
+                watcher: watcher
+            )
+            : nil
+        self.connections = connections
         store = AppStore(
             services: StoreServices(
                 git: git,
@@ -75,13 +88,16 @@ final class AppScreensHarness {
                 notifier: SilentNotifier(),
                 fileWatcher: watcher,
                 files: SystemFileProbe(),
+                // Import reads only the harness's home: a variable pointing elsewhere would reach the user's settings.
+                environment: connections == nil ? ProcessInfo.processInfo.environment : [:],
                 inventory: homes.inventory(git: git),
                 flowStore: FileFlowStore(
                     folder: folder,
                     watcher: watcher,
                     trash: FileFlowStore.trash(into: url.appending(path: "Trash", directoryHint: .isDirectory))
                 ),
-                flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: homes.claude.root)
+                flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: homes.claude.root),
+                automations: connections?.services
             )
         )
         welcome = WelcomeStore(app: store, finder: ClaudeProjectScanner(home: ClaudeHome()))
@@ -227,6 +243,7 @@ final class AppScreensHarness {
 
     /// Opens the projects the PROJECTS list shows, or settles the flows; nothing is written into projects.
     private func prepareSettings() async {
+        await connections?.settle(store, page: screens.settingsModel.connectionsPage)
         let projects = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Projects")
         if state == "settings-git" {
             // Throwaway repositories under the real names: opened projects get Drakkar's sweeps of
@@ -501,6 +518,11 @@ final class AppScreensHarness {
     private func showSettings() {
         let page = state.split(separator: "-").dropFirst().first.map(String.init)
         let model = screens.settingsModel
+        if let connections {
+            screens.openSettings(page: "connections")
+            connections.present(on: model)
+            return
+        }
         if state.hasPrefix("settings-flows") {
             showFlowsSettings()
             return

@@ -1,0 +1,269 @@
+import DrakkarCore
+import Foundation
+
+/// Where a connection stands, as its row and its panel say it.
+enum ConnectionStanding: Equatable {
+    /// Nobody asked the server yet.
+    case unchecked
+    case connecting
+    case connected
+    /// The reason, what to do about it, and the action that does it.
+    case failed(reason: String, fix: String, action: ConnectionFix?)
+    case needsSignIn
+    case waitsForAllow
+    /// A plain secret: there is nothing to connect to.
+    case plainSecret
+}
+
+/// The button of a panel's reason box.
+enum ConnectionFix: Equatable {
+    case changeSecret(String)
+    case trustNewKey
+}
+
+/// The words of Settings › Connections, worked out from what the store knows.
+package enum ConnectionsPage {
+    static let noticeOfTools = "Turn on the tools you want in an automation’s Tools tab."
+    static let description =
+        "What agents and scripts can reach: MCP servers as JSON config, SSH servers and plain secrets. Drakkar turns "
+        + "the config into each agent's format when it starts. Each automation turns on the tools it needs."
+    static let emptyTitle = "No connections yet"
+    static let emptyText =
+        "A connection is how the agent reaches logs, chats or a server. Add one, or take what Claude already has."
+    static let secretHint =
+        "The agent never sees this secret. A script you pick in an automation, like Run after, gets it as env under "
+        + "this name."
+    static let sshHint =
+        "Drakkar runs the command with its key, so the agent never sees the key. What the agent may do is limited by "
+        + "that server user, for example no sudo and access to logs only."
+    static let signInReason = "The server asks you to sign in."
+    static let signInFix =
+        "Drakkar cannot sign in yet. Set a key instead: put it in the config as ${NAME}, for example "
+        + "\"headers\": { \"Authorization\": \"Bearer ${CHATS_KEY}\" }. Drakkar then asks for the value and keeps it "
+        + "in Keychain."
+    package static let renamedTaken = "Couldn’t save: there is already a connection named "
+
+    /// The entries in the list's order: servers, then SSH, then plain secrets, each by name.
+    static func ordered(_ entries: [ConnectionEntry]) -> [ConnectionEntry] {
+        entries.sorted { left, right in
+            let (leftRank, rightRank) = (rank(of: left), rank(of: right))
+            guard leftRank == rightRank else { return leftRank < rightRank }
+            return left.name.localizedCaseInsensitiveCompare(right.name) == .orderedAscending
+        }
+    }
+
+    private static func rank(of entry: ConnectionEntry) -> Int {
+        switch version(of: entry)?.kind {
+        case .mcpStdio, .mcpHTTP, nil: 0
+        case .ssh: 1
+        case .secret: 2
+        }
+    }
+
+    /// The version the page shows: what the file holds, or what was allowed when an edit took it out.
+    static func version(of entry: ConnectionEntry) -> Connection? {
+        entry.current ?? entry.allowed
+    }
+
+    /// The muted line of a row whose connection works.
+    static func kindLine(of connection: Connection?) -> String {
+        switch connection?.kind {
+        case .mcpHTTP: "MCP · URL"
+        case .mcpStdio: "MCP · command"
+        case .ssh(let server): "SSH · \(server.host)"
+        case .secret, nil: "secret"
+        }
+    }
+
+    /// Where a connection stands.
+    ///
+    /// - Parameters:
+    ///   - entry: The connection.
+    ///   - status: How the last check went.
+    ///   - missing: The first of its secrets known to have no value.
+    ///   - asksToTrustNewKey: Whether its SSH host showed a key other than the one the user trusted.
+    /// - Returns: The standing.
+    static func standing(
+        of entry: ConnectionEntry,
+        status: MCPServerStatus?,
+        missing: String?,
+        asksToTrustNewKey: Bool
+    ) -> ConnectionStanding {
+        if entry.change != nil { return .waitsForAllow }
+        guard let connection = version(of: entry) else { return .unchecked }
+        if connection.kind == .secret { return .plainSecret }
+        if let missing {
+            return .failed(
+                reason: "\(missing) has no value yet.",
+                fix: "Set it in its row under the config.",
+                action: nil
+            )
+        }
+        switch status {
+        case nil: return .unchecked
+        case .connecting: return .connecting
+        case .connected: return .connected
+        case .needsSignIn:
+            guard let secret = connection.secretNames.first else { return .needsSignIn }
+            return .failed(
+                reason: "The server answered 401.",
+                fix: "The key may be wrong or expired: set a new one.",
+                action: .changeSecret(secret)
+            )
+        case .failed(let text):
+            let (reason, fix) = split(text)
+            return .failed(
+                reason: reason,
+                fix: fix ?? defaultFix(for: connection),
+                action: asksToTrustNewKey ? .trustNewKey : nil
+            )
+        }
+    }
+
+    /// Splits a failure into what happened and what to do: its first sentence and the rest.
+    static func split(_ text: String) -> (reason: String, fix: String?) {
+        guard let end = text.range(of: ". ") else { return (text, nil) }
+        return (String(text[..<text.index(after: end.lowerBound)]), String(text[end.upperBound...]))
+    }
+
+    private static func defaultFix(for connection: Connection) -> String {
+        switch connection.kind {
+        case .mcpHTTP: "Check \"url\" in the config, or that the server is running."
+        case .mcpStdio: "Install the server, or check \"command\" in the config."
+        case .ssh: "Check Host, User and Port, and that this key is on the server."
+        case .secret: ""
+        }
+    }
+
+    /// `2 tools`.
+    static func toolCount(_ count: Int) -> String {
+        "\(count) tool\(count == 1 ? "" : "s")"
+    }
+
+    /// `user@host`, with the port unless it is SSH's own.
+    static func address(of server: SSHServer) -> String {
+        "\(server.user)@\(server.host)\(server.port == 22 ? "" : ":\(server.port)")"
+    }
+
+    /// `command npx logs-mcp` and the like: all a connection runs and sends, for the Allow box.
+    static func runs(of connection: Connection) -> [ConnectionRunRow] {
+        switch connection.kind {
+        case .ssh(let server):
+            return [
+                ConnectionRunRow(label: "server", value: address(of: server)),
+                ConnectionRunRow(label: "tool", value: "\(connection.name).exec"),
+            ]
+        case .mcpHTTP(let server):
+            return [ConnectionRunRow(label: "url", value: server.url)] + secretRuns(of: connection)
+        case .mcpStdio(let server):
+            let line = ([server.command] + server.args).joined(separator: " ")
+            return [ConnectionRunRow(label: "command", value: line)] + secretRuns(of: connection)
+        case .secret:
+            return secretRuns(of: connection)
+        }
+    }
+
+    private static func secretRuns(of connection: Connection) -> [ConnectionRunRow] {
+        connection.secretNames.map { ConnectionRunRow(label: "secret", value: $0) }
+    }
+
+    /// The rows of the Allow box, each marked `new` when what was allowed did not have it.
+    static func allowRows(of entry: ConnectionEntry) -> [ConnectionRunRow] {
+        guard let shown = version(of: entry) else { return [] }
+        let before = entry.allowed.map { Set(runs(of: $0).map(\.value)) } ?? []
+        return runs(of: shown).map { row in
+            var row = row
+            row.isNew = !before.contains(row.value)
+            return row
+        }
+    }
+
+    /// The head of the Allow box.
+    static func allowHead(of entry: ConnectionEntry) -> String {
+        entry.change == .removed
+            ? "This connection was removed outside Drakkar. It keeps working until you allow that:"
+            : "This config changed outside Drakkar. It runs only after you allow it:"
+    }
+
+    /// Cuts `path` in its middle to `length` characters: its start and its file name stay.
+    static func midCut(_ path: String, to length: Int) -> String {
+        guard path.count > length else { return path }
+        let room = Double(length - 1)
+        return "\(path.prefix(Int((room * 0.35).rounded(.up))))…\(path.suffix(Int(room * 0.65)))"
+    }
+}
+
+/// A line of the Allow box: what a connection runs or sends.
+struct ConnectionRunRow: Equatable, Identifiable {
+    var label: String
+    var value: String
+    var isNew = false
+
+    var id: String { "\(label) \(value)" }
+    var text: String { id }
+}
+
+/// What the kinds of Add connection read from what was typed.
+enum ConnectionForm {
+    /// What the pasted JSON gives.
+    enum Reading: Equatable {
+        case empty
+        case problem(ConnectionConfigError)
+        /// The servers and the names of the secrets they want.
+        case servers([Connection], secrets: [String])
+    }
+
+    /// Reads the `mcpServers` JSON typed in Add connection.
+    ///
+    /// - Parameters:
+    ///   - text: The JSON.
+    ///   - taken: The names that are connections already.
+    /// - Returns: The servers or why not.
+    static func read(_ text: String, taken: Set<String>) -> Reading {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .empty }
+        let servers: [Connection]
+        do throws(ConnectionConfigError) {
+            servers = try Connection.parseMCPServers(text)
+        } catch {
+            return .problem(error)
+        }
+        if let used = servers.first(where: { taken.contains($0.name) }) {
+            return .problem(
+                ConnectionConfigError(
+                    message: "Couldn’t add: there is already a connection named \(used.name)",
+                    fix: "Use another name in the JSON, or change that connection in its panel."
+                )
+            )
+        }
+        var seen = Set<String>()
+        let secrets = servers.flatMap(\.secretNames).filter { seen.insert($0).inserted }
+        return .servers(servers, secrets: secrets)
+    }
+
+    /// Why the name typed for an SSH connection can't be used, `nil` when it can or is empty.
+    static func serverNameProblem(_ name: String, taken: Set<String>) -> ConnectionConfigError? {
+        guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return takenProblem(FlowSlug.make(from: name, fallback: "server", reserved: []), taken: taken)
+    }
+
+    /// Why the name typed for a plain secret can't be used, `nil` when it can or is empty.
+    static func secretNameProblem(_ name: String, taken: Set<String>) -> ConnectionConfigError? {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return nil }
+        guard SecretReference.isValidName(name) else {
+            return ConnectionConfigError(
+                message: "Couldn’t add: this name cannot be an env name",
+                fix: "Use letters, digits and _."
+            )
+        }
+        return takenProblem(name, taken: taken)
+    }
+
+    private static func takenProblem(_ name: String, taken: Set<String>) -> ConnectionConfigError? {
+        guard taken.contains(name) else { return nil }
+        return ConnectionConfigError(
+            message: "Couldn’t add: there is already a connection named \(name)",
+            fix: "Use another name."
+        )
+    }
+}

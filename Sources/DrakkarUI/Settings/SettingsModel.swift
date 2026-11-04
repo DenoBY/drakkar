@@ -6,7 +6,7 @@ import os
 
 /// A page of the Settings window.
 package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
-    case general, appearance, terminal, agents, scratch, notifications, flows, git, languages, keymap
+    case general, appearance, terminal, agents, scratch, notifications, flows, connections, git, languages, keymap
 
     package var id: String { rawValue }
 
@@ -20,6 +20,7 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         case .scratch: "Scratch"
         case .notifications: "Notifications"
         case .flows: "Flows"
+        case .connections: "Connections"
         case .git: "Workspaces & Git"
         case .languages: "Languages"
         case .keymap: "Keymap"
@@ -37,6 +38,7 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         case .notifications:
             "M6 9.5a6 6 0 0 1 12 0c0 4.6 1.3 6.9 2.4 8H3.6C4.7 16.4 6 14.1 6 9.5ZM10 20.6a2.3 2.3 0 0 0 4 0"
         case .flows: "M5 3v6a3 3 0 0 0 3 3h8a3 3 0 0 1 3 3v6M5 21v-4M19 3v4M3 9h4M17 15h4"
+        case .connections: FlowIcon.hook
         case .git: "M6 3v12M21 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M18 9a9 9 0 0 1-9 9"
         case .languages: "m8 6-6 6 6 6M16 6l6 6-6 6"
         case .keymap: "M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10"
@@ -100,6 +102,8 @@ package final class SettingsModel {
     @ObservationIgnored package var playSound: ((NotificationSound) -> Void)?
     /// What Settings › Flows shows: the flow, the open line, the dialogs.
     package let flowsPage: FlowsPageState
+    /// What Settings › Connections shows: the connection picked, what was typed, the dialogs.
+    package let connectionsPage = ConnectionsPageState()
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "lsp")
     private static let knownShells = [
@@ -319,6 +323,7 @@ package final class SettingsModel {
                 ($0.standardizedFileURL.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
             }
             .map { $0.hasSuffix("/") ? $0 : $0 + "/" } ?? ""
+        case .connections: (settingsPath as NSString).deletingLastPathComponent + "/connections.json"
         default: settingsPath
         }
     }

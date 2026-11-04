@@ -85,8 +85,14 @@ package actor ConnectionsConfig {
             entries: names.map { name in
                 ConnectionEntry(name: name, current: current.named(name), allowed: allowed.named(name))
             },
-            fileProblem: problem
+            fileProblem: problem,
+            fileChanged: fileChanged()
         )
+    }
+
+    private func fileChanged() -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: liveFile.path(percentEncoded: false)))?[.modificationDate]
+            as? Date
     }
 
     /// Returns the last allowed config of `name`, whatever `connections.json` says now.
@@ -167,6 +173,20 @@ package actor ConnectionsConfig {
         var live = try liveReplacingBroken(with: allowed)
         live.removeAll { $0.name == name }
         allowed.removeAll { $0.name == name }
+        try write(live, to: liveFile)
+        try write(allowed, to: allowedFile)
+    }
+
+    /// Puts back a deleted connection as it stood: what was allowed runs again, what waited for Allow goes on waiting.
+    ///
+    /// - Parameter entry: The connection as it was before ``remove(_:)``.
+    /// - Throws: `ConnectionsConfigError`; a name taken in the meantime changes nothing.
+    package func restore(_ entry: ConnectionEntry) throws(ConnectionsConfigError) {
+        var allowed = try allowedForWriting()
+        var live = try liveReplacingBroken(with: allowed)
+        guard live.named(entry.name) == nil, allowed.named(entry.name) == nil else { throw .nameTaken(entry.name) }
+        if let current = entry.current { live.put(current) }
+        if let version = entry.allowed { allowed.put(version) }
         try write(live, to: liveFile)
         try write(allowed, to: allowedFile)
     }

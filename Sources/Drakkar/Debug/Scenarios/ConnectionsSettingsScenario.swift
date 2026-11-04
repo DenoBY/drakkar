@@ -1,0 +1,613 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// Settings › Connections: Add connection takes a pasted JSON, gives the reason when it doesn't parse and waits for
+/// the value of each `${NAME}`, which goes to Keychain and never to the file; a change from outside waits for Allow
+/// with the editor read-only; JSON typed in the panel that doesn't parse stays there and the last valid config works;
+/// Secret and SSH forms; deleting a connection in use asks, and Undo brings it back; Import copies what the agent has.
+///
+/// The scenario's Keychain is in memory, and every server address here refuses at once.
+enum ConnectionsSettingsScenario {
+    /// A port nothing listens on, so a check ends quickly without the network.
+    static let refusingURL = "http://127.0.0.1:1/mcp"
+    static let otherURL = "http://127.0.0.1:2/mcp"
+    static let configJSON = """
+        {
+          "mcpServers": {
+            "tracker": {
+              "url": "\(refusingURL)",
+              "headers": { "Authorization": "Bearer ${TRACKER_KEY}" }
+            }
+          }
+        }
+        """
+    static let brokenJSON = configJSON.replacing("/mcp\",", with: "/mcp\"")
+    static let typedValue = "typed-secret-value"
+    static let automationName = "Morning logs"
+    static let readOnlyHint = "Read-only here until you allow it."
+
+    static let scenario = Scenario(
+        block: .settings,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Settings/ConnectionsPage.swift",
+            "Sources/DrakkarUI/Settings/ConnectionsPageState.swift",
+            "Sources/DrakkarUI/Settings/ConnectionsDialogs.swift",
+            "Sources/DrakkarUI/Settings/ConnectionAddBody.swift",
+            "Sources/DrakkarUI/Settings/ConnectionDialogParts.swift",
+            "Sources/DrakkarUI/Settings/SettingsConnectionsPage.swift",
+            "Sources/DrakkarUI/Settings/SettingsConnectionPane.swift",
+            "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
+            "Sources/DrakkarUI/Settings/SettingsFlowEditor.swift",
+            "Sources/DrakkarState/Automations/ConnectionsStore.swift",
+            "Sources/DrakkarServices/Connections/",
+            "Sources/DrakkarCore/Automations/Connection.swift",
+            "Sources/DrakkarCore/Automations/Connection+Config.swift",
+            "Sources/DrakkarCore/Automations/ConnectionViews.swift"
+        ),
+        summary:
+            "Settings › Connections: JSON with ${NAME} waits for its value; invalid JSON gives the reason; a change "
+            + "from outside waits for Allow, read-only; Secret, SSH, delete in use with Undo, Import"
+    ) { s in
+        let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
+        let live = support.appending(path: "connections.json", directoryHint: .notDirectory)
+        let allowed = support.appending(path: "connections-allowed.json", directoryHint: .notDirectory)
+        let connections = s.app.store.connections
+        let settings = try await openPage(s)
+
+        try await addJSON(s, settings: settings, connections: connections, live: live)
+        try await outsideChange(s, settings: settings, connections: connections, live: live, allowed: allowed)
+        try await invalidInPanel(s, settings: settings, live: live)
+        try await addSecret(s, settings: settings, connections: connections, live: live)
+        try await addSSH(s, settings: settings, connections: connections)
+        try await renameInPlace(s, settings: settings, connections: connections)
+        try await trustHost(s, settings: settings, connections: connections)
+        try await deleteUsed(s, settings: settings, connections: connections, live: live)
+        try await importFromAgent(s, settings: settings, connections: connections, live: live)
+    }
+
+    private static func openPage(_ s: ScenarioContext) async throws -> NSWindow {
+        var start: NSWindow?
+        try await s.step("Look at the Welcome window") {
+        } expect: {
+            start = try s.found(
+                NSApp.windows.first { $0.isVisible && $0.windowController is WelcomeWindowController },
+                "the Welcome window"
+            )
+        }
+        let welcome = try s.found(start, "the Welcome window")
+        s.ui.exposeSwiftUIAccessibility()
+        var shown: NSWindow?
+        try await s.step("Press ⌘, (Settings…)") {
+            try s.user.press(",", .command, in: welcome)
+        } expect: {
+            shown = try s.ui.settingsWindow()
+        }
+        let settings = try s.found(shown, "the Settings window")
+        try await s.step("Click Connections in the list") {
+            try s.user.press(try s.ui.accessibleButton("Connections", in: settings))
+        } expect: {
+            try s.ui.requireSettingsPage("Connections", in: settings)
+            try s.check(
+                s.ui.showsText("No connections yet", in: settings),
+                "the empty state",
+                got: s.ui.accessibilityDump(of: settings)
+            )
+        }
+        await s.shot("empty", of: settings)
+        return settings
+    }
+
+    // MARK: - Add: JSON
+
+    private static func addJSON(
+        _ s: ScenarioContext,
+        settings: NSWindow,
+        connections: ConnectionsStore,
+        live: URL
+    ) async throws {
+        try await s.step("Click Add connection") {
+            try s.user.press(try s.ui.accessibleButton("Add connection", in: settings))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Add connection", in: settings)
+            try requireAdd(s, enabled: false, in: settings, inside: dialog)
+        }
+        await s.shot("add", of: settings)
+
+        try await s.step("Paste JSON with a missing comma") {
+            try paste(brokenJSON, s, in: settings)
+        } expect: {
+            let text = dialogTexts(s, in: settings)
+            try s.check(text.contains { $0.hasPrefix("Not valid JSON") }, "the reason in the dialog", got: "\(text)")
+            try requireAdd(s, enabled: false, in: settings)
+        }
+        await s.shot("add-invalid", of: settings)
+
+        try await s.step("Paste the mcpServers JSON with ${TRACKER_KEY}") {
+            try paste(configJSON, s, in: settings)
+        } expect: {
+            _ = try field("Value of TRACKER_KEY", s, in: settings)
+            let text = dialogTexts(s, in: settings)
+            try s.check(text.contains("tracker"), "the server found in the JSON", got: "\(text)")
+            try s.check(!text.contains { $0.hasPrefix("Not valid JSON") }, "no reason", got: "\(text)")
+            try requireAdd(s, enabled: false, in: settings)
+        }
+        await s.shot("add-json", of: settings)
+
+        try await s.step("Type the value of TRACKER_KEY") {
+            try s.user.focus(try field("Value of TRACKER_KEY", s, in: settings).field)
+            s.user.type(typedValue, in: settings)
+        } expect: {
+            try requireAdd(s, enabled: true, in: settings)
+        }
+
+        try await s.step("Click Add") {
+            try s.user.press(try s.ui.button("Add", in: settings))
+        } expect: {
+            try s.check(s.ui.dialog("Add connection", in: settings) == nil, "the dialog closed", got: "still up")
+            let file = try String(contentsOf: live, encoding: .utf8)
+            try s.check(file.contains("${TRACKER_KEY}"), "${TRACKER_KEY} in the file", got: file)
+            try s.check(!file.contains(typedValue), "the value not in the file", got: "it is")
+            let hasValue = try await connections.hasValue("TRACKER_KEY", in: "tracker")
+            try s.check(hasValue, "the value in Keychain", got: "none")
+            guard case .failed = connections.statuses["tracker"] else {
+                throw ScenarioCheckFailure(
+                    expected: "the check ended with the port refusing",
+                    actual: "\(String(describing: connections.statuses["tracker"]))"
+                )
+            }
+            try s.check(
+                s.ui.showsText("failed", in: settings),
+                "failed in the panel",
+                got: s.ui.buttonSummary(in: settings)
+            )
+        }
+        await s.shot("added", of: settings)
+    }
+
+    // MARK: - A change from outside
+
+    private static func outsideChange(
+        _ s: ScenarioContext,
+        settings: NSWindow,
+        connections: ConnectionsStore,
+        live: URL,
+        allowed: URL
+    ) async throws {
+        try await s.prepare("Change the URL in connections.json as an editor would") {
+            let text = try String(contentsOf: live, encoding: .utf8)
+            try text.replacing(refusingURL, with: otherURL).write(to: live, atomically: true, encoding: .utf8)
+        }
+        try await s.step("Look at the panel of tracker") {
+        } expect: {
+            _ = try s.ui.accessibleButton("Allow", in: settings)
+            try s.check(s.ui.showsText("waits for Allow", in: settings), "waits for Allow", got: "not shown")
+            try s.check(s.ui.showsText(readOnlyHint, in: settings), "the editor said read-only", got: "not shown")
+            try s.check(s.ui.showsText("url \(otherURL)", in: settings), "the new URL in the box", got: "not shown")
+            let editor = try configEditor(s, in: settings)
+            try s.check(!editor.isEditable, "the editor read-only", got: "editable")
+            let file = try String(contentsOf: allowed, encoding: .utf8)
+            try s.check(file.contains(refusingURL), "the last allowed config kept", got: file)
+        }
+        await s.shot("waits-for-allow", of: settings)
+
+        try await s.step("Click Allow") {
+            try s.user.press(try s.ui.accessibleButton("Allow", in: settings))
+        } expect: {
+            try s.check(s.ui.accessibleButtons("Allow", in: settings).isEmpty, "no Allow left", got: "an Allow")
+            let file = try String(contentsOf: allowed, encoding: .utf8)
+            try s.check(file.contains(otherURL), "the new URL allowed", got: file)
+            let editor = try configEditor(s, in: settings)
+            try s.check(editor.isEditable, "the editor editable", got: "read-only")
+        }
+    }
+
+    // MARK: - JSON typed in the panel
+
+    private static func invalidInPanel(_ s: ScenarioContext, settings: NSWindow, live: URL) async throws {
+        var before = ""
+        try await s.step("Type JSON with a missing comma in the panel's editor and leave it") {
+            before = try String(contentsOf: live, encoding: .utf8)
+            let editor = try configEditor(s, in: settings)
+            settings.makeFirstResponder(editor)
+            let whole = NSRange(location: 0, length: (editor.string as NSString).length)
+            editor.insertText("{ \"url\": \"\(otherURL)\" \"headers\": {} }", replacementRange: whole)
+            settings.makeFirstResponder(nil)
+        } expect: {
+            try s.check(
+                s.ui.showsText("The last valid config keeps working.", in: settings),
+                "the reason under the editor",
+                got: s.ui.accessibilityDump(of: settings)
+            )
+            let editor = try configEditor(s, in: settings)
+            try s.check(editor.string.contains("\"headers\": {}"), "what was typed stays", got: editor.string)
+            let file = try String(contentsOf: live, encoding: .utf8)
+            try s.check(file == before, "the file as it was", got: file)
+        }
+        await s.shot("panel-invalid", of: settings)
+    }
+
+    // MARK: - Add: Secret
+
+    private static func addSecret(
+        _ s: ScenarioContext,
+        settings: NSWindow,
+        connections: ConnectionsStore,
+        live: URL
+    ) async throws {
+        try await s.step("Click Add connection") {
+            try s.user.press(try s.ui.accessibleButton("Add connection", in: settings))
+        } expect: {
+            _ = try s.ui.requireDialog("Add connection", in: settings)
+        }
+        try await s.step("Pick Secret") {
+            try s.user.press(try segment("Secret", s, in: settings))
+        } expect: {
+            _ = try field("Name", s, in: settings)
+            try requireAdd(s, enabled: false, in: settings)
+        }
+        try await s.step("Type a name no env can have") {
+            try s.user.focus(try field("Name", s, in: settings).field)
+            s.user.type("not an env", in: settings)
+        } expect: {
+            let text = dialogTexts(s, in: settings)
+            try s.check(text.contains { $0.contains("cannot be an env name") }, "the reason", got: "\(text)")
+            try requireAdd(s, enabled: false, in: settings)
+        }
+        try await s.step("Type a good name and a value") {
+            let name = try field("Name", s, in: settings)
+            name.field.stringValue = ""
+            try s.user.focus(name.field)
+            s.user.type("DEPLOY_TOKEN", in: settings)
+            try s.user.focus(try field("Value", s, in: settings).field)
+            s.user.type(typedValue, in: settings)
+        } expect: {
+            try requireAdd(s, enabled: true, in: settings)
+        }
+        await s.shot("add-secret", of: settings)
+        try await s.step("Click Add") {
+            try s.user.press(try s.ui.button("Add", in: settings))
+        } expect: {
+            try s.check(s.ui.dialog("Add connection", in: settings) == nil, "the dialog closed", got: "still up")
+            let file = try String(contentsOf: live, encoding: .utf8)
+            try s.check(file.contains("DEPLOY_TOKEN"), "the secret in the file by name", got: file)
+            try s.check(!file.contains(typedValue), "the value not in the file", got: "it is")
+            let hasValue = try await connections.hasValue("DEPLOY_TOKEN", in: "DEPLOY_TOKEN")
+            try s.check(hasValue, "the value in Keychain", got: "none")
+            try s.check(s.ui.showsText("Used by", in: settings), "the panel of a secret", got: "not shown")
+        }
+        await s.shot("secret", of: settings)
+    }
+
+    // MARK: - Add: SSH
+
+    private static func addSSH(
+        _ s: ScenarioContext,
+        settings: NSWindow,
+        connections: ConnectionsStore
+    ) async throws {
+        try await s.step("Click Add connection") {
+            try s.user.press(try s.ui.accessibleButton("Add connection", in: settings))
+        } expect: {
+            _ = try s.ui.requireDialog("Add connection", in: settings)
+        }
+        try await s.step("Pick SSH") {
+            try s.user.press(try segment("SSH", s, in: settings))
+        } expect: {
+            _ = try field("Host", s, in: settings)
+            try requireAdd(s, enabled: false, in: settings)
+        }
+        try await s.step("Fill the form and open the Key menu") {
+            for (label, text) in [("Name", "prod-logs"), ("Host", "127.0.0.1"), ("User", "deploy")] {
+                try s.user.focus(try field(label, s, in: settings).field)
+                s.user.type(text, in: settings)
+            }
+            let port = try field("Port", s, in: settings)
+            port.field.stringValue = ""
+            try s.user.focus(port.field)
+            s.user.type("1", in: settings)
+            try s.user.press(try keySelect(s, in: settings))
+        } expect: {
+            _ = try s.ui.menuItem("Paste a key…", in: settings)
+        }
+        try await s.step("Choose Paste a key…") {
+            try s.user.press(try s.ui.menuItem("Paste a key…", in: settings))
+        } expect: {
+            _ = try field("Passphrase", s, in: settings)
+            try requireAdd(s, enabled: false, in: settings)
+        }
+        try await s.step("Paste a key") {
+            let area = try s.found(
+                s.ui.views(in: settings).compactMap { $0 as? NSTextView }.first {
+                    $0.accessibilityLabel() == "Private key"
+                },
+                "the key's field"
+            )
+            settings.makeFirstResponder(area)
+            area.insertText(
+                "-----BEGIN OPENSSH PRIVATE KEY-----\nexample\n-----END OPENSSH PRIVATE KEY-----",
+                replacementRange: NSRange(location: 0, length: 0)
+            )
+        } expect: {
+            try requireAdd(s, enabled: true, in: settings)
+        }
+        await s.shot("add-ssh", of: settings)
+        try await s.step("Click Add: nothing answers on that port") {
+            try s.user.press(try s.ui.button("Add", in: settings))
+        } expect: {
+            try s.check(s.ui.dialog("Add connection", in: settings) == nil, "the dialog closed", got: "still up")
+            guard case .failed(let reason)? = connections.statuses["prod-logs"], reason.contains("Could not reach")
+            else {
+                throw ScenarioCheckFailure(
+                    expected: "failed with the host named",
+                    actual: "\(String(describing: connections.statuses["prod-logs"]))"
+                )
+            }
+            try s.check(s.ui.showsText("Host", in: settings), "the fields of the panel", got: "not shown")
+        }
+        await s.shot("ssh", of: settings)
+    }
+
+    // MARK: - Rename
+
+    private static func renameInPlace(
+        _ s: ScenarioContext,
+        settings: NSWindow,
+        connections: ConnectionsStore
+    ) async throws {
+        try await s.prepare("Make an automation that uses prod-logs") {
+            let automation = Automation(id: UUID(), name: "Server logs", tools: ["prod-logs.exec"])
+            try await s.app.store.automations.create(automation)
+        }
+        try await s.step("Right-click prod-logs and choose Rename") {
+            try s.user.showMenu(of: try rowMenu("prod-logs", s, in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton("Rename", in: settings)
+        }
+        try await s.step("Choose Rename") {
+            try s.user.press(try s.ui.accessibleButton("Rename", in: settings))
+        } expect: {
+            _ = try nameField("prod-logs", s, in: settings)
+        }
+        try await s.step("Type a name that is taken and press ↵") {
+            try s.user.focus(try nameField("prod-logs", s, in: settings))
+            s.user.type("tracker\n", in: settings)
+        } expect: {
+            let reason = "Couldn’t save: there is already a connection named tracker"
+            try s.check(s.ui.showsText(reason, in: settings), "the reason under the name", got: "not shown")
+            try s.check(connections.entry(named: "prod-logs") != nil, "the name as it was", got: "changed")
+        }
+        await s.shot("rename-taken", of: settings)
+        try await s.step("Type a free name and press ↵") {
+            try s.user.focus(try nameField("tracker", s, in: settings))
+            s.user.type("edge-logs\n", in: settings)
+        } expect: {
+            try s.check(connections.entry(named: "edge-logs") != nil, "the new name", got: "not there")
+            try s.check(connections.entry(named: "prod-logs") == nil, "the old name gone", got: "still there")
+            let hasValue = try await connections.hasValue("SSH_PRIVATE_KEY", in: "edge-logs")
+            try s.check(hasValue, "the pasted key moved along", got: "not moved")
+            let tools = s.app.store.automations.entries.first { $0.automation?.name == "Server logs" }?.automation?
+                .tools
+            try s.check(tools == ["edge-logs.exec"], "the automation's tool renamed", got: "\(tools ?? [])")
+            let reason = "Couldn’t save: there is already a connection named tracker"
+            try s.check(!s.ui.showsText(reason, in: settings), "no reason left", got: "still shown")
+        }
+    }
+
+    // MARK: - The host's key
+
+    private static func trustHost(
+        _ s: ScenarioContext,
+        settings: NSWindow,
+        connections: ConnectionsStore
+    ) async throws {
+        let server = SSHServer(host: "127.0.0.1", port: 1, user: "deploy", key: .stored)
+        let key = SSHHostKey(line: "[127.0.0.1]:1 ssh-ed25519 AAAAexample", fingerprint: "SHA256:example")
+        try await s.prepare("A check finds a host nobody trusted yet") {
+            connections.show(SSHHostQuestion(server: server, key: key), of: "edge-logs")
+        }
+        try await s.step("Look at the question") {
+        } expect: {
+            _ = try s.ui.requireDialog("Trust this server?", in: settings)
+        }
+        await s.shot("trust", of: settings)
+        try await s.step("Click Cancel") {
+            try s.user.press(try s.ui.button("Cancel", in: settings))
+        } expect: {
+            try s.check(s.ui.dialog("Trust this server?", in: settings) == nil, "the question gone", got: "still up")
+            guard case .failed(let reason)? = connections.statuses["edge-logs"], reason.hasPrefix("Not connected")
+            else {
+                throw ScenarioCheckFailure(
+                    expected: "failed: not connected",
+                    actual: "\(String(describing: connections.statuses["edge-logs"]))"
+                )
+            }
+        }
+        try await s.prepare("A later check asks again") {
+            connections.show(SSHHostQuestion(server: server, key: key), of: "edge-logs")
+        }
+        try await s.step("Click Trust") {
+        } expect: {
+            _ = try s.ui.requireDialog("Trust this server?", in: settings)
+        }
+        try await s.step("Click Trust in the question") {
+            try s.user.press(try s.ui.button("Trust", in: settings))
+        } expect: {
+            try s.check(s.ui.dialog("Trust this server?", in: settings) == nil, "the question gone", got: "still up")
+            let isConfirmed = await connections.isHostConfirmed(server)
+            try s.check(isConfirmed, "the key trusted", got: "not trusted")
+        }
+    }
+
+    // MARK: - Delete in use
+
+    private static func deleteUsed(
+        _ s: ScenarioContext,
+        settings: NSWindow,
+        connections: ConnectionsStore,
+        live: URL
+    ) async throws {
+        try await s.prepare("Make an automation that uses tracker") {
+            let automation = Automation(id: UUID(), name: automationName, tools: ["tracker.create"])
+            try await s.app.store.automations.create(automation)
+        }
+        try await s.step("Open the menu of tracker") {
+            try s.user.showMenu(of: try rowMenu("tracker", s, in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton("Test connection", in: settings)
+            _ = try s.ui.accessibleButton("Delete…", in: settings)
+        }
+        await s.shot("row-menu", of: settings)
+        try await s.step("Choose Delete…") {
+            try s.user.press(try s.ui.accessibleButton("Delete…", in: settings))
+        } expect: {
+            _ = try s.ui.requireDialog("Delete tracker?", in: settings)
+            try s.check(!s.ui.labels(automationName, in: settings).isEmpty, "the automation named", got: "not named")
+        }
+        await s.shot("delete-used", of: settings)
+        var undo: NoticeView?
+        try await s.step("Click Delete") {
+            try s.user.press(try s.ui.button("Delete", in: settings))
+        } expect: {
+            try s.check(connections.entry(named: "tracker") == nil, "tracker gone", got: "still there")
+            undo = try s.notice("Deleted tracker", in: settings)
+            try s.check(
+                !s.ui.labels("\(automationName) stopped.", in: settings).isEmpty,
+                "the automation it stopped named",
+                got: "not named"
+            )
+        }
+        try await s.step("Click Undo") {
+            let notice = try s.found(undo, "the notice")
+            try s.user.press(try s.ui.button("Undo", in: settings, inside: notice))
+        } expect: {
+            try s.check(connections.entry(named: "tracker") != nil, "tracker back", got: "gone")
+            let file = try String(contentsOf: live, encoding: .utf8)
+            try s.check(file.contains("tracker"), "tracker in the file", got: file)
+            let hasValue = try await connections.hasValue("TRACKER_KEY", in: "tracker")
+            try s.check(hasValue, "its value still in Keychain", got: "none")
+        }
+    }
+
+    // MARK: - Import
+
+    private static func importFromAgent(
+        _ s: ScenarioContext,
+        settings: NSWindow,
+        connections: ConnectionsStore,
+        live: URL
+    ) async throws {
+        let source = s.root.url.appending(path: "home/.claude.json", directoryHint: .notDirectory)
+        let original = """
+            {
+              "mcpServers": {
+                "tracker": { "url": "\(refusingURL)" },
+                "notes": { "url": "\(refusingURL)", "headers": { "Authorization": "imported-value" } }
+              }
+            }
+            """
+        try await s.prepare("Write what the agent has in its settings") {
+            try original.write(to: source, atomically: true, encoding: .utf8)
+            try s.check(
+                connections.importPlace == "~/.claude.json",
+                "the scenario's own file",
+                got: "\(connections.importPlace ?? "")"
+            )
+        }
+        try await s.step("Click Import from Claude") {
+            try s.user.press(try s.ui.accessibleButton("Import from Claude", in: settings))
+        } expect: {
+            _ = try s.ui.requireDialog("Import from Claude", in: settings)
+            _ = try s.ui.button("Import 1", in: settings)
+            try s.check(!s.ui.labels("already added", in: settings).isEmpty, "tracker already added", got: "not said")
+        }
+        await s.shot("import", of: settings)
+        try await s.step("Click Import 1") {
+            try s.user.press(try s.ui.button("Import 1", in: settings))
+        } expect: {
+            try s.check(connections.entry(named: "notes") != nil, "notes added", got: "not added")
+            let file = try String(contentsOf: live, encoding: .utf8)
+            try s.check(!file.contains("imported-value"), "the value moved out of the config", got: file)
+            let hasValue = try await connections.hasValue("AUTHORIZATION", in: "notes")
+            try s.check(hasValue, "the value in Keychain", got: "none")
+            let settingsFile = try String(contentsOf: source, encoding: .utf8)
+            try s.check(settingsFile == original, "the agent's own settings as they were", got: settingsFile)
+        }
+    }
+
+    // MARK: - Parts
+
+    private static func paste(_ text: String, _ s: ScenarioContext, in window: NSWindow) throws {
+        let area = try s.found(
+            s.ui.views(in: window).compactMap { $0 as? NSTextView }.first {
+                $0.accessibilityLabel() == "Server config as JSON"
+            },
+            "the config's field"
+        )
+        window.makeFirstResponder(area)
+        area.insertText(text, replacementRange: NSRange(location: 0, length: (area.string as NSString).length))
+    }
+
+    private static func field(_ label: String, _ s: ScenarioContext, in window: NSWindow) throws -> FieldBox {
+        try s.found(
+            s.ui.views(in: window).compactMap { $0 as? FieldBox }.first { $0.field.accessibilityLabel() == label },
+            "the field \(label)"
+        )
+    }
+
+    private static func segment(_ title: String, _ s: ScenarioContext, in window: NSWindow) throws -> NSView {
+        try s.found(
+            s.ui.views(in: window).first { $0.accessibilityRole() == .radioButton && $0.accessibilityLabel() == title },
+            "the segment \(title)"
+        )
+    }
+
+    private static func rowMenu(_ name: String, _ s: ScenarioContext, in window: NSWindow) throws -> FlowRowMenuView {
+        try s.found(
+            s.ui.views(in: window).compactMap { $0 as? FlowRowMenuView }.first { $0.label == "Menu for \(name)" },
+            "the row of \(name)"
+        )
+    }
+
+    /// The name edited in place in the panel, reading `text`.
+    private static func nameField(_ text: String, _ s: ScenarioContext, in window: NSWindow) throws -> NSTextField {
+        try s.found(
+            s.ui.views(in: window).compactMap { $0 as? NSTextField }.first { $0.isEditable && $0.stringValue == text },
+            "the name field reading \(text)"
+        )
+    }
+
+    private static func keySelect(_ s: ScenarioContext, in window: NSWindow) throws -> NSView {
+        try s.found(
+            s.ui.views(in: window).first { $0.accessibilityRole() == .popUpButton && $0.accessibilityLabel() == "Key" },
+            "the Key select"
+        )
+    }
+
+    private static func configEditor(_ s: ScenarioContext, in window: NSWindow) throws -> NSTextView {
+        try s.found(
+            s.ui.views(in: window).compactMap { $0 as? NSTextView }.first { !$0.isFieldEditor },
+            "the config editor"
+        )
+    }
+
+    private static func requireAdd(
+        _ s: ScenarioContext,
+        enabled: Bool,
+        in window: NSWindow,
+        inside container: NSView? = nil
+    ) throws {
+        let button = try s.ui.button("Add", in: window, inside: container)
+        try s.check(
+            button.isEnabled == enabled,
+            "Add \(enabled ? "enabled" : "disabled")",
+            got: button.isEnabled ? "enabled" : "disabled"
+        )
+    }
+
+    private static func dialogTexts(_ s: ScenarioContext, in window: NSWindow) -> [String] {
+        s.ui.views(in: window).compactMap { ($0 as? NSTextField)?.stringValue }
+    }
+}

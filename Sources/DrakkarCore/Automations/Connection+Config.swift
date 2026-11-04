@@ -58,8 +58,34 @@ extension Connection {
 
     /// The JSON of an MCP server as its panel edits it, `nil` for other kinds; it holds what was pasted.
     package var mcpServerJSON: String? {
-        guard let value = serverValue, let data = try? AutomationJSON.encode(value) else { return nil }
-        return String(bytes: data, encoding: .utf8)
+        serverValue.map { Self.printed($0, indent: "") }
+    }
+
+    /// Prints JSON the way a server's README does: the program or address first, `"key": value`, two spaces a level.
+    private static func printed(_ value: JSONValue, indent: String) -> String {
+        let inner = indent + "  "
+        switch value {
+        case .object(let object) where !object.isEmpty:
+            let order = ["command", "args", "env", "url", "headers"]
+            let keys = order.filter { object[$0] != nil } + object.keys.filter { !order.contains($0) }.sorted()
+            let lines = keys.compactMap { key in
+                object[key].map { "\(inner)\(quoted(key)): \(printed($0, indent: inner))" }
+            }
+            return "{\n\(lines.joined(separator: ",\n"))\n\(indent)}"
+        case .array(let items) where !items.isEmpty:
+            let lines = items.map { "\(inner)\(printed($0, indent: inner))" }
+            return "[\n\(lines.joined(separator: ",\n"))\n\(indent)]"
+        case .string(let text):
+            return quoted(text)
+        default:
+            return (try? AutomationJSON.encode(value)).flatMap { String(bytes: $0, encoding: .utf8) } ?? "null"
+        }
+    }
+
+    private static func quoted(_ text: String) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        return (try? encoder.encode(text)).flatMap { String(bytes: $0, encoding: .utf8) } ?? "\"\""
     }
 
     /// Makes an SSH connection, checking what ends up on the command line.

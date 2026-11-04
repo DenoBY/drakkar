@@ -50,12 +50,7 @@ package struct SSHKnownHosts: Sendable {
 
     /// Returns whether the host has a confirmed key.
     package func isConfirmed(_ server: SSHServer) -> Bool {
-        let field = Self.hostField(of: server)
-        let data = try? Data(contentsOf: file)
-        let lines = data?.lossyUTF8.split(separator: "\n") ?? []
-        return lines.contains { line in
-            line.split(separator: " ").first?.split(separator: ",").contains { $0 == field } == true
-        }
+        !confirmedLines(of: server).isEmpty
     }
 
     /// Asks the host for its keys, for the user to confirm one.
@@ -74,19 +69,50 @@ package struct SSHKnownHosts: Sendable {
         guard let result = try? await processes.run(request), result.succeeded else { return [] }
         var keys: [SSHHostKey] = []
         for line in result.stdoutText.split(separator: "\n") where !line.hasPrefix("#") {
-            var fingerprint = ProcessRequest(
-                executable: "/usr/bin/ssh-keygen",
-                arguments: ["-lf", "-"],
-                input: Data("\(line)\n".utf8),
-                timeout: Self.scanTimeout
-            )
-            fingerprint.inheritsEnvironment = false
-            guard let printed = try? await processes.run(fingerprint), printed.succeeded else { continue }
-            let words = printed.stdoutText.split(separator: " ")
-            guard words.count > 1 else { continue }
-            keys.append(SSHHostKey(line: String(line), fingerprint: String(words[1])))
+            guard let fingerprint = await fingerprint(of: String(line)) else { continue }
+            keys.append(SSHHostKey(line: String(line), fingerprint: fingerprint))
         }
         return keys
+    }
+
+    private func fingerprint(of line: String) async -> String? {
+        var request = ProcessRequest(
+            executable: "/usr/bin/ssh-keygen",
+            arguments: ["-lf", "-"],
+            input: Data("\(line)\n".utf8),
+            timeout: Self.scanTimeout
+        )
+        request.inheritsEnvironment = false
+        guard let printed = try? await processes.run(request), printed.succeeded else { return nil }
+        let words = printed.stdoutText.split(separator: " ")
+        return words.count > 1 ? String(words[1]) : nil
+    }
+
+    /// Returns where the host stands against the keys the user trusted, by asking it for its keys.
+    ///
+    /// - Parameter server: The host.
+    /// - Returns: The state; a host with several keys offers the strongest one.
+    package func state(of server: SSHServer) async -> SSHHostState {
+        let keys = await scan(server)
+        guard let offered = Self.strongest(keys) else { return .unreachable }
+        let trusted = confirmedLines(of: server)
+        guard let first = trusted.first else { return .unconfirmed(key: offered) }
+        if keys.contains(where: { trusted.contains($0.line) }) { return .confirmed }
+        return .changed(key: offered, was: await fingerprint(of: first) ?? "")
+    }
+
+    private static func strongest(_ keys: [SSHHostKey]) -> SSHHostKey? {
+        keys.first { $0.typeName == "ED25519" } ?? keys.first { $0.typeName == "ECDSA" } ?? keys.first
+    }
+
+    private func confirmedLines(of server: SSHServer) -> [String] {
+        let field = Self.hostField(of: server)
+        let data = try? Data(contentsOf: file)
+        let lines = data?.lossyUTF8.split(separator: "\n") ?? []
+        return lines.filter { line in
+            line.split(separator: " ").first?.split(separator: ",").contains { $0 == field } == true
+        }
+        .map(String.init)
     }
 
     /// Trusts what the user saw.
@@ -98,6 +124,82 @@ package struct SSHKnownHosts: Sendable {
         let lines = keys.map(\.line).filter { !existing.contains($0) }
         let text = existing + lines.map { "\($0)\n" }.joined()
         try JSONFile.write(Data(text.utf8), to: file, permissions: 0o600)
+    }
+
+    /// Trusts only `key` for the host: a key that changed must not stay trusted beside the new one.
+    ///
+    /// - Parameters:
+    ///   - server: The host.
+    ///   - key: The key the user looked at.
+    /// - Throws: `PersistenceError.writeFailed`.
+    package func replaceKeys(of server: SSHServer, with key: SSHHostKey) throws(PersistenceError) {
+        let old = Set(confirmedLines(of: server))
+        let lines = ((try? Data(contentsOf: file))?.lossyUTF8 ?? "").split(separator: "\n").map(String.init)
+        let kept = lines.filter { !old.contains($0) } + [key.line]
+        let text = kept.map { "\($0)\n" }.joined()
+        try JSONFile.write(Data(text.utf8), to: file, permissions: 0o600)
+    }
+}
+
+/// The private keys in the user's `~/.ssh`, for choosing one.
+package enum SSHKeyFiles {
+    private static let maxDepth = 4
+    /// The start of a key file is enough to tell what it is, and the rest stays unread.
+    private static let headLength = 2048
+
+    /// Lists the private keys of the user's SSH folder by their paths, leaving out its other files.
+    ///
+    /// - Parameter home: The home folder.
+    /// - Returns: The keys, sorted, the ones directly in `.ssh` first.
+    @concurrent
+    package static func list(home: URL) async -> [SSHKeyFile] {
+        let root = home.appending(path: ".ssh", directoryHint: .isDirectory)
+        var found: [SSHKeyFile] = []
+        collect(in: root, prefix: "", depth: 0, into: &found)
+        return found.sorted { left, right in
+            let leftDepth = left.relativePath.count { $0 == "/" }
+            let rightDepth = right.relativePath.count { $0 == "/" }
+            return leftDepth == rightDepth ? left.relativePath < right.relativePath : leftDepth < rightDepth
+        }
+    }
+
+    private static func collect(in folder: URL, prefix: String, depth: Int, into found: inout [SSHKeyFile]) {
+        guard depth < maxDepth else { return }
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        for name in entries where !name.hasPrefix(".") {
+            let url = folder.appending(path: name)
+            var isFolder: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isFolder)
+            else { continue }
+            if isFolder.boolValue {
+                collect(in: url, prefix: "\(prefix)\(name)/", depth: depth + 1, into: &found)
+            } else if let isEncrypted = encryption(of: url) {
+                found.append(SSHKeyFile(relativePath: prefix + name, isEncrypted: isEncrypted))
+            }
+        }
+    }
+
+    /// Whether the file is an encrypted key, `nil` when it is no private key.
+    private static func encryption(of file: URL) -> Bool? {
+        guard let handle = try? FileHandle(forReadingFrom: file),
+            let data = try? handle.read(upToCount: headLength)
+        else { return nil }
+        try? handle.close()
+        return isEncrypted(head: data.lossyUTF8)
+    }
+
+    /// Reads whether the start of a key file says it is encrypted, `nil` when it is no private key.
+    static func isEncrypted(head: String) -> Bool? {
+        guard head.hasPrefix("-----BEGIN "), head.contains("PRIVATE KEY-----") else { return nil }
+        if head.hasPrefix("-----BEGIN ENCRYPTED PRIVATE KEY-----") || head.contains("Proc-Type: 4,ENCRYPTED") {
+            return true
+        }
+        guard head.hasPrefix("-----BEGIN OPENSSH PRIVATE KEY-----") else { return false }
+        // The binary format names its cipher after the magic: `none` means no passphrase.
+        let body = head.split(separator: "\n").dropFirst().prefix { !$0.hasPrefix("-----") }.joined()
+        let usable = body.prefix(body.count - body.count % 4)
+        guard let bytes = Data(base64Encoded: String(usable)) else { return false }
+        return !bytes.prefix(64).lossyUTF8.contains("none")
     }
 }
 
