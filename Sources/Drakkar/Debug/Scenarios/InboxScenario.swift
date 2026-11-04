@@ -19,6 +19,7 @@ enum InboxScenario {
         block: .workspaces,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Inbox/",
+            "Sources/DrakkarCore/Automations/InboxItem.swift",
             "Sources/DrakkarState/Automations/InboxPanes.swift",
             "Sources/DrakkarState/Automations/InboxStore.swift",
             "Sources/DrakkarState/Automations/InboxStore+Plan.swift",
@@ -35,7 +36,8 @@ enum InboxScenario {
             + "runs the session with its run's flags and a config outside the run files; Esc goes to the agent; "
             + "Archive asks about a busy agent and ends an idle one quietly; a banner's click with no project window "
             + "opens the last project and the Inbox; a report of problems shows cards whose Details opens in place and "
-            + "whose Start agent puts a workspace on them, while a report with a plain plan stays as it was"
+            + "whose Start agent puts a workspace on them, while a report with a plain plan stays as it was; deleting "
+            + "the workspace of a taken point brings its buttons back, and that Delete's Undo brings Working in back"
     ) { s in
         let run = try await InboxRun.start(s)
         try await emptyScreens(run)
@@ -43,6 +45,7 @@ enum InboxScenario {
         try await openedFromNotice(run)
         try await chipAndArchive(run)
         try await planOfProject(run)
+        try await workspaceOfPointDeleted(run)
         try await reasonRow(run)
         try await noProject(run)
         try await question(run)
@@ -299,6 +302,75 @@ enum InboxScenario {
                 InboxSample.Title.report,
                 "the selection"
             )
+        }
+    }
+
+    private static func workspaceOfPointDeleted(_ run: InboxRun) async throws {
+        let (s, window, project) = (run.s, run.window, run.project)
+        let id = try s.found(run.inbox.selectedID, "the selected report")
+        func point() throws -> InboxPlanPoint {
+            let plan = try s.found(run.inbox.item(id)?.planPoints, "the report")
+            let point = plan.first { $0.taken?.workspace != nil || $0.released != nil }
+            return try s.found(point, "the point of the agent")
+        }
+        let taken = try s.found(try point().taken, "the point taken")
+        let path = URL(filePath: try s.found(taken.workspacePath, "its folder"), directoryHint: .isDirectory)
+        let workspace = try s.found(project.workspace(at: path), "its workspace")
+        let line = "Working in \(try s.found(taken.workspace, "its workspace's name"))"
+        let name = workspace.name
+        let startButtons = {
+            s.ui.views(in: window).compactMap { $0 as? ChromeButton }.count { $0.title == "Start agent" }
+        }
+        let before = startButtons()
+
+        try await s.step("Press ⌘8 to close the Inbox: the row of the point's workspace") {
+            try s.user.press("8", .command, in: window)
+        } expect: {
+            try s.check(!project.isInboxOpen, "the Inbox closed", got: "open")
+            // Under the screen the row counts as on screen too, and the screen takes the right click.
+            try s.check(!s.ui.views(in: window).contains { $0 is InboxCardView }, "its card off screen", got: "there")
+            try s.check(UIProbe.isOnScreen(try s.ui.workspaceRow(name, in: window)), "the \(name) row", got: "not yet")
+        }
+        try await s.step("Right-click the \(name) row") {
+            try s.user.rightClick(try s.ui.workspaceRow(name, in: window))
+        } expect: {
+            _ = try s.ui.menuItem("Delete workspace…", in: window)
+        }
+        try await s.step("Click Delete workspace…", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Delete workspace…", in: window))
+        } expect: {
+            _ = try s.ui.requireDialog("Delete workspace", in: window)
+        }
+        try await s.step("Press ⌘↵ to delete: the point is free again", within: .seconds(40)) {
+            try s.user.press("\r", .command, in: window)
+        } expect: {
+            try s.check(s.ui.dialog("Delete workspace", in: window) == nil, "the dialog closed", got: "still open")
+            try s.check(!s.disk.exists(path), "the folder in the trash", got: "still there")
+            let point = try point()
+            try s.check(point.taken == nil, "the point free", got: "\(String(describing: point.taken))")
+            try s.check(point.released != nil, "the point remembering the Delete", got: "nothing")
+            _ = try s.notice("\(name) deleted", in: window)
+        }
+        try await s.step("Press ⌘8: the buttons are back, Working in is gone") {
+            try s.user.press("8", .command, in: window)
+        } expect: {
+            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
+            try ScenarioCheckFailure.requireEqual(run.inbox.selectedID, id, "the selection")
+            try s.check(s.ui.labels(line, in: window).isEmpty, "no “\(line)”", got: "still there")
+            try ScenarioCheckFailure.requireEqual(startButtons(), before + 1, "the Start agent buttons")
+        }
+        await s.shot("inbox-point-released", of: window)
+        try await s.step("Click Undo on the notice: Working in is back", within: .seconds(40)) {
+            let notice = try s.notice("\(name) deleted", in: window)
+            try s.user.press(try s.ui.button("Undo", in: window, inside: notice))
+        } expect: {
+            try s.check(s.disk.exists(path), "the folder back", got: "still gone")
+            let point = try point()
+            try ScenarioCheckFailure.requireEqual(point.taken, taken, "the point")
+            try s.check(point.released == nil, "the Delete forgotten", got: "still remembered")
+            _ = try s.ui.label(line, in: window)
+            _ = try s.ui.button("Go to workspace", in: window)
+            try ScenarioCheckFailure.requireEqual(startButtons(), before, "the Start agent buttons")
         }
     }
 

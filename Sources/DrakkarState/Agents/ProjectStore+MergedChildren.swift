@@ -238,7 +238,7 @@ extension ProjectStore {
         )
         app.trash.keep(result.trashed, batch: batch)
         if !result.stopped {
-            recordInBacklog(.deleted(workspace: key, batch: app.trash.holds(batch) ? batch : nil))
+            noteWorkspaceDeleted(at: key, batch: app.trash.holds(batch) ? batch : nil, wasMerged: true)
         }
         await refreshGit()
         let undo = DeleteUndo(batch: batch, name: child.name)

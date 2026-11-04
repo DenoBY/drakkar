@@ -587,7 +587,7 @@ extension ProjectStore {
             )
         }
         app?.keepGroup(group)
-        recordInBacklog(.projectAdded(name: project.name, workspace: PathKey.normalized(workspace.path)))
+        recordWorkspaceEvent(.projectAdded(name: project.name, workspace: PathKey.normalized(workspace.path)))
         if let problem = Self.setupProblem(of: created) {
             notice = .failure(title: "Added \(project.name) to \(workspace.name) with problems", detail: problem)
         } else {

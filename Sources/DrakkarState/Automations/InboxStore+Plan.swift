@@ -19,6 +19,8 @@ extension InboxStore {
         change(id) { stored in
             guard case .report(var plan, let started) = stored.kind, plan.indices.contains(index) else { return }
             plan[index].taken = taken
+            // Taken again: the Undo of the Delete that freed the point no longer has anything to bring back.
+            plan[index].released = nil
             stored.kind = .report(plan: plan, startedTasks: started)
         }
     }
@@ -128,6 +130,67 @@ extension InboxStore {
             }
         }
     }
+
+    // MARK: - Workspaces that go away
+
+    /// Moves the points an event of a workspace or of a Delete concerns; before the items are read, it waits for them.
+    func record(_ event: BacklogEvent) {
+        guard services != nil else { return }
+        guard isLoaded else {
+            waitingEvents.append(event)
+            return
+        }
+        for item in items {
+            var moved = item
+            guard moved.apply(event, pathKey: Self.pathKey) else { continue }
+            change(item.id) { $0.apply(event, pathKey: Self.pathKey) }
+        }
+    }
+
+    /// Applies the events that came before the items were read.
+    func applyWaitingEvents() {
+        let events = waitingEvents
+        waitingEvents = []
+        events.forEach(record)
+    }
+
+    /// Frees what no event tells: a point whose workspace went while no Delete was there to say so, and the release
+    /// of a Delete whose Undo ended.
+    func reconcileTakenPoints() {
+        guard let app else { return }
+        for point in items.flatMap(\.planPoints) {
+            if let batch = point.released?.batch, !app.trash.keeps(batch) { record(.batchPurged(batch)) }
+            if let taken = point.taken, let path = taken.workspacePath, isWorkspaceGone(of: taken, app: app) {
+                record(.deleted(workspace: Self.pathKey(path), batch: nil))
+            }
+        }
+    }
+
+    /// True when the folder of a point's workspace is gone for good from a project still there.
+    ///
+    /// Asks the disk, not the project's rows: a project needn't be open, nor have read its worktrees yet.
+    private func isWorkspaceGone(of taken: InboxPlanPoint.Taken, app: AppStore) -> Bool {
+        guard !taken.isMerged, let path = taken.workspacePath, let root = taken.projectPath else { return false }
+        let rootURL = URL(filePath: root, directoryHint: .isDirectory)
+        let folder = URL(filePath: path, directoryHint: .isDirectory)
+        guard app.folderExists(rootURL), !app.folderExists(folder) else { return false }
+        // `<location>/<project>/<workspace>`: a location that is away, as on a drive not mounted, says nothing.
+        let location = folder.deletingLastPathComponent().deletingLastPathComponent()
+        guard app.folderExists(location) else { return false }
+        let key = PathKey.normalized(folder)
+        // Its Delete tells of itself when it ends; Undo can still bring the folder back; a row with a missing
+        // folder stays until the user forgets it.
+        if app.trash.keepsWorkspace(at: key) { return false }
+        return !app.stores(at: rootURL).contains { store in
+            store.finishingByUser.contains(key) || store.copies.contains { PathKey.normalized($0.path) == key }
+        }
+    }
+
+    private nonisolated static func pathKey(_ path: String) -> String {
+        PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
+    }
+
+    // MARK: - Opening
 
     /// `Open workspace` of a started task.
     package func openWorkspace(ofItem id: UUID) {

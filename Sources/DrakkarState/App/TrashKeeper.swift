@@ -80,6 +80,16 @@ final class TrashKeeper {
         batches[batch] != nil
     }
 
+    /// Returns true while a Delete of the workspace at the normalized `path` is kept here, its Undo running or not.
+    func keepsWorkspace(at path: String) -> Bool {
+        batches.values.contains { kept in
+            kept.group.map { PathKey.normalized($0.folder) == path } == true
+                || kept.records.contains { record in
+                    PathKey.normalized(URL(filePath: record.originalPath, directoryHint: .isDirectory)) == path
+                }
+        }
+    }
+
     /// Returns true when the worktree that was at `path` is in the trash with Undo still offered.
     func offersUndo(of path: URL) -> Bool {
         let key = PathKey.normalized(path)
@@ -222,7 +232,10 @@ extension AppStore {
         let failures = await services.worktrees.restore(kept.records)
         if let group = kept.group { await restoreGroup(group) }
         // A workspace that stayed in the trash, such as when another took its folder, takes no task back.
-        if failures.isEmpty { noteDeletionUndoneInBacklogs(batch) }
+        if failures.isEmpty {
+            noteDeletionUndoneInBacklogs(batch)
+            inbox.record(.deletionUndone(batch: batch))
+        }
         // A project of a folder of several repositories is read by a member store, which no window shows;
         // the members go first, as the folder's own store reads its workspaces from them.
         let readers = Set(kept.records.map(\.projectRoot)).flatMap { root in

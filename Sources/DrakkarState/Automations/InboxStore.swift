@@ -200,6 +200,8 @@ package final class InboxStore {
     /// The tasks waiting for a free place, oldest first, by item.
     @ObservationIgnored var queue: [UUID] = []
     @ObservationIgnored private var followScheduled = false
+    /// Events of workspaces that came before the items were read.
+    @ObservationIgnored var waitingEvents: [BacklogEvent] = []
 
     static let log = Logger(subsystem: "dev.drakkar", category: "inbox")
 
@@ -229,6 +231,7 @@ package final class InboxStore {
     func start() async {
         guard let services, watching.isEmpty else { return }
         await reload()
+        reconcileTakenPoints()
         await restorePendingAnswers(services)
         failTasksLeftBehind()
         startWatching(services)
@@ -281,6 +284,7 @@ package final class InboxStore {
     /// The app's minute: what no event tells, such as a workspace that went away.
     func tick() async {
         await reload()
+        reconcileTakenPoints()
         await takeRequests()
         followStartedTasks()
     }
@@ -304,6 +308,7 @@ package final class InboxStore {
         known = Set(read.map(\.id))
         if read != items { items = read }
         isLoaded = true
+        if isFirst { applyWaitingEvents() }
         noteAutomationsChanged()
         if !isFirst { newItems.forEach(tellOf) }
         pickVisible()

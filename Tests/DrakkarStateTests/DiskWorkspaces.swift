@@ -34,6 +34,8 @@ final class DiskWorkspaces {
 
     /// The temporary folder with symlinks resolved, as git prints it.
     let base: URL
+    /// What the app's Inbox runs on; `nil` without one.
+    private let automations: AutomationServices?
     let runner = SystemProcessRunner(environment: DiskWorkspaces.environment)
     let client: CLIGitClient
     let claudeHome: ClaudeHome
@@ -89,6 +91,7 @@ final class DiskWorkspaces {
     ///     folders kept in memory by default.
     ///   - flowsOnDisk: Keeps the flows as files in `<base>/support/flows`, starting with the empty
     ///     `Default`, instead of `flows` in memory.
+    ///   - hasInbox: Gives the app an Inbox over `<base>/support`.
     /// - Throws: When a folder or a git command fails.
     init(
         repositories: [String] = ["repo"],
@@ -101,13 +104,15 @@ final class DiskWorkspaces {
         portAllocator: PortBlockAllocator = .standard,
         flows: [Flow]? = nil,
         flowPlugins: (AppSupportFolder) -> any FlowPlugins = { _ in FakeFlowPlugins() },
-        flowsOnDisk: Bool = false
+        flowsOnDisk: Bool = false,
+        hasInbox: Bool = false
     ) async throws {
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-e2e-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         base = URL(filePath: Self.realPath(folder), directoryHint: .isDirectory)
         let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
+        automations = hasInbox ? try AutomationsFixture.services(base: base, support: support) : nil
         if flowsOnDisk {
             self.flows = Flows(
                 store: FileFlowStore(folder: support, watcher: FakeWatcher()),
@@ -143,6 +148,7 @@ final class DiskWorkspaces {
             .worktrees(removals)
             .locating(with: locator)
             .stopping(with: leftBehind)
+            .automating(with: automations)
         )
         let edits = PullRequestEdits()
         pullRequestEdits = edits
@@ -257,6 +263,7 @@ final class DiskWorkspaces {
             .worktrees(removals)
             .locating(with: locator)
             .stopping(with: leftBehind)
+            .automating(with: automations)
         )
         center = Self.reviewCenter(edits: pullRequestEdits)
         app.reviews = center
@@ -589,6 +596,13 @@ extension StoreServices {
         var services = self
         services.flowStore = flows?.store
         services.flowPlugins = flows?.plugins
+        return services
+    }
+
+    /// The services with `automations` in place of theirs.
+    fileprivate func automating(with automations: AutomationServices?) -> StoreServices {
+        var services = self
+        services.automations = automations
         return services
     }
 

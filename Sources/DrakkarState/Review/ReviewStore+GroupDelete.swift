@@ -180,6 +180,7 @@ extension ReviewStore {
         let workspace = facts.workspace
         let group = facts.group
         let batch = UUID()
+        let wasMerged = workspace.isMerged
         let worktrees = facts.removals.flatMap(\.snapshot.members).map(\.path) + [group.folder]
         // The agent runs in the folder and writes into every project: none may run while one goes.
         let keys = Set(worktrees.map(PathKey.normalized))
@@ -209,7 +210,7 @@ extension ReviewStore {
             keepWhatStayed(of: facts, kept: kept, app: app)
         } else {
             let undo = app.trash.holds(batch) ? batch : nil
-            project.recordInBacklog(.deleted(workspace: PathKey.normalized(workspace.path), batch: undo))
+            project.noteWorkspaceDeleted(at: PathKey.normalized(workspace.path), batch: undo, wasMerged: wasMerged)
             app.forgetGroup(group.id)
             for copy in project.copies where keys.contains(PathKey.normalized(copy.path)) {
                 if target === copy { pick(project.main) }

@@ -272,4 +272,293 @@ struct BacklogWorkspaceTests {
         #expect(backlog.task(1)?.status == .inProgress)
         #expect(backlog.task(1)?.link == root.backlogLink(of: model))
     }
+
+    // MARK: - The Inbox point of a workspace
+
+    /// Writes a report whose only point an agent took in `folder`, or nobody took for `nil`, and reads it.
+    private func report(takenIn folder: URL?, root: URL, disk: DiskWorkspaces) async throws -> UUID {
+        let taken = folder.map { folder in
+            InboxPlanPoint.Taken(
+                project: root.lastPathComponent,
+                workspace: "count",
+                workspacePath: folder.path(percentEncoded: false),
+                projectPath: root.path(percentEncoded: false)
+            )
+        }
+        let item = InboxItem(
+            id: UUID(),
+            automationID: UUID(),
+            automationName: "Morning logs",
+            projectPath: root.path(percentEncoded: false),
+            createdAt: Date(),
+            title: "Result",
+            kind: .report(plan: [InboxPlanPoint(title: "Show the Todo count", taken: taken)], startedTasks: [])
+        )
+        let support = AppSupportFolder(url: disk.base.appending(path: "support", directoryHint: .isDirectory))
+        try InboxFolder(folder: support).write(item)
+        await disk.app.inbox.reload()
+        return item.id
+    }
+
+    private func point(_ id: UUID, _ disk: DiskWorkspaces) throws -> InboxPlanPoint {
+        try #require(disk.app.inbox.item(id)?.planPoints.first)
+    }
+
+    @Test("Delete frees the Inbox point of its workspace, Undo brings it back, and the app's minute leaves it")
+    func inboxPointFollowsDeleteAndUndo() async throws {
+        let disk = try await DiskWorkspaces(hasInbox: true)
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
+        let id = try await report(takenIn: workspace.path, root: disk.repo(), disk: disk)
+        let taken = try point(id, disk).taken
+        let review = disk.center.store(for: project)
+
+        let undo = try await delete(workspace, in: review)
+        #expect(try point(id, disk).taken == nil)
+        #expect(try point(id, disk).released?.batch == undo.batch)
+        // Undo still possible: the minute forgets nothing.
+        await disk.app.inbox.tick()
+        #expect(try point(id, disk).released?.batch == undo.batch)
+
+        await review.undoDelete(undo)
+        #expect(try point(id, disk).taken == taken)
+        #expect(try point(id, disk).released == nil)
+        await disk.app.inbox.tick()
+        #expect(try point(id, disk).taken == taken)
+    }
+
+    @Test("Start agent in a folder of several repositories: Delete frees the point, Undo brings it back")
+    func inboxPointOfGroupFollowsDeleteAndUndo() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"], hasInbox: true)
+        let root = await disk.open(disk.repo("ivroshe"))
+        for member in root.members { await member.refreshGit() }
+        let id = try await report(takenIn: nil, root: disk.repo("ivroshe"), disk: disk)
+        // Through the button: the path the point keeps must be the one Delete tells.
+        try await disk.app.inbox.startAgent(id, point: 0)
+        let taken = try #require(try point(id, disk).taken)
+        for member in root.members { await member.refreshGit() }
+        let model = try #require(root.workspaces.first { $0.groupID != nil })
+        #expect(PathKey.normalized(URL(filePath: try #require(taken.workspacePath))) == PathKey.normalized(model.path))
+
+        let review = disk.center.store(for: root)
+        let facts = try #require(try await review.groupDeleteFacts(of: model))
+        var choice = facts.defaultChoice
+        choice.confirmedLosingWork = true
+        await review.runGroupDelete(facts, choice: choice)
+        guard case .deleted(_, _, _, _, let undo?) = review.notice else {
+            Issue.record("expected a Delete notice with Undo, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(try point(id, disk).taken == nil)
+        #expect(try point(id, disk).released?.batch == undo.batch)
+
+        await review.undoDelete(undo)
+        #expect(try point(id, disk).taken == taken)
+        await disk.app.inbox.tick()
+        #expect(try point(id, disk).taken == taken)
+    }
+
+    @Test("A point taken again before Undo keeps its new owner, and that Undo brings back nothing later")
+    func inboxPointTakenAgainBeforeUndo() async throws {
+        let disk = try await DiskWorkspaces(hasInbox: true)
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
+        let id = try await report(takenIn: workspace.path, root: disk.repo(), disk: disk)
+        let review = disk.center.store(for: project)
+        let undo = try await delete(workspace, in: review)
+
+        try await disk.app.inbox.addToBacklog(id, point: 0)
+        let again = try #require(try point(id, disk).taken)
+        #expect(again.backlogTask != nil)
+        #expect(try point(id, disk).released == nil)
+
+        await review.undoDelete(undo)
+        #expect(try point(id, disk).taken == again)
+
+        try await disk.app.inbox.undoAddToBacklog(id, point: 0)
+        #expect(try point(id, disk).taken == nil)
+        #expect(try point(id, disk).released == nil)
+    }
+
+    @Test("Once the trash is purged the release is forgotten")
+    func inboxReleaseForgottenAtPurge() async throws {
+        let disk = try await DiskWorkspaces(hasInbox: true)
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
+        let id = try await report(takenIn: workspace.path, root: disk.repo(), disk: disk)
+        _ = try await delete(workspace, in: disk.center.store(for: project))
+        #expect(try point(id, disk).released != nil)
+        await disk.app.trash.purgeWaiting()
+        #expect(try point(id, disk).taken == nil)
+        #expect(try point(id, disk).released == nil)
+    }
+
+    @Test("A release whose Undo ended without a word is forgotten at the next minute")
+    func inboxReleaseOfEarlierRunForgotten() async throws {
+        let disk = try await DiskWorkspaces(hasInbox: true)
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
+        let id = try await report(takenIn: workspace.path, root: disk.repo(), disk: disk)
+        _ = try await delete(workspace, in: disk.center.store(for: project))
+        let batch = try #require(try point(id, disk).released?.batch)
+        disk.app.trash.finishUndo(batch)
+        await disk.app.inbox.tick()
+        #expect(try point(id, disk).released == nil)
+    }
+
+    @Test("A card stuck from before: its workspace long gone, the point recovers at the app's minute, in the file too")
+    func inboxStuckCardRecovers() async throws {
+        let disk = try await DiskWorkspaces(hasInbox: true)
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
+        await disk.app.inbox.reload()
+        _ = try await delete(workspace, in: disk.center.store(for: project))
+        await disk.app.trash.purgeWaiting()
+
+        let id = try await report(takenIn: workspace.path, root: disk.repo(), disk: disk)
+        #expect(try point(id, disk).taken != nil)
+        await disk.app.inbox.tick()
+        #expect(try point(id, disk).taken == nil)
+        #expect(try point(id, disk).released == nil)
+        await disk.app.inbox.writesEnded()
+        await disk.app.inbox.reload()
+        #expect(try point(id, disk).taken == nil)
+    }
+
+    @Test("Of a project that is not open: a workspace still there stays, a gone one frees its point")
+    func inboxPointOfClosedProject() async throws {
+        let disk = try await DiskWorkspaces(hasInbox: true)
+        let root = disk.repo()
+        let there = disk.base.appending(path: "worktrees/there", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: there, withIntermediateDirectories: true)
+        let gone = disk.base.appending(path: "worktrees/gone", directoryHint: .isDirectory)
+        let stays = try await report(takenIn: there, root: root, disk: disk)
+        let frees = try await report(takenIn: gone, root: root, disk: disk)
+        #expect(disk.app.project(at: root) == nil)
+
+        await disk.app.inbox.tick()
+        #expect(try point(stays, disk).taken != nil)
+        #expect(try point(frees, disk).taken == nil)
+    }
+
+    @Test("A project whose own folder is away, as on a drive not mounted, keeps its points")
+    func inboxPointOfMissingProject() async throws {
+        let disk = try await DiskWorkspaces(hasInbox: true)
+        let away = disk.base.appending(path: "volume/project", directoryHint: .isDirectory)
+        let id = try await report(takenIn: away.appending(path: "ws-1"), root: away, disk: disk)
+        await disk.app.inbox.tick()
+        #expect(try point(id, disk).taken != nil)
+    }
+
+    @Test("A folder of workspaces that is away, as on a drive not mounted, keeps the points of a project not open")
+    func inboxPointOfMissingLocation() async throws {
+        let disk = try await DiskWorkspaces(hasInbox: true)
+        let away = disk.base.appending(path: "volume/worktrees/repo/ws-1", directoryHint: .isDirectory)
+        let id = try await report(takenIn: away, root: disk.repo(), disk: disk)
+        await disk.app.inbox.tick()
+        #expect(try point(id, disk).taken != nil)
+    }
+
+    @Test("A point looking stuck stays while its Delete runs or can be undone, and frees once it can't")
+    func inboxPointWhileDeleteIsUndoable() async throws {
+        let disk = try await DiskWorkspaces(hasInbox: true)
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
+        let key = PathKey.normalized(workspace.path)
+        await disk.app.inbox.reload()
+        _ = try await delete(workspace, in: disk.center.store(for: project))
+
+        let id = try await report(takenIn: workspace.path, root: disk.repo(), disk: disk)
+        await disk.app.inbox.tick()
+        #expect(try point(id, disk).taken != nil)
+
+        await disk.app.trash.purgeWaiting()
+        project.finishingByUser.insert(key)
+        await disk.app.inbox.tick()
+        #expect(try point(id, disk).taken != nil)
+
+        project.finishingByUser.remove(key)
+        await disk.app.inbox.tick()
+        #expect(try point(id, disk).taken == nil)
+    }
+
+    @Test("A row whose folder went missing keeps the point until the user forgets it")
+    func inboxPointOfMissingRow() async throws {
+        let disk = try await DiskWorkspaces(hasInbox: true)
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
+        let id = try await report(takenIn: workspace.path, root: disk.repo(), disk: disk)
+        try FileManager.default.removeItem(at: workspace.path)
+        await project.refreshGit()
+        let row = try #require(project.workspaces.first { $0.path == workspace.path })
+        #expect(row.availability == .missing)
+
+        await disk.app.inbox.tick()
+        #expect(try point(id, disk).taken != nil)
+
+        project.forgetMissing(row)
+        #expect(try point(id, disk).taken == nil)
+        #expect(try point(id, disk).released == nil)
+    }
+
+    @Test("Merged and deleted: the point is not offered again, at the Delete or later")
+    func inboxPointOfMergedWorkspace() async throws {
+        let disk = try await DiskWorkspaces(hasInbox: true)
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
+        let id = try await report(takenIn: workspace.path, root: disk.repo(), disk: disk)
+        try await commit("count.txt", in: workspace.path, project, disk)
+        let review = disk.center.store(for: project)
+        await review.beginMerge(workspace)
+        await review.runMerge(.mergeCommit, deleteAfter: true)
+        #expect(!FileManager.default.fileExists(atPath: workspace.path.path(percentEncoded: false)))
+
+        #expect(try point(id, disk).taken?.isMerged == true)
+        #expect(try point(id, disk).released == nil)
+        await disk.app.trash.purgeWaiting()
+        await disk.app.inbox.tick()
+        #expect(try point(id, disk).taken?.workspace == "count")
+    }
+
+    @Test("A merge the Inbox was not told of counts too, as one of a run before this: Delete frees nothing")
+    func inboxPointOfWorkspaceMergedEarlier() async throws {
+        let disk = try await DiskWorkspaces(hasInbox: true)
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
+        let id = try await report(takenIn: workspace.path, root: disk.repo(), disk: disk)
+        workspace.markMerged(tip: "abc")
+        _ = try await delete(workspace, in: disk.center.store(for: project))
+        #expect(try point(id, disk).taken?.isMerged == true)
+        #expect(try point(id, disk).released == nil)
+    }
+
+    @Test("A workspace of several repositories merged as a whole keeps its point through its Delete")
+    func inboxPointOfMergedGroup() async throws {
+        let disk = try await DiskWorkspaces(
+            repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"],
+            hasInbox: true
+        )
+        let root = await disk.open(disk.repo("ivroshe"))
+        await root.newWorkspace(
+            NewWorkspaceRequest(
+                branchType: "feature",
+                branchName: "count",
+                agent: .shell,
+                projects: ["api", "web"].map { GroupProject(projectRoot: disk.repo("ivroshe/\($0)")) }
+            )
+        )
+        for member in root.members { await member.refreshGit() }
+        let model = try #require(root.workspaces.first { $0.groupID != nil })
+        let id = try await report(takenIn: model.path, root: disk.repo("ivroshe"), disk: disk)
+        let api = try #require(root.workspaceGroup(of: model)?.member(of: disk.repo("ivroshe/api"))?.worktree)
+        try disk.write("count.txt", "count\n", in: api)
+        try await disk.commitAll("Add count", in: api)
+        for member in root.members { await member.refreshGit() }
+        let review = disk.center.store(for: root)
+        await review.beginGroupMerge(model)
+        await review.runGroupMerge(deleteAfter: true)
+        #expect(!FileManager.default.fileExists(atPath: model.path.path(percentEncoded: false)))
+        #expect(try point(id, disk).taken?.isMerged == true)
+        #expect(try point(id, disk).released == nil)
+    }
 }
