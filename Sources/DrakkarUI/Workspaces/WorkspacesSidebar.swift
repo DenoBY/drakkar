@@ -84,6 +84,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         super.init(frame: .zero)
         newWorkspace.more.toolTip = "Shell or options"
         WorkspaceRowContent.alignWithRows(newWorkspace.main)
+        newWorkspace.trailingInset = SidebarGridMetrics.rightPadding
         openOptions = { [weak self] in self?.onNewWorkspaceWithOptions?(nil) }
         create = { [weak self] agent in self?.createWorkspace(agent: agent) }
         showMenu = { [weak self] button in

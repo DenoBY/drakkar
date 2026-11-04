@@ -431,6 +431,10 @@ package final class SplitChromeButton: FlippedView {
     package let main: ChromeButton
     /// The `▾` part: opens the menu with the other choices.
     package let more: ChromeButton
+    /// The space kept free at the right of the `▾` part.
+    package var trailingInset: CGFloat = 0 {
+        didSet { needsLayout = true }
+    }
 
     /// Creates the pair; `onMore` receives the `▾` button to anchor its menu.
     package init(
@@ -460,7 +464,8 @@ package final class SplitChromeButton: FlippedView {
     override package func layout() {
         super.layout()
         let side = DesignTokens.Size.control
-        main.frame = NSRect(x: 0, y: 0, width: bounds.width - side - DesignTokens.Space.s2, height: bounds.height)
-        more.frame = NSRect(x: bounds.width - side, y: (bounds.height - side) / 2, width: side, height: side)
+        let moreX = bounds.width - trailingInset - side
+        main.frame = NSRect(x: 0, y: 0, width: moreX - DesignTokens.Space.s2, height: bounds.height)
+        more.frame = NSRect(x: moreX, y: (bounds.height - side) / 2, width: side, height: side)
     }
 }
