@@ -99,18 +99,6 @@ package final class WindowCoordinator {
         return target.project.name
     }
 
-    /// Edit with the agent on Settings › Flows: opens a tab of `agent` about `target` (a flow, or a
-    /// line or set of it) in the main checkout of the frontmost project window's project; the window
-    /// comes to the front.
-    ///
-    /// - Returns: The project's name and the tab; `nil` when no project is open.
-    package func editFlow(_ target: FlowEditTarget, with agent: AgentKind) -> (project: String, tab: UUID)? {
-        guard let controller = frontmostController, let project = controller.project else { return nil }
-        let tab = project.startFlowEditor(target, agent: agent)
-        bringForward(project, in: controller)
-        return (project.project.name, tab.id)
-    }
-
     /// The project window nearest the front, even while Settings is the key window.
     private var frontmostController: ProjectWindowController? {
         NSApp.orderedWindows.lazy.compactMap { window in

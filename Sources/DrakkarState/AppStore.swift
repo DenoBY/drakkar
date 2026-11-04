@@ -59,6 +59,10 @@ package final class AppStore {
             for window in oldValue where !open.contains(window.id) { noticeCenter.windowClosed(.project(window.id)) }
         }
     }
+    /// True while a window shows a project: Install in terminal needs one.
+    package var hasProjectWindow: Bool {
+        windows.contains { !$0.projects.isEmpty }
+    }
     /// Projects listed on Welcome, newest first.
     package internal(set) var knownProjects: [Project] = []
     /// Welcome groups in display order, empty ones included.

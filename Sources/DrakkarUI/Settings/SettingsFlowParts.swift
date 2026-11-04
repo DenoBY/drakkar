@@ -73,6 +73,10 @@ enum FlowsSettingsMetrics {
     )
     /// `↵ rename · Esc cancel` under a name typed in place.
     static let renameHints = [KeyHint("↵", "rename"), KeyHint("Esc", "cancel")]
+    static let createHints = [KeyHint("↵", "create"), KeyHint("Esc", "cancel")]
+    /// A row of fields stays over the border above the tabs; the tabs, a path bar and three lines of the
+    /// editor under it.
+    static let fieldsLimits = FlowFieldsLimits(fields: Scale.length(36), part: Scale.length(124))
     static let labelWidth = Scale.length(74)
     static let propRowGap = Scale.length(8)
     static let propColumnGap = Scale.length(12)
@@ -250,7 +254,7 @@ struct FlowCheckbox: View {
     }
 }
 
-/// A 28-point button with a border: `+ Add ▾`, `History ▾`, Update, `✻ Edit with claude`.
+/// A 28-point button with a border: `+ Add ▾`, `History ▾`, Update.
 struct FlowBorderedButton<Label: View>: View {
     var isOpen = false
     var isEnabled = true

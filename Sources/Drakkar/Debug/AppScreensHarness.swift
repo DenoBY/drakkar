@@ -26,8 +26,8 @@ import os
 /// `plugin.json`), -menu (the flow menu), -add (+ Add with a line of the set selected), -projects
 /// (Projects…), -history (History, no earlier versions), -line-menu, -set-menu, -file-menu (the
 /// right-click menus of the plan check, the Swift set and the collect.sh tab), -undo (after
-/// collect.sh was deleted), -claude (Mine after ✻ Edit with claude), -rename-line (the release-notes skill's
-/// name typed in, its key hint under it); settings-flows-delete,
+/// collect.sh was deleted), -rename-line (the release-notes skill's name typed in, its key hint under it);
+/// settings-flows-delete,
 /// -delete-set, -rename, -git, -allow (the Flows dialogs over Strict review). A file deleted goes to
 /// a Trash inside the harness's folder.
 /// settings-installing (Languages after Install in terminal on Java, with a `lsp.json` that changes
@@ -243,14 +243,6 @@ final class AppScreensHarness {
         }
         if state == "settings-flows-set-off" {
             await turnSwiftOff()
-        }
-        if state == "settings-flows-claude" {
-            screens.settingsModel.flowsPage.agentOpened = FlowsPageState.AgentTab(
-                flow: "mine",
-                agent: .claude,
-                project: "drakkar",
-                tabID: UUID()
-            )
         }
     }
 

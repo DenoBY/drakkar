@@ -336,6 +336,14 @@ package enum FlowsPage {
         }
     }
 
+    /// Why a file of a skill folder can't have the name it was given; `nil` for any other failure.
+    static func fileNameProblem(_ error: FlowStoreError) -> String? {
+        switch error {
+        case .invalidFilePath, .fileTaken: fileProblem(error)
+        default: nil
+        }
+    }
+
     // MARK: - Fields
 
     /// Every event of the agent, for Other hooks; `event` comes first when it is not among them.

@@ -383,34 +383,4 @@ struct FlowToolBrokerTests {
         #expect(fixture.flows.isAwaitingApproval("tests", in: "default"))
         #expect(try await state(of: "tests", in: fixture) == (false, true))
     }
-
-    @Test("✻ Edit with claude opens a claude tab in the main checkout that asks about the flow; needs a window")
-    func editWithClaude() async throws {
-        let harness = Harness(flowStore: FakeFlowStore([Flow(slug: "default", name: "Default")]))
-        await harness.store.start(launchDirectory: nil)
-        #expect(!harness.store.hasProjectWindow)
-        let project = await harness.store.open(harness.root)
-        #expect(harness.store.hasProjectWindow)
-
-        let tab = project.startFlowEditor(FlowEditTarget(flowName: "Mine"))
-        #expect(project.title(of: tab) == "flow: Mine")
-        #expect(project.workspace(of: tab).isMain)
-        let pane = try #require(tab.orderedPanes.first)
-        #expect(pane.kind == .claude)
-        #expect(await eventually { pane.command != nil })
-        #expect(pane.command?.command?.contains("Help me change the Drakkar flow “Mine”: show what it has now") == true)
-
-        let line = FlowEditTarget(flowName: "Mine", item: .line(id: "tests", title: "Run swift test"))
-        let lineTab = project.startFlowEditor(line)
-        #expect(project.title(of: lineTab) == "flow: Mine › Run swift test")
-        #expect(
-            FlowEditor.prompt(line).hasPrefix(
-                "Help me change the line “Run swift test” (tests) of the Drakkar flow “Mine”"
-            )
-        )
-        #expect(
-            FlowEditor.tabTitle(FlowEditTarget(flowName: "Mine", item: .set(id: "swift", name: "")))
-                == "flow: Mine › swift"
-        )
-    }
 }

@@ -6,7 +6,9 @@ import DrakkarUI
 import Foundation
 
 /// Settings › Flows on the tree: Allow a check that runs a command, move it into a set, delete the set
-/// from its right-click menu and Undo; edit a file of a skill and delete it with Undo.
+/// from its right-click menu and Undo; edit a file of a skill and delete it with Undo; New file from a
+/// skill's menu, whose tab stays open with the reason on a taken name; the border above the tabs, its
+/// height the same for every line until a double click; New flow, with no dialog.
 ///
 /// A set's lines live in `flows/<flow>/<set>/`, the others at the root of the flow's folder; the
 /// approval is kept in `flow-approvals.json`, apart from the files, so moving a line between
@@ -26,6 +28,9 @@ enum FlowSetsScenario {
     /// The titles of the Undo notices in the Settings window's stack.
     static let setDeleted = "Deleted the set “\(setName)”; its lines stay"
     static let fileDeleted = "Deleted \(skillFile)"
+    static let takenReason = "the skill already has \(skillFile)"
+    static let freeName = "draft.md"
+    static let edgeDrag: CGFloat = 30
 
     static let scenario = Scenario(
         block: .settings,
@@ -39,6 +44,8 @@ enum FlowSetsScenario {
             "Sources/DrakkarUI/Settings/SettingsFlowParts.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowProperties.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowEditor.swift",
+            "Sources/DrakkarUI/Settings/SettingsFlowSplit.swift",
+            "Sources/DrakkarUI/Components/DividerHandle.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowSets.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowLine.swift",
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
@@ -51,7 +58,8 @@ enum FlowSetsScenario {
             "Sources/DrakkarUI/Welcome/",
         ).adding(Scenarios.notices),
         summary: "Settings › Flows: Allow a check, move it into the set Review, delete the set and Undo; "
-            + "edit a skill's file, delete it and Undo; files move, the Allow stays"
+            + "edit a skill's file, delete it and Undo; files move, the Allow stays; New file with a taken name; "
+            + "the border above the tabs; New flow"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let folder = support.appending(path: "flows/\(slug)", directoryHint: .isDirectory)
@@ -141,6 +149,7 @@ enum FlowSetsScenario {
         try await s.step("Right-click \(setName) in the tree") {
             try s.user.showMenu(of: try rowMenu("Menu for \(setName)", in: settings, s: s))
         } expect: {
+            _ = try s.ui.accessibleButton("Add to \(setName)…", in: settings)
             _ = try s.ui.accessibleButton("Delete set", in: settings)
             _ = try s.ui.accessibleButton("Delete set and its lines…", in: settings)
         }
@@ -186,6 +195,9 @@ enum FlowSetsScenario {
         }
 
         try await editAndDeleteFile(s, settings: settings, folder: folder)
+        try await nameNewFile(s, settings: settings, folder: folder)
+        try await dragBorder(s, settings: settings)
+        try await newFlow(s, settings: settings)
     }
 
     /// Opens Settings › Flows from the Welcome window with ⌘,.
@@ -260,11 +272,12 @@ enum FlowSetsScenario {
         try await s.step("Right-click the tab \(skillFile)") {
             try s.user.showMenu(of: try rowMenu("Menu for \(skillFile)", in: settings, s: s, rightmost: true))
         } expect: {
-            _ = try s.ui.accessibleButton("Delete file", in: settings)
+            _ = try s.ui.accessibleButton("Rename", in: settings)
+            _ = try s.ui.accessibleButton("Delete", in: settings)
         }
 
-        try await s.step("Choose Delete file") {
-            try s.user.press(try s.ui.accessibleButton("Delete file", in: settings))
+        try await s.step("Choose Delete") {
+            try s.user.press(try s.ui.accessibleButton("Delete", in: settings))
         } expect: {
             try requireNoFile(file, s: s)
             let trash = s.root.url.appending(path: "Trash", directoryHint: .isDirectory)
@@ -309,6 +322,178 @@ enum FlowSetsScenario {
         } expect: {
             try requireFile(file, s: s)
         }
+    }
+
+    /// New file from the skill's menu: a taken name keeps the tab open with the reason, typing takes the reason
+    /// off, a free name creates the file and opens it.
+    private static func nameNewFile(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
+        let flows = s.app.store.flows
+        let hint = "↵ create · Esc cancel"
+        try await s.step("Right-click Notes in the tree") {
+            try s.user.showMenu(of: try rowMenu("Menu for Notes", in: settings, s: s))
+        } expect: {
+            _ = try s.ui.accessibleButton("New file", in: settings)
+        }
+
+        try await s.step("Choose New file") {
+            try s.user.press(try s.ui.accessibleButton("New file", in: settings))
+        } expect: {
+            try s.check(s.ui.showsText(hint, in: settings), "“\(hint)” under the tabs", got: "no such hint")
+            try requireNameField(in: settings, s: s)
+        }
+
+        // The window of a scenario's app, which is not the active one, takes no focus from the page.
+        try await s.step("Click the name") {
+            try s.user.focus(try nameTextField(in: settings, s: s))
+        } expect: {
+            let field = try nameTextField(in: settings, s: s)
+            try s.check(field.currentEditor() != nil, "the name focused", got: s.ui.focus(in: settings))
+        }
+
+        try await s.step("Type \(skillFile) and press ↵") {
+            s.user.type(skillFile + "\n", in: settings)
+        } expect: {
+            try s.check(s.ui.showsText(takenReason, in: settings), "“\(takenReason)”", got: "no reason")
+            try s.check(s.ui.showsText(hint, in: settings), "the hint still there", got: "no hint")
+            try requireNameField(in: settings, s: s)
+            let name = try s.found(s.ui.accessibleElements(in: settings).first { $0.name == nameField }, "the field")
+            try ScenarioCheckFailure.requireEqual(name.value, skillFile, "the name typed")
+        }
+        await s.shot("file-name-taken", of: settings)
+
+        // ↵ leaves the refused name selected, so typing replaces it.
+        try await s.step("Type \(freeName)") {
+            s.user.type(freeName, in: settings)
+        } expect: {
+            try s.check(!s.ui.showsText(takenReason, in: settings), "the reason gone", got: "still there")
+            let name = try s.found(s.ui.accessibleElements(in: settings).first { $0.name == nameField }, "the field")
+            try ScenarioCheckFailure.requireEqual(name.value, freeName, "the name typed")
+        }
+
+        let created = folder.appending(path: "\(skill)/\(freeName)")
+        try await s.step("Press ↵") {
+            s.user.type("\n", in: settings)
+        } expect: {
+            try requireFile(created, s: s)
+            try s.check(!s.ui.showsText(hint, in: settings), "the hint gone", got: "still there")
+            let tabs = s.ui.accessibleButtons(freeName, in: settings)
+            try s.check(!tabs.isEmpty, "a tab \(freeName)", got: s.ui.buttonSummary(in: settings))
+            try s.check(!flows.isAwaitingApproval(skill, in: slug), "the skill not waiting", got: "waiting")
+        }
+    }
+
+    /// The border above the tabs: a drag holds for other lines, a double click puts it back, and a list of the
+    /// fields still opens whole over it.
+    private static func dragBorder(_ s: ScenarioContext, settings: NSWindow) async throws {
+        try await s.step("Click Notes in the tree") {
+            try s.user.press(try s.ui.accessibleButton("Notes", in: settings))
+        } expect: {
+            _ = try edge(in: settings, s: s)
+        }
+        let start = try edge(in: settings, s: s).y
+
+        try await s.step("Drag the border above the tabs \(Int(edgeDrag)) up") {
+            try s.user.drag(
+                at: try edge(in: settings, s: s),
+                by: NSSize(width: 0, height: -edgeDrag),
+                in: settings
+            )
+        } expect: {
+            try requireBorder(at: start + edgeDrag, in: settings, s: s)
+        }
+        await s.shot("border-dragged", of: settings)
+
+        try await s.step("Expand \(setName) in the tree") {
+            try s.user.press(try s.ui.accessibleButton("Expand", in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton(checkTitle, in: settings)
+        }
+
+        try await s.step("Click \(checkTitle) in the tree") {
+            try s.user.press(try s.ui.accessibleButton(checkTitle, in: settings))
+        } expect: {
+            try requireBorder(at: start + edgeDrag, in: settings, s: s)
+        }
+
+        try await s.step("Click Notes in the tree") {
+            try s.user.press(try s.ui.accessibleButton("Notes", in: settings))
+        } expect: {
+            try requireBorder(at: start + edgeDrag, in: settings, s: s)
+        }
+
+        try await s.step("Double-click the border") {
+            try s.user.doubleClick(at: try edge(in: settings, s: s), in: settings)
+        } expect: {
+            try requireBorder(at: start, in: settings, s: s)
+        }
+
+        try await s.step("Click the Set field") {
+            try s.user.press(try s.ui.accessibleButton("Set", in: settings))
+        } expect: {
+            _ = try s.found(s.ui.accessibleButtons("None", in: settings).last, "None in the list")
+        }
+        await s.shot("set-list", of: settings)
+
+        try await s.step("Choose None") {
+            try s.user.press(try s.found(s.ui.accessibleButtons("None", in: settings).last, "None in the list"))
+        } expect: {
+            let field = try s.ui.accessibleButton("Set", in: settings)
+            try s.check(field.value == "None", "Set: None", got: field.value ?? "")
+        }
+    }
+
+    /// New flow in the flow menu: no dialog, the flow is there and shown.
+    private static func newFlow(_ s: ScenarioContext, settings: NSWindow) async throws {
+        let flows = s.app.store.flows
+        try await s.step("Click the flow select") {
+            try s.user.press(try s.ui.accessibleButton("Flow", in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton("New flow", in: settings)
+        }
+
+        try await s.step("Choose New flow") {
+            try s.user.press(try s.ui.accessibleButton("New flow", in: settings))
+        } expect: {
+            try s.check(flows.flows.contains { $0.name == "New flow" }, "the flow New flow", got: "no such flow")
+            let field = try s.ui.accessibleButton("Flow", in: settings)
+            try s.check(field.value == "New flow", "New flow shown", got: field.value ?? "")
+            try s.check(s.ui.accessibleButtons("Cancel", in: settings).isEmpty, "no dialog", got: "a dialog")
+        }
+        await s.shot("new-flow", of: settings)
+    }
+
+    private static let nameField = "New file name"
+
+    /// The text field of the name, by its placeholder.
+    private static func nameTextField(
+        in window: NSWindow,
+        s: ScenarioContext
+    ) throws(ScenarioCheckFailure) -> NSTextField {
+        let fields = s.ui.views(in: window).compactMap { $0 as? NSTextField }
+        return try s.found(
+            fields.first { ($0.placeholderAttributedString?.string ?? $0.placeholderString) == "name.md" },
+            "the text field of the name"
+        )
+    }
+
+    private static func requireNameField(in window: NSWindow, s: ScenarioContext) throws {
+        let found = s.ui.accessibleElements(in: window).contains { $0.name == nameField }
+        try s.check(found, "the field “\(nameField)”", got: s.ui.buttonSummary(in: window))
+    }
+
+    /// The middle of the border above the tabs, in the window.
+    private static func edge(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) -> NSPoint {
+        let edge = try s.found(
+            s.ui.views(in: window).compactMap { $0 as? DividerHandle }.first,
+            "the border above the tabs"
+        )
+        return edge.convert(NSPoint(x: edge.bounds.midX, y: edge.bounds.midY), to: nil)
+    }
+
+    /// Fails unless the border stands at `height` in the window, give or take the rounding to pixels.
+    private static func requireBorder(at height: CGFloat, in window: NSWindow, s: ScenarioContext) throws {
+        let shown = try edge(in: window, s: s).y
+        try s.check(abs(shown - height) <= 1, "the border at \(height)", got: "\(shown)")
     }
 
     /// The right-click area of the tree row or tab labelled `label`; the rightmost one, a tab, with

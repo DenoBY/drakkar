@@ -72,8 +72,8 @@ struct FlowPane: View {
         VStack(alignment: .leading) {
             if flow.lines.isEmpty, flow.sets.isEmpty {
                 Text(
-                    "Nothing here yet: the agent works as it does without Drakkar. Talk it through with "
-                        + "\(FlowEditor.agent.mark) \(FlowEditor.buttonTitle(agent: FlowEditor.agent)), or use + Add or Import."
+                    "Nothing here yet: the agent works as it does without Drakkar. "
+                        + "Ask it to change the flow, or use + Add or Import."
                 )
                 .font(fonts.field)
                 .foregroundStyle(Theme.Color.textMuted.color)
@@ -86,19 +86,16 @@ struct FlowPane: View {
     }
 }
 
-/// The head of the right side: the icon, the name edited in place, `✻ Edit with claude`, and the
-/// About under it.
+/// The head of the right side: the icon, the name edited in place, and the About under it.
 struct FlowPaneHead: View {
-    var model: SettingsModel
     var icon: String
     var name: String
     var namePlaceholder: String
     var about: String
     var aboutPlaceholder: String
-    /// Read only, as a plugin's: no fields, no Edit with claude.
+    /// Read only, as a plugin's: no fields.
     var isReadOnly = false
     var focusesName = false
-    var editWithAgent: (() -> Void)?
     var rename: (String) -> Void = { _ in }
     var describe: (String) -> Void = { _ in }
     @Environment(\.settingsFonts) private var fonts
@@ -125,9 +122,6 @@ struct FlowPaneHead: View {
                     .accessibilityLabel("Name")
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if let editWithAgent {
-                    editButton(editWithAgent)
-                }
             }
             if isReadOnly {
                 Text(about)
@@ -147,22 +141,6 @@ struct FlowPaneHead: View {
             }
         }
         .padding(FlowsSettingsMetrics.paneHeadInsets)
-    }
-
-    /// `✻ Edit with claude`, built from the agent it opens; grey without a project window to open in.
-    private func editButton(_ action: @escaping () -> Void) -> some View {
-        let enabled = model.app.hasProjectWindow
-        let agent = FlowEditor.agent
-        return FlowBorderedButton(isEnabled: enabled, action: action) {
-            HStack(spacing: DesignTokens.Space.s6) {
-                Text(agent.mark).foregroundStyle((enabled ? agent.markColor : Theme.Color.textDisabled).color)
-                Text(FlowEditor.buttonTitle(agent: agent))
-                    .foregroundStyle((enabled ? Theme.Color.textBody : Theme.Color.textDisabled).color)
-            }
-            .font(fonts.field)
-        }
-        .help(enabled ? "Opens \(agent.name) in a new tab with this item" : "Open a project first")
-        .fixedSize()
     }
 }
 
@@ -242,7 +220,7 @@ struct FlowProblemLine: View {
     }
 }
 
-/// A selected line: its head, the Allow box while it waits, its properties, the tabs of its files
+/// A selected line: its head, the Allow box while it waits, its properties over the tabs of its files
 /// and the editor, History and Delete.
 private struct FlowLinePane: View {
     var model: SettingsModel
@@ -259,14 +237,12 @@ private struct FlowLinePane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             FlowPaneHead(
-                model: model,
                 icon: FlowIcon.of(line),
                 name: line.title,
                 namePlaceholder: "Name",
                 about: line.about,
                 aboutPlaceholder: "What it does, in one line",
                 focusesName: ui.renaming == .line(line.id),
-                editWithAgent: { ui.editWithAgent(target, in: flow.slug) },
                 rename: { title in change { $0.title = title } },
                 describe: { about in change { $0.about = about } }
             )
@@ -279,17 +255,20 @@ private struct FlowLinePane: View {
                     when: FlowsPage.allowWhen(of: line, in: flow, dialect: flows.dialect)
                 ) { ui.allow(line, in: flow.slug) }
             }
-            FlowLineProperties(model: model, ui: ui, flow: flow, line: line)
-                .zIndex(1)
-            FlowProblemLine(model: model, id: line.id)
-            FlowFileTabs(model: model, ui: ui, flow: flow, line: line)
-            editor
+            FlowFieldsSplit(state: state) {
+                FlowLineProperties(model: model, ui: ui, flow: flow, line: line)
+            } note: {
+                FlowProblemLine(model: model, id: line.id)
+            } part: {
+                VStack(spacing: 0) {
+                    FlowFileTabs(model: model, ui: ui, flow: flow, line: line)
+                    editor
+                }
+            }
+            // An open list of the fields hangs over the footer.
+            .zIndex(1)
             footer.zIndex(model.openMenu == FlowMenu.history ? 2 : 0)
         }
-    }
-
-    private var target: FlowEditTarget {
-        FlowEditTarget(flowName: flow.name, item: .line(id: line.id, title: line.title))
     }
 
     private func change(_ edit: @escaping (inout FlowLine) -> Void) {
@@ -464,11 +443,14 @@ private struct FlowFileTabs: View {
     var ui: FlowsPageUI
     var flow: Flow
     var line: FlowLine
-    @State private var name = ""
-    @FocusState private var naming: Bool
+    @FocusState private var isNameFocused: Bool
     @Environment(\.settingsFonts) private var fonts
 
     private var state: FlowsPageState { model.flowsPage }
+    /// The name typed in a tab of this line.
+    private var naming: FlowFileNaming? {
+        state.fileNaming.flatMap { $0.line == line.id ? $0 : nil }
+    }
 
     private var skill: FlowSkill? {
         guard case .skill(let skill) = line.kind, skill.isFolder else { return nil }
@@ -483,8 +465,8 @@ private struct FlowFileTabs: View {
                     ForEach(skill.files, id: \.path) { file in
                         tab(file.path, isExecutable: file.executable)
                     }
-                    if let naming = ui.fileNaming, naming.line == line.id, naming.path == nil {
-                        nameField(old: nil)
+                    if let naming, naming.path == nil {
+                        nameField(naming)
                     } else if flow.line(line.id) != nil {
                         addButton
                     }
@@ -501,17 +483,33 @@ private struct FlowFileTabs: View {
             .overlay(alignment: .top) { Theme.Color.borderDivider.color.frame(height: 1) }
             .overlay(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
             // The tabs keep their height: the key hint of a name typed in one goes on a row under them.
-            if let naming = ui.fileNaming, naming.line == line.id {
-                KeyHintText(FlowsSettingsMetrics.renameHints, font: fonts.monoSmall)
-                    .padding(FlowsSettingsMetrics.renameHintInsets)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.Color.surfaceSidebar.color)
-                    .overlay(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
-            }
-            if let file = skill?.files.first(where: { $0.path == state.tab }), file.executable {
+            if let naming {
+                nameHint(naming)
+            } else if let file = skill?.files.first(where: { $0.path == state.tab }), file.executable {
                 scriptBar(file.path)
             }
         }
+    }
+
+    /// `the skill already has template.md   ↵ create · Esc cancel`.
+    private func nameHint(_ naming: FlowFileNaming) -> some View {
+        HStack(spacing: DesignTokens.Space.s12) {
+            if let problem = naming.problem {
+                Text(problem)
+                    .font(fonts.small)
+                    .foregroundStyle(Theme.Color.statusError.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            KeyHintText(
+                naming.path == nil ? FlowsSettingsMetrics.createHints : FlowsSettingsMetrics.renameHints,
+                font: fonts.monoSmall
+            )
+            .layoutPriority(1)
+        }
+        .padding(FlowsSettingsMetrics.renameHintInsets)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.surfaceSidebar.color)
+        .overlay(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
     }
 
     private func isCurrent(_ path: String) -> Bool {
@@ -519,8 +517,8 @@ private struct FlowFileTabs: View {
     }
 
     @ViewBuilder private func tab(_ path: String, isExecutable: Bool) -> some View {
-        if let naming = ui.fileNaming, naming.line == line.id, naming.path == path {
-            nameField(old: path)
+        if let naming, naming.path == path {
+            nameField(naming)
         } else {
             let current = isCurrent(path)
             HStack(spacing: FlowsSettingsMetrics.tabGap) {
@@ -559,8 +557,9 @@ private struct FlowFileTabs: View {
         }
     }
 
+    /// Opens the tab `path`; while a name is being typed the tabs wait for it.
     private func open(_ path: String) {
-        guard skill != nil, state.tab != path else { return }
+        guard skill != nil, state.tab != path, naming == nil else { return }
         ui.endEditing()
         model.openMenu = nil
         state.selectTab(path)
@@ -577,7 +576,7 @@ private struct FlowFileTabs: View {
         Button {
             ui.endEditing()
             model.openMenu = nil
-            ui.fileNaming = FlowFileNaming(line: line.id, path: nil)
+            state.startFileNaming(line: line.id)
         } label: {
             SettingsIcon(data: Icon.plus.pathData)
                 .icon(
@@ -592,45 +591,42 @@ private struct FlowFileTabs: View {
         .accessibilityLabel("Add a file")
     }
 
-    /// The name of a new or renamed file, typed in its tab: Return keeps it, Esc or an empty name
-    /// drops it.
-    private func nameField(old: String?) -> some View {
+    /// The name of a new or renamed file, typed in its tab: Return gives it, Esc or an empty name drops it,
+    /// leaving the field gives it too; a name the skill can't take stays here with the reason.
+    private func nameField(_ naming: FlowFileNaming) -> some View {
         HStack(spacing: FlowsSettingsMetrics.tabGap) {
-            FlowFileIcon(path: name.isEmpty ? (old ?? "name.md") : name)
-            TextField("", text: $name, prompt: Text("name.md").foregroundStyle(Theme.Color.textFaint.color))
-                .textFieldStyle(.plain)
-                .font(fonts.mono)
-                .foregroundStyle(Theme.Color.textPrimary.color)
-                .focused($naming)
-                .frame(minWidth: FlowsSettingsMetrics.tabNameMinWidth)
-                .fixedSize()
-                .overlay(alignment: .bottom) { Theme.Color.accent.color.frame(height: 1) }
-                .onAppear {
-                    name = old ?? ""
-                    naming = true
-                }
-                .onSubmit { commitName(old: old) }
-                .onExitCommand { ui.fileNaming = nil }
-                .onChange(of: naming) { _, focused in if !focused { commitName(old: old) } }
-                .accessibilityLabel(old == nil ? "New file name" : "File name")
+            FlowFileIcon(path: naming.name.isEmpty ? (naming.path ?? "name.md") : naming.name)
+            TextField(
+                "",
+                text: Binding(get: { state.fileNaming?.name ?? "" }, set: { state.typeFileName($0) }),
+                prompt: Text("name.md").foregroundStyle(Theme.Color.textFaint.color)
+            )
+            .textFieldStyle(.plain)
+            .font(fonts.mono)
+            .foregroundStyle(Theme.Color.textPrimary.color)
+            .focused($isNameFocused)
+            .frame(minWidth: FlowsSettingsMetrics.tabNameMinWidth)
+            .fixedSize()
+            .overlay(alignment: .bottom) { Theme.Color.accent.color.frame(height: 1) }
+            .onAppear { isNameFocused = true }
+            .onSubmit {
+                ui.applyFileName(naming.id, in: flow.slug)
+                isNameFocused = true
+            }
+            .onExitCommand { state.cancelFileNaming() }
+            .onChange(of: isNameFocused) { _, focused in
+                if !focused { ui.applyFileName(naming.id, in: flow.slug) }
+            }
+            .onDisappear { ui.applyFileName(naming.id, in: flow.slug) }
+            .accessibilityLabel(naming.path == nil ? "New file name" : "File name")
         }
         .padding(.horizontal, FlowsSettingsMetrics.tabPadding)
         .frame(maxHeight: .infinity)
         .background(Theme.Color.surfaceTerminal.color)
         .overlay(alignment: .top) { Theme.Color.accent.color.frame(height: FlowsSettingsMetrics.tabAccent) }
         .overlay(alignment: .trailing) { Theme.Color.borderDivider.color.frame(width: 1) }
-    }
-
-    private func commitName(old: String?) {
-        guard ui.fileNaming != nil else { return }
-        ui.fileNaming = nil
-        let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !typed.isEmpty, typed != old else { return }
-        if let old {
-            ui.renameFile(old, to: typed, of: line.id, in: flow.slug)
-        } else {
-            ui.createFile(typed, of: line.id, in: flow.slug)
-        }
+        // Opened again, the field takes the focus again.
+        .id(naming.id)
     }
 
     /// `>_ scripts/collect.sh runs as a command; the agent’s changes to it wait for Allow`.

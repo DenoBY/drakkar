@@ -94,10 +94,6 @@ package final class SettingsModel {
     @ObservationIgnored package var installInTerminal: ((String) -> String?)?
     /// Brings the pane of the last Install in terminal to the front.
     @ObservationIgnored package var showInstallPane: (() -> Void)?
-    /// Edit with the agent: opens a tab of the agent about a flow, or a line or set of it, in the
-    /// frontmost project window and returns that project's name and the tab; `nil` when no project
-    /// is open.
-    @ObservationIgnored package var editFlowWithAgent: ((AgentKind, FlowEditTarget) -> (project: String, tab: UUID)?)?
     /// The `flows/` folder, for Reveal in Finder on Settings › Flows.
     @ObservationIgnored package var flowsFolder: URL?
     /// Plays a notification sound once, as Settings › Notifications does when one is picked.
@@ -291,26 +287,6 @@ package final class SettingsModel {
     /// True while a project window is open: Install in terminal needs a project to type in.
     var canInstallInTerminal: Bool {
         app.hasProjectWindow
-    }
-
-    // MARK: - Flows
-
-    /// Opens a tab of `agent` to change `target` of flow `slug` together and notes it under the
-    /// page's head.
-    func edit(_ target: FlowEditTarget, in slug: String, with agent: AgentKind) {
-        guard let opened = editFlowWithAgent?(agent, target) else { return }
-        flowsPage.agentOpened = FlowsPageState.AgentTab(
-            flow: slug,
-            agent: agent,
-            project: opened.project,
-            tabID: opened.tab,
-            title: FlowEditor.tabTitle(target)
-        )
-    }
-
-    /// Brings the tab Edit with the agent opened, and its window, to the front.
-    func showAgentTab(_ opened: FlowsPageState.AgentTab) {
-        app.showTab(id: opened.tabID.uuidString)
     }
 
     /// Types the install command of a missing server in the frontmost project, not run.

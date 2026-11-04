@@ -22,7 +22,6 @@ struct FlowLineProperties: View {
                 ) {
                     control(row)
                 }
-                .zIndex(model.openMenu == FlowMenu.select(menuName(row)) ? 1 : 0)
             }
         }
         .padding(FlowsSettingsMetrics.propsInsets)
@@ -40,10 +39,6 @@ struct FlowLineProperties: View {
 
     private func label(_ row: FlowPaneRow) -> String {
         Self.labels[row] ?? ""
-    }
-
-    private func menuName(_ row: FlowPaneRow) -> String {
-        label(row).lowercased().replacingOccurrences(of: " ", with: "-")
     }
 
     // MARK: - Controls

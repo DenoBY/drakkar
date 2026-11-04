@@ -2,7 +2,7 @@ import DrakkarCore
 import DrakkarState
 import SwiftUI
 
-/// A selected set: its name and About edited in place, On, what it holds, its folder, Delete set.
+/// A selected set: its name and About edited in place, what it holds, its folder, Delete set.
 struct FlowSetPane: View {
     var model: SettingsModel
     var ui: FlowsPageUI
@@ -10,32 +10,21 @@ struct FlowSetPane: View {
     var set: FlowSet
     @Environment(\.settingsFonts) private var fonts
 
-    private var isSaved: Bool { flow.set(set.id) != nil }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             FlowPaneHead(
-                model: model,
                 icon: Icon.folder.pathData,
                 name: set.name,
                 namePlaceholder: "Set name",
                 about: set.about,
                 aboutPlaceholder: "What the set is for, in one line",
                 focusesName: ui.renaming == .set(set.id),
-                editWithAgent: { ui.editWithAgent(target, in: flow.slug) },
                 rename: { name in change { $0.name = name } },
                 describe: { about in change { $0.about = about } }
             )
             .onAppear(perform: takeRename)
             .onChange(of: ui.renaming) { _, _ in takeRename() }
             VStack(alignment: .leading, spacing: FlowsSettingsMetrics.propRowGap) {
-                FlowPropertyRow(label: "On", caption: nil) {
-                    FlowCheckbox(check: set.enabled ? .on : .off) { change { $0.enabled.toggle() } }
-                        .disabled(!isSaved)
-                    Text(set.enabled ? "Its lines work while the set is on" : "Off: none of its lines work")
-                        .font(fonts.field)
-                        .foregroundStyle(Theme.Color.textBody.color)
-                }
                 FlowPropertyRow(label: "Lines", caption: nil) {
                     Text(summary).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                 }
@@ -57,10 +46,6 @@ struct FlowSetPane: View {
         }
     }
 
-    private var target: FlowEditTarget {
-        FlowEditTarget(flowName: flow.name, item: .set(id: set.id, name: set.name))
-    }
-
     /// `1 skill · 2 checks`, `Empty`.
     private var summary: String {
         let words = FlowsPage.summary(ofSet: set.id, in: flow)
@@ -77,8 +62,8 @@ struct FlowSetPane: View {
     }
 }
 
-/// A selected imported plugin, read only: the Allow box while an update waits, On, Source, what it
-/// holds, its copy; Update for one from git, and Remove.
+/// A selected imported plugin, read only: the Allow box while an update waits, Source, what it holds,
+/// its copy; Update for one from git, and Remove.
 struct FlowPluginPane: View {
     var model: SettingsModel
     var ui: FlowsPageUI
@@ -97,7 +82,6 @@ struct FlowPluginPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             FlowPaneHead(
-                model: model,
                 icon: FlowIcon.plugin,
                 name: status?.plugin?.contents.name ?? line.title,
                 namePlaceholder: "",
@@ -116,15 +100,6 @@ struct FlowPluginPane: View {
                 }
             }
             VStack(alignment: .leading, spacing: FlowsSettingsMetrics.propRowGap) {
-                FlowPropertyRow(label: "On", caption: nil) {
-                    FlowCheckbox(
-                        check: waitingPlugin != nil ? .waiting : line.enabled ? .on : .off,
-                        waitingHelp: "Allow the update first"
-                    ) {
-                        ui.change(line.id, in: flow.slug) { $0.enabled.toggle() }
-                    }
-                    Text(onText).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-                }
                 FlowPropertyRow(label: "Source", caption: sourceCaption) {
                     Text(sourceText ?? "not imported on this Mac")
                         .font(fonts.monoSmall)
@@ -177,11 +152,6 @@ struct FlowPluginPane: View {
             guard let folder = waitingPlugin?.loadedFolder else { return }
             before = await model.app.flows.contents(ofCopy: folder)
         }
-    }
-
-    private var onText: String {
-        if waitingPlugin != nil { return "Allow the update first" }
-        return line.enabled ? "Loads in every project on this flow" : "Off: not loaded"
     }
 
     private var isGit: Bool {
@@ -242,7 +212,6 @@ struct FlowPluginItemPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             FlowPaneHead(
-                model: model,
                 icon: FlowIcon.of(entry),
                 name: entry.name,
                 namePlaceholder: "",

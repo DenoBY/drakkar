@@ -1,4 +1,6 @@
 import AppKit
+import DrakkarCore
+import DrakkarServices
 import Testing
 
 @testable import DrakkarUI
@@ -51,5 +53,60 @@ struct FlowRowMenuTests {
             SettingsFlowsPage.contextOrigin(at: CGPoint(x: 100, y: 300), size: tall, in: page)
                 == CGSize(width: 100, height: edge)
         )
+    }
+
+    private static let flow = Flow(
+        slug: "f",
+        name: "F",
+        lines: [
+            FlowLine(id: "rule", title: "Rule", kind: .rule(text: "x")),
+            FlowLine(id: "folder", title: "Folder", kind: .skill(FlowSkill(name: "folder", when: "", body: ""))),
+            FlowLine(
+                id: "single",
+                title: "Single",
+                kind: .skill(FlowSkill(name: "single", when: "", body: "", isFolder: false))
+            ),
+        ],
+        sets: [FlowSet(id: "swift", name: "Swift"), FlowSet(id: "blank", name: "")]
+    )
+
+    private func labels(_ target: FlowContextMenu.Target) -> [String] {
+        SettingsFlowsPage.contextItems(target, in: Self.flow, dialect: ClaudeFlowDialect()).map(\.label)
+    }
+
+    @Test("New file heads the menu of a skill folder only, under its own divider")
+    func newFileOnSkillFolder() throws {
+        #expect(labels(.line("folder")) == ["New file", "Rename", "Duplicate", "Reveal in Finder", "Delete"])
+        let items = SettingsFlowsPage.contextItems(.line("folder"), in: Self.flow, dialect: ClaudeFlowDialect())
+        #expect(items.map(\.startsSection) == [false, true, false, false, true])
+        for line in ["rule", "single"] {
+            #expect(labels(.line(line)) == ["Rename", "Duplicate", "Reveal in Finder", "Delete"])
+        }
+    }
+
+    @Test("An action reads the same in every menu; … only where it asks for more")
+    func menuLabels() {
+        #expect(labels(.file(line: "folder", path: "a.md")) == ["Rename", "Reveal in Finder", "Delete"])
+        let plugin = ClaudeFlowDialect().pluginKind
+        #expect(
+            labels(.set("swift")) == [
+                "Rename", "Add to Swift…", "Export as \(plugin)…", "Delete set", "Delete set and its lines…",
+            ]
+        )
+        #expect(labels(.set("blank"))[1] == "Add to the set…")
+    }
+
+    @Test("The fields are as tall as they are, or as dragged, keeping the least on both sides of the border")
+    func fieldsHeight() {
+        let limits = FlowFieldsLimits(fields: 36, part: 124)
+        #expect(limits.height(stored: nil, natural: 150, in: 500) == 150)
+        #expect(limits.height(stored: 200, natural: 150, in: 500) == 200)
+        // Too short a drag, and too long.
+        #expect(limits.height(stored: 10, natural: 150, in: 500) == 36)
+        #expect(limits.height(stored: 490, natural: 150, in: 500) == 376)
+        // Many fields in a low window scroll, the editor keeps its room.
+        #expect(limits.height(stored: nil, natural: 450, in: 500) == 376)
+        // No room for both: the fields keep theirs.
+        #expect(limits.height(stored: nil, natural: 150, in: 100) == 36)
     }
 }

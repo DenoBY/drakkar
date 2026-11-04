@@ -209,9 +209,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hooks.showFlow = { [weak screens] flow, line in
             screens?.openSettings(page: SettingsPage.flows.rawValue, flow: (flow, line))
         }
-        screens.settingsModel.editFlowWithAgent = { [weak coordinator] agent, target in
-            coordinator?.editFlow(target, with: agent)
-        }
         coordinator.welcome = WelcomeWindowController(
             welcome: welcome,
             version: Self.version,

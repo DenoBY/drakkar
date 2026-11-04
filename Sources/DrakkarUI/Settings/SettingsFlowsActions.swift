@@ -18,21 +18,13 @@ struct FlowContextMenu: Equatable {
     var point: CGPoint
 }
 
-/// A file of a skill being named in its tab: a new one, or one renamed.
-struct FlowFileNaming: Equatable {
-    var line: String
-    /// The file renamed; `nil` for a new one.
-    var path: String?
-}
-
-/// What Settings › Flows keeps besides ``FlowsPageState``: the menu at the pointer, a name being
-/// typed in a tab, Rename's focus; and what its controls do, writes one after another.
+/// What Settings › Flows keeps besides ``FlowsPageState``: the menu at the pointer, Rename's focus;
+/// and what its controls do, writes one after another.
 @Observable
 final class FlowsPageUI {
     var contextMenu: FlowContextMenu?
     /// The tree row whose name Rename puts the focus in, on the right.
     var renaming: FlowSelection?
-    var fileNaming: FlowFileNaming?
     /// The set + Add puts a new line in when opened from the set's menu.
     var addTarget: String?
     /// Earlier versions of the open file of a skill, for History.
@@ -167,20 +159,12 @@ final class FlowsPageUI {
 
     // MARK: - Files
 
-    /// Adds the empty file `name` to skill `line` and opens it.
-    func createFile(_ name: String, of line: String, in slug: String) {
+    /// Gives the file of naming `id` the name typed, after the writes before it; a new empty file opens.
+    func applyFileName(_ id: UUID, in slug: String) {
+        guard let naming = state.fileNaming, naming.id == id else { return }
         saves.run { [self] in
-            await perform("add", line: line) { [state, flows] in
-                try await state.createFile(name, of: line, in: slug, flows: flows)
-            }
-        }
-    }
-
-    /// Renames the file `path` of skill `line` to `name`.
-    func renameFile(_ path: String, to name: String, of line: String, in slug: String) {
-        saves.run { [self] in
-            await perform("rename", line: line) { [state, flows] in
-                try await state.renameFile(path, to: name, of: line, in: slug, flows: flows)
+            await perform(naming.path == nil ? "add" : "rename", line: naming.line) { [state, flows] in
+                try await state.applyFileName(id, in: slug, flows: flows)
             }
         }
     }
@@ -254,13 +238,6 @@ final class FlowsPageUI {
 
     // MARK: - Around
 
-    /// Opens a tab of the agent about `target`, noted under the page's head.
-    func editWithAgent(_ target: FlowEditTarget, in slug: String) {
-        endEditing()
-        model.openMenu = nil
-        model.edit(target, in: slug, with: FlowEditor.agent)
-    }
-
     /// Shows the file or folder of `selection` in Finder.
     func reveal(_ selection: FlowSelection, in flow: Flow) {
         guard let folder = model.flowsFolder?.appending(path: flow.slug) else { return }
@@ -294,6 +271,12 @@ extension FlowLine {
     /// Whether the line loads an imported plugin.
     var isPluginLine: Bool {
         if case .plugin = kind { return true }
+        return false
+    }
+
+    /// Whether the line is a skill with a folder for its files.
+    var isSkillFolder: Bool {
+        if case .skill(let skill) = kind { return skill.isFolder }
         return false
     }
 }
