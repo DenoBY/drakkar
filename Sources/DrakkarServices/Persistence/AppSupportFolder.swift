@@ -60,11 +60,19 @@ enum JSONFile {
 
     /// Replaces `url` with `data` in one step, the file having `permissions` from its creation on.
     ///
-    /// The data goes to a temporary file created with `permissions` next to `url`, which `rename(2)`
-    /// then puts in its place: `replaceItemAt` would give it the permissions of the file it replaces.
-    static func write(_ data: Data, to url: URL, permissions: mode_t) throws(PersistenceError) {
+    /// The data goes to a temporary file created with `permissions`, which `rename(2)` then puts in
+    /// its place: `replaceItemAt` would give it the permissions of the file it replaces.
+    ///
+    /// - Parameter temporaryFolder: Where the temporary file goes, on the same volume; `nil` for next to `url`.
+    static func write(
+        _ data: Data,
+        to url: URL,
+        permissions: mode_t,
+        temporaryFolder: URL? = nil
+    ) throws(PersistenceError) {
         let folder = url.deletingLastPathComponent()
-        let temporary = folder.appending(path: ".\(url.lastPathComponent).\(UUID().uuidString).tmp")
+        let temporaryName = ".\(url.lastPathComponent).\(UUID().uuidString).tmp"
+        let temporary = (temporaryFolder ?? folder).appending(path: temporaryName)
         let path = temporary.path(percentEncoded: false)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
