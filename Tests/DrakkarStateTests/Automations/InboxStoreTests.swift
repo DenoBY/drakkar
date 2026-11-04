@@ -583,6 +583,14 @@ struct InboxStoreTests {
         _ = shop
     }
 
+    @Test("A row leads to Tools only for what they can list")
+    func reasonRowLeadsToTools() throws {
+        let fixture = try AutomationsFixture()
+        #expect(fixture.inbox.canTurnOn(InboxReasonRow(named: "jira.search")))
+        #expect(!fixture.inbox.canTurnOn(InboxReasonRow(named: "Bash")))
+        #expect(!fixture.inbox.canTurnOn(InboxReasonRow(named: "доступ к shell")))
+    }
+
     @Test("The rail's mark: error, then needs you, then a run under way, then a result; the ring is what wasn't seen")
     func railDot() async throws {
         let fixture = try AutomationsFixture()

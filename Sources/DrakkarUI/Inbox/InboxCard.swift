@@ -17,6 +17,7 @@ protocol InboxCardActions: AnyObject {
     func start(_ item: InboxItem, point: Int, from button: NSView)
     func undoAdd(_ item: InboxItem, point: Int)
     func showTools(of item: InboxItem)
+    func canTurnOn(_ reason: InboxReasonRow) -> Bool
     func showAllow(of block: InboxResumeBlock)
     func openSetup(atPath path: String)
     func openConnections()
@@ -272,10 +273,14 @@ final class InboxCardView: FlippedView {
         addBox(rows)
     }
 
-    /// `Agent wasn't allowed to use <tool>`: it leads to the automation's Tools, where the user decides.
+    /// `Agent wasn't allowed to use <tool>`: it leads to the automation's Tools, where the user decides; a tool they
+    /// have no row for only tells.
     private func addReasonRows(_ item: InboxItem) {
         let rows = item.reasonRows.map { reason -> NSView in
-            InboxDecisionRow(name: reason.text, result: "Opens Tools of \(item.automationName)") { [weak self] in
+            guard actions?.canTurnOn(reason) == true else {
+                return InboxDoneRow(name: reason.text, result: nil, mark: .warning)
+            }
+            return InboxDecisionRow(name: reason.text, result: "Opens Tools of \(item.automationName)") { [weak self] in
                 self?.actions?.showTools(of: item)
             }
         }

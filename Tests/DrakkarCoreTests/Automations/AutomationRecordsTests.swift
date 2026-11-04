@@ -87,6 +87,11 @@ struct AutomationRecordsTests {
         item.missingTools = ["logs.search", "chats.post"]
         #expect(item.reasonRows.map(\.tool) == ["Edit", "chats.post", "logs.search"])
         #expect(item.reasonRows.first?.text == "Agent wasn't allowed to use Edit")
+        #expect(item.reasonRows.map(\.isConnectionTool) == [false, true, true])
+        item.missingTools = ["Shell-инструмент (Bash) для чтения времени", "the shell tool"]
+        #expect(item.reasonRows.last?.tool == nil)
+        #expect(item.reasonRows.last?.text == "The agent needed a tool it can't use here")
+        #expect(item.reasonRows.filter { $0.tool == nil }.count == 1)
         item.deniedTools = []
         item.missingTools = []
         #expect(item.reasonRows.isEmpty)

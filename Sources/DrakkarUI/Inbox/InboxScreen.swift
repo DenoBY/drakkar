@@ -337,6 +337,10 @@ final class InboxScreen: FlippedView, InboxCardActions {
         store.inbox.showTools(of: item)
     }
 
+    func canTurnOn(_ reason: InboxReasonRow) -> Bool {
+        store.inbox.canTurnOn(reason)
+    }
+
     func showAllow(of block: InboxResumeBlock) {
         store.inbox.showAllow(of: block)
     }

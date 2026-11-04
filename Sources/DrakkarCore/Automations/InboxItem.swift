@@ -130,12 +130,32 @@ package struct InboxTaskRequest: Sendable, Hashable, Codable {
 
 /// The row that sends the user to an automation's Tools: the agent lacked a tool on this run.
 package struct InboxReasonRow: Sendable, Hashable {
-    package var tool: String
+    /// The tool's exact name; `nil` when the agent described it in words instead, which is no name to show.
+    package var tool: String?
+
+    /// Creates the row of what the run or the agent called a tool.
+    ///
+    /// - Parameter named: The name; the agent's own words count as no name.
+    package init(named: String) {
+        let isName = named.count <= Self.longestName && named.unicodeScalars.allSatisfy(Self.nameCharacters.contains)
+        tool = isName && !named.isEmpty ? named : nil
+    }
 
     /// The row's text.
     package var text: String {
-        "Agent wasn't allowed to use \(tool)"
+        tool.map { "Agent wasn't allowed to use \($0)" } ?? "The agent needed a tool it can't use here"
     }
+
+    /// True for what the automation's Tools can list: a connection's tool, `jira.search`, and not a built-in
+    /// one such as `Bash`, which has no row there.
+    package var isConnectionTool: Bool {
+        tool?.contains(".") == true
+    }
+
+    private static let longestName = 80
+    private static let nameCharacters = CharacterSet(
+        charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-"
+    )
 }
 
 /// A result of a run in the Inbox: what `inbox/<item>.json` holds.
@@ -221,8 +241,8 @@ package struct InboxItem: Sendable, Hashable, Codable {
 
     /// One row for each tool the agent lacked, refused ones first, without repeats.
     package var reasonRows: [InboxReasonRow] {
-        var seen = Set<String>()
-        return (deniedTools + missingTools).filter { seen.insert($0).inserted }.map(InboxReasonRow.init(tool:))
+        var seen = Set<InboxReasonRow>()
+        return (deniedTools + missingTools).map(InboxReasonRow.init(named:)).filter { seen.insert($0).inserted }
     }
 
     /// Reads an item.

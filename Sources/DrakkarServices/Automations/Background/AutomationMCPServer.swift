@@ -257,7 +257,8 @@ package struct AutomationMCPServer: Sendable {
                     "missing_tools": [
                         "type": "array",
                         "items": ["type": "string"],
-                        "description": "Tools or connections you lacked for this work.",
+                        "description":
+                            "Exact names of tools or connections you lacked, such as jira.search or jira; no descriptions.",
                     ],
                 ],
                 "required": ["title"],
