@@ -34,15 +34,29 @@ extension ProjectStore {
         backlogTaskToShow = nil
     }
 
-    /// Hands an event of a workspace or a Delete to the backlog of this project's root.
-    func recordInBacklog(_ event: BacklogEvent) {
+    /// Hands an event of a workspace or a Delete to the backlog of this project's root and to the Inbox.
+    func recordWorkspaceEvent(_ event: BacklogEvent) {
         rootBacklog?.record(event)
+        (owner ?? self).app?.inbox.record(event)
+    }
+
+    /// Tells the backlog and the Inbox the workspace at the normalized `path` was deleted.
+    ///
+    /// - Parameters:
+    ///   - path: The workspace's folder, normalized.
+    ///   - batch: The trash batch of a Delete that can be undone; `nil` for one that can't.
+    ///   - wasMerged: The workspace was merged before: a point it works on is done, whenever that merge was told.
+    func noteWorkspaceDeleted(at path: String, batch: UUID?, wasMerged: Bool) {
+        if wasMerged {
+            (owner ?? self).app?.inbox.record(.merged(workspace: path, commit: nil, at: Date()))
+        }
+        recordWorkspaceEvent(.deleted(workspace: path, batch: batch))
     }
 
     /// Puts the backlog task a new workspace was made for in progress there.
     func linkBacklogTask(of request: NewWorkspaceRequest, to workspace: WorkspaceModel) {
         guard let number = request.backlogTask else { return }
-        recordInBacklog(.taken(task: number, link: backlogLink(of: workspace)))
+        recordWorkspaceEvent(.taken(task: number, link: backlogLink(of: workspace)))
     }
 
     // MARK: - Links
@@ -108,15 +122,15 @@ extension ProjectStore {
         if let parent = parentWorkspace(of: workspace), !parent.isMain,
             workspaceGroup(of: workspace) != nil || mergeTarget(of: workspace).isParent
         {
-            recordInBacklog(.mergedIntoParent(workspace: path, parent: backlogWorkspace(parent)))
+            recordWorkspaceEvent(.mergedIntoParent(workspace: path, parent: backlogWorkspace(parent)))
         } else {
-            recordInBacklog(.merged(workspace: path, commit: commit, at: rootBacklog?.now() ?? Date()))
+            recordWorkspaceEvent(.merged(workspace: path, commit: commit, at: rootBacklog?.now() ?? Date()))
         }
     }
 
     /// Puts the done tasks of `workspace` back in progress once its merge is no longer seen.
     func noteMergeUndoneInBacklog(_ workspace: WorkspaceModel) {
-        recordInBacklog(.mergeUndone(workspace: PathKey.normalized(workspace.path)))
+        recordWorkspaceEvent(.mergeUndone(workspace: PathKey.normalized(workspace.path)))
     }
 
     private func backlogWorkspace(_ workspace: WorkspaceModel) -> BacklogWorkspace {

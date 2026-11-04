@@ -473,7 +473,7 @@ extension Array where Element == DiffStat {
 }
 
 /// Path comparison that ignores a trailing slash and symlinks such as `/var` → `/private/var`.
-enum PathKey {
+nonisolated enum PathKey {
     /// The folders macOS links into `/private`.
     private static let privateLinks = ["/private/var/", "/private/tmp/", "/private/etc/"]
 

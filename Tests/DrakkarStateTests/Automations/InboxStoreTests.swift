@@ -555,6 +555,134 @@ struct InboxStoreTests {
         #expect(await eventually { tab.agentPane?.command?.command?.contains("Fix the 500") == true })
     }
 
+    // MARK: - The workspace of a point goes away
+
+    /// A report with one point an agent took in `workspace`, its folder given and read.
+    private func takenReport(_ fixture: AutomationsFixture, isMerged: Bool = false) async throws -> (UUID, String) {
+        let path = fixture.base.appending(path: "worktrees/ws-1", directoryHint: .isDirectory)
+        let taken = InboxPlanPoint.Taken(
+            project: "project",
+            workspace: "fix-the-500",
+            workspacePath: path.path(percentEncoded: false),
+            projectPath: fixture.harness.root.path(percentEncoded: false),
+            isMerged: isMerged
+        )
+        let plan = [InboxPlanPoint(title: "Fix the 500", taken: taken)]
+        let report = try fixture.item(.report(plan: plan, startedTasks: []))
+        await fixture.inbox.reload()
+        return (report.id, PathKey.normalized(path))
+    }
+
+    private func point(_ fixture: AutomationsFixture, of report: UUID) throws -> InboxPlanPoint {
+        try #require(fixture.inbox.item(report)?.planPoints.first)
+    }
+
+    @Test("A Delete frees the point; its Undo brings it back, here and in the file")
+    func deleteFreesPointUndoBringsItBack() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let (report, path) = try await takenReport(fixture)
+        let was = try #require(try point(fixture, of: report).taken)
+        let batch = UUID()
+
+        fixture.inbox.record(.deleted(workspace: path, batch: batch))
+        #expect(try point(fixture, of: report).taken == nil)
+        #expect(try point(fixture, of: report).released == InboxPlanPoint.Released(batch: batch, taken: was))
+        await fixture.inbox.writesEnded()
+        #expect(fixture.folder.all().first { $0.id == report }?.planPoints.first?.taken == nil)
+
+        fixture.inbox.record(.deletionUndone(batch: batch))
+        #expect(try point(fixture, of: report).taken == was)
+        #expect(try point(fixture, of: report).released == nil)
+        await fixture.inbox.writesEnded()
+        #expect(fixture.folder.all().first { $0.id == report }?.planPoints.first?.taken == was)
+    }
+
+    @Test("Once the Delete can't be undone nothing is left to restore; a Forget never had anything")
+    func purgedDeleteRestoresNothing() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let (purged, path) = try await takenReport(fixture)
+        let batch = UUID()
+        fixture.inbox.record(.deleted(workspace: path, batch: batch))
+        fixture.inbox.record(.batchPurged(batch))
+        #expect(try point(fixture, of: purged).released == nil)
+        fixture.inbox.record(.deletionUndone(batch: batch))
+        #expect(try point(fixture, of: purged).taken == nil)
+
+        let (forgotten, _) = try await takenReport(fixture)
+        fixture.inbox.record(.deleted(workspace: path, batch: nil))
+        #expect(try point(fixture, of: forgotten).taken == nil)
+        #expect(try point(fixture, of: forgotten).released == nil)
+    }
+
+    @Test("Another workspace's Delete leaves the point, and one in the backlog has no workspace to lose")
+    func otherDeleteLeavesPoint() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let (report, path) = try await takenReport(fixture)
+        fixture.inbox.record(.deleted(workspace: path + "-other", batch: UUID()))
+        #expect(try point(fixture, of: report).taken != nil)
+
+        let inBacklog = InboxPlanPoint.Taken(project: "project", backlogTask: 1)
+        let plan = [InboxPlanPoint(title: "Fix", taken: inBacklog)]
+        let item = try fixture.item(.report(plan: plan, startedTasks: []))
+        await fixture.inbox.reload()
+        fixture.inbox.record(.deleted(workspace: path, batch: UUID()))
+        #expect(try point(fixture, of: item.id).taken == inBacklog)
+    }
+
+    @Test("A merged workspace's Delete frees nothing; a merge taken back does")
+    func mergedKeepsPoint() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let (report, path) = try await takenReport(fixture)
+
+        fixture.inbox.record(.merged(workspace: path, commit: "abc", at: Date()))
+        fixture.inbox.record(.deleted(workspace: path, batch: UUID()))
+        #expect(try point(fixture, of: report).taken?.isMerged == true)
+        #expect(try point(fixture, of: report).released == nil)
+
+        fixture.inbox.record(.mergeUndone(workspace: path))
+        #expect(try point(fixture, of: report).taken?.isMerged == false)
+        fixture.inbox.record(.deleted(workspace: path, batch: nil))
+        #expect(try point(fixture, of: report).taken == nil)
+
+        let (intoParent, _) = try await takenReport(fixture)
+        let parent = BacklogWorkspace(path: path + "-parent", branch: "parent")
+        fixture.inbox.record(.mergedIntoParent(workspace: path, parent: parent))
+        fixture.inbox.record(.deleted(workspace: path, batch: nil))
+        #expect(try point(fixture, of: intoParent).taken?.isMerged == true)
+    }
+
+    @Test("An event that comes before the items are read waits for them")
+    func eventWaitsForItems() async throws {
+        let fixture = try AutomationsFixture()
+        let path = fixture.base.appending(path: "worktrees/ws-1", directoryHint: .isDirectory)
+        let taken = InboxPlanPoint.Taken(
+            project: "project",
+            workspacePath: path.path(percentEncoded: false),
+            projectPath: fixture.harness.root.path(percentEncoded: false)
+        )
+        let plan = [InboxPlanPoint(title: "Fix the 500", taken: taken)]
+        let report = try fixture.item(.report(plan: plan, startedTasks: []))
+        fixture.inbox.record(.deleted(workspace: PathKey.normalized(path), batch: nil))
+        await fixture.inbox.reload()
+        #expect(try point(fixture, of: report.id).taken == nil)
+    }
+
+    @Test("A point written before merges and releases were kept reads as not merged and not released")
+    func oldPointDecodes() throws {
+        let json = #"""
+            {"title":"Fix",
+             "taken":{"project":"billing","workspace":"ws-1","workspacePath":"/w/ws-1/","projectPath":"/p/"}}
+            """#
+        let point = try JSONDecoder().decode(InboxPlanPoint.self, from: Data(json.utf8))
+        #expect(point.taken?.workspace == "ws-1")
+        #expect(point.taken?.isMerged == false)
+        #expect(point.released == nil)
+    }
+
     @Test("A problem goes to the agent and the backlog as its title and detail, like any point")
     func problemTakesTitleAndDetail() async throws {
         let fixture = try AutomationsFixture()

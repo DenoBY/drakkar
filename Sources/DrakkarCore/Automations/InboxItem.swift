@@ -20,25 +20,57 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
         package var backlogTask: Int?
         /// Root folder of the project it went to.
         package var projectPath: String?
+        /// True once the workspace is merged: the work is done, so deleting the workspace frees nothing.
+        package var isMerged: Bool
+
+        private enum CodingKeys: String, CodingKey {
+            case project, workspace, workspacePath, backlogTask, projectPath, isMerged
+        }
 
         package init(
             project: String,
             workspace: String? = nil,
             workspacePath: String? = nil,
             backlogTask: Int? = nil,
-            projectPath: String? = nil
+            projectPath: String? = nil,
+            isMerged: Bool = false
         ) {
             self.project = project
             self.workspace = workspace
             self.workspacePath = workspacePath
             self.backlogTask = backlogTask
             self.projectPath = projectPath
+            self.isMerged = isMerged
+        }
+
+        package init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            project = try container.decode(String.self, forKey: .project)
+            workspace = try container.decodeIfPresent(String.self, forKey: .workspace)
+            workspacePath = try container.decodeIfPresent(String.self, forKey: .workspacePath)
+            backlogTask = try container.decodeIfPresent(Int.self, forKey: .backlogTask)
+            projectPath = try container.decodeIfPresent(String.self, forKey: .projectPath)
+            isMerged = try container.decodeIfPresent(Bool.self, forKey: .isMerged) ?? false
+        }
+    }
+
+    /// What the Delete of a point's workspace freed, while that Delete can be undone.
+    package struct Released: Sendable, Hashable, Codable {
+        /// The trash batch of the Delete.
+        package var batch: UUID
+        /// What comes back with its Undo.
+        package var taken: Taken
+
+        package init(batch: UUID, taken: Taken) {
+            self.batch = batch
+            self.taken = taken
         }
     }
 
     package var title: String
     package var detail: String?
     package var taken: Taken?
+    package var released: Released?
     /// The project the agent thinks this is for, by name: only a label, it never picks a project by itself.
     package var suggestedProject: String?
     /// The repositories of a folder of several the point touches, by name.
@@ -54,7 +86,7 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
     package var solution: String?
 
     private enum CodingKeys: String, CodingKey {
-        case title, detail, taken, repositories, group, severity, tag, summary, solution
+        case title, detail, taken, released, repositories, group, severity, tag, summary, solution
         case suggestedProject = "suggested_project"
     }
 
@@ -62,6 +94,7 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
         title: String,
         detail: String? = nil,
         taken: Taken? = nil,
+        released: Released? = nil,
         suggestedProject: String? = nil,
         repositories: [String] = [],
         group: String? = nil,
@@ -73,6 +106,7 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
         self.title = title
         self.detail = detail
         self.taken = taken
+        self.released = released
         self.suggestedProject = suggestedProject
         self.repositories = repositories
         self.group = group
@@ -87,6 +121,8 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
         title = try container.decode(String.self, forKey: .title)
         detail = try container.decodeIfPresent(String.self, forKey: .detail)
         taken = try container.decodeIfPresent(Taken.self, forKey: .taken)
+        // A release this Drakkar cannot read costs only its Undo, not the report.
+        released = (try? container.decodeIfPresent(Released.self, forKey: .released)) ?? nil
         suggestedProject = try container.decodeIfPresent(String.self, forKey: .suggestedProject)
         repositories = try container.decodeIfPresent([String].self, forKey: .repositories) ?? []
         group = try container.decodeIfPresent(String.self, forKey: .group)
@@ -106,6 +142,34 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
     /// True when the problem can't wait; one with no ``severity`` can.
     package var isUrgent: Bool {
         severity == .urgent
+    }
+
+    /// Moves the point as an event of its workspace or of a Delete says.
+    ///
+    /// - Parameters:
+    ///   - event: What happened.
+    ///   - pathKey: Normalizes a folder's path the way the event's paths are.
+    package mutating func apply(_ event: BacklogEvent, pathKey: (String) -> String) {
+        let workspace = taken?.workspacePath.map(pathKey)
+        switch event {
+        case .merged(let path, _, _) where path == workspace:
+            taken?.isMerged = true
+        case .mergedIntoParent(let path, _) where path == workspace:
+            taken?.isMerged = true
+        case .mergeUndone(let path) where path == workspace:
+            taken?.isMerged = false
+        case .deleted(let path, let batch) where path == workspace && taken?.isMerged == false:
+            released = batch.flatMap { batch in taken.map { Released(batch: batch, taken: $0) } }
+            taken = nil
+        case .deletionUndone(let batch) where released?.batch == batch:
+            // Taken again meanwhile: the new owner stays.
+            if taken == nil { taken = released?.taken }
+            released = nil
+        case .batchPurged(let batch) where released?.batch == batch:
+            released = nil
+        default:
+            break
+        }
     }
 
     /// The analysis to read, `nil` when there is none.
@@ -295,6 +359,22 @@ package struct InboxItem: Sendable, Hashable, Codable {
     /// The points of a report's plan; none for any other kind.
     package var planPoints: [InboxPlanPoint] {
         if case .report(let plan, _) = kind { plan } else { [] }
+    }
+
+    /// Moves the points of a report as an event of a workspace or of a Delete says.
+    ///
+    /// - Parameters:
+    ///   - event: What happened.
+    ///   - pathKey: Normalizes a folder's path the way the event's paths are.
+    /// - Returns: True when a point changed.
+    @discardableResult
+    package mutating func apply(_ event: BacklogEvent, pathKey: (String) -> String) -> Bool {
+        guard case .report(var plan, let started) = kind else { return false }
+        let before = plan
+        for index in plan.indices { plan[index].apply(event, pathKey: pathKey) }
+        guard plan != before else { return false }
+        kind = .report(plan: plan, startedTasks: started)
+        return true
     }
 
     package init(

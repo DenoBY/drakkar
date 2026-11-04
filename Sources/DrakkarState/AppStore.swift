@@ -282,7 +282,10 @@ package final class AppStore {
         inbox.app = self
         inboxPanes.app = self
         trash.onPurge = { [weak self] result in self?.notePurge(result) }
-        trash.onBatchGone = { [weak self] batch in self?.noteBatchPurgedInBacklogs(batch) }
+        trash.onBatchGone = { [weak self] batch in
+            self?.noteBatchPurgedInBacklogs(batch)
+            self?.inbox.record(.batchPurged(batch))
+        }
         connectNoticeCenter()
     }
 

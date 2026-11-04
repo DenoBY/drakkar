@@ -117,6 +117,30 @@ struct AutomationsFixture {
         let project = root ?? base.appending(path: "project", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
         let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
+        let services = try Self.services(
+            base: base,
+            support: support,
+            ownsJob: ownsJob,
+            processes: processes,
+            control: control,
+            keychain: keychain
+        )
+        self.base = base
+        self.support = support
+        harness = Harness(repository: repository, root: project, automations: services)
+    }
+
+    /// Automation services over the data folder `support`, with a job that is only pretended.
+    ///
+    /// - Throws: What making the trash's folder throws.
+    static func services(
+        base: URL,
+        support: AppSupportFolder,
+        ownsJob: Bool = false,
+        processes: RecordingProcesses = RecordingProcesses(),
+        control: FakeJobControl = FakeJobControl(),
+        keychain: MemoryKeychain = MemoryKeychain()
+    ) throws -> AutomationServices {
         let trash = base.appending(path: "Trash", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
         let agent = AutomationLaunchAgent(
@@ -125,7 +149,7 @@ struct AutomationsFixture {
             program: "/Applications/Drakkar.app/Contents/MacOS/Drakkar",
             control: control
         )
-        let services = AutomationServices(
+        return AutomationServices(
             folder: support,
             store: FileAutomationStore(
                 folder: support,
@@ -151,9 +175,6 @@ struct AutomationsFixture {
             processes: processes,
             home: base
         )
-        self.base = base
-        self.support = support
-        harness = Harness(repository: repository, root: project, automations: services)
     }
 
     var app: AppStore { harness.store }

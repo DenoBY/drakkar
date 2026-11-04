@@ -724,7 +724,7 @@ extension ProjectStore {
             close(tab, answer: .stop)
         }
         if workspaces.contains(where: { $0 === copy }) {
-            recordInBacklog(.deleted(workspace: key, batch: nil))
+            noteWorkspaceDeleted(at: key, batch: nil, wasMerged: copy.isMerged)
             workspaces.removeAll { $0 === copy }
             forgetWorkspaceState(at: copy.path)
             rebuildWorkspaceTree()

@@ -375,7 +375,7 @@ extension AppStore {
         }
         let sharesOld = agents.contains { $0 !== pane && $0.sessionID == old }
         for project in projects {
-            project.recordInBacklog(.sessionMoved(pane: pane.id, from: sharesOld ? nil : old, to: session))
+            project.recordWorkspaceEvent(.sessionMoved(pane: pane.id, from: sharesOld ? nil : old, to: session))
             for workspace in project.workspaces where workspace.createdBy == .agent {
                 let named = workspace.requester
                 let follows =

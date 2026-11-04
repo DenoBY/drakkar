@@ -727,6 +727,7 @@ extension ReviewStore {
         // while git lists the workspace's marker.
         let base = mergeTarget(of: workspace).branch
         let verifiedIn = snapshot.forcesVerifiedTip(choice) ? base : nil
+        let wasMerged = workspace.isMerged || mergedInto != nil
         let keys = Set(snapshot.members.map { PathKey.normalized($0.path) })
         // An agent's Delete has no dialog that agreed to stop one: read right before the tabs retire and
         // their agents end, as a prompt typed since the checks would start a turn there.
@@ -760,7 +761,7 @@ extension ReviewStore {
         )
         if gone {
             let undo = project.app?.trash.holds(batch) == true ? batch : nil
-            project.recordInBacklog(.deleted(workspace: PathKey.normalized(workspace.path), batch: undo))
+            project.noteWorkspaceDeleted(at: PathKey.normalized(workspace.path), batch: undo, wasMerged: wasMerged)
         }
         // A folder that stayed keeps its agents, stopped.
         project.app?.restoreRetiredTabs(batch: batch, in: snapshot.members.map(\.path))
