@@ -1006,8 +1006,10 @@ struct WorktreeManagerTests {
     @Test("Cancelling during setup stops the command with its process group and still returns the workspace")
     func setupCancelled() async throws {
         var project = try await project()
-        // The child in the background stands for a dev server the shell started.
-        project.preferences.setupCommand = "(sleep 2; touch late) & touch started; sleep 60"
+        // The child in the background stands for a dev server the shell started. It acts only once told to,
+        // so however long a loaded machine takes to cancel, only a child still alive can write `late`.
+        project.preferences.setupCommand =
+            "(while [ ! -e go ]; do sleep 0.1; done; touch late) & touch started; sleep 60"
         let (url, layout, preferences) = (project.url, project.layout, project.preferences)
         let reported = Mutex<String?>(nil)
         let report: @Sendable (String) -> Void = { command in reported.withLock { $0 = command } }
@@ -1037,6 +1039,7 @@ struct WorktreeManagerTests {
         #expect(created.workspace.name == "ws-1")
         #expect(ContinuousClock.now - cancelled < .seconds(30))
         #expect(reported.withLock { $0 } == project.preferences.setupCommand)
+        #expect(FileManager.default.createFile(atPath: folder.appending(path: "go").path(), contents: nil))
         try await Task.sleep(for: .seconds(3))
         #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "late").path()))
     }
