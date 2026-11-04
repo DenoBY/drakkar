@@ -61,7 +61,11 @@ package final class WindowCoordinator {
             if isShown { inbox.screenOpened() } else { inbox.screenClosed() }
         }
         guard inbox.itemToShow != nil else { return }
-        if let project = frontmostController?.project ?? store.windows.first?.selectedProject {
+        // A controller outlives its window for a moment: the project it shows may be closed already.
+        let front = frontmostController?.project.flatMap { project in
+            store.windows.contains { $0.selectedProject === project } ? project : nil
+        }
+        if let project = front ?? store.windows.first?.selectedProject {
             store.select(project)
             project.openInbox()
             inbox.showHandled()
