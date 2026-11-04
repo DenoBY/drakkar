@@ -95,6 +95,7 @@ package enum MarkdownStylesheet {
         return """
             :root { color-scheme: dark; }
             html, body { margin: 0; padding: 0; background: \(Color.surfaceTerminal.css); }
+            html { overscroll-behavior: none; }
             body { font-family: \(sans); \(Text.mdBody.css) color: \(Color.textBody.css);
               -webkit-font-smoothing: antialiased; overflow-wrap: break-word; }
             ::selection { background: \(Color.diffSelection.css); }

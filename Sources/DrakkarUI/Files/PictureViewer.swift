@@ -225,6 +225,7 @@ final class PictureViewer: FlippedView {
         if let inner = view.documentView?.enclosingScrollView {
             inner.verticalScroller = ChromeScroller()
             inner.horizontalScroller = ChromeScroller()
+            inner.stopsAtEnds()
             inner.contentView.postsBoundsChangedNotifications = true
             NotificationCenter.default.addObserver(
                 self,

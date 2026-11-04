@@ -729,8 +729,6 @@ package final class DiffView: NSView {
         let natural = content.columns.documentWidth(longestLine: maxColumns, metrics: metrics, visibleWidth: room)
         let width = natural > room ? natural + rightOverlays : clip.width
         let height = max(clip.height, content.layout.totalHeight)
-        // A document that fits must not slide sideways under a trackpad swipe either.
-        scrollView.horizontalScrollElasticity = width > clip.width ? .automatic : .none
         if content.frame.size != NSSize(width: width, height: height) {
             content.setFrameSize(NSSize(width: width, height: height))
         }

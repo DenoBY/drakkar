@@ -141,6 +141,7 @@ package class ChromeScrollView: NSScrollView {
         horizontalScroller = ChromeScroller()
         // The scrollers hide themselves by what they have to scroll; AppKit's hiding would flip with the strips.
         autohidesScrollers = false
+        stopsAtEnds()
         // AppKit's background view grows past the frame by what the clip view gives up.
         clipsToBounds = true
     }
@@ -148,6 +149,14 @@ package class ChromeScrollView: NSScrollView {
     @available(*, unavailable)
     package required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+}
+
+extension NSScrollView {
+    /// Stops the content dead at its ends: it does not stretch past them and spring back.
+    package func stopsAtEnds() {
+        verticalScrollElasticity = .none
+        horizontalScrollElasticity = .none
     }
 }
 

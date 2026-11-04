@@ -32,7 +32,6 @@ struct FlowFieldsSplit<Fields: View, Note: View, Part: View>: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .chromeScrollers()
                 }
-                .scrollBounceBehavior(.basedOnSize)
                 .environment(\.liftsSettingsLists, true)
                 note
             }

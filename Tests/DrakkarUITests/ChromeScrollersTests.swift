@@ -30,4 +30,35 @@ struct ChromeScrollersTests {
         hosting.layoutSubtreeIfNeeded()
         #expect(scroll.verticalScroller is ChromeScroller)
     }
+
+    @Test(
+        "A SwiftUI scroll view stops dead at its ends, also after an update, with or without the app's scrollers",
+        arguments: [true, false]
+    )
+    func stopsAtEnds(chrome: Bool) throws {
+        func view(height: CGFloat) -> AnyView {
+            let content = Color.clear.frame(height: 2000)
+            return AnyView(
+                ScrollView {
+                    if chrome { content.chromeScrollers() } else { content.stopsScrollAtEnds() }
+                }
+                .scrollBounceBehavior(.always)
+                .frame(width: 300, height: height)
+            )
+        }
+        let hosting = NSHostingView(rootView: view(height: 200))
+        hosting.frame = NSRect(x: 0, y: 0, width: 300, height: 200)
+        let window = OffscreenWindow(size: hosting.frame.size)
+        window.contentView = hosting
+        hosting.layoutSubtreeIfNeeded()
+
+        let scroll = try #require(descendants(of: hosting).compactMap { $0 as? NSScrollView }.first)
+        #expect(scroll.verticalScrollElasticity == .none)
+        #expect(scroll.horizontalScrollElasticity == .none)
+        #expect((scroll.verticalScroller is ChromeScroller) == chrome)
+
+        hosting.rootView = view(height: 150)
+        hosting.layoutSubtreeIfNeeded()
+        #expect(scroll.verticalScrollElasticity == .none)
+    }
 }

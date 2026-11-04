@@ -542,7 +542,6 @@ package final class DialogView: Surface {
         // Half a point of slack: heights measured at fractional widths round differently.
         let scrolls = needed > frame.height + 0.5
         footerLine.isHidden = !scrolls
-        bodyScroll.verticalScrollElasticity = scrolls ? .allowed : .none
         bodyDocument.frame = NSRect(
             x: 0,
             y: 0,

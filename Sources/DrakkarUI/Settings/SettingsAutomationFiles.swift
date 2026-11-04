@@ -89,6 +89,7 @@ private struct AutomationFilePart: View {
                         }
                     }
                     .frame(height: FlowsSettingsMetrics.tabsHeight)
+                    .stopsScrollAtEnds()
                 }
                 // The open tab stays in sight, whichever way it was opened.
                 .onChange(of: current) { _, path in scroller.scrollTo(path) }

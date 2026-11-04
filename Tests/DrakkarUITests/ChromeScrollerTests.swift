@@ -8,6 +8,13 @@ import Testing
 @MainActor
 @Suite("The app's scroller lies over the content and shows as over a terminal")
 struct ChromeScrollerTests {
+    @Test("The app's scroll view stops dead at its ends, whatever the document's size")
+    func stopsAtEnds() {
+        let (scroll, _) = makeScroll(document: NSSize(width: 900, height: 2000), horizontal: true)
+        #expect(scroll.verticalScrollElasticity == .none)
+        #expect(scroll.horizontalScrollElasticity == .none)
+    }
+
     private func makeScroll(
         document: NSSize,
         horizontal: Bool = false,

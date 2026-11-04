@@ -141,12 +141,10 @@ func horizontalScrolling() throws {
     let clip = scrollView.contentView
     #expect(clip.bounds.width == scrollView.frame.width)
     #expect(scrollView.documentView?.frame.width == clip.bounds.width)
-    #expect(scrollView.horizontalScrollElasticity == .none)
 
     lines[10] = String(repeating: "x", count: 200)
     view.document = DiffDocument(diff: GitParser.unifiedDiff(text)[0], newFileLines: lines)
     #expect((scrollView.documentView?.frame.width ?? 0) > clip.bounds.width)
-    #expect(scrollView.horizontalScrollElasticity == .automatic)
 }
 
 @Test("The change map shows only in Whole file and Final; in Changes its width goes to the code")
