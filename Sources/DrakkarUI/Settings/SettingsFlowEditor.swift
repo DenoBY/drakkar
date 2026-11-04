@@ -93,6 +93,18 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
     /// The text before the last save, which the page may still pass until the store reloads.
     private var replaced: String?
     private var wasEmpty: Bool?
+    /// What the top of the view showed when the width last changed, until the text scrolls or changes.
+    private var wrapAnchor: WrapAnchor?
+
+    /// A character on the top row in sight: it stays there as the lines wrap anew at another width.
+    private struct WrapAnchor {
+        let offset: Int
+        /// How far the view's top is below the top of the character's row.
+        let depth: CGFloat
+        /// Where the view's top stood, to tell a scroll since: a row's first character changes with the width,
+        /// and taking a new one on each step of a resize would creep up the text.
+        let top: CGFloat
+    }
 
     init() {
         scroll.drawsBackground = true
@@ -176,8 +188,30 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
             height: content.height
         )
         textView.minSize = visible
+        let anchor = textView.frame.width == visible.width ? nil : anchorAtTop
         keepCodeView(at: NSSize(width: visible.width, height: textView.frame.height))
         keepCodeView(at: NSSize(width: visible.width, height: max(wholeTextHeight ?? 0, visible.height)))
+        if let anchor { scroll(to: anchor) }
+    }
+
+    /// The anchor for the text in sight now; `nil` at the start of the text, which stays there anyway.
+    private var anchorAtTop: WrapAnchor? {
+        let top = scroll.contentView.bounds.minY
+        guard textView.frame.width > 0, top > 0 else { return nil }
+        if let wrapAnchor, wrapAnchor.top == top { return wrapAnchor }
+        guard let offset = textView.rowStart(at: top),
+            let row = textView.rects(for: NSRange(location: offset, length: 1)).first
+        else { return nil }
+        return WrapAnchor(offset: offset, depth: top - row.minY, top: top)
+    }
+
+    private func scroll(to anchor: WrapAnchor) {
+        guard let row = textView.rects(for: NSRange(location: anchor.offset, length: 1)).first else { return }
+        let clip = scroll.contentView
+        let wanted = NSRect(origin: NSPoint(x: clip.bounds.minX, y: row.minY + anchor.depth), size: clip.bounds.size)
+        clip.scroll(to: clip.constrainBoundsRect(wanted).origin)
+        scroll.reflectScrolledClipView(clip)
+        wrapAnchor = WrapAnchor(offset: anchor.offset, depth: anchor.depth, top: clip.bounds.minY)
     }
 
     private func keepCodeView(at size: NSSize) {
@@ -197,6 +231,7 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
     }
 
     private func textChanged() {
+        wrapAnchor = nil
         lines.rebuild(textView.string)
         gutter.lines = lines
         let isEmpty = textView.string.isEmpty

@@ -360,7 +360,7 @@ enum AutomationsSettingsScenario {
     }()
 
     /// The editor is as tall as its wrapped lines at once, and neither the scroller nor the wheel changes that or
-    /// moves the text past what they ask.
+    /// moves the text past what they ask; a new width keeps the text at the top in place.
     private static func scrollLongPrompt(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
         try await s.step("Another program writes a long PROMPT.md", within: .seconds(30)) {
             try longPrompt.write(to: folder.appending(path: "PROMPT.md"), atomically: true, encoding: .utf8)
@@ -418,6 +418,37 @@ enum AutomationsSettingsScenario {
                 top -= 30
             }
         }
+
+        let rowHeight = try s.found(editor.defaultParagraphStyle, "the line’s style").minimumLineHeight
+        let shownFirst = try s.found(rowStart(of: editor), "the top row")
+        let width = editor.frame.width
+        let wide = settings.contentLayoutRect.size
+        try await s.step("Narrow the window") {
+            settings.setContentSize(NSSize(width: wide.width - 80, height: wide.height))
+        } expect: {
+            try s.check(editor.frame.width < width, "the text narrower than \(width)", got: "\(editor.frame.width)")
+            let screen = editor.firstRect(forCharacterRange: NSRange(location: shownFirst, length: 1), actualRange: nil)
+            let place = editor.convert(settings.convertFromScreen(screen), from: nil).minY
+            let top = scroll.contentView.bounds.minY
+            try s.check(abs(place - top) < rowHeight, "the same text at the top, at \(top)", got: "at \(place)")
+        }
+        try await s.step("Widen the window back") {
+            settings.setContentSize(wide)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(editor.frame.width, width, "the text’s width")
+            try ScenarioCheckFailure.requireEqual(rowStart(of: editor), shownFirst, "the first character in sight")
+        }
+    }
+
+    /// The offset of the first character of the top row in sight of `editor`.
+    private static func rowStart(of editor: NSTextView) -> Int? {
+        guard let layout = editor.textLayoutManager, let content = layout.textContentManager else { return nil }
+        let top = editor.visibleRect.minY
+        guard let fragment = layout.textLayoutFragment(for: CGPoint(x: 0, y: top)) else { return nil }
+        let below = top - fragment.layoutFragmentFrame.minY
+        let row = fragment.textLineFragments.first { $0.typographicBounds.maxY > below }
+        let start = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
+        return row.map { start + $0.characterRange.location }
     }
 
     private static func changeMode(_ s: ScenarioContext, settings: NSWindow) async throws {

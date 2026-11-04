@@ -91,6 +91,22 @@ struct FlowCodeEditorScrollTests {
             return found
         }
 
+        /// The first character of the top row in sight.
+        var topCharacter: Int {
+            get throws { try #require(text.rowStart(at: top)) }
+        }
+
+        /// How far the view's top is below the top of the row of the character at `offset`.
+        func depth(of offset: Int) throws -> CGFloat {
+            top - (try #require(text.rects(for: NSRange(location: offset, length: 1)).first)).minY
+        }
+
+        func resize(by delta: CGFloat) throws {
+            let host = try #require(window.contentView)
+            host.setFrameSize(NSSize(width: host.frame.width + delta, height: host.frame.height))
+            settle()
+        }
+
         func settle() {
             Bench.settle(window)
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.01))
@@ -205,6 +221,46 @@ struct FlowCodeEditorScrollTests {
         rig.settle()
         #expect(rig.text.frame.height == rig.laidOutHeight)
         rig.expectStillText(scrolling: -30, times: 60)
+    }
+
+    @Test("A new width keeps the text at the top of the view in place")
+    func newWidthKeepsTopText() throws {
+        let rig = try Rig()
+        defer { rig.window.close() }
+        rig.scroll(by: 4010)
+        let top = try rig.topCharacter
+        let depth = try rig.depth(of: top)
+        #expect((0..<FilesMetrics.codeLineHeight).contains(depth))
+        try rig.resize(by: -40)
+        #expect(abs(try rig.depth(of: top) - depth) < 0.5)
+    }
+
+    @Test("A resize in small steps and back brings the same text to the same place")
+    func resizeAndBack() throws {
+        let rig = try Rig()
+        defer { rig.window.close() }
+        rig.scroll(by: 4000)
+        let top = try rig.topCharacter
+        let depth = try rig.depth(of: top)
+        for _ in 0..<10 {
+            try rig.resize(by: -4)
+            #expect(abs(try rig.depth(of: top) - depth) < 0.5)
+        }
+        for _ in 0..<10 { try rig.resize(by: 4) }
+        #expect(rig.top == 4000)
+        #expect(try rig.topCharacter == top)
+    }
+
+    @Test("A new width leaves the text at its start, and at its end when it gets shorter")
+    func newWidthAtTheEnds() throws {
+        let rig = try Rig()
+        defer { rig.window.close() }
+        try rig.resize(by: -40)
+        #expect(rig.top == 0)
+        rig.scroller.move(to: 1)
+        rig.settle()
+        try rig.resize(by: 40)
+        #expect(rig.top == rig.travel)
     }
 
     @Test("Typing and Undo keep the view at the text's height, and the text still")

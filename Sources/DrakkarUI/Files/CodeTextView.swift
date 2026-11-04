@@ -269,6 +269,19 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         return rects
     }
 
+    /// The text offset of the first character of the row at `y` in view coordinates, a wrapped line having many.
+    func rowStart(at y: CGFloat) -> Int? {
+        let y = y - textContainerOrigin.y
+        guard let layout = textLayoutManager, let content = layout.textContentManager,
+            let fragment = layout.textLayoutFragment(for: CGPoint(x: 0, y: y))
+        else { return nil }
+        let below = y - fragment.layoutFragmentFrame.minY
+        let rows = fragment.textLineFragments
+        guard let row = rows.first(where: { $0.typographicBounds.maxY > below }) ?? rows.last else { return nil }
+        let start = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
+        return start + row.characterRange.location
+    }
+
     /// The line band at a text offset: full width, one line high.
     func lineBand(at offset: Int) -> NSRect? {
         guard let layout = textLayoutManager, let content = layout.textContentManager else { return nil }
