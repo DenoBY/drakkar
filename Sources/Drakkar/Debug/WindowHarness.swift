@@ -9,46 +9,44 @@ import Synchronization
 
 /// The project window on made-up projects, in the states listed below, for comparing screenshots.
 ///
-/// Run with `DRAKKAR_HARNESS=window`, `DRAKKAR_DEMO_ROOT=<folder for the demo projects>`,
-/// `DRAKKAR_FAKE_CLAUDE=<script standing in for claude>` and `DRAKKAR_HARNESS_STATE=<state>`:
-/// main, close, closepane (Close the pane? over a shell running `npm run dev`), closepane-live (⌘W
-/// on real shells, see `closeLivePanes`), closetab, closetab-two, closeothers (see `askToCloseTabs`), ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken, nwname,
-/// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, multi, multi-nw, multi-add, multi-added,
-/// multi-branch, multi-log, multi-runsetup, multi-setupfailed (a folder of several repositories, see
-/// `multiRepo(in:)`), gitlog,
-/// gitlog-sessions, gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
-/// picker-long, notices, notices-history (the history open under the bell: missed rows with rings, a joined
-/// ×2, an Undo with its time left, the lost hook server pinned on top), tabdrag (the main checkout's claude tab dragged over a shell tab), ctxpane,
-/// movetab, moveto, dragstart, dragnew, dragtab, dragother, dropleft, dropswap, drophover, dropopened,
-/// worktrees (agents' copies, a missing workspace and EXTERNAL, closed),
-/// worktrees-open (the same, every group open), worktrees-many (thirty copies under docs-update, two of
-/// them with work; main holds one tab of claude and a shell, docs-update two tabs), worktrees-cleanup
-/// (the same with Clean up's confirmation open), wssettings, wssettings-oneline (a one-line setup), wssettings-repo, wssettings-agent (claude saved
-/// setup, teardown and the copy list with `save_workspace_settings` while the sheet was open: the box
-/// with Allow), wssettings-visible (wssettings with a `CLAUDE.local.md` git neither tracks nor ignores:
-/// Ignore on this Mac), wssettings-project (the settings in `.drakkar/workspace.json`), wssettings-moveback (the same
-/// with This Mac pressed: Move settings back to this Mac?), setupquestion (⌘N in a project never set up
-/// with an ignored `vendor/`: Set up workspaces for drakkar?), notices-wssetup (claude's
-/// `create_workspaces` in that project, then its `save_workspace_settings`: both notices), runsetup,
-/// runsetup-full (the same with a full setup in the file), setupskipped, setupfailed, wssettings-full
-/// (wssettings with a full setup), fullsetup-menu (ring-buffer's row menu with Run full setup),
-/// fullsetup-menu-off (ws-4's after its setup failed: Run full setup off, "setup failed"),
-/// fullsetup-menu-stop (ring-buffer's while its full setup runs: Stop full setup), fullsetupfailed
-/// (ring-buffer's full setup exited with 1: the strip under its claude), synced (Workspace settings of a project that keeps `CLAUDE.md` and `.claude/` out
-/// of git, with a copied `Vendor/`), synced-docs (the same with `docs/` synced), synced-notignored (the same
-/// with `notes/`, which git sees, copied: Ignore on this Mac under it), synced-add (both presets removed, the menu of Add file
-/// or folder open), synced-project (the list in `.drakkar/workspace.json`, read-only), shareddb-dialog and shareddb-strip (a `.env` that names a database, no setup),
-/// rowmenu (docs-update's tab closed, its row clicked: sessions to continue) and rowmenu-main (the
-/// main checkout's tabs closed, its row clicked: no sessions), context (status line updates: ring-buffer's
-/// claude at 81% of its context, fix-reattach's at 58%, docs-update's at 7%), notstarted (fix-reattach's
-/// shell marked as refused by libghostty once its terminal is up), tabs-many (eleven tabs and nine
-/// projects that do not fit, fix-reattach active, the ▾ list of the tabs open), tabs-many-projects (the
-/// same with the ▾ list of the projects open), tabs-many-closed (the same with no list open), terminal-find
-/// (⌘F in fix-reattach's shell after long output) and terminal-scroller (the same shell, the pointer over
-/// its scroller), tabrows (main's tabs listed: its first claude at 81% waiting on one agent, a claude at 53%
-/// working and a shell), for the narrow sidebars of `DRAKKAR_HARNESS_SIDEBAR`, tabrows-copies (the same with the
-/// first claude's copies open under its tab, one of them +327 −31).
-/// `DRAKKAR_HARNESS_SIDEBAR=<points>` sets the sidebar's width.
+/// Run with `DRAKKAR_HARNESS=window`, `DRAKKAR_DEMO_ROOT=<folder for the demo projects>`, `DRAKKAR_FAKE_CLAUDE=<script
+/// standing in for claude>` and `DRAKKAR_HARNESS_STATE=<state>`: main, inbox (the Inbox with its sample results),
+/// close, closepane (Close the pane? over a shell
+/// running `npm run dev`), closepane-live (⌘W on real shells, see `closeLivePanes`), closetab, closetab-two,
+/// closeothers (see `askToCloseTabs`), ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken,
+/// nwname, created, exited, notfound, wserror, nogit, nogit-init, firstcommit, multi, multi-nw, multi-add, multi-added,
+/// multi-branch, multi-log, multi-runsetup, multi-setupfailed (a folder of several repositories, see `multiRepo(in:)`),
+/// gitlog, gitlog-sessions, gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search,
+/// picker-empty, picker-long, notices, notices-history (the history open under the bell: missed rows with rings, a
+/// joined ×2, an Undo with its time left, the lost hook server pinned on top), tabdrag (the main checkout's claude tab
+/// dragged over a shell tab), ctxpane, movetab, moveto, dragstart, dragnew, dragtab, dragother, dropleft, dropswap,
+/// drophover, dropopened, worktrees (agents' copies, a missing workspace and EXTERNAL, closed), worktrees-open (the
+/// same, every group open), worktrees-many (thirty copies under docs-update, two of them with work; main holds one tab
+/// of claude and a shell, docs-update two tabs), worktrees-cleanup (the same with Clean up's confirmation open),
+/// wssettings, wssettings-oneline (a one-line setup), wssettings-repo, wssettings-agent (claude saved setup, teardown
+/// and the copy list with `save_workspace_settings` while the sheet was open: the box with Allow), wssettings-visible
+/// (wssettings with a `CLAUDE.local.md` git neither tracks nor ignores: Ignore on this Mac), wssettings-project (the
+/// settings in `.drakkar/workspace/workspace.json`), wssettings-moveback (the same with This Mac pressed: Move settings
+/// back to this Mac?), setupquestion (⌘N in a project never set up with an ignored `vendor/`: Set up workspaces for
+/// drakkar?), notices-wssetup (claude's `create_workspaces` in that project, then its `save_workspace_settings`: both
+/// notices), runsetup, runsetup-full (the same with a full setup in the file), setupskipped, setupfailed,
+/// wssettings-full (wssettings with a full setup), fullsetup-menu (ring-buffer's row menu with Run full setup),
+/// fullsetup-menu-off (ws-4's after its setup failed: Run full setup off, "setup failed"), fullsetup-menu-stop
+/// (ring-buffer's while its full setup runs: Stop full setup), fullsetupfailed (ring-buffer's full setup exited with 1:
+/// the strip under its claude), synced (Workspace settings of a project that keeps `CLAUDE.md` and `.claude/` out of
+/// git, with a copied `Vendor/`), synced-docs (the same with `docs/` synced), synced-notignored (the same with
+/// `notes/`, which git sees, copied: Ignore on this Mac under it), synced-add (both presets removed, the menu of Add
+/// file or folder open), synced-project (the list in `.drakkar/workspace/workspace.json`, read-only), shareddb-dialog
+/// and shareddb-strip (a `.env` that names a database, no setup), rowmenu (docs-update's tab closed, its row clicked:
+/// sessions to continue) and rowmenu-main (the main checkout's tabs closed, its row clicked: no sessions), context
+/// (status line updates: ring-buffer's claude at 81% of its context, fix-reattach's at 58%, docs-update's at 7%),
+/// notstarted (fix-reattach's shell marked as refused by libghostty once its terminal is up), tabs-many (eleven tabs
+/// and nine projects that do not fit, fix-reattach active, the ▾ list of the tabs open), tabs-many-projects (the same
+/// with the ▾ list of the projects open), tabs-many-closed (the same with no list open), terminal-find (⌘F in
+/// fix-reattach's shell after long output) and terminal-scroller (the same shell, the pointer over its scroller),
+/// tabrows (main's tabs listed: its first claude at 81% waiting on one agent, a claude at 53% working and a shell), for
+/// the narrow sidebars of `DRAKKAR_HARNESS_SIDEBAR`, tabrows-copies (the same with the first claude's copies open under
+/// its tab, one of them +327 −31). `DRAKKAR_HARNESS_SIDEBAR=<points>` sets the sidebar's width.
 @MainActor
 final class WindowHarness {
     private let store: AppStore
@@ -82,7 +80,9 @@ final class WindowHarness {
             backlog: BacklogHarness.storage(for: state),
             losesHookServer: state == "notices-history"
         )
-        store = AppStore(services: demo.services)
+        var services = demo.services
+        if state == "inbox" { services.automations = InboxHarnessServices.make(root: root) }
+        store = AppStore(services: services)
         if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) { store.resizeSidebar(to: width) }
         welcome = WelcomeStore(app: store, finder: DemoFinder(root: root), home: root)
         pool = TerminalPool(app: terminalApp, store: store)
@@ -620,13 +620,9 @@ final class WindowHarness {
 
     /// Closes, renames or shows tabs for a state; false when the state needs something else.
     private func changeTabs(_ state: String, project: ProjectStore) -> Bool {
-        let fix = project.workspaces.first { $0.folderName == "fix-reattach" }
-        let ring = project.workspaces.first { $0.folderName == "ring-buffer" }
         switch state {
-        case "close":
-            if let tab = fix.flatMap(project.tab(for:)) { project.requestClose(tab) }
-        case "rename":
-            if let fix { project.beginRename(.workspace(fix.path)) }
+        case "inbox":
+            InboxHarnessServices.fill(store, project: project)
         case "gitlog", "gitlog-sessions", "gitlog-files", "gitlog-nosidebar":
             project.toggleGitLog()
             showGitLogState(state, project: project)
@@ -635,6 +631,20 @@ final class WindowHarness {
             store.resizeGitLog(to: 480)
             project.toggleGitLog()
             if state == "resized-files" { project.show(.files) }
+        default:
+            return changeWorkspaceTab(state, project: project)
+        }
+        return true
+    }
+
+    private func changeWorkspaceTab(_ state: String, project: ProjectStore) -> Bool {
+        let fix = project.workspaces.first { $0.folderName == "fix-reattach" }
+        let ring = project.workspaces.first { $0.folderName == "ring-buffer" }
+        switch state {
+        case "close":
+            if let tab = fix.flatMap(project.tab(for:)) { project.requestClose(tab) }
+        case "rename":
+            if let fix { project.beginRename(.workspace(fix.path)) }
         case "exited":
             if let tab = ring.flatMap(project.tab(for:)) { project.activate(tab) }
         default:
@@ -828,10 +838,10 @@ final class WindowHarness {
         .contains(state)
     }
 
-    /// The demo project's `.drakkar/workspace.json` and the files its copy list finds.
+    /// The demo project's `.drakkar/workspace/workspace.json` and the files its copy list finds.
     private func prepareWorkspaceFiles() {
         let manager = FileManager.default
-        let config = path("drakkar/.drakkar")
+        let config = path("drakkar/.drakkar/workspace")
         try? manager.removeItem(at: config)
         for name in [".env", ".env.example"] {
             let database = name == ".env" && state.hasPrefix("shareddb")
@@ -929,7 +939,7 @@ final class WindowHarness {
     // MARK: - Full setup
 
     /// The full setup of the demo project: real data from main.
-    private static let fullSetup = "bash .drakkar/db-from-main.sh"
+    private static let fullSetup = "bash .drakkar/workspace/db-from-main.sh"
 
     private static let fullSetupStates: Set<String> = [
         "wssettings-full", "fullsetup-menu", "fullsetup-menu-off", "fullsetup-menu-stop", "fullsetupfailed",
@@ -961,7 +971,8 @@ final class WindowHarness {
             await settle()
             showWorkspaceMenu(of: "ring-buffer", in: window)
         case "fullsetupfailed":
-            let output = "$ bash .drakkar/db-from-main.sh\npg_dump: error: connection to server on socket failed\n"
+            let output =
+                "$ bash .drakkar/workspace/db-from-main.sh\npg_dump: error: connection to server on socket failed\n"
             await demo.setFullSetup(.finished(ProcessResult(status: 1, stdout: Data(output.utf8))), hangs: false)
             if let tab = drakkar.tab(for: ring) { drakkar.activate(tab) }
             await drakkar.runFullSetup(in: ring.path)
@@ -1190,7 +1201,7 @@ final class WindowHarness {
     }
 
     /// "Run this setup?" of a new workspace `auth` of api and web, each set up from its own
-    /// `.drakkar/workspace.json` not approved yet.
+    /// `.drakkar/workspace/workspace.json` not approved yet.
     private func askMultiRepoSetup(_ ivroshe: ProjectStore) async {
         let compose = "docker compose -p $DRAKKAR_WORKSPACE_KEY"
         let files: [(project: String, json: [String: String])] = [
@@ -1204,7 +1215,7 @@ final class WindowHarness {
             ("web", ["setup": "npm ci"]),
         ]
         for (project, settings) in files {
-            let folder = path("\(DemoMultiRepo.rootName)/\(project)/.drakkar")
+            let folder = path("\(DemoMultiRepo.rootName)/\(project)/.drakkar/workspace")
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             FileManager.default.createFile(
                 atPath: folder.appending(path: "workspace.json").path(percentEncoded: false),

@@ -1,0 +1,673 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Observation
+import os
+
+/// The connections as the app sees them, and the one place that changes them.
+///
+/// Reads ``ConnectionsConfig`` afresh on every change; values stay in Keychain and never reach this store's state.
+/// Without ``AutomationServices`` it stays empty and refuses every change.
+@Observable
+package final class ConnectionsStore {
+    /// How long a deleted connection's values stay in Keychain, for its Undo.
+    package static let undoWindow = Notice.actionWindow
+
+    /// Every connection of the file or of what was last allowed, by name, with why the file can't be read.
+    package private(set) var snapshot = ConnectionsSnapshot()
+    /// How talking to each server last went, by connection; `.connecting` while a check runs.
+    package private(set) var statuses: [String: MCPServerStatus] = [:]
+    /// The tools each server last listed; they stay while a later check fails.
+    package private(set) var tools: [String: [MCPTool]] = [:]
+    /// What the user is asked about SSH hosts, by connection.
+    package private(set) var hostQuestions: [String: SSHHostQuestion] = [:]
+    /// The agent that saved what the file holds, by connection, for those that saved it through Drakkar's tools.
+    private(set) var authors: [String: AgentChangeAuthor] = [:]
+
+    @ObservationIgnored weak var app: AppStore?
+    @ObservationIgnored private let services: AutomationServices?
+    @ObservationIgnored private let adapters: AgentAdapterSet
+    @ObservationIgnored private let environment: [String: String]
+    @ObservationIgnored private let watcher: any FileWatcher
+    @ObservationIgnored private var watching: Task<Void, Never>?
+    @ObservationIgnored private var checks: [String: Task<Void, Never>] = [:]
+    /// Connections deleted whose Undo still works, by name.
+    @ObservationIgnored private var deleted: [String: PendingDeletion] = [:]
+    /// The one look for values a delete left in Keychain, which never holds up the start.
+    @ObservationIgnored private(set) var leftValues: Task<Void, Never>?
+    @ObservationIgnored private var reads = 0
+    @ObservationIgnored private var applied = 0
+    /// True once the files were read: until then no connection is known to be missing.
+    private var isRead = false
+
+    private struct PendingDeletion {
+        var entry: ConnectionEntry
+        var forget: Task<Void, Never>
+        /// The failures it left in the Inbox, which Undo takes back.
+        var records: [UUID]
+    }
+
+    private static let log = Logger(subsystem: "dev.drakkar", category: "connections")
+
+    /// Creates the store; nothing is read until ``start()``.
+    init(
+        services: AutomationServices?,
+        adapters: AgentAdapterSet,
+        environment: [String: String],
+        watcher: any FileWatcher
+    ) {
+        self.services = services
+        self.adapters = adapters
+        self.environment = environment
+        self.watcher = watcher
+    }
+
+    // MARK: - Reading
+
+    /// The entry named `name`.
+    package func entry(named name: String) -> ConnectionEntry? {
+        snapshot.entry(named: name)
+    }
+
+    /// The agent whose save makes `entry` wait for Allow; `nil` when anything else changed it.
+    package func author(of entry: ConnectionEntry) -> AgentChangeAuthor? {
+        entry.change == nil ? nil : authors[entry.name]
+    }
+
+    /// The automations with a tool of the connection on, or taking its secret, by their names.
+    package func automations(using name: String) -> [String] {
+        users(of: name).map(\.name)
+    }
+
+    private func users(of name: String) -> [Automation] {
+        let prefix = "\(name)."
+        return (app?.automations.entries ?? []).compactMap { entry in
+            guard let automation = entry.automation else { return nil }
+            let uses = automation.secretFrom == name || automation.tools.contains { $0.hasPrefix(prefix) }
+            return uses ? automation : nil
+        }
+    }
+
+    /// Why the automation stands, `nil` while every connection it uses is there.
+    ///
+    /// It goes by what the connections are now, so it holds across a relaunch and ends when the connection is back or
+    /// the automation no longer uses it.
+    ///
+    /// - Parameter automation: The automation.
+    /// - Returns: `connection tracker deleted`.
+    package func stopReason(of automation: Automation) -> String? {
+        guard isRead else { return nil }
+        return missingConnection(of: automation).map { "connection \($0) deleted" }
+    }
+
+    private func missingConnection(of automation: Automation) -> String? {
+        if let name = snapshot.missingConnection(ofTools: automation.tools) { return name }
+        if let name = automation.secretFrom, entry(named: name) == nil { return name }
+        return nil
+    }
+
+    /// True when the tool gets the warning next to its checkbox: by its name, it runs commands.
+    package func runsCommands(tool name: String) -> Bool {
+        ConnectionToolWarning.runsCommands(name)
+    }
+
+    /// True when a value of `secret` is in Keychain.
+    ///
+    /// - Throws: `AutomationActionError.refused`, with why Keychain can't tell.
+    package func hasValue(_ secret: String, in connection: String) async throws(AutomationActionError) -> Bool {
+        guard let config = services?.connections else { return false }
+        do throws(ConnectionSecretError) {
+            return try await config.secrets.hasValue(secret, in: connection)
+        } catch {
+            throw .refused(reason: error.description)
+        }
+    }
+
+    // MARK: - Start and stop
+
+    /// Reads the files and starts following them; a server is only talked to when asked (``check(_:)``).
+    func start() async {
+        guard let services, watching == nil else { return }
+        await refresh()
+        // A test's or a harness's folder shares the service in Keychain with the user's connections, and names none.
+        if services.usesStandardFolder { leftValues = removeLeftValues(services.connections) }
+        // The data folder holds much else: only the one file an agent or an editor changes counts.
+        let suffix = "/\(ConnectionsConfig.fileName)"
+        let events = watcher.changes(under: services.folder.url, latency: .seconds(1))
+        watching = Task { [weak self] in
+            for await batch in events where batch.contains(where: { $0.path.hasSuffix(suffix) }) {
+                await self?.refresh()
+            }
+        }
+    }
+
+    private func removeLeftValues(_ config: ConnectionsConfig) -> Task<Void, Never> {
+        Task {
+            do throws(ConnectionsConfigError) {
+                let count = try await config.removeLeftValues()
+                if count > 0 { Self.log.notice("Removed \(count, privacy: .public) values of deleted connections") }
+            } catch {
+                Self.log.error("Values of deleted connections stayed: \(String(describing: error), privacy: .private)")
+            }
+        }
+    }
+
+    /// Stops following the files and every check.
+    func stop() {
+        watching?.cancel()
+        watching = nil
+        checks.values.forEach { $0.cancel() }
+        checks = [:]
+    }
+
+    /// Reads the files again.
+    package func refresh() async {
+        guard let services else { return }
+        reads += 1
+        let current = reads
+        let read = await services.connections.snapshot()
+        let log = AgentChangeLog(folder: services.folder)
+        let waiting = read.entries.filter { $0.change != nil }.compactMap(\.current)
+        let found = waiting.isEmpty ? [:] : await readingFiles { log.authors(ofConnections: waiting) }
+        // Only an older read gives way: whoever awaits this one acts on the snapshot right after, so it must hold
+        // what they just wrote even while a newer read, such as the watcher's, is still under way.
+        guard current > applied else { return }
+        applied = current
+        snapshot = read
+        if found != authors { authors = found }
+        isRead = true
+    }
+
+    // MARK: - Checks
+
+    /// Talks to a server through its last allowed config: `connecting…`, then the result.
+    ///
+    /// A plain secret has no server to talk to. A check running for the same connection stops first.
+    ///
+    /// - Parameters:
+    ///   - name: The connection.
+    ///   - asksToTrust: Whether an SSH host nobody trusted yet puts its key to the user, as after Add; without it
+    ///     the check only says so, as when the page opens.
+    package func check(_ name: String, asksToTrust: Bool = false) {
+        guard let services, let kind = (entry(named: name)?.allowed ?? entry(named: name)?.current)?.kind else {
+            return
+        }
+        checks[name]?.cancel()
+        switch kind {
+        case .secret:
+            return
+        case .ssh(let server):
+            guard entry(named: name)?.allowed != nil else { return }
+            checkHost(name, server: server, asksToTrust: asksToTrust, services: services)
+        case .mcpStdio, .mcpHTTP:
+            let updates = services.connections.statuses(ofConnectionNamed: name, client: services.client)
+            checks[name] = Task { [weak self] in
+                for await status in updates {
+                    self?.note(status, of: name)
+                }
+            }
+        }
+    }
+
+    private func note(_ status: MCPServerStatus, of name: String) {
+        statuses[name] = status
+        if case .connected(let listed) = status { tools[name] = listed }
+    }
+
+    /// Shows `status` as if a check had ended, for a screen of a state no server can be asked for.
+    package func show(_ status: MCPServerStatus, of name: String) {
+        note(status, of: name)
+    }
+
+    /// Shows the question about an SSH host as if a check had asked it, for a screen with no host to ask.
+    package func show(_ question: SSHHostQuestion, of name: String) {
+        hostQuestions[name] = question
+    }
+
+    /// Talks to every server, as when the page opens.
+    package func checkAll() {
+        for entry in snapshot.entries { check(entry.name) }
+    }
+
+    // MARK: - Changing
+
+    /// Saves what the user wrote in the form; a server that runs from now on is talked to at once.
+    ///
+    /// - Parameters:
+    ///   - connection: The settings, under the name they are saved as.
+    ///   - shown: What the form showed for that name, `nil` when it adds a new one.
+    /// - Returns: Whether it runs now, or the file had changed outside the form and it waits for Allow.
+    /// - Throws: `AutomationActionError`.
+    @discardableResult
+    package func save(
+        _ connection: Connection,
+        replacing shown: Connection?
+    ) async throws(AutomationActionError) -> ConnectionSaveResult {
+        guard let config = services?.connections else { throw .noSuchAutomation }
+        let result: ConnectionSaveResult
+        do throws(ConnectionsConfigError) {
+            result = try await config.saveFromForm(connection, replacing: shown)
+        } catch {
+            throw .refused(reason: error.description)
+        }
+        if shown == nil { keepValues(of: connection.name) }
+        await refresh()
+        if result == .allowed { check(connection.name) }
+        return result
+    }
+
+    /// Saves what an agent proposes: only the file, so it waits for Allow and the last allowed config goes on working.
+    ///
+    /// - Parameters:
+    ///   - connection: The settings, with `${NAME}` for secrets.
+    ///   - author: The agent, which the yellow block names.
+    /// - Returns: The row after the save.
+    /// - Throws: `AutomationActionError`.
+    func propose(_ connection: Connection, by author: AgentChangeAuthor) async throws(AutomationActionError)
+        -> ConnectionEntry?
+    {
+        guard let services else { throw .noSuchAutomation }
+        let before = entry(named: connection.name)?.current
+        do throws(ConnectionsConfigError) {
+            try await services.connections.propose(connection)
+        } catch {
+            throw .refused(reason: error.description)
+        }
+        // The same settings again: whatever waits was not this agent's doing.
+        if before != connection {
+            let known = Set(snapshot.entries.map(\.name)).union([connection.name])
+            let log = AgentChangeLog(folder: services.folder)
+            let failure: PersistenceError? = await readingFiles {
+                do throws(PersistenceError) {
+                    try log.noteSave(of: connection, by: author, known: known)
+                    return nil
+                } catch {
+                    return error
+                }
+            }
+            if let failure {
+                Self.log.error("Who saved a change was not noted: \(String(describing: failure), privacy: .private)")
+            }
+        }
+        await refresh()
+        return entry(named: connection.name)
+    }
+
+    /// Allows the version the user was shown, if it is still what the file holds.
+    ///
+    /// - Parameters:
+    ///   - name: The connection.
+    ///   - shown: What the yellow block showed; `nil` for a connection that left the file.
+    /// - Throws: `AutomationActionError.refused` when the file changed since.
+    package func allow(_ name: String, shown: Connection?) async throws(AutomationActionError) {
+        guard let config = services?.connections else { throw .noSuchAutomation }
+        do throws(ConnectionsConfigError) {
+            try await config.allow(name, shown: shown)
+        } catch {
+            await refresh()
+            throw .refused(reason: error.description)
+        }
+        await refresh()
+        check(name)
+    }
+
+    /// Deletes a connection, offering Undo; its values stay in Keychain for as long as that works.
+    ///
+    /// - Parameter name: The connection.
+    /// - Returns: The automations it stopped, by name.
+    /// - Throws: `AutomationActionError`.
+    @discardableResult
+    package func delete(_ name: String) async throws(AutomationActionError) -> [String] {
+        guard let config = services?.connections, let entry = entry(named: name) else { throw .noSuchAutomation }
+        let users = users(of: name)
+        let stopped = users.map(\.name)
+        do throws(ConnectionsConfigError) {
+            try await config.remove(name)
+        } catch {
+            throw .refused(reason: error.description)
+        }
+        let records = users.map { failureRecord(of: $0, afterDeleting: entry) }
+        records.forEach { app?.inbox.add($0) }
+        deleted[name]?.forget.cancel()
+        deleted[name] = PendingDeletion(
+            entry: entry,
+            forget: forgetValues(of: name, config: config),
+            records: records.map(\.id)
+        )
+        statuses[name] = nil
+        tools[name] = nil
+        hostQuestions[name] = nil
+        await refresh()
+        let until = (app?.noticeCenter.now ?? .now) + Self.undoWindow
+        app?.noticeCenter.post(
+            .automation(.connectionDeleted(name: name, stopped: stopped)),
+            category: nil,
+            in: .settings,
+            actionsLastUntil: until
+        )
+        return stopped
+    }
+
+    /// The Inbox's record that `automation` can't run; no run stands behind it, so it has no session to go on with.
+    private func failureRecord(of automation: Automation, afterDeleting entry: ConnectionEntry) -> InboxItem {
+        let name = entry.name
+        let prefix = "\(name)."
+        let tools = automation.tools.filter { $0.hasPrefix(prefix) }
+        let secrets =
+            automation.secretFrom == name ? (entry.allowed ?? entry.current)?.keychainSecretNames ?? [name] : []
+        let lost = (tools + secrets).map { "\($0)  not available" }.joined(separator: "\n")
+        let what = tools.isEmpty ? "secret is" : "tools are"
+        return InboxItem(
+            id: UUID(),
+            automationID: automation.id,
+            automationName: automation.name,
+            projectPath: automation.projectPath,
+            createdAt: services?.now() ?? Date(),
+            title: "Can’t run: connection \(name) deleted",
+            kind: .failure(
+                reason: "Connection \(name) was deleted, so its \(what) no longer available.",
+                lastOutput: lost
+            )
+        )
+    }
+
+    private func forgetValues(of name: String, config: ConnectionsConfig) -> Task<Void, Never> {
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.undoWindow)
+            guard !Task.isCancelled else { return }
+            self?.deleted[name] = nil
+            do throws(ConnectionSecretError) {
+                try await config.secrets.removeAll(of: name)
+            } catch {
+                Self.log.error("A deleted connection's values stayed: \(String(describing: error), privacy: .private)")
+            }
+        }
+    }
+
+    /// True while the Undo of a deleted connection works.
+    package func canUndoDelete(_ name: String) -> Bool {
+        deleted[name] != nil
+    }
+
+    /// Undo of ``delete(_:)``: what was allowed comes back allowed, what waited for Allow goes on waiting.
+    ///
+    /// - Parameter name: The connection.
+    /// - Throws: `AutomationActionError`; a name taken in the meantime changes nothing.
+    package func undoDelete(_ name: String) async throws(AutomationActionError) {
+        guard let config = services?.connections, let pending = deleted[name] else { throw .noSuchAutomation }
+        pending.forget.cancel()
+        deleted[name] = nil
+        do throws(ConnectionsConfigError) {
+            try await config.restore(pending.entry)
+        } catch {
+            throw .refused(reason: error.description)
+        }
+        app?.inbox.takeBack(Set(pending.records))
+        await refresh()
+        check(name)
+    }
+
+    /// Renames a connection with its values, keeping whether it was allowed.
+    ///
+    /// - Throws: `AutomationActionError`, such as a name that's taken.
+    package func rename(_ name: String, to newName: String) async throws(AutomationActionError) {
+        guard let config = services?.connections else { throw .noSuchAutomation }
+        do throws(ConnectionsConfigError) {
+            try await config.rename(name, to: newName)
+        } catch {
+            throw .refused(reason: error.description)
+        }
+        keepValues(of: newName)
+        checks[name]?.cancel()
+        checks[name] = nil
+        if let status = statuses.removeValue(forKey: name) { statuses[newName] = status }
+        if let listed = tools.removeValue(forKey: name) { tools[newName] = listed }
+        hostQuestions[newName] = hostQuestions.removeValue(forKey: name)
+        await refresh()
+        await followRename(of: name, to: newName)
+    }
+
+    /// Keeps the automations that use a renamed connection working: their tools and secret go by its name.
+    private func followRename(of name: String, to newName: String) async {
+        guard let automations = app?.automations else { return }
+        let prefix = "\(name)."
+        for entry in automations.entries {
+            guard var automation = entry.automation,
+                automation.secretFrom == name || automation.tools.contains(where: { $0.hasPrefix(prefix) })
+            else { continue }
+            automation.tools = automation.tools.map { tool in
+                tool.hasPrefix(prefix) ? "\(newName).\(tool.dropFirst(prefix.count))" : tool
+            }
+            if automation.secretFrom == name { automation.secretFrom = newName }
+            do throws(AutomationActionError) {
+                try await automations.edit(entry.slug, shown: entry.hash, edits: [.settings(automation)])
+            } catch {
+                Self.log.error("An automation kept a renamed connection's old name: \(error, privacy: .private)")
+            }
+        }
+    }
+
+    /// Drops the pending removal of a deleted connection's values: `name` is in use again, with values of its own.
+    private func keepValues(of name: String) {
+        deleted[name]?.forget.cancel()
+        deleted[name] = nil
+    }
+
+    // MARK: - Secrets
+
+    /// Keeps a value the user typed, in Keychain; the connection is talked to again.
+    ///
+    /// - Parameters:
+    ///   - value: The value, which goes nowhere else.
+    ///   - secret: Its `${NAME}`.
+    ///   - connection: The connection.
+    /// - Throws: `AutomationActionError.refused`, with why Keychain took no value.
+    package func setValue(_ value: String, for secret: String, in connection: String)
+        async
+        throws(AutomationActionError)
+    {
+        guard let config = services?.connections else { throw .noSuchAutomation }
+        do throws(ConnectionSecretError) {
+            try await config.secrets.set(value, for: secret, in: connection)
+        } catch {
+            throw .refused(reason: error.description)
+        }
+        check(connection)
+    }
+
+    /// Keeps a pasted SSH key and the passphrase the user typed, in Keychain.
+    ///
+    /// - Parameters:
+    ///   - key: The private key, `nil` for a key in a file.
+    ///   - passphrase: The passphrase; empty when the key has none.
+    ///   - connection: The connection.
+    /// - Throws: `AutomationActionError.refused`, with why Keychain took no value.
+    package func setSSHKey(_ key: String?, passphrase: String, in connection: String)
+        async
+        throws(AutomationActionError)
+    {
+        guard let config = services?.connections else { throw .noSuchAutomation }
+        do throws(ConnectionSecretError) {
+            if let key { try await config.secrets.set(key, for: ConnectionSecrets.sshKeyName, in: connection) }
+            if !passphrase.isEmpty {
+                try await config.secrets.set(passphrase, for: ConnectionSecrets.sshPassphraseName, in: connection)
+            }
+        } catch {
+            throw .refused(reason: error.description)
+        }
+    }
+
+    // MARK: - Import
+
+    /// The word for where Import reads, such as `Claude`; `nil` when the agent keeps no servers of the user's.
+    package var importSource: String? {
+        importFile == nil ? nil : adapters.defaultAgent.kind.name.capitalized
+    }
+
+    private var importFile: URL? {
+        adapters.defaultAgent.connectionsFile(environment: environment, home: services?.home ?? URL(filePath: "/"))
+    }
+
+    /// The file Import reads as the page names it, such as `~/.claude.json`.
+    package var importPlace: String? {
+        guard let path = importFile?.path(percentEncoded: false) else { return nil }
+        let home = FilePaths.plainPath(of: services?.home ?? URL(filePath: "/"))
+        return path.hasPrefix("\(home)/") ? "~\(path.dropFirst(home.count))" : path
+    }
+
+    /// Reads what can be imported from the agent's own settings; the file is never written.
+    ///
+    /// - Returns: The servers it offers, taken names left out with a reason.
+    /// - Throws: `ConnectionConfigError` when the file can't be read at all.
+    package func importOffer() async throws(ConnectionConfigError) -> ConnectionImport {
+        guard let services,
+            let file = adapters.defaultAgent.connectionsFile(environment: environment, home: services.home)
+        else {
+            return ConnectionImport()
+        }
+        let taken = Set(snapshot.entries.map(\.name))
+        return try await ConnectionImporter.read(file: file, taken: taken)
+    }
+
+    /// Adds what the user chose in Import: values go to Keychain first.
+    ///
+    /// - Parameter imported: A connection and its values from ``importOffer()``.
+    /// - Throws: `AutomationActionError`.
+    package func add(_ imported: ImportedConnection) async throws(AutomationActionError) {
+        guard let config = services?.connections else { throw .noSuchAutomation }
+        do throws(ConnectionsConfigError) {
+            try await config.add(imported)
+        } catch {
+            throw .refused(reason: error.description)
+        }
+        keepValues(of: imported.connection.name)
+        await refresh()
+        check(imported.connection.name)
+    }
+
+    // MARK: - SSH
+
+    private var knownHosts: SSHKnownHosts? {
+        services.map { SSHKnownHosts(folder: $0.folder, processes: $0.processes) }
+    }
+
+    /// True when the user already trusted the server's key.
+    package func isHostConfirmed(_ server: SSHServer) async -> Bool {
+        guard let knownHosts else { return false }
+        return await readingFiles { knownHosts.isConfirmed(server) }
+    }
+
+    /// Reads the keys the server offers, for the first connection's fingerprint dialog.
+    package func scanHost(_ server: SSHServer) async -> [SSHHostKey] {
+        await knownHosts?.scan(server) ?? []
+    }
+
+    /// Trusts keys the user looked at.
+    ///
+    /// - Throws: `AutomationActionError.refused` when the file can't be written.
+    package func confirmHost(_ keys: [SSHHostKey]) throws(AutomationActionError) {
+        do throws(PersistenceError) {
+            try knownHosts?.confirm(keys)
+        } catch {
+            throw .refused(reason: "Couldn't save: \(error)")
+        }
+    }
+
+    /// Trusts the key the user was asked about, and only it, then connects.
+    ///
+    /// - Parameter name: The connection.
+    /// - Throws: `AutomationActionError.refused` when the file can't be written.
+    package func trustHost(of name: String) throws(AutomationActionError) {
+        guard let question = hostQuestions[name] else { return }
+        do throws(PersistenceError) {
+            try knownHosts?.replaceKeys(of: question.server, with: question.key)
+        } catch {
+            throw .refused(reason: "Couldn't save: \(error)")
+        }
+        hostQuestions[name] = nil
+        check(name)
+    }
+
+    /// Takes the user's no to the question about a host: a first connection ends here, a changed key keeps asking.
+    package func declineHost(of name: String) {
+        guard let question = hostQuestions[name], question.was == nil else { return }
+        hostQuestions[name] = nil
+        statuses[name] = .failed(reason: Self.notTrusted)
+    }
+
+    /// The private keys in `~/.ssh`, for choosing one.
+    package func keyFiles() async -> [SSHKeyFile] {
+        guard let services else { return [] }
+        return await SSHKeyFiles.list(home: services.home)
+    }
+
+    private static let notTrusted =
+        "Not connected: you did not trust this server's key. Use Test connection in the row's menu to see it again."
+    private static let keyChanged =
+        "This server's key changed: it is not the one you trusted. If the server was reinstalled, trust the new key. "
+        + "If not, someone may be in the way: do not connect, and ask whoever runs the server."
+
+    private func checkHost(_ name: String, server: SSHServer, asksToTrust: Bool, services: AutomationServices) {
+        hostQuestions[name] = nil
+        statuses[name] = .connecting
+        let hosts = SSHKnownHosts(folder: services.folder, processes: services.processes)
+        checks[name] = Task { [weak self] in
+            let state = await hosts.state(of: server)
+            // Re-check after await: a newer check of this connection took over.
+            guard !Task.isCancelled, let self else { return }
+            switch state {
+            case .unreachable:
+                statuses[name] = .failed(reason: Self.unreachable(server, why: "connection timed out"))
+            case .unconfirmed(let key):
+                if asksToTrust {
+                    hostQuestions[name] = SSHHostQuestion(server: server, key: key)
+                } else {
+                    statuses[name] = .failed(reason: Self.notTrusted)
+                }
+            case .changed(let key, let was):
+                hostQuestions[name] = SSHHostQuestion(server: server, key: key, was: was)
+                statuses[name] = .failed(reason: Self.keyChanged)
+            case .confirmed:
+                await signIn(name, server: server, services: services)
+            }
+        }
+    }
+
+    /// Runs a command that does nothing, which shows that the key is on the server.
+    private func signIn(_ name: String, server: SSHServer, services: AutomationServices) async {
+        let runner = SSHConnectionRunner(
+            folder: services.folder,
+            connections: services.connections,
+            processes: services.processes
+        )
+        let status: MCPServerStatus
+        do throws(SSHExecError) {
+            let result = try await runner.exec(connection: name, command: "true")
+            status =
+                result.succeeded
+                ? .connected(tools: [Self.execTool])
+                : .failed(reason: Self.unreachable(server, why: Self.lastLine(of: result.stderrText)))
+        } catch {
+            status = .failed(reason: error.description)
+        }
+        guard !Task.isCancelled else { return }
+        note(status, of: name)
+    }
+
+    private static let execTool = MCPTool(
+        name: "exec",
+        description: "Run a command on this server",
+        inputSchema: [:]
+    )
+
+    private static func unreachable(_ server: SSHServer, why: String) -> String {
+        let port = server.port == 22 ? "" : ":\(server.port)"
+        return "Could not reach \(server.user)@\(server.host)\(port): \(why). "
+            + "Check Host, User and Port, and that this key is on the server."
+    }
+
+    private static func lastLine(of text: String) -> String {
+        let line = text.split(separator: "\n").last.map(String.init) ?? "the server refused"
+        return line.hasSuffix(".") ? String(line.dropLast()) : line
+    }
+}

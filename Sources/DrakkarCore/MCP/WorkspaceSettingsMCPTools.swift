@@ -7,7 +7,7 @@ import Foundation
 /// The caller is the agent of a Drakkar pane, whichever agent it is; the settings are those of that
 /// pane's project, or in a folder of several repositories those of the project `project` names.
 /// `save_workspace_settings` saves where the project keeps them now, on this Mac or in
-/// `.drakkar/workspace.json`. The copy list applies at once, but for entries whose files git sees, which wait
+/// `.drakkar/workspace/workspace.json`. The copy list applies at once, but for entries whose files git sees, which wait
 /// for the user's Allow; the commands are kept apart from the user's own commands and do not run until the
 /// user allows them in Drakkar. `workspace_settings` and
 /// `workspace_setup_guide` change nothing; `run_workspace_setup` and `try_workspace_setup` run only a setup
@@ -51,7 +51,7 @@ package enum WorkspaceSettingsMCPTools {
                     + "list of untracked files and folders new workspaces and agent copies get. Use only when "
                     + "the user asks you, the agent, to set up workspaces for this project, or Drakkar's workspace "
                     + "setup request does. Read workspace_setup_guide first. Saves where the project keeps its "
-                    + "workspace settings: on this Mac or in .drakkar/workspace.json. The copy list applies at once, "
+                    + "workspace settings: on this Mac or in .drakkar/workspace/workspace.json. The copy list applies at once, "
                     + "but for entries whose files git sees, which wait for the user's Allow; the commands wait for "
                     + "the user's Allow in Drakkar before they run. A field you leave out stays as it is.",
                 inputSchema: [
@@ -69,7 +69,7 @@ package enum WorkspaceSettingsMCPTools {
                             "type": "string",
                             "description": .string(
                                 "Shell command that brings a workspace made with the light setup to the full one, "
-                                    + "such as `bash .drakkar/db-from-main.sh`; it runs in the workspace's folder "
+                                    + "such as `bash .drakkar/workspace/db-from-main.sh`; it runs in the workspace's folder "
                                     + "only when the user asks; \"\" for none."
                             ),
                         ],
@@ -103,7 +103,7 @@ package enum WorkspaceSettingsMCPTools {
                                     + "\"mode\": \"sync\"} (or \"copy\"). \(presets) you leave out keep their mode. "
                                     + "A sync entry Drakkar cannot "
                                     + "sync is not saved, an entry that waits for the user's Allow is, and the answer "
-                                    + "names both. .drakkar/ is left out: Drakkar brings it itself."
+                                    + "names both. .drakkar/workspace/ is left out: Drakkar brings it itself."
                             ),
                         ],
                     ],
@@ -121,7 +121,7 @@ package enum WorkspaceSettingsMCPTools {
                     + "setup and its last runs. Use when the user "
                     + "asks you, the agent, to check, review or diagnose the workspace setup. It changes nothing: "
                     + "tell the user what you would change before you fix it with save_workspace_settings or by "
-                    + "editing the scripts in .drakkar/.",
+                    + "editing the scripts in .drakkar/workspace/.",
                 inputSchema: [
                     "type": "object",
                     "properties": ["project": projectProperty],
@@ -132,7 +132,7 @@ package enum WorkspaceSettingsMCPTools {
                 name: runWorkspaceSetup,
                 description: "Run this project's setup again in an existing Drakkar workspace, exactly as Drakkar "
                     + "runs it: the workspace's environment ($DRAKKAR_WORKSPACE_KEY, $PORT, $DRAKKAR_PORT_BASE…), "
-                    + "the main checkout's .drakkar/ scripts, the output kept for workspace_settings. Use when the "
+                    + "the main checkout's .drakkar/workspace/ scripts, the output kept for workspace_settings. Use when the "
                     + "user asks you, the agent, to fix or check the workspace setup. It runs only a setup the user "
                     + "allowed; one waiting for the user's Allow is refused. A removal alone refuses nothing: the "
                     + "command runs until the user's Allow. An agent in a workspace may run its "

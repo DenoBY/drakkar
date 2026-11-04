@@ -134,7 +134,7 @@ extension ProjectStore {
     /// Starts the full setup for `run_workspace_setup`; the caller checked that the user allowed it.
     ///
     /// The workspace counts as running it (``runsCommand(at:)``) as soon as this returns. Should the
-    /// scripts of `.drakkar/` change between the check and the run, nothing runs and nothing is asked.
+    /// scripts of `.drakkar/workspace/` change between the check and the run, nothing runs and nothing is asked.
     ///
     /// - Returns: The full setup's task, whose value is the run, `nil` when the project has none or it may
     ///   not run there now (``fullSetupBlock(at:)``).

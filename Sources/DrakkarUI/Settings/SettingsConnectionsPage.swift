@@ -1,0 +1,540 @@
+import DrakkarCore
+import DrakkarState
+import SwiftUI
+import os
+
+/// Sizes of Settings › Connections.
+///
+/// The list 300 wide (`padding: 6px 8px`), rows at least 38 tall (`padding: 3px 8px`, `gap: 10px`); the panel's
+/// head `padding: 12px 20px 10px`, `gap: 8px`; section labels `padding: 6px 20px 4px`; secret rows at least 34 tall
+/// (`padding: 3px 20px`); tools 26 tall with a 170-point name; the config up to 240 tall; properties a 96-point
+/// label column with `gap: 6px 12px`, `padding: 0 20px 12px`; a 72-point port; reasons `margin: 0 20px 12px`,
+/// `padding: 10px 12px`, `gap: 8px`; hints `padding: 8px 20px 12px`.
+enum ConnectionsMetrics {
+    static let listWidth = Scale.length(300)
+    static let listInsets = EdgeInsets(
+        top: Scale.length(6),
+        leading: Scale.length(8),
+        bottom: Scale.length(6),
+        trailing: Scale.length(8)
+    )
+    static let rowHeight = Scale.length(38)
+    static let rowInsets = EdgeInsets(
+        top: Scale.length(3),
+        leading: Scale.length(8),
+        bottom: Scale.length(3),
+        trailing: Scale.length(8)
+    )
+    static let rowGap = Scale.length(10)
+    static let rowLineGap = Scale.length(1)
+    static let rowSubSize = Scale.font(11.5)
+    static let headDescriptionWidth = Scale.length(560)
+    /// The page's description on 18-point lines.
+    static let headLineSpacing = Scale.length(3)
+    static let paneHeadInsets = EdgeInsets(
+        top: Scale.length(12),
+        leading: Scale.length(20),
+        bottom: Scale.length(10),
+        trailing: Scale.length(20)
+    )
+    static let paneHeadGap = Scale.length(8)
+    static let sectionInsets = EdgeInsets(
+        top: Scale.length(6),
+        leading: Scale.length(20),
+        bottom: Scale.length(4),
+        trailing: Scale.length(20)
+    )
+    static let secretRowHeight = Scale.length(34)
+    static let secretValueWidth = Scale.length(64)
+    static let sideInset = Scale.length(20)
+    static let toolRowHeight = Scale.length(26)
+    static let toolNameWidth = Scale.length(170)
+    static let toolsBottom = Scale.length(8)
+    static let configMaxHeight = Scale.length(240)
+    static let configMinLines = 3
+    static let propsLabelWidth = Scale.length(96)
+    static let propsRowGap = Scale.length(6)
+    static let propsColumnGap = Scale.length(12)
+    static let propsBottom = Scale.length(12)
+    static let portWidth = Scale.length(72)
+    static let pairGap = Scale.length(8)
+    static let keyCut = 26
+    static let reasonInsets = EdgeInsets(
+        top: Scale.length(10),
+        leading: Scale.length(12),
+        bottom: Scale.length(10),
+        trailing: Scale.length(12)
+    )
+    static let reasonGap = Scale.length(8)
+    static let reasonBottom = Scale.length(12)
+    static let errorInsets = EdgeInsets(
+        top: Scale.length(8),
+        leading: Scale.length(20),
+        bottom: Scale.length(8),
+        trailing: Scale.length(20)
+    )
+    static let hintInsets = EdgeInsets(
+        top: Scale.length(8),
+        leading: Scale.length(20),
+        bottom: Scale.length(12),
+        trailing: Scale.length(20)
+    )
+    static let hintSize = Scale.font(11.5)
+    static let rowMenuWidth = Scale.length(220)
+    static let emptyTextWidth = Scale.length(400)
+    static let emptyGap = Scale.length(6)
+    static let emptyButtonsTop = Scale.length(10)
+    static let nameTop = Scale.length(4)
+    static let actionButtonPadding = Scale.length(10)
+}
+
+private enum ConnectionMenu {
+    static let row = "connections.row"
+}
+
+/// Settings › Connections: the list of what automations can reach on the left, the connection picked on the right.
+///
+/// It fills the page itself, as Settings › Flows does: the head stays, the list and the panel run to the window's
+/// bottom with their footers pinned.
+struct SettingsConnectionsPage: View {
+    var model: SettingsModel
+    @State private var menuHeight: CGFloat = 0
+    @Environment(\.settingsFonts) private var fonts
+
+    private var store: ConnectionsStore { model.app.connections }
+    private var state: ConnectionsPageState { model.connectionsPage }
+    private var entries: [ConnectionEntry] { ConnectionsPage.ordered(store.snapshot.entries) }
+
+    /// The page's coordinate space, for the menu opened at the pointer.
+    static let space = "connections.page"
+
+    var body: some View {
+        VStack(spacing: 0) {
+            head
+            HStack(spacing: 0) {
+                list
+                Group {
+                    if let entry = shownEntry {
+                        ConnectionPane(model: model, entry: entry)
+                            .id(entry.name)
+                    } else {
+                        ConnectionsEmptyPane(model: model)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .overlay(alignment: .topLeading) { contextMenu }
+        .coordinateSpace(.named(Self.space))
+        .background(Theme.Color.surfaceChrome.color)
+        .onAppear {
+            if state.checksOnOpen { store.checkAll() }
+        }
+    }
+
+    /// The entry selected, or the first one while none is.
+    private var shownEntry: ConnectionEntry? {
+        let shown = entries
+        return shown.first { $0.name == state.selected } ?? shown.first
+    }
+
+    private var head: some View {
+        HStack(alignment: .top, spacing: DesignTokens.Space.s24) {
+            VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
+                Text(SettingsPage.connections.title)
+                    .font(fonts.title)
+                    .foregroundStyle(Theme.Color.textPrimary.color)
+                Text(ConnectionsPage.description)
+                    .font(fonts.small)
+                    .lineSpacing(ConnectionsMetrics.headLineSpacing)
+                    .foregroundStyle(Theme.Color.textMuted.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: ConnectionsMetrics.headDescriptionWidth, alignment: .leading)
+                if let problem = store.snapshot.fileProblem {
+                    Text(problem.description)
+                        .font(fonts.small)
+                        .foregroundStyle(Theme.Color.statusError.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+            if !entries.isEmpty, let source = store.importSource {
+                FlowBorderedButton(highlighted: model.isHighlighted(.connectionList)) {
+                    model.openImport()
+                } label: {
+                    Text("Import from \(source)").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                }
+                .accessibilityLabel("Import from \(source)")
+            }
+        }
+        .padding(FlowsSettingsMetrics.headInsets)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
+        .id(SettingsKey.connectionList.rawValue)
+    }
+
+    private var list: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(entries, id: \.name) { entry in
+                        ConnectionRow(model: model, entry: entry, isSelected: entry.name == shownEntry?.name)
+                    }
+                }
+                .padding(ConnectionsMetrics.listInsets)
+                .chromeScrollers()
+            }
+            if !entries.isEmpty {
+                FlowFooter {
+                    addButton
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .frame(width: ConnectionsMetrics.listWidth)
+        .frame(maxHeight: .infinity)
+        .background(alignment: .trailing) { Theme.Color.borderDivider.color.frame(width: 1) }
+        .background(Theme.Color.surfaceSidebar.color)
+    }
+
+    private var addButton: some View {
+        FlowBorderedButton(highlighted: model.isHighlighted(.connectionList)) {
+            model.openAddConnection()
+        } label: {
+            HStack(spacing: DesignTokens.Space.s6) {
+                SettingsIcon(data: Icon.plus.pathData)
+                    .icon(
+                        size: FlowsSettingsMetrics.smallIcon,
+                        color: Theme.Color.textBody.color,
+                        lineWidth: Icon.plus.strokeWidth
+                    )
+                Text("Add connection").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+            }
+        }
+        .accessibilityLabel("Add connection")
+    }
+
+    // MARK: - Menu at the pointer
+
+    @ViewBuilder private var contextMenu: some View {
+        if let menu = state.contextMenu, model.openMenu == ConnectionMenu.row,
+            let entry = store.entry(named: menu.connection)
+        {
+            GeometryReader { page in
+                SettingsMenu(
+                    items: Self.menuItems(of: entry, isUsed: !store.automations(using: entry.name).isEmpty),
+                    width: ConnectionsMetrics.rowMenuWidth,
+                    leadingSlot: true
+                ) { id in
+                    pick(id, on: entry)
+                }
+                .fixedSize()
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: {
+                    menuHeight = $0
+                }
+                .opacity(menuHeight > 0 ? 1 : 0)
+                .offset(
+                    SettingsFlowsPage.contextOrigin(
+                        at: menu.point,
+                        size: CGSize(width: ConnectionsMetrics.rowMenuWidth, height: menuHeight),
+                        in: page.size
+                    )
+                )
+            }
+        }
+    }
+
+    /// The items of a row's menu: a plain secret has nothing to test, and a connection in use asks before it goes.
+    static func menuItems(of entry: ConnectionEntry, isUsed: Bool) -> [SettingsMenuItem] {
+        var items = [SettingsMenuItem(id: "rename", label: "Rename", icon: Icon.pencil.pathData)]
+        if ConnectionsPage.version(of: entry)?.kind != .secret {
+            items.append(SettingsMenuItem(id: "test", label: "Test connection", icon: FlowIcon.hook))
+        }
+        items.append(
+            SettingsMenuItem(
+                id: "delete",
+                label: isUsed ? "Delete…" : "Delete",
+                isDanger: true,
+                startsSection: true,
+                icon: Icon.trash.pathData
+            )
+        )
+        return items
+    }
+
+    private func pick(_ id: String, on entry: ConnectionEntry) {
+        model.openMenu = nil
+        state.contextMenu = nil
+        switch id {
+        case "rename":
+            state.renameRequest = nil
+            Task { state.renameRequest = entry.name }
+        case "test":
+            store.check(entry.name, asksToTrust: true)
+        case "delete":
+            model.deleteConnection(entry.name)
+        default:
+            break
+        }
+    }
+}
+
+/// A row of the list: the status dot, the name, and how the connection works or stands.
+private struct ConnectionRow: View {
+    var model: SettingsModel
+    var entry: ConnectionEntry
+    var isSelected: Bool
+    @State private var isHovered = false
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        let standing = model.standing(of: entry)
+        HStack(spacing: ConnectionsMetrics.rowGap) {
+            ConnectionDot(standing: standing)
+            VStack(alignment: .leading, spacing: ConnectionsMetrics.rowLineGap) {
+                Text(entry.name)
+                    .font(fonts.body)
+                    .foregroundStyle(Theme.Color.textPrimary.color)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(line(standing))
+                    .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.rowSubSize))
+                    .foregroundStyle(lineColor(standing).color)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(ConnectionsMetrics.rowInsets)
+        .frame(maxWidth: .infinity, minHeight: ConnectionsMetrics.rowHeight, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(fill))
+        .contentShape(Rectangle())
+        .pointerStyle(.link)
+        .onHover { isHovered = $0 }
+        .onTapGesture(perform: select)
+        .overlay {
+            GeometryReader { geometry in
+                FlowRowMenuArea(label: "Menu for \(entry.name)") { point in
+                    let origin = geometry.frame(in: .named(SettingsConnectionsPage.space)).origin
+                    openMenu(at: CGPoint(x: origin.x + point.x, y: origin.y + point.y))
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(entry.name)
+        .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
+        .accessibilityAction { select() }
+    }
+
+    private var fill: Color {
+        if isSelected { return Theme.Color.surfaceSelected.color }
+        return isHovered ? Theme.Color.surfaceSelectedInactive.color : .clear
+    }
+
+    private func line(_ standing: ConnectionStanding) -> String {
+        switch standing {
+        case .connected, .plainSecret, .unchecked:
+            ConnectionsPage.kindLine(of: ConnectionsPage.version(of: entry))
+        default:
+            ConnectionStatusWords.word(of: standing)
+        }
+    }
+
+    /// Muted, as the dot says the rest; the selected row's is brighter, and what waits for the user stays yellow.
+    private func lineColor(_ standing: ConnectionStanding) -> RGBA {
+        guard isSelected else { return Theme.Color.textMuted }
+        switch standing {
+        case .waitsForAllow, .needsSignIn: return Theme.Color.statusWaiting
+        default: return Theme.Color.textBody
+        }
+    }
+
+    private func select() {
+        model.openMenu = nil
+        model.connectionsPage.select(entry.name)
+    }
+
+    private func openMenu(at point: CGPoint) {
+        model.connectionsPage.select(entry.name)
+        model.connectionsPage.contextMenu = ConnectionContextMenu(connection: entry.name, point: point)
+        model.openMenu = ConnectionMenu.row
+    }
+}
+
+/// The words and colours of a connection's status.
+enum ConnectionStatusWords {
+    static func word(of standing: ConnectionStanding) -> String {
+        switch standing {
+        case .unchecked: "not checked"
+        case .connecting: "connecting…"
+        case .connected: "connected"
+        case .failed: "failed"
+        case .needsSignIn: "needs sign-in"
+        case .waitsForAllow: "waits for Allow"
+        case .plainSecret: "in Keychain"
+        }
+    }
+
+    static func color(of standing: ConnectionStanding) -> RGBA {
+        switch standing {
+        case .failed: Theme.Color.statusError
+        case .needsSignIn, .waitsForAllow: Theme.Color.statusWaiting
+        case .connecting: Theme.Color.statusWorking
+        case .unchecked, .connected, .plainSecret: Theme.Color.textMuted
+        }
+    }
+}
+
+/// The status dot of a connection: 8 points, the live one with a halo, a ring where nothing connects.
+struct ConnectionDot: View {
+    var standing: ConnectionStanding
+
+    private var style: DotStyle {
+        switch standing {
+        case .connected: .done
+        case .failed: .error
+        case .needsSignIn, .waitsForAllow: .waiting
+        case .connecting: .working
+        case .plainSecret, .unchecked: .idle
+        }
+    }
+
+    var body: some View {
+        Group {
+            if let fill = style.fill {
+                Circle().fill(fill.color)
+            } else {
+                Circle().strokeBorder(Theme.Color.statusIdle.color, lineWidth: Metrics.idleRingWidth)
+            }
+        }
+        .frame(width: Metrics.dotLarge, height: Metrics.dotLarge)
+        .background {
+            if standing == .connecting {
+                Circle()
+                    .fill(Theme.Color.statusWorkingHalo.color)
+                    .frame(
+                        width: Metrics.dotLarge + Metrics.haloWidth * 2,
+                        height: Metrics.dotLarge + Metrics.haloWidth * 2
+                    )
+            }
+        }
+    }
+}
+
+/// The right side while there are no connections.
+private struct ConnectionsEmptyPane: View {
+    var model: SettingsModel
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        VStack(spacing: ConnectionsMetrics.emptyGap) {
+            Text(ConnectionsPage.emptyTitle)
+                .font(fonts.title)
+                .foregroundStyle(Theme.Color.textPrimary.color)
+            Text(ConnectionsPage.emptyText(importSource: model.app.connections.importSource))
+                .font(fonts.body)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: ConnectionsMetrics.emptyTextWidth)
+            HStack(spacing: DesignTokens.Space.s8) {
+                AllowButton(title: "Add connection", padding: ConnectionsMetrics.actionButtonPadding) {
+                    model.openAddConnection()
+                }
+                if let source = model.app.connections.importSource {
+                    FlowBorderedButton {
+                        model.openImport()
+                    } label: {
+                        Text("Import from \(source)").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                    }
+                    .accessibilityLabel("Import from \(source)")
+                }
+            }
+            .padding(.top, ConnectionsMetrics.emptyButtonsTop)
+        }
+        .padding(DesignTokens.Space.s24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension SettingsModel {
+    private static let connectionsLog = Logger(subsystem: "dev.drakkar", category: "connections")
+
+    /// Where `entry` stands, from its last check and the values Keychain has.
+    func standing(of entry: ConnectionEntry) -> ConnectionStanding {
+        let store = app.connections
+        let secrets = ConnectionsPage.version(of: entry)?.secretNames ?? []
+        // Unknown values claim nothing: a row is not red just because Keychain was not asked yet.
+        let known = connectionsPage.values[entry.name]
+        let missing = known.flatMap { known in secrets.first { !known.contains($0) } }
+        return ConnectionsPage.standing(
+            of: entry,
+            status: store.statuses[entry.name],
+            missing: entry.current?.kind == .secret ? nil : missing,
+            asksToTrustNewKey: store.hostQuestions[entry.name]?.was != nil
+        )
+    }
+
+    /// Opens Add connection, from this page or an automation's Tools tab.
+    package func openAddConnection() {
+        connectionsPage.dialog = .add(ConnectionAddDraft())
+    }
+
+    /// Opens the menu of a row as a right click near its start does.
+    package func openConnectionMenu(of name: String) {
+        connectionsPage.select(name)
+        connectionsPage.contextMenu = ConnectionContextMenu(
+            connection: name,
+            point: CGPoint(x: ConnectionsMetrics.listWidth / 2, y: ConnectionsMetrics.rowHeight * 4)
+        )
+        openMenu = ConnectionMenu.row
+    }
+
+    /// Reads what the agent's settings offer and opens Import.
+    package func openConnectionsImport() {
+        openImport()
+    }
+
+    func openImport() {
+        let state = connectionsPage
+        let store = app.connections
+        Task {
+            do throws(ConnectionConfigError) {
+                state.dialog = .importing(try await store.importOffer(), problem: nil)
+            } catch {
+                state.dialog = .importing(ConnectionImport(), problem: error)
+            }
+        }
+    }
+
+    /// Delete of a row or a panel: a connection in use asks first, others go at once with Undo.
+    func deleteConnection(_ name: String) {
+        let used = app.connections.automations(using: name)
+        guard used.isEmpty else {
+            connectionsPage.dialog = .delete(connection: name, used: used)
+            return
+        }
+        removeConnection(name)
+    }
+
+    /// Deletes a connection, with the Undo its notice offers.
+    func removeConnection(_ name: String) {
+        let state = connectionsPage
+        let store = app.connections
+        Task {
+            do throws(AutomationActionError) {
+                try await store.delete(name)
+                state.dropDraft(of: name)
+                state.changeProblems[name] = nil
+                // Re-check after await: the user may have picked another connection.
+                if state.selected == name { state.select(nil) }
+            } catch {
+                Self.connectionsLog.error("Delete failed: \(error.description, privacy: .private)")
+                state.changeProblems[name] = error.description
+            }
+        }
+    }
+}

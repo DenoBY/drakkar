@@ -27,6 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var handingOver: NSRunningApplication?
     /// Requested folders still opening: Welcome waits for them.
     private var openingRequests = 0
+    /// What activates the app once the user came to it, set while a launch for a task keeps it behind.
+    private var activateAppOnceActive: (() -> Void)?
     /// Hooks later parts of the app fill; the menu and windows call through them.
     let hooks = WindowHooks()
     /// Plays notification sounds, and the one picked in Settings › Notifications.
@@ -154,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         environment: LaunchEnvironment
     ) -> LaunchedApp {
         let folder = environment.folder
+        keepBehindIfWokenForTask(folder: folder)
         let store = AppStore(
             services: Self.makeServices(environment: environment, settings: settingsStore, sounds: sounds)
         )
@@ -205,12 +208,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             path: FileFlowStore.folderName,
             directoryHint: .isDirectory
         )
+        screens.settingsModel.automationsFolder = folder.url.appending(path: "automations", directoryHint: .isDirectory)
         hooks.openSettings = { [weak screens] page in screens?.openSettings(page: page) }
         hooks.showFlow = { [weak screens] flow, line in
             screens?.openSettings(page: SettingsPage.flows.rawValue, flow: (flow, line))
-        }
-        screens.settingsModel.editFlowWithAgent = { [weak coordinator] agent, target in
-            coordinator?.editFlow(target, with: agent)
         }
         coordinator.welcome = WelcomeWindowController(
             welcome: welcome,
@@ -258,9 +259,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
+    /// Keeps the app from taking the screen after a background program woke it with `open -g` for a task, until the
+    /// user comes to it.
+    private func keepBehindIfWokenForTask(folder: AppSupportFolder) {
+        let wokenForTask = AutomationRequestFolder(folder: folder).pending().contains { request in
+            if case .startTask = request.action { return true }
+            return false
+        }
+        guard wokenForTask else { return }
+        activateAppOnceActive = hooks.activateApp
+        hooks.activateApp = {}
+    }
+
     func applicationDidBecomeActive(_ notification: Notification) {
         // Launch Services makes a launch from Finder or the Dock active only after it finished launching.
         if let handingOver { NSApp.yieldActivation(to: handingOver) }
+        if let activateAppOnceActive {
+            hooks.activateApp = activateAppOnceActive
+            self.activateAppOnceActive = nil
+        }
         store?.isActive = true
         store?.refreshNotifications()
     }
@@ -561,7 +578,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             asksFirstWorkspaceSetup: true,
             workspaceRuns: WorkspaceRunLog(folder: folder),
             supportFolder: folder.url,
-            agents: AgentAdapters.registry
+            agents: AgentAdapters.registry,
+            automations: makeAutomationServices(
+                environment: environment,
+                runner: runner,
+                watcher: watcher,
+                version: version
+            )
+        )
+    }
+
+    private static func makeAutomationServices(
+        environment: LaunchEnvironment,
+        runner: SystemProcessRunner,
+        watcher: SystemFileWatcher,
+        version: String
+    ) -> AutomationServices {
+        let folder = environment.folder
+        let isFromApp = BackgroundCommands.isFromApp
+        let usesStandardFolder = folder.isStandard
+        let agent = AutomationLaunchAgent(
+            bundleID: Bundle.main.bundleIdentifier ?? "dev.drakkar",
+            launchAgents: environment.home.appending(path: "Library/LaunchAgents", directoryHint: .isDirectory),
+            program: BackgroundCommands.program,
+            control: SystemLaunchControl(processes: runner)
+        )
+        return AutomationServices(
+            folder: folder,
+            store: FileAutomationStore(folder: folder, watcher: watcher, trash: environment.flowTrash),
+            connections: ConnectionsConfig(folder: folder, keychain: environment.connectionsKeychain),
+            background: AutomationBackgroundControl(
+                folder: folder,
+                agent: agent,
+                ownsJob: isFromApp && usesStandardFolder,
+                processes: runner,
+                program: BackgroundCommands.program
+            ),
+            launchAgent: agent,
+            isFromApp: isFromApp,
+            usesStandardFolder: usesStandardFolder,
+            client: MCPClient(clientVersion: version),
+            processes: runner,
+            home: environment.home
         )
     }
 
@@ -612,10 +670,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `~/Library/Application Support/Drakkar`, or `DRAKKAR_SUPPORT_DIR` for test runs that must not
     /// touch the real settings and saved windows.
     private static func supportFolder() -> AppSupportFolder {
-        guard let custom = ProcessInfo.processInfo.environment["DRAKKAR_SUPPORT_DIR"],
-            let url = URL(absolutePath: custom, isDirectory: true)
-        else { return .standard() }
-        return AppSupportFolder(url: url)
+        .current(environment: ProcessInfo.processInfo.environment)
     }
 
     private func followDockBadge(_ store: AppStore) {

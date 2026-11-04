@@ -1,0 +1,171 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// Sizes of the Inbox.
+enum InboxMetrics {
+    static let listWidth = Scale.length(360)
+    static let headHeight = Scale.length(40)
+    static let headRight = Scale.length(12)
+    static let headLeft = Scale.length(10)
+    static let rowsInset = DesignTokens.Space.s6
+    static let rowGap = DesignTokens.Space.s2
+    static let rowHeight = Scale.length(50)
+    static let rowInset = DesignTokens.Space.s8
+    static let rowTop = Scale.length(7)
+    static let rowTitle = Scale.length(18)
+    static let rowSub = Scale.length(16)
+    static let cardTop = DesignTokens.Space.s16
+    static let cardSide = Scale.length(20)
+    static let cardTitleGap = DesignTokens.Space.s10
+    static let textWidth = Scale.length(620)
+    static let boxGap = DesignTokens.Space.s16
+    static let boxInset = DesignTokens.Space.s4
+    static let boxRadius = DesignTokens.Radius.md
+    static let decisionMinHeight = Scale.length(38)
+    static let decisionTop = DesignTokens.Space.s6
+    static let decisionSide = DesignTokens.Space.s10
+    static let decisionName = Scale.length(18)
+    static let decisionResult = Scale.length(16)
+    static let decisionGap: CGFloat = 1
+    static let boxHeader = Scale.length(26)
+    static let planActionsRoom = Scale.length(250)
+    static let statusRow = Scale.length(30)
+    static let secondaryGap = DesignTokens.Space.s8
+    static let statsGap = Scale.length(18)
+    static let logGap = DesignTokens.Space.s8
+    static let emptyIcon: CGFloat = 40
+    static let emptyTextWidth = Scale.length(400)
+    static let filterMenuWidth = Scale.length(230)
+    static let projectMenuWidth = Scale.length(220)
+    static let barSide = Scale.length(14)
+    static let barGap = Scale.length(18)
+    static let backHeight = Scale.length(20)
+}
+
+/// How the Inbox writes moments and amounts.
+enum InboxFormat {
+    /// The time on a row: `08:04` today, `Mon 18:20` this week, `Oct 26` before that.
+    static func rowTime(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
+        if calendar.isDate(date, inSameDayAs: now) { return time(date) }
+        if isThisWeek(date, now: now, calendar: calendar) { return "\(weekday(date)) \(time(date))" }
+        return day(date)
+    }
+
+    /// The moment in a card's last line: `Today 08:04`, `Mon 18:20`, `Oct 26 09:00`.
+    static func cardTime(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
+        if calendar.isDate(date, inSameDayAs: now) { return "Today \(time(date))" }
+        if isThisWeek(date, now: now, calendar: calendar) { return "\(weekday(date)) \(time(date))" }
+        return "\(day(date)) \(time(date))"
+    }
+
+    /// `38s`, `3m 12s`, `1h 00m`.
+    static func duration(_ seconds: Double) -> String {
+        let whole = Int(seconds.rounded())
+        if whole < 60 { return "\(whole)s" }
+        if whole < 3600 { return "\(whole / 60)m \(String(format: "%02d", whole % 60))s" }
+        return "\(whole / 3600)h \(String(format: "%02d", whole % 3600 / 60))m"
+    }
+
+    /// `512 tokens`, `18.4k tokens`.
+    static func tokens(_ count: Int) -> String {
+        count < 1000 ? "\(count) tokens" : "\(String(format: "%.1f", Double(count) / 1000))k tokens"
+    }
+
+    /// When an automation runs next, for the empty Inbox: `tomorrow at 08:00`.
+    static func nextRun(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
+        if calendar.isDate(date, inSameDayAs: now) { return "today at \(time(date))" }
+        if calendar.isDateInTomorrow(date) { return "tomorrow at \(time(date))" }
+        if isThisWeek(date, now: now, calendar: calendar) { return "\(weekday(date)) at \(time(date))" }
+        return "\(day(date)) at \(time(date))"
+    }
+
+    private static func isThisWeek(_ date: Date, now: Date, calendar: Calendar) -> Bool {
+        abs(date.timeIntervalSince(now)) < 7 * 24 * 3600
+    }
+
+    private static func time(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle().hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+    }
+
+    private static func weekday(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle().weekday(.abbreviated))
+    }
+
+    private static func day(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle().month(.abbreviated).day(.defaultDigits))
+    }
+}
+
+/// What a row and a card say of how an item is getting on.
+struct InboxItemLook: Equatable {
+    var word: String
+    var color: RGBA
+    var dot: DotStyle
+    /// The working dot's halo.
+    var isLive = false
+
+    /// What a session in the terminal says of its item, `nil` without one.
+    private static func session(_ state: InboxSessionState) -> InboxItemLook? {
+        switch state {
+        case .busy:
+            InboxItemLook(word: AgentStatus.working.word, color: Theme.Color.statusWorking, dot: .working, isLive: true)
+        case .needsYou:
+            InboxItemLook(word: "needs you", color: Theme.Color.statusWaiting, dot: .waiting)
+        case .idle:
+            InboxItemLook(word: AgentStatus.idle.word, color: Theme.Color.textMuted, dot: .idle)
+        case .noSession:
+            nil
+        }
+    }
+
+    /// Reads the item as it is now: its session first, then what the user did with it, then its kind.
+    init(_ item: InboxItem, store: AppStore) {
+        let inbox = store.inbox
+        if case .started(let task) = item.kind {
+            self = Self.started(task.status)
+            return
+        }
+        if let session = Self.session(store.inboxPanes.state(ofItem: item.id)) {
+            self = session
+            return
+        }
+        let isRunning = !store.automations.runningRuns(of: item.automationID).isEmpty
+        if case .question(_, let answer) = item.kind, answer != nil || inbox.pendingAnswers[item.id] != nil {
+            self.init(
+                word: "answered",
+                color: isRunning || answer == nil ? Theme.Color.statusWorking : Theme.Color.textMuted,
+                dot: isRunning || answer == nil ? .working : .done,
+                isLive: isRunning || answer == nil
+            )
+            return
+        }
+        if inbox.rerunning.contains(item.id) {
+            self.init(word: "running", color: Theme.Color.statusWorking, dot: .working, isLive: true)
+            return
+        }
+        switch item.kind {
+        case .failure: self.init(word: "failed", color: Theme.Color.statusError, dot: .error)
+        case .question: self.init(word: "question", color: Theme.Color.statusWaiting, dot: .waiting)
+        case .digest: self.init(word: "digest", color: Theme.Color.statusDone, dot: .done)
+        case .report, .started: self.init(word: "report", color: Theme.Color.statusDone, dot: .done)
+        }
+    }
+
+    private init(word: String, color: RGBA, dot: DotStyle, isLive: Bool = false) {
+        self.word = word
+        self.color = color
+        self.dot = dot
+        self.isLive = isLive
+    }
+
+    /// The status of a task an automation started.
+    static func started(_ status: InboxStartedTask.Status) -> Self {
+        switch status {
+        case .queued: Self(word: "in queue", color: Theme.Color.textMuted, dot: .idle)
+        case .working: Self(word: "working", color: Theme.Color.statusWorking, dot: .working, isLive: true)
+        case .done: Self(word: "done", color: Theme.Color.statusDone, dot: .done)
+        case .needsYou: Self(word: "needs you", color: Theme.Color.statusWaiting, dot: .waiting)
+        }
+    }
+}

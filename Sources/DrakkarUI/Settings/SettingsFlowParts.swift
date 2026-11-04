@@ -73,6 +73,10 @@ enum FlowsSettingsMetrics {
     )
     /// `↵ rename · Esc cancel` under a name typed in place.
     static let renameHints = [KeyHint("↵", "rename"), KeyHint("Esc", "cancel")]
+    static let createHints = [KeyHint("↵", "create"), KeyHint("Esc", "cancel")]
+    /// A row of fields stays over the border above the tabs; the tabs, a path bar and three lines of the
+    /// editor under it.
+    static let fieldsLimits = FlowFieldsLimits(fields: Scale.length(36), part: Scale.length(124))
     static let labelWidth = Scale.length(74)
     static let propRowGap = Scale.length(8)
     static let propColumnGap = Scale.length(12)
@@ -250,7 +254,7 @@ struct FlowCheckbox: View {
     }
 }
 
-/// A 28-point button with a border: `+ Add ▾`, `History ▾`, Update, `✻ Edit with claude`.
+/// A 28-point button with a border: `+ Add ▾`, `History ▾`, Update.
 struct FlowBorderedButton<Label: View>: View {
     var isOpen = false
     var isEnabled = true
@@ -370,9 +374,19 @@ struct FlowInlineField: View {
     var focusRequest = false
     /// The key hint shown under the field while it is typed in; empty for none.
     var keyHints: [KeyHint] = []
+    /// What the field shows in place of `value`, as a name that could not be taken stays there.
+    var typed: String?
+    /// Runs on Esc, after the field put back what it had.
+    var cancelled: (() -> Void)?
+    /// Why a text can't be saved, `nil` when it can: Return then keeps the field open with the reason, and
+    /// leaving the field puts back what it had. `nil` saves every text.
+    var problem: ((String) -> String?)?
+    /// What VoiceOver calls the field; on the field alone, so that the reason under it reads as itself.
+    var accessibilityName = ""
     var commit: (String) -> Void
     @State private var text = ""
     @State private var isHovered = false
+    @State private var shownProblem: String?
     @FocusState private var focused: Bool
     @Environment(\.settingsFonts) private var fonts
 
@@ -380,6 +394,23 @@ struct FlowInlineField: View {
         VStack(alignment: .leading, spacing: FlowsSettingsMetrics.renameHintGap) {
             field.alignmentGuide(.fieldCenter) { $0[VerticalAlignment.center] }
             if focused, !keyHints.isEmpty { KeyHintText(keyHints, font: fonts.monoSmall) }
+            if let shownProblem {
+                Text(shownProblem)
+                    .font(fonts.small)
+                    .foregroundStyle(Theme.Color.statusError.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// Saves what was typed as the field goes; a text that can't be saved gives way to what it had.
+    private func leave() {
+        shownProblem = nil
+        guard text != (typed ?? value) else { return }
+        if problem?(text) != nil {
+            text = value
+        } else {
+            commit(text)
         }
     }
 
@@ -392,6 +423,7 @@ struct FlowInlineField: View {
             .foregroundStyle(focused ? color.color : .clear)
             .lineLimit(focused ? nil : lines)
             .focused($focused)
+            .accessibilityLabel(accessibilityName)
             .overlay(alignment: .topLeading) {
                 if !focused {
                     Text(text)
@@ -428,21 +460,28 @@ struct FlowInlineField: View {
             .padding(.horizontal, -FlowsSettingsMetrics.inlineInset)
             .onHover { isHovered = $0 }
             .onAppear {
-                text = value
+                text = typed ?? value
                 if focusRequest { focused = true }
             }
             .onChange(of: focusRequest) { _, asked in if asked { focused = true } }
             .onChange(of: value) { _, new in if !focused { text = new } }
-            .onChange(of: focused) { _, isFocused in if !isFocused, text != value { commit(text) } }
+            .onChange(of: text) { _, new in if problem?(new) != shownProblem { shownProblem = nil } }
+            .onChange(of: focused) { _, isFocused in if !isFocused { leave() } }
             .onSubmit {
+                if let reason = problem?(text) {
+                    shownProblem = reason
+                    return
+                }
                 focused = false
-                if text != value { commit(text) }
+                leave()
             }
             .onExitCommand {
                 text = value
+                shownProblem = nil
                 focused = false
+                cancelled?()
             }
-            .onDisappear { if text != value { commit(text) } }
+            .onDisappear { leave() }
     }
 }
 

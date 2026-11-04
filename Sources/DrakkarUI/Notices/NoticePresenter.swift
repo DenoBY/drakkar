@@ -96,6 +96,43 @@ package final class NoticePresenter {
         return face
     }
 
+    /// What automations, connections and the Inbox tell: `Show` leads to the thing, `Undo` brings it back.
+    private func automationFace(_ told: AutomationNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
+        let words = told.words
+        var face = NoticeFace(mark: Self.mark(of: Self.tone(of: told)), title: words.title, text: words.detail)
+        let action: NoticeAction
+        switch told {
+        case .changed, .inboxItem:
+            action = open("Show", of: notice) { [store] in store.show(told) }
+        case .archived(let item, _, let clearsAnswer):
+            action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
+                store.inbox.undoArchive(item, clearsAnswer: clearsAnswer)
+            }
+        case .deleted(let deletion):
+            action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
+                Task { try? await store.automations.undoDelete(deletion) }
+            }
+        case .filesDeleted(let deletion):
+            action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
+                Task { try? await store.automations.undoDelete(deletion) }
+            }
+        case .connectionDeleted(let name, _):
+            action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
+                Task { try? await store.connections.undoDelete(name) }
+            }
+        }
+        face.links = links([action], of: notice, inHistory)
+        return face
+    }
+
+    private static func tone(of told: AutomationNotice) -> NoticeMessage.Tone {
+        switch told {
+        case .changed: .waiting
+        case .inboxItem(_, _, _, let tone): tone
+        case .archived, .deleted, .filesDeleted, .connectionDeleted: .done
+        }
+    }
+
     /// The notices of Drakkar itself and the replies to the user's own actions.
     private func appFace(of notice: Notice, inHistory: Bool) -> NoticeFace {
         switch notice.content {
@@ -126,6 +163,8 @@ package final class NoticePresenter {
             return face
         case .tasksDeleted(let items):
             return deletedTasksFace(items, of: notice, inHistory: inHistory)
+        case .automation(let told):
+            return automationFace(told, of: notice, inHistory: inHistory)
         case .message(let message):
             var face = NoticeFace(mark: Self.mark(of: message.tone), title: message.title, text: message.detail)
             face.alert = message.alert

@@ -17,7 +17,7 @@ extension PaneModel {
 /// An agent's pane wherever it runs.
 struct RunningAgent {
     let pane: PaneModel
-    /// Its project and tab; `nil` for the Scratch agent, which has neither.
+    /// Its project and tab; `nil` for the agents of Scratch and of the Inbox, which have neither.
     let place: AppStore.AgentPlace?
 }
 
@@ -29,11 +29,16 @@ private struct AgentStartPlace {
 }
 
 extension AppStore {
-    /// The agent `agentID`, in a project or in Scratch.
+    /// The agent `agentID`, in a project, in Scratch or in the Inbox.
     func runningAgent(_ agentID: String) -> RunningAgent? {
         if let place = place(ofAgent: agentID) { return RunningAgent(pane: place.pane, place: place) }
-        guard let pane = scratch.pane, pane.agentID == agentID else { return nil }
+        guard let pane = panesOutsideTabs.first(where: { $0.agentID == agentID }) else { return nil }
         return RunningAgent(pane: pane, place: nil)
+    }
+
+    /// The panes of agents in no tab and no project: Scratch's and the Inbox's.
+    var panesOutsideTabs: [PaneModel] {
+        (scratch.pane.map { [$0] } ?? []) + inboxPanes.allPanes
     }
 
     /// Starts the agent of `pane`: a new session when `start` is `nil`, a fork of a session that runs
@@ -63,7 +68,7 @@ extension AppStore {
         guard case .resume(let session) = start else { return start }
         let live = await services.sessions.liveSessions()
         // Read the panes after the await: one may have started or exited meanwhile.
-        let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + (scratch.pane.map { [$0] } ?? [])
+        let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + panesOutsideTabs
         let inPane = panes.contains { other in
             other !== pane && other.kind.isAgent && other.sessionID == session && other.exit == nil
                 && (other.command != nil || other.isStarting)
@@ -94,6 +99,14 @@ extension AppStore {
                         profile: .clean(permissionMode: self.settings.scratch.permissionMode)
                     )
                 )
+            }
+            return
+        }
+        if inboxPanes.launchPlace(of: pane) != nil {
+            await startAgent(in: pane, start: start) {
+                true
+            } place: {
+                self.inboxPanes.launchPlace(of: pane).map { AgentStartPlace(place: $0) }
             }
             return
         }
@@ -186,6 +199,8 @@ extension AppStore {
     func statusChanged(of agent: RunningAgent, from before: AgentStatus) {
         if let place = agent.place {
             statusChanged(of: place.pane, in: place.tab, of: place.project, from: before)
+        } else if inboxPanes.item(of: agent.pane) != nil {
+            inboxSessionStatusChanged(of: agent.pane, from: before)
         } else {
             scratchStatusChanged(of: agent.pane, from: before)
         }

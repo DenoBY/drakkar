@@ -51,7 +51,7 @@ struct FlowToolBrokerTests {
     @Test("Both tool sets are listed and each call goes to its own broker")
     func dispatch() async throws {
         let fixture = try await fixture()
-        let names = Set(await fixture.tools.tools().map(\.name))
+        let names = Set(await fixture.tools.tools(forAgent: fixture.agent).map(\.name))
         #expect(names.isSuperset(of: FlowMCPTools.names) && names.isSuperset(of: DrakkarMCPTools.names))
 
         let list = await fixture.call(FlowMCPTools.flowsList)
@@ -67,6 +67,36 @@ struct FlowToolBrokerTests {
         let line = try #require(try json(get)["lines"]?.arrayValue?.first)
         #expect(line["id"]?.stringValue == "reviewer" && line["model"]?.stringValue == "sonnet")
         #expect(line["text"]?.stringValue == "List real problems.")
+    }
+
+    @Test("The agent of Scratch has the flow tools: no flow is its own, so it names one; a save waits and tells")
+    func scratch() async throws {
+        let fixture = try await fixture()
+        let agent = try #require(await fixture.harness.scratchAgent())
+        let tools = await fixture.tools.tools(forAgent: agent)
+        #expect(Set(tools.map(\.name)).isSuperset(of: FlowMCPTools.names))
+        let get = try #require(tools.first { $0.name == FlowMCPTools.flowGet })
+        #expect(!get.description.contains("this project's flow"))
+
+        let list = try json(await fixture.call(FlowMCPTools.flowsList, agent: agent))
+        #expect(list["project"] == nil)
+        #expect(list["flows"]?.arrayValue?.contains { $0["this_project"]?.boolValue == true } == false)
+
+        let unnamed = await fixture.call(FlowMCPTools.flowGet, agent: agent)
+        #expect(unnamed.isError && unnamed.text.contains("name the flow"))
+
+        let named = await fixture.call(FlowMCPTools.flowGet, ["flow": "Strict review"], agent: agent)
+        #expect(!named.isError, "\(named.text)")
+        #expect(try json(named)["this_project"]?.boolValue == false)
+
+        let save: [String: JSONValue] = [
+            "flow": "default", "kind": "message-command", "title": "Say hi", "about": "Says hi", "text": "swift test",
+        ]
+        let saved = await fixture.call(FlowMCPTools.flowLineSave, save, agent: agent)
+        #expect(!saved.isError, "\(saved.text)")
+        #expect(try json(saved)["waiting_for_allow"]?.boolValue == true)
+        #expect(fixture.flows.isAwaitingApproval("say-hi", in: "default"))
+        #expect(fixture.flows.notices.last?.detail == "claude in Scratch")
     }
 
     @Test("An unknown pane, bad arguments and a missing flow give error results; nothing changes")
@@ -204,7 +234,7 @@ struct FlowToolBrokerTests {
         )
         #expect(fixture.flows.flow("docs-only") == nil)
 
-        let names = Set(await fixture.tools.tools().map(\.name))
+        let names = Set(await fixture.tools.tools(forAgent: fixture.agent).map(\.name))
         #expect(!names.contains("project_flow_set") && !names.contains("flow_set_default"))
         let list = await fixture.call(FlowMCPTools.flowsList)
         #expect(list.text.contains("Settings › Flows"))
@@ -382,35 +412,5 @@ struct FlowToolBrokerTests {
         #expect(fixture.flows.flow("default")?.line("tests")?.set == nil)
         #expect(fixture.flows.isAwaitingApproval("tests", in: "default"))
         #expect(try await state(of: "tests", in: fixture) == (false, true))
-    }
-
-    @Test("✻ Edit with claude opens a claude tab in the main checkout that asks about the flow; needs a window")
-    func editWithClaude() async throws {
-        let harness = Harness(flowStore: FakeFlowStore([Flow(slug: "default", name: "Default")]))
-        await harness.store.start(launchDirectory: nil)
-        #expect(!harness.store.hasProjectWindow)
-        let project = await harness.store.open(harness.root)
-        #expect(harness.store.hasProjectWindow)
-
-        let tab = project.startFlowEditor(FlowEditTarget(flowName: "Mine"))
-        #expect(project.title(of: tab) == "flow: Mine")
-        #expect(project.workspace(of: tab).isMain)
-        let pane = try #require(tab.orderedPanes.first)
-        #expect(pane.kind == .claude)
-        #expect(await eventually { pane.command != nil })
-        #expect(pane.command?.command?.contains("Help me change the Drakkar flow “Mine”: show what it has now") == true)
-
-        let line = FlowEditTarget(flowName: "Mine", item: .line(id: "tests", title: "Run swift test"))
-        let lineTab = project.startFlowEditor(line)
-        #expect(project.title(of: lineTab) == "flow: Mine › Run swift test")
-        #expect(
-            FlowEditor.prompt(line).hasPrefix(
-                "Help me change the line “Run swift test” (tests) of the Drakkar flow “Mine”"
-            )
-        )
-        #expect(
-            FlowEditor.tabTitle(FlowEditTarget(flowName: "Mine", item: .set(id: "swift", name: "")))
-                == "flow: Mine › swift"
-        )
     }
 }

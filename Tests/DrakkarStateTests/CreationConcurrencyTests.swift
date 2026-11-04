@@ -27,11 +27,11 @@ private final class Latch {
 @Suite("Workspace creation alongside other work", .timeLimit(.minutes(2)))
 @MainActor
 struct CreationConcurrencyTests {
-    /// A project folder on disk with a `.drakkar/workspace.json` whose setup needs approval.
+    /// A project folder on disk with a `.drakkar/workspace/workspace.json` whose setup needs approval.
     private func folderWithSetup() throws -> URL {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-creation-\(UUID().uuidString)", directoryHint: .isDirectory)
-        let folder = root.appending(path: ".drakkar", directoryHint: .isDirectory)
+        let folder = root.appending(path: ".drakkar/workspace", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data(#"{"setup": "make up"}"#.utf8).write(to: folder.appending(path: "workspace.json"))
         return root

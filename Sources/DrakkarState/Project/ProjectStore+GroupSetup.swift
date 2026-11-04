@@ -131,7 +131,7 @@ extension ProjectStore {
     ///
     /// Each project and the workspace count as running it as soon as this returns: the folder's row reads
     /// `full setup…` and offers Stop full setup (``stopSetup(at:)``), which stops the running project's and
-    /// runs none after it; a Delete refuses meanwhile. Should the scripts of `.drakkar/` of a project change
+    /// runs none after it; a Delete refuses meanwhile. Should the scripts of `.drakkar/workspace/` of a project change
     /// before its turn, its full setup does not run and nothing is asked.
     ///
     /// - Returns: The task whose value is each project's run, in the order given; `nil` when one of them or
@@ -207,8 +207,8 @@ extension ProjectStore {
 
     /// Ends the setups of `targets`, none of which ran, as setups that could not start.
     ///
-    /// A project's store refuses a worktree it does not list (``markSetupRunning(at:)``). They fail as any setup does, on the
-    /// strip and in each project's run log, which a trial answers from.
+    /// A project's store refuses a worktree it does not list (``markSetupRunning(at:)``). They fail as any setup does,
+    /// on the strip and in each project's run log, which a trial answers from.
     func failGroupSetupStart(of targets: [GroupSetupTarget], at folder: URL, waiter: GroupSetupWaiter) {
         let key = PathKey.normalized(folder)
         let runs = targets.map { target in

@@ -38,7 +38,7 @@ private enum ControlMetrics {
 /// The border turns accent while editing and red when ``isInvalid`` is set.
 package final class FieldBox: Surface {
     /// The editable text field inside.
-    package let field = NSTextField()
+    package let field: NSTextField
     /// Red border, for a value that cannot be used.
     package var isInvalid = false {
         didSet { updateBorder() }
@@ -56,13 +56,16 @@ package final class FieldBox: Surface {
     ///   - placeholder: Muted text shown while empty.
     ///   - font: Text font; mono for names and commands.
     ///   - padding: Inner left and right padding.
+    ///   - isSecure: Shows dots for a value that must stay hidden.
     package init(
         text: String = "",
         placeholder: String = "",
         font: NSFont = Typography.monoRow,
-        padding: CGFloat = DesignTokens.Space.s10
+        padding: CGFloat = DesignTokens.Space.s10,
+        isSecure: Bool = false
     ) {
         horizontalPadding = padding
+        field = isSecure ? NSSecureTextField() : NSTextField()
         super.init(
             background: Theme.Color.surfaceTerminal,
             border: Theme.Color.borderControl,
@@ -313,6 +316,13 @@ package final class SegmentedControl: Surface {
         for (index, button) in buttons.enumerated() { button.isSelected = index == selectedIndex }
     }
 
+    /// Gives a segment a new title, such as with a number that changed.
+    package func setTitle(_ title: String, at index: Int) {
+        guard buttons.indices.contains(index) else { return }
+        buttons[index].setTitle(title)
+        needsLayout = true
+    }
+
     /// Greys out a segment that cannot be picked now, with a tooltip that says why; `nil` restores its hint.
     package func setDisabledReason(_ reason: String?, at index: Int) {
         guard buttons.indices.contains(index) else { return }
@@ -361,6 +371,11 @@ package final class SegmentedControl: Surface {
 
         var padding: CGFloat { compact ? ControlMetrics.compactPadding : DesignTokens.Space.s12 }
 
+        func setTitle(_ text: String) {
+            if title.stringValue != text { title.stringValue = text }
+            needsLayout = true
+        }
+
         private func updateColors() {
             guard isEnabled else {
                 title.color = Theme.Color.textDisabled
@@ -390,6 +405,18 @@ package final class SegmentedControl: Surface {
 
         override func mouseDown(with event: NSEvent) {
             if isEnabled { onPress?() }
+        }
+
+        override func isAccessibilityElement() -> Bool { true }
+
+        override func accessibilityRole() -> NSAccessibility.Role? { .radioButton }
+
+        override func accessibilityLabel() -> String? { title.stringValue }
+
+        override func accessibilityPerformPress() -> Bool {
+            guard isEnabled, let onPress else { return false }
+            onPress()
+            return true
         }
     }
 }

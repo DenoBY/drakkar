@@ -43,11 +43,11 @@ struct WorkspaceSettingsAllowBoxTests {
     func movedOnlyWhenAllMoved() throws {
         #expect(
             try head([.setup: .projectFile])
-                == "The setup moved from .drakkar/workspace.json. It runs only after you allow it:"
+                == "The setup moved from .drakkar/workspace/workspace.json. It runs only after you allow it:"
         )
         #expect(
             try head([.setup: .projectFile, .teardown: .projectFile])
-                == "The setup and teardown moved from .drakkar/workspace.json. They run only after you allow them:"
+                == "The setup and teardown moved from .drakkar/workspace/workspace.json. They run only after you allow them:"
         )
         #expect(
             try head([.setup: .projectFile, .teardown: .agent(.claude)])
@@ -55,7 +55,7 @@ struct WorkspaceSettingsAllowBoxTests {
         )
         #expect(
             try head([.fullSetup: .projectFile])
-                == "The full setup moved from .drakkar/workspace.json. It runs only after you allow it:"
+                == "The full setup moved from .drakkar/workspace/workspace.json. It runs only after you allow it:"
         )
     }
 
@@ -162,18 +162,18 @@ struct WorkspaceSettingsAllowBoxTests {
     func fileHeads() {
         #expect(
             WorkspaceSettingsForm.allowHead(removal([.fullSetup], removed: [.fullSetup], by: .projectFile))
-                == "The full setup was removed from .drakkar/workspace.json. This applies only after you allow it."
+                == "The full setup was removed from .drakkar/workspace/workspace.json. This applies only after you allow it."
         )
         #expect(
             WorkspaceSettingsForm.allowHead(removal([.setup, .teardown], removed: [.teardown], by: .projectFile))
-                == "The setup moved from .drakkar/workspace.json and the teardown was removed from it. "
+                == "The setup moved from .drakkar/workspace/workspace.json and the teardown was removed from it. "
                 + "This applies only after you allow it:"
         )
         #expect(
             WorkspaceSettingsForm.allowHead(
                 removal([.setup, .teardown], removed: [.setup, .teardown], by: .projectFile)
             )
-                == "The setup and teardown were removed from .drakkar/workspace.json. "
+                == "The setup and teardown were removed from .drakkar/workspace/workspace.json. "
                 + "This applies only after you allow it."
         )
     }

@@ -1,0 +1,262 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Synchronization
+
+@testable import DrakkarState
+
+/// Launchd that answers what the test sets and remembers what it was asked; no real job is ever touched.
+final class FakeJobControl: LaunchControl {
+    private struct State {
+        var status = LaunchJobStatus.notLoaded
+        var bootstrapStatus: Int32 = 0
+        var kickstartStatus: Int32 = 113
+        var calls: [String] = []
+    }
+
+    private let state = Mutex(State())
+
+    var calls: [String] { state.withLock { $0.calls } }
+
+    func set(status: LaunchJobStatus? = nil, bootstrapStatus: Int32? = nil) {
+        state.withLock { state in
+            if let status { state.status = status }
+            if let bootstrapStatus { state.bootstrapStatus = bootstrapStatus }
+        }
+    }
+
+    func bootstrap(plist: URL) async -> Int32 {
+        state.withLock { state in
+            state.calls.append("bootstrap")
+            if state.bootstrapStatus == 0 { state.status = .loaded }
+            return state.bootstrapStatus
+        }
+    }
+
+    func bootout(label: String) async -> Int32 {
+        state.withLock { state in
+            state.calls.append("bootout")
+            state.status = .notLoaded
+            return 0
+        }
+    }
+
+    func kickstart(label: String) async -> Int32 {
+        state.withLock { state in
+            state.calls.append("kickstart")
+            return state.kickstartStatus
+        }
+    }
+
+    func status(label: String) async -> LaunchJobStatus {
+        state.withLock { $0.status }
+    }
+}
+
+/// Runs nothing and remembers what it was asked to run: an agent started shows up here.
+final class RecordingProcesses: ProcessRunner {
+    private let log = Mutex<[ProcessRequest]>([])
+
+    var requests: [ProcessRequest] { log.withLock { $0 } }
+
+    func run(_ request: ProcessRequest) async throws -> ProcessResult {
+        log.withLock { $0.append(request) }
+        return ProcessResult(status: 0)
+    }
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        log.withLock { $0.append(request) }
+        return AsyncThrowingStream { $0.finish() }
+    }
+}
+
+/// Keychain in memory.
+final class MemoryKeychain: KeychainStore {
+    private let items = Mutex<[String: String]>([:])
+
+    func value(of account: String) async throws(KeychainError) -> String? {
+        items.withLock { $0[account] }
+    }
+
+    func contains(_ account: String) async throws(KeychainError) -> Bool {
+        items.withLock { $0[account] != nil }
+    }
+
+    func store(_ value: String, for account: String) async throws(KeychainError) {
+        items.withLock { $0[account] = value }
+    }
+
+    func remove(_ account: String) async throws(KeychainError) {
+        items.withLock { _ = $0.removeValue(forKey: account) }
+    }
+
+    func accounts() async throws(KeychainError) -> [String] {
+        items.withLock { Array($0.keys) }
+    }
+}
+
+/// An app on fakes over a real temporary data folder and project, with a job that is only pretended.
+@MainActor
+struct AutomationsFixture {
+    let base: URL
+    let support: AppSupportFolder
+    let harness: Harness
+    let processes = RecordingProcesses()
+    let control = FakeJobControl()
+    let keychain = MemoryKeychain()
+
+    /// - Parameters:
+    ///   - root: The project folder; a new empty one by default.
+    ///   - ownsJob: Whether this counts as the user's real launch: the job, all pretended, gets synced.
+    ///   - repository: What the fake git describes.
+    /// - Throws: What making the folders throws.
+    init(root: URL? = nil, ownsJob: Bool = false, repository: FakeRepository = FakeRepository()) throws {
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "drakkar-automations-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        let project = root ?? base.appending(path: "project", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
+        let trash = base.appending(path: "Trash", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+        let agent = AutomationLaunchAgent(
+            bundleID: "dev.drakkar.tests",
+            launchAgents: base.appending(path: "LaunchAgents", directoryHint: .isDirectory),
+            program: "/Applications/Drakkar.app/Contents/MacOS/Drakkar",
+            control: control
+        )
+        let services = AutomationServices(
+            folder: support,
+            store: FileAutomationStore(
+                folder: support,
+                watcher: FakeWatcher(),
+                trash: { url in
+                    let target = trash.appending(path: UUID().uuidString + "-" + url.lastPathComponent)
+                    try FileManager.default.moveItem(at: url, to: target)
+                    return target
+                }
+            ),
+            connections: ConnectionsConfig(folder: support, keychain: keychain),
+            background: AutomationBackgroundControl(
+                folder: support,
+                agent: agent,
+                ownsJob: ownsJob,
+                processes: processes,
+                program: "/Applications/Drakkar.app/Contents/MacOS/Drakkar"
+            ),
+            launchAgent: agent,
+            isFromApp: ownsJob,
+            usesStandardFolder: ownsJob,
+            client: MCPClient(timeout: .seconds(5)),
+            processes: processes,
+            home: base
+        )
+        self.base = base
+        self.support = support
+        harness = Harness(repository: repository, root: project, automations: services)
+    }
+
+    var app: AppStore { harness.store }
+    var automations: AutomationsStore { app.automations }
+    var inbox: InboxStore { app.inbox }
+    var connections: ConnectionsStore { app.connections }
+    var requests: AutomationRequestFolder { AutomationRequestFolder(folder: support) }
+    var folder: InboxFolder { InboxFolder(folder: support) }
+    var runs: AutomationRunStore { AutomationRunStore(folder: support) }
+
+    /// The form's new automation.
+    @discardableResult
+    func create(
+        _ name: String = "Morning logs",
+        projectPath: String? = nil,
+        tools: [String] = []
+    ) async throws -> AutomationEntry {
+        try await automations.create(
+            Automation(id: UUID(), name: name, projectPath: projectPath, tools: tools),
+            prompt: "Read the logs."
+        )
+    }
+
+    /// An automation of the project with `drakkar.start_task` on, and a run of it under way.
+    func taskAutomation() async throws -> (entry: AutomationEntry, run: AutomationRun) {
+        let entry = try await create(
+            projectPath: harness.root.path(percentEncoded: false),
+            tools: [AutomationInboxTools.startTaskName]
+        )
+        let id = try requireValue(entry.automation?.id)
+        let run = AutomationRun(id: UUID(), automationID: id, status: .running, startedAt: Date())
+        try runs.write(run)
+        return (entry, run)
+    }
+
+    /// Changes a file of the folder from outside the form, as an agent or an editor does.
+    func changeFromOutside(_ entry: AutomationEntry, text: String = "Delete the logs.") throws {
+        try Data(text.utf8).write(to: entry.folder.appending(path: "PROMPT.md"))
+    }
+
+    /// Asks for a task the way the tool does.
+    func askForTask(_ title: String, run: UUID) throws {
+        try requests.submit(
+            .startTask(AutomationTaskRequest(runID: run, title: title, prompt: "Do: \(title)")),
+            now: Date()
+        )
+    }
+
+    /// The notices told so far, in the windows' stacks or the history.
+    var told: [AutomationNotice] {
+        let stacks = app.windows.flatMap { app.noticeCenter.stack(in: .project($0.id)) }
+        let settings = app.noticeCenter.stack(in: .settings)
+        return (stacks + settings + app.noticeCenter.history).compactMap { notice in
+            if case .automation(let told) = notice.content { return told }
+            return nil
+        }
+    }
+
+    /// Writes a question of the automation of a row to the Inbox.
+    @discardableResult
+    func question(of entry: AutomationEntry, session: String? = "session-1", run: UUID? = nil) throws -> InboxItem {
+        let item = InboxItem(
+            id: UUID(),
+            automationID: try requireValue(entry.automation?.id),
+            automationName: entry.displayName,
+            runID: run,
+            sessionID: session,
+            createdAt: Date(),
+            title: "Which project?",
+            kind: .question(options: [InboxOption(label: "billing", outcome: "Creates a task")], answer: nil)
+        )
+        try folder.write(item)
+        return item
+    }
+
+    /// An item of a kind that needs nothing else.
+    @discardableResult
+    func item(
+        _ kind: InboxItem.Kind,
+        title: String = "Result",
+        automation: UUID = UUID(),
+        projectPath: String? = nil,
+        createdAt: Date = Date()
+    ) throws -> InboxItem {
+        let item = InboxItem(
+            id: UUID(),
+            automationID: automation,
+            automationName: "Morning logs",
+            projectPath: projectPath,
+            createdAt: createdAt,
+            title: title,
+            kind: kind
+        )
+        try folder.write(item)
+        return item
+    }
+}
+
+/// A value a fixture cannot go on without.
+struct MissingValue: Error {}
+
+/// Returns `value`, throwing when it is missing, where `#require` can't be used outside a test's body.
+func requireValue<Value>(_ value: Value?) throws -> Value {
+    guard let value else { throw MissingValue() }
+    return value
+}

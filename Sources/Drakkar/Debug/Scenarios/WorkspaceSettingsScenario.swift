@@ -7,18 +7,17 @@ import Foundation
 
 /// Workspace settings from the first New workspace on, then the synced lines.
 ///
-/// The question names the ignored `vendor/`, Set up… makes the workspace after Done with `vendor/` in it,
-/// Esc with the caret in Setup closes the sheet without saving, Stored in Project writes
-/// `.drakkar/workspace.json` and This Mac moves it back, a setup claude saves through Drakkar's tool waits for
-/// Allow (then claude reads it with `workspace_settings` and runs it again with `run_workspace_setup`), and a
-/// script in `.drakkar/` stays out of git on this Mac, asks Committed or Kept local on the way to the project
-/// and is kept out again on the way back.
-/// Then the synced lines (`WorkspaceSettingsScenario+Synced.swift`): the presets git ignores show synced
-/// with `claude`, `docs/` switched to synced is kept, a removed preset comes back from SUGGESTED, and a
-/// workspace's edit in `docs/` is carried into main on Merge; Ignore on this Mac under a line of the user's that git
-/// sees keeps it out of git, while the line claude saved still waits for you; under a copied line and a copied
-/// `.env*` it hides only the files git sees, not the tracked `.env.example`. Last, Allow over a setup claude saved
-/// that the user edited without Done saves the user's text.
+/// The question names the ignored `vendor/`, Set up… makes the workspace after Done with `vendor/` in it, Esc with the
+/// caret in Setup closes the sheet without saving, Stored in Project writes `.drakkar/workspace/workspace.json` and
+/// This Mac moves it back, a setup claude saves through Drakkar's tool waits for Allow (then claude reads it with
+/// `workspace_settings` and runs it again with `run_workspace_setup`), and a script in `.drakkar/workspace/` stays out
+/// of git on this Mac, asks Committed or Kept local on the way to the project and is kept out again on the way back.
+/// Then the synced lines (`WorkspaceSettingsScenario+Synced.swift`): the presets git ignores show synced with `claude`,
+/// `docs/` switched to synced is kept, a removed preset comes back from SUGGESTED, and a workspace's edit in `docs/` is
+/// carried into main on Merge; Ignore on this Mac under a line of the user's that git sees keeps it out of git, while
+/// the line claude saved still waits for you; under a copied line and a copied `.env*` it hides only the files git
+/// sees, not the tracked `.env.example`. Last, Allow over a setup claude saved that the user edited without Done saves
+/// the user's text.
 ///
 /// The agent's save goes as claude sends it: `tools/call` of `save_workspace_settings` to the app's MCP
 /// server, with the token and pane id of the workspace's claude pane.
@@ -52,11 +51,11 @@ enum WorkspaceSettingsScenario {
         ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "⌘N asks Set up workspaces for shop? with Not copied yet: vendor; Set up… and Done make the workspace "
-            + "with vendor/; Esc in Setup closes the sheet unsaved; Project writes .drakkar/workspace.json, "
+            + "with vendor/; Esc in Setup closes the sheet unsaved; Project writes .drakkar/workspace/workspace.json, "
             + "This Mac › Move deletes it; claude's "
             + "save_workspace_settings shows a notice, Show has the box with Allow, Allow makes it the setup; "
             + "claude reads workspace_settings and reruns it with run_workspace_setup; "
-            + ".drakkar/serve.sh is a grey scripts row kept out of git, Project asks Move settings to the project?, "
+            + ".drakkar/workspace/serve.sh is a grey scripts row kept out of git, Project asks Move settings to the project?, "
             + "This Mac keeps it out again; CLAUDE.md and .claude/ git ignores show sync with claude, docs/ "
             + "switched to sync stays so in state.json, × on CLAUDE.md and Done remember it removed, SUGGESTED "
             + "in Add file or folder brings it back as sync; a workspace's docs/ edit is carried to main on Merge "
@@ -154,7 +153,7 @@ enum WorkspaceSettingsScenario {
         try await questionFollowsAllow(s: s)
     }
 
-    /// A script of `.drakkar/` changes after the setup was allowed: the box on the sheet names it, and Allow
+    /// A script of `.drakkar/workspace/` changes after the setup was allowed: the box on the sheet names it, and Allow
     /// lets the setup run again without asking.
     private static func allowChangedScripts(
         project: ProjectStore,
@@ -164,13 +163,13 @@ enum WorkspaceSettingsScenario {
     ) async throws {
         let head = "The scripts changed since you allowed them. The commands run only after you allow them:"
         try await s.prepare("An agent fixing its setup changes serve.sh") {
-            try s.disk.write("#!/bin/sh\necho serve again\n", to: ".drakkar/serve.sh", in: repo)
+            try s.disk.write("#!/bin/sh\necho serve again\n", to: ".drakkar/workspace/serve.sh", in: repo)
         }
         try await openSheet(in: window, s: s)
         try await s.step("Look at the box") {
         } expect: {
             try requireSheet(head, in: window, s: s)
-            try requireSheet("Changed since you approved: .drakkar/serve.sh", in: window, s: s)
+            try requireSheet("Changed since you approved: .drakkar/workspace/serve.sh", in: window, s: s)
             try s.check(!project.workspaceSettings().runsWithoutAsking, "the setup not allowed", got: "allowed")
         }
         await s.shot("scripts-changed", of: window)
@@ -259,7 +258,7 @@ enum WorkspaceSettingsScenario {
         )
     }
 
-    /// Stored in Project writes `.drakkar/workspace.json`; This Mac asks "Move settings back to this Mac?",
+    /// Stored in Project writes `.drakkar/workspace/workspace.json`; This Mac asks "Move settings back to this Mac?",
     /// and Move deletes the file and keeps the settings in Drakkar.
     private static func moveToProjectAndBack(
         project: ProjectStore,
@@ -513,10 +512,10 @@ enum WorkspaceSettingsScenario {
         }
     }
 
-    /// A helper script in `.drakkar/` that git does not track, and a `.drakkar/` row someone added to Copy
-    /// by hand (as primrose had): the sheet shows one grey `.drakkar/ · scripts` row and Drakkar keeps the
-    /// folder out of git; Project asks "Move settings to the project?" with the script, and Move
-    /// (Committed) lets git see it; This Mac says the script stays on this Mac and keeps it out again.
+    /// A helper script in `.drakkar/workspace/` that git does not track, and a `.drakkar/workspace/` row someone added
+    /// to Copy by hand (as primrose had): the sheet shows one grey `.drakkar/workspace/ · scripts` row and Drakkar
+    /// keeps the folder out of git; Project asks "Move settings to the project?" with the script, and Move (Committed)
+    /// lets git see it; This Mac says the script stays on this Mac and keeps it out again.
     private static func drakkarFolderScripts(
         project: ProjectStore,
         repo: URL,
@@ -524,14 +523,16 @@ enum WorkspaceSettingsScenario {
         s: ScenarioContext
     ) async throws {
         let excludePath = ".git/info/exclude"
-        let excluded = { (try? s.disk.read(excludePath, in: repo))?.contains("/.drakkar/\n") == true }
-        try await s.prepare("Put serve.sh in .drakkar/ and .drakkar/ in the copy list, as an agent did") {
-            try s.disk.write("#!/bin/sh\necho serve\n", to: ".drakkar/serve.sh", in: repo)
+        let excluded = { (try? s.disk.read(excludePath, in: repo))?.contains("/.drakkar/workspace/\n") == true }
+        try await s.prepare(
+            "Put serve.sh in .drakkar/workspace/ and .drakkar/workspace/ in the copy list, as an agent did"
+        ) {
+            try s.disk.write("#!/bin/sh\necho serve\n", to: ".drakkar/workspace/serve.sh", in: repo)
             let shown = project.workspaceSettings()
             let saved = project.saveWorkspaceSettings(
                 setup: shown.setup,
                 teardown: shown.teardown,
-                copy: shown.copy + [".drakkar/"],
+                copy: shown.copy + [".drakkar/workspace/"],
                 shown: shown
             )
             try s.check(saved, "the copy list saved", got: "refused")
@@ -544,11 +545,11 @@ enum WorkspaceSettingsScenario {
             try requireSheet("scripts", in: window, s: s)
             try s.check(
                 excluded(),
-                "/.drakkar/ in \(excludePath)",
+                "/.drakkar/workspace/ in \(excludePath)",
                 got: (try? s.disk.read(excludePath, in: repo)) ?? ""
             )
             let status = try await s.disk.porcelainStatus(of: repo)
-            try s.check(!status.contains(".drakkar"), ".drakkar/ out of git status", got: status)
+            try s.check(!status.contains(".drakkar"), ".drakkar/workspace/ out of git status", got: status)
         }
         await s.shot("scripts", of: window)
 
@@ -557,9 +558,9 @@ enum WorkspaceSettingsScenario {
             try s.user.press(try s.ui.accessibleButton("Project", in: window))
         } expect: {
             let dialog = try s.ui.requireDialog(question, in: window)
-            _ = try s.ui.label(".drakkar/serve.sh", in: window, inside: dialog)
+            _ = try s.ui.label(".drakkar/workspace/serve.sh", in: window, inside: dialog)
             _ = try s.ui.label(
-                "Git sees all of .drakkar/: commit workspace.json and the script to share them.",
+                "Git sees all of .drakkar/workspace/: commit workspace.json and the script to share them.",
                 in: window,
                 inside: dialog
             )
@@ -581,11 +582,16 @@ enum WorkspaceSettingsScenario {
                 "the file written",
                 got: "none"
             )
-            try s.check(!excluded(), "/.drakkar/ gone from \(excludePath)", got: "still there")
+            try s.check(!excluded(), "/.drakkar/workspace/ gone from \(excludePath)", got: "still there")
             let status = try await s.disk.porcelainStatus(of: repo)
-            try s.check(status.contains(".drakkar/"), ".drakkar/ to commit in git status", got: status)
+            // Plain status folds a folder with nothing tracked in it to its top: `?? .drakkar/`.
+            try s.check(
+                status.contains(".drakkar/"),
+                ".drakkar/workspace/ to commit in git status",
+                got: status
+            )
             try requireSheet(
-                "In .drakkar/workspace.json — commit it and the scripts in .drakkar/ to share.",
+                "In .drakkar/workspace/workspace.json — commit it and the scripts in .drakkar/workspace/ to share.",
                 in: window,
                 s: s
             )
@@ -597,7 +603,7 @@ enum WorkspaceSettingsScenario {
         } expect: {
             let dialog = try s.ui.requireDialog(back, in: window)
             _ = try s.ui.label(
-                "The script in .drakkar/ stays on this Mac; Drakkar keeps it out of git again.",
+                "The script in .drakkar/workspace/ stays on this Mac; Drakkar keeps it out of git again.",
                 in: window,
                 inside: dialog
             )
@@ -614,7 +620,7 @@ enum WorkspaceSettingsScenario {
                 "the file deleted",
                 got: "there"
             )
-            try s.check(excluded(), "/.drakkar/ back in \(excludePath)", got: "missing")
+            try s.check(excluded(), "/.drakkar/workspace/ back in \(excludePath)", got: "missing")
             try requireSheet("Only you see these settings.", in: window, s: s)
         }
 

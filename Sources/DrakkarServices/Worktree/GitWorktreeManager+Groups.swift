@@ -82,7 +82,7 @@ extension GitWorktreeManager {
         // Before the links: what the folder takes as its own must not land in a link to the root.
         if options.projects.contains(where: { WorktreeGroupPath.key($0.project) == rootKey }) {
             // The root repository's copy list, setup and teardown are its window's, never a workspace's: they
-            // would run in the folder every project shares. Only its agent files and `.drakkar/` come along.
+            // would run in the folder every project shares. Only its agent files and `.drakkar/workspace/` come along.
             root.failedCopies += await provideOwnRootFiles(
                 options.root,
                 into: folder,

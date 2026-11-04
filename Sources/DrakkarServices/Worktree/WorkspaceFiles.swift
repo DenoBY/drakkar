@@ -3,9 +3,9 @@ import Foundation
 
 /// Why a Workspace settings file could not be written.
 package enum WorkspaceFilesError: Error, Sendable, Hashable {
-    /// `.drakkar/workspace.json` appeared meanwhile; it is never overwritten.
+    /// `.drakkar/workspace/workspace.json` appeared meanwhile; it is never overwritten.
     case configExists
-    /// `.drakkar/workspace.json` no longer holds the bytes the caller read; it is left as it is.
+    /// `.drakkar/workspace/workspace.json` no longer holds the bytes the caller read; it is left as it is.
     case changedMeanwhile
     /// Writing a file failed.
     case writeFailed(path: String, reason: String)
@@ -13,22 +13,22 @@ package enum WorkspaceFilesError: Error, Sendable, Hashable {
     case readFailed(path: String, reason: String)
 }
 
-/// The files the Workspace settings window reads and writes: `.drakkar/workspace.json`, the
-/// `.drakkar/` line of `info/exclude`, and what the copy patterns match.
+/// The files the Workspace settings window reads and writes: `.drakkar/workspace/workspace.json`, the
+/// `.drakkar/workspace/` line of `info/exclude`, and what the copy patterns match.
 package enum WorkspaceFiles {
-    /// The line of `info/exclude` that keeps `.drakkar/` out of git.
-    static let excludeLine = "/.drakkar/"
+    /// The line of `info/exclude` that keeps `.drakkar/workspace/` out of git.
+    static let excludeLine = "/.drakkar/workspace/"
 
-    /// Reads whether `info/exclude` keeps `.drakkar/` out of git ("Kept local").
+    /// Reads whether `info/exclude` keeps `.drakkar/workspace/` out of git ("Kept local").
     ///
     /// - Parameter excludeFile: The repository's `info/exclude`, which may not exist.
-    /// - Returns: True when the file has a `.drakkar/` line.
+    /// - Returns: True when the file has a `.drakkar/workspace/` line.
     @concurrent
     package static func isExcluded(excludeFile: URL) async -> Bool {
         ((try? read(excludeFile)) ?? nil).map(lines(of:))?.contains(where: isDrakkarLine) ?? false
     }
 
-    /// Adds or removes the `.drakkar/` line of `info/exclude`, leaving every other line as it was.
+    /// Adds or removes the `.drakkar/workspace/` line of `info/exclude`, leaving every other line as it was.
     ///
     /// A symlinked file is written at its target, with the target's permissions. A file that exists
     /// but cannot be read as UTF-8 text, or that changes between the read and the write, is not touched.
@@ -40,8 +40,8 @@ package enum WorkspaceFiles {
         try await edit(excludeFile, line: excludeLine, present: excluded, isLine: isDrakkarLine)
     }
 
-    /// Reads whether `info/exclude` keeps `.drakkar/` out of git with a line of the user's own: any
-    /// `.drakkar` line but the exact one Drakkar writes.
+    /// Reads whether `info/exclude` keeps `.drakkar/workspace/` out of git with a line of the user's own: any
+    /// line naming it or the whole `.drakkar` but the exact one Drakkar writes.
     ///
     /// - Parameter excludeFile: The repository's `info/exclude`, which may not exist.
     /// - Returns: True when such a line is there.
@@ -50,7 +50,7 @@ package enum WorkspaceFiles {
         ((try? read(excludeFile)) ?? nil).map(lines(of:))?.contains { isDrakkarLine($0) && $0 != excludeLine } ?? false
     }
 
-    /// Removes the exact `/.drakkar/` line Drakkar writes; the user's own `.drakkar` lines stay.
+    /// Removes the exact `/.drakkar/workspace/` line Drakkar writes; the user's own `.drakkar` lines stay.
     ///
     /// Same safety as ``setExcluded(_:excludeFile:)``.
     ///
@@ -179,7 +179,7 @@ package enum WorkspaceFiles {
     /// Lets one change of `info/exclude` read, compare and write at a time, in the order they asked.
     ///
     /// `info/exclude` is shared by every worktree of a repository, and Drakkar edits it from several
-    /// places (the `.drakkar/` line, the agents' worktrees, set-aside scripts): two edits that read the
+    /// places (the `.drakkar/workspace/` line, the agents' worktrees, set-aside scripts): two edits that read the
     /// same text would otherwise both pass the compare, and the later write would drop the earlier line.
     private static let excludeGate = WorktreeAddGate()
 
@@ -231,7 +231,7 @@ package enum WorkspaceFiles {
         }
     }
 
-    /// Writes a new `.drakkar/workspace.json`; an existing file is left alone.
+    /// Writes a new `.drakkar/workspace/workspace.json`; an existing file is left alone.
     ///
     /// - Throws: `WorkspaceFilesError.configExists` when the file is there, `writeFailed` otherwise.
     @concurrent
@@ -258,7 +258,7 @@ package enum WorkspaceFiles {
         }
     }
 
-    /// Changes the setup, teardown, full setup and copy list, both modes, of `.drakkar/workspace.json`,
+    /// Changes the setup, teardown, full setup and copy list, both modes, of `.drakkar/workspace/workspace.json`,
     /// keeping every other key.
     ///
     /// The file is replaced atomically, and only while it still holds the bytes the caller read: an edit
@@ -317,7 +317,7 @@ package enum WorkspaceFiles {
         } ?? Data()
     }
 
-    /// Reads `.drakkar/workspace.json` as it is on disk, for a change that must find it unchanged.
+    /// Reads `.drakkar/workspace/workspace.json` as it is on disk, for a change that must find it unchanged.
     ///
     /// - Parameter project: The repository root.
     /// - Returns: The file's bytes, `nil` when there is no file.
@@ -337,7 +337,8 @@ package enum WorkspaceFiles {
         }
     }
 
-    /// Deletes `.drakkar/workspace.json` if it still holds the bytes the caller read; `.drakkar/` stays.
+    /// Deletes `.drakkar/workspace/workspace.json` if it still holds the bytes the caller read; `.drakkar/workspace/`
+    /// stays.
     ///
     /// - Parameters:
     ///   - project: The repository root.
@@ -349,7 +350,7 @@ package enum WorkspaceFiles {
         try await replace(project.appending(path: WorkspaceConfig.relativePath), expecting: expected) { _ in nil }
     }
 
-    /// Puts back `.drakkar/workspace.json` as it was before a change, for Undo.
+    /// Puts back `.drakkar/workspace/workspace.json` as it was before a change, for Undo.
     ///
     /// - Parameters:
     ///   - previous: The bytes to restore, `nil` to delete the file that was not there.
@@ -374,7 +375,7 @@ package enum WorkspaceFiles {
         }
     }
 
-    /// Lets one change of `.drakkar/workspace.json` read, compare and write at a time, in the order they
+    /// Lets one change of `.drakkar/workspace/workspace.json` read, compare and write at a time, in the order they
     /// asked (the same FIFO gate `git worktree add` uses).
     ///
     /// Two changes that read the same bytes would otherwise both pass the compare, and the later write
@@ -490,7 +491,6 @@ package enum WorkspaceFiles {
     }
 
     private static func isDrakkarLine(_ line: String) -> Bool {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        return [excludeLine, ".drakkar/", "/.drakkar", ".drakkar"].contains(trimmed)
+        WorkspaceConfig.namesDrakkarFolder(line)
     }
 }

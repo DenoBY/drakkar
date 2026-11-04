@@ -8,8 +8,8 @@ import SwiftUI
 /// Drakkar's own settings are saved when the card closes, by Done or Ask the agent to set up; Cancel and
 /// Esc discard the edits. Done (Close in Project) also marks the project set up and runs `onDone`, such
 /// as the New workspace that "Set up workspaces for …?" held back. This Mac → Project asks "Move settings
-/// to the project?" first when `.drakkar/` has scripts git does not track. Project → This Mac asks "Move
-/// settings back to this Mac?" over the card first. Edits `.drakkar/workspace.json` took over from keep
+/// to the project?" first when `.drakkar/workspace/` has scripts git does not track. Project → This Mac asks "Move
+/// settings back to this Mac?" over the card first. Edits `.drakkar/workspace/workspace.json` took over from keep
 /// the card open with Reload. While the card is open, ``ProjectStore/workspaceSettingsOpenCount`` counts
 /// it: an agent's save shows no notice then, and the card reads it again, with the box with Allow.
 ///
@@ -155,7 +155,7 @@ final class WorkspaceSettingsSheet {
         return true
     }
 
-    /// This Mac → Project: with scripts in `.drakkar/` git does not track, "Move settings to the project?"
+    /// This Mac → Project: with scripts in `.drakkar/workspace/` git does not track, "Move settings to the project?"
     /// over the card names them and asks Committed or Kept local; otherwise the file is written at once.
     private func moveToProject() {
         Task {
@@ -195,7 +195,7 @@ final class WorkspaceSettingsSheet {
     }
 
     /// Project → This Mac: "Move settings back to this Mac?" over the card, with what becomes of the
-    /// scripts in `.drakkar/`; Move deletes the file.
+    /// scripts in `.drakkar/workspace/`; Move deletes the file.
     private func confirmMove() {
         Task {
             guard let project = form.project else { return }
@@ -233,7 +233,7 @@ final class WorkspaceSettingsSheet {
         dialog.show(in: window)
     }
 
-    /// `.drakkar/workspace.json is deleted from the project.`, the path in mono.
+    /// `.drakkar/workspace/workspace.json is deleted from the project.`, the path in mono.
     private static var deletedText: NSAttributedString {
         let text = NSMutableAttributedString(
             string: WorkspaceConfig.relativePath,

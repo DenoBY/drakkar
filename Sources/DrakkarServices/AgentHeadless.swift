@@ -1,0 +1,232 @@
+import DrakkarCore
+import Foundation
+
+/// An MCP server a run without a terminal gets; the agent's adapter puts it in that agent's format.
+///
+/// Its settings may hold secrets, such as an HTTP header's value; the server types print none of them.
+package struct AgentMCPServer: Sendable, Hashable {
+    /// How the agent reaches the server.
+    package enum Transport: Sendable, Hashable {
+        case stdio(MCPStdioServer)
+        case http(MCPHTTPServer)
+    }
+
+    /// The server's name, the first part of its tools' names.
+    package var name: String
+    package var transport: Transport
+
+    package init(name: String, transport: Transport) {
+        self.name = name
+        self.transport = transport
+    }
+}
+
+/// A tool a run without a terminal may use besides reading files and writing its data folder.
+package enum AgentHeadlessTool: Sendable, Hashable {
+    /// The agent's own way to run commands, the user's tool `bash`.
+    case shell
+    /// One tool of one MCP server.
+    case mcp(server: String, tool: String)
+
+    /// The name of the agent's own way to run commands among an automation's tools.
+    package static let shellName = "bash"
+
+    /// Reads a tool's name from an automation's settings, such as `bash` or `logs.search`.
+    ///
+    /// - Parameter name: The name; a name without a server and a tool gives `nil`.
+    package init?(name: String) {
+        if name == Self.shellName {
+            self = .shell
+            return
+        }
+        guard let dot = name.firstIndex(of: "."), dot != name.startIndex else { return nil }
+        let tool = name[name.index(after: dot)...]
+        guard !tool.isEmpty else { return nil }
+        self = .mcp(server: String(name[..<dot]), tool: String(tool))
+    }
+}
+
+/// What a session in a terminal gets when it goes on from a run without a terminal.
+package struct AgentSessionRequest: Sendable, Hashable {
+    /// The automation's folder, whose skills are copied: check the folder before this.
+    package var folder: URL
+    /// A folder for this session's files alone, outside ``folder``: what they hold can be secret.
+    package var filesFolder: URL
+    package var mcpServers: [AgentMCPServer]
+    /// The model the session goes on with, `nil` for the agent's default.
+    package var model: String?
+
+    package init(folder: URL, filesFolder: URL, mcpServers: [AgentMCPServer], model: String? = nil) {
+        self.folder = folder
+        self.filesFolder = filesFolder
+        self.mcpServers = mcpServers
+        self.model = model
+    }
+}
+
+/// The files ``AgentAdapter/writeSessionFiles(_:)`` wrote.
+package struct AgentSessionFiles: Sendable, Hashable {
+    /// The agent's config of ``AgentSessionRequest/mcpServers``, owner-only.
+    package var mcpConfig: URL
+    /// The folder of the automation's skills as a plugin, `nil` when it has none.
+    package var plugin: URL?
+
+    package init(mcpConfig: URL, plugin: URL?) {
+        self.mcpConfig = mcpConfig
+        self.plugin = plugin
+    }
+}
+
+/// One run of an agent without a terminal.
+///
+/// The agent starts in ``folder`` and may write only in ``dataFolder``. Of what ``folder`` holds, only the
+/// skills in ``skillsFolderName`` load: hooks, servers and settings other files there could bring do not.
+package struct AgentHeadlessRequest: Sendable, Hashable {
+    /// The name of the folder of skills in ``folder``, each skill a folder of its own.
+    package static let skillsFolderName = "skills"
+
+    /// The working directory.
+    ///
+    /// Its skills are copied when the run starts, so check the folder before it.
+    package var folder: URL
+    /// The only place the agent may write, inside ``folder``.
+    package var dataFolder: URL
+    /// A folder for this run's files alone, outside ``folder``: what they hold can be secret.
+    ///
+    /// It goes away with the run; after a crash, whoever finds it removes it.
+    package var filesFolder: URL
+    /// The text the agent starts with, of any length and starting with any character.
+    package var prompt: String
+    /// The session to continue, `nil` for a new one.
+    package var resumeSessionID: String?
+    package var mcpServers: [AgentMCPServer]
+    package var tools: [AgentHeadlessTool]
+    /// A folder the agent may read besides ``folder``, `nil` for none.
+    package var project: URL?
+    /// The model's name for the agent, `nil` for the agent's default.
+    package var model: String?
+    /// The path of the agent's program from Settings, `nil` or empty to look for it.
+    package var configuredProgram: String?
+    /// The user's environment, as `ShellEnvironment` read it.
+    ///
+    /// The agent gets this and ``marks``, nothing else of this process, without what the adapter leaves out:
+    /// variables of Drakkar and of a surrounding session, and what reads as a secret.
+    package var environment: [String: String]
+    /// Variables set as they are on top of ``environment``, to tell this run's processes from others'.
+    ///
+    /// They reach every server the agent starts, so they must hold no secret.
+    package var marks: [String: String]
+    /// Time limit after which the run is stopped with `ProcessError.timedOut`, `nil` for none.
+    package var timeout: Duration?
+
+    package init(
+        folder: URL,
+        dataFolder: URL,
+        filesFolder: URL,
+        prompt: String,
+        resumeSessionID: String? = nil,
+        mcpServers: [AgentMCPServer] = [],
+        tools: [AgentHeadlessTool] = [],
+        project: URL? = nil,
+        model: String? = nil,
+        configuredProgram: String? = nil,
+        environment: [String: String],
+        marks: [String: String] = [:],
+        timeout: Duration? = nil
+    ) {
+        self.folder = folder
+        self.dataFolder = dataFolder
+        self.filesFolder = filesFolder
+        self.prompt = prompt
+        self.resumeSessionID = resumeSessionID
+        self.mcpServers = mcpServers
+        self.tools = tools
+        self.project = project
+        self.model = model
+        self.configuredProgram = configuredProgram
+        self.environment = environment
+        self.marks = marks
+        self.timeout = timeout
+    }
+}
+
+/// How a run without a terminal ended.
+package struct AgentHeadlessResult: Sendable, Hashable {
+    /// The session, for continuing it; `nil` when the agent never named one.
+    package var sessionID: String?
+    /// Whether it failed: by the agent's own verdict, its exit, or ending without a verdict.
+    package var isError: Bool
+    /// Why it failed, in words for the person; `nil` when it did not.
+    package var failureReason: String?
+    /// The tools the agent asked for and was refused, one name per refusal, named as in ``AgentHeadlessEvent``.
+    package var permissionDenials: [String]
+    /// What the run spent, `nil` when the agent did not tell.
+    package var tokens: AutomationTokens?
+    /// The agent's last text.
+    package var lastText: String?
+    /// The exit code of the program.
+    package var exitStatus: Int32
+
+    package init(
+        sessionID: String? = nil,
+        isError: Bool,
+        failureReason: String? = nil,
+        permissionDenials: [String] = [],
+        tokens: AutomationTokens? = nil,
+        lastText: String? = nil,
+        exitStatus: Int32
+    ) {
+        self.sessionID = sessionID
+        self.isError = isError
+        self.failureReason = failureReason
+        self.permissionDenials = permissionDenials
+        self.tokens = tokens
+        self.lastText = lastText
+        self.exitStatus = exitStatus
+    }
+}
+
+/// What a run without a terminal does, as it happens.
+///
+/// A tool is named as an automation names it: ``AgentHeadlessTool/shellName``, `<server>.<tool>`, or the agent's
+/// own name for a tool of its own.
+package enum AgentHeadlessEvent: Sendable, Hashable {
+    /// The agent named its session.
+    case started(sessionID: String)
+    /// The agent said something.
+    case text(String)
+    /// The agent called a tool; `detail` is the file or command, when there is one.
+    case toolUse(name: String, detail: String?)
+    /// A call of the agent was refused.
+    case toolRefused(name: String)
+    /// A piece of what the program printed, untouched, for the run's record.
+    case output(Data)
+    /// The last event of a run that reached its end.
+    case finished(AgentHeadlessResult)
+}
+
+/// Why a run without a terminal did not start, in words for the person.
+package struct AgentHeadlessRefusal: Error, Sendable, Hashable, CustomStringConvertible {
+    /// What stands in the way.
+    package enum Cause: Sendable, Hashable {
+        case programNotFound
+        case versionTooOld
+        case versionUnknown
+        /// A folder of the request does not exist or is in the wrong place.
+        case unusableFolder
+        /// A session's or a model's name could be read as an option of the agent's program.
+        case unusableValue
+        /// A skill's folder holds a link or a special file.
+        case unusableSkills
+        /// The run's files could not be written.
+        case filesNotWritten
+    }
+
+    package var cause: Cause
+    package var description: String
+
+    package init(cause: Cause, description: String) {
+        self.cause = cause
+        self.description = description
+    }
+}

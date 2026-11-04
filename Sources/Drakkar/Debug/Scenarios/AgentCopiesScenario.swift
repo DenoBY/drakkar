@@ -21,7 +21,7 @@ import Foundation
 /// WORKSPACES.
 ///
 /// A copy made from a workspace gets the project's copy list from that workspace, without setup, with
-/// the workspace's `.drakkar/` that git does not see, and its `.claude/settings.local.json`, with no
+/// the workspace's `.drakkar/workspace/` that git does not see, and its `.claude/settings.local.json`, with no
 /// `.claude` link git would see under a folder-only `.claude/` pattern: the real
 /// `worktree-create` hook runs as Claude Code runs it for a subagent with `isolation: worktree`, the input
 /// on stdin and the environment of the workspace's claude pane, and asks the app's hook server at `/copy`.
@@ -71,16 +71,16 @@ enum AgentCopiesScenario {
             + "renamed that branch, its row naming the new one; Clean up asks Delete 1 clean agent worktree? under "
             + "⌘↵ delete · Esc cancel and ⌘↵ takes the merged copy; a copy made by the real "
             + "worktree-create hook from a workspace's claude gets vendor/ and .claude/settings.local.json of "
-            + ".worktreeinclude and the .drakkar/ scripts git does not see from that workspace, without setup, and "
+            + ".worktreeinclude and the .drakkar/workspace/ scripts git does not see from that workspace, without setup, and "
             + "no .claude link under a folder-only .claude/ pattern; a copy in the agents folder is an agent "
             + "worktree before its marker, never in WORKSPACES, and goes under its tab once the marker lands"
     ) { s in
         let (repo, copy) = try await s.prepare(
-            "Make shop with a .drakkar/ script and a subagent's copy with a commit of its own"
+            "Make shop with a .drakkar/workspace/ script and a subagent's copy with a commit of its own"
         ) {
             let repo = try await s.disk.makeGitRepository("shop")
-            // Before the project opens: opening it keeps `.drakkar/` out of git.
-            try s.disk.write("echo main\n", to: ".drakkar/serve.sh", in: repo)
+            // Before the project opens: opening it keeps `.drakkar/workspace/` out of git.
+            try s.disk.write("echo main\n", to: ".drakkar/workspace/serve.sh", in: repo)
             let copy = try await makeSubagentCopy(of: repo, s: s)
             return (repo, copy)
         }
@@ -782,7 +782,7 @@ enum AgentCopiesScenario {
     static let include = "vendor/\n.claude/settings.local.json\n"
     static let settings = "{\"permissions\": {\"allow\": [\"Bash(swift build)\"]}}\n"
 
-    /// A copy made from a workspace's claude gets the copy list and `.drakkar/` of that workspace.
+    /// A copy made from a workspace's claude gets the copy list and `.drakkar/workspace/` of that workspace.
     private static func filesFromWorkspace(
         repo: URL,
         window: NSWindow,
@@ -829,7 +829,7 @@ enum AgentCopiesScenario {
 
         try await s.prepare("The workspace's own vendor/ gets a file main does not have") {
             try s.disk.write("only here\n", to: "vendor/workspace-only.txt", in: workspace.path)
-            try s.disk.write("echo workspace\n", to: ".drakkar/serve.sh", in: workspace.path)
+            try s.disk.write("echo workspace\n", to: ".drakkar/workspace/serve.sh", in: workspace.path)
         }
 
         var copy: URL?
@@ -858,9 +858,9 @@ enum AgentCopiesScenario {
                 "the copy's .claude/settings.local.json"
             )
             try ScenarioCheckFailure.requireEqual(
-                try s.disk.read(".drakkar/serve.sh", in: copy),
+                try s.disk.read(".drakkar/workspace/serve.sh", in: copy),
                 "echo workspace\n",
-                "the copy's .drakkar/serve.sh, from the workspace it was made from"
+                "the copy's .drakkar/workspace/serve.sh, from the workspace it was made from"
             )
             let gitDir = try await s.disk.git(["rev-parse", "--path-format=absolute", "--git-dir"], in: copy)
             let marker = WorktreeMarkerStore.read(gitdir: URL(filePath: gitDir, directoryHint: .isDirectory))

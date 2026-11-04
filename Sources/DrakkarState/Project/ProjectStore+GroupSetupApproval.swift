@@ -13,7 +13,8 @@ package struct GroupSetupQuestionProject: Sendable, Hashable {
     /// Who wrote the commands: the repository's file, an agent, the file they were moved from, or the user
     /// who allowed them on this Mac.
     package var origin: SetupOrigin
-    /// Files under `.drakkar/` that differ from what the user approved last, for "Changed since you approved".
+    /// Files under `.drakkar/workspace/` that differ from what the user approved last, for "Changed since you
+    /// approved".
     package var changedFiles: [String]
 }
 

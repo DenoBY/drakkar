@@ -27,6 +27,19 @@ package struct SessionVariables: Sendable, Hashable {
     }
 }
 
+/// Tells variables that hold a secret by the convention of their names.
+package enum SecretVariableName {
+    private static let secretWords = [
+        "TOKEN", "SECRET", "HEADERS", "PASSWORD", "PASSWD", "API_KEY", "APIKEY", "ACCESS_KEY", "CREDENTIAL",
+    ]
+
+    /// Returns whether the name of a variable marks it as holding a secret.
+    package static func matches(_ name: String) -> Bool {
+        let upper = name.uppercased()
+        return upper.hasSuffix("_KEY") || secretWords.contains { upper.contains($0) }
+    }
+}
+
 /// Removes from an environment what Drakkar inherits from the terminal it was started in.
 ///
 /// Drakkar started from a terminal that runs an agent (`open` in a session) inherits that session's

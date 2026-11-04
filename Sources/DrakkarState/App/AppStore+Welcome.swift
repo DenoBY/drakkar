@@ -15,6 +15,8 @@ package struct BusyPlace: Sendable, Hashable {
         case external
         /// The agent of the Scratch window.
         case scratch
+        /// The agent of a `Continue in terminal` of the Inbox.
+        case inbox
     }
 
     /// Project name as the project tab shows it.
@@ -48,6 +50,12 @@ extension AppStore {
     package func knownProject(at root: URL) -> Project? {
         let key = PathKey.normalized(root)
         return knownProjects.first { PathKey.normalized($0.root) == key }
+    }
+
+    /// The project that opens for a click on a banner while no project window is open: the last one opened whose
+    /// folder is still there, `nil` when there is none.
+    package var projectToOpenForInbox: URL? {
+        knownProjects.lastOpenedFirst.first { folderExists($0.root) }?.root
     }
 
     /// Group names in display order: the saved groups, then any only a project still names.
@@ -217,7 +225,7 @@ extension AppStore {
 extension AppStore {
     /// Places with agents that work or wait for an answer, project by project, for the quit confirmation.
     package var busyPlaces: [BusyPlace] {
-        projects.flatMap(busyPlaces(in:)) + (scratch.busyPlace.map { [$0] } ?? [])
+        projects.flatMap(busyPlaces(in:)) + (scratch.busyPlace.map { [$0] } ?? []) + inboxPanes.busyPlaces
     }
 
     /// Places of one project with agents that work or wait for an answer, in the order of their first tab:

@@ -102,7 +102,7 @@ enum RunSetupDialog {
         }
         parts.append(
             TextLabel(
-                "Remembered for \(project.project.name). Ask again when the commands or the files in .drakkar/ change.",
+                "Remembered for \(project.project.name). Ask again when the commands or the files in .drakkar/workspace/ change.",
                 style: DesignTokens.Text.small,
                 color: Theme.Color.textMuted
             )

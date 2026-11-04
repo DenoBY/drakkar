@@ -220,7 +220,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         ]
         .forEach(addSubview)
         update()
-        // The setup the agent writes lands in `.drakkar/workspace.json`: the warning goes when it does.
+        // The setup the agent writes lands in `.drakkar/workspace/workspace.json`: the warning goes when it does.
         warningLoop = ObservationLoop { [weak self] in
             guard let project = self?.project else { return }
             _ = project.workspaceConfigRevision

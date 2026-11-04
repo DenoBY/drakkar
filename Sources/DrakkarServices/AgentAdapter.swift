@@ -35,11 +35,71 @@ package protocol AgentAdapter: Sendable {
     ///
     /// - Returns: The command, `nil` when there is none or the agent has no status line.
     func ownStatusLine() async -> String?
+
+    /// Runs the agent once without a terminal, with nothing but what `request` names.
+    ///
+    /// Ending the iteration stops the run. Files the run needs go into the request's `filesFolder` and go away
+    /// with it, however it ends.
+    ///
+    /// - Parameter request: What the agent gets.
+    /// - Returns: What it does as it runs, up to `.finished`. It fails with ``AgentHeadlessRefusal`` before the
+    ///   agent starts, or with `ProcessError`, `.timedOut` included.
+    func runHeadless(_ request: AgentHeadlessRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error>
+
+    /// Returns what a whole line of a run's output says for a person; scripts print into the same output.
+    ///
+    /// - Parameter line: The line, without its line break.
+    /// - Returns: The lines to show, none for what only the program reads.
+    func readableHeadlessLines(of line: Data) -> [String]
+
+    /// Removes what the agent keeps of one session of a run without a terminal, when its record goes.
+    ///
+    /// - Parameters:
+    ///   - sessionID: The session, as ``AgentHeadlessResult/sessionID`` named it.
+    ///   - folder: The folder the run started in.
+    ///   - environment: The environment the run had, which can say where the agent keeps its files.
+    func removeHeadlessSession(_ sessionID: String, ranIn folder: URL, environment: [String: String]) async
+
+    /// Writes what a session in a terminal needs to go on from a run without a terminal.
+    ///
+    /// Secrets of the servers stay in those files, owner-only, never in the pane's environment. Whoever asked removes
+    /// them when the session ends.
+    ///
+    /// - Parameter session: What the session gets.
+    /// - Returns: The files for ``AgentLaunchProfile/automationSession(tools:files:model:)``.
+    /// - Throws: ``AgentHeadlessRefusal``.
+    func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal) -> AgentSessionFiles
+
+    /// Returns the file where the agent keeps the MCP servers the user set up for it, for Import.
+    ///
+    /// - Parameters:
+    ///   - environment: The environment the agent runs with.
+    ///   - home: The user's home folder.
+    /// - Returns: The path, which may not exist; `nil` for an agent with no such file.
+    func connectionsFile(environment: [String: String], home: URL) -> URL?
 }
 
 extension AgentAdapter {
     /// An agent without a status line has no line of the user's either.
     package func ownStatusLine() async -> String? { nil }
+
+    /// An agent with no format of its own prints for people.
+    package func readableHeadlessLines(of line: Data) -> [String] {
+        [line.lossyUTF8]
+    }
+
+    /// An agent that keeps nothing per session has nothing to remove.
+    package func removeHeadlessSession(_ sessionID: String, ranIn folder: URL, environment: [String: String]) async {}
+
+    /// An agent with no runs without a terminal has none to go on from.
+    package func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal)
+        -> AgentSessionFiles
+    {
+        throw AgentHeadlessRefusal(cause: .filesNotWritten, description: "\(kind.name) can't go on in a terminal.")
+    }
+
+    /// An agent that keeps no servers of the user's has nothing to import.
+    package func connectionsFile(environment: [String: String], home: URL) -> URL? { nil }
 }
 
 /// The agent adapters of a launch, by kind.
@@ -216,8 +276,12 @@ package enum AgentLaunchError: Error, Sendable, Hashable {
 package enum AgentLaunchProfile: Sendable, Hashable {
     /// Drakkar's tools, flows and copies, in the agent's own permission mode.
     case regular
-    /// Only what reports its status to Drakkar, in `permissionMode`: the agent runs as the user's own.
+    /// What reports its status to Drakkar and Drakkar's tools, which for this agent hold no workspaces, in
+    /// `permissionMode`: no flows, no copies, and otherwise the agent runs as the user's own.
     case clean(permissionMode: AgentPermissionMode)
+    /// What a run of an automation had and what reports its status, in the agent's usual permission mode: the session
+    /// goes on in a terminal, with the automation's model; `nil` for the agent's default.
+    case automationSession(tools: [AgentHeadlessTool], files: AgentSessionFiles, model: String?)
 }
 
 /// Where an agent starts in a pane and what it may read besides.

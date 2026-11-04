@@ -73,6 +73,8 @@ package final class ProjectStore: Identifiable {
     package var isSidebarHidden = false
     /// The Git log panel at the bottom of the work area (⌘9).
     package var isGitLogOpen = false
+    /// True while the Inbox covers the side panel and the work area of this project; no mode, so the mode stays.
+    package private(set) var isInboxOpen = false
     /// Counts changes of the files that hold workspace settings; open Workspace settings reload on it.
     package internal(set) var workspaceConfigRevision = 0
     /// How many Workspace settings sheets of the project are open.
@@ -516,6 +518,7 @@ package final class ProjectStore: Identifiable {
     /// Switches the work area and shows the new mode's panel; a folder without repositories has no Review.
     package func show(_ mode: WorkMode) {
         guard mode != .review || repository.hasRepositories else { return }
+        closeInbox()
         if mode != self.mode { isSidebarHidden = false }
         self.mode = mode
         app?.visibilityChanged()
@@ -525,7 +528,10 @@ package final class ProjectStore: Identifiable {
     /// Switches to the mode a rail button or its shortcut picked; picking the current mode shows or
     /// hides its panel.
     package func pick(_ mode: WorkMode) {
-        if mode == self.mode {
+        if mode == self.mode, isInboxOpen {
+            // Back to where the Inbox was opened from, with the panel as it was.
+            closeInbox()
+        } else if mode == self.mode {
             toggleSidebar()
         } else {
             show(mode)
@@ -536,6 +542,25 @@ package final class ProjectStore: Identifiable {
     package func toggleSidebar() {
         guard mode.hasPanel else { return }
         isSidebarHidden.toggle()
+    }
+
+    /// Opens or closes the Inbox over whatever the project shows (⌘8).
+    package func toggleInbox() {
+        if isInboxOpen { closeInbox() } else { openInbox() }
+    }
+
+    /// Opens the Inbox over whatever the project shows.
+    package func openInbox() {
+        guard !isInboxOpen else { return }
+        isInboxOpen = true
+        app?.visibilityChanged()
+    }
+
+    /// Closes the Inbox: the project shows what it showed; a session in it goes on.
+    package func closeInbox() {
+        guard isInboxOpen else { return }
+        isInboxOpen = false
+        app?.visibilityChanged()
     }
 
     /// Shows or hides the Git log; a folder without repositories has none.

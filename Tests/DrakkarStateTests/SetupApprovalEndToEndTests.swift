@@ -6,7 +6,7 @@ import Testing
 @testable import DrakkarState
 
 /// "Run this setup?" on real repositories: what an approval covers, when it is asked again and which
-/// version of `.drakkar/` runs in a workspace.
+/// version of `.drakkar/workspace/` runs in a workspace.
 @Suite("Setup approval end to end", .serialized)
 @MainActor
 struct SetupApprovalEndToEndTests {
@@ -16,9 +16,13 @@ struct SetupApprovalEndToEndTests {
     func unchangedDoesNotAsk() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
-        try configure(disk, setup: "sh .drakkar/setup.sh", scripts: ["setup.sh": "echo committed > ran.txt\n"])
+        try configure(
+            disk,
+            setup: "sh .drakkar/workspace/setup.sh",
+            scripts: ["setup.sh": "echo committed > ran.txt\n"]
+        )
         try await disk.commitAll("setup", in: repo)
-        try disk.write(".drakkar/setup.sh", "echo approved > ran.txt\n", in: repo)
+        try disk.write(".drakkar/workspace/setup.sh", "echo approved > ran.txt\n", in: repo)
         let project = await disk.open(repo)
 
         let first = try await disk.newWorkspace(in: project)
@@ -41,7 +45,7 @@ struct SetupApprovalEndToEndTests {
         let repo = disk.repo()
         try configure(
             disk,
-            setup: "sh .drakkar/setup.sh",
+            setup: "sh .drakkar/workspace/setup.sh",
             scripts: ["setup.sh": "echo one > ran.txt\n", "keep.sh": "true\n"]
         )
         let project = await disk.open(repo)
@@ -50,30 +54,30 @@ struct SetupApprovalEndToEndTests {
         #expect(read("ran.txt", in: first.path) == "one\n")
 
         // The command's text alone.
-        try configure(disk, setup: "sh .drakkar/setup.sh # two", scripts: [:])
+        try configure(disk, setup: "sh .drakkar/workspace/setup.sh # two", scripts: [:])
         try await expectQuestion(in: disk, project, changed: [], ran: "one\n")
         // The teardown alone.
-        try configure(disk, setup: "sh .drakkar/setup.sh # two", teardown: "true", scripts: [:])
+        try configure(disk, setup: "sh .drakkar/workspace/setup.sh # two", teardown: "true", scripts: [:])
         try await expectQuestion(in: disk, project, changed: [], ran: "one\n")
         // A script.
-        try disk.write(".drakkar/setup.sh", "echo two > ran.txt\n", in: repo)
-        try await expectQuestion(in: disk, project, changed: [".drakkar/setup.sh"], ran: "two\n")
+        try disk.write(".drakkar/workspace/setup.sh", "echo two > ran.txt\n", in: repo)
+        try await expectQuestion(in: disk, project, changed: [".drakkar/workspace/setup.sh"], ran: "two\n")
         // A file added in a subfolder.
-        try disk.write(".drakkar/lib/helper.sh", "echo helper\n", in: repo)
-        try await expectQuestion(in: disk, project, changed: [".drakkar/lib/helper.sh"], ran: "two\n")
+        try disk.write(".drakkar/workspace/lib/helper.sh", "echo helper\n", in: repo)
+        try await expectQuestion(in: disk, project, changed: [".drakkar/workspace/lib/helper.sh"], ran: "two\n")
         // A file removed.
-        try FileManager.default.removeItem(at: repo.appending(path: ".drakkar/keep.sh"))
-        try await expectQuestion(in: disk, project, changed: [".drakkar/keep.sh"], ran: "two\n")
+        try FileManager.default.removeItem(at: repo.appending(path: ".drakkar/workspace/keep.sh"))
+        try await expectQuestion(in: disk, project, changed: [".drakkar/workspace/keep.sh"], ran: "two\n")
         // Back to a version approved before: it runs without asking.
-        try FileManager.default.removeItem(at: repo.appending(path: ".drakkar/lib/helper.sh"))
-        try disk.write(".drakkar/keep.sh", "true\n", in: repo)
+        try FileManager.default.removeItem(at: repo.appending(path: ".drakkar/workspace/lib/helper.sh"))
+        try disk.write(".drakkar/workspace/keep.sh", "true\n", in: repo)
         let approvedBefore = try await disk.newWorkspace(in: project)
         #expect(project.setupApprovals.isEmpty)
         #expect(read("ran.txt", in: approvedBefore.path) == "two\n")
         // A mode change alone leaves the content, so it is not a change.
         try FileManager.default.setAttributes(
             [.posixPermissions: 0o755],
-            ofItemAtPath: repo.appending(path: ".drakkar/setup.sh").path(percentEncoded: false)
+            ofItemAtPath: repo.appending(path: ".drakkar/workspace/setup.sh").path(percentEncoded: false)
         )
         let unchanged = try await disk.newWorkspace(in: project)
         #expect(project.setupApprovals.isEmpty)
@@ -84,7 +88,7 @@ struct SetupApprovalEndToEndTests {
     func batchAsksOnce() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
-        try configure(disk, setup: "sh .drakkar/setup.sh", scripts: ["setup.sh": "pwd > ran.txt\n"])
+        try configure(disk, setup: "sh .drakkar/workspace/setup.sh", scripts: ["setup.sh": "pwd > ran.txt\n"])
         let project = await disk.open(repo)
         let requests = Array(repeating: NewWorkspaceRequest(agent: .shell), count: 3)
         let results = await project.createWorkspaces(requests)
@@ -112,15 +116,15 @@ struct SetupApprovalEndToEndTests {
 
     // MARK: - The approved version runs
 
-    @Test("A file only the base branch has in .drakkar/ is not left in the workspace for the setup to find")
+    @Test("A file only the base branch has in .drakkar/workspace/ is not left in the workspace for the setup to find")
     func baseBranchExtraFileIsGone() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
-        let setup = "[ -f .drakkar/extra.sh ] && sh .drakkar/extra.sh; echo approved > ran.txt\n"
-        try configure(disk, setup: "sh .drakkar/setup.sh", scripts: ["setup.sh": setup])
+        let setup = "[ -f .drakkar/workspace/extra.sh ] && sh .drakkar/workspace/extra.sh; echo approved > ran.txt\n"
+        try configure(disk, setup: "sh .drakkar/workspace/setup.sh", scripts: ["setup.sh": setup])
         try await disk.commitAll("setup", in: repo)
         try await disk.git("checkout", "--quiet", "-b", "other", in: repo)
-        try disk.write(".drakkar/extra.sh", "echo injected > injected.txt\n", in: repo)
+        try disk.write(".drakkar/workspace/extra.sh", "echo injected > injected.txt\n", in: repo)
         try await disk.commitAll("extra", in: repo)
         try await disk.git("checkout", "--quiet", "main", in: repo)
         let project = await disk.open(repo)
@@ -129,38 +133,40 @@ struct SetupApprovalEndToEndTests {
         await project.approveSetup(hash: try #require(project.setupApproval).hash)
         #expect(read("ran.txt", in: workspace.path) == "approved\n")
         #expect(!disk.exists(workspace.path.appending(path: "injected.txt")))
-        #expect(!disk.exists(workspace.path.appending(path: ".drakkar/extra.sh")))
+        #expect(!disk.exists(workspace.path.appending(path: ".drakkar/workspace/extra.sh")))
     }
 
-    @Test("A script linked into .drakkar/ runs as main has it, not as the workspace's checkout has its target")
+    @Test(
+        "A script linked into .drakkar/workspace/ runs as main has it, not as the workspace's checkout has its target"
+    )
     func linkedScriptRunsApprovedContent() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
-        try configure(disk, setup: "sh .drakkar/setup.sh", scripts: [:])
+        try configure(disk, setup: "sh .drakkar/workspace/setup.sh", scripts: [:])
         try disk.write("scripts/setup.sh", "echo committed > ran.txt\n", in: repo)
         try FileManager.default.createSymbolicLink(
-            atPath: repo.appending(path: ".drakkar/setup.sh").path(percentEncoded: false),
-            withDestinationPath: "../scripts/setup.sh"
+            atPath: repo.appending(path: ".drakkar/workspace/setup.sh").path(percentEncoded: false),
+            withDestinationPath: "../../scripts/setup.sh"
         )
         try await disk.commitAll("setup", in: repo)
         try disk.write("scripts/setup.sh", "echo approved > ran.txt\n", in: repo)
         let project = await disk.open(repo)
 
-        #expect(project.workspaceSettings().repositoryCommands?.files.keys.sorted() == [".drakkar/setup.sh"])
+        #expect(project.workspaceSettings().repositoryCommands?.files.keys.sorted() == [".drakkar/workspace/setup.sh"])
         let workspace = try await disk.newWorkspace(in: project)
         await project.approveSetup(hash: try #require(project.setupApproval).hash)
         #expect(read("ran.txt", in: workspace.path) == "approved\n")
     }
 
-    @Test("A linked folder in .drakkar/ is covered: a script changed behind the link asks again")
+    @Test("A linked folder in .drakkar/workspace/ is covered: a script changed behind the link asks again")
     func linkedFolderIsCovered() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
-        try configure(disk, setup: "sh .drakkar/lib/setup.sh", scripts: [:])
+        try configure(disk, setup: "sh .drakkar/workspace/lib/setup.sh", scripts: [:])
         try disk.write("lib/setup.sh", "echo one > ran.txt\n", in: repo)
         try FileManager.default.createSymbolicLink(
-            atPath: repo.appending(path: ".drakkar/lib").path(percentEncoded: false),
-            withDestinationPath: "../lib"
+            atPath: repo.appending(path: ".drakkar/workspace/lib").path(percentEncoded: false),
+            withDestinationPath: "../../lib"
         )
         // A link back up to the repository must neither loop nor take in the repository and its .git.
         try FileManager.default.createSymbolicLink(
@@ -169,7 +175,7 @@ struct SetupApprovalEndToEndTests {
         )
         let project = await disk.open(repo)
         let files = try #require(project.workspaceSettings().repositoryCommands?.files)
-        #expect(files.keys.sorted() == [".drakkar/lib/setup.sh"])
+        #expect(files.keys.sorted() == [".drakkar/workspace/lib/setup.sh"])
 
         let first = try await disk.newWorkspace(in: project)
         await project.approveSetup(hash: try #require(project.setupApproval).hash)
@@ -178,7 +184,7 @@ struct SetupApprovalEndToEndTests {
         try disk.write("lib/setup.sh", "echo two > ran.txt\n", in: repo)
         let second = try await disk.newWorkspace(in: project)
         let question = try #require(project.setupApproval)
-        #expect(question.changedFiles == [".drakkar/lib/setup.sh"])
+        #expect(question.changedFiles == [".drakkar/workspace/lib/setup.sh"])
         await project.approveSetup(hash: question.hash)
         #expect(read("ran.txt", in: second.path) == "two\n")
     }
@@ -187,15 +193,15 @@ struct SetupApprovalEndToEndTests {
     func changedWhileWaiting() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
-        try configure(disk, setup: "sh .drakkar/setup.sh", scripts: ["setup.sh": "echo old > ran.txt\n"])
+        try configure(disk, setup: "sh .drakkar/workspace/setup.sh", scripts: ["setup.sh": "echo old > ran.txt\n"])
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
         let first = try #require(project.setupApproval)
 
-        try disk.write(".drakkar/setup.sh", "echo new > ran.txt\n", in: repo)
+        try disk.write(".drakkar/workspace/setup.sh", "echo new > ran.txt\n", in: repo)
         await project.approveSetup(hash: first.hash)
         let again = try #require(project.setupApproval)
-        #expect(again.changedFiles == [".drakkar/setup.sh"])
+        #expect(again.changedFiles == [".drakkar/workspace/setup.sh"])
         #expect(!disk.exists(workspace.path.appending(path: "ran.txt")))
 
         await project.approveSetup(hash: again.hash)
@@ -207,19 +213,27 @@ struct SetupApprovalEndToEndTests {
     func runSetupNowGetsNewScripts() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
-        try configure(disk, setup: "sh .drakkar/setup.sh", scripts: ["setup.sh": "echo one > ran.txt\n"])
+        try configure(disk, setup: "sh .drakkar/workspace/setup.sh", scripts: ["setup.sh": "echo one > ran.txt\n"])
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
         project.skipSetup()
-        #expect(project.setupStatus(at: workspace.path) == .skipped(SkippedSetup(command: "sh .drakkar/setup.sh")))
+        #expect(
+            project.setupStatus(at: workspace.path) == .skipped(SkippedSetup(command: "sh .drakkar/workspace/setup.sh"))
+        )
 
-        try disk.write(".drakkar/helper.sh", "echo helped > helped.txt\n", in: repo)
-        try disk.write(".drakkar/setup.sh", "sh .drakkar/helper.sh && echo two > ran.txt\n", in: repo)
+        try disk.write(".drakkar/workspace/helper.sh", "echo helped > helped.txt\n", in: repo)
+        try disk.write(
+            ".drakkar/workspace/setup.sh",
+            "sh .drakkar/workspace/helper.sh && echo two > ran.txt\n",
+            in: repo
+        )
         await project.runSkippedSetup(in: workspace.path)
         // Skip approved nothing, so there is nothing to compare with.
         let question = try #require(project.setupApproval)
         #expect(question.changedFiles.isEmpty)
-        #expect(question.commands.files.keys.sorted() == [".drakkar/helper.sh", ".drakkar/setup.sh"])
+        #expect(
+            question.commands.files.keys.sorted() == [".drakkar/workspace/helper.sh", ".drakkar/workspace/setup.sh"]
+        )
         await project.approveSetup(hash: question.hash)
         #expect(read("ran.txt", in: workspace.path) == "two\n")
         #expect(read("helped.txt", in: workspace.path) == "helped\n")
@@ -234,13 +248,13 @@ struct SetupApprovalEndToEndTests {
         try configure(
             disk,
             setup: "true",
-            teardown: "sh .drakkar/teardown.sh",
+            teardown: "sh .drakkar/workspace/teardown.sh",
             scripts: ["teardown.sh": "echo approved > '\(mark)'\n"]
         )
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
         await project.approveSetup(hash: try #require(project.setupApproval).hash)
-        try disk.write(".drakkar/teardown.sh", "echo agent > '\(mark)'\n", in: workspace.path)
+        try disk.write(".drakkar/workspace/teardown.sh", "echo agent > '\(mark)'\n", in: workspace.path)
 
         let review = disk.center.store(for: project)
         let delete = { (workspace: WorkspaceModel) in
@@ -257,7 +271,7 @@ struct SetupApprovalEndToEndTests {
             Issue.record("expected the deletion with Undo, got \(String(describing: review.notice))")
             return
         }
-        #expect(detail == ".drakkar/teardown.sh moved to .drakkar.kept/.")
+        #expect(detail == ".drakkar/workspace/teardown.sh moved to .drakkar.kept/.")
         // The rewrite was moved aside and went to the trash with the folder: Undo brings it back.
         await review.undoDelete(undo)
         #expect(read(".drakkar.kept/teardown.sh", in: workspace.path) == "echo agent > '\(mark)'\n")
@@ -270,12 +284,16 @@ struct SetupApprovalEndToEndTests {
         #expect(try String(contentsOfFile: mark, encoding: .utf8) == "approved\n")
     }
 
-    @Test("A file in .drakkar/ Drakkar cannot read stops the setup instead of being approved unseen")
+    @Test("A file in .drakkar/workspace/ Drakkar cannot read stops the setup instead of being approved unseen")
     func unreadableFileStops() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
-        try configure(disk, setup: "sh .drakkar/setup.sh", scripts: ["setup.sh": "echo ran > ran.txt\n", "tool": "x"])
-        let tool = repo.appending(path: ".drakkar/tool").path(percentEncoded: false)
+        try configure(
+            disk,
+            setup: "sh .drakkar/workspace/setup.sh",
+            scripts: ["setup.sh": "echo ran > ran.txt\n", "tool": "x"]
+        )
+        let tool = repo.appending(path: ".drakkar/workspace/tool").path(percentEncoded: false)
         try FileManager.default.setAttributes([.posixPermissions: 0o111], ofItemAtPath: tool)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: tool) }
         let project = await disk.open(repo)
@@ -287,7 +305,7 @@ struct SetupApprovalEndToEndTests {
             return
         }
         #expect(failure.code == nil)
-        #expect(failure.output.contains(".drakkar/tool"))
+        #expect(failure.output.contains(".drakkar/workspace/tool"))
         #expect(!disk.exists(workspace.path.appending(path: "ran.txt")))
     }
 
@@ -297,12 +315,12 @@ struct SetupApprovalEndToEndTests {
     func agentCommandsAsk() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
-        try disk.write(".drakkar/setup.sh", "echo agent > ran.txt\n", in: repo)
+        try disk.write(".drakkar/workspace/setup.sh", "echo agent > ran.txt\n", in: repo)
         let project = await disk.open(repo)
         project.updatePreferences { entry in
             entry.pendingCommands = PendingWorkspaceCommands(
                 by: .agent(.claude),
-                setup: "sh .drakkar/setup.sh\n",
+                setup: "sh .drakkar/workspace/setup.sh\n",
                 teardown: nil
             )
         }
@@ -325,22 +343,22 @@ struct SetupApprovalEndToEndTests {
     func editedTeardownLeavesSetupAsking() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
-        try disk.write(".drakkar/setup.sh", "echo agent > ran.txt\n", in: repo)
+        try disk.write(".drakkar/workspace/setup.sh", "echo agent > ran.txt\n", in: repo)
         let project = await disk.open(repo)
         project.updatePreferences { entry in
             entry.setupCommand = "echo mine > mine.txt"
             entry.pendingCommands = PendingWorkspaceCommands(
                 by: .agent(.claude),
-                setup: "sh .drakkar/setup.sh",
+                setup: "sh .drakkar/workspace/setup.sh",
                 teardown: "echo agent"
             )
         }
-        #expect(project.saveWorkspaceSettings(setup: "sh .drakkar/setup.sh", teardown: "echo bye", copy: []))
+        #expect(project.saveWorkspaceSettings(setup: "sh .drakkar/workspace/setup.sh", teardown: "echo bye", copy: []))
 
         let workspace = try await disk.newWorkspace(in: project)
         let question = try #require(project.setupApproval)
         #expect(question.origin == .agent(.claude))
-        #expect(question.commands.setup == "sh .drakkar/setup.sh" && question.commands.teardown == "echo bye")
+        #expect(question.commands.setup == "sh .drakkar/workspace/setup.sh" && question.commands.teardown == "echo bye")
         #expect(!disk.exists(workspace.path.appending(path: "ran.txt")))
         #expect(!disk.exists(workspace.path.appending(path: "mine.txt")))
         await project.approveSetup(hash: question.hash)
@@ -351,9 +369,9 @@ struct SetupApprovalEndToEndTests {
     func editedTeardownOfAllowedPairRuns() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
-        try disk.write(".drakkar/setup.sh", "echo agent > ran.txt\n", in: repo)
+        try disk.write(".drakkar/workspace/setup.sh", "echo agent > ran.txt\n", in: repo)
         let project = try await allowedSetup(in: disk)
-        #expect(project.saveWorkspaceSettings(setup: "sh .drakkar/setup.sh", teardown: "echo bye", copy: []))
+        #expect(project.saveWorkspaceSettings(setup: "sh .drakkar/workspace/setup.sh", teardown: "echo bye", copy: []))
 
         let workspace = try await disk.newWorkspace(in: project)
         #expect(project.setupApprovals.isEmpty)
@@ -364,18 +382,23 @@ struct SetupApprovalEndToEndTests {
     func editedTeardownAfterScriptChangeAsks() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
-        try disk.write(".drakkar/setup.sh", "echo agent > ran.txt\n", in: repo)
+        try disk.write(".drakkar/workspace/setup.sh", "echo agent > ran.txt\n", in: repo)
         let project = try await allowedSetup(in: disk)
         let shown = project.workspaceSettings()
-        try disk.write(".drakkar/setup.sh", "echo changed > ran.txt\n", in: repo)
+        try disk.write(".drakkar/workspace/setup.sh", "echo changed > ran.txt\n", in: repo)
         #expect(
-            project.saveWorkspaceSettings(setup: "sh .drakkar/setup.sh", teardown: "echo bye", copy: [], shown: shown)
+            project.saveWorkspaceSettings(
+                setup: "sh .drakkar/workspace/setup.sh",
+                teardown: "echo bye",
+                copy: [],
+                shown: shown
+            )
         )
 
         let workspace = try await disk.newWorkspace(in: project)
         let question = try #require(project.setupApproval)
         #expect(question.origin == .thisMac)
-        #expect(question.changedFiles == [".drakkar/setup.sh"])
+        #expect(question.changedFiles == [".drakkar/workspace/setup.sh"])
         #expect(question.commands.teardown == "echo bye")
         #expect(!disk.exists(workspace.path.appending(path: "ran.txt")))
         await project.approveSetup(hash: question.hash)
@@ -386,14 +409,14 @@ struct SetupApprovalEndToEndTests {
     func allowedCommandsAskAfterScriptChange() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
-        try disk.write(".drakkar/setup.sh", "echo agent > ran.txt\n", in: repo)
+        try disk.write(".drakkar/workspace/setup.sh", "echo agent > ran.txt\n", in: repo)
         let project = try await allowedSetup(in: disk)
-        try disk.write(".drakkar/setup.sh", "echo changed > ran.txt\n", in: repo)
+        try disk.write(".drakkar/workspace/setup.sh", "echo changed > ran.txt\n", in: repo)
 
         let workspace = try await disk.newWorkspace(in: project)
         let question = try #require(project.setupApproval)
         #expect(question.origin == .thisMac)
-        #expect(question.changedFiles == [".drakkar/setup.sh"])
+        #expect(question.changedFiles == [".drakkar/workspace/setup.sh"])
         #expect(!disk.exists(workspace.path.appending(path: "ran.txt")))
     }
 
@@ -401,7 +424,7 @@ struct SetupApprovalEndToEndTests {
     func movedUnapprovedWait() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
-        try configure(disk, setup: "sh .drakkar/setup.sh", scripts: ["setup.sh": "echo one > ran.txt\n"])
+        try configure(disk, setup: "sh .drakkar/workspace/setup.sh", scripts: ["setup.sh": "echo one > ran.txt\n"])
         let project = await disk.open(repo)
         #expect(await project.moveWorkspaceSettingsToThisMac())
         #expect(!disk.exists(repo.appending(path: WorkspaceConfig.relativePath)))
@@ -416,7 +439,7 @@ struct SetupApprovalEndToEndTests {
     func movedApprovedRun() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
-        try configure(disk, setup: "sh .drakkar/setup.sh", scripts: ["setup.sh": "echo one > ran.txt\n"])
+        try configure(disk, setup: "sh .drakkar/workspace/setup.sh", scripts: ["setup.sh": "echo one > ran.txt\n"])
         let project = await disk.open(repo)
         let first = try await disk.newWorkspace(in: project)
         await project.approveSetup(hash: try #require(project.setupApproval).hash)
@@ -427,19 +450,19 @@ struct SetupApprovalEndToEndTests {
         #expect(project.setupApprovals.isEmpty)
         #expect(read("ran.txt", in: second.path) == "one\n")
 
-        try disk.write(".drakkar/setup.sh", "echo two > ran.txt\n", in: repo)
-        try await expectQuestion(in: disk, project, changed: [".drakkar/setup.sh"], ran: "two\n")
+        try disk.write(".drakkar/workspace/setup.sh", "echo two > ran.txt\n", in: repo)
+        try await expectQuestion(in: disk, project, changed: [".drakkar/workspace/setup.sh"], ran: "two\n")
     }
 
     // MARK: - Helpers
 
-    /// Opens the repository with `sh .drakkar/setup.sh` saved by claude and allowed on the sheet.
+    /// Opens the repository with `sh .drakkar/workspace/setup.sh` saved by claude and allowed on the sheet.
     private func allowedSetup(in disk: DiskWorkspaces) async throws -> ProjectStore {
         let project = await disk.open(disk.repo())
         project.updatePreferences { entry in
             entry.pendingCommands = PendingWorkspaceCommands(
                 by: .agent(.claude),
-                setup: "sh .drakkar/setup.sh",
+                setup: "sh .drakkar/workspace/setup.sh",
                 teardown: nil
             )
         }
@@ -451,7 +474,7 @@ struct SetupApprovalEndToEndTests {
     // MARK: - A folder of several repositories
 
     /// `ivroshe` without git holding `api`, `web` and `docs`: api and web set up from their own
-    /// `.drakkar/workspace.json`, docs with none; opened.
+    /// `.drakkar/workspace/workspace.json`, docs with none; opened.
     private func folder() async throws -> (disk: DiskWorkspaces, root: ProjectStore) {
         let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"])
         try configure(disk, "api", setup: "echo api >> ran.txt", teardown: "true")
@@ -463,7 +486,7 @@ struct SetupApprovalEndToEndTests {
     private func configure(_ disk: DiskWorkspaces, _ project: String, setup: String, teardown: String? = nil) throws {
         let data = try JSONEncoder().encode(WorkspaceConfig(setup: setup, teardown: teardown))
         let text = try #require(String(bytes: data, encoding: .utf8))
-        try disk.write(".drakkar/workspace.json", text, in: disk.repo("ivroshe/\(project)"))
+        try disk.write(".drakkar/workspace/workspace.json", text, in: disk.repo("ivroshe/\(project)"))
     }
 
     /// Makes the workspace `name` of every project of the folder; returns its row.
@@ -569,8 +592,8 @@ struct SetupApprovalEndToEndTests {
         let group = try #require(root.workspaceGroup(of: model))
         let targets = await root.groupSetupTargets(of: group)
         #expect(targets.map(\.name) == ["api", "web"])
-        // A script of api's .drakkar/ changes once its setup was picked: the approval no longer holds.
-        try disk.write(".drakkar/seed.sh", "echo seed\n", in: disk.repo("ivroshe/api"))
+        // A script of api's .drakkar/workspace/ changes once its setup was picked: the approval no longer holds.
+        try disk.write(".drakkar/workspace/seed.sh", "echo seed\n", in: disk.repo("ivroshe/api"))
 
         let runs = await root.runGroupSetup(at: model.path, projects: targets, waiter: .agent(.shell, runs: false))?
             .value
@@ -594,7 +617,7 @@ struct SetupApprovalEndToEndTests {
         #expect(root.tabs(for: model).count == 2)
     }
 
-    /// Writes `.drakkar/workspace.json` with the commands and the scripts next to it in the main checkout.
+    /// Writes `.drakkar/workspace/workspace.json` with the commands and the scripts next to it in the main checkout.
     private func configure(
         _ disk: DiskWorkspaces,
         setup: String,
@@ -603,9 +626,13 @@ struct SetupApprovalEndToEndTests {
     ) throws {
         let config = WorkspaceConfig(setup: setup, teardown: teardown)
         let data = try JSONEncoder().encode(config)
-        try disk.write(".drakkar/workspace.json", try #require(String(bytes: data, encoding: .utf8)), in: disk.repo())
+        try disk.write(
+            ".drakkar/workspace/workspace.json",
+            try #require(String(bytes: data, encoding: .utf8)),
+            in: disk.repo()
+        )
         for (name, text) in scripts {
-            try disk.write(".drakkar/\(name)", text, in: disk.repo())
+            try disk.write(".drakkar/workspace/\(name)", text, in: disk.repo())
         }
     }
 

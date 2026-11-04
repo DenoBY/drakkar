@@ -32,7 +32,7 @@ extension ProjectStore {
         setSetupStatus(.sharedDatabase, at: path)
     }
 
-    /// Once `.drakkar/workspace.json` (or Drakkar) has a setup, the warning strips offer to run it.
+    /// Once `.drakkar/workspace/workspace.json` (or Drakkar) has a setup, the warning strips offer to run it.
     func promoteSharedDatabaseStrips() {
         guard setupStatuses.values.contains(.sharedDatabase), let setup = workspaceSettings().setup else { return }
         for (key, status) in setupStatuses where status == .sharedDatabase {

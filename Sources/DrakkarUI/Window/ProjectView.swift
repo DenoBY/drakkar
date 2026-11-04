@@ -26,6 +26,8 @@ package final class ProjectView: FlippedView {
     /// Comes from the app state, and from the edge itself while it is dragged.
     private var wantedSidebarWidth: Double?
     private var gitLog: GitLogSlot?
+    private var inbox: InboxScreen?
+    private let pool: TerminalPool
     private let logEdge = DividerHandle(.vertical)
     /// Height of the Git log when the current drag of its top edge began.
     private var dragStartLogHeight: CGFloat = 0
@@ -36,6 +38,7 @@ package final class ProjectView: FlippedView {
     private var loop: ObservationLoop?
     private var logLoop: ObservationLoop?
     private var sizeLoop: ObservationLoop?
+    private var inboxLoop: ObservationLoop?
 
     /// Creates the view; `onNewWorkspaceWithOptions` opens the New workspace form.
     package init(
@@ -46,6 +49,7 @@ package final class ProjectView: FlippedView {
     ) {
         self.project = project
         self.hooks = hooks
+        self.pool = pool
         rail = ModeRail(project: project)
         sidebar = SidebarView(project: project, hooks: hooks, onNewWorkspaceWithOptions: onNewWorkspaceWithOptions)
         workspaces = WorkspacesArea(project: project, pool: pool, hooks: hooks)
@@ -93,6 +97,7 @@ package final class ProjectView: FlippedView {
         // Apart from `render`, which also moves focus: the repository state is read again after every
         // git change, and focus must stay in the log's filter or the editor meanwhile.
         logLoop = ObservationLoop { [weak self] in self?.updateGitLog() }
+        inboxLoop = ObservationLoop { [weak self] in self?.updateInbox() }
         // Apart from `render` too: the sizes change alone, when a drag in any window ends.
         sizeLoop = ObservationLoop { [weak self] in
             guard let self else { return }
@@ -112,7 +117,7 @@ package final class ProjectView: FlippedView {
 
     /// Gives the keyboard to the active tab's terminal when the project is in the Workspaces mode.
     package func focusWorkspaces() {
-        if project.mode == .workspaces { workspaces.focusActiveTab() }
+        if project.mode == .workspaces, !project.isInboxOpen { workspaces.focusActiveTab() }
     }
 
     /// Width right of the rail, which the side panel and the work area share.
@@ -146,7 +151,7 @@ package final class ProjectView: FlippedView {
         for (key, view) in provided { view.isHidden = key != mode }
         for (key, bar) in providedBars { bar.isHidden = key != mode }
         statusBar.isHidden = providedBars[mode] != nil
-        if mode == .workspaces { workspaces.focusActiveTab() }
+        if mode == .workspaces, !project.isInboxOpen { workspaces.focusActiveTab() }
         needsLayout = true
     }
 
@@ -158,6 +163,32 @@ package final class ProjectView: FlippedView {
         case .files: "Files"
         case .backlog: "Backlog"
         }
+    }
+
+    private func updateInbox() {
+        let open = project.isInboxOpen
+        if open, inbox == nil {
+            guard let app = project.app else { return }
+            let screen = InboxScreen(store: app, project: project, pool: pool, hooks: hooks)
+            // Over the side panel, the work area and the Git log, and over the status bar of whatever mode.
+            addSubview(screen, positioned: .above, relativeTo: logEdge)
+            addSubview(screen.statusBar, positioned: .above, relativeTo: screen)
+            inbox = screen
+            screen.frame = inboxFrame
+            screen.takeKeyboard()
+        } else if !open, let inbox {
+            inbox.statusBar.removeFromSuperview()
+            inbox.removeFromSuperview()
+            self.inbox = nil
+            // The window would be left with no first responder, and the mode's keys with nowhere to go.
+            if project.mode == .workspaces { workspaces.focusActiveTab() } else { window?.makeFirstResponder(self) }
+        }
+        needsLayout = true
+    }
+
+    /// Everything right of the rail, above the status bar.
+    private var inboxFrame: NSRect {
+        NSRect(x: DesignTokens.Size.rail, y: 0, width: panelsWidth, height: workHeight)
     }
 
     private func updateGitLog() {
@@ -201,5 +232,7 @@ package final class ProjectView: FlippedView {
         let area = NSRect(x: areaX, y: 0, width: areaWidth, height: max(0, height - logHeight))
         workspaces.frame = area
         for view in provided.values { view.frame = area }
+        inbox?.frame = inboxFrame
+        inbox?.statusBar.frame = statusBar.frame
     }
 }

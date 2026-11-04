@@ -17,6 +17,9 @@ package enum BacklogMCPTools {
     /// Every backlog tool name.
     package static let names: Set<String> = [backlogList, backlogGet, backlogAdd, backlogUpdate, backlogDelete]
 
+    /// The argument that names the project whose backlog it is, which only the agent of Scratch has and always gives.
+    package static let backlogOfKey = "backlog_of"
+
     /// The status values the tools take and give, by status.
     package static func name(of status: BacklogStatus) -> String {
         switch status {
@@ -45,7 +48,37 @@ package enum BacklogMCPTools {
     ]
 
     /// Returns the tool definitions for `tools/list`.
-    package static func definitions() -> [MCPTool] {
+    ///
+    /// - Parameter inScratch: Whether the caller is the agent of Scratch: it names the project, and has no place of its
+    ///   own for a task to go in progress in.
+    /// - Returns: The definitions.
+    package static func definitions(inScratch: Bool = false) -> [MCPTool] {
+        guard inScratch else { return projectDefinitions }
+        return projectDefinitions.map { tool in
+            var tool = tool
+            tool.description = tool.description.replacing("this project's", with: "a project's")
+            if tool.name == backlogUpdate {
+                tool.description +=
+                    " You, the agent, are in Scratch and work in no project, so you can't put a task in progress."
+            }
+            tool.inputSchema = namingProject(tool.inputSchema)
+            return tool
+        }
+    }
+
+    /// `schema` with the required argument that names the backlog's project.
+    private static func namingProject(_ schema: JSONValue) -> JSONValue {
+        guard var object = schema.objectValue, var properties = object["properties"]?.objectValue else { return schema }
+        properties[backlogOfKey] = [
+            "type": "string",
+            "description": "The project whose backlog this is: its name on Drakkar's list or its folder.",
+        ]
+        object["properties"] = .object(properties)
+        object["required"] = .array((object["required"]?.arrayValue ?? []) + [.string(backlogOfKey)])
+        return .object(object)
+    }
+
+    private static var projectDefinitions: [MCPTool] {
         [
             MCPTool(
                 name: backlogList,

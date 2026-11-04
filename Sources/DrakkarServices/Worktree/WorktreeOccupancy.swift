@@ -202,7 +202,8 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
         return (processes, parents)
     }
 
-    private static func allPIDs() -> [pid_t] {
+    /// Returns every process of this Mac.
+    package static func allPIDs() -> [pid_t] {
         // The count grows between the two calls when processes start; spare room avoids a short list.
         let estimate = proc_listallpids(nil, 0)
         guard estimate > 0 else {

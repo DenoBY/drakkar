@@ -164,13 +164,12 @@ extension FlowsPage {
 
     /// Returns the words of the agent of `dialect` the search of Settings finds the lines by.
     ///
-    /// They are the editor's button and the group titles of the page before the tree, so a search people
-    /// learned still finds it.
+    /// They are the group titles of the page before the tree, so a search people learned still finds it.
     package static func lineSearchWords(dialect: any FlowDialect) -> [String] {
         let agent = dialect.agent.name
         return [
-            FlowEditor.buttonTitle(agent: dialect.agent), "ask \(agent)", "When \(agent) sees it fits",
-            "\(agent) hands work to", "When \(agent) uses a tool", "Before \(agent) says done",
+            "ask \(agent)", "When \(agent) sees it fits", "\(agent) hands work to", "When \(agent) uses a tool",
+            "Before \(agent) says done",
         ]
     }
 

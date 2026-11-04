@@ -134,6 +134,8 @@ package enum NoticeContent: Sendable, Hashable {
     case tasksDeleted([BacklogNotice.Item])
     /// Words only, such as `File not found` or `Updating 3 projects…`.
     case message(NoticeMessage)
+    /// Automations, connections and the Inbox.
+    case automation(AutomationNotice)
     /// Changes of one agent's tab folded into one notice.
     case burst(NoticeBurst)
 
@@ -163,6 +165,7 @@ package enum NoticeContent: Sendable, Hashable {
         case .branchesDeleted(let result): result.undo != nil
         case .branchRenamed(let result): result.retry != nil
         case .welcome, .branchesRestored, .copied, .message, .languageServer: false
+        case .automation(let notice): notice.awaitsReaction
         }
     }
 

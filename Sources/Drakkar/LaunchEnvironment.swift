@@ -34,6 +34,8 @@ struct LaunchEnvironment {
     /// Where a choice that resolves a conflict (Delete, Keep folder, Accept over an edit) moves what it takes
     /// off the disk: the Finder's Trash, or a scenario's own folder.
     var gitTrash: CLIGitClient.Trash = CLIGitClient.systemTrash
+    /// Where the values of connections go: the user's Keychain, or a scenario's memory.
+    var connectionsKeychain: any KeychainStore = SystemKeychain.connections(interaction: .allowed)
 
     /// The user's launch on the data folder `folder`.
     static func user(folder: AppSupportFolder) -> LaunchEnvironment {
@@ -55,10 +57,17 @@ struct LaunchEnvironment {
             activatesApp: false,
             playsSounds: false,
             // zsh reads its startup files and history from `ZDOTDIR`, the rest of the shell from `HOME`:
-            // neither the user's rc files nor their history are touched.
-            processVariables: ["HOME": homePath, "ZDOTDIR": homePath],
+            // neither the user's rc files nor their history are touched. A subcommand the app starts must find this
+            // data folder: Foundation ignores `HOME`, and it would run on the user's own.
+            processVariables: [
+                "HOME": homePath,
+                "ZDOTDIR": homePath,
+                DrakkarEnvironment.supportFolder: root.appending(path: "support", directoryHint: .isDirectory)
+                    .path(percentEncoded: false),
+            ],
             flowTrash: trash,
-            gitTrash: { _ = try trash($0) }
+            gitTrash: { _ = try trash($0) },
+            connectionsKeychain: ThrowawayKeychain()
         )
     }
 

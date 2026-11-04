@@ -152,7 +152,7 @@ package enum LanguageServerCatalog {
 
     /// Merges the built-in level with the user's file, keeping disabled entries.
     ///
-    /// A project's `.drakkar/lsp.json` is left out: it cannot change commands, and Settings
+    /// A project's `.drakkar/workspace/lsp.json` is left out: it cannot change commands, and Settings
     /// belongs to no project.
     package static func entries(
         builtIn: LanguageServerConfigFile,

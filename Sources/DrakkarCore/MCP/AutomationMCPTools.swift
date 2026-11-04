@@ -1,0 +1,217 @@
+import Foundation
+
+/// The automation and connection tools of Drakkar's MCP server: what an agent in a pane saves, lists and runs.
+///
+/// What an agent saves is written to Drakkar's folders on this Mac, not to a repository, and runs only after the
+/// user's Allow in Settings; the agent cannot allow it. An agent of a project reaches the automations of that project;
+/// the agent of Scratch reaches them all, with `project` naming where one belongs. Connections are shared by every
+/// project, so any agent can only propose them. No tool takes a secret's value: settings name it as `${NAME}`.
+package enum AutomationMCPTools {
+    package static let automationSave = "automation_save"
+    package static let automationList = "automation_list"
+    package static let automationRun = "automation_run"
+    package static let automationResult = "automation_result"
+    package static let connectionSave = "connection_save"
+    package static let connectionList = "connection_list"
+
+    /// Every automation and connection tool name.
+    package static let names: Set<String> = [
+        automationSave, automationList, automationRun, automationResult, connectionSave, connectionList,
+    ]
+
+    /// The argument of `automation_save` that only the agent of Scratch has: an agent of a project works in its own.
+    package static let projectKey = "project"
+
+    /// The arguments `automation_save` takes from any agent.
+    package static let saveKeys: Set<String> = [
+        "automation", "name", "prompt", "when", "missed_within_hours", "run_first", "run_after", "secret_from",
+        "show_in_inbox", "model", "tools", "files", "delete_files",
+    ]
+
+    private static let onlyWhenAsked = " Use only when the user asks for an automation or for a change to one."
+    private static let allowNote =
+        " It is saved in a folder on this Mac, not in your branch or the repository, and neither its new nor its old "
+        + "version runs until the user clicks Allow in Settings › Automations. You, the agent, can't allow it: name "
+        + "where to allow it and stop; run it when the user comes back to you."
+
+    private static let automationProperty: JSONValue = [
+        "type": "string",
+        "description": "The automation's folder or name, as automation_list shows it.",
+    ]
+
+    /// Returns the tool definitions for `tools/list`.
+    ///
+    /// - Parameter inScratch: Whether the caller is the agent of Scratch, which has no project of its own.
+    /// - Returns: The definitions.
+    package static func definitions(inScratch: Bool = false) -> [MCPTool] {
+        let whose = inScratch ? "all the automations of this Mac" : "the automations of this project"
+        return [
+            MCPTool(
+                name: automationSave,
+                description: "Create or change a Drakkar automation: a prompt that an agent runs on a schedule or by "
+                    + "hand, leaving its result in the Inbox. Without `automation` it creates one; with it, fields you "
+                    + "leave out stay as they are and null clears an optional one. An automation is a folder with "
+                    + "skills/<name>/SKILL.md and any scripts: `files` writes them." + allowNote + onlyWhenAsked,
+                inputSchema: saveSchema(inScratch: inScratch)
+            ),
+            MCPTool(
+                name: automationList,
+                description: "List \(whose): each one's folder, name, schedule, tools, its last run, and whether it "
+                    + "is ready, waits for the user's Allow or is broken.",
+                inputSchema: ["type": "object", "properties": [:], "additionalProperties": false]
+            ),
+            MCPTool(
+                name: automationRun,
+                description: "Run an automation now, whatever its schedule. It refuses while the automation waits for "
+                    + "the user's Allow. It starts the run and answers at once: read how it went with "
+                    + "automation_result; its result also goes to the Inbox the usual way. Use when the user asks you "
+                    + "to run or try it.",
+                inputSchema: [
+                    "type": "object",
+                    "properties": ["automation": automationProperty],
+                    "required": ["automation"],
+                    "additionalProperties": false,
+                ]
+            ),
+            MCPTool(
+                name: automationResult,
+                description: "Read how an automation's last run went: status, when, what it reported, why it failed, "
+                    + "and the tools it was refused; and whether a run is under way.",
+                inputSchema: [
+                    "type": "object",
+                    "properties": ["automation": automationProperty],
+                    "required": ["automation"],
+                    "additionalProperties": false,
+                ]
+            ),
+            MCPTool(
+                name: connectionSave,
+                description: "Propose a connection for automations: an MCP server, an SSH host or a named secret. "
+                    + "Connections are shared by every project, so it is only a proposal: it is saved in a file on "
+                    + "this Mac and neither its new nor its old version changes anything until the user clicks Allow "
+                    + "in Settings › Connections. A secret's value never goes through you, the agent: write "
+                    + "${NAME} in its place and ask the user to set the value there; anything else in `env` or "
+                    + "`headers`, and what reads as a secret in `args` or `server.url`, is refused. Use only when the "
+                    + "user asks you to connect something.",
+                inputSchema: connectionSchema
+            ),
+            MCPTool(
+                name: connectionList,
+                description: "List the connections automations can use: name, kind, where it points, whether it waits "
+                    + "for the user's Allow, the names of its secrets and whether each has a value, and the tools it "
+                    + "last offered. An automation turns a tool on as `<connection>.<tool>`. It shows no value, and "
+                    + "neither arguments nor headers, which can hold one.",
+                inputSchema: ["type": "object", "properties": [:], "additionalProperties": false]
+            ),
+        ]
+    }
+
+    private static func saveSchema(inScratch: Bool) -> JSONValue {
+        let path: JSONValue = ["type": "string", "description": "A path inside the automation's folder."]
+        let script: JSONValue = [
+            "type": ["string", "null"],
+            "description": "A script's path inside the automation's folder, not in data/.",
+        ]
+        var properties: [String: JSONValue] = [
+            "automation": [
+                "type": "string",
+                "description": "The folder or name of the automation to change. Omit to create one.",
+            ],
+            "name": ["type": "string", "description": "Its name; required for a new automation."],
+            "prompt": [
+                "type": "string",
+                "description": "What the agent of a run is told, the text of PROMPT.md; required for a new automation.",
+            ],
+            "when": [
+                "type": "object",
+                "description": .string(
+                    "When it runs: {\"kind\": \"manual\"} (a new automation's default), \"10min\", \"hour\", "
+                        + "{\"kind\": \"day\", \"time\": \"08:00\"}, \"weekdays\" or \"mondays\" with a time, or "
+                        + "{\"kind\": \"custom\", \"cron\": \"0 8 * * 1\"}. The user ticks it to put it on schedule."
+                ),
+            ],
+            "missed_within_hours": [
+                "type": "integer",
+                "minimum": 1,
+                "description": "How long after a firing the Mac was asleep for it may still run.",
+            ],
+            "run_first": script,
+            "run_after": script,
+            "secret_from": [
+                "type": ["string", "null"],
+                "description": "The connection whose secrets run_after gets, by name.",
+            ],
+            "show_in_inbox": [
+                "type": "string",
+                "enum": .array(AutomationInboxRule.allCases.map { .string($0.rawValue) }),
+            ],
+            "model": ["type": ["string", "null"], "description": "The model's name; null for the agent's default."],
+            "tools": [
+                "type": "array",
+                "items": ["type": "string"],
+                "description": .string(
+                    "The whole list of tools it gets, such as logs.search; connection_list shows what connections "
+                        + "offer."
+                ),
+            ],
+            "files": [
+                "type": "array",
+                "description": "Files to write in its folder, such as skills/read-logs/SKILL.md; none in data/.",
+                "items": [
+                    "type": "object",
+                    "properties": [
+                        "path": path,
+                        "text": ["type": "string", "description": "The file's whole text."],
+                        "executable": ["type": "boolean", "description": "Needed for a script that runs by itself."],
+                    ],
+                    "required": ["path", "text"],
+                    "additionalProperties": false,
+                ],
+            ],
+            "delete_files": ["type": "array", "items": path, "description": "Files of its folder to delete."],
+        ]
+        if inScratch {
+            properties[projectKey] = [
+                "type": ["string", "null"],
+                "description": .string(
+                    "The project it works with: its name on Drakkar's list or its folder. A new automation without "
+                        + "it has no project; null takes the project away."
+                ),
+            ]
+        }
+        return ["type": "object", "properties": .object(properties), "additionalProperties": false]
+    }
+
+    private static let connectionSchema: JSONValue = [
+        "type": "object",
+        "properties": [
+            "name": [
+                "type": "string",
+                "description": .string(
+                    "Its name: letters, digits, - and _, the prefix of its tools. A plain secret's name is its env "
+                        + "name. An existing name proposes a change to that connection."
+                ),
+            ],
+            "kind": ["type": "string", "enum": ["mcp", "ssh", "secret"]],
+            "server": [
+                "type": "object",
+                "description": .string(
+                    "For mcp, as a server's README shows it, without the mcpServers wrapper: command, args, env; or "
+                        + "url, headers. Values in env and headers are ${NAME}, as in \"Bearer ${TRACKER_KEY}\"."
+                ),
+            ],
+            "host": ["type": "string", "description": "For ssh."],
+            "port": ["type": "integer", "description": "For ssh; 22 by default."],
+            "user": ["type": "string", "description": "For ssh."],
+            "key_file": [
+                "type": "string",
+                "description": .string(
+                    "For ssh: the private key's path on this Mac, such as ~/.ssh/deploy_ed25519. Without it the user "
+                        + "pastes a key in Settings › Connections. You, the agent, never read the key."
+                ),
+            ],
+        ],
+        "required": ["name", "kind"],
+        "additionalProperties": false,
+    ]
+}

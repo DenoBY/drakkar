@@ -357,7 +357,7 @@ struct GroupAgentToolsTests {
     func waitsForSetupApproval() async throws {
         let fixture = try await rootOnDisk()
         try fixture.disk.write(
-            ".drakkar/workspace.json",
+            ".drakkar/workspace/workspace.json",
             #"{"setup": "echo ran >> runs.txt"}"#,
             in: fixture.disk.repo("ivroshe/api")
         )

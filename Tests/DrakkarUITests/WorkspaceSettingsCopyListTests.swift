@@ -95,7 +95,7 @@ struct WorkspaceSettingsCopyListTests {
         #expect(rows.map(\.canSync) == [true, true, true])
     }
 
-    @Test("Synced lines, .drakkar/, then the default rules that find something and the lines added")
+    @Test("Synced lines, .drakkar/workspace/, then the default rules that find something and the lines added")
     func order() {
         let rows = Self.rows(
             [
@@ -104,7 +104,7 @@ struct WorkspaceSettingsCopyListTests {
             ],
             carries: true
         )
-        #expect(rows.map(\.title) == ["CLAUDE.md", ".claude/", "docs/", ".drakkar/", ".env*", "Vendor/"])
+        #expect(rows.map(\.title) == ["CLAUDE.md", ".claude/", "docs/", ".drakkar/workspace/", ".env*", "Vendor/"])
         #expect(rows.map(\.kind) == [.line, .line, .line, .scripts, .line, .line])
         #expect(rows[4].meta == "2 files")
     }
@@ -280,7 +280,7 @@ struct WorkspaceSettingsCopyListTests {
         )
     }
 
-    @Test("Files picked in the project are copied lines; what the list shows already and .drakkar/ are not")
+    @Test("Files picked in the project are copied lines; what the list shows already and .drakkar/workspace/ are not")
     func picked() {
         let root = URL(filePath: "/tmp/shop/", directoryHint: .isDirectory)
         var draft = Self.draft(copy: ["Vendor/"])
@@ -290,6 +290,7 @@ struct WorkspaceSettingsCopyListTests {
             root.appending(path: "Vendor", directoryHint: .isDirectory),
             root.appending(path: ".claude", directoryHint: .isDirectory),
             root.appending(path: ".drakkar", directoryHint: .isDirectory),
+            root.appending(path: ".drakkar/workspace", directoryHint: .isDirectory),
             URL(filePath: "/tmp/elsewhere/a.txt"),
         ]
         WorkspaceSettingsForm.addPicked(urls, root: root, to: &draft)
@@ -336,7 +337,7 @@ struct WorkspaceSettingsCopyListTests {
         #expect(
             WorkspaceSettingsForm.copyNote(fromRepository: true, copyListFiles: AgentAdapters.registry.copyListFiles)
                 .hasSuffix(
-                    "a few seconds. The list comes from the repository: .drakkar/workspace.json or .worktreeinclude."
+                    "a few seconds. The list comes from the repository: .drakkar/workspace/workspace.json or .worktreeinclude."
                 )
         )
     }

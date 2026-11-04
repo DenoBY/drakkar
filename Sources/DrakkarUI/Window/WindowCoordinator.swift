@@ -16,6 +16,9 @@ package final class WindowCoordinator {
     /// The Scratch window, which outlives every project window.
     private var scratchWindow: ScratchWindowController?
     private var loop: ObservationLoop?
+    private var inboxLoop: ObservationLoop?
+    /// True while a project opens for what the Inbox wants shown.
+    private var isOpeningForInbox = false
     /// Where the last Install in terminal typed its command, for See the pane.
     private var lastInstall = InstallTarget()
 
@@ -47,6 +50,29 @@ package final class WindowCoordinator {
     package func start() {
         scratchWindow = ScratchWindowController(store: store, pool: pool, hooks: hooks)
         loop = ObservationLoop { [weak self] in self?.sync() }
+        inboxLoop = ObservationLoop { [weak self] in self?.followInbox() }
+    }
+
+    /// Tells the Inbox whether a window shows it, and opens what another part of the app wants shown.
+    private func followInbox() {
+        let inbox = store.inbox
+        let isShown = store.windows.contains { $0.selectedProject?.isInboxOpen == true }
+        if isShown != inbox.isScreenOpen {
+            if isShown { inbox.screenOpened() } else { inbox.screenClosed() }
+        }
+        guard inbox.itemToShow != nil else { return }
+        if let project = frontmostController?.project ?? store.windows.first?.selectedProject {
+            store.select(project)
+            project.openInbox()
+            inbox.showHandled()
+        } else if store.isReady, !isOpeningForInbox, let root = store.projectToOpenForInbox {
+            // With no project known, Welcome stays and the request waits for a project.
+            isOpeningForInbox = true
+            Task { [weak self] in
+                await self?.store.open(root)
+                self?.isOpeningForInbox = false
+            }
+        }
     }
 
     /// The project window in front, if any.
@@ -97,18 +123,6 @@ package final class WindowCoordinator {
         bringForward(target, in: controller)
         pool.typeAtPrompt(command, in: pane, project: target)
         return target.project.name
-    }
-
-    /// Edit with the agent on Settings › Flows: opens a tab of `agent` about `target` (a flow, or a
-    /// line or set of it) in the main checkout of the frontmost project window's project; the window
-    /// comes to the front.
-    ///
-    /// - Returns: The project's name and the tab; `nil` when no project is open.
-    package func editFlow(_ target: FlowEditTarget, with agent: AgentKind) -> (project: String, tab: UUID)? {
-        guard let controller = frontmostController, let project = controller.project else { return nil }
-        let tab = project.startFlowEditor(target, agent: agent)
-        bringForward(project, in: controller)
-        return (project.project.name, tab.id)
     }
 
     /// The project window nearest the front, even while Settings is the key window.

@@ -36,8 +36,9 @@ struct SettingsFlowsPage: View {
                     FlowTreeView(model: model, ui: ui, flow: flow)
                         .frame(width: state.treeWidth)
                         .zIndex(model.openMenu == FlowMenu.add ? 1 : 0)
+                    // A tall Allow box pushes the footer off the bottom, not the name off the top.
                     FlowPane(model: model, ui: ui, flow: flow)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
                 .frame(maxHeight: .infinity)
             } else {
@@ -109,11 +110,10 @@ struct SettingsFlowsPage: View {
     // MARK: - Menu at the pointer
 
     @ViewBuilder private var contextMenu: some View {
-        if let menu = ui.contextMenu, let flow = ui.shownFlow, let items = contextItems(menu, in: flow),
-            model.openMenu == contextMenuID(menu.target)
-        {
+        if let menu = ui.contextMenu, let flow = ui.shownFlow, model.openMenu == contextMenuID(menu.target) {
             GeometryReader { page in
                 let width = contextWidth(menu.target)
+                let items = Self.contextItems(menu.target, in: flow, dialect: flows.dialect)
                 SettingsMenu(items: items, width: width, leadingSlot: true) { id in
                     pickContext(id, menu.target, in: flow)
                 }
@@ -162,11 +162,22 @@ struct SettingsFlowsPage: View {
         }
     }
 
-    private func contextItems(_ menu: FlowContextMenu, in flow: Flow) -> [SettingsMenuItem]? {
-        switch menu.target {
-        case .line:
-            return [
-                SettingsMenuItem(id: "rename", label: "Rename", icon: Icon.pencil.pathData),
+    /// The items of the menu of `target`: an action is called the same in every menu, with `…` only
+    /// where it asks for more.
+    static func contextItems(
+        _ target: FlowContextMenu.Target,
+        in flow: Flow,
+        dialect: any FlowDialect
+    ) -> [SettingsMenuItem] {
+        switch target {
+        case .line(let id):
+            return newFileItems(of: flow.line(id)) + [
+                SettingsMenuItem(
+                    id: "rename",
+                    label: "Rename",
+                    startsSection: flow.line(id)?.isSkillFolder == true,
+                    icon: Icon.pencil.pathData
+                ),
                 SettingsMenuItem(id: "duplicate", label: "Duplicate", key: "⌘D", icon: Icon.copy.pathData),
                 SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: FlowIcon.reveal),
                 SettingsMenuItem(
@@ -184,12 +195,12 @@ struct SettingsFlowsPage: View {
                 SettingsMenuItem(id: "rename", label: "Rename", icon: Icon.pencil.pathData),
                 SettingsMenuItem(
                     id: "add",
-                    label: "Add to \(name.isEmpty ? "the set" : name)",
+                    label: "Add to \(name.isEmpty ? "the set" : name)…",
                     icon: Icon.plus.pathData
                 ),
                 SettingsMenuItem(
                     id: "export",
-                    label: "Export as \(flows.dialect.pluginKind)…",
+                    label: "Export as \(dialect.pluginKind)…",
                     icon: FlowIcon.exporting
                 ),
                 SettingsMenuItem(
@@ -213,7 +224,7 @@ struct SettingsFlowsPage: View {
             return [
                 SettingsMenuItem(
                     id: "rename",
-                    label: "Rename…",
+                    label: "Rename",
                     note: note,
                     isEnabled: !isMain,
                     icon: Icon.pencil.pathData
@@ -221,7 +232,7 @@ struct SettingsFlowsPage: View {
                 SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: FlowIcon.reveal),
                 SettingsMenuItem(
                     id: "delete",
-                    label: "Delete file",
+                    label: "Delete",
                     note: note,
                     isEnabled: !isMain,
                     isDanger: true,
@@ -230,6 +241,12 @@ struct SettingsFlowsPage: View {
                 ),
             ]
         }
+    }
+
+    /// `New file` for a skill folder, the only line with files of its own.
+    private static func newFileItems(of line: FlowLine?) -> [SettingsMenuItem] {
+        guard line?.isSkillFolder == true else { return [] }
+        return [SettingsMenuItem(id: "newFile", label: "New file", icon: Icon.newFile.pathData)]
     }
 
     private func pickContext(_ id: String, _ target: FlowContextMenu.Target, in flow: Flow) {
@@ -244,6 +261,7 @@ struct SettingsFlowsPage: View {
 
     private func pickLine(_ id: String, _ line: String, in flow: Flow) {
         switch id {
+        case "newFile": state.startFileNaming(line: line)
         case "rename": ui.renaming = .line(line)
         case "duplicate": ui.duplicate(line, in: flow.slug)
         case "reveal": ui.reveal(.line(line), in: flow)
@@ -267,7 +285,7 @@ struct SettingsFlowsPage: View {
 
     private func pickFile(_ id: String, _ path: String, of line: String, in flow: Flow) {
         switch id {
-        case "rename": ui.fileNaming = FlowFileNaming(line: line, path: path)
+        case "rename": state.startFileNaming(line: line, path: path)
         case "reveal": ui.reveal(.file(line: line, path: path), in: flow)
         case "delete": ui.delete(.file(line: line, path: path), in: flow.slug)
         default: break
@@ -276,7 +294,7 @@ struct SettingsFlowsPage: View {
 }
 
 /// The page's head: `Flows` with the flow select and its menu, what the page is for, then notes
-/// about the flow: the tab Edit with claude opened, an import or export, broken files.
+/// about the flow: an import or export, broken files.
 private struct FlowsPageHead: View {
     var model: SettingsModel
     var ui: FlowsPageUI
@@ -421,7 +439,7 @@ private struct FlowsPageHead: View {
                 star: other.slug == defaultSlug
             )
         }
-        items.append(SettingsMenuItem(id: "new", label: "New flow…", startsSection: true, icon: Icon.plus.pathData))
+        items.append(SettingsMenuItem(id: "new", label: "New flow", startsSection: true, icon: Icon.plus.pathData))
         items.append(
             SettingsMenuItem(
                 id: "import",
@@ -508,31 +526,14 @@ private struct FlowsPageHead: View {
     }
 
     private func newFlow() {
-        let name = FlowsPage.unusedName("New flow", among: flows.flows)
         model.performFlowChange("create", noteIn: flow?.slug) { [state, flows] in
-            let slug = try await flows.createFlow(named: name)
-            if let created = flows.flow(slug) {
-                state.showFlow(created, flows: flows)
-            } else {
-                state.show(nil, in: slug)
-            }
+            try await state.createFlow(flows: flows)
         }
     }
 
     // MARK: - Notes
 
     @ViewBuilder private func notes(_ flow: Flow) -> some View {
-        if let opened = state.agentOpened, opened.flow == flow.slug {
-            HStack(spacing: DesignTokens.Space.s8) {
-                Text(opened.agent.mark).foregroundStyle(Theme.Color.accent.color)
-                Text("\(opened.agent.name) opened in \(opened.project), new tab “\(opened.title)”")
-                    .foregroundStyle(Theme.Color.textBody.color)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                SettingsLink(title: "Go to tab") { model.showAgentTab(opened) }
-            }
-            .font(fonts.small)
-        }
         if let note = state.importNote, note.flow == flow.slug {
             Text(note.text)
                 .font(fonts.small)

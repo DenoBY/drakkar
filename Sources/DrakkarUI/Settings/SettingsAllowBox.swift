@@ -66,6 +66,7 @@ struct AllowBoxHead: View {
 struct AllowButton: View {
     var title: String
     var isPrimary = true
+    var padding = AllowBoxMetrics.buttonPadding
     var action: () -> Void
     @Environment(\.settingsFonts) private var fonts
 
@@ -77,7 +78,7 @@ struct AllowButton: View {
                 .foregroundStyle((isPrimary ? Theme.Color.backdrop : Theme.Color.textPrimary).color)
                 .lineLimit(1)
                 .fixedSize()
-                .padding(.horizontal, AllowBoxMetrics.buttonPadding)
+                .padding(.horizontal, padding)
                 .frame(height: DesignTokens.Size.control)
                 .background(
                     RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)

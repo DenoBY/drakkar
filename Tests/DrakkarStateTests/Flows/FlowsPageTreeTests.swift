@@ -799,14 +799,4 @@ extension FlowsPageTests {
         else { return nil }
         return String(data: file.data, encoding: .utf8)
     }
-
-    @Test("The note of an agent tab stays while the page first selects in the default flow, and goes with another flow")
-    func agentNote() {
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
-        page.agentOpened = FlowsPageState.AgentTab(flow: "mine", agent: .claude, project: "drakkar", tabID: UUID())
-        page.show(.line("ctx"), in: "mine")
-        #expect(page.agentOpened != nil)
-        page.show(.line("ctx"), in: "other")
-        #expect(page.agentOpened == nil)
-    }
 }

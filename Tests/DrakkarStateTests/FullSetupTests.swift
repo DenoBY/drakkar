@@ -47,7 +47,7 @@ struct FullSetupTests {
         let results: [(WorkspaceCommandRun.Result, FullSetupBlock?)] = [
             (.failed(status: 2), .setupFailed),
             (.couldNotStart(reason: "no shell"), .setupFailed),
-            (.keptChanges(path: ".drakkar/setup.sh"), .setupFailed),
+            (.keptChanges(path: ".drakkar/workspace/setup.sh"), .setupFailed),
             (.cancelled, .setupStopped),
             (.notApproved, .setupSkipped),
             (.succeeded, nil),
@@ -69,7 +69,7 @@ struct FullSetupTests {
         let results: [(WorkspaceCommandRun.Result, [String])] = [
             (.failed(status: 2), [line]),
             (.couldNotStart(reason: "no shell"), [line]),
-            (.keptChanges(path: ".drakkar/setup.sh"), [line]),
+            (.keptChanges(path: ".drakkar/workspace/setup.sh"), [line]),
             (.cancelled, [line]),
             (.notApproved, []),
             (.succeeded, []),

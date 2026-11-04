@@ -13,13 +13,13 @@ nonisolated private let claude = AgentWorktreeOwner(
     locksCopies: true
 )
 
-/// A project folder on disk with a `.drakkar/workspace.json`.
+/// A project folder on disk with a `.drakkar/workspace/workspace.json`.
 private func repositoryFolder(config: String?) throws -> URL {
     let root = FileManager.default.temporaryDirectory
         .appending(path: "drakkar-ws-\(UUID().uuidString)", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     if let config {
-        let folder = root.appending(path: ".drakkar", directoryHint: .isDirectory)
+        let folder = root.appending(path: ".drakkar/workspace", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data(config.utf8).write(to: folder.appending(path: "workspace.json"))
     }
@@ -221,7 +221,7 @@ struct WorkspaceCreationTests {
         #expect(!project.isWorkspaceSetUp)
     }
 
-    @Test("Settings kept in Drakkar, .worktreeinclude or .drakkar/workspace.json: no question")
+    @Test("Settings kept in Drakkar, .worktreeinclude or .drakkar/workspace/workspace.json: no question")
     func setUpProjectsDoNotAsk() async throws {
         let kept: [(inout ProjectPreferences) -> Void] = [
             { $0.setupCommand = "make" },
@@ -457,7 +457,7 @@ struct WorkspaceSettingsTests {
         #expect(skipped.summary == "make up")
 
         var changed = commands
-        changed.files[".drakkar/setup.sh"] = "changed"
+        changed.files[".drakkar/workspace/setup.sh"] = "changed"
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: changed) }
         await project.newWorkspace(agent: .claude)
         #expect(project.setupApproval?.commands == changed)

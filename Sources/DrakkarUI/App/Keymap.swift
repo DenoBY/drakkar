@@ -307,6 +307,13 @@ package enum Keymap {
             selector: "toggleScratch:"
         ),
         KeyCommand(
+            id: "inbox",
+            name: "Show or hide Inbox",
+            group: "WINDOW",
+            defaultKeys: "⌘8",
+            selector: "toggleInbox:"
+        ),
+        KeyCommand(
             id: "gitlog",
             name: "Show or hide Git log",
             group: "WINDOW",

@@ -46,6 +46,19 @@ package enum FlowsDialog: Sendable, Hashable {
     case gitImport(String)
 }
 
+/// A file of a skill being named in its tab: a new one, or one renamed.
+package struct FlowFileNaming: Sendable, Equatable, Identifiable {
+    package let id = UUID()
+    /// The skill, by id.
+    package let line: String
+    /// The file renamed; `nil` for a new one.
+    package let path: String?
+    /// The name as typed.
+    package var name: String
+    /// Why the skill can't take the name given last; it goes as the name changes.
+    package var problem: String?
+}
+
 /// What Settings › Flows shows besides the flows: the flow picked, what is selected in its tree and
 /// which file of it is open, a new line or set, the expanded rows, the last deletion to undo, the
 /// dialogs, the last failed change.
@@ -101,8 +114,6 @@ package final class FlowsPageState {
     package var deletingFlow: String?
     /// The last change that failed.
     package var problem: FlowProblem?
-    /// The tab Edit with the agent opened, for the line under the page's head.
-    package var agentOpened: AgentTab?
     /// Plugins that run something, each shown with what it runs until the user allows it or not,
     /// in the order they were asked about.
     package private(set) var pluginQuestions: [FlowPluginQuestion] = []
@@ -118,6 +129,11 @@ package final class FlowsPageState {
     package var importNote: ImportNote?
     /// Width of the tree in points, within ``treeWidths``.
     package internal(set) var treeWidth = FlowsPageState.defaultTreeWidth
+    /// The name typed in a tab of a skill's files, while that tab is open.
+    package internal(set) var fileNaming: FlowFileNaming?
+    /// Height of a line's fields in points as the border above its tabs was dragged, the same for every
+    /// line for as long as the window's page state lives; `nil` for as tall as the fields are.
+    package var fieldsHeight: Double?
 
     /// A line under the flow's head about an import, an update, an export, or why a change of the
     /// flow (create, rename, duplicate, delete) failed.
@@ -131,27 +147,6 @@ package final class FlowsPageState {
             self.flow = flow
             self.text = text
             self.isProblem = isProblem
-        }
-    }
-
-    /// An agent tab opened to change a flow.
-    package struct AgentTab: Sendable, Hashable {
-        /// The flow it is about, by slug.
-        package var flow: String
-        /// The agent in the tab; the line names it.
-        package var agent: AgentKind
-        /// The project whose window got the tab.
-        package var project: String
-        package var tabID: UUID
-        /// The tab's title: `flow: Mine › Run swift test`.
-        package var title: String
-
-        package init(flow: String, agent: AgentKind, project: String, tabID: UUID, title: String = "") {
-            self.flow = flow
-            self.agent = agent
-            self.project = project
-            self.tabID = tabID
-            self.title = title
         }
     }
 
@@ -224,8 +219,6 @@ package final class FlowsPageState {
 
     /// Shows `flow` with `selection` selected and the rows above it expanded.
     package func show(_ selection: FlowSelection?, in flow: String) {
-        // The note of an agent tab belongs to its flow; the default flow shown as `nil` keeps it.
-        if let shown = self.flow, shown != flow { agentOpened = nil }
         self.flow = flow
         select(selection)
         if let selection { revealed.insert(ShownRow(flow: flow, key: selection.key)) }

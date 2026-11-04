@@ -201,17 +201,26 @@ struct WorkspaceSettingsReadToolTests {
     @Test("In the project's file Kept local: stored in Project, the scripts carried by Drakkar, not allowed yet")
     func projectKeptLocal() async throws {
         let fixture = try await fixture { disk in
-            try disk.write(WorkspaceConfig.relativePath, #"{"setup": "sh .drakkar/setup.sh"}"#, in: disk.repo())
-            try disk.write(".drakkar/setup.sh", "echo set\n", in: disk.repo())
+            try disk.write(
+                WorkspaceConfig.relativePath,
+                #"{"setup": "sh .drakkar/workspace/setup.sh"}"#,
+                in: disk.repo()
+            )
+            try disk.write(".drakkar/workspace/setup.sh", "echo set\n", in: disk.repo())
         }
         #expect(await fixture.project.setWorkspaceFileSharing(.keptLocal))
         let settings = try #require(try await fixture.read()["settings"])
         #expect(
-            settings["stored_in"] == "Project: .drakkar/workspace.json, Kept local (.drakkar/ is kept out of git)"
+            settings["stored_in"]
+                == "Project: .drakkar/workspace/workspace.json, Kept local (.drakkar/workspace/ is kept out of git)"
         )
         #expect(settings["copy_read_from"] == .string(WorkspaceConfig.relativePath))
         let brought = settings["brought_by_drakkar"]?.arrayValue?.compactMap(\.stringValue) ?? []
-        #expect(brought.contains(".drakkar/ (setup.sh): kept out of git, copied into every workspace and agent copy"))
+        #expect(
+            brought.contains(
+                ".drakkar/workspace/ (setup.sh): kept out of git, copied into every workspace and agent copy"
+            )
+        )
         #expect(
             settings["commands"]?.stringValue
                 == "not allowed yet: Workspace settings has no Allow for this: Drakkar asks the user (Run this setup?) "
@@ -226,7 +235,9 @@ struct WorkspaceSettingsReadToolTests {
             try await disk.commitAll("settings", in: disk.repo())
         }
         let settings = try #require(try await fixture.read()["settings"])
-        #expect(settings["stored_in"] == "Project: .drakkar/workspace.json, Committed (goes to git with the code)")
+        #expect(
+            settings["stored_in"] == "Project: .drakkar/workspace/workspace.json, Committed (goes to git with the code)"
+        )
     }
 
     @Test("A failed setup shows its command, exit status, start, duration and the end of its output")

@@ -213,7 +213,8 @@ extension WorkspaceSettingsToolBroker {
         guard inFile else { return "This Mac: in Drakkar's own settings, not in the repository" }
         switch sharing {
         case .committed: return "Project: \(WorkspaceConfig.relativePath), Committed (goes to git with the code)"
-        case .keptLocal: return "Project: \(WorkspaceConfig.relativePath), Kept local (.drakkar/ is kept out of git)"
+        case .keptLocal:
+            return "Project: \(WorkspaceConfig.relativePath), Kept local (.drakkar/workspace/ is kept out of git)"
         }
     }
 
@@ -252,16 +253,20 @@ extension WorkspaceSettingsToolBroker {
         }
     }
 
-    /// What reaches every workspace without the copy list: `.drakkar/`.
+    /// What reaches every workspace without the copy list: `.drakkar/workspace/`.
     private static func brought(folder: DrakkarFolderFiles, inFile: Bool, sharing: WorkspaceFileSharing) -> [JSONValue]
     {
         var lines: [JSONValue] = []
         let scripts = folder.scripts.joined(separator: ", ")
         if folder.isCarried(inProjectFile: inFile, keptLocal: sharing == .keptLocal) {
-            lines.append(.string(".drakkar/ (\(scripts)): kept out of git, copied into every workspace and agent copy"))
+            lines.append(
+                .string(".drakkar/workspace/ (\(scripts)): kept out of git, copied into every workspace and agent copy")
+            )
         } else if !folder.scripts.isEmpty {
             lines.append(
-                .string(".drakkar/ (\(scripts)): each setup and teardown runs with the main checkout's copy of it")
+                .string(
+                    ".drakkar/workspace/ (\(scripts)): each setup and teardown runs with the main checkout's copy of it"
+                )
             )
         }
         return lines
@@ -280,7 +285,9 @@ extension WorkspaceSettingsToolBroker {
             return "skipped: the user answered Run this setup? with Skip, so they do not run; Run setup now on a "
                 + "workspace's Setup skipped strip asks again"
         }
-        if settings.isApproved { return "allowed by the user: they run while .drakkar/ stays as it was allowed" }
+        if settings.isApproved {
+            return "allowed by the user: they run while .drakkar/workspace/ stays as it was allowed"
+        }
         guard settings.changedScripts.isEmpty else {
             let changed = settings.changedScripts.joined(separator: ", ")
             return "not allowed as they are: \(changed) changed since the user allowed them; "

@@ -3,7 +3,7 @@ import Foundation
 
 /// What the Workspace settings card shows and the user typed, kept in step with the settings on disk.
 ///
-/// When `.drakkar/workspace.json` appears or changes while edits wait in the card, they are not
+/// When `.drakkar/workspace/workspace.json` appears or changes while edits wait in the card, they are not
 /// saved: the file sets the fields now. The edits stay in view until Reload shows the file.
 package struct WorkspaceSettingsDraft: Sendable, Hashable {
     /// The settings the card shows, as last read; the edits are compared with them.
@@ -95,7 +95,7 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
     /// True when the repository's file took over while edits waited: they cannot be saved.
     package var isOverridden: Bool { fileTookOver != nil }
 
-    /// True when the settings come from `.drakkar/workspace.json` and are read-only here.
+    /// True when the settings come from `.drakkar/workspace/workspace.json` and are read-only here.
     package var isFromRepository: Bool { snapshot.source == .repoFile }
 
     /// True when a field differs from the settings last read.

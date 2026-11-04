@@ -1,0 +1,380 @@
+import DrakkarCore
+import Foundation
+import OSLog
+import Testing
+
+@testable import DrakkarServices
+
+private let secretValue = "sk-live-do-not-leak-4242"
+
+/// A config on a temporary folder with a Keychain in memory holding `srv/API_KEY`.
+private struct Fixture {
+    let temp: TempFolder
+    let keychain: FakeKeychain
+    let config: ConnectionsConfig
+
+    init() throws {
+        temp = try TempFolder()
+        keychain = FakeKeychain(items: ["srv/API_KEY": secretValue])
+        config = ConnectionsConfig(folder: AppSupportFolder(url: temp.url), keychain: keychain)
+    }
+
+    func client(timeout: Duration = .seconds(20)) -> MCPClient {
+        MCPClient(
+            timeout: timeout,
+            clientVersion: "9.9",
+            environment: { ["PATH": "/usr/bin:/bin", DrakkarEnvironment.token: "drakkar-secret"] },
+            directory: temp.url
+        )
+    }
+
+    /// Saves a stdio server named `srv` that gets the secret in its `API_KEY`.
+    func saveStdio(_ behaviour: FakeStdioServer.Behaviour) async throws -> URL {
+        let script = try FakeStdioServer.write(behaviour, in: temp.url)
+        let server = MCPStdioServer(command: script.path(percentEncoded: false), env: ["API_KEY": "${API_KEY}"])
+        _ = try await config.saveFromForm(Connection(name: "srv", kind: .mcpStdio(server)), replacing: nil)
+        return script
+    }
+
+    /// Saves an HTTP server named `srv` that gets the secret in its `Authorization`.
+    func saveHTTP(_ server: FakeHTTPServer) async throws {
+        let kind = ConnectionKind.mcpHTTP(
+            MCPHTTPServer(url: server.url, headers: ["Authorization": "Bearer ${API_KEY}"])
+        )
+        _ = try await config.saveFromForm(Connection(name: "srv", kind: kind), replacing: nil)
+    }
+
+    func statuses(timeout: Duration = .seconds(20)) async -> [MCPServerStatus] {
+        var seen: [MCPServerStatus] = []
+        for await status in config.statuses(ofConnectionNamed: "srv", client: client(timeout: timeout)) {
+            seen.append(status)
+        }
+        return seen
+    }
+
+    /// Whether the script started, as it notes the start next to itself.
+    var serverStarted: Bool {
+        FileManager.default.fileExists(atPath: temp.url.appending(path: "started-pid").path(percentEncoded: false))
+    }
+
+    func noted(_ name: String) throws -> String {
+        try String(contentsOf: temp.url.appending(path: name), encoding: .utf8)
+    }
+}
+
+/// A server that answers `initialize` and `tools/list` in plain JSON.
+private func answering(_ request: FakeHTTPServer.Request) -> FakeHTTPServer.Response {
+    switch request.method {
+    case "initialize":
+        return FakeHTTPServer.answer(
+            request,
+            result:
+                #"{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"f","version":"1"}}"#,
+            headers: ["Mcp-Session-Id": "session-7"]
+        )
+    case "tools/list":
+        return FakeHTTPServer.answer(request, result: #"{"tools":[{"name":"search","description":"Finds"}]}"#)
+    default:
+        return FakeHTTPServer.Response(status: 202)
+    }
+}
+
+private func toolNames(_ status: MCPServerStatus?) -> [String]? {
+    guard case .connected(let tools) = status else { return nil }
+    return tools.map(\.name)
+}
+
+private func reason(_ status: MCPServerStatus?) -> String? {
+    guard case .failed(let reason) = status else { return nil }
+    return reason
+}
+
+struct ConnectionMCPClientTests {
+    // MARK: - Stdio
+
+    @Test func aStdioServerGoesFromConnectingToConnected() async throws {
+        let fixture = try Fixture()
+        _ = try await fixture.saveStdio(.answers)
+
+        let statuses = await fixture.statuses()
+
+        #expect(statuses.first == .connecting)
+        #expect(statuses.count == 2)
+        #expect(toolNames(statuses.last) == ["read_logs", "run"])
+        guard case .connected(let tools) = statuses.last else { return }
+        #expect(tools[0].description == "Reads logs")
+        #expect(tools[0].inputSchema == ["type": "object"])
+        #expect(tools[1].description.isEmpty)
+    }
+
+    @Test func aStdioServerGetsItsSecretAndNothingOfDrakkars() async throws {
+        let fixture = try Fixture()
+        _ = try await fixture.saveStdio(.answers)
+
+        _ = await fixture.statuses()
+
+        #expect(try fixture.noted("got-api-key") == secretValue)
+        #expect(try fixture.noted("got-drakkar-token").isEmpty)
+    }
+
+    @Test func toolListsAreReadAcrossPages() async throws {
+        let fixture = try Fixture()
+        _ = try await fixture.saveStdio(.answersInPages)
+        #expect(toolNames(await fixture.statuses().last) == ["first", "second"])
+    }
+
+    @Test func aServerThatDiesFailsWithItsLastWordsAndTheSecretHidden() async throws {
+        let fixture = try Fixture()
+        _ = try await fixture.saveStdio(.dies(stderr: "bad key \(secretValue)"))
+
+        let failure = try #require(reason(await fixture.statuses().last))
+
+        #expect(failure.contains("bad key"))
+        #expect(!failure.contains(secretValue))
+    }
+
+    @Test func aServerThatRefusesFailsWithItsWordsAndTheSecretHidden() async throws {
+        let fixture = try Fixture()
+        _ = try await fixture.saveStdio(.refusesInitialize(message: "no \(secretValue)"))
+
+        let failure = try #require(reason(await fixture.statuses().last))
+
+        #expect(failure.contains("initialize"))
+        #expect(!failure.contains(secretValue))
+    }
+
+    @Test func aSilentServerTimesOutAndIsStopped() async throws {
+        let fixture = try Fixture()
+        _ = try await fixture.saveStdio(.silent)
+
+        let failure = try #require(reason(await fixture.statuses(timeout: .seconds(1)).last))
+
+        #expect(failure.contains("within 1 seconds"))
+        // Under load a second can pass before the script's first line: then it was stopped before it noted anything.
+        guard let noted = try? fixture.noted("started-pid"), let pid = Int32(noted) else { return }
+        var alive = kill(pid, 0) == 0
+        for _ in 0..<50 where alive {
+            try await Task.sleep(for: .milliseconds(100))
+            alive = kill(pid, 0) == 0
+        }
+        #expect(!alive)
+    }
+
+    @Test func aMissingProgramFailsWithAReason() async throws {
+        let fixture = try Fixture()
+        let server = MCPStdioServer(command: "no-such-program-here")
+        _ = try await fixture.config.saveFromForm(Connection(name: "srv", kind: .mcpStdio(server)), replacing: nil)
+
+        #expect(try #require(reason(await fixture.statuses().last)).contains("no-such-program-here"))
+    }
+
+    @Test func aConfigThatWaitsForAllowIsNotStarted() async throws {
+        let fixture = try Fixture()
+        let script = try FakeStdioServer.write(.answers, in: fixture.temp.url)
+        let server = MCPStdioServer(command: script.path(percentEncoded: false), env: ["API_KEY": "${API_KEY}"])
+        try await fixture.config.propose(Connection(name: "srv", kind: .mcpStdio(server)))
+
+        let statuses = await fixture.statuses()
+
+        #expect(statuses.first == .connecting)
+        #expect(try #require(reason(statuses.last)).contains("waits for Allow"))
+        #expect(!fixture.serverStarted)
+        #expect(fixture.keychain.reads.isEmpty)
+    }
+
+    @Test func aChangedConfigStartsTheLastAllowedVersion() async throws {
+        let fixture = try Fixture()
+        _ = try await fixture.saveStdio(.answers)
+        let changed = MCPStdioServer(command: "no-such-program-here")
+        try await fixture.config.propose(Connection(name: "srv", kind: .mcpStdio(changed)))
+
+        #expect(toolNames(await fixture.statuses().last) == ["read_logs", "run"])
+    }
+
+    @Test func aSecretWithoutAValueFailsNamingIt() async throws {
+        let fixture = try Fixture()
+        let server = MCPStdioServer(command: "c", env: ["X": "${MISSING}"])
+        _ = try await fixture.config.saveFromForm(Connection(name: "srv", kind: .mcpStdio(server)), replacing: nil)
+
+        #expect(try #require(reason(await fixture.statuses().last)).contains("MISSING"))
+    }
+
+    @Test func aPlainSecretIsNotAServer() async throws {
+        let fixture = try Fixture()
+        let resolved = ResolvedConnection(
+            connection: Connection(name: "KEY", kind: .secret),
+            secrets: ConnectionSecretSet(values: ["KEY": "v"])
+        )
+        #expect(reason(await fixture.client().check(resolved)) != nil)
+    }
+
+    // MARK: - HTTP
+
+    @Test func anHTTPServerConnectsWithItsHeadersAndSession() async throws {
+        let fixture = try Fixture()
+        let server = try await FakeHTTPServer(handler: answering)
+        try await fixture.saveHTTP(server)
+
+        let statuses = await fixture.statuses()
+
+        #expect(statuses.first == .connecting)
+        #expect(toolNames(statuses.last) == ["search"])
+        let requests = server.requests
+        #expect(requests.map(\.method) == ["initialize", "notifications/initialized", "tools/list"])
+        #expect(requests.allSatisfy { $0.headers["authorization"] == "Bearer \(secretValue)" })
+        #expect(requests.first?.headers["mcp-session-id"] == nil)
+        #expect(requests.last?.headers["mcp-session-id"] == "session-7")
+        #expect(requests.last?.headers["mcp-protocol-version"] == "2025-06-18")
+        #expect(requests.first?.json?["params"]?["clientInfo"]?["version"]?.stringValue == "9.9")
+    }
+
+    @Test func anHTTPServerMayAnswerInAnEventStream() async throws {
+        let fixture = try Fixture()
+        let server = try await FakeHTTPServer { request in
+            let plain = answering(request)
+            guard request.id != nil else { return plain }
+            return FakeHTTPServer.Response(
+                headers: ["Content-Type": "text/event-stream", "Mcp-Session-Id": "s"],
+                body:
+                    "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\ndata: \(plain.body)\n\n"
+            )
+        }
+        try await fixture.saveHTTP(server)
+
+        #expect(toolNames(await fixture.statuses().last) == ["search"])
+    }
+
+    @Test func a401OnTheFirstRequestNeedsSignIn() async throws {
+        let fixture = try Fixture()
+        let server = try await FakeHTTPServer { _ in FakeHTTPServer.Response(status: 401) }
+        try await fixture.saveHTTP(server)
+
+        let statuses = await fixture.statuses()
+
+        #expect(statuses == [.connecting, .needsSignIn])
+    }
+
+    @Test func a401LaterNeedsSignInToo() async throws {
+        let fixture = try Fixture()
+        let server = try await FakeHTTPServer { request in
+            request.method == "tools/list" ? FakeHTTPServer.Response(status: 401) : answering(request)
+        }
+        try await fixture.saveHTTP(server)
+
+        #expect(await fixture.statuses().last == .needsSignIn)
+    }
+
+    @Test func anotherHTTPErrorFailsWithItsCode() async throws {
+        let fixture = try Fixture()
+        let server = try await FakeHTTPServer { _ in FakeHTTPServer.Response(status: 503) }
+        try await fixture.saveHTTP(server)
+
+        #expect(try #require(reason(await fixture.statuses().last)).contains("503"))
+    }
+
+    @Test func aRedirectDoesNotCarryTheSecretElsewhere() async throws {
+        let fixture = try Fixture()
+        let server = try await FakeHTTPServer { request in
+            guard request.path == "/mcp" else { return answering(request) }
+            return FakeHTTPServer.Response(status: 307, headers: ["Location": "/elsewhere"])
+        }
+        try await fixture.saveHTTP(server)
+
+        #expect(try #require(reason(await fixture.statuses().last)).contains("redirects"))
+        #expect(server.requests.map(\.path) == ["/mcp"])
+    }
+
+    @Test func anHTTPServerThatNeverAnswersTimesOut() async throws {
+        let fixture = try Fixture()
+        let server = try await FakeHTTPServer { _ in nil }
+        try await fixture.saveHTTP(server)
+
+        #expect(try #require(reason(await fixture.statuses(timeout: .seconds(1)).last)).contains("within 1 seconds"))
+    }
+
+    @Test func nobodyListeningFailsWithAReason() async throws {
+        let fixture = try Fixture()
+        let port: UInt16
+        do {
+            // A port just freed: nothing listens on it now.
+            let server = try await FakeHTTPServer { _ in nil }
+            port = server.port
+        }
+        let kind = ConnectionKind.mcpHTTP(MCPHTTPServer(url: "http://127.0.0.1:\(port)/mcp"))
+        _ = try await fixture.config.saveFromForm(Connection(name: "srv", kind: kind), replacing: nil)
+
+        #expect(reason(await fixture.statuses(timeout: .seconds(10)).last) != nil)
+    }
+
+    // MARK: - Secrets stay in Keychain
+
+    @Test func aSecretReachesNeitherAFileNorALogNorAPrintout() async throws {
+        let started = Date.now
+        let fixture = try Fixture()
+        let server = try await FakeHTTPServer { request in
+            request.method == "initialize" ? answering(request) : FakeHTTPServer.Response(status: 401)
+        }
+        try await fixture.saveHTTP(server)
+
+        // Everything that touches the value, failures included.
+        try await fixture.config.secrets.set(secretValue, for: "API_KEY", in: "srv")
+        let resolved = try await fixture.config.resolved(named: "srv")
+        let statuses = await fixture.statuses()
+        let servers = try await fixture.config.agentServers(named: ["srv"], program: "/App/Drakkar")
+        try await fixture.config.propose(Connection(name: "other", kind: .mcpHTTP(MCPHTTPServer(url: server.url))))
+        try "broken".write(
+            to: fixture.temp.url.appending(path: ConnectionsConfig.allowedFileName),
+            atomically: true,
+            encoding: .utf8
+        )
+        _ = try? await fixture.config.resolved(named: "srv")
+
+        #expect(fixture.keychain.items["srv/API_KEY"] == secretValue)
+
+        let files = try FileManager.default.contentsOfDirectory(at: fixture.temp.url, includingPropertiesForKeys: nil)
+        #expect(files.count >= 2)
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            #expect(!text.contains(secretValue), "in \(file.lastPathComponent)")
+        }
+        let live = try String(
+            contentsOf: fixture.temp.url.appending(path: ConnectionsConfig.fileName),
+            encoding: .utf8
+        )
+        #expect(live.contains("${API_KEY}"))
+
+        var printouts = [
+            String(describing: resolved), String(reflecting: resolved), String(describing: resolved.connection),
+            String(reflecting: resolved.connection), String(describing: resolved.secrets),
+            String(reflecting: resolved.secrets), String(describing: statuses), String(describing: servers),
+            String(reflecting: servers),
+        ]
+        var dumped = ""
+        dump(resolved, to: &dumped)
+        dump(servers, to: &dumped)
+        printouts.append(dumped)
+        for printout in printouts {
+            #expect(!printout.contains(secretValue))
+        }
+
+        let store = try OSLogStore(scope: .currentProcessIdentifier)
+        let entries = try store.getEntries(at: store.position(date: started))
+        let messages = entries.compactMap { $0 as? OSLogEntryLog }.filter { $0.subsystem == "dev.drakkar" }
+        #expect(messages.contains { $0.category == "connections" })
+        #expect(!messages.contains { $0.composedMessage.contains(secretValue) })
+    }
+
+    @Test func enteredValuesAreRefusedWhenTheyCannotBeSaved() async throws {
+        let fixture = try Fixture()
+        await #expect(throws: ConnectionSecretError.invalidName("not a name")) {
+            try await fixture.config.secrets.set("v", for: "not a name", in: "srv")
+        }
+        await #expect(throws: ConnectionSecretError.emptyValue("KEY")) {
+            try await fixture.config.secrets.set("", for: "KEY", in: "srv")
+        }
+        #expect(try await fixture.config.secrets.hasValue("API_KEY", in: "srv"))
+        #expect(try await !fixture.config.secrets.hasValue("API_KEY", in: "other"))
+        // Checking for a value does not read it.
+        #expect(fixture.keychain.reads.isEmpty)
+    }
+}

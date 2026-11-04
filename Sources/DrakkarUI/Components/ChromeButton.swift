@@ -9,6 +9,7 @@ private enum ButtonMetrics {
     /// Toolbar icon buttons are a little wider than tall.
     static let toolbarExtraWidth = Scale.length(4)
     static let splitChevron: CGFloat = 11
+    static let trailingIcon: CGFloat = 10
     /// Icons are drawn on a 24-point grid.
     static let iconGrid: CGFloat = 24
 }
@@ -94,6 +95,11 @@ package class ChromeButton: NSControl {
     package var alignsLeading = false {
         didSet { needsDisplay = true }
     }
+    /// An icon after the title, such as the chevron of a button that opens a menu.
+    package var trailingIcon: Icon? {
+        didSet { contentChanged() }
+    }
+
     /// Size of the icon in points.
     package var iconSize: CGFloat = ButtonMetrics.icon {
         didSet { contentChanged() }
@@ -212,6 +218,7 @@ package class ChromeButton: NSControl {
         var width = padding * 2 + titleWidth
         if icon != nil { width += iconSize + (title.isEmpty ? 0 : iconGap) }
         if detail != nil { width += DesignTokens.Space.s6 + detailWidth }
+        if trailingIcon != nil { width += ButtonMetrics.trailingIcon + DesignTokens.Space.s6 }
         return NSSize(width: ceil(width), height: Metrics.dialogButtonHeight)
     }
 
@@ -264,6 +271,7 @@ package class ChromeButton: NSControl {
         var contentWidth = titleWidth
         if icon != nil { contentWidth += iconSize + (title.isEmpty ? 0 : iconGap) }
         if detail != nil { contentWidth += DesignTokens.Space.s6 + detailWidth }
+        if trailingIcon != nil { contentWidth += ButtonMetrics.trailingIcon + DesignTokens.Space.s6 }
         var x = style == .row || alignsLeading ? padding : max(0, (bounds.width - contentWidth) / 2)
         if let icon {
             let iconRect = NSRect(x: x, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
@@ -304,6 +312,13 @@ package class ChromeButton: NSControl {
             (detail as NSString).draw(
                 at: NSPoint(x: x + DesignTokens.Space.s6, y: (bounds.height - size.height) / 2),
                 withAttributes: attributes
+            )
+        }
+        if let trailingIcon {
+            let side = ButtonMetrics.trailingIcon
+            drawIcon(
+                trailingIcon,
+                in: NSRect(x: x + DesignTokens.Space.s6, y: (bounds.height - side) / 2, width: side, height: side)
             )
         }
     }

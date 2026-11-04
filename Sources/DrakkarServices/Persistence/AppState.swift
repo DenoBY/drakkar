@@ -178,8 +178,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     package var root: URL
     /// Command run in each new workspace, typed in Drakkar, such as `uv sync`.
     ///
-    /// Used when the repository has no `.drakkar/workspace.json` and no new setup waits in ``pendingCommands``;
-    /// it runs without asking unless ``commandsCheckScripts``.
+    /// Used when the repository has no `.drakkar/workspace/workspace.json` and no new setup waits in
+    /// ``pendingCommands``; it runs without asking unless ``commandsCheckScripts``.
     package var setupCommand: String?
     /// Command run in a workspace before it is removed, typed in Drakkar.
     package var teardownCommand: String?
@@ -202,12 +202,12 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     ///
     /// A synced line is kept normalized, a copied one as written: `/.env` and `.env` find different files.
     /// A mark stands for the line in the mode it had when marked. Kept here even when the copy list is in
-    /// `.drakkar/workspace.json`: the mark is this Mac's.
+    /// `.drakkar/workspace/workspace.json`: the mark is this Mac's.
     package var pendingLines: [String]
     /// True when ``setupCommand``, ``teardownCommand`` and ``fullSetupCommand`` are ones the user allowed
     /// rather than typed.
     ///
-    /// They run only while `.drakkar/`'s scripts are the ones approved with them in ``approvedCommands``.
+    /// They run only while `.drakkar/workspace/`'s scripts are the ones approved with them in ``approvedCommands``.
     package var commandsCheckScripts: Bool
     /// The user answered the question about setting up the project's workspaces.
     package var workspaceSetupAnswered: Bool
@@ -244,7 +244,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     /// Covers every copy of the project, its workspaces and agent copies alike. A project saved by
     /// an earlier Drakkar has none and is asked once.
     package var languageServersAllowed: Bool
-    /// The user last chose Kept local for `.drakkar/`: "Move settings to the project?" starts on it, so
+    /// The user last chose Kept local for `.drakkar/workspace/`: "Move settings to the project?" starts on it, so
     /// moving back and forth keeps the folder out of git as it was.
     package var drakkarFolderKeptLocal: Bool
 

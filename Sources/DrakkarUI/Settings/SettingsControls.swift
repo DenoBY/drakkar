@@ -41,6 +41,7 @@ enum SettingsMetrics {
     /// The compact segments of a flow line: 22 tall in a 7-point-radius track.
     static let compactSegmentHeight = Scale.length(22)
     static let compactTrackRadius: CGFloat = 7
+    static let segmentDot: CGFloat = 6
     static let selectWidth = Scale.length(260)
     static let selectChevron: CGFloat = 10
     static let selectTick: CGFloat = 12
@@ -285,6 +286,10 @@ struct SettingsSegment: Identifiable {
     var isEnabled = true
     /// What the choice means, shown on hover.
     var hint: String?
+    /// A number in mono after the label, such as the tools turned on.
+    var count: String?
+    /// A small dot after the label and its number, such as for a warning inside.
+    var dot: RGBA?
 }
 
 /// A segmented control: the chosen segment pressed-grey in a dark track.
@@ -316,6 +321,17 @@ struct SettingsSegmented: View {
                                     .color
                             )
                             .fixedSize()
+                        if let count = option.count {
+                            Text(count).font(fonts.monoSmall).foregroundStyle(
+                                (isOn ? Theme.Color.textPrimary : Theme.Color.textBody).color
+                            )
+                        }
+                        if let dot = option.dot {
+                            Circle().fill(dot.color).frame(
+                                width: SettingsMetrics.segmentDot,
+                                height: SettingsMetrics.segmentDot
+                            )
+                        }
                     }
                     .font(compact ? fonts.small : fonts.field)
                     .padding(.horizontal, DesignTokens.Space.s10)
@@ -393,6 +409,7 @@ struct SettingsSelect: View {
     /// The row under the pointer, lit as the app's own menus light theirs; the current one has its ✓.
     @State private var hoveredOption: String?
     @Environment(\.settingsFonts) private var fonts
+    @Environment(\.liftsSettingsLists) private var liftsList
 
     private var current: SettingsOption? {
         options.first { $0.id == selected } ?? options.first
@@ -440,11 +457,16 @@ struct SettingsSelect: View {
         .settingsButtonStyle(enabled: isEnabled)
         .disabled(!isEnabled)
         .overlay(alignment: listAlignment) {
-            if isOpen && isEnabled {
-                list.offset(y: (height + DesignTokens.Space.s4) * (opensAbove ? -1 : 1))
-                    .closesOnEscape { isOpen = false }
-            }
+            if isOpen && isEnabled && !liftsList { openList }
         }
+        .anchorPreference(key: LiftedSettingsListKey.self, value: .bounds) { field in
+            isOpen && isEnabled && liftsList ? LiftedSettingsList(field: field, list: AnyView(openList)) : nil
+        }
+    }
+
+    private var openList: some View {
+        list.offset(y: (height + DesignTokens.Space.s4) * (opensAbove ? -1 : 1))
+            .closesOnEscape { isOpen = false }
     }
 
     private var listAlignment: Alignment {
@@ -582,6 +604,40 @@ struct SettingsSelect: View {
     private static func rowHeight(_ option: SettingsOption, wraps: Bool = false) -> CGFloat {
         guard option.detail != nil else { return Metrics.menuRowHeight }
         return wraps ? Metrics.menuRowHeight : SettingsMetrics.menuDetailRowHeight
+    }
+}
+
+/// The open list of a ``SettingsSelect`` in a scroll view, which would cut it off and let no click reach
+/// what hangs out of it: it goes up to ``View/drawsLiftedSettingsLists()``.
+struct LiftedSettingsList {
+    var field: Anchor<CGRect>
+    var list: AnyView
+}
+
+private struct LiftedSettingsListKey: PreferenceKey {
+    static var defaultValue: LiftedSettingsList? { nil }
+
+    static func reduce(value: inout LiftedSettingsList?, nextValue: () -> LiftedSettingsList?) {
+        value = value ?? nextValue()
+    }
+}
+
+extension EnvironmentValues {
+    /// True in a scroll view whose ``SettingsSelect``s hang their lists out of it, from the field's top left.
+    @Entry var liftsSettingsLists = false
+}
+
+extension View {
+    /// Draws over the view the list of a ``SettingsSelect`` inside it that has `liftsSettingsLists`.
+    func drawsLiftedSettingsLists() -> some View {
+        overlayPreferenceValue(LiftedSettingsListKey.self) { lifted in
+            if let lifted {
+                GeometryReader { area in
+                    let field = area[lifted.field]
+                    lifted.list.offset(x: field.minX, y: field.minY)
+                }
+            }
+        }
     }
 }
 

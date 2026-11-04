@@ -462,6 +462,11 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         }
     }
 
+    /// Opens or closes the Inbox (⌘8).
+    @objc package func toggleInbox(_ sender: Any?) {
+        project?.toggleInbox()
+    }
+
     /// Shows or hides the Git log (⌘9).
     @objc package func toggleGitLog(_ sender: Any?) {
         project?.toggleGitLog()

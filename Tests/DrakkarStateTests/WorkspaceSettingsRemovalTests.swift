@@ -11,7 +11,7 @@ extension WorkspaceSettingsTests {
     func allowedProject(_ harness: Harness) async throws -> ProjectStore {
         let project = await harness.open()
         project.updatePreferences { entry in
-            entry.setupCommand = "sh .drakkar/setup.sh"
+            entry.setupCommand = "sh .drakkar/workspace/setup.sh"
             entry.teardownCommand = "make down"
             entry.commandsCheckScripts = true
         }
@@ -214,13 +214,13 @@ extension WorkspaceSettingsTests {
         let root = try projectFolder(scripts: ["setup.sh": "echo one\n"])
         let harness = Harness(root: root)
         let project = try await allowedProject(harness)
-        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
         var settings = project.workspaceSettings()
-        #expect(settings.changedScripts == [".drakkar/setup.sh"] && !settings.isApproved)
+        #expect(settings.changedScripts == [".drakkar/workspace/setup.sh"] && !settings.isApproved)
         #expect(settings.pending?.removals == [.teardown] && !settings.runsWithoutAsking)
         let question = try #require(settings.approvable)
         harness.worktrees.createSetup.withLock {
-            $0 = .needsApproval(command: "sh .drakkar/setup.sh", commands: question, origin: .thisMac)
+            $0 = .needsApproval(command: "sh .drakkar/workspace/setup.sh", commands: question, origin: .thisMac)
         }
         await project.newWorkspace(agent: .claude)
         #expect(project.setupApproval != nil)
@@ -232,7 +232,7 @@ extension WorkspaceSettingsTests {
         #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
         settings = project.workspaceSettings()
         #expect(settings.teardown == nil && settings.pending == nil)
-        #expect(!settings.isApproved && settings.changedScripts == [".drakkar/setup.sh"])
+        #expect(!settings.isApproved && settings.changedScripts == [".drakkar/workspace/setup.sh"])
     }
 
     @Test("Allow of the last command's removal leaves nothing checked, so a changed script shows no box")
@@ -258,7 +258,7 @@ extension WorkspaceSettingsTests {
         #expect(await project.allowWorkspaceCommands(shown: try #require(project.workspaceSettings().pending).commands))
         #expect(!harness.store.preferences(for: root).commandsCheckScripts)
 
-        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
         let settings = project.workspaceSettings()
         #expect(settings.approvable == nil && settings.changedScripts.isEmpty)
     }
@@ -315,7 +315,7 @@ extension WorkspaceSettingsTests {
 
         #expect(await project.allowWorkspaceCommands(shown: pending.commands))
         let after = try WorkspaceConfig.decode(try Data(contentsOf: root.appending(path: WorkspaceConfig.relativePath)))
-        #expect(after.teardown == nil && after.setup == "sh .drakkar/setup.sh")
+        #expect(after.teardown == nil && after.setup == "sh .drakkar/workspace/setup.sh")
         #expect(project.workspaceSettings().isApproved)
     }
 
@@ -434,7 +434,7 @@ extension WorkspaceSettingsTests {
             )
         }
         let before = harness.store.preferences(for: root)
-        let folder = root.appending(path: ".drakkar").path(percentEncoded: false)
+        let folder = root.appending(path: ".drakkar/workspace").path(percentEncoded: false)
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder) }
 
@@ -449,7 +449,7 @@ extension WorkspaceSettingsTests {
             .appending(path: "drakkar-ws-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         if let config { try write(WorkspaceConfig.relativePath, config, in: root) }
-        for (name, text) in scripts { try write(".drakkar/\(name)", text, in: root) }
+        for (name, text) in scripts { try write(".drakkar/workspace/\(name)", text, in: root) }
         return root
     }
 

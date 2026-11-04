@@ -127,7 +127,7 @@ package enum WorkspaceSetupGuide {
             + "user to press Allow in Workspace settings, and call \(WorkspaceSettingsMCPTools.tryWorkspaceSetup) "
             + "only after it.\n"
             + ownSettingsRules(agents: agents)
-            + "- Put helper scripts in .drakkar/ and leave it out of \"copy\": Drakkar decides whether git sees it "
+            + "- Put helper scripts in .drakkar/workspace/ and leave it out of \"copy\": Drakkar decides whether git sees it "
             + "and brings it into every workspace and agent copy. Never edit .git/info/exclude.\n"
             + "\nServices and data\n"
             + "- Reuse the services the main checkout already runs (containers, database server, cache, queues); "
@@ -138,7 +138,7 @@ package enum WorkspaceSetupGuide {
             + "workspace's env and create it in setup with that store's own tools.\n"
             + "- Keep setup light: the structure (copied from the main checkout when that is faster than building "
             + "it, e.g. a schema-only dump) and reference data only; the test store gets the structure only, no "
-            + "data. Heavy steps go to \"full_setup\" as a script in .drakkar/ (e.g. bash .drakkar/db-from-main.sh): "
+            + "data. Heavy steps go to \"full_setup\" as a script in .drakkar/workspace/ (e.g. bash .drakkar/workspace/db-from-main.sh): "
             + "a copy of the main checkout's real data, the whole stack for end-to-end tests. It gets the same "
             + "variables and ports as setup.\n"
             + "- Background work stays off in a workspace unless the user asks: schedulers, queue workers, "

@@ -99,6 +99,18 @@ extension FlowsPageState {
         show(FlowsPage.tree(of: flow, dialect: flows.dialect).first?.selection, in: flow.slug)
     }
 
+    /// Creates a flow under an unused `New flow` name and shows it, asking nothing.
+    ///
+    /// - Throws: `FlowStoreError`.
+    package func createFlow(flows: FlowsStore) async throws(FlowStoreError) {
+        let slug = try await flows.createFlow(named: FlowsPage.unusedName("New flow", among: flows.flows))
+        if let created = flows.flow(slug) {
+            showFlow(created, flows: flows)
+        } else {
+            show(nil, in: slug)
+        }
+    }
+
     // MARK: - Editor
 
     /// Where the editor of the selection writes in `flow`: the selected line's own text, or the
@@ -203,6 +215,56 @@ extension FlowsPageState {
         }
         removedFiles.remove(FlowEditorAddress(flow: slug, line: line, file: newPath))
         if selection?.line == line, tab == path { selectTab(newPath) }
+    }
+
+    // MARK: - Naming a file
+
+    /// Opens the name of a new file of skill `line`, or of its file `path`, in its tab.
+    package func startFileNaming(line: String, path: String? = nil) {
+        fileNaming = FlowFileNaming(line: line, path: path, name: path ?? "")
+    }
+
+    /// Takes the name as typed so far; what was wrong with the name before goes.
+    package func typeFileName(_ name: String) {
+        fileNaming?.name = name
+        fileNaming?.problem = nil
+    }
+
+    /// Closes the tab of the name without a change.
+    package func cancelFileNaming() {
+        fileNaming = nil
+    }
+
+    /// Gives the file of naming `id` the name typed, in flow `slug`, and closes its tab.
+    ///
+    /// An empty or unchanged name just closes it. A name the skill can't take keeps it open with the
+    /// reason, so it needn't be typed again, unless the skill is no longer selected.
+    ///
+    /// - Throws: `FlowStoreError`, the tab closed, for what the name is not to blame for.
+    package func applyFileName(_ id: UUID, in slug: String, flows: FlowsStore) async throws(FlowStoreError) {
+        guard let naming = fileNaming, naming.id == id else { return }
+        let name = naming.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != naming.path else {
+            fileNaming = nil
+            return
+        }
+        do throws(FlowStoreError) {
+            if let path = naming.path {
+                try await renameFile(path, to: name, of: naming.line, in: slug, flows: flows)
+            } else {
+                try await createFile(name, of: naming.line, in: slug, flows: flows)
+            }
+        } catch {
+            // Re-check after await: the tab may have been cancelled, or another name opened.
+            guard fileNaming?.id == id else { throw error }
+            if selection?.line == naming.line, let problem = FlowsPage.fileNameProblem(error) {
+                fileNaming?.problem = problem
+                return
+            }
+            fileNaming = nil
+            throw error
+        }
+        if fileNaming?.id == id { fileNaming = nil }
     }
 
     // MARK: - Delete and Undo

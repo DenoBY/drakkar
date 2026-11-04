@@ -242,7 +242,6 @@ package actor LocalHookServer: HookServer {
     private let workspaceReports = WorkspaceReportSource()
     private let timing: HookServerTiming
     private let version: String
-    private let agents: AgentRegistry
     private let dialects: AgentHookDialects
     private let queue = DispatchQueue(label: "dev.drakkar.hooks")
     private var listener: NWListener?
@@ -259,7 +258,6 @@ package actor LocalHookServer: HookServer {
     ///   - maxReportWaits: Waits for workspace reports held at once, apart from both; more get 503.
     ///   - version: Drakkar's version, which the MCP server reports.
     ///   - timing: How long requests and answers may take.
-    ///   - agents: The agents whose files the MCP tools list before the store is ready.
     ///   - dialects: How each agent's hooks read and are answered.
     package init(
         token: String = LocalHookServer.makeToken(),
@@ -268,12 +266,10 @@ package actor LocalHookServer: HookServer {
         maxReportWaits: Int = 64,
         version: String = "0.0.0",
         timing: HookServerTiming = HookServerTiming(),
-        agents: AgentRegistry = AgentAdapters.registry,
         dialects: AgentHookDialects = AgentAdapters.hookDialects
     ) {
         self.token = token
         self.version = version
-        self.agents = agents
         self.dialects = dialects
         self.timing = timing
         slots = ConnectionSlots(limit: maxConnections)
@@ -365,7 +361,7 @@ package actor LocalHookServer: HookServer {
             flowChecks: flowChecks,
             agentCopies: agentCopies,
             workspaceReports: workspaceReports,
-            mcp: MCPResponder(tools: mcpTools, serverVersion: version, agents: agents),
+            mcp: MCPResponder(tools: mcpTools, serverVersion: version),
             dialects: dialects,
             timing: timing
         )

@@ -1,0 +1,503 @@
+import DrakkarCore
+import Foundation
+
+/// Why a command did not reach an SSH host, in words for the agent and the person.
+package enum SSHExecError: Error, Sendable, Hashable, CustomStringConvertible {
+    case refused(ConnectionRefusal)
+    case notSSH(String)
+    /// Nobody has confirmed the host's fingerprint, and nothing connects to a host unconfirmed.
+    case hostNotConfirmed(connection: String, host: String)
+    case failed(String)
+
+    package var description: String {
+        switch self {
+        case .refused(let refusal):
+            refusal.description
+        case .notSSH(let name):
+            "\(name) isn't an SSH connection."
+        case .hostNotConfirmed(let connection, let host):
+            "\(connection): the fingerprint of \(host) isn't confirmed yet. Confirm it in Settings > Connections."
+        case .failed(let reason):
+            reason
+        }
+    }
+}
+
+/// The file of host keys SSH connections trust: Drakkar's own, not the user's `~/.ssh/known_hosts`.
+///
+/// Connecting uses `StrictHostKeyChecking=yes`, so a host gets in here only after the user confirmed what it showed.
+package struct SSHKnownHosts: Sendable {
+    private static let scanTimeout = Duration.seconds(15)
+
+    /// The file.
+    package let file: URL
+    private let processes: any ProcessRunner
+
+    /// Takes the file in `folder`.
+    ///
+    /// - Parameters:
+    ///   - folder: Drakkar's Application Support folder.
+    ///   - processes: Runs `ssh-keyscan` and `ssh-keygen`.
+    package init(folder: AppSupportFolder, processes: any ProcessRunner) {
+        file = AutomationPlaces(folder: folder).ssh.appending(path: "known_hosts", directoryHint: .notDirectory)
+        self.processes = processes
+    }
+
+    /// The first word of a key's line for `server`.
+    static func hostField(of server: SSHServer) -> String {
+        server.port == 22 ? server.host : "[\(server.host)]:\(server.port)"
+    }
+
+    /// Returns whether the host has a confirmed key.
+    package func isConfirmed(_ server: SSHServer) -> Bool {
+        !confirmedLines(of: server).isEmpty
+    }
+
+    /// Asks the host for its keys, for the user to confirm one.
+    ///
+    /// Nothing is trusted yet.
+    ///
+    /// - Parameter server: The host.
+    /// - Returns: The keys it showed; none when it did not answer.
+    package func scan(_ server: SSHServer) async -> [SSHHostKey] {
+        var request = ProcessRequest(
+            executable: "/usr/bin/ssh-keyscan",
+            arguments: ["-p", "\(server.port)", server.host],
+            timeout: Self.scanTimeout
+        )
+        request.inheritsEnvironment = false
+        guard let result = try? await processes.run(request), result.succeeded else { return [] }
+        var keys: [SSHHostKey] = []
+        for line in result.stdoutText.split(separator: "\n") where !line.hasPrefix("#") {
+            guard let fingerprint = await fingerprint(of: String(line)) else { continue }
+            keys.append(SSHHostKey(line: String(line), fingerprint: fingerprint))
+        }
+        return keys
+    }
+
+    private func fingerprint(of line: String) async -> String? {
+        var request = ProcessRequest(
+            executable: "/usr/bin/ssh-keygen",
+            arguments: ["-lf", "-"],
+            input: Data("\(line)\n".utf8),
+            timeout: Self.scanTimeout
+        )
+        request.inheritsEnvironment = false
+        guard let printed = try? await processes.run(request), printed.succeeded else { return nil }
+        let words = printed.stdoutText.split(separator: " ")
+        return words.count > 1 ? String(words[1]) : nil
+    }
+
+    /// Returns where the host stands against the keys the user trusted, by asking it for its keys.
+    ///
+    /// - Parameter server: The host.
+    /// - Returns: The state; a host with several keys offers the strongest one.
+    package func state(of server: SSHServer) async -> SSHHostState {
+        let keys = await scan(server)
+        guard let offered = Self.strongest(keys) else { return .unreachable }
+        let trusted = confirmedLines(of: server)
+        guard let first = trusted.first else { return .unconfirmed(key: offered) }
+        if keys.contains(where: { trusted.contains($0.line) }) { return .confirmed }
+        return .changed(key: offered, was: await fingerprint(of: first) ?? "")
+    }
+
+    private static func strongest(_ keys: [SSHHostKey]) -> SSHHostKey? {
+        keys.first { $0.typeName == "ED25519" } ?? keys.first { $0.typeName == "ECDSA" } ?? keys.first
+    }
+
+    private func confirmedLines(of server: SSHServer) -> [String] {
+        let field = Self.hostField(of: server)
+        let data = try? Data(contentsOf: file)
+        let lines = data?.lossyUTF8.split(separator: "\n") ?? []
+        return lines.filter { line in
+            line.split(separator: " ").first?.split(separator: ",").contains { $0 == field } == true
+        }
+        .map(String.init)
+    }
+
+    /// Trusts what the user saw.
+    ///
+    /// - Parameter keys: The keys ``scan(_:)`` gave and the user confirmed.
+    /// - Throws: `PersistenceError.writeFailed`.
+    package func confirm(_ keys: [SSHHostKey]) throws(PersistenceError) {
+        let existing = (try? Data(contentsOf: file))?.lossyUTF8 ?? ""
+        let lines = keys.map(\.line).filter { !existing.contains($0) }
+        let text = existing + lines.map { "\($0)\n" }.joined()
+        try JSONFile.write(Data(text.utf8), to: file, permissions: 0o600)
+    }
+
+    /// Trusts only `key` for the host: a key that changed must not stay trusted beside the new one.
+    ///
+    /// - Parameters:
+    ///   - server: The host.
+    ///   - key: The key the user looked at.
+    /// - Throws: `PersistenceError.writeFailed`.
+    package func replaceKeys(of server: SSHServer, with key: SSHHostKey) throws(PersistenceError) {
+        let old = Set(confirmedLines(of: server))
+        let lines = ((try? Data(contentsOf: file))?.lossyUTF8 ?? "").split(separator: "\n").map(String.init)
+        let kept = lines.filter { !old.contains($0) } + [key.line]
+        let text = kept.map { "\($0)\n" }.joined()
+        try JSONFile.write(Data(text.utf8), to: file, permissions: 0o600)
+    }
+}
+
+/// The private keys in the user's `~/.ssh`, for choosing one.
+package enum SSHKeyFiles {
+    private static let maxDepth = 4
+    /// The start of a key file is enough to tell what it is, and the rest stays unread.
+    private static let headLength = 2048
+
+    /// Lists the private keys of the user's SSH folder by their paths, leaving out its other files.
+    ///
+    /// - Parameter home: The home folder.
+    /// - Returns: The keys, sorted, the ones directly in `.ssh` first.
+    @concurrent
+    package static func list(home: URL) async -> [SSHKeyFile] {
+        let root = home.appending(path: ".ssh", directoryHint: .isDirectory)
+        var found: [SSHKeyFile] = []
+        collect(in: root, prefix: "", depth: 0, into: &found)
+        return found.sorted { left, right in
+            let leftDepth = left.relativePath.count { $0 == "/" }
+            let rightDepth = right.relativePath.count { $0 == "/" }
+            return leftDepth == rightDepth ? left.relativePath < right.relativePath : leftDepth < rightDepth
+        }
+    }
+
+    private static func collect(in folder: URL, prefix: String, depth: Int, into found: inout [SSHKeyFile]) {
+        guard depth < maxDepth else { return }
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        for name in entries where !name.hasPrefix(".") {
+            let url = folder.appending(path: name)
+            var isFolder: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isFolder)
+            else { continue }
+            if isFolder.boolValue {
+                collect(in: url, prefix: "\(prefix)\(name)/", depth: depth + 1, into: &found)
+            } else if let isEncrypted = encryption(of: url) {
+                found.append(SSHKeyFile(relativePath: prefix + name, isEncrypted: isEncrypted))
+            }
+        }
+    }
+
+    /// Whether the file is an encrypted key, `nil` when it is no private key.
+    private static func encryption(of file: URL) -> Bool? {
+        guard let handle = try? FileHandle(forReadingFrom: file),
+            let data = try? handle.read(upToCount: headLength)
+        else { return nil }
+        try? handle.close()
+        return isEncrypted(head: data.lossyUTF8)
+    }
+
+    /// Reads whether the start of a key file says it is encrypted, `nil` when it is no private key.
+    static func isEncrypted(head: String) -> Bool? {
+        guard head.hasPrefix("-----BEGIN "), head.contains("PRIVATE KEY-----") else { return nil }
+        if head.hasPrefix("-----BEGIN ENCRYPTED PRIVATE KEY-----") || head.contains("Proc-Type: 4,ENCRYPTED") {
+            return true
+        }
+        guard head.hasPrefix("-----BEGIN OPENSSH PRIVATE KEY-----") else { return false }
+        // The binary format names its cipher after the magic: `none` means no passphrase.
+        let body = head.split(separator: "\n").dropFirst().prefix { !$0.hasPrefix("-----") }.joined()
+        let usable = body.prefix(body.count - body.count % 4)
+        guard let bytes = Data(base64Encoded: String(usable)) else { return false }
+        return !bytes.prefix(64).lossyUTF8.contains("none")
+    }
+}
+
+/// What gives `ssh` the passphrase of a key for one call: a 0600 file with the phrase beside the key's, and a script
+/// that prints it.
+///
+/// The phrase stays out of arguments and environment values, where other processes of the user could read it. It lives
+/// as long as the key's file, and a copy that crashed leaves it where the key's leftovers are removed. No subcommand of
+/// Drakkar prints it: an agent with a shell could call one.
+struct SSHAskpass {
+    /// The variable that names the script.
+    static let programVariable = "SSH_ASKPASS"
+    /// The variable that makes `ssh` ask the script with no display and no terminal.
+    static let requireVariable = "SSH_ASKPASS_REQUIRE"
+
+    /// The script for `SSH_ASKPASS`.
+    let script: URL
+    private let phrase: URL
+
+    /// Writes the files of one call.
+    ///
+    /// - Parameters:
+    ///   - passphrase: The phrase.
+    ///   - folder: The folder of the call's key.
+    /// - Throws: Whatever writing them threw; nothing is left then.
+    init(passphrase: String, in folder: URL) throws {
+        let name = UUID().uuidString
+        phrase = folder.appending(path: "\(name).phrase", directoryHint: .notDirectory)
+        script = folder.appending(path: "\(name).askpass", directoryHint: .notDirectory)
+        do {
+            try JSONFile.write(Data(passphrase.utf8), to: phrase, permissions: 0o600)
+            let text = "#!/bin/sh\nexec /bin/cat \(ShellQuote.word(FilePaths.plainPath(of: phrase)))\n"
+            try JSONFile.write(Data(text.utf8), to: script, permissions: 0o700)
+        } catch {
+            remove()
+            throw error
+        }
+    }
+
+    /// Removes the files, as the call is over.
+    func remove() {
+        try? FileManager.default.removeItem(at: phrase)
+        try? FileManager.default.removeItem(at: script)
+    }
+}
+
+/// Runs one command on an SSH connection's host, with a key and a passphrase the agent never sees.
+package struct SSHConnectionRunner: Sendable {
+    /// The time a command may take.
+    package static let commandLimit = Duration.seconds(600)
+    /// The most of a command's output an agent gets back, its end.
+    private static let outputLimit = 1 << 20
+
+    private let places: AutomationPlaces
+    private let connections: ConnectionsConfig
+    private let processes: any ProcessRunner
+    private let knownHosts: SSHKnownHosts
+
+    /// Creates the runner.
+    ///
+    /// - Parameters:
+    ///   - folder: Drakkar's Application Support folder.
+    ///   - connections: The connections, whose Keychain refuses dialogs: nobody may be at the Mac.
+    ///   - processes: Runs `ssh`.
+    package init(folder: AppSupportFolder, connections: ConnectionsConfig, processes: any ProcessRunner) {
+        places = AutomationPlaces(folder: folder)
+        self.connections = connections
+        self.processes = processes
+        knownHosts = SSHKnownHosts(folder: folder, processes: processes)
+    }
+
+    /// The folder of the private keys of calls under way, and of what gives `ssh` their passphrases.
+    static func keysFolder(in places: AutomationPlaces) -> URL {
+        places.ssh.appending(path: "keys", directoryHint: .isDirectory)
+    }
+
+    /// Runs `command` on the host, with its key in a file of its own for this call.
+    ///
+    /// - Parameters:
+    ///   - connection: The connection's name.
+    ///   - command: The command, as one text for the remote shell.
+    /// - Returns: What it printed and its status.
+    /// - Throws: `SSHExecError`.
+    package func exec(connection: String, command: String) async throws(SSHExecError) -> ProcessResult {
+        let resolved: ResolvedConnection
+        do throws(ConnectionRefusal) {
+            resolved = try await connections.resolved(named: connection)
+        } catch {
+            throw .refused(error)
+        }
+        guard case .ssh(let server) = resolved.connection.kind else { throw .notSSH(connection) }
+        guard knownHosts.isConfirmed(server) else {
+            throw .hostNotConfirmed(connection: connection, host: server.host)
+        }
+        let passphrase: String?
+        do throws(ConnectionRefusal) {
+            passphrase = try await connections.secrets.sshPassphrase(of: connection)
+        } catch {
+            throw .refused(error)
+        }
+        let keyFile = try writeKey(of: resolved, server: server)
+        defer {
+            if case .stored = server.key { try? FileManager.default.removeItem(at: keyFile) }
+        }
+        let askpass = try writeAskpass(passphrase)
+        defer { askpass?.remove() }
+        let request = Self.request(
+            server: server,
+            keyFile: keyFile,
+            knownHosts: knownHosts.file,
+            command: command,
+            askpass: askpass?.script
+        )
+        do {
+            return try await processes.run(request)
+        } catch ProcessError.timedOut {
+            throw .failed("The command took longer than \(Self.commandLimit.components.seconds) seconds.")
+        } catch {
+            throw .failed("ssh could not run: \(error)")
+        }
+    }
+
+    private func writeKey(of resolved: ResolvedConnection, server: SSHServer) throws(SSHExecError) -> URL {
+        switch server.key {
+        case .file(let path):
+            return URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: .notDirectory)
+        case .stored:
+            guard var key = resolved.sshPrivateKey else {
+                throw .refused(
+                    .secretMissing(connection: resolved.connection.name, secret: ConnectionSecrets.sshKeyName)
+                )
+            }
+            if !key.hasSuffix("\n") { key += "\n" }
+            let folder = Self.keysFolder(in: places)
+            let file = folder.appending(path: UUID().uuidString, directoryHint: .notDirectory)
+            do {
+                try makeKeysFolder()
+                try JSONFile.write(Data(key.utf8), to: file, permissions: 0o600)
+            } catch {
+                throw .failed("The key could not be written for this call.")
+            }
+            return file
+        }
+    }
+
+    private func writeAskpass(_ passphrase: String?) throws(SSHExecError) -> SSHAskpass? {
+        guard let passphrase else { return nil }
+        do {
+            try makeKeysFolder()
+            return try SSHAskpass(passphrase: passphrase, in: Self.keysFolder(in: places))
+        } catch {
+            throw .failed("The key's passphrase could not be written for this call.")
+        }
+    }
+
+    private func makeKeysFolder() throws {
+        try FileManager.default.createDirectory(
+            at: Self.keysFolder(in: places),
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+    }
+
+    /// Returns the `ssh` command line: the user's config and agent stay out, so only this key and these hosts count.
+    ///
+    /// `BatchMode` forbids asking for a passphrase, so a key with one goes without it. Then nothing but the key's own
+    /// question may reach the script: a server's keyboard-interactive prompt would get the phrase as its answer.
+    static func request(
+        server: SSHServer,
+        keyFile: URL,
+        knownHosts: URL,
+        command: String,
+        askpass: URL? = nil
+    ) -> ProcessRequest {
+        // Quoted: `ssh` splits an option's value on spaces, and the data folder has one.
+        let hosts = "\"\(knownHosts.path(percentEncoded: false))\""
+        let asking =
+            askpass == nil
+            ? ["-o", "BatchMode=yes"]
+            : [
+                "-o", "PreferredAuthentications=publickey",
+                "-o", "KbdInteractiveAuthentication=no",
+                "-o", "NumberOfPasswordPrompts=1",
+            ]
+        var environment = ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory()]
+        if let askpass {
+            environment[SSHAskpass.programVariable] = FilePaths.plainPath(of: askpass)
+            environment[SSHAskpass.requireVariable] = "force"
+        }
+        var request = ProcessRequest(
+            executable: "/usr/bin/ssh",
+            arguments: [
+                "-F", "/dev/null",
+                "-i", keyFile.path(percentEncoded: false),
+                "-o", "IdentitiesOnly=yes",
+                "-o", "IdentityAgent=none",
+            ]
+                + asking
+                + [
+                    "-o", "PasswordAuthentication=no",
+                    "-o", "StrictHostKeyChecking=yes",
+                    "-o", "UserKnownHostsFile=\(hosts)",
+                    "-o", "GlobalKnownHostsFile=/dev/null",
+                    "-o", "ConnectTimeout=15",
+                    "-p", "\(server.port)",
+                    "-l", server.user,
+                    "--", server.host, command,
+                ],
+            environment: environment,
+            timeout: commandLimit
+        )
+        request.inheritsEnvironment = false
+        request.stopsProcessGroup = true
+        return request
+    }
+
+    /// The text an agent gets from a command: its output, cut to the end when long, and its status when not 0.
+    static func answer(to result: ProcessResult) -> MCPToolResult {
+        var output = (result.stdout + result.stderr)
+        if output.count > outputLimit { output = Data(output.suffix(outputLimit)) }
+        let text = output.lossyUTF8
+        guard result.succeeded else {
+            return .error(text.isEmpty ? "Exit status \(result.status)." : "\(text)\nExit status \(result.status).")
+        }
+        return MCPToolResult(text: text)
+    }
+
+    /// Returns the MCP server of one connection, `Drakkar mcp:ssh <connection>`: one tool, `exec`.
+    ///
+    /// - Parameters:
+    ///   - connection: The connection's name.
+    ///   - serverVersion: Drakkar's version.
+    /// - Returns: The responder to serve.
+    package func responder(connection: String, serverVersion: String) -> MCPStdioResponder {
+        let tool = MCPTool(
+            name: "exec",
+            description: "Run a command on \(connection) over SSH and get what it prints.",
+            inputSchema: [
+                "type": "object",
+                "properties": ["command": ["type": "string", "description": "The command for the remote shell."]],
+                "required": ["command"],
+            ]
+        )
+        return MCPStdioResponder(
+            knownTools: [tool.name],
+            serverVersion: serverVersion,
+            tools: { [tool] },
+            instructions: { nil },
+            call: { _, arguments in
+                guard let command = arguments["command"]?.stringValue, !command.isEmpty else {
+                    return .error("command is required.")
+                }
+                do throws(SSHExecError) {
+                    return Self.answer(to: try await exec(connection: connection, command: command))
+                } catch {
+                    return .error(error.description)
+                }
+            }
+        )
+    }
+}
+
+/// The `ssh` a script finds first in its PATH: `ssh <connection> <command>` through Drakkar, which keeps the key.
+enum SSHScriptWrapper {
+    /// The variable that carries the folder to put first in a script's PATH until it starts.
+    static let pathPrefixVariable = "DRAKKAR_SSH_BIN"
+
+    /// Writes the wrapper for the connections a script may reach.
+    ///
+    /// - Parameters:
+    ///   - folder: The folder of the wrapper.
+    ///   - connections: Their names, which can't hold anything a shell would read.
+    ///   - program: The path of Drakkar's binary.
+    ///   - supportFolder: The data folder the subcommand works on.
+    /// - Throws: `PersistenceError.writeFailed`.
+    static func write(
+        in folder: URL,
+        connections: [String],
+        program: String,
+        supportFolder: AppSupportFolder
+    ) throws(PersistenceError) {
+        let names = connections.map(ShellQuote.word)
+        let script = """
+            #!/bin/sh
+            case "$1" in
+              \(names.joined(separator: "|"))) ;;
+              *) echo "ssh: use a connection of this automation: \(connections.joined(separator: " "))" >&2; exit 64 ;;
+            esac
+            name=$1
+            shift
+            \(DrakkarEnvironment.supportFolder)=\(ShellQuote.word(FilePaths.plainPath(of: supportFolder.url))) \
+            exec \(ShellQuote.word(program)) \(ConnectionCommand.ssh) "$name" --exec "$*"
+
+            """
+        try JSONFile.write(
+            Data(script.utf8),
+            to: folder.appending(path: "ssh", directoryHint: .notDirectory),
+            permissions: 0o700
+        )
+    }
+}

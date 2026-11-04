@@ -18,6 +18,14 @@ extension AppStore: NoticeDomain {
         return problems
     }
 
+    private func canAct(onAutomation notice: AutomationNotice) -> Bool {
+        switch notice {
+        case .archived(let item, _, _): inbox.canUndoArchive(item)
+        case .connectionDeleted(let name, _): connections.canUndoDelete(name)
+        default: true
+        }
+    }
+
     package func canAct(on content: NoticeContent) -> Bool {
         switch content {
         case .flow(let notices):
@@ -36,6 +44,8 @@ extension AppStore: NoticeDomain {
         case .branchRenamed(let result):
             // Retry on origin checks the branch again itself and tells why it does nothing.
             result.retry != nil
+        case .automation(let notice):
+            canAct(onAutomation: notice)
         default:
             true
         }
@@ -132,6 +142,12 @@ extension AppStore {
     /// forward with the history open, where its actions wait.
     func open(_ activation: BannerNotification.Activation) {
         let notice = activation.notice.flatMap(noticeCenter.notice)
+        if let notice, case .automation(let told) = notice.content {
+            show(told)
+            return
+        }
+        // The background program's banner: its `notice` names an item or an automation, not a notice.
+        if notice == nil, activation.tabID == nil, let id = activation.notice, inbox.showFromBanner(id) { return }
         if let notice, case .agent = notice.content, let tab = notice.source.tab {
             showTab(id: tab.uuidString)
         } else if notice == nil, let tab = activation.tabID {
@@ -139,6 +155,18 @@ extension AppStore {
             showTab(id: tab)
         } else {
             showHistory(of: notice)
+        }
+    }
+
+    /// Takes the user to what an automation's notice tells of.
+    package func show(_ told: AutomationNotice) {
+        switch told {
+        case .changed(let automation, _):
+            automations.show(automation, page: .general)
+        case .inboxItem(let item, _, _, _), .archived(let item, _, _):
+            inbox.show(item)
+        case .deleted, .filesDeleted, .connectionDeleted:
+            break
         }
     }
 

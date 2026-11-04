@@ -97,7 +97,7 @@ struct WorkspaceSettingsFields: Sendable, Hashable {
 enum WorkspaceSettingsUndo: Sendable, Hashable {
     /// Settings kept on this Mac, before and after the save.
     case preferences(previous: WorkspaceSettingsFields, written: WorkspaceSettingsFields)
-    /// `.drakkar/workspace.json` before the save (`nil` when there was none) and after it, the
+    /// `.drakkar/workspace/workspace.json` before the save (`nil` when there was none) and after it, the
     /// commands waiting in the preferences that name their author, and the lines of the copy list marked as
     /// waiting for Allow there.
     case file(

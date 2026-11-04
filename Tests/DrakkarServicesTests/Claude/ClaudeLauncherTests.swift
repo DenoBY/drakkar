@@ -22,7 +22,7 @@ struct ClaudeLauncherTests {
         )
     }
 
-    @Test("A clean start has neither the MCP config nor plugins, and its settings file comes last")
+    @Test("A clean start has the MCP config with its tools allowed but no plugins, and its settings file comes last")
     func cleanStart() throws {
         let clean = URL(filePath: "/Users/dev/Library/Application Support/Drakkar/claude-hooks-clean.json")
         let url = try #require(URL(string: "http://127.0.0.1:50000/hook"))
@@ -45,12 +45,63 @@ struct ClaudeLauncherTests {
                 profile: .clean(permissionMode: .acceptEdits)
             )
             let arguments = try launcher.launch(start, program: claude, agentID: "p", in: place).arguments
-            #expect(!arguments.contains("--mcp-config"))
             #expect(!arguments.contains("--plugin-dir"))
             #expect(!arguments.contains(settingsFile.path(percentEncoded: false)))
-            let file = clean.path(percentEncoded: false)
-            #expect(arguments.suffix(4) == ["--permission-mode", "acceptEdits", "--settings", file])
+            #expect(
+                arguments.suffix(8) == [
+                    "--permission-mode", "acceptEdits", "--mcp-config", "/Users/dev/claude-mcp.json", "--allowedTools",
+                    "mcp__drakkar", "--settings", clean.path(percentEncoded: false),
+                ]
+            )
         }
+    }
+
+    @Test("A session of an automation has its run's flags, no permission mode, no secret and no project's CLAUDE.md")
+    func automationSession() throws {
+        let clean = URL(filePath: "/Users/dev/claude-hooks-clean.json")
+        let url = try #require(URL(string: "http://127.0.0.1:50000/hook"))
+        let launcher = ClaudeLauncher(
+            endpoint: HookEndpoint(url: url, token: "t0k"),
+            settingsFile: settingsFile,
+            mcpConfigFile: URL(filePath: "/Users/dev/claude-mcp.json"),
+            cleanSettingsFile: clean,
+            environment: [
+                "GITHUB_TOKEN": "secret", "ANTHROPIC_API_KEY": "sign-in", "PATH": "/bin", "DRAKKAR_TOKEN": "t",
+            ]
+        )
+        let project = URL(filePath: "/Users/dev/Projects/sundial", directoryHint: .isDirectory)
+        let files = AgentSessionFiles(
+            mcpConfig: URL(filePath: "/Users/dev/session/mcp.json"),
+            plugin: URL(filePath: "/Users/dev/session/automation", directoryHint: .isDirectory)
+        )
+        let place = AgentLaunchPlace(
+            directory: directory,
+            additionalDirectories: [project],
+            profile: .automationSession(
+                tools: [.shell, .mcp(server: "drakkar", tool: "inbox_report")],
+                files: files,
+                model: "haiku"
+            )
+        )
+        let launch = try launcher.launch(.resume(sessionID: "abc"), program: claude, agentID: "p", in: place)
+        #expect(launch.executable.path(percentEncoded: false) == "/usr/bin/env")
+        #expect(
+            launch.arguments == [
+                "-u", "GITHUB_TOKEN",
+                claude.path(percentEncoded: false),
+                "--resume", "abc",
+                "--add-dir", project.path(percentEncoded: false),
+                "--setting-sources", "",
+                "--strict-mcp-config",
+                "--tools", "Read,Edit,Write,Skill,Bash",
+                "--model", "haiku",
+                "--plugin-dir", "/Users/dev/session/automation",
+                "--mcp-config", "/Users/dev/session/mcp.json",
+                "--settings", clean.path(percentEncoded: false),
+            ]
+        )
+        #expect(launch.environment[ClaudeEnvironment.additionalDirectoriesClaudeMD] == nil)
+        #expect(launch.environment["GITHUB_TOKEN"] == nil)
     }
 
     @Test("Manual goes to claude as default, each other mode under its own name")

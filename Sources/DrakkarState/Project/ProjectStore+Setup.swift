@@ -202,7 +202,7 @@ extension ProjectStore {
     /// True when a new workspace goes on without `commands` and without asking.
     ///
     /// So it is once the user answered "Run this setup?" with Skip for exactly `commands`, the scripts
-    /// of `.drakkar/` included, until they change; while a question about them is open again (Run
+    /// of `.drakkar/workspace/` included, until they change; while a question about them is open again (Run
     /// setup now), a new workspace joins it instead.
     func skipsWithoutAsking(_ commands: WorkspaceCommands) -> Bool {
         guard app?.preferences(for: project.root).skippedCommands.contains(commands) == true else { return false }
@@ -545,10 +545,10 @@ extension ProjectStore {
 
     /// Run again on the Setup failed and Setup stopped strips.
     ///
-    /// The same commands, then the agent when they pass; on the Full setup failed and Full setup stopped strips, the full setup
-    /// (``runFullSetup(in:)``). In a workspace of several repositories, the setups of the projects the strip
-    /// names, through ``runGroupSetup(at:projects:waiter:)``; when the commands of one of them wait for the
-    /// user's approval, the folder's "Run this setup?" asks first and its answer runs them.
+    /// The same commands, then the agent when they pass; on the Full setup failed and Full setup stopped strips, the
+    /// full setup (``runFullSetup(in:)``). In a workspace of several repositories, the setups of the projects the strip
+    /// names, through ``runGroupSetup(at:projects:waiter:)``; when the commands of one of them wait for the user's
+    /// approval, the folder's "Run this setup?" asks first and its answer runs them.
     package func runFailedSetupAgain(in path: URL) async {
         switch setupStatus(at: path) {
         case .fullSetupFailed, .fullSetupStopped:
@@ -607,7 +607,7 @@ extension ProjectStore {
     /// The workspace counts as running its setup (``runsCommand(at:)``) as soon as this returns, so a
     /// second call or a strip's button checked after it refuses. The strip shown, if any, shows it
     /// running; a workspace whose agent waits for a failed setup starts its agent once the setup passes.
-    /// Only if the scripts of `.drakkar/` change between the check and the run does "Run this setup?"
+    /// Only if the scripts of `.drakkar/workspace/` change between the check and the run does "Run this setup?"
     /// ask the user, as on any run.
     ///
     /// - Returns: The setup's task, whose value is the run, `nil` when the project has no setup, the

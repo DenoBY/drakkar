@@ -59,6 +59,10 @@ package final class AppStore {
             for window in oldValue where !open.contains(window.id) { noticeCenter.windowClosed(.project(window.id)) }
         }
     }
+    /// True while a window shows a project: Install in terminal needs one.
+    package var hasProjectWindow: Bool {
+        windows.contains { !$0.projects.isEmpty }
+    }
     /// Projects listed on Welcome, newest first.
     package internal(set) var knownProjects: [Project] = []
     /// Welcome groups in display order, empty ones included.
@@ -133,6 +137,16 @@ package final class AppStore {
     @ObservationIgnored let flowChecks: FlowCheckRunner
     /// The agent of the Scratch window, outside every project.
     package let scratch: ScratchStore
+    /// True while the Settings window has the keyboard: what is told then goes in its stack.
+    package var isSettingsInFront = false
+    /// The automations, their runs and when they run.
+    package let automations: AutomationsStore
+    /// The connections automations use.
+    package let connections: ConnectionsStore
+    /// The results of runs, and the tasks automations started.
+    package let inbox: InboxStore
+    /// The sessions of `Continue in terminal`.
+    package let inboxPanes: InboxPanes
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
@@ -240,9 +254,31 @@ package final class AppStore {
         )
         flowChecks = FlowCheckRunner(git: services.git, commands: services.flowCommands)
         scratch = ScratchStore(services: services)
+        automations = AutomationsStore(
+            services: services.automations,
+            watcher: services.fileWatcher,
+            createFolder: services.createFolder
+        )
+        connections = ConnectionsStore(
+            services: services.automations,
+            adapters: services.adapters,
+            environment: services.environment,
+            watcher: services.fileWatcher
+        )
+        inbox = InboxStore(
+            services: services.automations,
+            watcher: services.fileWatcher,
+            createFolder: services.createFolder
+        )
+        inboxPanes = InboxPanes(services: services.automations, adapters: services.adapters)
+        inbox.sessions = inboxPanes
         flows.app = self
         flowChecks.app = self
         scratch.app = self
+        automations.app = self
+        connections.app = self
+        inbox.app = self
+        inboxPanes.app = self
         trash.onPurge = { [weak self] result in self?.notePurge(result) }
         trash.onBatchGone = { [weak self] batch in self?.noteBatchPurgedInBacklogs(batch) }
         connectNoticeCenter()
@@ -355,6 +391,11 @@ package final class AppStore {
         isReady = true
         // Changes made while the windows were restored were not saved yet.
         scheduleSave()
+        // After the windows and settings: a task an automation asked for opens in them.
+        inboxPanes.removeLeftovers()
+        await automations.start()
+        await connections.start()
+        await inbox.start()
     }
 
     /// Stops background work and saves the state, the review notes and the backlogs, before the app quits.
@@ -365,6 +406,10 @@ package final class AppStore {
         sleepKeeper.stop()
         trash.stop()
         flows.stop()
+        automations.stop()
+        connections.stop()
+        inbox.stop()
+        inboxPanes.endAll()
         await save()
         await reviews?.saveNotes()
         await saveBacklogs()
@@ -432,8 +477,15 @@ package final class AppStore {
     /// holds repositories on its first level is one project of several (``RepositoryState/multiRepo(_:)``).
     ///
     /// An open project is selected instead; a new one goes to `window`, or a new window.
+    ///
+    /// - Parameters:
+    ///   - folder: The folder.
+    ///   - window: Where a project not open yet goes; `nil` for the first window, or a new one.
+    ///   - focus: False for work of its own, such as a task an automation started: nothing comes forward, and the
+    ///     window goes on showing what it shows.
+    /// - Returns: The project's store.
     @discardableResult
-    package func open(_ folder: URL, in window: WindowModel? = nil) async -> ProjectStore {
+    package func open(_ folder: URL, in window: WindowModel? = nil, focus: Bool = true) async -> ProjectStore {
         let root: URL
         do {
             root = try await services.git.repositoryRoot(containing: folder) ?? folder
@@ -442,13 +494,13 @@ package final class AppStore {
         }
         if let existing = project(at: root) {
             noteOpened(root)
-            select(existing)
+            if focus { select(existing) }
             return existing
         }
         let store = ProjectStore(project: Project(root: root), services: services, app: self)
         let target = window ?? windows.first ?? makeWindow(frame: nil)
         target.projects.append(store)
-        target.selectedProjectID = store.id
+        if focus || target.selectedProjectID == nil { target.selectedProjectID = store.id }
         remember(store.project)
         // Taken before the load: a save while it runs, or closing the project, keeps it.
         let layout = takeSavedLayout(for: root)
@@ -664,6 +716,7 @@ package final class AppStore {
             }
         }
         if let pane = scratch.pane, pane.kind == kind, pane.agentMissing != nil { scratch.retry() }
+        inboxPanes.retryMissing(kind)
     }
 
     /// Tabs with a working agent close without asking from now on ("Don't ask again" in Close ✻ name?).
@@ -755,7 +808,7 @@ package final class AppStore {
                 }
             }
         }
-        if let pane = scratch.pane { adopt(bySession, in: RunningAgent(pane: pane, place: nil)) }
+        for pane in panesOutsideTabs { adopt(bySession, in: RunningAgent(pane: pane, place: nil)) }
     }
 
     /// Updates `agent` from the running agent processes, by session.
@@ -939,6 +992,7 @@ package final class AppStore {
     /// Notifies a status that needs it, and rings the dots of an event the user does not see, after a
     /// hook, the registry or the agent's exit changed the pane's.
     func statusChanged(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus) {
+        inbox.noteAgentStatusChanged()
         reportStatus(of: pane, from: before) {
             noteUnseen(of: pane, in: tab, of: project, from: before)
         } notify: { kind in
@@ -991,9 +1045,17 @@ package final class AppStore {
     /// True when the user can see `tab`: Drakkar in front, its window key, the tab shown.
     package func isVisible(_ tab: TabModel, in project: ProjectStore) -> Bool {
         guard isActive, let window = window(of: project), window.id == keyWindowID,
-            window.selectedProject === project, project.mode == .workspaces
+            window.selectedProject === project, project.mode == .workspaces, !project.isInboxOpen
         else { return false }
         return project.activeTabID == tab.id
+    }
+
+    /// Notifies a status of the agent of an Inbox session that needs it; the row and the rail read its state themselves.
+    func inboxSessionStatusChanged(of pane: PaneModel, from before: AgentStatus) {
+        reportStatus(of: pane, from: before) {
+        } notify: { kind in
+            inboxPanes.notify(kind, pane: pane)
+        }
     }
 
     /// Tells the user that the agent of `tab` needs them, finished or failed, unless they look at its tab.
@@ -1152,6 +1214,7 @@ package final class AppStore {
             for project in projects {
                 guard let tab = project.tabs.first(where: { $0.panes[paneID] != nil }) else { continue }
                 select(project)
+                project.closeInbox()
                 project.activate(tab)
                 tab.focusedPaneID = paneID
                 return
@@ -1160,6 +1223,7 @@ package final class AppStore {
         for project in projects {
             guard let tab = project.tabs.first(where: { $0.id.uuidString == id }) else { continue }
             select(project)
+            project.closeInbox()
             project.activate(tab)
             return
         }

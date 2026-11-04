@@ -17,7 +17,7 @@ package struct LanguageServerLocator: Sendable {
     /// Keg-only formulae (llvm with its clangd) are not linked into `PATH` but live here.
     static let kegOnlyRoots = ["/opt/homebrew/opt", "/usr/local/opt"]
     /// Relative path of the per-repository override.
-    package static let projectConfigPath = ".drakkar/lsp.json"
+    package static let projectConfigPath = DrakkarFolder.workspacePath + "/lsp.json"
 
     package init(environment: [String: String], homeDirectory: String, userConfigPath: String, cacheDirectory: String) {
         self.environment = environment

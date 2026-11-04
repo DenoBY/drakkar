@@ -67,6 +67,20 @@ package final class InstanceLock: Sendable {
         return .owner(InstanceLock(descriptor: descriptor))
     }
 
+    /// Returns whether a running Drakkar holds `folder`, for a program that only needs to know.
+    ///
+    /// It never calls ``claim(_:)``, which empties the file. The lock is only tried when the file names a live
+    /// process: a Drakkar starting that very moment would take a held lock for another Drakkar and quit.
+    package static func isHeld(_ folder: AppSupportFolder) -> Bool {
+        let descriptor = open(folder.file(fileName).path(percentEncoded: false), O_RDONLY | O_CLOEXEC)
+        guard descriptor >= 0 else { return false }
+        defer { close(descriptor) }
+        guard let pid = holder(in: descriptor), kill(pid, 0) == 0 || errno == EPERM else { return false }
+        guard flock(descriptor, LOCK_SH | LOCK_NB) == 0 else { return errno == EWOULDBLOCK }
+        flock(descriptor, LOCK_UN)
+        return false
+    }
+
     /// Whether the descriptor is closed when this process starts another program.
     var closesOnExec: Bool {
         fcntl(descriptor, F_GETFD) & FD_CLOEXEC != 0

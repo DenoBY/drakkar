@@ -12,8 +12,8 @@ import os
 /// merges with this file.
 ///
 /// A clean start (``AgentLaunchProfile/clean(permissionMode:)``) has a file of its own that only reports
-/// status: no reports of workspaces, no copies of subagents, no `worktree` and no rule for the tools it does
-/// not get, so the user's own settings decide those.
+/// status: no reports of workspaces, no copies of subagents, no `worktree` and no rule for tools, so the user's own
+/// settings decide those; the launcher allows Drakkar's tools on the command line.
 package enum HookSettings {
     /// Name of the file in the Application Support folder.
     package static let fileName = "claude-hooks.json"

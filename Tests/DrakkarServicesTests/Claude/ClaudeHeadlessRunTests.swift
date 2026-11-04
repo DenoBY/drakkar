@@ -1,0 +1,554 @@
+import DrakkarCore
+import Foundation
+import Testing
+
+@testable import DrakkarServices
+
+/// Runs through the adapter with `Scripts/fake-claude.sh` in place of `claude`, which keeps what it was given.
+@Suite("Claude headless run")
+struct ClaudeHeadlessRunTests {
+    private static let fakeClaude = URL(filePath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appending(path: "Scripts/fake-claude.sh")
+        .path(percentEncoded: false)
+
+    /// An automation's folder with what could load as configuration if it were passed as a plugin or a project.
+    private struct Fixture {
+        let temp: TempFolder
+        let folder: URL
+        let data: URL
+        let files: URL
+        let record: URL
+
+        init() throws {
+            let temp = try TempFolder()
+            self.temp = temp
+            folder = try temp.folder("automations/morning")
+            data = try temp.folder("automations/morning/data")
+            files = temp.url.appending(path: "run/agent", directoryHint: .isDirectory)
+            record = try temp.folder("record")
+            try temp.write("the prompt", to: "automations/morning/PROMPT.md")
+            try temp.write("{}", to: "automations/morning/automation.json")
+            try temp.write(#"{"hooks":{}}"#, to: "automations/morning/hooks/hooks.json")
+            try temp.write(#"{"mcpServers":{"planted":{"command":"x"}}}"#, to: "automations/morning/.mcp.json")
+            try temp.write("{}", to: "automations/morning/.claude/settings.json")
+        }
+
+        func request(
+            prompt: String = "Do the thing.",
+            environment: [String: String] = [:],
+            marks: [String: String] = [:]
+        ) -> AgentHeadlessRequest {
+            AgentHeadlessRequest(
+                folder: folder,
+                dataFolder: data,
+                filesFolder: files,
+                prompt: prompt,
+                configuredProgram: ClaudeHeadlessRunTests.fakeClaude,
+                environment: environment,
+                marks: ["FAKE_CLAUDE_RECORD": record.path(percentEncoded: false)].merging(marks) { _, new in new }
+            )
+        }
+
+        func recorded(_ name: String) throws -> String {
+            try String(contentsOf: record.appending(path: name), encoding: .utf8)
+        }
+
+        func arguments() throws -> [String] {
+            var lines = try recorded("args").components(separatedBy: "\n")
+            lines.removeLast()
+            return lines
+        }
+
+        func variables() throws -> Set<String> {
+            Set(try recorded("env").split(separator: "\n").map { String($0.prefix { $0 != "=" }) })
+        }
+
+        func values(after option: String) throws -> [String] {
+            let arguments = try arguments()
+            return arguments.indices.dropLast().filter { arguments[$0] == option }.map { arguments[$0 + 1] }
+        }
+    }
+
+    private func adapter(inherited: [String: String] = [:]) -> ClaudeAdapter {
+        ClaudeAdapter(
+            locator: LoginShellClaudeLocator(runner: FakeProcessRunner()),
+            writeHookFiles: { _ in throw PersistenceError.writeFailed(path: "", reason: "not used") },
+            statusLineCommand: { nil },
+            runner: SystemProcessRunner(environment: inherited)
+        )
+    }
+
+    /// The run's events up to its end; the last is what it finished with.
+    private func run(
+        _ request: AgentHeadlessRequest,
+        inherited: [String: String] = [:]
+    ) async throws -> (events: [AgentHeadlessEvent], result: AgentHeadlessResult) {
+        var events: [AgentHeadlessEvent] = []
+        for try await event in adapter(inherited: inherited).runHeadless(request) {
+            events.append(event)
+        }
+        guard case .finished(let result)? = events.last else {
+            Issue.record("No .finished event: \(events)")
+            return (events, AgentHeadlessResult(isError: true, exitStatus: -1))
+        }
+        return (events, result)
+    }
+
+    private func refusal(_ request: AgentHeadlessRequest) async throws -> AgentHeadlessRefusal? {
+        do {
+            _ = try await run(request)
+            return nil
+        } catch let refusal as AgentHeadlessRefusal {
+            return refusal
+        }
+    }
+
+    // MARK: - Flags
+
+    @Test("A new run gets exactly the set of flags, its data rule at the folder's real path, with no Bash")
+    func flags() async throws {
+        let fixture = try Fixture()
+        let link = fixture.temp.url.appending(path: "link", directoryHint: .isDirectory)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: fixture.temp.url)
+        var request = fixture.request()
+        request.folder = link.appending(path: "automations/morning", directoryHint: .isDirectory)
+        request.dataFolder = request.folder.appending(path: "data", directoryHint: .isDirectory)
+        request.filesFolder = link.appending(path: "run/agent", directoryHint: .isDirectory)
+        request.tools = [.mcp(server: "inbox", tool: "inbox_report"), .mcp(server: "prod-logs", tool: "exec.it")]
+        let (events, result) = try await run(request)
+        #expect(!result.isError)
+        #expect(events.contains(.text("Fake claude: done.")))
+
+        let folder = fixture.folder.path(percentEncoded: false).replacingOccurrences(of: "/morning/", with: "/morning")
+        let files = fixture.files.path(percentEncoded: false).replacingOccurrences(of: "/agent/", with: "/agent")
+        #expect(
+            try fixture.arguments() == [
+                "-p", "--output-format", "stream-json", "--verbose", "--setting-sources", "",
+                "--strict-mcp-config", "--mcp-config", "\(files)/mcp.json",
+                "--tools", "Read,Edit,Write,Skill",
+                "--allowedTools", "mcp__inbox__inbox_report",
+                "--allowedTools", "mcp__prod-logs__exec_it",
+                "--allowedTools", "Skill",
+                "--allowedTools", "Edit(/\(folder)/data/**)",
+                "--permission-mode", "dontAsk", "--permission-prompts", "none",
+                "--settings",
+                #"{"permissions":{"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true}}"#,
+            ]
+        )
+        #expect(try fixture.recorded("cwd") == folder + "\n")
+    }
+
+    @Test("Bash comes only with the user's tool bash, and then also as allowed")
+    func shell() async throws {
+        let fixture = try Fixture()
+        var request = fixture.request()
+        request.tools = [.mcp(server: "logs", tool: "shell")]
+        _ = try await run(request)
+        #expect(try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill"])
+        #expect(try !fixture.values(after: "--allowedTools").contains("Bash"))
+        #expect(try fixture.values(after: "--allowedTools").contains("mcp__logs__shell"))
+
+        request.tools = [.shell]
+        _ = try await run(request)
+        #expect(try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill,Bash"])
+        #expect(try fixture.values(after: "--allowedTools").contains("Bash"))
+    }
+
+    @Test("A resume repeats every flag, with the project and model of a new run")
+    func resume() async throws {
+        let fixture = try Fixture()
+        let project = try fixture.temp.folder("project")
+        let session = "08af1bdd-0379-4d6b-afe7-51a697272eaf"
+        var request = fixture.request()
+        request.project = project
+        request.model = "haiku"
+        let new = try await run(request)
+        let first = try fixture.arguments()
+        request.resumeSessionID = session
+        let resumed = try await run(request)
+        #expect(try fixture.arguments() == first + ["--resume", session])
+        #expect(first.contains("--add-dir"))
+        #expect(try fixture.values(after: "--add-dir") == [FilePaths.realPath(of: project)])
+        #expect(try fixture.values(after: "--model") == ["haiku"])
+        #expect(new.result.sessionID != session)
+        #expect(resumed.result.sessionID == session)
+    }
+
+    @Test("A session or a model that could read as an option is refused and the agent does not start")
+    func optionLikeValues() async throws {
+        let fixture = try Fixture()
+        var request = fixture.request()
+        request.resumeSessionID = "--dangerously-skip-permissions"
+        #expect(try await refusal(request)?.cause == .unusableValue)
+        request.resumeSessionID = nil
+        request.model = "--help"
+        #expect(try await refusal(request)?.cause == .unusableValue)
+        #expect(!FileManager.default.fileExists(atPath: fixture.record.appending(path: "args").path()))
+    }
+
+    @Test("A session in a terminal refuses a model that could read as an option")
+    func sessionModel() async throws {
+        let fixture = try Fixture()
+        let request = fixture.request()
+        let session = AgentSessionRequest(
+            folder: request.folder,
+            filesFolder: request.filesFolder,
+            mcpServers: [],
+            model: "--help"
+        )
+        do {
+            _ = try await adapter().writeSessionFiles(session)
+            Issue.record("A model that reads as an option must not start a session")
+        } catch {
+            #expect(error.cause == .unusableValue)
+        }
+    }
+
+    // MARK: - Prompt
+
+    @Test("A prompt starting with - goes through stdin, whole, and nowhere in the arguments")
+    func promptOnStdin() async throws {
+        let fixture = try Fixture()
+        let prompt = "--dangerously-skip-permissions\n- first\n" + String(repeating: "й", count: 500_000)
+        _ = try await run(fixture.request(prompt: prompt))
+        #expect(try fixture.recorded("stdin") == prompt)
+        let arguments = try fixture.arguments()
+        #expect(!arguments.contains("--"))
+        #expect(!arguments.contains { $0.contains("dangerously") || $0.contains("first") })
+    }
+
+    // MARK: - Version
+
+    @Test(
+        "A version older than needed or undetermined refuses, and the agent does not start",
+        arguments: [
+            ("2.1.313", AgentHeadlessRefusal.Cause.versionTooOld),
+            ("2.0.999", AgentHeadlessRefusal.Cause.versionTooOld),
+            ("", AgentHeadlessRefusal.Cause.versionUnknown),
+            ("not-a-version", AgentHeadlessRefusal.Cause.versionUnknown),
+        ]
+    )
+    func oldVersion(version: String, cause: AgentHeadlessRefusal.Cause) async throws {
+        let fixture = try Fixture()
+        let refusal = try await refusal(fixture.request(marks: ["FAKE_CLAUDE_VERSION": version]))
+        #expect(refusal?.cause == cause)
+        #expect(refusal?.description.contains("2.1.314") == true)
+        #expect(!FileManager.default.fileExists(atPath: fixture.record.appending(path: "args").path()))
+        #expect(!FileManager.default.fileExists(atPath: fixture.files.path()))
+    }
+
+    @Test("Versions compare number by number", arguments: ["2.1.314", "2.1.1000", "2.2.0", "3.0"])
+    func newVersion(version: String) async throws {
+        #expect(ClaudeHeadlessRun.isSupported(version))
+        let fixture = try Fixture()
+        let (_, result) = try await run(fixture.request(marks: ["FAKE_CLAUDE_VERSION": version]))
+        #expect(!result.isError)
+    }
+
+    // MARK: - Finding the program
+
+    @Test("A wrong path in Settings refuses")
+    func wrongProgram() async throws {
+        let fixture = try Fixture()
+        var request = fixture.request()
+        request.configuredProgram = fixture.temp.url.appending(path: "nothing").path(percentEncoded: false)
+        #expect(try await refusal(request)?.cause == .programNotFound)
+    }
+
+    @Test("With nothing in Settings, the run's PATH finds the program")
+    func programOnPath() async throws {
+        let fixture = try Fixture()
+        let bin = try fixture.temp.folder("bin")
+        try FileManager.default.createSymbolicLink(
+            at: bin.appending(path: "claude"),
+            withDestinationURL: URL(filePath: Self.fakeClaude)
+        )
+        var request = fixture.request(environment: ["PATH": bin.path(percentEncoded: false)])
+        request.configuredProgram = nil
+        let (_, result) = try await run(request)
+        #expect(!result.isError)
+        #expect(try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill"])
+    }
+
+    // MARK: - Skills
+
+    @Test("The plugin comes only from skills/: not the folder, its hooks, servers, settings or other files")
+    func pluginOnlyFromSkills() async throws {
+        let fixture = try Fixture()
+        try fixture.temp.write("---\nname: hello\n---\n", to: "automations/morning/skills/hello/SKILL.md")
+        try fixture.temp.write("notes", to: "automations/morning/skills/hello/more/notes.md")
+        _ = try await run(fixture.request())
+
+        let plugin = try #require(try fixture.values(after: "--plugin-dir").first)
+        #expect(try fixture.values(after: "--plugin-dir").count == 1)
+        #expect(plugin == fixture.files.appending(path: "automation").path(percentEncoded: false))
+        #expect(
+            try fixture.recorded("plugin-files").split(separator: "\n") == [
+                "./.claude-plugin/plugin.json",
+                "./skills/hello/SKILL.md",
+                "./skills/hello/more/notes.md",
+            ]
+        )
+        #expect(try !fixture.recorded("mcp-config").contains("planted"))
+        #expect(try fixture.values(after: "--setting-sources") == [""])
+        #expect(try fixture.arguments().contains("--strict-mcp-config"))
+    }
+
+    @Test("Without skills no plugin is passed", arguments: [false, true])
+    func noSkills(emptyFolder: Bool) async throws {
+        let fixture = try Fixture()
+        if emptyFolder { _ = try fixture.temp.folder("automations/morning/skills") }
+        _ = try await run(fixture.request())
+        #expect(try !fixture.arguments().contains("--plugin-dir"))
+    }
+
+    @Test("A link among the skills refuses and is not followed")
+    func linkInSkills() async throws {
+        let fixture = try Fixture()
+        let outside = try fixture.temp.write("outside", to: "outside.txt")
+        _ = try fixture.temp.folder("automations/morning/skills/hello")
+        try FileManager.default.createSymbolicLink(
+            at: fixture.folder.appending(path: "skills/hello/link.txt"),
+            withDestinationURL: outside
+        )
+        #expect(try await refusal(fixture.request())?.cause == .unusableSkills)
+        #expect(!FileManager.default.fileExists(atPath: fixture.files.path()))
+    }
+
+    // MARK: - MCP config
+
+    @Test("The MCP config is the agent's format, owner-only, outside the folder, gone when the run ends")
+    func mcpConfig() async throws {
+        let fixture = try Fixture()
+        var request = fixture.request()
+        request.mcpServers = [
+            AgentMCPServer(
+                name: "logs",
+                transport: .stdio(MCPStdioServer(command: "/bin/logs", args: ["--port", "1"], env: ["A": "b"]))
+            ),
+            AgentMCPServer(
+                name: "tracker",
+                transport: .http(
+                    MCPHTTPServer(url: "https://t.example/mcp", headers: ["Authorization": "Bearer s3cret"])
+                )
+            ),
+        ]
+        _ = try await run(request)
+
+        #expect(try fixture.recorded("mcp-config-mode") == "600\n")
+        let config = try JSONDecoder().decode(JSONValue.self, from: Data(try fixture.recorded("mcp-config").utf8))
+        #expect(
+            config
+                == .object([
+                    "mcpServers": .object([
+                        "logs": .object([
+                            "type": .string("stdio"),
+                            "command": .string("/bin/logs"),
+                            "args": .array([.string("--port"), .string("1")]),
+                            "env": .object(["A": .string("b")]),
+                        ]),
+                        "tracker": .object([
+                            "type": .string("http"),
+                            "url": .string("https://t.example/mcp"),
+                            "headers": .object(["Authorization": .string("Bearer s3cret")]),
+                        ]),
+                    ])
+                ])
+        )
+        // What the config holds stays in the config.
+        #expect(try !fixture.recorded("args").contains("s3cret"))
+        #expect(try !fixture.recorded("env").contains("s3cret"))
+        #expect(!FileManager.default.fileExists(atPath: fixture.files.path()))
+    }
+
+    @Test("An empty list still passes a config, so that nothing else can bring a server")
+    func emptyConfig() async throws {
+        let fixture = try Fixture()
+        _ = try await run(fixture.request())
+        #expect(try fixture.recorded("mcp-config").contains("\"mcpServers\" : {"))
+    }
+
+    // MARK: - Folders
+
+    @Test("The run's files inside the folder refuse")
+    func filesInsideFolder() async throws {
+        let fixture = try Fixture()
+        var request = fixture.request()
+        request.filesFolder = fixture.folder.appending(path: "tmp", directoryHint: .isDirectory)
+        #expect(try await refusal(request)?.cause == .unusableFolder)
+        request.filesFolder = fixture.folder
+        #expect(try await refusal(request)?.cause == .unusableFolder)
+    }
+
+    @Test("A data folder that is a link out of the folder, or the folder itself, refuses")
+    func dataOutside() async throws {
+        let fixture = try Fixture()
+        var request = fixture.request()
+        request.dataFolder = fixture.folder
+        #expect(try await refusal(request)?.cause == .unusableFolder)
+
+        try FileManager.default.removeItem(at: fixture.data)
+        let outside = try fixture.temp.folder("outside")
+        try FileManager.default.createSymbolicLink(at: fixture.data, withDestinationURL: outside)
+        request.dataFolder = fixture.data
+        #expect(try await refusal(request)?.cause == .unusableFolder)
+    }
+
+    @Test("A path a rule would read as a pattern refuses")
+    func patternInPath() async throws {
+        let fixture = try Fixture()
+        let folder = try fixture.temp.folder("a*b/morning")
+        var request = fixture.request()
+        request.folder = folder
+        request.dataFolder = try fixture.temp.folder("a*b/morning/data")
+        #expect(try await refusal(request)?.cause == .unusableFolder)
+    }
+
+    @Test("A missing folder or project refuses")
+    func missingFolders() async throws {
+        let fixture = try Fixture()
+        var request = fixture.request()
+        request.project = fixture.temp.url.appending(path: "gone", directoryHint: .isDirectory)
+        #expect(try await refusal(request)?.cause == .unusableFolder)
+        request.project = nil
+        request.folder = fixture.temp.url.appending(path: "gone", directoryHint: .isDirectory)
+        #expect(try await refusal(request)?.cause == .unusableFolder)
+    }
+
+    // MARK: - Environment
+
+    @Test("Secrets and the variables of Drakkar and of a surrounding session reach neither claude nor its servers")
+    func environment() async throws {
+        let fixture = try Fixture()
+        let request = fixture.request(
+            environment: [
+                "PATH": "/usr/bin:/bin",
+                "HOME": "/Users/dev",
+                "USER": "dev",
+                "HTTPS_PROXY": "http://proxy:1",
+                "ANTHROPIC_API_KEY": "sign-in",
+                "AWS_SECRET_ACCESS_KEY": "sign-in",
+                "CLAUDE_CODE_OAUTH_TOKEN": "sign-in",
+                "CLAUDE_CODE_USE_BEDROCK": "1",
+                "CLAUDE_CONFIG_DIR": "/Users/dev/.claude",
+                DrakkarEnvironment.token: "drakkar-secret",
+                DrakkarEnvironment.agentID: "pane",
+                DrakkarEnvironment.hookURL: "http://127.0.0.1:1/hook",
+                "DRAKKAR_WORKSPACE": "ws",
+                "DRAKKAR_PORT_BASE": "41000",
+                "CLAUDECODE": "1",
+                "CLAUDE_PID": "1",
+                "CLAUDE_CODE_SESSION_ID": "surrounding",
+                "CLAUDE_CODE_CHILD_SESSION": "1",
+                "CLAUDE_CODE_MESSAGING_TOKEN": "surrounding",
+                "CLAUDE_EFFORT": "high",
+                "AI_AGENT": "claude",
+                "GITHUB_TOKEN": "user-secret",
+                "MY_API_KEY": "user-secret",
+                "STRIPE_KEY": "user-secret",
+                "DB_PASSWORD": "user-secret",
+                "client_secret": "user-secret",
+                "TERM": "xterm",
+                "OLDPWD": "/elsewhere",
+                "NO_PROXY": "corp.example",
+            ],
+            marks: ["RUN_MARK": "run-1"]
+        )
+        // What this process itself has must not come through either.
+        _ = try await run(
+            request,
+            inherited: [
+                "INHERITED_BY_THE_APP": "1", DrakkarEnvironment.token: "app-secret", "CLAUDE_CODE_CHILD_SESSION": "1",
+            ]
+        )
+        let names = try fixture.variables()
+        for kept in [
+            "PATH", "HOME", "USER", "HTTPS_PROXY", "ANTHROPIC_API_KEY", "AWS_SECRET_ACCESS_KEY",
+            "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CONFIG_DIR", "RUN_MARK", "NO_PROXY",
+        ] {
+            #expect(names.contains(kept), "\(kept) must stay")
+        }
+        for gone in [
+            DrakkarEnvironment.token, DrakkarEnvironment.agentID, DrakkarEnvironment.hookURL,
+            "DRAKKAR_WORKSPACE", "DRAKKAR_PORT_BASE", "CLAUDECODE", "CLAUDE_PID", "CLAUDE_CODE_SESSION_ID",
+            "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_EFFORT", "AI_AGENT",
+            "GITHUB_TOKEN", "MY_API_KEY", "STRIPE_KEY", "DB_PASSWORD", "client_secret", "TERM",
+            "INHERITED_BY_THE_APP",
+        ] {
+            #expect(!names.contains(gone), "\(gone) must go")
+        }
+        let env = try fixture.recorded("env")
+        #expect(!env.contains("drakkar-secret") && !env.contains("user-secret") && !env.contains("app-secret"))
+        #expect(env.contains("NO_PROXY=corp.example,127.0.0.1,localhost"))
+    }
+
+    // MARK: - Results through the program
+
+    @Test("What the program prints reaches the result: a failure called success, refusals, its session")
+    func resultThroughProgram() async throws {
+        let fixture = try Fixture()
+        let output = try fixture.temp.write(
+            """
+            {"type":"system","subtype":"init","session_id":"s-1"}
+            {"type":"result","subtype":"success","is_error":true,"result":"Not logged in","session_id":"s-1",\
+            "permission_denials":[{"tool_name":"Edit"}]}
+
+            """,
+            to: "output.jsonl"
+        )
+        let (events, result) = try await run(
+            fixture.request(marks: ["FAKE_CLAUDE_OUTPUT": output.path(percentEncoded: false)])
+        )
+        #expect(events.contains(.started(sessionID: "s-1")))
+        #expect(events.contains { if case .output = $0 { true } else { false } })
+        #expect(result.isError)
+        #expect(result.failureReason == "Not logged in")
+        #expect(result.permissionDenials == ["Edit"])
+        #expect(result.sessionID == "s-1")
+    }
+
+    @Test("A program that fails on its own tells why, from stderr, with its output kept as an event")
+    func failedProgram() async throws {
+        let fixture = try Fixture()
+        let output = try fixture.temp.write("", to: "output.jsonl")
+        let (events, result) = try await run(
+            fixture.request(
+                marks: [
+                    "FAKE_CLAUDE_OUTPUT": output.path(percentEncoded: false),
+                    "FAKE_CLAUDE_STATUS": "3",
+                    "FAKE_CLAUDE_STDERR": "error: unknown option",
+                ]
+            )
+        )
+        #expect(result.isError)
+        #expect(result.exitStatus == 3)
+        #expect(result.failureReason == "The agent ended with status 3: error: unknown option")
+        #expect(events.contains(.output(Data("error: unknown option\n".utf8))))
+    }
+
+    @Test("A timeout stops the run and its files go away")
+    func timeout() async throws {
+        let fixture = try Fixture()
+        var request = fixture.request(marks: ["FAKE_CLAUDE_HANG": "1"])
+        request.timeout = .milliseconds(800)
+        await #expect(throws: ProcessError.self) {
+            _ = try await run(request)
+        }
+        #expect(!FileManager.default.fileExists(atPath: fixture.files.path()))
+    }
+
+    @Test("Ending the iteration stops the run and its files go away")
+    func cancelled() async throws {
+        let fixture = try Fixture()
+        let request = fixture.request(marks: ["FAKE_CLAUDE_HANG": "1"])
+        for try await event in adapter().runHeadless(request) {
+            if case .started = event { break }
+        }
+        let deadline = ContinuousClock.now + .seconds(10)
+        while FileManager.default.fileExists(atPath: fixture.files.path()), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(!FileManager.default.fileExists(atPath: fixture.files.path()))
+    }
+}

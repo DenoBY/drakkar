@@ -4,8 +4,9 @@ import Foundation
 
 /// Answers the flow tools of Drakkar's MCP server (`FlowMCPTools`).
 ///
-/// The caller is only the pane named by `X-Drakkar-Agent` (`AppStore.place(ofAgent:)`); an unknown
-/// pane gets an error result. "This project" is that pane's project. Every save goes through
+/// The caller is only the pane named by `X-Drakkar-Agent` (``AppStore/toolCaller(ofAgent:)``); an unknown
+/// pane gets an error result. "This project" is that pane's project; the agent of Scratch has none and names the
+/// flow. Every save goes through
 /// ``FlowsStore`` with `approvedByUser: false`, so a line that runs something waits for the user's
 /// Allow; each change is remembered for Undo and shown as a notice in the window of the caller's tab.
 /// Nothing here runs git or touches files outside the flows (SEC-5).
@@ -19,20 +20,22 @@ final class FlowToolBroker {
 
     /// Where the calling agent runs, and which agent it is.
     private struct Caller {
-        let project: ProjectStore
-        let tab: TabModel
+        /// The pane's project and tab; `nil` in Scratch.
+        let place: (project: ProjectStore, tab: TabModel)?
         /// The pane's agent, as its tab shows it; changes and notices name it.
         let agent: AgentKind
-        var root: URL { project.project.root }
+        var root: URL? { place?.project.project.root }
     }
 
     /// Runs flow tool `tool` for the agent in pane `agentID`.
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
-        guard let app, let place = app.place(ofAgent: agentID) else {
+        guard let app, let found = app.toolCaller(ofAgent: agentID) else {
             return .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
         }
         guard app.flows.isLoaded else { return .error("Drakkar is still reading the flows. Try again in a moment.") }
-        let caller = Caller(project: place.project, tab: place.tab, agent: place.pane.kind)
+        var place: (project: ProjectStore, tab: TabModel)?
+        if case .project(let inProject) = found { place = (inProject.project, inProject.tab) }
+        let caller = Caller(place: place, agent: found.agent)
         do {
             return try await run(tool, arguments, for: caller)
         } catch {
@@ -61,7 +64,7 @@ final class FlowToolBroker {
 
     private func list(for caller: Caller) -> JSONValue {
         guard let flows else { return [:] }
-        let current = flows.flow(forProject: caller.root)?.slug
+        let current = caller.root.flatMap(flows.flow(forProject:))?.slug
         let items: [JSONValue] = flows.flows.map { flow in
             [
                 "flow": .string(flow.slug),
@@ -75,11 +78,9 @@ final class FlowToolBroker {
                 "chosen_by": .array(flows.projectNames(following: flow.slug).map(JSONValue.string)),
             ]
         }
-        return [
-            "flows": .array(items),
-            "project": .string(caller.project.project.name),
-            "note": .string(Self.choiceNote),
-        ]
+        var list: [String: JSONValue] = ["flows": .array(items), "note": .string(Self.choiceNote)]
+        if let project = caller.place?.project { list["project"] = .string(project.project.name) }
+        return .object(list)
     }
 
     private func get(_ arguments: [String: JSONValue], for caller: Caller) throws(FlowToolArgumentError)
@@ -113,7 +114,7 @@ final class FlowToolBroker {
             "flow": .string(flow.slug),
             "name": .string(flow.name),
             "default": .bool(flow.slug == flows.defaultFlow?.slug),
-            "this_project": .bool(flow.slug == flows.flow(forProject: caller.root)?.slug),
+            "this_project": .bool(flow.slug == caller.root.flatMap(flows.flow(forProject:))?.slug),
             "chosen_by": .array(flows.projectNames(following: flow.slug).map(JSONValue.string)),
             "sets": .array(sets),
             "lines": .array(lines),
@@ -346,7 +347,10 @@ final class FlowToolBroker {
     private func resolve(_ reference: String?, for caller: Caller) throws(FlowToolArgumentError) -> Flow {
         guard let flows, !flows.flows.isEmpty else { throw FlowToolArgumentError(Self.noFlows) }
         guard let reference else {
-            guard let flow = flows.flow(forProject: caller.root) else { throw FlowToolArgumentError(Self.noFlows) }
+            guard let root = caller.root else {
+                throw FlowToolArgumentError("You, the agent, are in Scratch, with no flow of your own: name the flow.")
+            }
+            guard let flow = flows.flow(forProject: root) else { throw FlowToolArgumentError(Self.noFlows) }
             return flow
         }
         if let flow = flows.flow(reference) { return flow }
@@ -365,12 +369,20 @@ final class FlowToolBroker {
         undo: UUID,
         for caller: Caller
     ) {
-        guard let app, let flows, case .project(let window)? = app.noticeWindow(for: caller.project) else { return }
-        // The place names the workspace (its branch's name), not the tab: a tab may be titled
-        // "flow: Mine".
-        let workspace = caller.project.workspace(of: caller.tab)
-        let name = workspace.isMain ? caller.project.mainName : workspace.name
-        let place = "\(caller.agent.name) in \(caller.project.project.name) · \(name)"
+        guard let app, let flows else { return }
+        var noticeWindow = app.appNoticeWindow
+        var place = "\(caller.agent.name) in \(ScratchStore.name)"
+        var source = NoticeSource.scratch(agent: caller.agent)
+        if let (project, tab) = caller.place {
+            noticeWindow = app.noticeWindow(for: project)
+            // The place names the workspace (its branch's name), not the tab: a tab may be titled
+            // "flow: Mine".
+            let workspace = project.workspace(of: tab)
+            let name = workspace.isMain ? project.mainName : workspace.name
+            place = "\(caller.agent.name) in \(project.project.name) · \(name)"
+            source = project.noticeSource(of: tab, agent: caller.agent)
+        }
+        guard case .project(let window)? = noticeWindow else { return }
         flows.show(
             FlowNotice(
                 windowID: window,
@@ -382,7 +394,7 @@ final class FlowToolBroker {
                 allowing: allowing,
                 change: undo
             ),
-            from: caller.project.noticeSource(of: caller.tab, agent: caller.agent)
+            from: source
         )
     }
 

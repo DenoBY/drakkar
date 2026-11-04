@@ -8,7 +8,11 @@ extension AppStore {
     ///   holds the one backlog of the folder.
     package func backlog(for store: ProjectStore) -> BacklogStore? {
         guard store.owner == nil else { return nil }
-        let root = store.project.root
+        return backlog(atRoot: store.project.root)
+    }
+
+    /// Returns the backlog of a project root, open or not, created and read on first use; one per root.
+    func backlog(atRoot root: URL) -> BacklogStore {
         let key = PathKey.normalized(root)
         if let backlog = backlogs[key] { return backlog }
         let backlog = BacklogStore(root: key, storage: services.backlog)

@@ -68,7 +68,7 @@ struct SharedDatabaseEndToEndTests {
 
         // An unapproved repository setup asks first; the question, not a warning strip, stands in.
         try disk.write(".env", "DB_DATABASE=shop\n", in: disk.repo("file"))
-        try disk.write(".drakkar/workspace.json", #"{"setup": "touch ready"}"#, in: disk.repo("file"))
+        try disk.write(".drakkar/workspace/workspace.json", #"{"setup": "touch ready"}"#, in: disk.repo("file"))
         let file = await disk.open(disk.repo("file"))
         #expect(!file.sharedDatabaseWarning)
         let fileWorkspace = try await newClaudeWorkspace(in: file, disk: disk)
@@ -88,7 +88,7 @@ struct SharedDatabaseEndToEndTests {
         #expect(project.setupStatus(at: workspace.path) == .sharedDatabase)
         let revision = project.workspaceConfigRevision
 
-        try disk.write(".drakkar/workspace.json", #"{"setup": "touch set-up"}"#, in: repo)
+        try disk.write(".drakkar/workspace/workspace.json", #"{"setup": "touch set-up"}"#, in: repo)
         #expect(await eventuallyOnDisk { project.workspaceConfigRevision > revision })
         #expect(await eventuallyOnDisk { project.setupStatus(at: workspace.path) != .sharedDatabase })
         guard case .setupReady(let ready) = project.setupStatus(at: workspace.path) else {

@@ -20,6 +20,11 @@ struct SettingsRootView: View {
                             model.checkAgents()
                             model.checkStatusLines()
                         }
+                } else if model.page == .automations {
+                    // Automations has the same frame as Flows: its head, its tree, what is selected in it.
+                    SettingsAutomationsPage(model: model)
+                } else if model.page == .connections {
+                    SettingsConnectionsPage(model: model)
                 } else {
                     ScrollViewReader { scroller in
                         ScrollView {
@@ -237,7 +242,7 @@ struct SettingsPageView: View {
             case .agents: agents
             case .scratch: scratch
             case .notifications: NotificationsPage(model: model)
-            case .flows: EmptyView()
+            case .flows, .automations, .connections: EmptyView()
             case .git: git
             case .languages: LanguagesPage(model: model)
             case .keymap: KeymapPage(model: model)
@@ -264,8 +269,8 @@ struct SettingsPageView: View {
         case .agents:
             "Programs Drakkar starts in workspaces. Paths are found in your login shell PATH; choose another to override."
         case .scratch:
-            "A \(AgentKind.defaultAgent.name) you can ask from anywhere, away from your projects. "
-                + "New sessions use these."
+            "A \(AgentKind.defaultAgent.name) you can ask from anywhere, away from your projects. It can change your "
+                + "automations, connections, flows and any project's backlog, but no workspaces. New sessions use these."
         case .notifications:
             "In window: the stack at the bottom right. macOS: a banner while Drakkar is in the background. The sound "
                 + "plays with either. Everything also stays in the history under the bell in the title bar until you quit."

@@ -276,7 +276,8 @@ extension ReviewStore {
         }
         guard let root = facts.root, let plan else {
             do {
-                // Drakkar's own copies of the root's synced files and `.drakkar/` go too, unless they hold edits.
+                // Drakkar's own copies of the root's synced files and `.drakkar/workspace/` go too, unless they hold
+                // edits.
                 let agentFiles = project.services.agentFiles
                 if !(await ProjectStore.uncarriedAgentFiles(at: group.folder, in: agentFiles)).keepsCopy {
                     let roots = await agentFiles.record(of: group.folder)?.roots ?? []

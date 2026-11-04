@@ -18,6 +18,8 @@ package struct ProcessRequest: Sendable, Hashable {
     package var environment: [String: String]
     /// Inherited variables the process must not get, such as a secret of Drakkar's own.
     package var removedEnvironment: Set<String> = []
+    /// False to give the process ``environment`` and nothing else, such as for one whose children inherit all it has.
+    package var inheritsEnvironment = true
     /// True to stop the process's whole group on cancel or timeout, SIGKILL included, not only the
     /// process: a child of `sh -c "build && test"` that survives SIGTERM would otherwise outlive the shell.
     package var stopsProcessGroup = false

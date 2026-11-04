@@ -65,6 +65,8 @@ package struct StoreServices: Sendable {
     package var agents: AgentRegistry
     /// Makes a folder of Drakkar's own, with what leads to it.
     package var createFolder: @Sendable (URL) throws -> Void
+    /// Automations, connections and the Inbox; `nil` leaves those stores empty.
+    package var automations: AutomationServices?
 
     package init(
         git: any GitClient,
@@ -98,8 +100,10 @@ package struct StoreServices: Sendable {
         workspaceRuns: any WorkspaceRunRecording = WorkspaceRunLog(file: nil),
         supportFolder: URL? = nil,
         agents: AgentRegistry = AgentAdapters.registry,
-        createFolder: @escaping @Sendable (URL) throws -> Void = StoreServices.createFolder(at:)
+        createFolder: @escaping @Sendable (URL) throws -> Void = StoreServices.createFolder(at:),
+        automations: AutomationServices? = nil
     ) {
+        self.automations = automations
         self.agents = agents
         self.createFolder = createFolder
         self.git = git

@@ -26,10 +26,16 @@ import os
 /// `plugin.json`), -menu (the flow menu), -add (+ Add with a line of the set selected), -projects
 /// (Projects…), -history (History, no earlier versions), -line-menu, -set-menu, -file-menu (the
 /// right-click menus of the plan check, the Swift set and the collect.sh tab), -undo (after
-/// collect.sh was deleted), -claude (Mine after ✻ Edit with claude), -rename-line (the release-notes skill's
-/// name typed in, its key hint under it); settings-flows-delete,
+/// collect.sh was deleted), -rename-line (the release-notes skill's name typed in, its key hint under it);
+/// settings-connections and its states (``ConnectionsHarnessFixture``);
+/// settings-flows-delete,
 /// -delete-set, -rename, -git, -allow (the Flows dialogs over Strict review). A file deleted goes to
 /// a Trash inside the harness's folder.
+/// settings-automations (Morning logs, General; the page's sample automations in
+/// `AutomationsHarnessFixture`), -skill, -skill-file, -file-menu, -data, -run-first, -run-after, -folder, -rename,
+/// -new-file, -new-file-error, -auto-menu, -skill-menu, -new, -tools, -tools-start, -tools-start-no-project, -warn,
+/// -no-connections, -runs, -runs-tasks, -run-open, -waiting, -waiting-outside, -waiting-file, -allowed, -notice,
+/// -mode-menu, -open, -off, -empty, -login-items.
 /// settings-installing (Languages after Install in terminal on Java, with a `lsp.json` that changes
 /// Ruby's command). settings-git opens throwaway repositories named like `~/Projects` ones; nothing of the
 /// real support folder or projects is read or written.
@@ -42,7 +48,10 @@ final class AppScreensHarness {
     private let store: AppStore
     private let welcome: WelcomeStore
     private let screens: AppScreens
+    private let connections: ConnectionsHarnessFixture?
     private var window: WelcomeWindowController?
+    /// What Settings › Automations runs on, on its own states only.
+    private let automations: AutomationServices?
 
     init(terminalApp: TerminalApp) {
         state = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS_STATE"] ?? "welcome"
@@ -57,6 +66,26 @@ final class AppScreensHarness {
         let locator: any AgentLocator =
             state == "firstrun-missing" ? MissingClaude() : LoginShellClaudeLocator(runner: runner)
         homes = SandboxHomes(root: url)
+        let connections =
+            state.hasPrefix("settings-connections")
+            ? ConnectionsHarnessFixture(
+                state: state,
+                folder: folder,
+                home: homes.home,
+                runner: runner,
+                watcher: watcher
+            )
+            : nil
+        self.connections = connections
+        let automations =
+            state.hasPrefix("settings-automations")
+            ? AutomationsHarnessFixture.services(
+                folder: folder,
+                watcher: watcher,
+                trash: url.appending(path: "Trash", directoryHint: .isDirectory),
+                turnedOff: state == "settings-automations-login-items"
+            ) : nil
+        self.automations = automations
         store = AppStore(
             services: StoreServices(
                 git: git,
@@ -75,13 +104,16 @@ final class AppScreensHarness {
                 notifier: SilentNotifier(),
                 fileWatcher: watcher,
                 files: SystemFileProbe(),
+                // Import reads only the harness's home: a variable pointing elsewhere would reach the user's settings.
+                environment: connections == nil ? ProcessInfo.processInfo.environment : [:],
                 inventory: homes.inventory(git: git),
                 flowStore: FileFlowStore(
                     folder: folder,
                     watcher: watcher,
                     trash: FileFlowStore.trash(into: url.appending(path: "Trash", directoryHint: .isDirectory))
                 ),
-                flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: homes.claude.root)
+                flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: homes.claude.root),
+                automations: connections?.services ?? automations
             )
         )
         welcome = WelcomeStore(app: store, finder: ClaudeProjectScanner(home: ClaudeHome()))
@@ -108,6 +140,7 @@ final class AppScreensHarness {
             version: "0.1.0"
         )
         screens.settingsModel.flowsFolder = folder.file(FileFlowStore.folderName)
+        screens.settingsModel.automationsFolder = folder.url.appending(path: "automations", directoryHint: .isDirectory)
     }
 
     private var flowsFolder: URL { folder.file(FileFlowStore.folderName) }
@@ -170,7 +203,9 @@ final class AppScreensHarness {
             ),
         ]
         let appState = AppState(
-            projects: zip(folders, groups).map { Project(root: $0, group: $1) },
+            projects: state.hasPrefix("settings-automations")
+                ? AutomationsHarnessFixture.projects(in: folder)
+                : zip(folders, groups).map { Project(root: $0, group: $1) },
             groups: [ProjectGroup(name: "Drakkar"), ProjectGroup(name: "Clients", isCollapsed: state != "search")],
             windows: [
                 WindowLayout(projects: [
@@ -183,7 +218,17 @@ final class AppScreensHarness {
         }
     }
 
+    private func writeAutomations() async {
+        guard let automations else { return }
+        do {
+            try await AutomationsHarnessFixture.write(state: state, services: automations)
+        } catch {
+            Self.log.error("Automations fixture: \(String(describing: error), privacy: .public)")
+        }
+    }
+
     private func build() async {
+        await writeAutomations()
         await store.start(launchDirectory: nil)
         screens.start()
         if state.hasPrefix("settings") {
@@ -227,6 +272,7 @@ final class AppScreensHarness {
 
     /// Opens the projects the PROJECTS list shows, or settles the flows; nothing is written into projects.
     private func prepareSettings() async {
+        await connections?.settle(store, page: screens.settingsModel.connectionsPage)
         let projects = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Projects")
         if state == "settings-git" {
             // Throwaway repositories under the real names: opened projects get Drakkar's sweeps of
@@ -244,13 +290,12 @@ final class AppScreensHarness {
         if state == "settings-flows-set-off" {
             await turnSwiftOff()
         }
-        if state == "settings-flows-claude" {
-            screens.settingsModel.flowsPage.agentOpened = FlowsPageState.AgentTab(
-                flow: "mine",
-                agent: .claude,
-                project: "drakkar",
-                tabID: UUID()
-            )
+        if state == "settings-automations-folder" {
+            let shop = folder.url.appending(path: "Projects/shop", directoryHint: .isDirectory)
+            for name in ["web", "admin"] {
+                await Self.makeRepository(at: shop.appending(path: name, directoryHint: .isDirectory))
+            }
+            await store.open(shop)
         }
     }
 
@@ -438,6 +483,19 @@ final class AppScreensHarness {
         }
     }
 
+    /// Settings › Automations in the state named.
+    private func showAutomationsSettings() {
+        let model = screens.settingsModel
+        screens.openSettings(page: "automations")
+        if state == "settings-automations-mode-menu" { model.openMenu = "automations.mode" }
+        if state == "settings-automations-empty" { return }
+        Task {
+            await AutomationsHarnessFixture.show(state: state, store: store, page: model.automationsPage) { label in
+                Task { await self.showRowMenu(label) }
+            }
+        }
+    }
+
     /// Puts the keyboard in the text field showing `text` once the page shows it.
     private func focusField(showing text: String) async {
         for _ in 0..<50 {
@@ -506,13 +564,25 @@ final class AppScreensHarness {
         }
     }
 
+    /// Shows the states of the pages that have fixtures and parts of their own; false for the others.
+    private func showSettingsPageOfItsOwn() -> Bool {
+        if let connections {
+            screens.openSettings(page: "connections")
+            connections.present(on: screens.settingsModel)
+        } else if state.hasPrefix("settings-flows") {
+            showFlowsSettings()
+        } else if state.hasPrefix("settings-automations") {
+            showAutomationsSettings()
+        } else {
+            return false
+        }
+        return true
+    }
+
     private func showSettings() {
         let page = state.split(separator: "-").dropFirst().first.map(String.init)
         let model = screens.settingsModel
-        if state.hasPrefix("settings-flows") {
-            showFlowsSettings()
-            return
-        }
+        guard !showSettingsPageOfItsOwn() else { return }
         switch state {
         case "settings-select":
             screens.openSettings(page: "appearance")

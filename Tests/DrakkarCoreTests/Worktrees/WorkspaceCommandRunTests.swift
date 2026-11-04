@@ -40,8 +40,8 @@ struct WorkspaceCommandRunTests {
         #expect(run(output: "", result: .failed(status: 2)).summary == "failed with exit status 2")
         #expect(run(output: "", result: .notApproved).summary == "not run: waiting for the user's Allow")
         #expect(
-            run(output: "", result: .keptChanges(path: ".drakkar/setup.sh")).summary
-                == "not run: .drakkar/setup.sh was changed in this workspace and is not committed (kept changes)"
+            run(output: "", result: .keptChanges(path: ".drakkar/workspace/setup.sh")).summary
+                == "not run: .drakkar/workspace/setup.sh was changed in this workspace and is not committed (kept changes)"
         )
     }
 

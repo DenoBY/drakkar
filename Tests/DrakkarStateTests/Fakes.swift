@@ -985,6 +985,7 @@ struct Harness {
     ///   - probe: Finds servers among background shells instead of ``serverProbe``, such as the real one.
     ///   - backlog: Keeps the backlogs; none by default, so they live only in memory.
     ///   - supportFolder: Drakkar's data folder; none by default.
+    ///   - automations: Automations, connections and the Inbox; none by default.
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
@@ -1001,7 +1002,8 @@ struct Harness {
         asksFirstWorkspaceSetup: Bool = false,
         probe: (any ServerProbe)? = nil,
         backlog: (any BacklogStorage)? = nil,
-        supportFolder: URL? = nil
+        supportFolder: URL? = nil,
+        automations: AutomationServices? = nil
     ) {
         self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         files.add(self.root, .folder)
@@ -1037,7 +1039,8 @@ struct Harness {
                 workspaceFiles: workspaceFiles,
                 asksFirstWorkspaceSetup: asksFirstWorkspaceSetup,
                 supportFolder: supportFolder,
-                createFolder: { files.add($0, .folder) }
+                createFolder: { files.add($0, .folder) },
+                automations: automations
             )
         )
         // A shell serves as soon as it is found to listen; the tests of the wait before that set it.
@@ -1048,6 +1051,13 @@ struct Harness {
     func open() async -> ProjectStore {
         await store.start(launchDirectory: nil)
         return await store.open(root)
+    }
+
+    /// Shows Scratch and returns its pane's id, which its agent calls Drakkar's tools with.
+    func scratchAgent() async -> String? {
+        store.scratch.show()
+        _ = await eventually { store.scratch.pane != nil }
+        return store.scratch.pane?.agentID
     }
 }
 

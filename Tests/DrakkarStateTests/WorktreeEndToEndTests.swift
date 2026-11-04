@@ -231,7 +231,7 @@ struct WorktreeEndToEndTests {
 
     // MARK: 5a. Setup from the repository's file
 
-    @Test("Setup from .drakkar/workspace.json asks once per command; Skip is remembered across a relaunch")
+    @Test("Setup from .drakkar/workspace/workspace.json asks once per command; Skip is remembered across a relaunch")
     func repositorySetupApproval() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
@@ -239,7 +239,7 @@ struct WorktreeEndToEndTests {
         let config = { (text: String) in
             #"{"setup": "echo \#(text) >> '\#(marker.path(percentEncoded: false))'"}"#
         }
-        try disk.write(".drakkar/workspace.json", config("one"), in: repo)
+        try disk.write(".drakkar/workspace/workspace.json", config("one"), in: repo)
         var project = await disk.open(repo)
 
         _ = try await disk.newWorkspace(in: project)
@@ -252,7 +252,7 @@ struct WorktreeEndToEndTests {
         #expect(project.setupApproval == nil)
         #expect(try String(contentsOf: marker, encoding: .utf8) == "one\none\n")
 
-        try disk.write(".drakkar/workspace.json", config("two"), in: repo)
+        try disk.write(".drakkar/workspace/workspace.json", config("two"), in: repo)
         _ = try await disk.newWorkspace(in: project)
         let changed = try #require(project.setupApproval)
         #expect(changed.hash != first.hash)
@@ -273,7 +273,7 @@ struct WorktreeEndToEndTests {
         try disk.write(".gitignore", ".env\n", in: repo)
         try await disk.commitAll("ignore", in: repo)
         try disk.write(".env", "KEY=1\n", in: repo)
-        try disk.write(".drakkar/workspace.json", #"{"setup": "", "teardown": "  ", "copy": []}"#, in: repo)
+        try disk.write(".drakkar/workspace/workspace.json", #"{"setup": "", "teardown": "  ", "copy": []}"#, in: repo)
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
         #expect(project.setupApproval == nil)

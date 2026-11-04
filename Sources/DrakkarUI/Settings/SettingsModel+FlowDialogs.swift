@@ -10,9 +10,9 @@ import os
 extension SettingsModel {
     private static let flowsLog = Logger(subsystem: "dev.drakkar", category: "flows")
 
-    /// Whether a dialog of Settings › Flows is up; search and ⌘F wait for it.
+    /// Whether a dialog of Settings › Flows or Connections is up; search and ⌘F wait for it.
     var isDialogShown: Bool {
-        flowsPage.pendingDialog != nil
+        flowsPage.pendingDialog != nil || connectionsPage.dialog != nil
     }
 
     /// Renames flow `slug` to the name typed in Rename flow; an empty or unchanged name does nothing.

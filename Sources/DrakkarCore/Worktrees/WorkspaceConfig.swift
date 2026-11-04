@@ -3,7 +3,7 @@ import Foundation
 /// A project's workspace settings: what to run when a workspace is made, brought to the full setup and
 /// removed, what to copy into it.
 ///
-/// Read from `.drakkar/workspace.json`, plus an agent's copy-list file (``AgentProfile/copyListFile``) for
+/// Read from `.drakkar/workspace/workspace.json`, plus an agent's copy-list file (``AgentProfile/copyListFile``) for
 /// the copy list. Commands from the repository run only after the user approves them; ``WorkspaceCommands``
 /// is what is remembered.
 package struct WorkspaceConfig: Sendable, Hashable, Codable {
@@ -21,8 +21,12 @@ package struct WorkspaceConfig: Sendable, Hashable, Codable {
     /// Presets the user removed from the copy list (``SyncPreset``).
     package var removedPresets: [String]?
 
+    /// The folder of what Drakkar sends to workspaces, relative to the repository root.
+    ///
+    /// It holds the settings file and the scripts beside it; the rest of `.drakkar/` is not Drakkar's.
+    package static let folderPath = ".drakkar/workspace"
     /// The settings file, relative to the repository root.
-    package static let relativePath = ".drakkar/workspace.json"
+    package static let relativePath = folderPath + "/workspace.json"
 
     package init(
         setup: String? = nil,
@@ -58,26 +62,26 @@ package struct WorkspaceConfig: Sendable, Hashable, Codable {
         removedPresets = try? values.decodeIfPresent([String].self, forKey: .removedPresets)
     }
 
-    /// Decodes `.drakkar/workspace.json`.
+    /// Decodes `.drakkar/workspace/workspace.json`.
     ///
     /// - Throws: `DecodingError` when the data is not a JSON object.
     package static func decode(_ data: Data) throws -> WorkspaceConfig {
         try JSONDecoder().decode(WorkspaceConfig.self, from: data)
     }
 
-    /// Returns true for a copy pattern that names the `.drakkar/` folder itself: `.drakkar`, `.drakkar/`,
-    /// `/.drakkar` or `/.drakkar/`.
+    /// Returns true for a copy pattern that names `.drakkar/workspace/` or the `.drakkar/` holding it, with or
+    /// without the leading and trailing `/`.
     ///
-    /// Drakkar brings `.drakkar/` into workspaces and agent copies itself, so the copy list leaves such a
-    /// pattern out.
+    /// Drakkar brings `.drakkar/workspace/` into workspaces and agent copies itself, so the copy list leaves such a
+    /// pattern out. A pattern for anything else in `.drakkar/` is the user's.
     package static func namesDrakkarFolder(_ pattern: String) -> Bool {
         var trimmed = Substring(pattern.trimmingCharacters(in: .whitespaces))
         if trimmed.hasPrefix("/") { trimmed = trimmed.dropFirst() }
         if trimmed.hasSuffix("/") { trimmed = trimmed.dropLast() }
-        return trimmed == ".drakkar"
+        return trimmed == folderPath || trimmed == ".drakkar"
     }
 
-    /// Returns `patterns` without those that name the `.drakkar/` folder (``namesDrakkarFolder(_:)``).
+    /// Returns `patterns` without those that name the folder (``namesDrakkarFolder(_:)``).
     package static func withoutDrakkarFolder(_ patterns: [String]) -> [String] {
         patterns.filter { !namesDrakkarFolder($0) }
     }
@@ -123,11 +127,11 @@ package enum WorkspaceConfigChange<Value: Sendable & Hashable>: Sendable, Hashab
     case clear
 }
 
-/// The setup, teardown and full setup of `.drakkar/workspace.json` exactly as the user saw them in "Run
+/// The setup, teardown and full setup of `.drakkar/workspace/workspace.json` exactly as the user saw them in "Run
 /// this setup?".
 ///
 /// Approvals keep the whole text and compare it exactly: a file changed by one byte asks again. The
-/// scripts the commands call live in `.drakkar/` next to the file, so their fingerprints are part of
+/// scripts the commands call live in `.drakkar/workspace/` next to the file, so their fingerprints are part of
 /// what is approved.
 package struct WorkspaceCommands: Sendable, Hashable, Codable {
     package var setup: String?
@@ -135,7 +139,7 @@ package struct WorkspaceCommands: Sendable, Hashable, Codable {
     /// Approvals made before the full setup existed decode with none, so they still hold for settings
     /// without one.
     package var fullSetup: String?
-    /// SHA-256 of each file under `.drakkar/` except `workspace.json`, by path from the repository root.
+    /// SHA-256 of each file under `.drakkar/workspace/` except `workspace.json`, by path from the repository root.
     ///
     /// Approvals made before fingerprints existed decode with none, so a repository that has such files
     /// asks again.
@@ -197,7 +201,7 @@ package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
     package enum Author: Sendable, Hashable, Codable {
         /// An agent saved it with Drakkar's tool.
         case agent(AgentKind)
-        /// It came from `.drakkar/workspace.json` when the settings moved to this Mac, not approved.
+        /// It came from `.drakkar/workspace/workspace.json` when the settings moved to this Mac, not approved.
         case projectFile
     }
 
@@ -225,7 +229,7 @@ package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
     package private(set) var fullSetup: String?
     /// The text each removal was saved over, normalized.
     ///
-    /// In `.drakkar/workspace.json` a removal holds only while the file still has this text: Allow must not
+    /// In `.drakkar/workspace/workspace.json` a removal holds only while the file still has this text: Allow must not
     /// take away a command someone wrote there since.
     private var removedTexts: [Command: String]
 
@@ -409,7 +413,7 @@ package struct WorkspaceCommandsAwaitingAllow: Sendable, Hashable {
     /// The author of the pair as one (``PendingWorkspaceCommands/by``): the project file only when
     /// every command that waits moved from it.
     package var by: PendingWorkspaceCommands.Author
-    /// The commands as the box shows them, with the fingerprints of `.drakkar/`.
+    /// The commands as the box shows them, with the fingerprints of `.drakkar/workspace/`.
     ///
     /// The user's own stand beside those that wait, none for one that waits to go. Allow applies them only
     /// while they are still exactly these.

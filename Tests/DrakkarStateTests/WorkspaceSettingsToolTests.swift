@@ -38,7 +38,7 @@ struct WorkspaceSettingsToolTests {
     @Test("The tool is listed beside the workspace and flow tools")
     func listed() async throws {
         let fixture = try await fixture(root: try projectFolder())
-        let names = Set(await fixture.tools.tools().map(\.name))
+        let names = Set(await fixture.tools.tools(forAgent: fixture.agent).map(\.name))
         #expect(names.contains(WorkspaceSettingsMCPTools.saveWorkspaceSettings))
         #expect(names.isSuperset(of: FlowMCPTools.names) && names.isSuperset(of: DrakkarMCPTools.names))
     }
@@ -173,7 +173,7 @@ struct WorkspaceSettingsToolTests {
         #expect(!result.isError, "\(result.text)")
         #expect(
             try json(result)["note"]?.stringValue
-                == "Saved to .drakkar/workspace.json. The copy list applies now; the commands wait for the "
+                == "Saved to .drakkar/workspace/workspace.json. The copy list applies now; the commands wait for the "
                 + "user's Allow."
         )
         let file = root.appending(path: WorkspaceConfig.relativePath)
@@ -211,12 +211,12 @@ struct WorkspaceSettingsToolTests {
         let result = await fixture.save([
             "copy": [
                 ".claude/settings.local.json", ["path": "notes/", "mode": "sync"],
-                ["path": "src", "mode": "sync"], ["path": "vendor/", "mode": "copy"], ".drakkar/",
+                ["path": "src", "mode": "sync"], ["path": "vendor/", "mode": "copy"], ".drakkar/workspace/",
             ]
         ])
         #expect(!result.isError, "\(result.text)")
         let answer = try json(result)
-        #expect(answer["dropped"] == [".drakkar/"])
+        #expect(answer["dropped"] == [".drakkar/workspace/"])
         let missing = "src is not in the project yet; sync it once it exists, or send it as a string to copy it."
         #expect(answer["not_synced"] == [["path": "src", "reason": .string(missing)]])
         let saved = fixture.preferences
@@ -612,27 +612,27 @@ struct WorkspaceSettingsToolTests {
         let workspace = try #require(project.workspaces.first)
         let runFull: [String: JSONValue] = ["workspace": .string(project.toolName(of: workspace)), "full": true]
 
-        _ = await fixture.save(["full_setup": "bash .drakkar/db.sh\n"])
+        _ = await fixture.save(["full_setup": "bash .drakkar/workspace/db.sh\n"])
         #expect(
             fixture.preferences.pendingCommands
                 == PendingWorkspaceCommands(
                     by: .agent(.claude),
                     setup: nil,
                     teardown: nil,
-                    fullSetup: "bash .drakkar/db.sh",
+                    fullSetup: "bash .drakkar/workspace/db.sh",
                     waiting: [.fullSetup]
                 )
         )
         #expect(fixture.preferences.fullSetupCommand == nil)
         let settings = project.workspaceSettings()
-        #expect(settings.fullSetup == "bash .drakkar/db.sh" && settings.setup == "make mine")
-        #expect(settings.pending?.commands.fullSetup == "bash .drakkar/db.sh" && !settings.runsWithoutAsking)
+        #expect(settings.fullSetup == "bash .drakkar/workspace/db.sh" && settings.setup == "make mine")
+        #expect(settings.pending?.commands.fullSetup == "bash .drakkar/workspace/db.sh" && !settings.runsWithoutAsking)
 
         // Undo takes the agent's full setup back.
         await fixture.app.undoWorkspaceSettings(try #require(fixture.app.workspaceNotices.first))
         #expect(fixture.preferences.pendingCommands == nil && project.workspaceSettings().fullSetup == nil)
 
-        _ = await fixture.save(["full_setup": "bash .drakkar/db.sh"])
+        _ = await fixture.save(["full_setup": "bash .drakkar/workspace/db.sh"])
         let refused = await fixture.tools.call(
             tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
             arguments: runFull,
@@ -645,10 +645,10 @@ struct WorkspaceSettingsToolTests {
         #expect(await project.allowWorkspaceCommands(shown: shown.commands))
         let allowed = fixture.preferences
         #expect(allowed.pendingCommands == nil && allowed.commandsCheckScripts)
-        #expect(allowed.setupCommand == "make mine" && allowed.fullSetupCommand == "bash .drakkar/db.sh")
+        #expect(allowed.setupCommand == "make mine" && allowed.fullSetupCommand == "bash .drakkar/workspace/db.sh")
         #expect(
             allowed.approvedCommands.contains {
-                $0.setup == "make mine" && $0.fullSetup == "bash .drakkar/db.sh" && $0.teardown == nil
+                $0.setup == "make mine" && $0.fullSetup == "bash .drakkar/workspace/db.sh" && $0.teardown == nil
             }
         )
         #expect(project.workspaceSettings().runsWithoutAsking)
@@ -905,7 +905,7 @@ struct WorkspaceSettingsToolTests {
         let fixture = try await fixture(root: root)
         _ = await fixture.save(["teardown": ""])
         let shown = try #require(fixture.project.workspaceSettings().pending).commands
-        let folder = root.appending(path: ".drakkar").path(percentEncoded: false)
+        let folder = root.appending(path: ".drakkar/workspace").path(percentEncoded: false)
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder) }
 
@@ -962,19 +962,19 @@ struct WorkspaceSettingsToolTests {
 
     @Test("With a changed script and an open question Allow of a removal takes it out and asks about what is left")
     func removalLeavesQuestionOverChangedScript() async throws {
-        let root = try projectFolder(config: #"{"setup": "sh .drakkar/s.sh", "teardown": "make down"}"#)
-        try write(".drakkar/s.sh", "echo one\n", in: root)
+        let root = try projectFolder(config: #"{"setup": "sh .drakkar/workspace/s.sh", "teardown": "make down"}"#)
+        try write(".drakkar/workspace/s.sh", "echo one\n", in: root)
         let fixture = try await fixture(root: root)
         let first = try #require(fixture.project.workspaceSettings().approvable)
         fixture.project.updatePreferences { $0.approvedCommands = [first] }
         _ = await fixture.save(["teardown": ""])
-        try write(".drakkar/s.sh", "echo two\n", in: root)
+        try write(".drakkar/workspace/s.sh", "echo two\n", in: root)
 
         let settings = fixture.project.workspaceSettings()
-        #expect(!settings.isApproved && settings.changedScripts == [".drakkar/s.sh"])
+        #expect(!settings.isApproved && settings.changedScripts == [".drakkar/workspace/s.sh"])
         let running = try #require(settings.approvable)
         fixture.harness.worktrees.createSetup.withLock {
-            $0 = .needsApproval(command: "sh .drakkar/s.sh", commands: running, origin: .repository)
+            $0 = .needsApproval(command: "sh .drakkar/workspace/s.sh", commands: running, origin: .repository)
         }
         await fixture.project.newWorkspace(agent: .claude)
         #expect(fixture.project.setupApproval != nil)
@@ -1101,7 +1101,7 @@ struct WorkspaceSettingsToolTests {
         try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
     }
 
-    /// A project folder, with `.drakkar/workspace.json` when `config` is given.
+    /// A project folder, with `.drakkar/workspace/workspace.json` when `config` is given.
     private func projectFolder(config: String? = nil) throws -> URL {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-ws-\(UUID().uuidString)", directoryHint: .isDirectory)

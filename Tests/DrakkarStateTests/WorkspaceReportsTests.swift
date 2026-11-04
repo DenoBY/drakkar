@@ -831,7 +831,7 @@ struct WorkspaceReportsTests {
     @Test("A child of several repositories waiting for Run this setup? holds its creator as preparing, with no report")
     func groupWaitsForApproval() async throws {
         let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"])
-        try disk.write(".drakkar/workspace.json", #"{"setup": "true"}"#, in: disk.repo("ivroshe/api"))
+        try disk.write(".drakkar/workspace/workspace.json", #"{"setup": "true"}"#, in: disk.repo("ivroshe/api"))
         await disk.app.start(launchDirectory: nil)
         let root = await disk.open(disk.repo("ivroshe"))
         let creator = try #require(root.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)

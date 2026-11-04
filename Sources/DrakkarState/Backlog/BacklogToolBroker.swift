@@ -4,8 +4,9 @@ import Foundation
 
 /// Answers the backlog tools of Drakkar's MCP server (`BacklogMCPTools`).
 ///
-/// The caller is only the pane named by `X-Drakkar-Agent` (`AppStore.place(ofAgent:)`); an unknown or retired
-/// pane gets an error result. The backlog is that pane's project's (``ProjectStore/rootBacklog``). Taking a
+/// The caller is only the pane named by `X-Drakkar-Agent` (``AppStore/toolCaller(ofAgent:)``); an unknown or retired
+/// pane gets an error result. The backlog is that pane's project's (``ProjectStore/rootBacklog``); the agent of Scratch
+/// names any project on Drakkar's list, open or not, and works in none, so it can't take a task. Taking a
 /// task links it to the caller's workspace, or to its pane in the main checkout; Done from the main checkout
 /// records the HEAD there. Every change is written to disk before the answer. Nothing else runs git (SEC-5).
 @MainActor
@@ -16,33 +17,33 @@ final class BacklogToolBroker {
         self.app = app
     }
 
-    /// Where the calling agent runs.
+    /// Where the calling agent runs, and the backlog it asks about.
     private struct Caller {
-        let project: ProjectStore
-        let workspace: WorkspaceModel
-        let tab: TabModel
-        let pane: PaneModel
+        /// Where a project's agent works; `nil` in Scratch.
+        struct Seat {
+            let workspace: WorkspaceModel
+            let tab: TabModel
+            let pane: PaneModel
+        }
+
+        /// The backlog's project; `nil` while it is closed, for the agent of Scratch.
+        let project: ProjectStore?
+        let projectName: String
+        let root: URL
+        let seat: Seat?
+        let agent: AgentKind
         let backlog: BacklogStore
     }
 
     /// Runs backlog tool `tool` for the agent in pane `agentID`.
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         let unknown = MCPToolResult.error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
-        guard let app, let first = app.place(ofAgent: agentID), first.pane.retirement == nil,
-            let backlog = first.project.rootBacklog
-        else { return unknown }
-        await backlog.load()
-        // Re-check after await: the tab may have closed, or the pane retired or moved, meanwhile.
-        guard let place = app.place(ofAgent: agentID), place.pane.retirement == nil,
-            place.project.rootBacklog === backlog
-        else { return unknown }
-        let caller = Caller(
-            project: place.project,
-            workspace: place.project.workspace(of: place.tab),
-            tab: place.tab,
-            pane: place.pane,
-            backlog: backlog
-        )
+        let caller: Caller
+        switch await findCaller(arguments, agentID: agentID) {
+        case .success(let found?): caller = found
+        case .success(nil): return unknown
+        case .failure(let refusal): return .error(refusal.message)
+        }
         switch tool {
         case BacklogMCPTools.backlogList: return list(arguments, for: caller)
         case BacklogMCPTools.backlogGet: return get(arguments, for: caller)
@@ -51,6 +52,74 @@ final class BacklogToolBroker {
         case BacklogMCPTools.backlogDelete: return await delete(arguments, for: caller)
         default: return .error("Drakkar has no tool \(tool).")
         }
+    }
+
+    private func findCaller(_ arguments: [String: JSONValue], agentID: String) async
+        -> Result<Caller?, ToolProjectRefusal>
+    {
+        guard let app else { return .success(nil) }
+        let named = arguments[BacklogMCPTools.backlogOfKey]
+        switch app.toolCaller(ofAgent: agentID) {
+        case .project:
+            guard named == nil else {
+                return .failure(
+                    ToolProjectRefusal(
+                        message: "You, the agent, work with this project's backlog only: leave out "
+                            + "`\(BacklogMCPTools.backlogOfKey)`. Other projects' backlogs are for Scratch."
+                    )
+                )
+            }
+            return .success(await callerInProject(agentID))
+        case .scratch(let pane):
+            guard let reference = named?.stringValue, !reference.isEmpty else {
+                let message =
+                    "Name the project in `\(BacklogMCPTools.backlogOfKey)`: you, the agent, are in Scratch, away from "
+                    + "projects. \(app.listedProjectsLine)"
+                return .failure(ToolProjectRefusal(message: message))
+            }
+            switch app.listedProject(reference) {
+            case .failure(let refusal): return .failure(refusal)
+            case .success(let project): return .success(await callerInScratch(pane, on: project))
+            }
+        case nil:
+            return .success(nil)
+        }
+    }
+
+    private func callerInProject(_ agentID: String) async -> Caller? {
+        guard let app, let first = app.place(ofAgent: agentID), first.pane.retirement == nil,
+            let backlog = first.project.rootBacklog
+        else { return nil }
+        await backlog.load()
+        // Re-check after await: the tab may have closed, or the pane retired or moved, meanwhile.
+        guard let place = app.place(ofAgent: agentID), place.pane.retirement == nil,
+            place.project.rootBacklog === backlog
+        else { return nil }
+        let seat = Caller.Seat(workspace: place.project.workspace(of: place.tab), tab: place.tab, pane: place.pane)
+        return Caller(
+            project: place.project,
+            projectName: place.project.project.name,
+            root: (place.project.owner ?? place.project).project.root,
+            seat: seat,
+            agent: place.pane.kind,
+            backlog: backlog
+        )
+    }
+
+    private func callerInScratch(_ pane: PaneModel, on project: Project) async -> Caller? {
+        guard let app else { return nil }
+        let backlog = app.backlog(atRoot: project.root)
+        await backlog.load()
+        // Re-check after await: a new session may have replaced the pane meanwhile.
+        guard app.scratch.pane === pane else { return nil }
+        return Caller(
+            project: app.project(at: project.root),
+            projectName: project.name,
+            root: project.root,
+            seat: nil,
+            agent: pane.kind,
+            backlog: backlog
+        )
     }
 
     // MARK: - Reading
@@ -64,7 +133,7 @@ final class BacklogToolBroker {
         let tasks = caller.backlog.tasks.filter(filter.admits).map { json(of: $0, for: caller, withBody: false) }
         return MCPToolResult(
             text: AgentWorkspaceBroker.text(of: [
-                "project": .string(caller.project.project.name), "tasks": .array(tasks),
+                "project": .string(caller.projectName), "tasks": .array(tasks),
             ])
         )
     }
@@ -92,10 +161,9 @@ final class BacklogToolBroker {
         if let commit = task.commit { object["commit"] = .string(commit) }
         switch task.link {
         case .workspace(let workspace)?:
-            let listed = caller.project.workspaces.first { PathKey.normalized($0.path) == workspace.path }
-            object["where"] = .string(
-                listed.map(caller.project.toolName(of:)) ?? URL(filePath: workspace.path).lastPathComponent
-            )
+            let listed = caller.project?.workspaces.first { PathKey.normalized($0.path) == workspace.path }
+            let name = listed.flatMap { caller.project?.toolName(of: $0) }
+            object["where"] = .string(name ?? URL(filePath: workspace.path).lastPathComponent)
             if let branch = workspace.branch { object["branch"] = .string(branch) }
         case .mainSession?:
             object["where"] = .string(ProjectStore.mainToolName)
@@ -114,7 +182,7 @@ final class BacklogToolBroker {
         case .failure(let error): return .error(error.message)
         }
         let projects: [String]
-        switch Self.projects(addition.projects, in: caller.project) {
+        switch Self.projects(addition.projects, for: caller) {
         case .success(let named): projects = named
         case .failure(let refusal): return .error(refusal.message)
         }
@@ -146,18 +214,22 @@ final class BacklogToolBroker {
         guard backlog.task(update.number) != nil else { return .error(Self.message(.noTask(update.number))) }
         var projects: [String]?
         if let asked = update.projects {
-            switch Self.projects(asked, in: caller.project) {
+            switch Self.projects(asked, for: caller) {
             case .success(let named): projects = named
             case .failure(let refusal): return .error(refusal.message)
             }
         }
+        if update.status == .inProgress, caller.seat == nil {
+            return .error(
+                "You, the agent, are in Scratch and work in no project, so a task can't go in progress with you. "
+                    + "An agent in that project can take it."
+            )
+        }
         // Read before any change: the call changes all it asks for or nothing.
-        let head = update.status == .done && caller.workspace.isMain ? await self.head(of: caller) : nil
+        let head = update.status == .done ? await self.head(of: caller) : nil
         // Read after the await: the user may have put the task in Done meanwhile.
         let wasDone = backlog.task(update.number)?.status == .done
-        let link =
-            caller.workspace.isMain
-            ? caller.project.backlogLink(of: caller.pane) : caller.project.backlogLink(of: caller.workspace)
+        let link = self.link(of: caller)
         let change = AgentChange(update: update, projects: projects, link: link, head: head)
         do throws(BacklogError) {
             try backlog.changeAll { backlog, now, listed throws(BacklogError) in
@@ -194,15 +266,25 @@ final class BacklogToolBroker {
 
     /// Tells the user what the caller did to the backlog.
     private func tell(_ change: BacklogNotice.Change, of items: [BacklogNotice.Item], by caller: Caller) {
-        app?.noteBacklog(change, of: items, by: caller.tab, in: caller.project)
+        if let seat = caller.seat, let project = caller.project {
+            app?.noteBacklog(change, of: items, by: seat.tab, in: project)
+        } else {
+            app?.noteBacklogFromScratch(change, of: items, agent: caller.agent, root: caller.root)
+        }
+    }
+
+    /// Where a task the caller takes is linked: its workspace, or its pane in the main checkout.
+    private func link(of caller: Caller) -> BacklogLink? {
+        guard let seat = caller.seat, let project = caller.project else { return nil }
+        return seat.workspace.isMain ? project.backlogLink(of: seat.pane) : project.backlogLink(of: seat.workspace)
     }
 
     /// What `backlog_update` changes, read before the change.
     private struct AgentChange {
         let update: BacklogToolArguments.Update
         let projects: [String]?
-        /// Where the caller works: the task goes in progress there.
-        let link: BacklogLink
+        /// Where the caller works: the task goes in progress there; `nil` in Scratch, which takes none.
+        let link: BacklogLink?
         /// The main checkout's HEAD, for Done there.
         let head: String?
 
@@ -212,7 +294,9 @@ final class BacklogToolBroker {
             guard let current = backlog.task(number) else { throw .noTask(number) }
             if let status = update.status, status != current.status || status == .inProgress {
                 switch status {
-                case .inProgress: try backlog.take(number, link: link, listed: listed)
+                case .inProgress:
+                    guard let link else { throw .notByHand }
+                    try backlog.take(number, link: link, listed: listed)
                 case .done: try backlog.finish(number, commit: head, listed: listed, at: now)
                 case .todo: try backlog.move(number, to: .todo, listed: listed, at: now)
                 }
@@ -225,14 +309,25 @@ final class BacklogToolBroker {
         }
     }
 
-    /// The commit checked out in the caller's copy, `nil` when git cannot tell.
+    /// The commit checked out in the caller's main checkout, `nil` when git cannot tell and anywhere else.
     private func head(of caller: Caller) async -> String? {
-        try? await caller.project.services.git.status(in: caller.workspace.path).head
+        guard let seat = caller.seat, seat.workspace.isMain, let project = caller.project else { return nil }
+        return try? await project.services.git.status(in: seat.workspace.path).head
     }
 
     /// Why the projects a task names cannot be its projects.
     struct ProjectsRefusal: Error {
         let message: String
+    }
+
+    /// The projects `names` names, in the caller's backlog; a closed project can't check them.
+    private static func projects(_ names: [String], for caller: Caller) -> Result<[String], ProjectsRefusal> {
+        guard !names.isEmpty else { return .success([]) }
+        guard let project = caller.project else {
+            let why = "\(caller.projectName) isn't open in Drakkar, so `projects` can't be checked: leave it out."
+            return .failure(ProjectsRefusal(message: why))
+        }
+        return projects(names, in: project)
     }
 
     /// The projects `names` names, as the folder of several repositories spells them; refused in a project of

@@ -7,7 +7,7 @@ extension AppStore {
 
     /// Links the synced files of the calling agent's project into the copy Drakkar's `worktree-create`
     /// hook made or reused for it, and copies the copied files into a new one, from the workspace the copy
-    /// was made from, with that workspace's `.drakkar/`.
+    /// was made from, with that workspace's `.drakkar/workspace/`.
     ///
     /// The lists are the ones new workspaces of the project get, `.worktreeinclude` included, and as there
     /// what git sees of a copied line waiting for Allow stays out; setup, teardown and ports stay with
@@ -28,7 +28,7 @@ extension AppStore {
         let preferences = preferences(for: root)
         let settings = ProjectWorkspaceSettings.read(project: root, preferences: preferences, agents: services.agents)
         do {
-            // An empty list still copies the workspace's `.drakkar/`.
+            // An empty list still copies the workspace's `.drakkar/workspace/`.
             let result = try await services.workspaceFiles.copyIntoAgentCopy(
                 AgentCopyFiles(
                     copy: request.copy,
