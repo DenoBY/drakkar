@@ -92,6 +92,11 @@ enum InboxScenario {
             )
             _ = try run.row(InboxSample.Title.report)
         }
+        try await s.step("Right-click an item: no menu, nor the one of the side panel under the Inbox") {
+            try s.user.rightClick(try run.row(InboxSample.Title.question))
+        } expect: {
+            try s.check(s.ui.menuItems(in: window).isEmpty, "no menu", got: "a menu opened")
+        }
         try await s.step("Press ⌘8 again: back on the project, a dot on the icon") {
             try s.user.press("8", .command, in: window)
         } expect: {

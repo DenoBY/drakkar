@@ -165,6 +165,11 @@ final class InboxScreen: FlippedView, InboxCardActions {
         return "Next run: \(first.0), \(InboxFormat.nextRun(first.1, now: now))."
     }
 
+    // A click nothing here takes would reach what the screen covers: the rows of the side panel, with their menus.
+    override func mouseDown(with event: NSEvent) {}
+
+    override func rightMouseDown(with event: NSEvent) {}
+
     override func layout() {
         super.layout()
         let listWidth = InboxMetrics.listWidth
