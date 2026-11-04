@@ -137,6 +137,12 @@ package final class AppStore {
     @ObservationIgnored let flowChecks: FlowCheckRunner
     /// The agent of the Scratch window, outside every project.
     package let scratch: ScratchStore
+    /// The automations, their runs and when they run.
+    package let automations: AutomationsStore
+    /// The connections automations use.
+    package let connections: ConnectionsStore
+    /// The results of runs, and the tasks automations started.
+    package let inbox: InboxStore
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
@@ -244,9 +250,28 @@ package final class AppStore {
         )
         flowChecks = FlowCheckRunner(git: services.git, commands: services.flowCommands)
         scratch = ScratchStore(services: services)
+        automations = AutomationsStore(
+            services: services.automations,
+            watcher: services.fileWatcher,
+            createFolder: services.createFolder
+        )
+        connections = ConnectionsStore(
+            services: services.automations,
+            adapters: services.adapters,
+            environment: services.environment,
+            watcher: services.fileWatcher
+        )
+        inbox = InboxStore(
+            services: services.automations,
+            watcher: services.fileWatcher,
+            createFolder: services.createFolder
+        )
         flows.app = self
         flowChecks.app = self
         scratch.app = self
+        automations.app = self
+        connections.app = self
+        inbox.app = self
         trash.onPurge = { [weak self] result in self?.notePurge(result) }
         trash.onBatchGone = { [weak self] batch in self?.noteBatchPurgedInBacklogs(batch) }
         connectNoticeCenter()
@@ -359,6 +384,10 @@ package final class AppStore {
         isReady = true
         // Changes made while the windows were restored were not saved yet.
         scheduleSave()
+        // After the windows and settings: a task an automation asked for opens in them.
+        await automations.start()
+        await connections.start()
+        await inbox.start()
     }
 
     /// Stops background work and saves the state, the review notes and the backlogs, before the app quits.
@@ -369,6 +398,9 @@ package final class AppStore {
         sleepKeeper.stop()
         trash.stop()
         flows.stop()
+        automations.stop()
+        connections.stop()
+        inbox.stop()
         await save()
         await reviews?.saveNotes()
         await saveBacklogs()
@@ -436,8 +468,15 @@ package final class AppStore {
     /// holds repositories on its first level is one project of several (``RepositoryState/multiRepo(_:)``).
     ///
     /// An open project is selected instead; a new one goes to `window`, or a new window.
+    ///
+    /// - Parameters:
+    ///   - folder: The folder.
+    ///   - window: Where a project not open yet goes; `nil` for the first window, or a new one.
+    ///   - focus: False for work of its own, such as a task an automation started: nothing comes forward, and the
+    ///     window goes on showing what it shows.
+    /// - Returns: The project's store.
     @discardableResult
-    package func open(_ folder: URL, in window: WindowModel? = nil) async -> ProjectStore {
+    package func open(_ folder: URL, in window: WindowModel? = nil, focus: Bool = true) async -> ProjectStore {
         let root: URL
         do {
             root = try await services.git.repositoryRoot(containing: folder) ?? folder
@@ -446,13 +485,13 @@ package final class AppStore {
         }
         if let existing = project(at: root) {
             noteOpened(root)
-            select(existing)
+            if focus { select(existing) }
             return existing
         }
         let store = ProjectStore(project: Project(root: root), services: services, app: self)
         let target = window ?? windows.first ?? makeWindow(frame: nil)
         target.projects.append(store)
-        target.selectedProjectID = store.id
+        if focus || target.selectedProjectID == nil { target.selectedProjectID = store.id }
         remember(store.project)
         // Taken before the load: a save while it runs, or closing the project, keeps it.
         let layout = takeSavedLayout(for: root)
@@ -943,6 +982,7 @@ package final class AppStore {
     /// Notifies a status that needs it, and rings the dots of an event the user does not see, after a
     /// hook, the registry or the agent's exit changed the pane's.
     func statusChanged(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus) {
+        inbox.noteAgentStatusChanged()
         reportStatus(of: pane, from: before) {
             noteUnseen(of: pane, in: tab, of: project, from: before)
         } notify: { kind in

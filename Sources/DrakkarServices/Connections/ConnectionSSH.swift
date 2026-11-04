@@ -23,19 +23,6 @@ package enum SSHExecError: Error, Sendable, Hashable, CustomStringConvertible {
     }
 }
 
-/// A host's public key, as a user confirms it.
-package struct SSHHostKey: Sendable, Hashable {
-    /// The line `known_hosts` holds.
-    package var line: String
-    /// What the user compares, such as `SHA256:…`.
-    package var fingerprint: String
-
-    package init(line: String, fingerprint: String) {
-        self.line = line
-        self.fingerprint = fingerprint
-    }
-}
-
 /// The file of host keys SSH connections trust: Drakkar's own, not the user's `~/.ssh/known_hosts`.
 ///
 /// Connecting uses `StrictHostKeyChecking=yes`, so a host gets in here only after the user confirmed what it showed.

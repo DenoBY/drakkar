@@ -173,6 +173,7 @@ extension ProjectStore {
     /// - Parameters:
     ///   - parent: The workspace whose agent asks, or the main checkout.
     ///   - requests: One per task.
+    ///   - checksAgentSetting: False when the user asked, so the setting for agents doesn't apply.
     ///   - notifies: Tells the user "claude created N workspaces" unless they look at the asking tab.
     ///   - asker: The tab of the agent that asks, which the notice opens.
     ///   - requester: The agent that asks, kept in the markers: it waits for its children once its turn is over.
@@ -181,12 +182,15 @@ extension ProjectStore {
     package func newChildWorkspaces(
         parent: WorkspaceModel,
         requests: [ChildWorkspaceRequest],
+        checksAgentSetting: Bool = true,
         notifies: Bool = true,
         asker: TabModel? = nil,
         requester: AgentRequester = AgentRequester(),
         observer: ChildCreationObserver? = nil
     ) async -> [ChildWorkspaceResult] {
-        guard app?.settings.agentsCanCreateWorkspaces ?? true else { return requests.map { _ in .failure(.disabled) } }
+        guard !checksAgentSetting || app?.settings.agentsCanCreateWorkspaces ?? true else {
+            return requests.map { _ in .failure(.disabled) }
+        }
         if case .multiRepo = repository {
             let caller = ChildBatchCaller(notifies: notifies, asker: asker, requester: requester, observer: observer)
             return await newGroupChildWorkspaces(parent: parent, requests: requests, caller: caller)

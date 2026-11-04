@@ -1,32 +1,6 @@
 import DrakkarCore
 import Foundation
 
-/// The secret values of one connection, for starting it.
-///
-/// Like ``DrakkarCore/Connection`` it prints and reflects nothing but the names.
-package struct ConnectionSecretSet: Sendable, Hashable {
-    /// The values by secret name.
-    package let values: [String: String]
-
-    package init(values: [String: String]) {
-        self.values = values
-    }
-
-    /// Returns `text` with each value hidden, for text that comes from outside, such as a server's stderr.
-    package func hiding(in text: String) -> String {
-        // Longest first: a value inside another must not leave the rest of the longer one readable.
-        values.values
-            .filter { !$0.isEmpty }
-            .sorted { $0.count > $1.count }
-            .reduce(text) { $0.replacing($1, with: "••••") }
-    }
-}
-
-extension ConnectionSecretSet: CustomStringConvertible, CustomReflectable {
-    package var description: String { "secrets: \(values.keys.sorted().joined(separator: ", "))" }
-    package var customMirror: Mirror { Mirror(self, children: []) }
-}
-
 /// Why a connection cannot be started, in words for the person who can fix it.
 package enum ConnectionRefusal: Error, Sendable, Hashable, CustomStringConvertible {
     case noSuchConnection(String)

@@ -1,0 +1,180 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+extension InboxStore {
+    /// The project a point goes to: the one the user chose, else the item's own.
+    private func root(for item: InboxItem, chosen: URL?) throws(InboxActionError) -> URL {
+        if let chosen { return chosen }
+        guard let path = item.projectPath else { throw .needsProject }
+        return URL(filePath: path, directoryHint: .isDirectory)
+    }
+
+    private func point(_ index: Int, of item: InboxItem) throws(InboxActionError) -> InboxPlanPoint {
+        guard case .report(let plan, _) = item.kind, plan.indices.contains(index) else { throw .noSuchPoint }
+        return plan[index]
+    }
+
+    private func setTaken(_ taken: InboxPlanPoint.Taken?, point index: Int, of id: UUID) {
+        change(id) { stored in
+            guard case .report(var plan, let started) = stored.kind, plan.indices.contains(index) else { return }
+            plan[index].taken = taken
+            stored.kind = .report(plan: plan, startedTasks: started)
+        }
+    }
+
+    /// `Add to Backlog`: a task in the project's backlog; no agent starts.
+    ///
+    /// - Parameters:
+    ///   - id: The report.
+    ///   - index: The point of its plan.
+    ///   - project: The project chosen in the menu; `nil` for the item's own.
+    /// - Throws: `InboxActionError`; `.needsProject` for an item without one, when none was chosen.
+    package func addToBacklog(_ id: UUID, point index: Int, project: URL? = nil) async throws(InboxActionError) {
+        guard let item = item(id), let app else { throw .noSuchPoint }
+        let point = try point(index, of: item)
+        let root = try root(for: item, chosen: project)
+        let backlog = app.backlog(atRoot: root)
+        await backlog.load()
+        do throws(BacklogError) {
+            let task = try backlog.add(title: point.title, body: point.detail ?? "")
+            let taken = InboxPlanPoint.Taken(
+                project: projectName(atPath: root.path(percentEncoded: false)),
+                backlogTask: task.number,
+                projectPath: root.path(percentEncoded: false)
+            )
+            setTaken(taken, point: index, of: id)
+        } catch {
+            throw .refused(reason: "Couldn't add it to the backlog: \(error)")
+        }
+    }
+
+    /// `Undo` of ``addToBacklog(_:point:project:)``: the task goes away and the point can be taken again.
+    ///
+    /// - Throws: `InboxActionError.refused` when a workspace holds the task by now.
+    package func undoAddToBacklog(_ id: UUID, point index: Int) async throws(InboxActionError) {
+        guard let item = item(id), let app else { throw .noSuchPoint }
+        guard let taken = try point(index, of: item).taken, let number = taken.backlogTask,
+            let path = taken.projectPath
+        else { throw .noSuchPoint }
+        let backlog = app.backlog(atRoot: URL(filePath: path, directoryHint: .isDirectory))
+        await backlog.load()
+        do throws(BacklogError) {
+            _ = try backlog.delete(number)
+            setTaken(nil, point: index, of: id)
+        } catch {
+            throw .refused(reason: "Couldn't take it out of the backlog: \(error)")
+        }
+    }
+
+    /// `Start agent`: a workspace with an agent on the point, at once.
+    ///
+    /// The user asked, so neither the limit of tasks nor the setting for agents applies, and a setup not allowed yet
+    /// asks as for any New workspace.
+    ///
+    /// - Parameters:
+    ///   - id: The report.
+    ///   - index: The point of its plan.
+    ///   - project: The project chosen in the menu; `nil` for the item's own.
+    /// - Throws: `InboxActionError`; `.needsProject` for an item without one, when none was chosen.
+    package func startAgent(_ id: UUID, point index: Int, project: URL? = nil) async throws(InboxActionError) {
+        guard let item = item(id), let app else { throw .noSuchPoint }
+        let point = try point(index, of: item)
+        let root = try root(for: item, chosen: project)
+        let store = await app.open(root, focus: false)
+        let prompt = [point.title, point.detail].compactMap(\.self).joined(separator: "\n\n")
+        let result = await store.startTaskWorkspace(title: point.title, prompt: prompt, isUsersOwn: true)
+        switch result {
+        case .success(let child):
+            let taken = InboxPlanPoint.Taken(
+                project: store.project.name,
+                workspace: child.name,
+                workspacePath: child.workspace.path.path(percentEncoded: false),
+                projectPath: store.project.root.path(percentEncoded: false)
+            )
+            setTaken(taken, point: index, of: id)
+            app.noticeCenter.post(
+                .message(
+                    NoticeMessage(.working, title: "Agent started", detail: "\(store.project.name) · \(child.name)")
+                ),
+                category: nil,
+                in: app.appNoticeWindow
+            )
+        case .failure(let failure):
+            throw .refused(reason: failure.message)
+        }
+    }
+
+    /// `Open workspace` of a started task.
+    package func openWorkspace(ofItem id: UUID) {
+        guard let item = item(id), case .started(let task) = item.kind, let path = task.path,
+            let root = item.projectPath
+        else { return }
+        openWorkspace(atPath: path, projectPath: root)
+    }
+
+    /// `Go to workspace` of a point an agent took.
+    package func openWorkspace(ofItem id: UUID, point index: Int) {
+        guard let item = item(id), let taken = try? point(index, of: item).taken, let path = taken.workspacePath,
+            let root = taken.projectPath
+        else { return }
+        openWorkspace(atPath: path, projectPath: root)
+    }
+
+    private func openWorkspace(atPath path: String, projectPath root: String) {
+        let rootURL = URL(filePath: root, directoryHint: .isDirectory)
+        guard let app, let store = app.project(at: rootURL) else { return }
+        app.select(store)
+        store.mode = .workspaces
+        if let workspace = store.workspace(at: URL(filePath: path, directoryHint: .isDirectory)),
+            let tab = store.tab(for: workspace)
+        {
+            store.activate(tab)
+        }
+    }
+}
+
+extension ProjectStore {
+    /// The store whose setup a task may not run: its own, or in a folder of several repositories any repository's.
+    func storeWithSetupNotAllowed() -> ProjectStore? {
+        guard case .multiRepo = repository else { return setupNeedsApproval() ? self : nil }
+        let stores = repository.projects.filter { !$0.isRoot }.compactMap { projectStore(at: $0.path) }
+        return stores.first { $0.setupNeedsApproval() }
+    }
+
+    /// Makes a workspace from the main branch with an agent on `prompt`, with no agent's pane behind it.
+    ///
+    /// Its name comes from `title`; a taken one gets a number, as nobody is there to pick another. In a folder of
+    /// several repositories it takes them all.
+    ///
+    /// - Parameters:
+    ///   - title: What the task is called.
+    ///   - prompt: What the agent is told.
+    ///   - isUsersOwn: The user asked for it, so the setting for agents doesn't apply.
+    /// - Returns: The workspace, or why none was made.
+    func startTaskWorkspace(title: String, prompt: String, isUsersOwn: Bool = false) async -> ChildWorkspaceResult {
+        let base = String(ChildWorkspaceNaming.name(title, task: prompt).prefix(ChildWorkspaceNaming.maxNameLength - 4))
+        let projects = repository.projects.filter { !$0.isRoot }
+            .map { ChildWorkspaceProject(name: $0.name, base: .main) }
+        for attempt in 1...Self.taskNameAttempts {
+            let request = ChildWorkspaceRequest(
+                task: prompt,
+                name: attempt == 1 ? base : "\(base)-\(attempt)",
+                base: .main,
+                projects: projects
+            )
+            let results = await newChildWorkspaces(
+                parent: main,
+                requests: [request],
+                checksAgentSetting: !isUsersOwn,
+                notifies: false
+            )
+            guard let result = results.first else { break }
+            if case .failure(.nameTaken) = result { continue }
+            return result
+        }
+        return .failure(.creation(.unavailable("No free name for a workspace of “\(title)”.")))
+    }
+
+    private static let taskNameAttempts = 20
+}

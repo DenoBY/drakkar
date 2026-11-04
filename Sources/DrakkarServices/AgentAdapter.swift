@@ -53,6 +53,14 @@ package protocol AgentAdapter: Sendable {
     ///   - folder: The folder the run started in.
     ///   - environment: The environment the run had, which can say where the agent keeps its files.
     func removeHeadlessSession(_ sessionID: String, ranIn folder: URL, environment: [String: String]) async
+
+    /// Returns the file where the agent keeps the MCP servers the user set up for it, for Import.
+    ///
+    /// - Parameters:
+    ///   - environment: The environment the agent runs with.
+    ///   - home: The user's home folder.
+    /// - Returns: The path, which may not exist; `nil` for an agent with no such file.
+    func connectionsFile(environment: [String: String], home: URL) -> URL?
 }
 
 extension AgentAdapter {
@@ -61,6 +69,9 @@ extension AgentAdapter {
 
     /// An agent that keeps nothing per session has nothing to remove.
     package func removeHeadlessSession(_ sessionID: String, ranIn folder: URL, environment: [String: String]) async {}
+
+    /// An agent that keeps no servers of the user's has nothing to import.
+    package func connectionsFile(environment: [String: String], home: URL) -> URL? { nil }
 }
 
 /// The agent adapters of a launch, by kind.

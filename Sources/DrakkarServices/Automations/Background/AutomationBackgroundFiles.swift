@@ -1,25 +1,6 @@
 import DrakkarCore
 import Foundation
 
-/// When automations run by their schedule: the setting at the head of Settings › Automations.
-package enum AutomationRunMode: String, Sendable, Hashable, Codable, CaseIterable {
-    /// Also with Drakkar closed, through launchd.
-    case always
-    /// Only while Drakkar runs: the app starts the background program every minute.
-    case whileOpen = "while_open"
-    /// Never by a schedule; `Run now` still works.
-    case off
-
-    /// The name the interface gives it.
-    package var title: String {
-        switch self {
-        case .always: "Always"
-        case .whileOpen: "While Drakkar is open"
-        case .off: "Off"
-        }
-    }
-}
-
 /// What `automation-mode.json` holds, written only by the app.
 struct AutomationModeContents: Codable, Sendable {
     var version = 1
@@ -40,6 +21,12 @@ struct AutomationChangeNotices: Codable, Sendable {
 }
 
 extension AutomationPlaces {
+    /// The versions the app told of itself: the program's file has one writer, and it writes while the app is open
+    /// without telling anybody.
+    var appChangeNotices: AutomationStateFile<AutomationChangeNotices> {
+        AutomationStateFile(url: folder.file("automation-app-change-notices.json"), empty: AutomationChangeNotices())
+    }
+
     var mode: AutomationStateFile<AutomationModeContents> {
         AutomationStateFile(url: folder.file("automation-mode.json"), empty: AutomationModeContents())
     }
@@ -103,6 +90,39 @@ package struct AutomationModeStore: Sendable {
     /// - Throws: `PersistenceError.writeFailed`.
     package func write(_ mode: AutomationRunMode) throws(PersistenceError) {
         try file.update { $0.mode = mode }
+    }
+}
+
+/// Which version of each automation the user was already told changed.
+///
+/// The program writes its own file and banners only while the app is closed; the app writes its own and tells while
+/// it is open.
+package struct AutomationChangeLog: Sendable {
+    private let program: AutomationStateFile<AutomationChangeNotices>
+    private let app: AutomationStateFile<AutomationChangeNotices>
+
+    /// Takes the files in `folder`.
+    package init(folder: AppSupportFolder) {
+        let places = AutomationPlaces(folder: folder)
+        program = places.changeNotices
+        app = places.appChangeNotices
+    }
+
+    /// Whether the app told of `hash` of the automation.
+    package func toldByApp(_ id: UUID, hash: String) -> Bool {
+        app.read()[id] == hash
+    }
+
+    /// Whether the program, which banners only while the app is closed, took note of `hash` of the automation.
+    package func toldByProgram(_ id: UUID, hash: String) -> Bool {
+        program.read()[id] == hash
+    }
+
+    /// Notes that the app told of `hash` of the automation.
+    ///
+    /// - Throws: `PersistenceError.writeFailed`.
+    package func noteToldByApp(_ id: UUID, hash: String) throws(PersistenceError) {
+        try app.update { $0[id] = hash }
     }
 }
 

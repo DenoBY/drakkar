@@ -1,0 +1,801 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Observation
+import os
+
+/// How the `Continue in terminal` session of an item is getting on.
+package enum InboxSessionState: Sendable, Hashable {
+    case noSession
+    /// It waits at its prompt: ending it interrupts nothing.
+    case idle
+    case busy
+    /// Its agent waits for the user's answer, such as a permission.
+    case needsYou
+}
+
+/// The `Continue in terminal` sessions, which live in the Inbox's own panes.
+package protocol InboxSessions: AnyObject {
+    /// How the session of the item is getting on.
+    func state(ofItem id: UUID) -> InboxSessionState
+    /// Ends the session of the item.
+    func end(ofItem id: UUID)
+}
+
+/// Which list the Inbox shows.
+package enum InboxView: Sendable, Hashable {
+    case inbox
+    case archive
+}
+
+/// The chip of the Inbox: which projects' items it lists.
+package enum InboxFilter: Sendable, Hashable {
+    case any
+    /// Items of the project at this root.
+    case project(String)
+    /// Items of automations without a project.
+    case noProject
+}
+
+/// One line of the chip's menu.
+package struct InboxFilterChoice: Sendable, Hashable {
+    package var filter: InboxFilter
+    package var title: String
+    /// How many items of the list it shows.
+    package var count: Int
+}
+
+/// The mark on the rail's button: the most important state, error > needs you > working > done.
+package struct InboxRailDot: Sendable, Hashable {
+    package enum Status: Sendable, Hashable {
+        case error
+        case needsYou
+        case working
+        case done
+    }
+
+    package var status: Status
+    /// The ring of what the user has not looked at yet.
+    package var isUnseen: Bool
+}
+
+/// Why an agent can't go on from an item, and where that leads.
+package struct InboxResumeBlock: Sendable, Hashable {
+    /// The reason, in words for the person.
+    package var reason: String
+    /// The automation that waits for Allow, which ``InboxStore/showAllow(of:)`` opens; `nil` when Allow wouldn't help.
+    package var awaitsAllowOf: UUID?
+
+    package init(reason: String, awaitsAllowOf: UUID? = nil) {
+        self.reason = reason
+        self.awaitsAllowOf = awaitsAllowOf
+    }
+}
+
+/// How an answer or a `Run again` went.
+package enum InboxActionOutcome: Sendable, Hashable {
+    /// It went on its way.
+    case sent
+    /// No agent started, for this reason.
+    case blocked(InboxResumeBlock)
+}
+
+/// What `Continue in terminal` starts the session with.
+package struct InboxContinuation: Sendable, Hashable {
+    package var itemID: UUID
+    package var sessionID: String
+    package var automation: Automation
+    /// The automation's folder, where the session began.
+    package var folder: URL
+}
+
+/// What `Continue in terminal` said.
+package enum InboxContinueOutcome: Sendable, Hashable {
+    case ready(InboxContinuation)
+    /// No agent starts, for this reason.
+    case blocked(InboxResumeBlock)
+}
+
+/// How `Archive` went.
+package enum InboxArchiveOutcome: Sendable, Hashable {
+    case archived
+    /// The session's agent is working: the UI asks, and calls again with `confirmed`.
+    case asksFirst
+}
+
+/// Why taking a point of a plan did nothing.
+package enum InboxActionError: Error, Sendable, Hashable, CustomStringConvertible {
+    case noSuchPoint
+    /// The item has no project: the menu asks for one.
+    case needsProject
+    case refused(reason: String)
+
+    package var description: String {
+        switch self {
+        case .noSuchPoint: "That point of the plan is no longer there."
+        case .needsProject: "Choose a project first."
+        case .refused(let reason): reason
+        }
+    }
+}
+
+/// The results in the Inbox: what the program wrote, what the user did with it, and the tasks automations started.
+///
+/// `inbox/` is the truth; every change goes to its file under the folder's lock, and shows here at once.
+/// Without ``AutomationServices`` it stays empty.
+@Observable
+package final class InboxStore {
+    /// How many tasks of automations go at once; the others wait on their cards.
+    package static let taskLimit = 3
+    /// How long after it was made a click on a banner still counts, or a `Run again` still waits for its run.
+    private static let showRequestLifetime: TimeInterval = 300
+
+    /// Every item, newest first.
+    package internal(set) var items: [InboxItem] = []
+    /// True once the folder is read.
+    package private(set) var isLoaded = false
+    /// The item the screen shows.
+    package internal(set) var selectedID: UUID?
+    /// Which list the screen shows.
+    package private(set) var view = InboxView.inbox
+    /// Which projects' items the list shows.
+    package private(set) var filter = InboxFilter.any
+    /// True while the screen is open; the UI keeps it current through ``screenOpened()`` and ``screenClosed()``.
+    package private(set) var isScreenOpen = false
+    /// What another part of the app wants the screen to show; the UI opens it and calls ``showHandled()``.
+    package private(set) var itemToShow: UUID?
+    /// The answers sent that the program has not taken up yet, by item.
+    package private(set) var pendingAnswers: [UUID: String] = [:]
+    /// The failed items whose `Run again` was asked for: `Running now. A new item lands here when it ends.`
+    package var rerunning: Set<UUID> {
+        Set(rerunAsked.keys)
+    }
+    /// When each `Run again` was asked for; a run of it seen under way goes in ``rerunSeen``.
+    private var rerunAsked: [UUID: Date] = [:]
+    @ObservationIgnored private var rerunSeen: Set<UUID> = []
+
+    /// The sessions of `Continue in terminal`; `nil` counts as none.
+    @ObservationIgnored package weak var sessions: (any InboxSessions)?
+
+    @ObservationIgnored weak var app: AppStore?
+    @ObservationIgnored let services: AutomationServices?
+    @ObservationIgnored private let watcher: any FileWatcher
+    @ObservationIgnored private let createFolder: @Sendable (URL) throws -> Void
+    @ObservationIgnored private var watching: [Task<Void, Never>] = []
+    @ObservationIgnored private var known: Set<UUID> = []
+    @ObservationIgnored private var reads = 0
+    /// Counts the changes made here: a read that started before one is older than what shows.
+    @ObservationIgnored private var localChanges = 0
+    /// Changes on their way to their files, which a read would miss.
+    @ObservationIgnored private var writesUnderWay = 0
+    /// The last of them: each waits for the one before, so the file ends as what shows here.
+    @ObservationIgnored private var lastWrite: Task<Void, Never>?
+    @ObservationIgnored private var isTakingRequests = false
+    @ObservationIgnored private var takeAgain = false
+    /// The tasks waiting for a free place, oldest first, by item.
+    @ObservationIgnored var queue: [UUID] = []
+    @ObservationIgnored private var followScheduled = false
+
+    static let log = Logger(subsystem: "dev.drakkar", category: "inbox")
+
+    /// Creates the store; nothing is read until ``start()``.
+    init(
+        services: AutomationServices?,
+        watcher: any FileWatcher,
+        createFolder: @escaping @Sendable (URL) throws -> Void
+    ) {
+        self.services = services
+        self.watcher = watcher
+        self.createFolder = createFolder
+    }
+
+    var folder: InboxFolder? {
+        services.map { InboxFolder(folder: $0.folder) }
+    }
+
+    // MARK: - Start and stop
+
+    /// Reads the items and the requests left for the app, and starts following both.
+    func start() async {
+        guard let services, watching.isEmpty else { return }
+        await reload()
+        failTasksLeftBehind()
+        startWatching(services)
+        await takeRequests()
+        followStartedTasks()
+    }
+
+    /// Stops following the files.
+    func stop() {
+        watching.forEach { $0.cancel() }
+        watching = []
+    }
+
+    private func startWatching(_ services: AutomationServices) {
+        let inbox = InboxFolder(folder: services.folder).url
+        let requests = AutomationRequestFolder(folder: services.folder).url
+        for folder in [inbox, requests] {
+            do {
+                try createFolder(folder)
+            } catch {
+                Self.log.error("A folder to follow was not made: \(String(describing: error), privacy: .private)")
+            }
+        }
+        let itemEvents = watcher.changes(under: inbox, latency: .seconds(1))
+        watching.append(
+            Task { [weak self] in
+                for await _ in itemEvents { await self?.reload() }
+            }
+        )
+        let requestEvents = watcher.changes(under: requests, latency: .seconds(1))
+        watching.append(
+            Task { [weak self] in
+                for await _ in requestEvents { await self?.takeRequests() }
+            }
+        )
+    }
+
+    /// The app's minute: what no event tells, such as a workspace that went away.
+    func tick() async {
+        await reload()
+        await takeRequests()
+        followStartedTasks()
+    }
+
+    /// Reads the folder again and tells of what is new.
+    package func reload() async {
+        guard let folder else { return }
+        await writesEnded()
+        reads += 1
+        let current = reads
+        let changes = localChanges
+        let read = await readingFiles { folder.all().sorted(by: InboxStore.isNewer) }
+        // Re-check after await: a later read is newer, and a change made meanwhile may not be in this one.
+        guard current == reads else { return }
+        guard changes == localChanges else {
+            await reload()
+            return
+        }
+        let isFirst = !isLoaded
+        let newItems = read.filter { !known.contains($0.id) }
+        known = Set(read.map(\.id))
+        if read != items { items = read }
+        isLoaded = true
+        noteAutomationsChanged()
+        if !isFirst { newItems.forEach(tellOf) }
+        pickVisible()
+    }
+
+    private nonisolated static func isNewer(_ first: InboxItem, than second: InboxItem) -> Bool {
+        first.createdAt == second.createdAt ? first.id.uuidString < second.id.uuidString
+            : first.createdAt > second.createdAt
+    }
+
+    /// Tells of an item that came while the app is open; with the app closed the program posts a banner instead.
+    private func tellOf(_ item: InboxItem) {
+        guard item.archivedAt == nil, let app else { return }
+        var category = NoticeCategory.finished
+        var tone = NoticeMessage.Tone.done
+        var detail = item.title
+        switch item.kind {
+        case .question:
+            category = .needsYou
+            tone = .waiting
+        case .failure(let reason, _):
+            tone = .error
+            detail = reason
+        case .report, .digest:
+            break
+        case .started:
+            // The app wrote it and tells when the workspace is there.
+            return
+        }
+        app.noticeCenter.post(
+            .automation(.inboxItem(item: item.id, automation: item.automationName, title: detail, tone: tone)),
+            category: category,
+            in: app.appNoticeWindow,
+            seen: isScreenOpen
+        )
+    }
+
+    // MARK: - Reading
+
+    /// The item `id`.
+    package func item(_ id: UUID) -> InboxItem? {
+        items.first { $0.id == id }
+    }
+
+    /// The item the screen shows.
+    package var selectedItem: InboxItem? {
+        selectedID.flatMap(item)
+    }
+
+    private func isIn(_ list: InboxView, _ item: InboxItem) -> Bool {
+        (item.archivedAt != nil) == (list == .archive)
+    }
+
+    private func matchesFilter(_ item: InboxItem) -> Bool {
+        switch filter {
+        case .any: true
+        case .project(let root): item.projectPath == root
+        case .noProject: item.projectPath == nil
+        }
+    }
+
+    /// The list the screen shows, newest first.
+    package var visibleItems: [InboxItem] {
+        items.filter { isIn(view, $0) && matchesFilter($0) }
+    }
+
+    /// How many items are in the Inbox, for the number on its segment.
+    package var inboxCount: Int {
+        items.lazy.filter { $0.archivedAt == nil }.count
+    }
+
+    /// The name of the project at `path`: what Welcome lists, else the folder's name.
+    package func projectName(atPath path: String) -> String {
+        let root = URL(filePath: path, directoryHint: .isDirectory)
+        let key = PathKey.normalized(root)
+        return app?.knownProjects.first { PathKey.normalized($0.root) == key }?.name ?? root.lastPathComponent
+    }
+
+    /// True when the chip shows: with one source and no item without a project there is nothing to choose.
+    package var showsFilter: Bool {
+        if filter != .any { return true }
+        let sources = Set(items.filter { isIn(view, $0) }.map(\.projectPath))
+        return sources.count > 1 || sources.contains(nil)
+    }
+
+    /// The chip's menu: `Any`, the projects with their numbers, `No project` last.
+    package var filterChoices: [InboxFilterChoice] {
+        let inView = items.filter { isIn(view, $0) }
+        var choices = [InboxFilterChoice(filter: .any, title: "Any", count: inView.count)]
+        let roots = Set(inView.compactMap(\.projectPath)).sorted { projectName(atPath: $0) < projectName(atPath: $1) }
+        for root in roots {
+            let count = inView.filter { $0.projectPath == root }.count
+            choices.append(InboxFilterChoice(filter: .project(root), title: projectName(atPath: root), count: count))
+        }
+        let without = inView.filter { $0.projectPath == nil }.count
+        choices.append(InboxFilterChoice(filter: .noProject, title: "No project", count: without))
+        return choices
+    }
+
+    /// The projects the menu of an item without a project offers.
+    package var projectChoices: [Project] {
+        app?.knownProjects ?? []
+    }
+
+    /// The tasks a run started, for its report and its row in Runs.
+    package func tasks(startedBy run: UUID) -> [InboxStartedTask] {
+        items.compactMap { item in
+            guard item.taskRequest?.runID == run, case .started(let task) = item.kind else { return nil }
+            return task
+        }
+    }
+
+    /// The mark on the rail's button, `nil` when there is nothing to tell. The UI shows it while the screen is closed.
+    package var railDot: InboxRailDot? {
+        let live = items.filter { $0.archivedAt == nil }
+        let states = live.map { sessions?.state(ofItem: $0.id) ?? .noSession }
+        let failed = live.filter { item in
+            if case .failure = item.kind { return !rerunning.contains(item.id) }
+            return false
+        }
+        if !failed.isEmpty { return InboxRailDot(status: .error, isUnseen: failed.contains { !$0.isSeen }) }
+        if states.contains(.needsYou) { return InboxRailDot(status: .needsYou, isUnseen: false) }
+        let waiting = live.filter { item in
+            switch item.kind {
+            case .question(_, nil): pendingAnswers[item.id] == nil
+            case .started(let task): task.status == .needsYou
+            default: false
+            }
+        }
+        if !waiting.isEmpty { return InboxRailDot(status: .needsYou, isUnseen: waiting.contains { !$0.isSeen }) }
+        let startedWork = live.contains { item in
+            if case .started(let task) = item.kind { return task.status == .working }
+            return false
+        }
+        if app?.automations.running.isEmpty == false || states.contains(.busy) || startedWork {
+            return InboxRailDot(status: .working, isUnseen: false)
+        }
+        let results = live.filter { item in
+            switch item.kind {
+            case .report, .digest: true
+            default: false
+            }
+        }
+        return results.isEmpty ? nil : InboxRailDot(status: .done, isUnseen: results.contains { !$0.isSeen })
+    }
+
+    /// Why an agent can't go on from `item` as things are now, for the card; the actions read the disk again.
+    package func resumeBlock(of item: InboxItem) -> InboxResumeBlock? {
+        guard let entry = app?.automations.entry(id: item.automationID) else { return nil }
+        guard entry.allowRequest != nil else { return nil }
+        return Self.waitsBlock(name: entry.displayName, id: item.automationID)
+    }
+
+    private static func waitsBlock(name: String, id: UUID) -> InboxResumeBlock {
+        InboxResumeBlock(reason: "\(name) changed and waits for Allow, so its agent can't go on.", awaitsAllowOf: id)
+    }
+
+    // MARK: - The screen
+
+    /// The screen opened: what it selects counts as read.
+    package func screenOpened() {
+        isScreenOpen = true
+        pickVisible()
+    }
+
+    /// The screen closed; a session in it goes on.
+    package func screenClosed() {
+        isScreenOpen = false
+    }
+
+    /// Shows the Inbox or the Archive.
+    package func setView(_ newView: InboxView) {
+        view = newView
+        pickVisible()
+    }
+
+    /// Lists the items of `newFilter`.
+    package func setFilter(_ newFilter: InboxFilter) {
+        filter = newFilter
+        pickVisible()
+    }
+
+    /// Keeps the selection in the list, or moves it to the top: what the open screen shows counts as read.
+    private func pickVisible() {
+        guard isScreenOpen else { return }
+        let list = visibleItems
+        if !list.contains(where: { $0.id == selectedID }) { selectedID = list.first?.id }
+        if let selectedID { markSeen(selectedID) }
+    }
+
+    /// Selects a row; a digest that was read leaves for Archive as the selection moves on, with Undo.
+    ///
+    /// - Parameter id: The item.
+    package func select(_ id: UUID?) {
+        let previous = selectedItem
+        selectedID = id
+        if let id { markSeen(id) }
+        if let previous, previous.id != id, case .digest = previous.kind, previous.archivedAt == nil,
+            (sessions?.state(ofItem: previous.id) ?? .noSession) == .noSession
+        {
+            moveToArchive(previous, clearsAnswer: false)
+        }
+    }
+
+    /// Opens the item from a notice or a banner.
+    package func show(_ id: UUID) {
+        filter = .any
+        if let item = item(id) { view = item.archivedAt == nil ? .inbox : .archive }
+        selectedID = id
+        itemToShow = id
+        if isScreenOpen { markSeen(id) }
+        // A banner may name an item written a moment ago.
+        if item(id) == nil { Task { [weak self] in await self?.reload() } }
+    }
+
+    /// The UI opened what ``itemToShow`` asked for.
+    package func showHandled() {
+        itemToShow = nil
+    }
+
+    /// Takes the user to where `block` leads: the automation's Allow.
+    package func showAllow(of block: InboxResumeBlock) {
+        guard let id = block.awaitsAllowOf else { return }
+        app?.automations.show(id, page: .general)
+    }
+
+    /// Takes the user to the Tools of the item's automation, from `Agent wasn't allowed to use …`.
+    package func showTools(of item: InboxItem) {
+        app?.automations.show(item.automationID, page: .tools)
+    }
+
+    /// Marks an item as looked at.
+    package func markSeen(_ id: UUID) {
+        guard let item = item(id), !item.isSeen else { return }
+        change(id) { $0.isSeen = true }
+    }
+
+    // MARK: - Changing an item
+
+    /// Changes an item here at once and in its file, under the folder's lock.
+    func change(_ id: UUID, _ edit: @escaping @Sendable (inout InboxItem) -> Void) {
+        guard let index = items.firstIndex(where: { $0.id == id }), let folder else { return }
+        localChanges += 1
+        writesUnderWay += 1
+        edit(&items[index])
+        let previous = lastWrite
+        lastWrite = Task { [weak self] in
+            await previous?.value
+            do throws(PersistenceError) {
+                try await folder.update(id, edit)
+            } catch {
+                Self.log.error("An Inbox item was not saved: \(String(describing: error), privacy: .private)")
+            }
+            self?.writesUnderWay -= 1
+        }
+    }
+
+    /// Waits until what shows here is in the files.
+    package func writesEnded() async {
+        while writesUnderWay > 0, let lastWrite { await lastWrite.value }
+    }
+
+    /// Adds an item here and writes its file.
+    func add(_ item: InboxItem) {
+        guard let folder else { return }
+        localChanges += 1
+        known.insert(item.id)
+        items.insert(item, at: items.firstIndex { Self.isNewer(item, than: $0) } ?? items.endIndex)
+        do throws(PersistenceError) {
+            try folder.write(item)
+        } catch {
+            Self.log.error("An Inbox item was not written: \(String(describing: error), privacy: .private)")
+        }
+    }
+
+    // MARK: - Archive
+
+    /// `Archive`: a session that works asks first; one at its prompt ends quietly.
+    ///
+    /// - Parameters:
+    ///   - id: The item.
+    ///   - confirmed: The user said to stop the working session.
+    /// - Returns: Whether it went, or the UI has to ask.
+    @discardableResult
+    package func archive(_ id: UUID, confirmed: Bool = false) -> InboxArchiveOutcome {
+        guard let item = item(id) else { return .archived }
+        switch sessions?.state(ofItem: id) ?? .noSession {
+        case .busy where !confirmed, .needsYou where !confirmed:
+            return .asksFirst
+        case .busy, .needsYou, .idle:
+            sessions?.end(ofItem: id)
+        case .noSession:
+            break
+        }
+        moveToArchive(item, clearsAnswer: false)
+        return .archived
+    }
+
+    /// `Not a task`: the question goes to Archive with no agent told; Undo opens it again.
+    package func notATask(_ id: UUID) {
+        guard let item = item(id), case .question(let options, nil) = item.kind else { return }
+        change(id) { $0.kind = .question(options: options, answer: Self.notATaskLabel) }
+        moveToArchive(item, clearsAnswer: true)
+    }
+
+    /// The answer ``notATask(_:)`` leaves on the question.
+    package nonisolated static let notATaskLabel = "Not a task"
+
+    private func moveToArchive(_ item: InboxItem, clearsAnswer: Bool) {
+        let moment = services?.now() ?? Date()
+        change(item.id) { $0.archivedAt = moment }
+        pickVisible()
+        guard let app else { return }
+        app.noticeCenter.post(
+            .automation(.archived(item: item.id, title: item.title, clearsAnswer: clearsAnswer)),
+            category: nil,
+            in: app.appNoticeWindow,
+            actionsLastUntil: app.noticeCenter.now + Notice.actionWindow
+        )
+    }
+
+    /// Undo of Archive: the item is back where it was and selected.
+    ///
+    /// - Parameters:
+    ///   - id: The item.
+    ///   - clearsAnswer: The question opens again, as `Not a task` closed it.
+    package func undoArchive(_ id: UUID, clearsAnswer: Bool = false) {
+        guard let item = item(id), item.archivedAt != nil else { return }
+        change(id) { stored in
+            stored.archivedAt = nil
+            if clearsAnswer, case .question(let options, _) = stored.kind {
+                stored.kind = .question(options: options, answer: nil)
+            }
+        }
+        view = .inbox
+        selectedID = id
+    }
+
+    /// `Restore to Inbox`, from the Archive.
+    package func restore(_ id: UUID) {
+        undoArchive(id)
+    }
+
+    /// True while the Undo of Archive has something to bring back.
+    func canUndoArchive(_ id: UUID) -> Bool {
+        item(id)?.archivedAt != nil
+    }
+
+    // MARK: - Going on from an item
+
+    /// Answers a question: the agent goes on in the background, unless the automation changed.
+    ///
+    /// - Parameters:
+    ///   - id: The question's item.
+    ///   - label: The label picked.
+    /// - Returns: `.blocked` with the reason when no agent starts; the question stays open.
+    package func answer(_ id: UUID, label: String) async -> InboxActionOutcome {
+        guard let services, let item = item(id), case .question(let options, nil) = item.kind,
+            options.contains(where: { $0.label == label }), pendingAnswers[id] == nil
+        else {
+            return .blocked(InboxResumeBlock(reason: "This question can't be answered any more."))
+        }
+        switch await resumeCheck(of: item, services) {
+        case .failure(let block):
+            await app?.automations.refresh()
+            return .blocked(block)
+        case .success:
+            break
+        }
+        // Re-check after await: a second click may have sent it.
+        guard pendingAnswers[id] == nil else { return .sent }
+        pendingAnswers[id] = label
+        do throws(PersistenceError) {
+            try await services.background.answer(id, label: label)
+            return .sent
+        } catch {
+            pendingAnswers[id] = nil
+            return .blocked(InboxResumeBlock(reason: "Your answer did not reach the agent: \(error)"))
+        }
+    }
+
+    /// `Continue in terminal`: says what the session starts with, unless the automation changed.
+    ///
+    /// - Parameter id: The item.
+    /// - Returns: `.blocked` with the reason when no agent may start.
+    package func continueInTerminal(_ id: UUID) async -> InboxContinueOutcome {
+        guard let services, let item = item(id) else {
+            return .blocked(InboxResumeBlock(reason: "This item is gone."))
+        }
+        switch await resumeCheck(of: item, services) {
+        case .failure(let block):
+            await app?.automations.refresh()
+            return .blocked(block)
+        case .success(let ready):
+            return .ready(
+                InboxContinuation(
+                    itemID: id,
+                    sessionID: ready.sessionID,
+                    automation: ready.automation,
+                    folder: ready.folder
+                )
+            )
+        }
+    }
+
+    private struct ReadyResume: Sendable, Hashable {
+        var sessionID: String
+        var automation: Automation
+        var folder: URL
+    }
+
+    private enum ResumeResult {
+        case success(ReadyResume)
+        case failure(InboxResumeBlock)
+    }
+
+    /// Checks on the disk, right before anything starts, that the agent of `item` may go on.
+    private func resumeCheck(of item: InboxItem, _ services: AutomationServices) async -> ResumeResult {
+        let runID = item.runID
+        let folder = services.folder
+        let recorded = await readingFiles { runID.flatMap { AutomationRunStore(folder: folder).find($0)?.sessionID } }
+        guard let session = item.sessionID ?? recorded else {
+            return .failure(InboxResumeBlock(reason: "This run left no session to go on with."))
+        }
+        guard let entry = await services.store.list().first(where: { $0.automation?.id == item.automationID }) else {
+            return .failure(InboxResumeBlock(reason: "\(item.automationName) is gone."))
+        }
+        switch await services.store.check(item.automationID, inFolder: entry.slug) {
+        case .ready(let automation, let folder, _):
+            return .success(ReadyResume(sessionID: session, automation: automation, folder: folder))
+        case .waitsForAllow:
+            return .failure(Self.waitsBlock(name: entry.displayName, id: item.automationID))
+        case .refused(let reason):
+            return .failure(InboxResumeBlock(reason: reason))
+        }
+    }
+
+    /// `Run again` of a failure: a task starts anew, a run of the automation goes as `Run now` does.
+    ///
+    /// - Parameter id: The failed item.
+    /// - Returns: `.blocked` with the reason when nothing starts.
+    package func runAgain(_ id: UUID) async -> InboxActionOutcome {
+        guard let item = item(id), let app else {
+            return .blocked(InboxResumeBlock(reason: "This item is gone."))
+        }
+        if item.taskRequest != nil { return retryTask(item) }
+        do throws(AutomationActionError) {
+            try await app.automations.runNow(item.automationID)
+            rerunAsked[id] = services?.now() ?? Date()
+            return .sent
+        } catch {
+            if case .waitsForAllow(let name) = error {
+                return .blocked(Self.waitsBlock(name: name, id: item.automationID))
+            }
+            return .blocked(InboxResumeBlock(reason: error.description))
+        }
+    }
+
+    // MARK: - Requests the app takes
+
+    /// Reads the requests that are the app's: a task to start, an item to show.
+    ///
+    /// Each is removed as it is taken, and checked: anything with a shell can write that folder.
+    package func takeRequests() async {
+        guard let services else { return }
+        guard !isTakingRequests else {
+            takeAgain = true
+            return
+        }
+        isTakingRequests = true
+        defer { isTakingRequests = false }
+        let folder = AutomationRequestFolder(folder: services.folder)
+        repeat {
+            takeAgain = false
+            let waiting = await readingFiles { folder.pending().filter { !$0.action.isForBackgroundProgram } }
+            for request in waiting {
+                folder.remove(request)
+                switch request.action {
+                case .startTask(let task):
+                    await accept(task)
+                case .showItem(let id):
+                    let age = services.now().timeIntervalSince(request.createdAt)
+                    if age <= Self.showRequestLifetime { _ = showFromBanner(id) }
+                default:
+                    break
+                }
+            }
+        } while takeAgain
+    }
+
+    /// Answers a banner the program posted: its `notice` is an item, or for `X changed` an automation.
+    ///
+    /// - Returns: False when `id` names neither.
+    func showFromBanner(_ id: UUID) -> Bool {
+        if app?.automations.entry(id: id) != nil {
+            app?.automations.show(id, page: .general)
+            return true
+        }
+        guard item(id) != nil || folder?.item(id) != nil else { return false }
+        show(id)
+        return true
+    }
+
+    // MARK: - Agents that go on
+
+    /// The program's records changed: a `Run again` is over once its run came and went, or none came for too long.
+    func noteRunsChanged() {
+        let now = services?.now() ?? Date()
+        for (id, asked) in rerunAsked {
+            let runs = item(id).flatMap { app?.automations.runningRuns(of: $0.automationID) } ?? []
+            if !runs.isEmpty {
+                rerunSeen.insert(id)
+            } else if rerunSeen.contains(id) || now.timeIntervalSince(asked) > Self.showRequestLifetime {
+                rerunAsked[id] = nil
+                rerunSeen.remove(id)
+            }
+        }
+    }
+
+    /// An answer sent is over once the program took it up, or the automation changed and the card says why instead.
+    func noteAutomationsChanged() {
+        let still = pendingAnswers.filter { id, _ in
+            guard let item = item(id), case .question(_, nil) = item.kind else { return false }
+            return resumeBlock(of: item) == nil
+        }
+        if still != pendingAnswers { pendingAnswers = still }
+    }
+
+    /// An agent's status changed: the cards of started tasks follow, once per turn of the main actor.
+    func noteAgentStatusChanged() {
+        guard !followScheduled, services != nil else { return }
+        followScheduled = true
+        Task { [weak self] in
+            self?.followScheduled = false
+            self?.followStartedTasks()
+        }
+    }
+}

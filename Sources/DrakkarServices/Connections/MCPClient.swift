@@ -2,17 +2,6 @@ import DrakkarCore
 import Foundation
 import Synchronization
 
-/// How talking to a connection's MCP server went.
-package enum MCPServerStatus: Sendable, Hashable {
-    case connecting
-    /// `initialize` and `tools/list` worked.
-    case connected(tools: [MCPTool])
-    /// The reason, in words for the user, with secret values hidden.
-    case failed(reason: String)
-    /// An HTTP server answered 401: it wants a login or a key.
-    case needsSignIn
-}
-
 /// Why a step of the conversation with a server ended it.
 enum MCPClientError: Error, Sendable, Hashable {
     case needsSignIn

@@ -16,7 +16,8 @@ package struct AutomationRunStore: Sendable {
     package static let resultName = "result.md"
     private static let reportMarkerName = "reported"
 
-    private let root: URL
+    /// `automation-runs/`, for watching.
+    package let root: URL
 
     /// Takes the folder in `folder`.
     package init(folder: AppSupportFolder) {

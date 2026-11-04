@@ -2,52 +2,6 @@ import DrakkarCore
 import Foundation
 import os
 
-/// One connection as the two files see it.
-package struct ConnectionEntry: Sendable, Hashable {
-    /// How the file differs from what was last allowed.
-    package enum Change: Sendable, Hashable {
-        case added
-        case changed
-        case removed
-    }
-
-    package var name: String
-    /// What `connections.json` holds, `nil` when an edit took it out.
-    package var current: Connection?
-    /// What runs: the last allowed version, `nil` when there is none.
-    package var allowed: Connection?
-
-    /// How it waits for Allow, `nil` when it does not.
-    package var change: Change? {
-        switch (current, allowed) {
-        case (nil, _): .removed
-        case (_, nil): .added
-        case (let current, let allowed): current == allowed ? nil : .changed
-        }
-    }
-}
-
-/// Everything the page shows about connections.
-package struct ConnectionsSnapshot: Sendable, Hashable {
-    /// Every connection of either file, by name.
-    package var entries: [ConnectionEntry]
-    /// Why `connections.json` cannot be read; the entries then show the last allowed config, which keeps working.
-    package var fileProblem: ConnectionConfigError?
-
-    /// The entry named `name`.
-    package func entry(named name: String) -> ConnectionEntry? {
-        entries.first { $0.name == name }
-    }
-}
-
-/// What a form's save left behind.
-package enum ConnectionSaveResult: Sendable, Hashable {
-    /// It runs from now on.
-    case allowed
-    /// The file had changed outside the form or was already waiting, so the save waits for Allow too.
-    case waitsForAllow
-}
-
 /// Why a change to the config was not made.
 package enum ConnectionsConfigError: Error, Sendable, Hashable, CustomStringConvertible {
     case invalidName(String)

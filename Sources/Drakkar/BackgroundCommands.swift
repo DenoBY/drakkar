@@ -157,11 +157,11 @@ enum BackgroundCommands {
         _ = try? await processes.run(ProcessRequest(executable: "/usr/bin/open", arguments: arguments))
     }
 
-    private static var isFromApp: Bool {
+    static var isFromApp: Bool {
         Bundle.main.bundleURL.pathExtension == "app"
     }
 
-    private static var program: String {
+    static var program: String {
         Bundle.main.executableURL?.path(percentEncoded: false) ?? CommandLine.arguments[0]
     }
 

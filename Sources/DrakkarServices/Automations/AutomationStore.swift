@@ -77,6 +77,46 @@ package protocol AutomationStore: AutomationCatalog {
     ///   - id: The automation.
     /// - Throws: `AutomationStoreError.writeFailed`.
     func setEnabled(_ isEnabled: Bool, for id: UUID) async throws(AutomationStoreError)
+
+    /// Lists what the tree shows of a folder: every file, `data/` included, but `automation.json`.
+    ///
+    /// - Parameter slug: The automation's folder.
+    /// - Returns: The files, by path.
+    /// - Throws: `AutomationStoreError.noSuchFolder`.
+    func files(of slug: String) async throws(AutomationStoreError) -> [AutomationFileRow]
+
+    /// Reads one file of a folder, following no link.
+    ///
+    /// - Parameters:
+    ///   - path: Its path in the folder.
+    ///   - slug: The automation's folder.
+    /// - Returns: Its bytes.
+    /// - Throws: `AutomationStoreError.refused` for a path out of the folder, a link, or a file too big to open.
+    func read(_ path: String, in slug: String) async throws(AutomationStoreError) -> Data
+
+    /// Changes a file of `data/`, which needs no Allow.
+    ///
+    /// - Parameters:
+    ///   - data: The new bytes; `nil` moves the file to the Trash.
+    ///   - path: Its path in the folder, starting with `data/`.
+    ///   - slug: The automation's folder.
+    /// - Throws: `AutomationStoreError`.
+    func writeData(_ data: Data?, path: String, in slug: String) async throws(AutomationStoreError)
+
+    /// Moves an automation's folder to the Trash.
+    ///
+    /// Its permission and tick stay, so an Undo brings back what it was; a row that is gone counts for neither.
+    ///
+    /// - Parameter slug: The automation's folder.
+    /// - Returns: What ``restore(_:)`` takes.
+    /// - Throws: `AutomationStoreError`.
+    func delete(_ slug: String) async throws(AutomationStoreError) -> AutomationDeletion
+
+    /// Brings back a deleted automation under the folder name it had.
+    ///
+    /// - Parameter deletion: What ``delete(_:)`` returned.
+    /// - Throws: `AutomationStoreError.refused` when the name is taken or the Trash no longer holds it.
+    func restore(_ deletion: AutomationDeletion) async throws(AutomationStoreError)
 }
 
 /// ``AutomationCatalog`` on the folders in Drakkar's data folder: the background program's view of them.
@@ -351,6 +391,107 @@ package actor FileAutomationStore: AutomationStore {
             try places.ticks.update { $0.set(isEnabled, for: id, at: Date()) }
         } catch {
             throw AutomationStoreError(error)
+        }
+    }
+
+    // MARK: - Files of the tree
+
+    /// The most bytes a form opens of one file.
+    private static let readableByteLimit = 8 << 20
+
+    package func files(of slug: String) throws(AutomationStoreError) -> [AutomationFileRow] {
+        _ = try existing(slug)
+        var rows: [AutomationFileRow] = []
+        Self.collectFiles(in: places.automation(slug), relative: "", into: &rows)
+        return rows.filter { $0.path != Automation.fileName }.sorted { $0.path < $1.path }
+    }
+
+    /// A link is listed with the rest: it is what makes the row broken, and the user has to see it to delete it.
+    private static func collectFiles(in folder: URL, relative: String, into rows: inout [AutomationFileRow]) {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        for name in names where name != ".DS_Store" {
+            let path = relative.isEmpty ? name : "\(relative)/\(name)"
+            let url = folder.appending(path: name, directoryHint: .notDirectory)
+            var info = stat()
+            guard lstat(url.path(percentEncoded: false), &info) == 0 else { continue }
+            if info.st_mode & S_IFMT == S_IFDIR {
+                collectFiles(in: url, relative: path, into: &rows)
+            } else {
+                rows.append(AutomationFileRow(path: path, isExecutable: info.st_mode & S_IXUSR != 0))
+            }
+        }
+    }
+
+    package func read(_ path: String, in slug: String) throws(AutomationStoreError) -> Data {
+        let file = try plainPath(path, in: slug)
+        let data = AutomationRequestFolder.readRegularFile(
+            atPath: file.path(percentEncoded: false),
+            limit: Self.readableByteLimit
+        )
+        guard let data else { throw .refused(reason: "\(path) can't be opened.") }
+        return data
+    }
+
+    package func writeData(_ data: Data?, path: String, in slug: String) throws(AutomationStoreError) {
+        guard path.hasPrefix("\(AutomationHashParts.dataFolder)/") else {
+            throw .refused(reason: "\(path) isn't in \(AutomationHashParts.dataFolder)/.")
+        }
+        _ = try existing(slug)
+        _ = try reader.dataFolder(of: slug)
+        let file = try plainPath(path, in: slug)
+        guard let data else {
+            do {
+                _ = try trash(file)
+            } catch {
+                throw .writeFailed(path: file.path(percentEncoded: false), reason: error.localizedDescription)
+            }
+            return
+        }
+        do throws(PersistenceError) {
+            try JSONFile.write(data, to: file, permissions: Self.plainFile, temporaryFolder: places.root)
+        } catch {
+            throw AutomationStoreError(error)
+        }
+    }
+
+    /// Returns the file `path` of a folder, refusing a path that leaves it or goes through a link.
+    private func plainPath(_ path: String, in slug: String) throws(AutomationStoreError) -> URL {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard !path.isEmpty, !path.hasPrefix("/"), !parts.contains(where: { ["", ".", ".."].contains($0) }) else {
+            throw .refused(reason: "\(path) isn't a path inside the automation's folder.")
+        }
+        var current = places.automation(slug)
+        for part in parts {
+            current = current.appending(path: String(part), directoryHint: .notDirectory)
+            var info = stat()
+            guard lstat(current.path(percentEncoded: false), &info) == 0 else { break }
+            guard info.st_mode & S_IFMT != S_IFLNK else { throw .refused(reason: "\(path) goes through a link.") }
+        }
+        return current
+    }
+
+    // MARK: - Deleting
+
+    package func delete(_ slug: String) throws(AutomationStoreError) -> AutomationDeletion {
+        let row = try existing(slug)
+        let folder = places.automation(slug)
+        do {
+            let trashed = try trash(folder)
+            return AutomationDeletion(slug: slug, name: row.entry.automation?.name ?? slug, trashed: trashed)
+        } catch {
+            throw .writeFailed(path: folder.path(percentEncoded: false), reason: error.localizedDescription)
+        }
+    }
+
+    package func restore(_ deletion: AutomationDeletion) throws(AutomationStoreError) {
+        let target = places.automation(deletion.slug)
+        guard !FileManager.default.fileExists(atPath: target.path(percentEncoded: false)) else {
+            throw .refused(reason: "There is another automation in the folder \(deletion.slug) now.")
+        }
+        do {
+            try FileManager.default.moveItem(at: deletion.trashed, to: target)
+        } catch {
+            throw .refused(reason: "The Trash no longer holds \(deletion.name).")
         }
     }
 }

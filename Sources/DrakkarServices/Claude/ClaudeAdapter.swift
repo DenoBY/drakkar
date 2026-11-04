@@ -53,6 +53,10 @@ package struct ClaudeAdapter: AgentAdapter {
         ClaudeHeadlessRun(locator: locator, runner: runner).stream(request)
     }
 
+    package func connectionsFile(environment: [String: String], home: URL) -> URL? {
+        ClaudeHome.userSettingsFile(environment: environment, home: home)
+    }
+
     package func removeHeadlessSession(_ sessionID: String, ranIn folder: URL, environment: [String: String]) async {
         // The id comes from a record a tool with a shell could change: only a real id may name files here.
         guard UUID(uuidString: sessionID) != nil else { return }

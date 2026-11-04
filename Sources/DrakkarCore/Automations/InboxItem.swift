@@ -8,10 +8,25 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
         package var project: String
         /// The workspace an agent works in, `nil` when the point went to the backlog.
         package var workspace: String?
+        /// The workspace's folder, `nil` when the point went to the backlog.
+        package var workspacePath: String?
+        /// The task's number in the backlog, `nil` when an agent took the point.
+        package var backlogTask: Int?
+        /// Root folder of the project it went to.
+        package var projectPath: String?
 
-        package init(project: String, workspace: String? = nil) {
+        package init(
+            project: String,
+            workspace: String? = nil,
+            workspacePath: String? = nil,
+            backlogTask: Int? = nil,
+            projectPath: String? = nil
+        ) {
             self.project = project
             self.workspace = workspace
+            self.workspacePath = workspacePath
+            self.backlogTask = backlogTask
+            self.projectPath = projectPath
         }
     }
 
@@ -51,12 +66,39 @@ package struct InboxStartedTask: Sendable, Hashable, Codable {
     package var title: String
     /// The workspace, `nil` while the task waits in the queue.
     package var workspace: String?
+    /// The workspace's folder, by which its agent is found; `nil` while the task waits in the queue.
+    package var path: String?
     package var status: Status
 
-    package init(title: String, workspace: String? = nil, status: Status) {
+    package init(title: String, workspace: String? = nil, path: String? = nil, status: Status) {
         self.title = title
         self.workspace = workspace
+        self.path = path
         self.status = status
+    }
+}
+
+/// What an automation asked to start, kept with the task's item so that `Run again` can start it anew.
+package struct InboxTaskRequest: Sendable, Hashable, Codable {
+    package var title: String
+    /// What the workspace's agent is told to do.
+    package var prompt: String
+    /// The run that asked.
+    package var runID: UUID
+    /// Root folder of the project whose setup is not allowed, when that is why the task did not start.
+    package var setupNotAllowedIn: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case title, prompt
+        case runID = "run_id"
+        case setupNotAllowedIn = "setup_not_allowed_in"
+    }
+
+    package init(title: String, prompt: String, runID: UUID, setupNotAllowedIn: String? = nil) {
+        self.title = title
+        self.prompt = prompt
+        self.runID = runID
+        self.setupNotAllowedIn = setupNotAllowedIn
     }
 }
 
@@ -110,6 +152,8 @@ package struct InboxItem: Sendable, Hashable, Codable {
     package var isSeen: Bool
     /// When it went to Archive, `nil` while in the Inbox.
     package var archivedAt: Date?
+    /// The task behind the item, `nil` for an item of a run's own result.
+    package var taskRequest: InboxTaskRequest?
 
     package init(
         id: UUID,
@@ -127,7 +171,8 @@ package struct InboxItem: Sendable, Hashable, Codable {
         durationSeconds: Double? = nil,
         tokens: AutomationTokens? = nil,
         isSeen: Bool = false,
-        archivedAt: Date? = nil
+        archivedAt: Date? = nil,
+        taskRequest: InboxTaskRequest? = nil
     ) {
         self.id = id
         self.automationID = automationID
@@ -145,6 +190,7 @@ package struct InboxItem: Sendable, Hashable, Codable {
         self.tokens = tokens
         self.isSeen = isSeen
         self.archivedAt = archivedAt
+        self.taskRequest = taskRequest
     }
 
     /// One row for each tool the agent lacked, refused ones first, without repeats.
@@ -184,6 +230,7 @@ package struct InboxItem: Sendable, Hashable, Codable {
         case tokens
         case isSeen = "seen"
         case archivedAt = "archived_at"
+        case taskRequest = "task_request"
     }
 
     package init(from decoder: any Decoder) throws {
@@ -204,6 +251,7 @@ package struct InboxItem: Sendable, Hashable, Codable {
         tokens = try container.decodeIfPresent(AutomationTokens.self, forKey: .tokens)
         isSeen = try container.decodeIfPresent(Bool.self, forKey: .isSeen) ?? false
         archivedAt = try container.decodeIfPresent(Date.self, forKey: .archivedAt)
+        taskRequest = try container.decodeIfPresent(InboxTaskRequest.self, forKey: .taskRequest)
     }
 
     private static func decodeKind(from container: KeyedDecodingContainer<CodingKeys>) throws -> Kind {
@@ -272,5 +320,6 @@ package struct InboxItem: Sendable, Hashable, Codable {
         try container.encodeIfPresent(tokens, forKey: .tokens)
         try container.encode(isSeen, forKey: .isSeen)
         try container.encodeIfPresent(archivedAt, forKey: .archivedAt)
+        try container.encodeIfPresent(taskRequest, forKey: .taskRequest)
     }
 }

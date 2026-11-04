@@ -183,3 +183,14 @@ struct AutomationPlaces: Sendable {
         AutomationStateFile(url: folder.file("automation-schedule.json"), empty: AutomationScheduleTimes())
     }
 }
+
+extension AutomationStoreError {
+    init(_ error: PersistenceError) {
+        switch error {
+        case .readFailed(let path, let reason), .writeFailed(let path, let reason), .invalidData(let path, let reason):
+            self = .writeFailed(path: path, reason: reason)
+        case .unsupportedVersion(let path, let version):
+            self = .writeFailed(path: path, reason: "written by a newer Drakkar, version \(version)")
+        }
+    }
+}

@@ -1,0 +1,676 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Observation
+import os
+
+/// Why something asked of an automation was not done, in words for the person.
+package enum AutomationActionError: Error, Sendable, Hashable, CustomStringConvertible {
+    case noSuchAutomation
+    /// It changed and neither version runs until Allow.
+    case waitsForAllow(name: String)
+    /// A run of it is under way, which a rename or a delete would break.
+    case running(name: String)
+    case refused(reason: String)
+
+    package var description: String {
+        switch self {
+        case .noSuchAutomation: "There's no such automation any more."
+        case .waitsForAllow(let name): "\(name) changed and waits for Allow."
+        case .running(let name): "\(name) is running. Stop it first."
+        case .refused(let reason): reason
+        }
+    }
+}
+
+/// What the tick of a row shows and does.
+package enum AutomationTick: Sendable, Hashable {
+    case on
+    case off
+    /// Inactive: nothing runs until Allow, and the mark says what the tick was.
+    case waiting(wasOn: Bool)
+    /// Inactive: `automation.json` can't be read, so there is nothing to tick.
+    case unavailable
+}
+
+extension AutomationEntry {
+    /// The tick of the row.
+    package var tick: AutomationTick {
+        guard automation != nil else { return .unavailable }
+        if case .waitsForAllow = status { return .waiting(wasOn: isEnabled) }
+        return isEnabled ? .on : .off
+    }
+
+    /// What the yellow block shows, `nil` when nothing waits.
+    package var allowRequest: AutomationAllowRequest? {
+        if case .waitsForAllow(let request) = status { return request }
+        return nil
+    }
+
+    /// True when the version on disk is the one allowed.
+    package var isRunnable: Bool {
+        if case .runnable = status { return true }
+        return false
+    }
+
+    /// The reason a row stays as it is and Allow would not help, `nil` for one that can run or be allowed.
+    package var brokenReason: String? {
+        if case .broken(let reason) = status { return reason }
+        return nil
+    }
+
+    /// The name the row goes by.
+    package var displayName: String {
+        automation?.name ?? slug
+    }
+}
+
+/// The automations as the app sees them, and the one place that changes them.
+///
+/// Reads the folders and the background program's files, and asks the program for what only it does through
+/// ``AutomationBackgroundControl``. Without ``AutomationServices`` it stays empty and refuses every change.
+@Observable
+package final class AutomationsStore {
+    /// How often the app wakes for what no file event tells: `While Drakkar is open`, a retry of the job.
+    package static let tickInterval = Duration.seconds(60)
+    /// The name of `drakkar.start_task` among an automation's tools.
+    package static let startTaskTool = AutomationInboxTools.startTaskName
+
+    /// Every folder under `automations/`, in byte order of the folders' names.
+    package private(set) var entries: [AutomationEntry] = []
+    /// True once the folders are read.
+    package private(set) var isLoaded = false
+    /// The runs under way, newest first: the program's records say so.
+    package private(set) var running: [AutomationRun] = []
+    /// When automations run by their schedule.
+    package private(set) var mode = AutomationRunMode.always
+    /// True when macOS refused the job with no copy in the way: `Turned off in Login Items`.
+    package private(set) var isTurnedOffInLoginItems = false
+    /// Why the job could not be put in order, `nil` while nothing is wrong.
+    package private(set) var jobProblem: String?
+    /// What another part of the app wants the Settings page to show; the UI opens it and calls ``showHandled()``.
+    package private(set) var automationToShow: AutomationShowRequest?
+
+    @ObservationIgnored weak var app: AppStore?
+    @ObservationIgnored let services: AutomationServices?
+    @ObservationIgnored private let watcher: any FileWatcher
+    @ObservationIgnored private let createFolder: @Sendable (URL) throws -> Void
+    @ObservationIgnored private var watching: [Task<Void, Never>] = []
+    @ObservationIgnored private var refreshes = 0
+    @ObservationIgnored private var runReads = 0
+    /// Whether the job was last put in order for automations with ticks; `nil` before the first time.
+    @ObservationIgnored private var jobHadTicks: Bool?
+    /// True when the job's last outcome asks to try again at the next tick.
+    @ObservationIgnored private var jobWantsRetry = false
+    @ObservationIgnored private var isSyncingJob = false
+    @ObservationIgnored private var needsJobSync = false
+    /// The version of each automation already told of in this launch.
+    @ObservationIgnored private var toldChanges: [UUID: String] = [:]
+
+    private static let log = Logger(subsystem: "dev.drakkar", category: "automations")
+
+    /// Creates the store; nothing is read until ``start()``.
+    init(
+        services: AutomationServices?,
+        watcher: any FileWatcher,
+        createFolder: @escaping @Sendable (URL) throws -> Void
+    ) {
+        self.services = services
+        self.watcher = watcher
+        self.createFolder = createFolder
+    }
+
+    // MARK: - Reading
+
+    /// The row of `slug`.
+    package func entry(slug: String) -> AutomationEntry? {
+        entries.first { $0.slug == slug }
+    }
+
+    /// The row of the automation `id`.
+    package func entry(id: UUID) -> AutomationEntry? {
+        entries.first { $0.automation?.id == id }
+    }
+
+    /// True when any automation has its tick.
+    package var hasTicks: Bool {
+        entries.contains(where: \.isEnabled)
+    }
+
+    /// The run of the automation under way, newest first; the first one is what `Stop` stops.
+    package func runningRuns(of id: UUID) -> [AutomationRun] {
+        running.filter { $0.automationID == id }
+    }
+
+    /// True while `Run now` does something: the version on disk is allowed and no run of it is under way.
+    package func canRunNow(_ entry: AutomationEntry) -> Bool {
+        guard entry.isRunnable, let id = entry.automation?.id else { return false }
+        return runningRuns(of: id).isEmpty
+    }
+
+    /// Returns an automation's records, newest first.
+    package func runs(of id: UUID) async -> [AutomationRun] {
+        guard let folder = services?.folder else { return [] }
+        return await readingFiles { AutomationRunStore(folder: folder).runs(of: id) }
+    }
+
+    /// Returns what a run printed so far.
+    package func output(of run: AutomationRun) async -> Data {
+        guard let folder = services?.folder else { return Data() }
+        let file = AutomationRunStore(folder: folder).outputFile(of: run)
+        return await readingFiles { (try? Data(contentsOf: file)) ?? Data() }
+    }
+
+    /// Streams what a run under way prints, from its first byte; the stream ends when the record goes.
+    package func outputChunks(of run: AutomationRun) -> AsyncThrowingStream<Data, any Error> {
+        guard let folder = services?.folder else { return AsyncThrowingStream { $0.finish() } }
+        let appends = watcher.appends(to: AutomationRunStore(folder: folder).outputFile(of: run), from: 0)
+        return AsyncThrowingStream { continuation in
+            let reading = Task {
+                do {
+                    for try await append in appends {
+                        if case .appended(let data, _) = append { continuation.yield(data) }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in reading.cancel() }
+        }
+    }
+
+    /// Returns a run's result, `nil` when it has none.
+    package func result(of run: AutomationRun) async -> String? {
+        guard let folder = services?.folder else { return nil }
+        let file = AutomationRunStore(folder: folder).resultFile(of: run)
+        return await readingFiles { try? String(contentsOf: file, encoding: .utf8) }
+    }
+
+    /// Lists the files of an automation's folder for the tree, `automation.json` left out.
+    ///
+    /// - Throws: `AutomationActionError`.
+    package func files(of slug: String) async throws(AutomationActionError) -> [AutomationFileRow] {
+        guard let store = services?.store else { throw .noSuchAutomation }
+        do throws(AutomationStoreError) {
+            return try await store.files(of: slug)
+        } catch {
+            throw .refused(reason: error.description)
+        }
+    }
+
+    /// Reads a file of an automation's folder.
+    ///
+    /// - Throws: `AutomationActionError`.
+    package func read(_ path: String, in slug: String) async throws(AutomationActionError) -> Data {
+        guard let store = services?.store else { throw .noSuchAutomation }
+        do throws(AutomationStoreError) {
+            return try await store.read(path, in: slug)
+        } catch {
+            throw .refused(reason: error.description)
+        }
+    }
+
+    // MARK: - Start and stop
+
+    /// Reads the folders and the program's files, puts the job in order, and starts following them.
+    func start() async {
+        guard let services, watching.isEmpty else { return }
+        let folder = services.folder
+        mode = await readingFiles { AutomationModeStore(folder: folder).read() }
+        await refresh()
+        await refreshRuns()
+        startWatching(services)
+        // What was missed while Drakkar was closed runs now.
+        await startProgramIfOpen()
+    }
+
+    /// Stops following the files; runs under way go on in the background program.
+    func stop() {
+        watching.forEach { $0.cancel() }
+        watching = []
+    }
+
+    private func startWatching(_ services: AutomationServices) {
+        let changes = services.store.changes()
+        watching.append(
+            Task { [weak self] in
+                for await _ in changes { await self?.refresh() }
+            }
+        )
+        let runsFolder = AutomationRunStore(folder: services.folder).root
+        do {
+            try createFolder(runsFolder)
+        } catch {
+            Self.log.error("The runs' folder was not made: \(String(describing: error), privacy: .private)")
+        }
+        let events = watcher.changes(under: runsFolder, latency: .seconds(1))
+        watching.append(
+            Task { [weak self] in
+                for await batch in events
+                where batch.contains(where: { $0.path.hasSuffix("/\(AutomationRun.fileName)") }) {
+                    await self?.refreshRuns()
+                }
+            }
+        )
+        watching.append(
+            Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: Self.tickInterval)
+                    await self?.tick()
+                }
+            }
+        )
+    }
+
+    /// Reads the folders again, tells of what changed and puts the job in order if the ticks say so.
+    package func refresh() async {
+        guard let services else { return }
+        refreshes += 1
+        let current = refreshes
+        let read = await services.store.list()
+        // Re-check after await: a later read is newer.
+        guard current == refreshes else { return }
+        entries = read
+        let isFirst = !isLoaded
+        isLoaded = true
+        await tellOfChanges(in: read, isFirstRead: isFirst, services: services)
+        app?.inbox.noteAutomationsChanged()
+        if jobHadTicks != hasTicks { await syncJob() }
+    }
+
+    /// Reads the runs under way again.
+    package func refreshRuns() async {
+        guard let folder = services?.folder else { return }
+        runReads += 1
+        let current = runReads
+        let read = await readingFiles {
+            AutomationRunStore(folder: folder).running().sorted { $0.startedAt > $1.startedAt }
+        }
+        guard current == runReads else { return }
+        if read != running { running = read }
+        app?.inbox.noteRunsChanged()
+    }
+
+    /// The app's minute: reads what no file event tells, retries the job, starts the program while `whileOpen`.
+    package func tick() async {
+        await refresh()
+        await refreshRuns()
+        if jobWantsRetry { await syncJob() }
+        await startProgramIfOpen()
+        await app?.inbox.tick()
+    }
+
+    private func startProgramIfOpen() async {
+        guard mode == .whileOpen, hasTicks, let services else { return }
+        await services.background.startProgram()
+    }
+
+    // MARK: - The job and the mode
+
+    private func launchState(_ services: AutomationServices) -> AutomationLaunchState {
+        AutomationLaunchState(
+            mode: mode,
+            hasTicks: hasTicks,
+            isFromApp: services.isFromApp,
+            usesStandardFolder: services.usesStandardFolder
+        )
+    }
+
+    /// Brings launchd to what the mode and the ticks ask, one call at a time.
+    private func syncJob() async {
+        guard let services else { return }
+        needsJobSync = true
+        guard !isSyncingJob else { return }
+        isSyncingJob = true
+        defer { isSyncingJob = false }
+        while needsJobSync {
+            needsJobSync = false
+            let state = launchState(services)
+            jobHadTicks = state.hasTicks
+            note(await services.launchAgent.sync(state))
+        }
+    }
+
+    private func note(_ outcome: AutomationLaunchOutcome) {
+        switch outcome {
+        case .installed, .removed, .leftAlone:
+            jobWantsRetry = false
+            isTurnedOffInLoginItems = false
+            jobProblem = nil
+        case .retryLater:
+            jobWantsRetry = true
+            isTurnedOffInLoginItems = false
+            jobProblem = nil
+        case .turnedOff:
+            // Tried again at each tick: the row goes as soon as the user turns the item back on.
+            jobWantsRetry = true
+            isTurnedOffInLoginItems = true
+            jobProblem = nil
+        case .failed(let reason):
+            jobWantsRetry = false
+            isTurnedOffInLoginItems = false
+            jobProblem = reason
+        }
+    }
+
+    /// Changes when automations run: `Off` stops what runs, then the job.
+    ///
+    /// - Throws: `AutomationActionError.refused` when the choice could not be saved.
+    package func setMode(_ newMode: AutomationRunMode) async throws(AutomationActionError) {
+        guard let services else { throw .noSuchAutomation }
+        var state = launchState(services)
+        state.mode = newMode
+        do throws(PersistenceError) {
+            let outcome = try await services.background.setMode(newMode, state: state)
+            mode = newMode
+            jobHadTicks = state.hasTicks
+            note(outcome)
+        } catch {
+            throw .refused(reason: "Couldn't save: \(error)")
+        }
+        await startProgramIfOpen()
+    }
+
+    // MARK: - Runs
+
+    /// `Run now` of an automation; a schedule, a tick or a mode doesn't matter.
+    ///
+    /// - Throws: `AutomationActionError.waitsForAllow` while it waits: nothing runs.
+    package func runNow(_ id: UUID) async throws(AutomationActionError) {
+        guard let services else { throw .noSuchAutomation }
+        let entry = await currentEntry(id: id, services)
+        guard let entry else { throw .noSuchAutomation }
+        // The folder is read again: Allow is about what is on disk now.
+        switch await services.store.check(id, inFolder: entry.slug) {
+        case .ready:
+            break
+        case .waitsForAllow:
+            await refresh()
+            throw .waitsForAllow(name: entry.displayName)
+        case .refused(let reason):
+            throw .refused(reason: reason)
+        }
+        do throws(PersistenceError) {
+            try await services.background.runNow(id)
+        } catch {
+            throw .refused(reason: "Couldn't ask for the run: \(error)")
+        }
+    }
+
+    /// Stops one run; its schedule and tick stay.
+    ///
+    /// - Throws: `AutomationActionError.refused` when the request could not be written.
+    package func stop(_ run: UUID) throws(AutomationActionError) {
+        guard let services else { throw .noSuchAutomation }
+        do throws(PersistenceError) {
+            try services.background.stop(run)
+        } catch {
+            throw .refused(reason: "Couldn't stop it: \(error)")
+        }
+    }
+
+    /// `Stop all`: every run under way; the schedules go on, which `Off` stops.
+    ///
+    /// - Throws: `AutomationActionError.refused` when the request could not be written.
+    package func stopAll() throws(AutomationActionError) {
+        guard let services else { throw .noSuchAutomation }
+        let count = running.count
+        do throws(PersistenceError) {
+            try services.background.stopAll()
+        } catch {
+            throw .refused(reason: "Couldn't stop them: \(error)")
+        }
+        app?.noticeCenter.post(
+            .message(
+                NoticeMessage(
+                    .error,
+                    title: count == 1 ? "Stopped 1 run" : "Stopped \(count) runs",
+                    detail: "To stop runs on schedule, set Run automations to Off in Settings."
+                )
+            ),
+            category: nil,
+            in: app?.appNoticeWindow
+        )
+    }
+
+    private func currentEntry(id: UUID, _ services: AutomationServices) async -> AutomationEntry? {
+        if let entry = entry(id: id) { return entry }
+        return await services.store.list().first { $0.automation?.id == id }
+    }
+
+    // MARK: - Changing
+
+    /// The next free `Untitled`, for `+ Add`.
+    package var newAutomationName: String {
+        let taken = Set(entries.map { $0.displayName.lowercased() })
+        guard taken.contains("untitled") else { return "Untitled" }
+        var number = 2
+        while taken.contains("untitled \(number)") { number += 1 }
+        return "Untitled \(number)"
+    }
+
+    /// Why `name` can't be an automation's, `nil` when it can.
+    ///
+    /// - Parameters:
+    ///   - name: The name asked for.
+    ///   - slug: The row being renamed, whose own name doesn't count as taken.
+    package func nameProblem(_ name: String, renaming slug: String? = nil) -> String? {
+        let wanted = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wanted.isEmpty else { return "An automation needs a name." }
+        let isTaken = entries.contains {
+            $0.slug != slug && $0.displayName.caseInsensitiveCompare(wanted) == .orderedSame
+        }
+        return isTaken ? "Couldn't save: there's already an automation \(wanted)." : nil
+    }
+
+    /// Creates an automation from the form: allowed at once, without its tick.
+    ///
+    /// - Parameters:
+    ///   - automation: Its settings.
+    ///   - prompt: The text of `PROMPT.md`.
+    /// - Returns: The new row.
+    /// - Throws: `AutomationActionError`.
+    @discardableResult
+    package func create(_ automation: Automation, prompt: String = "") async throws(AutomationActionError)
+        -> AutomationEntry
+    {
+        guard let store = services?.store else { throw .noSuchAutomation }
+        if let problem = nameProblem(automation.name) { throw .refused(reason: problem) }
+        do throws(AutomationStoreError) {
+            let entry = try await store.create(automation, prompt: prompt)
+            await refresh()
+            return entry
+        } catch {
+            throw .refused(reason: error.description)
+        }
+    }
+
+    /// Saves a form's change; the permission stays only if the folder on disk was what the form showed.
+    ///
+    /// - Parameters:
+    ///   - slug: The automation's folder.
+    ///   - shown: ``AutomationEntry/hash`` of the row the form showed.
+    ///   - edits: The changes, in order.
+    /// - Returns: The row after the change.
+    /// - Throws: `AutomationActionError`.
+    @discardableResult
+    package func edit(
+        _ slug: String,
+        shown: String?,
+        edits: [AutomationFolderEdit]
+    ) async throws(AutomationActionError) -> AutomationEntry {
+        guard let services else { throw .noSuchAutomation }
+        do throws(AutomationStoreError) {
+            let entry = try await services.store.edit(slug, shown: shown, edits: edits)
+            // The user's own save: its version is no news to them, even if it keeps waiting.
+            if let id = entry.automation?.id, let request = entry.allowRequest {
+                await noteTold(id, hash: request.hash, services: services)
+            }
+            await refresh()
+            return entry
+        } catch {
+            throw .refused(reason: error.description)
+        }
+    }
+
+    /// Renames an automation; its folder stays where it is, so nothing under way loses it.
+    ///
+    /// - Throws: `AutomationActionError`, with why the name can't be taken.
+    package func rename(_ slug: String, to name: String) async throws(AutomationActionError) {
+        guard let entry = entry(slug: slug), var automation = entry.automation else { throw .noSuchAutomation }
+        if let problem = nameProblem(name, renaming: slug) { throw .refused(reason: problem) }
+        automation.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        try await edit(slug, shown: entry.hash, edits: [.settings(automation)])
+    }
+
+    /// Allows the version the user was shown, if it is still the one on disk.
+    ///
+    /// - Parameters:
+    ///   - slug: The automation's folder.
+    ///   - shown: ``AutomationAllowRequest/hash`` of what the user saw.
+    /// - Throws: `AutomationActionError`; a folder changed since says to look again.
+    package func allow(_ slug: String, shown: String) async throws(AutomationActionError) {
+        guard let store = services?.store else { throw .noSuchAutomation }
+        do throws(AutomationStoreError) {
+            try await store.allow(slug, shown: shown)
+        } catch {
+            await refresh()
+            throw .refused(reason: error.description)
+        }
+        await refresh()
+    }
+
+    /// Sets the tick of a row; a row that waits for Allow keeps it.
+    ///
+    /// - Parameters:
+    ///   - isEnabled: Whether the schedule runs it.
+    ///   - slug: The automation's folder.
+    /// - Throws: `AutomationActionError.waitsForAllow` while it waits.
+    package func setEnabled(_ isEnabled: Bool, slug: String) async throws(AutomationActionError) {
+        guard let services else { throw .noSuchAutomation }
+        guard let entry = entry(slug: slug), let id = entry.automation?.id else { throw .noSuchAutomation }
+        if entry.allowRequest != nil { throw .waitsForAllow(name: entry.displayName) }
+        do throws(AutomationStoreError) {
+            try await services.store.setEnabled(isEnabled, for: id)
+        } catch {
+            throw .refused(reason: error.description)
+        }
+        await refresh()
+    }
+
+    /// Changes a file of `data/`, which needs no Allow.
+    ///
+    /// - Parameters:
+    ///   - data: The new bytes; `nil` moves the file to the Trash.
+    ///   - path: Its path in the folder, starting with `data/`.
+    ///   - slug: The automation's folder.
+    /// - Throws: `AutomationActionError`.
+    package func writeData(_ data: Data?, path: String, in slug: String) async throws(AutomationActionError) {
+        guard let store = services?.store else { throw .noSuchAutomation }
+        do throws(AutomationStoreError) {
+            try await store.writeData(data, path: path, in: slug)
+        } catch {
+            throw .refused(reason: error.description)
+        }
+    }
+
+    /// Moves an automation to the Trash, offering Undo.
+    ///
+    /// - Parameter slug: The automation's folder.
+    /// - Throws: `AutomationActionError.running` while a run of it is under way.
+    package func delete(_ slug: String) async throws(AutomationActionError) {
+        guard let services else { throw .noSuchAutomation }
+        guard let entry = entry(slug: slug) else { throw .noSuchAutomation }
+        if let id = entry.automation?.id, !runningRuns(of: id).isEmpty {
+            throw .running(name: entry.displayName)
+        }
+        do throws(AutomationStoreError) {
+            let deletion = try await services.store.delete(slug)
+            await refresh()
+            let until = (app?.noticeCenter.now ?? .now) + Notice.actionWindow
+            app?.noticeCenter.post(
+                .automation(.deleted(deletion)),
+                category: nil,
+                in: .settings,
+                actionsLastUntil: until
+            )
+        } catch {
+            throw .refused(reason: error.description)
+        }
+    }
+
+    /// Undo of ``delete(_:)``.
+    ///
+    /// - Throws: `AutomationActionError.refused` when its folder name is taken or the Trash no longer holds it.
+    package func undoDelete(_ deletion: AutomationDeletion) async throws(AutomationActionError) {
+        guard let store = services?.store else { throw .noSuchAutomation }
+        do throws(AutomationStoreError) {
+            try await store.restore(deletion)
+        } catch {
+            throw .refused(reason: error.description)
+        }
+        await refresh()
+    }
+
+    // MARK: - Showing
+
+    /// `1 running`: opens the newest run under way in its automation's Runs.
+    package func showRunning() {
+        guard let run = running.first else { return }
+        show(run.automationID, page: .runs(run.id))
+    }
+
+    /// Asks the UI to open the automation on the Settings page.
+    package func show(_ id: UUID, page: AutomationShowRequest.Page = .general) {
+        automationToShow = AutomationShowRequest(automation: id, page: page)
+    }
+
+    /// The UI opened what ``automationToShow`` asked for.
+    package func showHandled() {
+        automationToShow = nil
+    }
+
+    // MARK: - Telling of changes
+
+    /// Tells once of each version that waits for Allow; the program tells while the app is closed.
+    private func tellOfChanges(
+        in read: [AutomationEntry],
+        isFirstRead: Bool,
+        services: AutomationServices
+    ) async {
+        let log = AutomationChangeLog(folder: services.folder)
+        for entry in read {
+            guard let id = entry.automation?.id, let request = entry.allowRequest, toldChanges[id] != request.hash
+            else { continue }
+            let hash = request.hash
+            toldChanges[id] = hash
+            let wasTold = await readingFiles {
+                log.toldByApp(id, hash: hash) || (isFirstRead && log.toldByProgram(id, hash: hash))
+            }
+            if wasTold { continue }
+            await noteTold(id, hash: hash, services: services)
+            app?.noticeCenter.post(
+                .automation(.changed(automation: id, name: entry.displayName)),
+                category: .needsYou,
+                in: app?.appNoticeWindow
+            )
+        }
+    }
+
+    private func noteTold(_ id: UUID, hash: String, services: AutomationServices) async {
+        toldChanges[id] = hash
+        let log = AutomationChangeLog(folder: services.folder)
+        let failure: PersistenceError? = await readingFiles {
+            do throws(PersistenceError) {
+                try log.noteToldByApp(id, hash: hash)
+                return nil
+            } catch {
+                return error
+            }
+        }
+        if let failure {
+            Self.log.error("A change's note was not saved: \(String(describing: failure), privacy: .private)")
+        }
+    }
+}

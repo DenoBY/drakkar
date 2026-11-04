@@ -1,32 +1,6 @@
 import DrakkarCore
 import Foundation
 
-/// A server from another program's settings, in the form Drakkar keeps it.
-///
-/// Its settings hold `${NAME}`, and the values that were written in place wait in ``secrets`` until the user
-/// imports it. It prints and reflects nothing but the name.
-package struct ImportedConnection: Sendable, Hashable {
-    package let connection: Connection
-    package let secrets: ConnectionSecretSet
-}
-
-extension ImportedConnection: CustomStringConvertible, CustomReflectable {
-    package var description: String { connection.description }
-    package var customMirror: Mirror { Mirror(self, children: []) }
-}
-
-/// What a settings file offers to import.
-package struct ConnectionImport: Sendable, Hashable {
-    /// A server that can't come over, with the reason.
-    package struct Skipped: Sendable, Hashable {
-        package var name: String
-        package var reason: String
-    }
-
-    package var connections: [ImportedConnection]
-    package var skipped: [Skipped]
-}
-
 /// Reads `mcpServers` from another program's settings, in the format ``DrakkarCore/Connection`` pastes; it only reads.
 ///
 /// Every value in `env` and `headers` that has no `${NAME}` moves out, since nothing tells a token from a setting

@@ -1,4 +1,3 @@
-import DrakkarCore
 import Foundation
 
 /// One line of what Allow shows as running.
@@ -150,6 +149,39 @@ package enum AutomationFolderEdit: Sendable, Hashable {
     case delete(path: String)
 }
 
+/// One file of an automation's folder, as the tree lists it.
+package struct AutomationFileRow: Sendable, Hashable {
+    /// Its path in the folder.
+    package var path: String
+    package var isExecutable: Bool
+
+    package init(path: String, isExecutable: Bool) {
+        self.path = path
+        self.isExecutable = isExecutable
+    }
+
+    /// True for a file of `data/`, which runs write to and Allow does not cover.
+    package var isData: Bool {
+        path.hasPrefix("\(AutomationHashParts.dataFolder)/")
+    }
+}
+
+/// An automation moved to the Trash, to bring back.
+package struct AutomationDeletion: Sendable, Hashable {
+    /// The folder it had.
+    package var slug: String
+    /// The name it went by.
+    package var name: String
+    /// Where the Trash holds it.
+    package var trashed: URL
+
+    package init(slug: String, name: String, trashed: URL) {
+        self.slug = slug
+        self.name = name
+        self.trashed = trashed
+    }
+}
+
 /// Why a change to an automation was not made.
 package enum AutomationStoreError: Error, Sendable, Hashable, CustomStringConvertible {
     case noSuchFolder(slug: String)
@@ -168,15 +200,6 @@ package enum AutomationStoreError: Error, Sendable, Hashable, CustomStringConver
         case .changedSince(let slug): "\(slug) changed since you looked at it. Look again."
         case .cannotAllow(let reason), .refused(let reason): reason
         case .writeFailed(let path, let reason): "\(path) can't be written: \(reason)"
-        }
-    }
-
-    init(_ error: PersistenceError) {
-        switch error {
-        case .readFailed(let path, let reason), .writeFailed(let path, let reason), .invalidData(let path, let reason):
-            self = .writeFailed(path: path, reason: reason)
-        case .unsupportedVersion(let path, let version):
-            self = .writeFailed(path: path, reason: "written by a newer Drakkar, version \(version)")
         }
     }
 }
