@@ -50,13 +50,14 @@ package struct AutomationHashParts: Sendable, Hashable {
 
     /// Takes the folder's listing.
     ///
-    /// - Parameter listing: Every file and link in the folder. Below `data/` only links matter: they are
-    ///   refused all over the folder, while the content there is not checked.
+    /// - Parameter listing: Every file and link in the folder. Nothing below `data/` is checked, links too: a
+    ///   script's virtual environment lives there, and permissions already stop the agent going through a link.
+    ///   Finder writes `.DS_Store` by itself, so it neither runs nor waits for Allow.
     /// - Throws: `AutomationFolderRefusal` for the first link or special file by path.
     package init(listing: [AutomationFolderEntry]) throws(AutomationFolderRefusal) {
         let sorted = listing.sorted { Array($0.path.utf8).lexicographicallyPrecedes(Array($1.path.utf8)) }
         var files: [File] = []
-        for entry in sorted {
+        for entry in sorted where !Self.isUnchecked(entry.path) {
             switch entry.kind {
             case .symlink:
                 throw AutomationFolderRefusal(
@@ -69,11 +70,14 @@ package struct AutomationHashParts: Sendable, Hashable {
                     description: "\(entry.path) is neither a file nor a folder, so it can't stay in the folder."
                 )
             case .file(let executable, let digest):
-                guard !entry.path.hasPrefix("\(Self.dataFolder)/") else { continue }
                 files.append(File(path: entry.path, executable: executable, digest: digest))
             }
         }
         self.files = files
+    }
+
+    private static func isUnchecked(_ path: String) -> Bool {
+        path.hasPrefix("\(dataFolder)/") || path == ".DS_Store" || path.hasSuffix("/.DS_Store")
     }
 
     /// The exact text the user allows; its SHA-256 is the folder's hash.

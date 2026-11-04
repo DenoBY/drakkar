@@ -78,9 +78,20 @@ struct AutomationHashPartsTests {
         }
     }
 
-    @Test("A link anywhere gives a refusal with the reason")
+    @Test("Links in data/ are not checked; Finder's .DS_Store does not change the text")
+    func unchecked() throws {
+        let base = try Self.text(Self.folder)
+        let venv = AutomationFolderEntry(path: "data/venv/bin/python", kind: .symlink)
+        #expect(try Self.text(Self.folder + [venv]) == base)
+        for path in [".DS_Store", "skills/hello/.DS_Store"] {
+            #expect(try Self.text(Self.folder + [Self.file(path)]) == base, "\(path)")
+        }
+        #expect(try Self.text(Self.folder + [Self.file("x.DS_Store")]) != base)
+    }
+
+    @Test("A link anywhere else gives a refusal with the reason")
     func symlink() throws {
-        for path in ["scripts/link", "PROMPT.md", "data", "data/link"] {
+        for path in ["scripts/link", "PROMPT.md", "data"] {
             let link = AutomationFolderEntry(path: path, kind: .symlink)
             let refusal = try #require(Self.refusal(Self.folder + [link]), "\(path)")
             #expect(refusal.path == path)
