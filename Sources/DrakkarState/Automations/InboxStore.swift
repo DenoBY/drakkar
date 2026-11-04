@@ -449,13 +449,14 @@ package final class InboxStore {
         if app?.automations.running.isEmpty == false || states.contains(.busy) || startedWork {
             return InboxRailDot(status: .working, isUnseen: false)
         }
-        let results = live.filter { item in
+        // A result read asks nothing more of the user, so only an unread one marks the button.
+        let hasUnread = live.contains { item in
             switch item.kind {
-            case .report, .digest: true
+            case .report, .digest: !item.isSeen
             default: false
             }
         }
-        return results.isEmpty ? nil : InboxRailDot(status: .done, isUnseen: results.contains { !$0.isSeen })
+        return hasUnread ? InboxRailDot(status: .done, isUnseen: true) : nil
     }
 
     /// Why an agent can't go on from `item` as things are now, for the card; the actions read the disk again.

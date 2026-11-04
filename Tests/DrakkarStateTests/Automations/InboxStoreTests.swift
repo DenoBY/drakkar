@@ -593,7 +593,7 @@ struct InboxStoreTests {
         await fixture.inbox.reload()
         #expect(fixture.inbox.railDot == InboxRailDot(status: .done, isUnseen: true))
         fixture.inbox.markSeen(report.id)
-        #expect(fixture.inbox.railDot == InboxRailDot(status: .done, isUnseen: false))
+        #expect(fixture.inbox.railDot == nil)
 
         let (_, run) = try await fixture.taskAutomation()
         await fixture.automations.refreshRuns()
