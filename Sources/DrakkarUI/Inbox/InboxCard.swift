@@ -68,6 +68,7 @@ final class InboxCardView: FlippedView {
             self?.superview?.needsLayout = true
             self?.onHeightChange?()
         }
+        body.onSettled = { [weak self] in self?.alphaValue = 1 }
     }
 
     @available(*, unavailable)
@@ -85,6 +86,7 @@ final class InboxCardView: FlippedView {
     func show(_ content: InboxCardContent) {
         guard content != shown else { return }
         shown = content
+        alphaValue = 1
         subviews.forEach { $0.removeFromSuperview() }
         blocks = []
         build(content)
@@ -103,7 +105,8 @@ final class InboxCardView: FlippedView {
 
     private func addBody(_ text: String) {
         guard !text.isEmpty else { return }
-        body.show(markdown: text)
+        // Until the page tells its height the rows under it would stand over the text and then jump.
+        if body.show(markdown: text) { alphaValue = 0 }
         add(body, gap: 0, width: InboxMetrics.textWidth) { [body] _ in body.contentHeight }
     }
 
@@ -372,11 +375,15 @@ final class InboxCardView: FlippedView {
 
     // MARK: - Layout
 
+    private func columnWidth(in width: CGFloat) -> CGFloat {
+        min(width - InboxMetrics.cardSide * 2, InboxMetrics.textWidth)
+    }
+
     /// The height of the card at `width`.
     func contentHeight(width: CGFloat) -> CGFloat {
         typealias Dims = InboxMetrics
         var y = Dims.cardTop
-        let inner = width - Dims.cardSide * 2
+        let inner = columnWidth(in: width)
         for block in blocks {
             y += block.gap + block.height(min(inner, block.width ?? inner))
         }
@@ -387,12 +394,13 @@ final class InboxCardView: FlippedView {
         super.layout()
         typealias Dims = InboxMetrics
         var y = Dims.cardTop
-        let inner = bounds.width - Dims.cardSide * 2
+        let inner = columnWidth(in: bounds.width)
+        let left = ((bounds.width - inner) / 2).rounded()
         for block in blocks {
             y += block.gap
             let width = min(inner, block.width ?? inner)
             let height = block.height(width)
-            block.view.frame = NSRect(x: Dims.cardSide, y: y, width: width, height: height)
+            block.view.frame = NSRect(x: left, y: y, width: width, height: height)
             y += height
         }
     }
@@ -408,6 +416,8 @@ final class InboxBodyView: FlippedView, MarkdownPreviewOwner {
     private var text = ""
     private var measuring: Task<Void, Never>?
     var onHeightChange: (() -> Void)?
+    /// Told when the page has its height, or never will.
+    var onSettled: (() -> Void)?
 
     /// How long the page has to load before its height is asked again.
     private static let loadPoll = Duration.milliseconds(30)
@@ -426,7 +436,11 @@ final class InboxBodyView: FlippedView, MarkdownPreviewOwner {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(markdown: String) {
+    /// Shows `markdown`; the same text again leaves the page as it is, with no reload to see.
+    ///
+    /// - Returns: True when the page takes a new text.
+    func show(markdown: String) -> Bool {
+        guard markdown != text else { return false }
         text = markdown
         preview.show(
             MarkdownHTML.render(markdown, at: MarkdownLocation(path: "item.md")),
@@ -434,6 +448,7 @@ final class InboxBodyView: FlippedView, MarkdownPreviewOwner {
             line: nil
         )
         measure()
+        return true
     }
 
     private func measure() {
@@ -449,13 +464,23 @@ final class InboxBodyView: FlippedView, MarkdownPreviewOwner {
             }
             // The page takes the text on a turn of its own, after the call that gave it.
             try? await Task.sleep(for: Self.loadPoll)
-            let script = "return Math.ceil(document.getElementById('md-root').getBoundingClientRect().bottom);"
-            guard let value = await preview.evaluate(script, [:]) as? NSNumber, !Task.isCancelled else { return }
-            let height = CGFloat(truncating: value)
-            if height != contentHeight {
-                contentHeight = height
-                onHeightChange?()
+            // Measured after the fonts: they change where lines wrap. The card scrolls, so the page never does.
+            let script = """
+                document.documentElement.style.overflow = 'hidden';
+                document.body.style.overflow = 'hidden';
+                await document.fonts.ready;
+                return Math.ceil(document.getElementById('md-root').getBoundingClientRect().bottom);
+                """
+            let value = await preview.evaluate(script, [:]) as? NSNumber
+            guard !Task.isCancelled else { return }
+            if let value {
+                let height = CGFloat(truncating: value)
+                if height != contentHeight {
+                    contentHeight = height
+                    onHeightChange?()
+                }
             }
+            onSettled?()
         }
     }
 

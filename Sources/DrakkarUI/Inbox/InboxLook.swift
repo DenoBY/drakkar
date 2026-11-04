@@ -18,7 +18,8 @@ enum InboxMetrics {
     static let cardTop = DesignTokens.Space.s16
     static let cardSide = Scale.length(20)
     static let cardTitleGap = DesignTokens.Space.s10
-    static let textWidth = Scale.length(620)
+    /// The card's column: narrower than a wide window, so lines stay readable, and centred in it.
+    static let textWidth = Scale.length(720)
     static let boxGap = DesignTokens.Space.s16
     static let boxInset = DesignTokens.Space.s4
     static let boxRadius = DesignTokens.Radius.md

@@ -47,12 +47,6 @@ enum AutomationsMetrics {
     static let toolRowHeight = Scale.length(21)
     static let groupRowHeight = Scale.length(23)
     static let toolNameWidth = Scale.length(170)
-    static let warnInsets = EdgeInsets(
-        top: Scale.length(7),
-        leading: Scale.length(10),
-        bottom: Scale.length(7),
-        trailing: Scale.length(10)
-    )
     static let chipInsets = EdgeInsets(top: 0, leading: Scale.length(5), bottom: 0, trailing: Scale.length(5))
     static let emptyTextWidth = Scale.length(400)
     static let runHeadPadding = Scale.length(14)
