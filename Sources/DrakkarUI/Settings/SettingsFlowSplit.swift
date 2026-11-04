@@ -1,5 +1,4 @@
 import AppKit
-import DrakkarState
 import SwiftUI
 
 /// The fields of a line over the tabs and the editor, with the border between them that drags.
@@ -7,7 +6,10 @@ import SwiftUI
 /// The fields are as tall as they are until the border is dragged, and scroll on their own when they
 /// don't fit; a double click puts the border back.
 struct FlowFieldsSplit<Fields: View, Note: View, Part: View>: View {
-    var state: FlowsPageState
+    /// The height the border was dragged to, kept by the page; `nil` for the default.
+    @Binding var height: Double?
+    /// The height before the border is dragged; `nil` for as tall as the fields are.
+    var defaultHeight: CGFloat?
     @ViewBuilder var fields: Fields
     /// What stays in sight under the fields, however they scroll.
     @ViewBuilder var note: Note
@@ -20,7 +22,7 @@ struct FlowFieldsSplit<Fields: View, Note: View, Part: View>: View {
 
     var body: some View {
         FlowFieldsLayout(
-            stored: state.fieldsHeight.map { CGFloat($0) },
+            stored: height.map { CGFloat($0) } ?? defaultHeight,
             limits: FlowsSettingsMetrics.fieldsLimits,
             edgeThickness: Metrics.resizeHandleThickness
         ) {
@@ -43,11 +45,11 @@ struct FlowFieldsSplit<Fields: View, Note: View, Part: View>: View {
             FlowFieldsEdge {
                 dragStart = shownHeight
             } drag: { distance in
-                state.fieldsHeight = Double(
+                height = Double(
                     FlowsSettingsMetrics.fieldsLimits.height(stored: dragStart - distance, natural: 0, in: available)
                 )
             } reset: {
-                state.fieldsHeight = nil
+                height = nil
             }
             .accessibilityHidden(true)
         }

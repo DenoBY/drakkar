@@ -14,6 +14,21 @@ struct ClaudeHeadlessStreamTests {
         return parser.finish(exitStatus: exitStatus, errorOutput: Data(errorOutput.utf8))
     }
 
+    @Test("A line of the output reads for a person: what the agent said and called, a script's line as it is")
+    func readableLines() {
+        let read = { (line: String) in ClaudeStreamParser.readableLines(of: Data(line.utf8)) }
+        #expect(read("2 new messages") == ["2 new messages"])
+        #expect(read(#"{"type":"system","subtype":"init","session_id":"\#(session)"}"#).isEmpty)
+        #expect(read(#"{"type":"result","subtype":"success","is_error":false}"#).isEmpty)
+        let parts = { (part: String) in #"{"type":"assistant","message":{"content":[\#(part)]}}"# }
+        #expect(read(parts(#"{"type":"text","text":"One\nTwo"}"#)) == ["One", "Two"])
+        #expect(
+            read(parts(#"{"type":"tool_use","name":"Skill","input":{"skill":"notes"}}"#)) == ["⏺ Loading skill notes"]
+        )
+        #expect(read(parts(#"{"type":"tool_use","name":"mcp__logs__search","input":{}}"#)) == ["⏺ logs.search"])
+        #expect(read(#"{"not":"ours"}"#) == [#"{"not":"ours"}"#])
+    }
+
     @Test("is_error with subtype success is a failure, its text the reason, even when claude exits 0")
     func errorInSuccess() {
         let result = parse([

@@ -57,7 +57,22 @@ package final class AppScreens {
 
     /// Applies terminal settings and shortcuts as they change.
     package func start() {
-        loops = [ObservationLoop { [weak self] in self?.applySettings() }]
+        loops = [
+            ObservationLoop { [weak self] in self?.applySettings() },
+            ObservationLoop { [weak self] in self?.showAutomationIfAsked() },
+        ]
+    }
+
+    /// Opens Settings › Automations on what another part of the app asks to show.
+    private func showAutomationIfAsked() {
+        guard let request = store.automations.automationToShow else { return }
+        // Not during the pass that reads it: opening the window reads and changes more.
+        Task { [weak self] in
+            guard let self, store.automations.automationToShow == request else { return }
+            store.automations.showHandled()
+            settingsModel.automationsPage.show(request, in: store.automations)
+            openSettings(page: SettingsPage.automations.rawValue)
+        }
     }
 
     // MARK: - Settings

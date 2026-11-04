@@ -32,6 +32,7 @@ enum Scenarios {
         ("flow-sets", FlowSetsScenario.scenario),
         ("inbox", InboxScenario.scenario),
         ("connections-settings", ConnectionsSettingsScenario.scenario),
+        ("automations-settings", AutomationsSettingsScenario.scenario),
         ("second-launch", SecondLaunchScenario.scenario),
         ("welcome-recent", WelcomeRecentScenario.scenario),
         ("files-editor", FilesEditorScenario.scenario),

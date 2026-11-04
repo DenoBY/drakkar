@@ -43,6 +43,7 @@ enum SettingsKey: String, CaseIterable {
     case notifyNeedsYou, notifyFinished, notifyProject, notifyTerminal, notifyGit, notifyApp, dock
     case flowList, flowProjects, flowLines
     case connectionList
+    case automationMode, automationList
     case worktrees, branchTypes, deleteBranch, agentWorkspaces, fetch, review
     case languageServers
     case layout
@@ -217,6 +218,24 @@ enum SettingsKey: String, CaseIterable {
                 words: [
                     "Add connection", "MCP server", "SSH", "Secret", "Keychain", "Import from", "mcpServers", "JSON",
                     "config", "Change secret", "Test connection", "Allow", "tools", "fingerprint", "token", "key",
+                ]
+            )
+        case .automationMode:
+            row(
+                .automations,
+                nil,
+                "Run automations",
+                words: ["Always", "While Drakkar is open", "Off", "schedule", "background", "Login Items", "closed"]
+            )
+        case .automationList:
+            row(
+                .automations,
+                nil,
+                "Add",
+                words: [
+                    "automation", "prompt", "skill", "schedule", "cron", "Run now", "Stop all", "Run first",
+                    "Run after",
+                    "Show in Inbox", "if missed", "Project", "Tools", "Runs", "Allow", "agent", "model", "data",
                 ]
             )
         case .worktrees:

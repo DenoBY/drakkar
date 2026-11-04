@@ -12,6 +12,8 @@ package enum AutomationNotice: Sendable, Hashable {
     case archived(item: UUID, title: String, clearsAnswer: Bool)
     /// An automation went to the Trash; `Undo` brings it back.
     case deleted(AutomationDeletion)
+    /// Files or a skill of an automation went to the Trash; `Undo` brings them back.
+    case filesDeleted(AutomationFilesDeletion)
     /// A connection was deleted; `Undo` brings it back, and the automations it stopped go on.
     case connectionDeleted(name: String, stopped: [String])
 
@@ -22,6 +24,7 @@ package enum AutomationNotice: Sendable, Hashable {
         case .inboxItem(_, let automation, let title, _): (automation, title)
         case .archived(_, let title, _): ("Archived", title)
         case .deleted(let deletion): ("Deleted \(deletion.name)", "Its folder went to the Trash.")
+        case .filesDeleted(let deletion): ("Deleted \(deletion.name)", deletion.detail)
         case .connectionDeleted(let name, let stopped):
             ("Deleted \(name)", stopped.isEmpty ? nil : "\(stopped.joined(separator: ", ")) stopped.")
         }
@@ -31,8 +34,27 @@ package enum AutomationNotice: Sendable, Hashable {
     var awaitsReaction: Bool {
         switch self {
         case .changed, .inboxItem: true
-        case .archived, .deleted, .connectionDeleted: false
+        case .archived, .deleted, .filesDeleted, .connectionDeleted: false
         }
+    }
+}
+
+/// Files or a skill deleted from an automation's page, with what brings them back.
+package struct AutomationFilesDeletion: Sendable, Hashable {
+    /// The automation's folder.
+    package var slug: String
+    /// The file or the skill, as the notice names it.
+    package var name: String
+    /// What the notice says under the name.
+    package var detail: String
+    /// The changes that put everything back.
+    package var restoring: [AutomationFolderEdit]
+
+    package init(slug: String, name: String, detail: String, restoring: [AutomationFolderEdit]) {
+        self.slug = slug
+        self.name = name
+        self.detail = detail
+        self.restoring = restoring
     }
 }
 

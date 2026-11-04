@@ -63,7 +63,6 @@ package final class WindowCoordinator {
             project.openInbox()
             inbox.showHandled()
         }
-        if store.automations.automationToShow != nil { hooks.openSettings?(InboxScreen.automationsPage) }
     }
 
     /// The project window in front, if any.

@@ -208,6 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             path: FileFlowStore.folderName,
             directoryHint: .isDirectory
         )
+        screens.settingsModel.automationsFolder = folder.url.appending(path: "automations", directoryHint: .isDirectory)
         hooks.openSettings = { [weak screens] page in screens?.openSettings(page: page) }
         hooks.showFlow = { [weak screens] flow, line in
             screens?.openSettings(page: SettingsPage.flows.rawValue, flow: (flow, line))

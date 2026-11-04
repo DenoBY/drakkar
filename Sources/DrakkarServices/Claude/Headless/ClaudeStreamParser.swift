@@ -24,6 +24,24 @@ struct ClaudeStreamParser: Sendable {
     private var refusals: [String] = []
     private var ending: Ending?
 
+    /// Returns what a line of a run's output says for a person: what the agent said and called, or a line of a
+    /// script as it is.
+    static func readableLines(of line: Data) -> [String] {
+        guard let object = try? JSONDecoder().decode(JSONValue.self, from: line), object["type"] != nil else {
+            return [line.lossyUTF8]
+        }
+        var parser = ClaudeStreamParser()
+        return parser.read(line: line).flatMap { event -> [String] in
+            switch event {
+            case .text(let text): text.components(separatedBy: "\n")
+            case .toolUse("Skill", let detail?): ["⏺ Loading skill \(detail)"]
+            case .toolUse(let name, let detail): ["⏺ \(name)\(detail.map { "  \($0)" } ?? "")"]
+            case .toolRefused(let name): ["  ⎿ \(name) refused"]
+            case .started, .output, .finished: []
+            }
+        }
+    }
+
     /// Reads a piece of stdout, in which lines and characters can be cut anywhere.
     ///
     /// - Parameter chunk: The bytes as they came.

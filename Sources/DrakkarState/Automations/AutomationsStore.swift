@@ -90,6 +90,8 @@ package final class AutomationsStore {
     package private(set) var jobProblem: String?
     /// What another part of the app wants the Settings page to show; the UI opens it and calls ``showHandled()``.
     package private(set) var automationToShow: AutomationShowRequest?
+    /// Moves whenever a run's record may have changed: a run can start and end between two reads of ``running``.
+    package private(set) var runsRevision = 0
 
     @ObservationIgnored weak var app: AppStore?
     @ObservationIgnored let services: AutomationServices?
@@ -185,6 +187,16 @@ package final class AutomationsStore {
         guard let folder = services?.folder else { return nil }
         let file = AutomationRunStore(folder: folder).resultFile(of: run)
         return await readingFiles { try? String(contentsOf: file, encoding: .utf8) }
+    }
+
+    /// Returns what a whole line of a run's output says for a person.
+    ///
+    /// - Parameters:
+    ///   - line: The line, without its line break.
+    ///   - agent: The agent of the run.
+    /// - Returns: The lines to show, none for what only the program reads.
+    package func readableLines(of line: Data, agent: AgentKind) -> [String] {
+        app?.services.adapters[agent]?.readableHeadlessLines(of: line) ?? [String(bytes: line, encoding: .utf8) ?? ""]
     }
 
     /// Lists the files of an automation's folder for the tree, `automation.json` left out.
@@ -289,6 +301,7 @@ package final class AutomationsStore {
         }
         guard current == runReads else { return }
         if read != running { running = read }
+        runsRevision += 1
         app?.inbox.noteRunsChanged()
     }
 
@@ -430,7 +443,7 @@ package final class AutomationsStore {
                 )
             ),
             category: nil,
-            in: app?.appNoticeWindow
+            in: app?.isSettingsInFront == true ? .settings : app?.appNoticeWindow
         )
     }
 
@@ -457,11 +470,11 @@ package final class AutomationsStore {
     ///   - slug: The row being renamed, whose own name doesn't count as taken.
     package func nameProblem(_ name: String, renaming slug: String? = nil) -> String? {
         let wanted = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !wanted.isEmpty else { return "An automation needs a name." }
+        guard !wanted.isEmpty else { return "Couldn’t save: the name is empty" }
         let isTaken = entries.contains {
             $0.slug != slug && $0.displayName.caseInsensitiveCompare(wanted) == .orderedSame
         }
-        return isTaken ? "Couldn't save: there's already an automation \(wanted)." : nil
+        return isTaken ? "Couldn’t save: there is already an automation named \(wanted)" : nil
     }
 
     /// Creates an automation from the form: allowed at once, without its tick.
@@ -613,6 +626,52 @@ package final class AutomationsStore {
         await refresh()
     }
 
+    /// Moves files of an automation to the Trash, offering Undo.
+    ///
+    /// - Parameters:
+    ///   - deletion: What goes and what brings it back.
+    ///   - edits: The changes that delete it.
+    /// - Throws: `AutomationActionError`.
+    package func delete(
+        _ deletion: AutomationFilesDeletion,
+        edits: [AutomationFolderEdit]
+    ) async throws(AutomationActionError) {
+        try await apply(edits, in: deletion.slug)
+        let until = (app?.noticeCenter.now ?? .now) + Notice.actionWindow
+        app?.noticeCenter.post(
+            .automation(.filesDeleted(deletion)),
+            category: nil,
+            in: .settings,
+            actionsLastUntil: until
+        )
+    }
+
+    /// Undo of ``delete(_:edits:)``.
+    ///
+    /// - Throws: `AutomationActionError`.
+    package func undoDelete(_ deletion: AutomationFilesDeletion) async throws(AutomationActionError) {
+        try await apply(deletion.restoring, in: deletion.slug)
+    }
+
+    /// Applies a form's edits of files; those of `data/`, which Allow does not cover, go their own way.
+    ///
+    /// - Throws: `AutomationActionError`.
+    package func apply(_ edits: [AutomationFolderEdit], in slug: String) async throws(AutomationActionError) {
+        var checked: [AutomationFolderEdit] = []
+        for edit in edits {
+            switch edit {
+            case .write(let path, let data, _) where path.hasPrefix("\(AutomationHashParts.dataFolder)/"):
+                try await writeData(data, path: path, in: slug)
+            case .delete(let path) where path.hasPrefix("\(AutomationHashParts.dataFolder)/"):
+                try await writeData(nil, path: path, in: slug)
+            default:
+                checked.append(edit)
+            }
+        }
+        guard !checked.isEmpty else { return }
+        try await self.edit(slug, shown: entry(slug: slug)?.hash, edits: checked)
+    }
+
     // MARK: - Showing
 
     /// `1 running`: opens the newest run under way in its automation's Runs.
@@ -653,7 +712,7 @@ package final class AutomationsStore {
             app?.noticeCenter.post(
                 .automation(.changed(automation: id, name: entry.displayName)),
                 category: .needsYou,
-                in: app?.appNoticeWindow
+                in: app?.isSettingsInFront == true ? .settings : app?.appNoticeWindow
             )
         }
     }

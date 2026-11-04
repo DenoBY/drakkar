@@ -1,0 +1,406 @@
+import DrakkarCore
+import DrakkarState
+import SwiftUI
+
+/// The right of Settings › Automations: the automation or skill selected, or the examples of an empty page.
+struct AutomationPane: View {
+    var model: SettingsModel
+    var ui: AutomationsPageUI
+    @Environment(\.settingsFonts) private var fonts
+
+    private var state: AutomationsPageState { model.automationsPage }
+
+    var body: some View {
+        Group {
+            if let entry = ui.selected, let selection = state.selection {
+                switch selection {
+                case .automation:
+                    AutomationEntryPane(model: model, ui: ui, entry: entry).id(entry.slug)
+                case .skill(_, let name):
+                    AutomationSkillPane(model: model, ui: ui, entry: entry, skill: name)
+                        .id(AutomationsPageState.skillKey(entry.slug, name))
+                }
+            } else if model.app.automations.isLoaded {
+                empty
+            } else {
+                Spacer(minLength: 0)
+            }
+        }
+        .background(Theme.Color.surfaceChrome.color)
+    }
+
+    private var empty: some View {
+        VStack(spacing: DesignTokens.Space.s6) {
+            Text("No automations yet")
+                .font(fonts.title)
+                .foregroundStyle(Theme.Color.textPrimary.color)
+                .padding(.bottom, DesignTokens.Space.s2)
+            Text(
+                "An automation is a folder with a prompt and skills: it runs on a schedule and leaves its result in "
+                    + "the Inbox. Start from an example:"
+            )
+            .font(fonts.body)
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: AutomationsMetrics.emptyTextWidth)
+            VStack(spacing: 0) {
+                ForEach(AutomationExample.all) { example in
+                    exampleRow(example)
+                }
+            }
+            .frame(maxWidth: AutomationsMetrics.exampleWidth)
+            .overlay(alignment: .top) { Theme.Color.borderDivider.color.frame(height: 1) }
+            .padding(.top, DesignTokens.Space.s10)
+        }
+        .padding(DesignTokens.Space.s24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func exampleRow(_ example: AutomationExample) -> some View {
+        HStack(spacing: DesignTokens.Space.s12) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(example.name).font(fonts.body).foregroundStyle(Theme.Color.textPrimary.color)
+                Text(example.about).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            SettingsButton(title: "Use") { ui.use(example) }
+                .accessibilityLabel("Use \(example.name)")
+        }
+        .padding(.vertical, DesignTokens.Space.s8)
+        .padding(.horizontal, DesignTokens.Space.s2)
+        .overlay(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
+    }
+}
+
+/// The yellow block: what changed, then all that will run, in full, under `Allow` rather than beside it, where long
+/// paths would wrap; what is new has its mark.
+struct AutomationAllowBox: View {
+    var request: AutomationAllowRequest
+    var allow: () -> Void
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AllowBoxMetrics.gap) {
+            HStack(alignment: .top, spacing: DesignTokens.Space.s12) {
+                AllowBoxHead(text: AutomationsPage.allowHead(request))
+                    .padding(.top, DesignTokens.Space.s4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                AllowButton(title: "Allow", action: allow)
+            }
+            ForEach(request.runs, id: \.self) { run in
+                HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s6) {
+                    Text("\(AutomationsPage.runLabel(run.item.kind)) \(AutomationsPage.runValue(run.item))")
+                        .font(fonts.mono)
+                        .foregroundStyle(Theme.Color.textPrimary.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    if run.isNew { chip }
+                }
+            }
+            if let changes = AutomationsPage.allowChanges(request) {
+                AllowBoxCaption(text: changes)
+            }
+        }
+        .padding(AllowBoxMetrics.insets)
+        .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.promptFill.color))
+        .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.promptBorder.color))
+    }
+
+    private var chip: some View {
+        Text("new")
+            .font(fonts.font(DesignTokens.Text.monoTiny))
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .padding(AutomationsMetrics.chipInsets)
+            .overlay(
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.xs).strokeBorder(Theme.Color.borderControl.color)
+            )
+            .fixedSize()
+    }
+}
+
+/// A selected automation: its name and `Run now`, its status and sections, the yellow block while it waits, what the
+/// section shows, Delete.
+private struct AutomationEntryPane: View {
+    var model: SettingsModel
+    var ui: AutomationsPageUI
+    var entry: AutomationEntry
+    @Environment(\.settingsFonts) private var fonts
+
+    private var state: AutomationsPageState { model.automationsPage }
+    private var automations: AutomationsStore { model.app.automations }
+    private var id: UUID? { entry.automation?.id }
+    private var run: AutomationRun? { id.flatMap { automations.runningRuns(of: $0).first } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            head
+            // A tall Allow box pushes the footer off the bottom, not the name off the top.
+            section.zIndex(1)
+            FlowFooter {
+                Spacer(minLength: 0)
+                FlowDeleteButton(title: "Delete") { ui.delete(entry) }
+            }
+        }
+    }
+
+    private var head: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
+            HStack(alignment: .fieldCenter, spacing: DesignTokens.Space.s8) {
+                SettingsPage.automationIcon
+                    .icon(size: FlowsSettingsMetrics.kindIcon, color: Theme.Color.textMuted.color)
+                nameField
+                runButton
+            }
+            HStack(spacing: DesignTokens.Space.s8) {
+                status
+                Spacer(minLength: 0)
+                if entry.automation != nil { sections }
+            }
+            if let request = entry.allowRequest {
+                AutomationAllowBox(request: request) { ui.allow(entry, shown: request) }
+            }
+            if let problem = state.problem { AutomationProblemLine(text: problem) }
+        }
+        .padding(FlowsSettingsMetrics.paneHeadInsets)
+    }
+
+    private var nameField: some View {
+        FlowInlineField(
+            value: entry.displayName,
+            placeholder: "Name",
+            font: fonts.title,
+            color: Theme.Color.textPrimary,
+            focusRequest: state.focusesName,
+            keyHints: FlowsSettingsMetrics.renameHints,
+            problem: { automations.nameProblem($0, renaming: entry.slug) },
+            accessibilityName: "Name",
+            commit: { ui.rename(entry.slug, to: $0) }
+        )
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear(perform: takeFocusRequest)
+        .onChange(of: state.focusesName) { _, _ in takeFocusRequest() }
+    }
+
+    private func takeFocusRequest() {
+        guard state.focusesName else { return }
+        Task { state.focusesName = false }
+    }
+
+    @ViewBuilder private var runButton: some View {
+        if let run {
+            FlowBorderedButton {
+                ui.stop(run)
+            } label: {
+                buttonWords("Stop", isEnabled: true)
+            }
+            .accessibilityLabel("Stop")
+        } else {
+            let canRun = automations.canRunNow(entry)
+            FlowBorderedButton(isEnabled: canRun) {
+                ui.runNow(entry)
+            } label: {
+                buttonWords("Run now", isEnabled: canRun)
+            }
+            .accessibilityLabel("Run now")
+        }
+    }
+
+    private func buttonWords(_ title: String, isEnabled: Bool) -> some View {
+        Text(title)
+            .font(fonts.field)
+            .foregroundStyle((isEnabled ? Theme.Color.textBody : Theme.Color.textDisabled).color)
+    }
+
+    private var rowState: AutomationRowState {
+        AutomationsPage.rowState(
+            of: entry,
+            mode: automations.mode,
+            running: run,
+            lastRun: id.flatMap { state.runs[$0]?.first }
+        )
+    }
+
+    private var status: some View {
+        let shown = rowState
+        return HStack(spacing: DesignTokens.Space.s6) {
+            AutomationDot(style: shown.dot, isLive: shown.runningSince != nil)
+            Text(shown.word)
+                .font(fonts.small)
+                .foregroundStyle((shown.tone.color ?? Theme.Color.textMuted).color)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .help(shown.word)
+            if let next = nextWords(shown) {
+                Text("· next \(next)")
+                    .font(fonts.small)
+                    .foregroundStyle(Theme.Color.textMuted.color)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    /// The next run beside the status: none without a tick, while it waits, or with `Off`.
+    private func nextWords(_ shown: AutomationRowState) -> String? {
+        guard entry.isEnabled, entry.isRunnable, automations.mode != .off, let automation = entry.automation else {
+            return nil
+        }
+        let now = Date()
+        if run != nil, let firing = automation.schedule.nextFiring(after: now, calendar: .current, timeZone: .current),
+            firing.timeIntervalSince(now) < AutomationsPage.runLimit
+        {
+            return "after this run"
+        }
+        return AutomationsPage.nextRun(of: automation, now: now)
+    }
+
+    private var sections: some View {
+        let tools = entry.automation?.tools ?? []
+        let warns = tools.contains(where: model.app.connections.runsCommands(tool:))
+        return SettingsSegmented(
+            options: AutomationSection.allCases.map { section in
+                SettingsSegment(
+                    id: section.rawValue,
+                    label: section.title,
+                    count: section == .tools ? "\(tools.count)" : nil,
+                    dot: section == .tools && warns ? Theme.Color.statusWaiting : nil
+                )
+            },
+            selected: state.section.rawValue,
+            compact: true
+        ) { id in
+            guard let picked = AutomationSection(rawValue: id) else { return }
+            state.section = picked
+            state.naming = nil
+            state.openRun = nil
+        }
+    }
+
+    @ViewBuilder private var section: some View {
+        if let automation = entry.automation {
+            switch state.section {
+            case .general:
+                FlowFieldsSplit(height: Bindable(state).fieldsHeight, defaultHeight: fieldsHeight(of: automation)) {
+                    AutomationGeneralFields(model: model, ui: ui, entry: entry, automation: automation)
+                } note: {
+                    EmptyView()
+                } part: {
+                    AutomationOwnFiles(model: model, ui: ui, entry: entry, automation: automation)
+                }
+            case .tools:
+                ScrollView {
+                    AutomationToolsTab(model: model, ui: ui, entry: entry, automation: automation)
+                        .chromeScrollers()
+                }
+                .background(Theme.Color.surfaceTerminal.color)
+            case .runs:
+                AutomationRunsTab(model: model, entry: entry, id: automation.id)
+                    .background(Theme.Color.surfaceTerminal.color)
+            }
+        } else {
+            Theme.Color.surfaceTerminal.color
+        }
+    }
+
+    private func fieldsHeight(of automation: Automation) -> CGFloat {
+        if entry.allowRequest != nil { return AutomationsMetrics.fieldsWhileWaiting }
+        return automation.runAfter == nil ? AutomationsMetrics.fieldsHeight : AutomationsMetrics.fieldsWithRunAfter
+    }
+}
+
+/// A selected skill, as a skill's panel on Flows: icon and name, the line about it, Kind, Loads when, its files.
+private struct AutomationSkillPane: View {
+    var model: SettingsModel
+    var ui: AutomationsPageUI
+    var entry: AutomationEntry
+    var skill: String
+    @Environment(\.settingsFonts) private var fonts
+
+    private var state: AutomationsPageState { model.automationsPage }
+    private var path: String { "\(AutomationsPage.skillsPrefix)\(skill)/\(AutomationSkillFile.fileName)" }
+    private var file: AutomationSkillFile {
+        let key = AutomationsPageState.textKey(entry.slug, path)
+        return AutomationSkillFile(text: state.texts[key].flatMap { String(bytes: $0, encoding: .utf8) } ?? "")
+    }
+    /// The key that reads `SKILL.md` again when the folder changes.
+    private var loadKey: String { "\(path)#\(entry.hash ?? "")" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            FlowPaneHead(
+                icon: FlowIcon.skill,
+                name: skill,
+                namePlaceholder: "Name",
+                about: file["about"],
+                aboutPlaceholder: "What it does, in one line",
+                focusesName: state.focusesName,
+                nameProblem: { ui.skillNameProblem($0, of: skill, in: entry.slug) },
+                rename: { ui.renameSkill(skill, to: $0, in: entry.slug) },
+                describe: { about in ui.changeSkillFile(skill, in: entry.slug) { $0["about"] = about } }
+            )
+            .onAppear(perform: takeFocusRequest)
+            .onChange(of: state.focusesName) { _, _ in takeFocusRequest() }
+            if let request = entry.allowRequest {
+                AutomationAllowBox(request: request) { ui.allow(entry, shown: request) }
+                    .padding(FlowsSettingsMetrics.allowMargins)
+            }
+            if let problem = state.problem {
+                AutomationProblemLine(text: problem)
+                    .padding(.horizontal, FlowsSettingsMetrics.propsInsets.leading)
+                    .padding(.bottom, DesignTokens.Space.s8)
+            }
+            FlowFieldsSplit(height: Bindable(state).skillFieldsHeight) {
+                VStack(alignment: .leading, spacing: FlowsSettingsMetrics.propRowGap) {
+                    FlowPropertyRow(label: "Kind") {
+                        Text("Skill").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                        Text("\(skill)/").font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
+                    }
+                    FlowPropertyRow(label: "Loads when") {
+                        let placeholder = "When the agent should load the skill"
+                        FlowTextBox(value: file["description"], placeholder: placeholder) { text in
+                            let line = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+                            ui.changeSkillFile(skill, in: entry.slug) { $0["description"] = line }
+                        }
+                        .accessibilityLabel("Loads when")
+                    }
+                }
+                .padding(FlowsSettingsMetrics.propsInsets)
+            } note: {
+                EmptyView()
+            } part: {
+                AutomationSkillFiles(model: model, ui: ui, entry: entry, skill: skill)
+            }
+            .zIndex(1)
+            FlowFooter {
+                Spacer(minLength: 0)
+                FlowDeleteButton(title: "Delete skill") { ui.deleteSkill(skill, in: entry.slug) }
+            }
+        }
+        .task(id: loadKey) { await ui.loadText(path, in: entry.slug) }
+    }
+
+    private func takeFocusRequest() {
+        guard state.focusesName else { return }
+        Task { state.focusesName = false }
+    }
+}
+
+/// Why the last change of the panel failed.
+struct AutomationProblemLine: View {
+    var text: String
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        Text(text)
+            .font(fonts.small)
+            .foregroundStyle(Theme.Color.statusError.color)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+extension SettingsPage {
+    /// The icon of an automation in its panel, the page's own.
+    @MainActor static var automationIcon: SettingsIcon {
+        SettingsIcon(data: SettingsPage.automations.icon)
+    }
+}

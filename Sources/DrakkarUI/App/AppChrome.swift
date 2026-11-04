@@ -62,6 +62,7 @@ package final class AppTitleBar: Surface {
 /// The status bar at the bottom of an app window: mono captions left, one on the right.
 package final class AppStatusBar: Surface {
     private var left: [TextLabel] = []
+    private var leading: [NSView] = []
     private let right = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
 
     /// Creates an empty bar.
@@ -77,7 +78,15 @@ package final class AppStatusBar: Surface {
     }
 
     /// Shows `items` on the left and `trailing` on the right.
-    package func show(_ items: [NSAttributedString], trailing: String) {
+    ///
+    /// - Parameters:
+    ///   - items: The captions.
+    ///   - trailing: The text on the right.
+    ///   - leadingViews: What goes before the captions, such as links; each as wide as it fits.
+    package func show(_ items: [NSAttributedString], trailing: String, leadingViews: [NSView] = []) {
+        leading.forEach { $0.removeFromSuperview() }
+        leading = leadingViews
+        leading.forEach(addSubview)
         left.forEach { $0.removeFromSuperview() }
         left = items.map { text in
             let label = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -112,6 +121,13 @@ package final class AppStatusBar: Surface {
         let rightWidth = right.fittingWidth
         place(right, x: bounds.width - inset - rightWidth, top: 1, height: height - 1, width: rightWidth)
         var x = inset
+        for view in leading {
+            let size = view.fittingSize
+            let fitted = min(size.height, height - 1)
+            view.frame = NSRect(x: x, y: 1 + (height - 1 - fitted) / 2, width: size.width, height: fitted)
+            x += size.width
+        }
+        if !leading.isEmpty { x += AppChromeMetrics.statusGap }
         for label in left {
             let width = min(label.fittingWidth, max(0, bounds.width - inset - rightWidth - x))
             place(label, x: x, top: 1, height: height - 1, width: width)

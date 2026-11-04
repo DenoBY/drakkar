@@ -20,6 +20,9 @@ struct SettingsRootView: View {
                             model.checkAgents()
                             model.checkStatusLines()
                         }
+                } else if model.page == .automations {
+                    // Automations has the same frame as Flows: its head, its tree, what is selected in it.
+                    SettingsAutomationsPage(model: model)
                 } else if model.page == .connections {
                     SettingsConnectionsPage(model: model)
                 } else {
@@ -239,7 +242,7 @@ struct SettingsPageView: View {
             case .agents: agents
             case .scratch: scratch
             case .notifications: NotificationsPage(model: model)
-            case .flows, .connections: EmptyView()
+            case .flows, .automations, .connections: EmptyView()
             case .git: git
             case .languages: LanguagesPage(model: model)
             case .keymap: KeymapPage(model: model)

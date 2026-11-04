@@ -41,6 +41,7 @@ enum SettingsMetrics {
     /// The compact segments of a flow line: 22 tall in a 7-point-radius track.
     static let compactSegmentHeight = Scale.length(22)
     static let compactTrackRadius: CGFloat = 7
+    static let segmentDot: CGFloat = 6
     static let selectWidth = Scale.length(260)
     static let selectChevron: CGFloat = 10
     static let selectTick: CGFloat = 12
@@ -285,6 +286,10 @@ struct SettingsSegment: Identifiable {
     var isEnabled = true
     /// What the choice means, shown on hover.
     var hint: String?
+    /// A number in mono after the label, such as the tools turned on.
+    var count: String?
+    /// A small dot after the label and its number, such as for a warning inside.
+    var dot: RGBA?
 }
 
 /// A segmented control: the chosen segment pressed-grey in a dark track.
@@ -316,6 +321,17 @@ struct SettingsSegmented: View {
                                     .color
                             )
                             .fixedSize()
+                        if let count = option.count {
+                            Text(count).font(fonts.monoSmall).foregroundStyle(
+                                (isOn ? Theme.Color.textPrimary : Theme.Color.textBody).color
+                            )
+                        }
+                        if let dot = option.dot {
+                            Circle().fill(dot.color).frame(
+                                width: SettingsMetrics.segmentDot,
+                                height: SettingsMetrics.segmentDot
+                            )
+                        }
                     }
                     .font(compact ? fonts.small : fonts.field)
                     .padding(.horizontal, DesignTokens.Space.s10)

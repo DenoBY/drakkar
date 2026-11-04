@@ -96,6 +96,8 @@ struct FlowPaneHead: View {
     /// Read only, as a plugin's: no fields.
     var isReadOnly = false
     var focusesName = false
+    /// Why a name can't be saved, `nil` when it can; `nil` saves every name.
+    var nameProblem: ((String) -> String?)?
     var rename: (String) -> Void = { _ in }
     var describe: (String) -> Void = { _ in }
     @Environment(\.settingsFonts) private var fonts
@@ -117,9 +119,10 @@ struct FlowPaneHead: View {
                         font: fonts.title,
                         color: Theme.Color.textPrimary,
                         focusRequest: focusesName,
-                        keyHints: FlowsSettingsMetrics.renameHints
+                        keyHints: FlowsSettingsMetrics.renameHints,
+                        problem: nameProblem,
+                        accessibilityName: "Name"
                     ) { rename($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-                    .accessibilityLabel("Name")
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -255,7 +258,7 @@ private struct FlowLinePane: View {
                     when: FlowsPage.allowWhen(of: line, in: flow, dialect: flows.dialect)
                 ) { ui.allow(line, in: flow.slug) }
             }
-            FlowFieldsSplit(state: state) {
+            FlowFieldsSplit(height: Bindable(state).fieldsHeight) {
                 FlowLineProperties(model: model, ui: ui, flow: flow, line: line)
             } note: {
                 FlowProblemLine(model: model, id: line.id)

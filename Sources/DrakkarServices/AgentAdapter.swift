@@ -46,6 +46,12 @@ package protocol AgentAdapter: Sendable {
     ///   agent starts, or with `ProcessError`, `.timedOut` included.
     func runHeadless(_ request: AgentHeadlessRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error>
 
+    /// Returns what a whole line of a run's output says for a person; scripts print into the same output.
+    ///
+    /// - Parameter line: The line, without its line break.
+    /// - Returns: The lines to show, none for what only the program reads.
+    func readableHeadlessLines(of line: Data) -> [String]
+
     /// Removes what the agent keeps of one session of a run without a terminal, when its record goes.
     ///
     /// - Parameters:
@@ -76,6 +82,11 @@ package protocol AgentAdapter: Sendable {
 extension AgentAdapter {
     /// An agent without a status line has no line of the user's either.
     package func ownStatusLine() async -> String? { nil }
+
+    /// An agent with no format of its own prints for people.
+    package func readableHeadlessLines(of line: Data) -> [String] {
+        [line.lossyUTF8]
+    }
 
     /// An agent that keeps nothing per session has nothing to remove.
     package func removeHeadlessSession(_ sessionID: String, ranIn folder: URL, environment: [String: String]) async {}

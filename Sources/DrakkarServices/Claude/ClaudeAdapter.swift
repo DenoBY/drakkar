@@ -67,6 +67,10 @@ package struct ClaudeAdapter: AgentAdapter {
         try ClaudeHeadlessFiles(writing: session)
     }
 
+    package func readableHeadlessLines(of line: Data) -> [String] {
+        ClaudeStreamParser.readableLines(of: line)
+    }
+
     package func connectionsFile(environment: [String: String], home: URL) -> URL? {
         ClaudeHome.userSettingsFile(environment: environment, home: home)
     }

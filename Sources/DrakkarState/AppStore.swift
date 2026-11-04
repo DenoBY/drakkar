@@ -137,6 +137,8 @@ package final class AppStore {
     @ObservationIgnored let flowChecks: FlowCheckRunner
     /// The agent of the Scratch window, outside every project.
     package let scratch: ScratchStore
+    /// True while the Settings window has the keyboard: what is told then goes in its stack.
+    package var isSettingsInFront = false
     /// The automations, their runs and when they run.
     package let automations: AutomationsStore
     /// The connections automations use.

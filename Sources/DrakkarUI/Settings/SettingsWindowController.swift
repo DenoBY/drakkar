@@ -12,6 +12,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
     private var flowsDialogs: FlowsDialogs?
     private var connectionsDialogs: ConnectionsDialogs?
     private var notices: NoticeStack?
+    private let runningLinks = AutomationRunningLinks()
 
     /// Creates the window for `model`.
     package init(model: SettingsModel) {
@@ -31,10 +32,14 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         host?.noticeBase = AppChromeMetrics.statusBarHeight + Metrics.noticeInset
         footer = ObservationLoop { [weak self] in
             guard let self else { return }
-            self.statusBar.show([AppStatusBar.item("Changes apply right away")], trailing: self.model.footerPath)
-            // The notices sit above the footers of Settings › Flows: Delete and History stay in reach.
-            let hasFooters = self.model.page == .flows || self.model.page == .connections
-            host?.noticeLift = hasFooters ? FlowsSettingsMetrics.footerHeight : 0
+            self.statusBar.show(
+                [AppStatusBar.item("Changes apply right away")],
+                trailing: self.model.footerPath,
+                leadingViews: self.runningLinks.views(model: self.model)
+            )
+            // The notices sit above the footers of the pages with a tree: Delete and History stay in reach.
+            let hasFooter = [.flows, .automations, .connections].contains(self.model.page)
+            host?.noticeLift = hasFooter ? FlowsSettingsMetrics.footerHeight : 0
         }
         let presenter = NoticePresenter(store: model.app, hooks: nil, window: window)
         notices = NoticeStack(store: model.app, window: window, place: .settings, presenter: presenter)
@@ -67,10 +72,12 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
     // A server installed in a terminal meanwhile turns its row green when Settings comes back.
     package func windowDidBecomeKey(_ notification: Notification) {
         if model.page == .languages { model.languages.check() }
+        model.app.isSettingsInFront = true
     }
 
     package func windowDidResignKey(_ notification: Notification) {
         model.stopKeyRecording()
+        model.app.isSettingsInFront = false
     }
 
     package func windowWillClose(_ notification: Notification) {
@@ -78,6 +85,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         window?.makeFirstResponder(nil)
         model.openMenu = nil
         model.stopKeyRecording()
+        model.app.isSettingsInFront = false
         // Its notices go to the history, their Undo with them.
         model.app.noticeCenter.windowClosed(.settings)
     }
