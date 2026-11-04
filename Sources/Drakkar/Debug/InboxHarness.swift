@@ -25,7 +25,7 @@ enum InboxHarnessServices {
         return AutomationServices(
             folder: folder,
             store: FileAutomationStore(folder: folder, watcher: watcher, trash: trash),
-            connections: ConnectionsConfig(folder: folder, keychain: SystemKeychain.connections(interaction: .refused)),
+            connections: ConnectionsConfig(folder: folder, keychain: ThrowawayKeychain()),
             background: AutomationBackgroundControl(
                 folder: folder,
                 agent: agent,

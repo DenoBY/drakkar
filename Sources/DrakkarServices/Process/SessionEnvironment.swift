@@ -30,7 +30,7 @@ package struct SessionVariables: Sendable, Hashable {
 /// Tells variables that hold a secret by the convention of their names.
 package enum SecretVariableName {
     private static let secretWords = [
-        "TOKEN", "SECRET", "PASSWORD", "PASSWD", "API_KEY", "APIKEY", "ACCESS_KEY", "CREDENTIAL",
+        "TOKEN", "SECRET", "HEADERS", "PASSWORD", "PASSWD", "API_KEY", "APIKEY", "ACCESS_KEY", "CREDENTIAL",
     ]
 
     /// Returns whether the name of a variable marks it as holding a secret.
