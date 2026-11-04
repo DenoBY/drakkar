@@ -456,6 +456,8 @@ enum ConnectionsSettingsScenario {
         try await s.prepare("Make an automation that uses tracker") {
             let automation = Automation(id: UUID(), name: automationName, tools: ["tracker.create"])
             try await s.app.store.automations.create(automation)
+            // Behind other apps Settings never gets the keyboard, and a click in it means the user is there.
+            s.app.store.isSettingsInFront = true
         }
         try await s.step("Open the menu of tracker") {
             try s.user.showMenu(of: try rowMenu("tracker", s, in: settings))
