@@ -308,7 +308,8 @@ package final class ConnectionsStore {
             throw .refused(reason: error.description)
         }
         await refresh()
-        check(name)
+        // The user is here and just said yes: a new SSH host asks now, not on a later try.
+        check(name, asksToTrust: true)
     }
 
     /// Deletes a connection, offering Undo; its values stay in Keychain for as long as that works.
@@ -601,8 +602,9 @@ package final class ConnectionsStore {
         return await SSHKeyFiles.list(home: services.home)
     }
 
-    private static let notTrusted =
-        "Not connected: you did not trust this server's key. Use Test connection in the row's menu to see it again."
+    /// Why an SSH connection does not connect while nobody trusted its server's key; the panel offers to.
+    package static let notTrusted =
+        "Not connected: this server's key is not trusted yet. Check its fingerprint and trust it to connect."
     private static let keyChanged =
         "This server's key changed: it is not the one you trusted. If the server was reinstalled, trust the new key. "
         + "If not, someone may be in the way: do not connect, and ask whoever runs the server."

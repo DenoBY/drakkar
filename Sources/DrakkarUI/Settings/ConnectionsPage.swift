@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarState
 import Foundation
 
 /// Where a connection stands, as its row and its panel say it.
@@ -19,6 +20,8 @@ enum ConnectionStanding: Equatable {
 enum ConnectionFix: Equatable {
     case changeSecret(String)
     case trustNewKey
+    /// Nobody trusted the server's key yet: the button asks for it.
+    case trustServer
 }
 
 /// The words of Settings › Connections, worked out from what the store knows.
@@ -118,7 +121,7 @@ package enum ConnectionsPage {
             return .failed(
                 reason: reason,
                 fix: fix ?? defaultFix(for: connection),
-                action: asksToTrustNewKey ? .trustNewKey : nil
+                action: asksToTrustNewKey ? .trustNewKey : text == ConnectionsStore.notTrusted ? .trustServer : nil
             )
         }
     }

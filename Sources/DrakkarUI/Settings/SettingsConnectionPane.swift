@@ -644,6 +644,13 @@ private struct ConnectionReasonBox: View {
                         Text("Trust the new key…").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                     }
                     .accessibilityLabel("Trust the new key…")
+                case .trustServer:
+                    FlowBorderedButton {
+                        model.app.connections.check(entry.name, asksToTrust: true)
+                    } label: {
+                        Text("Trust this server…").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                    }
+                    .accessibilityLabel("Trust this server…")
                 case nil:
                     EmptyView()
                 }

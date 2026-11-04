@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarState
 import Foundation
 import Testing
 
@@ -24,6 +25,17 @@ struct ConnectionsPageTests {
         newKey: Bool = false
     ) -> ConnectionStanding {
         ConnectionsPage.standing(of: entry, status: status, missing: missing, asksToTrustNewKey: newKey)
+    }
+
+    @Test("A server whose key nobody trusted offers to trust it, and says so in words that fit no answer yet")
+    func trustServer() {
+        let status = MCPServerStatus.failed(reason: ConnectionsStore.notTrusted)
+        guard case .failed(let reason, let fix, .trustServer) = standing(entry(Self.open), status) else {
+            Issue.record("No button to trust the server")
+            return
+        }
+        #expect(reason == "Not connected: this server's key is not trusted yet.")
+        #expect(fix == "Check its fingerprint and trust it to connect.")
     }
 
     @Test("A server that wants a login asks for a key; one with a key says the key is wrong")
