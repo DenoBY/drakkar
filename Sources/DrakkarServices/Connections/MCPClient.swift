@@ -1,0 +1,168 @@
+import DrakkarCore
+import Foundation
+import Synchronization
+
+/// How talking to a connection's MCP server went.
+package enum MCPServerStatus: Sendable, Hashable {
+    case connecting
+    /// `initialize` and `tools/list` worked.
+    case connected(tools: [MCPTool])
+    /// The reason, in words for the user, with secret values hidden.
+    case failed(reason: String)
+    /// An HTTP server answered 401: it wants a login or a key.
+    case needsSignIn
+}
+
+/// Why a step of the conversation with a server ended it.
+enum MCPClientError: Error, Sendable, Hashable {
+    case needsSignIn
+    case failed(String)
+
+    /// A JSON-RPC error answer; its message is the server's, in which ``MCPClient`` hides values.
+    static func refused(_ method: String, _ error: RPCResponseError) -> MCPClientError {
+        .failed("The server refused \(method): \(error.message)")
+    }
+}
+
+/// One conversation with a server, whatever carries it.
+protocol MCPChannel: Sendable {
+    /// Sends a request and returns the `result` of its answer.
+    func request(id: Int, method: String, params: JSONValue?) async throws(MCPClientError) -> JSONValue
+    /// Sends a notification, which gets no answer.
+    func notify(method: String) async throws(MCPClientError)
+    /// Ends the conversation and whatever carried it.
+    func close() async
+}
+
+/// A client for testing a connection: stdio and HTTP, `initialize` and `tools/list`.
+///
+/// It is not the agent's client: it answers "does this work, and with what tools" and then closes.
+package struct MCPClient: Sendable {
+    /// How many pages of `tools/list` are read: a server that always has more must not keep a check going.
+    private static let pageLimit = 50
+
+    private let timeout: Duration
+    private let clientVersion: String
+    private let environment: @Sendable () -> [String: String]
+    private let directory: URL
+
+    /// Makes a client.
+    ///
+    /// - Parameters:
+    ///   - timeout: How long the whole conversation may take; a stdio server may be downloaded on its first start.
+    ///   - clientVersion: Drakkar's version for `clientInfo`.
+    ///   - environment: What a stdio server's environment starts from, before ``ConnectionEnvironment``.
+    ///   - directory: Where a stdio server runs.
+    package init(
+        timeout: Duration = .seconds(30),
+        clientVersion: String = "0",
+        environment: @escaping @Sendable () -> [String: String] = { SessionEnvironment.current },
+        directory: URL = FileManager.default.temporaryDirectory
+    ) {
+        self.timeout = timeout
+        self.clientVersion = clientVersion
+        self.environment = environment
+        self.directory = directory
+    }
+
+    /// Talks to one server, stopping it again before returning.
+    ///
+    /// - Parameter server: The allowed config with values in, from ``ConnectionsConfig/resolved(named:)``.
+    /// - Returns: `.connected`, `.failed` or `.needsSignIn`, never `.connecting`.
+    package func check(_ server: ResolvedConnection) async -> MCPServerStatus {
+        let timeout = timeout
+        let timedOut = Mutex(false)
+        let conversation = Task { () -> Result<[MCPTool], MCPClientError> in
+            do throws(MCPClientError) {
+                let channel = try makeChannel(for: server.connection)
+                do throws(MCPClientError) {
+                    let tools = try await converse(over: channel)
+                    await channel.close()
+                    return .success(tools)
+                } catch {
+                    await channel.close()
+                    throw error
+                }
+            } catch {
+                return .failure(error)
+            }
+        }
+        let timer = Task {
+            try await Task.sleep(for: timeout)
+            timedOut.withLock { $0 = true }
+            conversation.cancel()
+        }
+        let result = await withTaskCancellationHandler {
+            await conversation.value
+        } onCancel: {
+            conversation.cancel()
+        }
+        timer.cancel()
+        // The timer cancels the conversation, whose own failure then only says the stream ended.
+        if timedOut.withLock({ $0 }) {
+            return .failed(reason: "The server did not answer within \(Self.seconds(timeout)) seconds.")
+        }
+        switch result {
+        case .success(let tools): return .connected(tools: tools)
+        case .failure(.needsSignIn): return .needsSignIn
+        case .failure(.failed(let reason)): return .failed(reason: server.secrets.hiding(in: reason))
+        }
+    }
+
+    private func makeChannel(for connection: Connection) throws(MCPClientError) -> any MCPChannel {
+        switch connection.kind {
+        case .mcpStdio(let server):
+            return try MCPStdioChannel(
+                server: server,
+                environment: ConnectionEnvironment.forServer(base: environment(), server: server),
+                directory: directory
+            )
+        case .mcpHTTP(let server):
+            return try MCPHTTPChannel(server: server, timeout: timeout)
+        case .ssh, .secret:
+            throw .failed("This connection is not an MCP server.")
+        }
+    }
+
+    private func converse(over channel: any MCPChannel) async throws(MCPClientError) -> [MCPTool] {
+        _ = try await channel.request(
+            id: 1,
+            method: "initialize",
+            params: [
+                "protocolVersion": .string(MCPProtocol.supportedVersions[0]),
+                "capabilities": [:],
+                "clientInfo": ["name": "Drakkar", "version": .string(clientVersion)],
+            ]
+        )
+        try await channel.notify(method: "notifications/initialized")
+        var tools: [MCPTool] = []
+        var cursor: String?
+        for page in 0..<Self.pageLimit {
+            let result = try await channel.request(
+                id: 2 + page,
+                method: "tools/list",
+                params: cursor.map { ["cursor": .string($0)] }
+            )
+            guard let listed = result["tools"]?.arrayValue else {
+                throw .failed("The server's list of tools can't be read.")
+            }
+            tools += listed.compactMap(Self.tool)
+            cursor = result["nextCursor"]?.stringValue
+            if cursor == nil { break }
+        }
+        return tools
+    }
+
+    private static func tool(_ value: JSONValue) -> MCPTool? {
+        guard let name = value["name"]?.stringValue else { return nil }
+        return MCPTool(
+            name: name,
+            description: value["description"]?.stringValue ?? "",
+            inputSchema: value["inputSchema"] ?? [:]
+        )
+    }
+
+    private static func seconds(_ duration: Duration) -> Int {
+        Int(duration.components.seconds)
+    }
+}
