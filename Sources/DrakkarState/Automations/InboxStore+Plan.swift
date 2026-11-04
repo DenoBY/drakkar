@@ -15,7 +15,7 @@ extension InboxStore {
         return plan[index]
     }
 
-    private func setTaken(_ taken: InboxPlanPoint.Taken?, point index: Int, of id: UUID) {
+    func setTaken(_ taken: InboxPlanPoint.Taken?, point index: Int, of id: UUID) {
         change(id) { stored in
             guard case .report(var plan, let started) = stored.kind, plan.indices.contains(index) else { return }
             plan[index].taken = taken
@@ -86,17 +86,24 @@ extension InboxStore {
         }
     }
 
-    /// `Start agent`: a workspace with an agent on the point, at once.
+    /// `Start agent`: an agent on the point at once, in `place`.
     ///
     /// The user asked, so neither the limit of tasks nor the setting for agents applies, and a setup not allowed yet
-    /// asks as for any New workspace.
+    /// asks as for any New workspace. In the main checkout the agent starts in a background tab: the user stays where
+    /// he is.
     ///
     /// - Parameters:
     ///   - id: The report.
     ///   - index: The point of its plan.
     ///   - project: The project chosen in the menu; `nil` for the item's own.
+    ///   - place: Where the agent runs.
     /// - Throws: `InboxActionError`; `.needsProject` for an item without one, when none was chosen.
-    package func startAgent(_ id: UUID, point index: Int, project: URL? = nil) async throws(InboxActionError) {
+    package func startAgent(
+        _ id: UUID,
+        point index: Int,
+        project: URL? = nil,
+        in place: InboxStartPlace
+    ) async throws(InboxActionError) {
         guard let item = item(id), let app else { throw .noSuchPoint }
         let point = try point(index, of: item)
         guard point.taken == nil else { return }
@@ -104,30 +111,44 @@ extension InboxStore {
         try await takingPoint(index, of: id) { () async throws(InboxActionError) in
             let store = await app.open(root, focus: false)
             let prompt = [point.title, point.detail].compactMap(\.self).joined(separator: "\n\n")
-            let result = await store.startTaskWorkspace(title: point.title, prompt: prompt, isUsersOwn: true)
-            switch result {
-            case .success(let child):
-                let taken = InboxPlanPoint.Taken(
-                    project: store.project.name,
-                    workspace: child.name,
-                    workspacePath: child.workspace.path.path(percentEncoded: false),
-                    projectPath: store.project.root.path(percentEncoded: false)
-                )
-                setTaken(taken, point: index, of: id)
-                app.noticeCenter.post(
-                    .message(
-                        NoticeMessage(
-                            .working,
-                            title: "Agent started",
-                            detail: "\(store.project.name) · \(child.name)"
-                        )
-                    ),
-                    category: nil,
-                    in: app.appNoticeWindow
-                )
-            case .failure(let failure):
-                throw .refused(reason: failure.message)
-            }
+            let started: StartedAgent =
+                switch place {
+                case .newWorkspace: try await startInNewWorkspace(of: store, title: point.title, prompt: prompt)
+                case .mainCheckout: store.startInMainCheckout(title: point.title, prompt: prompt)
+                }
+            setTaken(started.taken, point: index, of: id)
+            // A workspace's setup may have stopped the agent already, and its pane is there to note.
+            followTakenPoints()
+            app.noticeCenter.post(
+                .message(
+                    NoticeMessage(
+                        .working,
+                        title: "Agent started",
+                        detail: "\(store.project.name) · \(started.placeName)"
+                    )
+                ),
+                category: nil,
+                in: app.appNoticeWindow
+            )
+        }
+    }
+
+    private func startInNewWorkspace(
+        of store: ProjectStore,
+        title: String,
+        prompt: String
+    ) async throws(InboxActionError) -> StartedAgent {
+        switch await store.startTaskWorkspace(title: title, prompt: prompt, isUsersOwn: true) {
+        case .success(let child):
+            let taken = InboxPlanPoint.Taken(
+                project: store.project.name,
+                workspace: child.name,
+                workspacePath: child.workspace.path.path(percentEncoded: false),
+                projectPath: store.project.root.path(percentEncoded: false)
+            )
+            return StartedAgent(taken: taken, placeName: child.name)
+        case .failure(let failure):
+            throw .refused(reason: failure.message)
         }
     }
 
@@ -222,7 +243,44 @@ extension InboxStore {
     }
 }
 
+/// An agent `Start agent` just started on a point.
+struct StartedAgent {
+    /// What the point keeps of it.
+    var taken: InboxPlanPoint.Taken
+    /// Where it runs, for the notice.
+    var placeName: String
+}
+
 extension ProjectStore {
+    /// Opens a tab with an agent on `prompt` in the main checkout, behind what the user is looking at.
+    ///
+    /// The session is known here and not on the pane, which has none until the agent starts.
+    ///
+    /// - Parameters:
+    ///   - title: What the tab is called.
+    ///   - prompt: What the agent is told.
+    /// - Returns: The agent, with the branch it starts on when there is one to name.
+    func startInMainCheckout(title: String, prompt: String) -> StartedAgent {
+        let session = UUID()
+        let tab = addTab(
+            in: main.path,
+            kind: .defaultAgent,
+            start: .request(sessionID: session, prompt: prompt),
+            activating: false
+        )
+        tab.rename(title)
+        let branch = repository.isMultiRepo ? nil : main.branch
+        let taken = InboxPlanPoint.Taken(
+            project: project.name,
+            projectPath: project.root.path(percentEncoded: false),
+            mainCheckout: InboxPlanPoint.Taken.MainCheckout(branch: branch),
+            // `addTab` always puts one pane in the new tab.
+            paneID: tab.orderedPanes[0].id,
+            sessionID: session.uuidString.lowercased()
+        )
+        return StartedAgent(taken: taken, placeName: branch ?? "main checkout")
+    }
+
     /// The store whose setup a task may not run: its own, or in a folder of several repositories any repository's.
     func storeWithSetupNotAllowed() -> ProjectStore? {
         guard case .multiRepo = repository else { return setupNeedsApproval() ? self : nil }

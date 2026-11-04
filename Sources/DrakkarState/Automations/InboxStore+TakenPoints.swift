@@ -1,0 +1,116 @@
+import DrakkarCore
+import Foundation
+
+extension InboxStore {
+    /// Brings the points agents took to what those agents do now; a point that stays as it is isn't written.
+    func followTakenPoints() {
+        guard let app else { return }
+        for item in items {
+            for (index, point) in item.planPoints.enumerated() {
+                guard let taken = point.taken, taken.hasAgent else { continue }
+                let now = followed(taken, app: app)
+                if now != taken { setTaken(now, point: index, of: item.id) }
+            }
+        }
+    }
+
+    /// What `taken` becomes as things are now; `nil` frees the point.
+    private func followed(_ taken: InboxPlanPoint.Taken, app: AppStore) -> InboxPlanPoint.Taken? {
+        if taken.isMerged { return taken }
+        let root = taken.projectPath.map { URL(filePath: $0, directoryHint: .isDirectory) }
+        let folder = taken.workspacePath.map { URL(filePath: $0, directoryHint: .isDirectory) }
+        // Its end tells of itself, and Undo may bring it all back.
+        if let folder, isBeingDeleted(folder, root: root, app: app) { return taken }
+        var followed = taken
+        // Only a live point asks the disk: every status change of every agent comes here.
+        guard let root, let project = app.project(at: root), !project.isClosed,
+            taken.status == .finished || app.folderExists(root)
+        else {
+            followed.status = taken.status.stopped
+            return followed
+        }
+        var workspace: WorkspaceModel?
+        if let folder {
+            // Not listed: the project is still reading them, or the disk says it went (``reconcileTakenPoints()``).
+            let key = PathKey.normalized(folder)
+            workspace = project.workspace(at: folder) ?? project.copies.first { PathKey.normalized($0.path) == key }
+            guard let workspace else { return taken }
+            if workspace.isMerged {
+                followed.isMerged = true
+                return followed
+            }
+        }
+        guard let pane = agentPane(of: taken, in: workspace, of: project) else {
+            return withoutPane(taken, in: workspace, of: project)
+        }
+        if pane.retirement != nil { return taken }
+        followed.paneID = pane.id
+        if let session = pane.sessionID { followed.sessionID = session }
+        followed.status = pane.pointStatus(after: taken.status)
+        return followed
+    }
+
+    /// True while a Delete of the workspace at `folder` runs or can be undone.
+    private func isBeingDeleted(_ folder: URL, root: URL?, app: AppStore) -> Bool {
+        let key = PathKey.normalized(folder)
+        if app.trash.keepsWorkspace(at: key) { return true }
+        return root.map { app.stores(at: $0).contains { $0.finishingByUser.contains(key) } } ?? false
+    }
+
+    /// The agent's pane: the one the point names, or the first agent of its workspace for a point that names none yet.
+    private func agentPane(
+        of taken: InboxPlanPoint.Taken,
+        in workspace: WorkspaceModel?,
+        of project: ProjectStore
+    ) -> PaneModel? {
+        let pane =
+            taken.paneID == nil && taken.sessionID == nil
+            ? workspace.flatMap { project.tabs(for: $0).lazy.compactMap(\.agentPane).first }
+            : project.pane(id: taken.paneID, session: taken.sessionID)
+        // Open shell here took its place.
+        return pane?.kind.isAgent == true ? pane : nil
+    }
+
+    /// What `taken` becomes while no pane has its agent.
+    private func withoutPane(
+        _ taken: InboxPlanPoint.Taken,
+        in workspace: WorkspaceModel?,
+        of project: ProjectStore
+    ) -> InboxPlanPoint.Taken? {
+        // Its tab may still come back.
+        guard project.layoutToRestore == nil, project.unplacedLayouts.isEmpty else { return taken }
+        var followed = taken
+        // Its folder may be on a drive not mounted: the point stays with the row, until the user forgets it.
+        if workspace?.availability == .missing {
+            followed.status = taken.status.stopped
+            return followed
+        }
+        if let workspace, taken.paneID == nil, taken.sessionID == nil {
+            if project.agentStage(of: workspace) != .agentStarted {
+                followed.status = .needsYou
+                return followed
+            }
+            // No pane yet, which is no closed tab: the agent starts after the setup.
+            let waitsToStart = project.agentTasks[PathKey.normalized(workspace.path)] != nil
+            if waitsToStart || project.runningSetup(at: workspace.path) != nil { return taken }
+        }
+        return taken.status == .finished ? taken : nil
+    }
+}
+
+extension PaneModel {
+    /// The status of the point this agent is on, whose last known status is `last`.
+    fileprivate func pointStatus(after last: InboxPlanPoint.Taken.Status) -> InboxPlanPoint.Taken.Status {
+        // A resumed session starts as working, then idles, and reports old news: none of it says what the agent did.
+        if isQuietAfterRestore || (isStarting && !startsWithPrompt) { return last.stopped }
+        switch displayStatus {
+        case .working, .waiting: return .working
+        case .needsYou, .error, .notFound: return .needsYou
+        case .done: return .finished
+        // Its process ended: a crash and `/exit` look the same, and neither finishes what was under way.
+        case .exited, .stopped: return last.stopped
+        // Esc ends no turn, so idle is all it says. The end of a turn may still be on its way (``idleSettle``).
+        case .idle: return last == .working && sessionID != nil && idleSettle == nil ? .needsYou : last
+        }
+    }
+}

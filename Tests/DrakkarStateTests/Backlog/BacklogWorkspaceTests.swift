@@ -309,8 +309,8 @@ struct BacklogWorkspaceTests {
         let disk = try await DiskWorkspaces(hasInbox: true)
         let project = await disk.open(disk.repo())
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
+        project.addTab(in: workspace.path, kind: .claude, start: .new(sessionID: UUID()), activating: false)
         let id = try await report(takenIn: workspace.path, root: disk.repo(), disk: disk)
-        let taken = try point(id, disk).taken
         let review = disk.center.store(for: project)
 
         let undo = try await delete(workspace, in: review)
@@ -321,10 +321,11 @@ struct BacklogWorkspaceTests {
         #expect(try point(id, disk).released?.batch == undo.batch)
 
         await review.undoDelete(undo)
-        #expect(try point(id, disk).taken == taken)
+        #expect(try point(id, disk).taken?.workspacePath == workspace.path.path(percentEncoded: false))
+        #expect(try point(id, disk).taken?.status == .needsYou)
         #expect(try point(id, disk).released == nil)
         await disk.app.inbox.tick()
-        #expect(try point(id, disk).taken == taken)
+        #expect(try point(id, disk).taken?.status == .needsYou)
     }
 
     @Test("Start agent in a folder of several repositories: Delete frees the point, Undo brings it back")
@@ -334,7 +335,7 @@ struct BacklogWorkspaceTests {
         for member in root.members { await member.refreshGit() }
         let id = try await report(takenIn: nil, root: disk.repo("ivroshe"), disk: disk)
         // Through the button: the path the point keeps must be the one Delete tells.
-        try await disk.app.inbox.startAgent(id, point: 0)
+        try await disk.app.inbox.startAgent(id, point: 0, in: .newWorkspace)
         let taken = try #require(try point(id, disk).taken)
         for member in root.members { await member.refreshGit() }
         let model = try #require(root.workspaces.first { $0.groupID != nil })
@@ -353,9 +354,8 @@ struct BacklogWorkspaceTests {
         #expect(try point(id, disk).released?.batch == undo.batch)
 
         await review.undoDelete(undo)
-        #expect(try point(id, disk).taken == taken)
-        await disk.app.inbox.tick()
-        #expect(try point(id, disk).taken == taken)
+        #expect(try point(id, disk).taken?.workspacePath == taken.workspacePath)
+        #expect(try point(id, disk).taken?.status == .needsYou)
     }
 
     @Test("A point taken again before Undo keeps its new owner, and that Undo brings back nothing later")

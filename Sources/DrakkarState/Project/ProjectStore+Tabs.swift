@@ -125,6 +125,7 @@ extension ProjectStore {
         } else {
             app?.launchAgent(in: pane, start: start)
         }
+        app?.inbox.noteAgentStatusChanged()
         app?.scheduleSave()
     }
 
@@ -401,6 +402,7 @@ extension ProjectStore {
         // Nothing busy is left to ask about, which is when Forget does not ask at all. After the
         // removal: Forget closes the copy's other tabs.
         if let forgetting, let copy = workspace(at: forgetting) { forgetMissing(copy) }
+        app?.inbox.noteAgentStatusChanged()
     }
 
     /// Takes a removed tab out of the close question that names it.
@@ -446,6 +448,7 @@ extension ProjectStore {
             }
             removeTab(tab)
         }
+        app?.inbox.noteAgentStatusChanged()
         app?.scheduleSave()
     }
 

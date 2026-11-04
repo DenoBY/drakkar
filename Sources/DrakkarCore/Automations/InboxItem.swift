@@ -10,11 +10,46 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
 
     /// What became of a point the user took.
     package struct Taken: Sendable, Hashable, Codable {
+        /// Where a point went.
+        package enum Place: Sendable, Hashable {
+            case backlog
+            /// A workspace an agent works in.
+            case workspace(name: String)
+            /// The main checkout, which an agent works in on `branch`.
+            ///
+            /// `branch` is `nil` when there was none to name: a detached HEAD, a folder of several repositories.
+            case mainCheckout(branch: String?)
+        }
+
+        /// The main checkout an agent took the point in.
+        package struct MainCheckout: Sendable, Hashable, Codable {
+            /// What was checked out when the agent started, `nil` when no one branch was.
+            package var branch: String?
+
+            package init(branch: String?) {
+                self.branch = branch
+            }
+        }
+
+        /// How the agent on a point is getting on, as far as Drakkar last knew.
+        package enum Status: String, Sendable, Hashable, Codable {
+            case working
+            /// It waits for the user, or stopped without finishing.
+            case needsYou = "needs_you"
+            /// It stopped by itself, which does not say the task is solved.
+            case finished
+
+            /// The status of an agent known to work no longer: one that was working did not finish.
+            package var stopped: Status {
+                self == .working ? .needsYou : self
+            }
+        }
+
         /// The project it went to.
         package var project: String
-        /// The workspace an agent works in, `nil` when the point went to the backlog.
+        /// The workspace an agent works in, `nil` when the point went elsewhere.
         package var workspace: String?
-        /// The workspace's folder, `nil` when the point went to the backlog.
+        /// The workspace's folder, `nil` when the point went elsewhere.
         package var workspacePath: String?
         /// The task's number in the backlog, `nil` when an agent took the point.
         package var backlogTask: Int?
@@ -22,9 +57,19 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
         package var projectPath: String?
         /// True once the workspace is merged: the work is done, so deleting the workspace frees nothing.
         package var isMerged: Bool
+        /// Set when an agent works on the point in the main checkout, with no workspace of its own.
+        package var mainCheckout: MainCheckout?
+        /// The agent's pane, `nil` until Drakkar first saw it; restored on launch, it comes back under a new id.
+        package var paneID: UUID?
+        /// The agent's session, `nil` until it is known: what finds the pane after a restore, and the session once
+        /// the pane closed.
+        package var sessionID: String?
+        /// The agent's last known status; a file without one reads as working.
+        package var status: Status
 
         private enum CodingKeys: String, CodingKey {
             case project, workspace, workspacePath, backlogTask, projectPath, isMerged
+            case mainCheckout, paneID, sessionID, status
         }
 
         package init(
@@ -33,7 +78,11 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
             workspacePath: String? = nil,
             backlogTask: Int? = nil,
             projectPath: String? = nil,
-            isMerged: Bool = false
+            isMerged: Bool = false,
+            mainCheckout: MainCheckout? = nil,
+            paneID: UUID? = nil,
+            sessionID: String? = nil,
+            status: Status = .working
         ) {
             self.project = project
             self.workspace = workspace
@@ -41,6 +90,10 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
             self.backlogTask = backlogTask
             self.projectPath = projectPath
             self.isMerged = isMerged
+            self.mainCheckout = mainCheckout
+            self.paneID = paneID
+            self.sessionID = sessionID
+            self.status = status
         }
 
         package init(from decoder: any Decoder) throws {
@@ -51,6 +104,31 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
             backlogTask = try container.decodeIfPresent(Int.self, forKey: .backlogTask)
             projectPath = try container.decodeIfPresent(String.self, forKey: .projectPath)
             isMerged = try container.decodeIfPresent(Bool.self, forKey: .isMerged) ?? false
+            // What this Drakkar cannot read costs only itself, not the report.
+            mainCheckout = (try? container.decodeIfPresent(MainCheckout.self, forKey: .mainCheckout)) ?? nil
+            paneID = (try? container.decodeIfPresent(UUID.self, forKey: .paneID)) ?? nil
+            sessionID = (try? container.decodeIfPresent(String.self, forKey: .sessionID)) ?? nil
+            status = (try? container.decodeIfPresent(Status.self, forKey: .status)) ?? .working
+        }
+
+        /// Where the point went.
+        package var place: Place {
+            if let mainCheckout { return .mainCheckout(branch: mainCheckout.branch) }
+            if let name = workspace ?? workspacePath.map({ URL(filePath: $0).lastPathComponent }) {
+                return .workspace(name: name)
+            }
+            return .backlog
+        }
+
+        /// True when an agent took the point, wherever it runs.
+        package var hasAgent: Bool {
+            place != .backlog
+        }
+
+        /// True for a point whose agent is in pane `pane`, or on session `old` when it is not `nil`: it follows
+        /// ``BacklogEvent/sessionMoved(pane:from:to:)``.
+        func followsSession(pane: UUID, from old: String?) -> Bool {
+            paneID == pane || (old != nil && sessionID == old)
         }
     }
 
@@ -163,10 +241,17 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
             taken = nil
         case .deletionUndone(let batch) where released?.batch == batch:
             // Taken again meanwhile: the new owner stays.
-            if taken == nil { taken = released?.taken }
+            if taken == nil {
+                taken = released?.taken
+                // Its Delete stopped the agent, and it is back only as a stopped one.
+                taken?.status = .needsYou
+            }
             released = nil
         case .batchPurged(let batch) where released?.batch == batch:
             released = nil
+        case .sessionMoved(let pane, let old, let session) where taken?.followsSession(pane: pane, from: old) == true:
+            taken?.paneID = pane
+            taken?.sessionID = session
         default:
             break
         }

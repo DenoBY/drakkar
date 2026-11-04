@@ -650,6 +650,7 @@ package final class ProjectStore: Identifiable {
         // Their notifications and notices would open nothing: the tabs come back with new ids.
         for tab in tabs { app?.forgetNotifications(of: tab) }
         tabs.removeAll()
+        app?.inbox.noteAgentStatusChanged()
     }
 }
 

@@ -292,12 +292,12 @@ final class InboxScreen: FlippedView, InboxCardActions {
 
     func start(_ item: InboxItem, point: Int, from button: NSView) {
         guard item.projectPath == nil else {
-            take(item, point: point) { try await self.store.inbox.startAgent(item.id, point: point) }
+            take(item, point: point) { try await self.store.inbox.startAgent(item.id, point: point, in: .newWorkspace) }
             return
         }
         chooseProject(title: "START AGENT IN", for: planPoint(point, of: item), from: button) { [weak self] root in
             self?.take(item, point: point) {
-                try await self?.store.inbox.startAgent(item.id, point: point, project: root)
+                try await self?.store.inbox.startAgent(item.id, point: point, project: root, in: .newWorkspace)
             }
         }
     }

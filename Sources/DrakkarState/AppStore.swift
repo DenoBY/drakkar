@@ -514,6 +514,8 @@ package final class AppStore {
         await store.load()
         if let layout, store.layoutToRestore != nil { store.restore(layout) }
         scheduleSave()
+        // Its tabs are known now, and a point whose agent's tab is not among them can be taken again.
+        inbox.noteAgentStatusChanged()
         return store
     }
 
@@ -843,9 +845,12 @@ package final class AppStore {
         let id = UUID()
         pane.idleSettle = id
         let grace = wakeGrace(of: pane.kind)
-        Task {
+        Task { [weak self] in
             try? await Task.sleep(for: grace)
-            if pane.idleSettle == id { pane.idleSettle = nil }
+            guard pane.idleSettle == id else { return }
+            pane.idleSettle = nil
+            // No end of turn came: the idle is what the agent was stopped at, which the Inbox waited to know.
+            self?.inbox.noteAgentStatusChanged()
         }
     }
 

@@ -92,6 +92,7 @@ extension ProjectStore {
                 if pane.exit == nil { pane.exit = PaneExit(code: 0, date: retirement.date) }
             }
         }
+        app?.inbox.noteAgentStatusChanged()
         app?.scheduleSave()
     }
 
