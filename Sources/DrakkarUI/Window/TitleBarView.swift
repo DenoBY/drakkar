@@ -192,10 +192,9 @@ package final class TitleBarView: Surface {
         let buttonTop = (height - Dims.button) / 2
         // Native full screen hides the window buttons, so their room is dropped.
         let isFullScreen = window?.styleMask.contains(.fullScreen) ?? false
+        // Full screen hides the window buttons: the first tab starts at the edge.
         let lightsWidth =
-            isFullScreen
-            ? Metrics.trafficLightInset
-            : Metrics.trafficLightInset * 2 + Metrics.trafficLightSpacing * 2 + Dims.trafficLight
+            isFullScreen ? 0 : Metrics.trafficLightInset * 2 + Metrics.trafficLightSpacing * 2 + Dims.trafficLight
         let left = lightsWidth
         let bellWidth = self.bellWidth
         let bellX = bounds.width - Dims.bellEdge - bellWidth
