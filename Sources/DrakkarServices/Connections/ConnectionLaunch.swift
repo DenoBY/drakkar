@@ -34,28 +34,8 @@ package enum ConnectionCommand {
     package static let ssh = "mcp:ssh"
 }
 
-/// A connection in neutral terms, for an agent's adapter to put in that agent's config format.
-///
-/// Stdio holds no secret: the command is Drakkar's, which reads them when it starts. HTTP holds values, so whoever
-/// writes it down writes a file with mode 0600, outside the agent's working folder, removed when the run ends. It
-/// prints and reflects nothing but the name.
-package struct AgentMCPServer: Sendable, Hashable {
-    /// How the agent reaches the server.
-    package enum Transport: Sendable, Hashable {
-        case stdio(command: String, arguments: [String])
-        /// The address and headers with their values in.
-        case http(url: String, headers: [String: String])
-    }
-
-    package let name: String
-    package let transport: Transport
-
-    package init(name: String, transport: Transport) {
-        self.name = name
-        self.transport = transport
-    }
-}
-
+/// Prints and reflects nothing but the name: an HTTP server's headers hold values, so whoever writes it down writes a
+/// file with mode 0600, outside the agent's working folder, removed when the run ends.
 extension AgentMCPServer: CustomStringConvertible, CustomReflectable {
     package var description: String { "MCP server \(name)" }
     package var customMirror: Mirror { Mirror(self, children: []) }
@@ -96,14 +76,14 @@ extension ConnectionsConfig {
             let transport: AgentMCPServer.Transport
             switch try allowedConnection(named: name).kind {
             case .mcpStdio:
-                transport = .stdio(command: program, arguments: [ConnectionCommand.launch, name])
+                transport = .stdio(MCPStdioServer(command: program, args: [ConnectionCommand.launch, name]))
             case .ssh:
-                transport = .stdio(command: program, arguments: [ConnectionCommand.ssh, name])
+                transport = .stdio(MCPStdioServer(command: program, args: [ConnectionCommand.ssh, name]))
             case .mcpHTTP:
                 guard case .mcpHTTP(let server) = try await resolved(named: name).connection.kind else {
                     throw .waitsForAllow(name)
                 }
-                transport = .http(url: server.url, headers: server.headers)
+                transport = .http(server)
             case .secret:
                 throw .notAServer(name)
             }

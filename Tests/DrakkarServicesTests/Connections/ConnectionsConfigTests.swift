@@ -425,15 +425,15 @@ struct ConnectionsConfigTests {
             servers == [
                 AgentMCPServer(
                     name: "cmd",
-                    transport: .stdio(command: "/App/Drakkar", arguments: ["mcp:launch", "cmd"])
+                    transport: .stdio(MCPStdioServer(command: "/App/Drakkar", args: ["mcp:launch", "cmd"]))
                 ),
                 AgentMCPServer(
                     name: "web",
-                    transport: .http(url: "https://x.dev/mcp", headers: ["Authorization": "Bearer tok"])
+                    transport: .http(MCPHTTPServer(url: "https://x.dev/mcp", headers: ["Authorization": "Bearer tok"]))
                 ),
                 AgentMCPServer(
                     name: "prod",
-                    transport: .stdio(command: "/App/Drakkar", arguments: ["mcp:ssh", "prod"])
+                    transport: .stdio(MCPStdioServer(command: "/App/Drakkar", args: ["mcp:ssh", "prod"]))
                 ),
             ]
         )
