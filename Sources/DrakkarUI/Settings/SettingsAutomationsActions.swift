@@ -139,7 +139,8 @@ final class AutomationsPageUI {
 
     private func allowedDetail(of entry: AutomationEntry?) -> String {
         guard let entry, entry.isEnabled else { return "It stays off until you check it in the list." }
-        guard let automation = entry.automation, let next = AutomationsPage.nextRun(of: automation, now: Date())
+        guard automations.mode != .off, let automation = entry.automation,
+            let next = AutomationsPage.nextRun(of: automation, now: Date())
         else { return "It runs only with Run now." }
         return "Next run: \(next)."
     }

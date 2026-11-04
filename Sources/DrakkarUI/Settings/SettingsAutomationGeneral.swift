@@ -253,8 +253,13 @@ struct AutomationGeneralFields: View {
         return false
     }
 
-    private var whenHint: String {
+    /// What the schedule does; while `Off` nothing runs by it, so no next run is promised.
+    private var whenHint: String? {
         if isManual { return "Runs only with Run now." }
+        if model.app.automations.mode == .off {
+            if case .custom(let cron) = automation.schedule { return AutomationsPage.cronWords(cron) ?? "Cron format" }
+            return nil
+        }
         let next = AutomationsPage.nextRun(of: automation, now: Date())
         let ending = entry.isEnabled ? ". If the Mac slept, it runs once on wake." : "."
         if case .custom(let cron) = automation.schedule {
@@ -333,7 +338,7 @@ struct AutomationGeneralFields: View {
             if let cronProblem {
                 AutomationHint(text: cronProblem, color: Theme.Color.statusError)
             } else {
-                AutomationHint(text: whenHint)
+                if let whenHint { AutomationHint(text: whenHint) }
             }
         }
     }
