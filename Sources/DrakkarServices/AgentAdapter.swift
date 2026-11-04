@@ -35,6 +35,16 @@ package protocol AgentAdapter: Sendable {
     ///
     /// - Returns: The command, `nil` when there is none or the agent has no status line.
     func ownStatusLine() async -> String?
+
+    /// Runs the agent once without a terminal, with nothing but what `request` names.
+    ///
+    /// Ending the iteration stops the run. Files the run needs go into the request's `filesFolder` and go away
+    /// with it, however it ends.
+    ///
+    /// - Parameter request: What the agent gets.
+    /// - Returns: What it does as it runs, up to `.finished`. It fails with ``AgentHeadlessRefusal`` before the
+    ///   agent starts, or with `ProcessError`, `.timedOut` included.
+    func runHeadless(_ request: AgentHeadlessRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error>
 }
 
 extension AgentAdapter {

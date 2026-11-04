@@ -34,15 +34,68 @@
 #
 # The scenarios look for these texts (FakeClaude in
 # Sources/Drakkar/Debug/Scenarios/Scenarios.swift); change both together.
+#
+# `--version` prints FAKE_CLAUDE_VERSION, by default a version new enough for every flag; a set but
+# empty one prints nothing and fails, as a claude that cannot tell.
+#
+# `-p` reads the prompt from stdin to its end and answers in stream-json, as claude does:
+# - FAKE_CLAUDE_RECORD=<folder> keeps what it got: `args` (one a line), `stdin`, `env`, `cwd`, and a copy
+#   of what lives only as long as the run: `mcp-config` with `mcp-config-mode`, `plugin-files`;
+# - FAKE_CLAUDE_OUTPUT=<file> is printed in place of the usual init, text and successful result;
+# - FAKE_CLAUDE_STATUS=<n> is its exit status, FAKE_CLAUDE_STDERR=<text> goes to stderr;
+# - FAKE_CLAUDE_HANG=1 keeps it running after the output, until it is stopped.
 session=fake
 settings=
 previous=
+headless=
+resume=
+mcp_config=
+plugin=
 esc=$(printf '\033')
 for argument in "$@"; do
     [ "$previous" = --session-id ] && session=$argument
     [ "$previous" = --settings ] && settings=$argument
+    [ "$previous" = --resume ] && resume=$argument
+    [ "$previous" = --mcp-config ] && mcp_config=$argument
+    [ "$previous" = --plugin-dir ] && plugin=$argument
+    [ "$argument" = -p ] && headless=1
+    if [ "$argument" = --version ]; then
+        [ -n "${FAKE_CLAUDE_VERSION-2.1.317}" ] || exit 1
+        printf '%s (Claude Code)\n' "${FAKE_CLAUDE_VERSION-2.1.317}"
+        exit 0
+    fi
     previous=$argument
 done
+if [ -n "$headless" ]; then
+    if [ -n "${FAKE_CLAUDE_RECORD:-}" ]; then
+        /bin/cat >"$FAKE_CLAUDE_RECORD/stdin"
+        printf '%s\n' "$@" >"$FAKE_CLAUDE_RECORD/args"
+        /usr/bin/env >"$FAKE_CLAUDE_RECORD/env"
+        pwd -P >"$FAKE_CLAUDE_RECORD/cwd"
+        if [ -n "$mcp_config" ]; then
+            /bin/cp "$mcp_config" "$FAKE_CLAUDE_RECORD/mcp-config"
+            /usr/bin/stat -f %Lp "$mcp_config" >"$FAKE_CLAUDE_RECORD/mcp-config-mode"
+        fi
+        if [ -n "$plugin" ]; then
+            (cd "$plugin" && /usr/bin/find . -type f | /usr/bin/sort) >"$FAKE_CLAUDE_RECORD/plugin-files"
+        fi
+    else
+        /bin/cat >/dev/null
+    fi
+    [ -z "${FAKE_CLAUDE_STDERR:-}" ] || printf '%s\n' "$FAKE_CLAUDE_STDERR" >&2
+    if [ -n "${FAKE_CLAUDE_OUTPUT:-}" ]; then
+        /bin/cat "$FAKE_CLAUDE_OUTPUT"
+    else
+        [ "$session" != fake ] || session=${resume:-$(/usr/bin/uuidgen | /usr/bin/tr '[:upper:]' '[:lower:]')}
+        printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$session"
+        printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Fake claude: done."}]},"session_id":"%s"}\n' "$session"
+        printf '{"type":"result","subtype":"success","is_error":false,"result":"Fake claude: done.","session_id":"%s","usage":{"input_tokens":1,"output_tokens":1},"permission_denials":[]}\n' "$session"
+    fi
+    if [ -n "${FAKE_CLAUDE_HANG:-}" ]; then
+        /bin/sleep 600
+    fi
+    exit "${FAKE_CLAUDE_STATUS:-0}"
+fi
 printf '\033[38;5;173m*\033[0m Fake claude is ready\n> '
 while IFS= read -r line; do
     case $line in

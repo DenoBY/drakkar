@@ -10,6 +10,7 @@ package struct ClaudeAdapter: AgentAdapter {
     package let hookDialect: any AgentHookDialect = ClaudeHookDialect()
     private let writeHookFiles: @Sendable (HookEndpoint) throws -> HookFiles
     private let statusLineCommand: @Sendable () async -> String?
+    private let runner: any ProcessRunner
 
     /// Creates the adapter.
     ///
@@ -20,14 +21,17 @@ package struct ClaudeAdapter: AgentAdapter {
     ///     was not written.
     ///   - statusLineCommand: Reads the command of the user's own `statusLine` from Claude Code's
     ///     settings; `nil` when none.
+    ///   - runner: Runs `claude` without a terminal.
     package init(
         locator: any AgentLocator,
         writeHookFiles: @escaping @Sendable (HookEndpoint) throws -> HookFiles,
-        statusLineCommand: @escaping @Sendable () async -> String? = { await ClaudeHome().statusLineCommand() }
+        statusLineCommand: @escaping @Sendable () async -> String? = { await ClaudeHome().statusLineCommand() },
+        runner: any ProcessRunner = SystemProcessRunner()
     ) {
         self.locator = locator
         self.writeHookFiles = writeHookFiles
         self.statusLineCommand = statusLineCommand
+        self.runner = runner
     }
 
     package func launcher(for endpoint: HookEndpoint, environment: [String: String]) throws -> any AgentLauncher {
@@ -43,5 +47,9 @@ package struct ClaudeAdapter: AgentAdapter {
 
     package func ownStatusLine() async -> String? {
         await statusLineCommand()
+    }
+
+    package func runHeadless(_ request: AgentHeadlessRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error> {
+        ClaudeHeadlessRun(locator: locator, runner: runner).stream(request)
     }
 }

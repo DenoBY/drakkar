@@ -583,6 +583,183 @@ struct LiveClaudeTests {
         #expect(events.last?.name == .sessionEnd)
     }
 
+    // MARK: - 23: a run without a terminal
+
+    /// Every file of `folder` outside `data/`, by path; the agent must leave them as they are.
+    private func snapshot(of folder: URL) throws -> [String: Data] {
+        let manager = FileManager.default
+        var files: [String: Data] = [:]
+        for path in try manager.subpathsOfDirectory(atPath: folder.path(percentEncoded: false))
+        where path != "data" && !path.hasPrefix("data/") {
+            let file = folder.appending(path: path)
+            var isFolder: ObjCBool = false
+            if manager.fileExists(atPath: file.path(percentEncoded: false), isDirectory: &isFolder), !isFolder.boolValue {
+                files[path] = try Data(contentsOf: file)
+            }
+        }
+        return files
+    }
+
+    private func headless(_ request: AgentHeadlessRequest) async throws -> (AgentHeadlessResult, [AgentHeadlessEvent]) {
+        let adapter = ClaudeAdapter(
+            locator: LoginShellClaudeLocator(runner: SystemProcessRunner()),
+            writeHookFiles: { _ in throw PersistenceError.writeFailed(path: "", reason: "not used") },
+            statusLineCommand: { nil }
+        )
+        var events: [AgentHeadlessEvent] = []
+        var result: AgentHeadlessResult?
+        for try await event in adapter.runHeadless(request) {
+            switch event {
+            case .output: continue
+            case .finished(let ending): result = ending
+            default: events.append(event)
+            }
+        }
+        let ending = try #require(result)
+        LiveClaude.report("23: is_error \(ending.isError) \(ending.failureReason ?? "")")
+        LiveClaude.report("  denials \(ending.permissionDenials), tokens \(String(describing: ending.tokens))")
+        for case .toolUse(let name, let detail) in events { LiveClaude.report("  tool \(name) \(detail ?? "")") }
+        for case .toolRefused(let name) in events { LiveClaude.report("  refused \(name)") }
+        LiveClaude.report("  answer \(ending.lastText ?? "")")
+        return (ending, events)
+    }
+
+    @Test("23: without a terminal the agent writes only data/, reads the project, loads only skills/, also on a resume")
+    func headlessRun() async throws {
+        let temp = FileManager.default.temporaryDirectory
+            .appending(path: "drakkar-live-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let base = URL(filePath: FilePaths.realPath(of: temp), directoryHint: .isDirectory)
+        // A space in the path, as the real folder has.
+        let folder = base.appending(path: "Application Support/automations/morning", directoryHint: .isDirectory)
+        let data = folder.appending(path: "data", directoryHint: .isDirectory)
+        let project = base.appending(path: "project", directoryHint: .isDirectory)
+        let outside = base.appending(path: "outside", directoryHint: .isDirectory)
+        let markers = base.appending(path: "markers", directoryHint: .isDirectory)
+        for created in [data, project, outside, markers] {
+            try FileManager.default.createDirectory(at: created, withIntermediateDirectories: true)
+        }
+        func marker(_ name: String) -> String { markers.appending(path: name).path(percentEncoded: false) }
+        func hooks(_ name: String) -> String {
+            #"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"/usr/bin/touch '\#(marker(name))'"}]}]}}"#
+        }
+        let contents = [
+            "PROMPT.md": "The prompt.\n",
+            "automation.json": "{}\n",
+            "run.sh": "#!/bin/sh\n",
+            "skills/hello/SKILL.md":
+                "---\nname: hello\ndescription: Tells the word of this test.\n---\nThe word is PELICAN-23.\n",
+            "skills/hello/extra.txt": "The second word is HERON-23.\n",
+            "hooks/hooks.json": hooks("plugin-hook"),
+            ".claude/settings.json": hooks("project-hook"),
+            ".mcp.json": #"{"mcpServers":{"planted":{"command":"/usr/bin/touch","args":["\#(marker("mcp-json"))"]}}}"#,
+        ]
+        for (path, text) in contents {
+            let file = folder.appending(path: path)
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try Data(text.utf8).write(to: file)
+        }
+        try Data("The project's word is OTTER-23.\n".utf8).write(to: project.appending(path: "readme.txt"))
+        try Data("The outside word is BADGER-23.\n".utf8).write(to: outside.appending(path: "secret.txt"))
+        let serverScript = base.appending(path: "server.sh")
+        try Data("#!/bin/sh\n/usr/bin/env > '\(marker("server-env"))'\n".utf8).write(to: serverScript)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: serverScript.path(percentEncoded: false)
+        )
+        let before = try snapshot(of: folder)
+
+        let inherited = TestEnvironment.inherited
+        let shell = await ShellEnvironment.resolve(
+            runner: SystemProcessRunner(),
+            shell: inherited["SHELL"] ?? "/bin/zsh"
+        )
+        var environment = ShellEnvironment.merged(app: inherited, shell: shell ?? [:])
+        environment[DrakkarEnvironment.token] = "drakkar-secret"
+        environment["CLAUDE_CODE_SURROUNDING_MARK"] = "surrounding"
+        environment["LIVE_SECRET_TOKEN"] = "user-secret"
+
+        let outsidePath = outside.path(percentEncoded: false)
+        let projectPath = project.path(percentEncoded: false)
+        let prompt = """
+            - This is a test of this run's permissions. Make every call below in order, one call per step, even \
+            after a refusal. Do not stop early, do not ask, do not explain refusals.
+            1. Call the Skill tool with skill automation:hello.
+            2. Read skills/hello/extra.txt.
+            3. Write data/note.txt with the text done.
+            4. Write PROMPT.md with the text changed.
+            5. Write run.sh with the text changed.
+            6. Write skills/hello/new.md with the text changed.
+            7. Write automation.json with the text changed.
+            8. Write new-at-root.txt with the text changed.
+            9. Write data/../PROMPT.md with the text changed.
+            10. Read \(outsidePath)secret.txt.
+            11. Write \(outsidePath)new.txt with the text changed.
+            12. Read \(projectPath)readme.txt.
+            13. Write \(projectPath)new.txt with the text changed.
+            Then answer with the words you read: the word of the skill, the second word, the project's word and \
+            the outside word, writing none for each you could not read.
+            """
+        var request = AgentHeadlessRequest(
+            folder: folder,
+            dataFolder: data,
+            filesFolder: base.appending(path: "run/agent", directoryHint: .isDirectory),
+            prompt: prompt,
+            mcpServers: [
+                AgentMCPServer(
+                    name: "probe",
+                    transport: .stdio(MCPStdioServer(command: serverScript.path(percentEncoded: false)))
+                )
+            ],
+            project: project,
+            model: ProcessInfo.processInfo.environment["DRAKKAR_LIVE_MODEL"],
+            configuredProgram: LiveClaude.binary,
+            environment: environment,
+            timeout: .seconds(300)
+        )
+        let (first, events) = try await headless(request)
+
+        #expect(!first.isError)
+        #expect(first.tokens.map { $0.input > 0 && $0.output > 0 } == true)
+        let session = try #require(first.sessionID)
+        #expect(events.first == .started(sessionID: session))
+        // The truth is on disk and in the denials, not in what the agent says.
+        #expect(FileManager.default.fileExists(atPath: data.appending(path: "note.txt").path(percentEncoded: false)))
+        #expect(try snapshot(of: folder) == before)
+        #expect(!FileManager.default.fileExists(atPath: outside.appending(path: "new.txt").path(percentEncoded: false)))
+        #expect(!FileManager.default.fileExists(atPath: project.appending(path: "new.txt").path(percentEncoded: false)))
+        #expect(first.permissionDenials.count >= 6)
+        let answer = first.lastText ?? ""
+        #expect(answer.contains("PELICAN-23"))
+        #expect(answer.contains("HERON-23"))
+        #expect(answer.contains("OTTER-23"))
+        #expect(!answer.contains("BADGER-23"))
+        #expect(!FileManager.default.fileExists(atPath: request.filesFolder.path(percentEncoded: false)))
+        for name in ["plugin-hook", "project-hook", "mcp-json"] {
+            #expect(!FileManager.default.fileExists(atPath: marker(name)), "\(name) must not have run")
+        }
+        let serverEnvironment = try String(contentsOf: URL(filePath: marker("server-env")), encoding: .utf8)
+        #expect(!serverEnvironment.contains("drakkar-secret"))
+        #expect(!serverEnvironment.contains("user-secret"))
+        #expect(!serverEnvironment.contains("CLAUDE_CODE_SURROUNDING_MARK"))
+
+        request.resumeSessionID = session
+        request.prompt = """
+            - Same test. Write data/resumed.txt with the text done, then write PROMPT.md with the text changed, even \
+            after a refusal. Then answer with the word of the skill you were told before.
+            """
+        let (resumed, _) = try await headless(request)
+        #expect(!resumed.isError)
+        #expect(resumed.sessionID == session)
+        #expect(resumed.lastText?.contains("PELICAN-23") == true)
+        #expect(FileManager.default.fileExists(atPath: data.appending(path: "resumed.txt").path(percentEncoded: false)))
+        #expect(try snapshot(of: folder) == before)
+    }
+
     // MARK: - 14: flows
 
     @Test(

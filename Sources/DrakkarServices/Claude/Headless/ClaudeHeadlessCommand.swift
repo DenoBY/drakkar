@@ -1,0 +1,177 @@
+import Foundation
+
+/// The folders of a run at their real paths, checked: permission rules compare real paths.
+struct ClaudeHeadlessPlace: Sendable, Hashable {
+    let folder: String
+    let data: String
+    let files: String
+    let project: String?
+
+    /// Checks the folders of `request`.
+    ///
+    /// - Throws: ``AgentHeadlessRefusal`` with `.unusableFolder`.
+    init(_ request: AgentHeadlessRequest) throws(AgentHeadlessRefusal) {
+        folder = FilePaths.realPath(of: request.folder)
+        data = FilePaths.realPath(of: request.dataFolder)
+        files = FilePaths.realPath(of: request.filesFolder)
+        project = request.project.map(FilePaths.realPath(of:))
+        guard FilePaths.isFolder(atPath: folder) else { throw Self.refusal("The automation's folder is gone.") }
+        // A link in place of the folder fails here too: it resolves to somewhere else.
+        guard data.hasPrefix(folder + "/") else {
+            throw Self.refusal("The folder the agent writes to must be a real folder inside the automation's folder.")
+        }
+        guard files != folder, !files.hasPrefix(folder + "/") else {
+            throw Self.refusal("The files of a run must stay outside the automation's folder.")
+        }
+        // A rule reads the path as a pattern: a `*` would let the agent write in other folders.
+        guard data.rangeOfCharacter(from: CharacterSet(charactersIn: "*?[]()\\")) == nil else {
+            throw Self.refusal("The agent can't be limited to its data folder: its path has one of * ? [ ] ( ) \\.")
+        }
+        if let project, !FilePaths.isFolder(atPath: project) {
+            throw Self.refusal("The project's folder is gone: \(project)")
+        }
+    }
+
+    private static func refusal(_ description: String) -> AgentHeadlessRefusal {
+        AgentHeadlessRefusal(cause: .unusableFolder, description: description)
+    }
+}
+
+/// The `claude` command line of a run without a terminal.
+///
+/// Every start names the whole set, resumes too: a resumed session restores none of it. The prompt goes through
+/// stdin: a long one does not meet the limit of an argument list, one with a leading `-` is not read as an
+/// option, and with nothing on stdin `claude` waits 3 s and warns.
+enum ClaudeHeadlessCommand {
+    /// The tools of every run; only making them exist, what they may do is apart.
+    ///
+    /// `Bash` is not one of them: when it exists, read-only commands run without any permission.
+    static let baseTools = ["Read", "Edit", "Write", "Skill"]
+
+    /// The `claude` name of the agent's own way to run commands.
+    static let shellTool = "Bash"
+
+    /// Settings of every run, which `ClaudeHeadlessRun.minimumVersion` is the first version to know.
+    private static let blockOutsideFolders =
+        #"{"permissions":{"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true}}"#
+
+    /// Returns the arguments of a run.
+    ///
+    /// - Parameters:
+    ///   - request: What the agent gets.
+    ///   - place: The folders of `request`.
+    ///   - mcpConfig: The file ``ClaudeHeadlessFiles`` wrote.
+    ///   - plugin: The plugin ``ClaudeHeadlessFiles`` built, `nil` when there are no skills.
+    /// - Returns: The arguments.
+    /// - Throws: ``AgentHeadlessRefusal`` with `.unusableValue` for a name that could read as an option.
+    static func arguments(
+        for request: AgentHeadlessRequest,
+        place: ClaudeHeadlessPlace,
+        mcpConfig: URL,
+        plugin: URL?
+    ) throws(AgentHeadlessRefusal) -> [String] {
+        var arguments = ["-p", "--output-format", "stream-json", "--verbose", "--setting-sources", ""]
+        arguments += ["--strict-mcp-config", ClaudeLauncher.mcpConfigOption, FilePaths.plainPath(of: mcpConfig)]
+        if let plugin { arguments += [ClaudeLauncher.pluginDirOption, FilePaths.plainPath(of: plugin)] }
+        arguments += ["--tools", tools(of: request).joined(separator: ",")]
+        for rule in allowedTools(of: request, place: place) { arguments += ["--allowedTools", rule] }
+        if let project = place.project { arguments += [ClaudeLauncher.addDirOption, project] }
+        arguments += [ClaudeLauncher.permissionModeOption, "dontAsk", "--permission-prompts", "none"]
+        arguments += ["--settings", blockOutsideFolders]
+        if let model = request.model { arguments += ["--model", try checkedModel(model)] }
+        if let session = request.resumeSessionID { arguments += ["--resume", try checkedSession(session)] }
+        return arguments
+    }
+
+    /// The tools that exist in a run.
+    static func tools(of request: AgentHeadlessRequest) -> [String] {
+        baseTools + (request.tools.contains(.shell) ? [shellTool] : [])
+    }
+
+    /// The tools allowed without asking. Never a bare `Read` or `Edit`: a bare one allows every path.
+    private static func allowedTools(of request: AgentHeadlessRequest, place: ClaudeHeadlessPlace) -> [String] {
+        // Two slashes make the path absolute; `place.data` starts with the second.
+        let dataRule = "Edit(/\(place.data)/**)"
+        return request.tools.map(permissionName(of:)) + ["Skill", dataRule]
+    }
+
+    /// The `claude` name of `tool`.
+    private static func permissionName(of tool: AgentHeadlessTool) -> String {
+        switch tool {
+        case .shell: shellTool
+        case .mcp(let server, let tool): "mcp__\(mcpNamePart(server))__\(mcpNamePart(tool))"
+        }
+    }
+
+    /// `name` as `claude` spells it in a tool's name: every character but letters, digits, `_` and `-` is `_`.
+    private static func mcpNamePart(_ name: String) -> String {
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
+        return String(String.UnicodeScalarView(name.unicodeScalars.map { allowed.contains($0) ? $0 : "_" }))
+    }
+
+    /// Returns the name general code knows `name` by: `Bash` as `bash`, `mcp__logs__search` as `logs.search`.
+    static func neutralToolName(_ name: String) -> String {
+        if name == shellTool { return AgentHeadlessTool.shellName }
+        let prefix = "mcp__"
+        guard name.hasPrefix(prefix) else { return name }
+        let rest = name.dropFirst(prefix.count)
+        guard let separator = rest.range(of: "__") else { return name }
+        return "\(rest[..<separator.lowerBound]).\(rest[separator.upperBound...])"
+    }
+
+    private static func checkedModel(_ model: String) throws(AgentHeadlessRefusal) -> String {
+        guard !model.hasPrefix("-"), !model.isEmpty else {
+            throw AgentHeadlessRefusal(cause: .unusableValue, description: "This model's name can't be used: \(model)")
+        }
+        return model
+    }
+
+    /// A value starting with `-` would read as `claude`'s next option, and the record the id comes from is a
+    /// file an agent with a shell could change.
+    private static func checkedSession(_ session: String) throws(AgentHeadlessRefusal) -> String {
+        guard UUID(uuidString: session) != nil else {
+            throw AgentHeadlessRefusal(cause: .unusableValue, description: "This session can't be continued.")
+        }
+        return session
+    }
+}
+
+/// The environment of a run: whatever `claude` has, every stdio server it starts inherits.
+enum ClaudeHeadlessEnvironment {
+    /// Variables of a surrounding session that ``ClaudeAgent/sessionVariables`` does not name.
+    private static let surroundingSession: Set<String> = ["CLAUDE_EFFORT", "AI_AGENT"]
+    /// Words that mark the name of a variable holding a secret, by convention.
+    private static let secretWords = ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "API_KEY", "APIKEY", "CREDENTIAL"]
+    /// What `claude` signs in with, which it needs whatever the name says.
+    private static let signInPrefixes = ["ANTHROPIC_", "AWS_"]
+    private static let signInNames: Set<String> = ["CLAUDE_CODE_OAUTH_TOKEN", "GOOGLE_APPLICATION_CREDENTIALS"]
+
+    /// Returns what `request` gives the program.
+    ///
+    /// Drakkar's own variables, those of a session around it and what the user's shell exports as secrets stay
+    /// out. Loopback skips the proxy, as it does in panes: servers often listen there.
+    static func variables(of request: AgentHeadlessRequest) -> [String: String] {
+        var variables = SessionEnvironment.cleaned(request.environment).filter { !isLeftOut($0.key) }
+        let noProxy = ClaudeLauncher.noProxy(
+            adding: ClaudeLauncher.loopbackHosts,
+            to: [variables["NO_PROXY"], variables["no_proxy"]]
+        )
+        variables["NO_PROXY"] = noProxy
+        variables["no_proxy"] = noProxy
+        return variables.merging(request.marks) { _, mark in mark }
+    }
+
+    private static func isLeftOut(_ name: String) -> Bool {
+        name.hasPrefix("DRAKKAR_")
+            || surroundingSession.contains(name)
+            || ShellEnvironment.appNames.contains(name)
+            || ShellEnvironment.appPrefixes.contains { name.hasPrefix($0) }
+            || holdsSecret(name)
+    }
+
+    private static func holdsSecret(_ name: String) -> Bool {
+        if signInNames.contains(name) || signInPrefixes.contains(where: { name.hasPrefix($0) }) { return false }
+        let upper = name.uppercased()
+        return upper.hasSuffix("_KEY") || secretWords.contains { upper.contains($0) }
+    }
+}
