@@ -296,7 +296,7 @@ package actor AutomationRunner {
             await saveMissed(of: automation.id, firing: moment)
         case .run(let moment):
             // Due until it ran: one that came during a run starts after it ends, if still within its limit.
-            guard !isActive(automation.id) else { return }
+            guard !isActive(automation.id), await !standsWithoutConnection(automation) else { return }
             await fire(entry, automation, firing: moment)
         }
     }
@@ -320,6 +320,15 @@ package actor AutomationRunner {
             await publish([item])
             await saveMissed(of: automation.id, firing: firing)
         }
+    }
+
+    /// Returns whether an automation stands because its connection was deleted.
+    ///
+    /// Its one failure record says why, and every firing would add another. Undo or a change of its tools lets it go on.
+    private func standsWithoutConnection(_ automation: Automation) async -> Bool {
+        let snapshot = await services.connections.snapshot()
+        if snapshot.missingConnection(ofTools: automation.tools) != nil { return true }
+        return automation.secretFrom.map { snapshot.entry(named: $0) == nil } ?? false
     }
 
     private func isActive(_ automation: UUID) -> Bool {

@@ -42,6 +42,23 @@ struct AutomationRunnerTests {
         #expect(try fixture.records(of: entry).count == 2)
     }
 
+    @Test("An automation whose connection is gone stands; the schedule goes on when it is back")
+    func standsWithoutConnection() async throws {
+        let fixture = try AutomationRunnerFixture()
+        _ = try await fixture.make { $0.tools = ["tracker.search"] }
+        let runner = fixture.runner()
+
+        await fixture.tickUntilFiring(runner)
+        await runner.waitForRuns()
+        #expect(fixture.agent.requests.isEmpty)
+
+        let tracker = Connection(name: "tracker", kind: .mcpHTTP(MCPHTTPServer(url: "https://x.dev/mcp")))
+        _ = try await fixture.connections.saveFromForm(tracker, replacing: nil)
+        await runner.tick()
+        await runner.waitForRuns()
+        #expect(fixture.agent.requests.count == 1)
+    }
+
     @Test("A firing past its limit starts nothing, leaves a row, and is not asked about again")
     func missedPastLimit() async throws {
         let fixture = try AutomationRunnerFixture()
@@ -539,7 +556,8 @@ struct AutomationRunnerTests {
         let fixture = try AutomationRunnerFixture()
         let entry = try await fixture.make { $0.tools = ["nothing.search"] }
         let runner = fixture.runner()
-        await fixture.tickUntilFiring(runner)
+        try fixture.requests.submit(.runNow(automationID: fixture.id(of: entry)), now: fixture.clock.now)
+        await runner.tick()
         await runner.waitForRuns()
         #expect(fixture.agent.requests.isEmpty)
         #expect(try fixture.records(of: entry).first?.reason?.contains("no connection nothing") == true)

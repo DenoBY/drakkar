@@ -99,12 +99,7 @@ package final class ConnectionsStore {
     }
 
     private func missingConnection(of automation: Automation) -> String? {
-        for tool in automation.tools {
-            guard case .mcp(let server, _)? = AgentHeadlessTool(name: tool), server != AutomationInboxTools.serverName,
-                !snapshot.entries.contains(where: { tool.hasPrefix("\($0.name).") })
-            else { continue }
-            return server
-        }
+        if let name = snapshot.missingConnection(ofTools: automation.tools) { return name }
         if let name = automation.secretFrom, entry(named: name) == nil { return name }
         return nil
     }
