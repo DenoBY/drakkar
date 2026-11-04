@@ -733,7 +733,10 @@ package actor AutomationRunner {
     }
 
     private func post(_ banner: BannerNotification) async {
-        guard await services.settings().notifications[banner.category].macOS else { return }
+        let choice = await services.settings().notifications[banner.category]
+        guard choice.macOS else { return }
+        var banner = banner
+        banner.sound = choice.sound
         await services.banners.post(banner)
     }
 

@@ -1110,6 +1110,19 @@ struct AutomationRunnerTests {
         #expect(try fixture.items(of: entry).contains { $0.id == banner.notice })
     }
 
+    @Test("A banner plays the sound Settings › Notifications chose for its kind")
+    func bannerSound() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make(ticked: false) { $0.showInInbox = .always }
+        fixture.changeSettings { $0.notifications[.finished].sound = .system("Glass") }
+        let runner = fixture.runner()
+        fixture.isAppRunning = false
+        try fixture.requests.submit(.runNow(automationID: fixture.id(of: entry)), now: fixture.clock.now)
+        await runner.tick()
+        await runner.waitForRuns()
+        #expect(fixture.banners.banners.first?.sound == .system("Glass"))
+    }
+
     // MARK: - Storage
 
     @Test("An automation keeps 100 runs; the agent forgets a session nothing names any more")

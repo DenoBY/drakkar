@@ -1,3 +1,4 @@
+import AppKit
 import DrakkarCore
 import DrakkarServices
 import Foundation
@@ -135,7 +136,7 @@ enum BackgroundCommands {
         _ environment: [String: String]
     ) -> any AutomationBanners {
         guard isFromApp, environment["DRAKKAR_HARNESS"] == nil else { return SilentAutomationBanners() }
-        let notifier = UserNotifier()
+        let notifier = UserNotifier(playSound: playToTheEnd)
         Task {
             // A click that comes here while this copy lives: the app shows the item.
             for await activation in notifier.activations {
@@ -146,6 +147,23 @@ enum BackgroundCommands {
         }
         return NotifierAutomationBanners(notifier: notifier)
     }
+
+    /// Plays a banner's sound and returns when it ends: the program may exit right after a post, which would cut it off.
+    private nonisolated static func playToTheEnd(_ sound: NotificationSound) {
+        let player: NSSound? =
+            switch sound {
+            case .none: nil
+            case .system(let name): NSSound(named: name)
+            case .file(let path): NSSound(contentsOf: URL(filePath: path), byReference: true)
+            }
+        guard let player, player.play() else { return }
+        let deadline = Date(timeIntervalSinceNow: soundLimit)
+        while player.isPlaying, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+        player.stop()
+    }
+
+    /// The longest a banner's sound holds the program: a user's file can be a whole song.
+    private nonisolated static let soundLimit: TimeInterval = 5
 
     /// Starts the app without taking the screen, or with it for a click.
     ///
