@@ -533,12 +533,13 @@ package final class AppStore {
     ///
     /// - Parameters:
     ///   - project: The project to show.
-    ///   - keepsInbox: True when the Inbox stays over it, as for a click on a project tab. Whatever else leads to a
-    ///     project means to show it.
+    ///   - keepsInbox: True when the Inbox stays over it, as for a click on a project tab. Whatever else leads to
+    ///     another project means to show it.
     package func select(_ project: ProjectStore, keepsInbox: Bool = false) {
         guard let window = window(of: project) else { return }
+        // The project already shown keeps it: a late call must not close what the user has just opened.
+        if !keepsInbox, window.selectedProject !== project { window.isInboxOpen = false }
         window.selectedProjectID = project.id
-        if !keepsInbox { window.isInboxOpen = false }
         windowToFocus = window.id
         visibilityChanged()
         scheduleSave()

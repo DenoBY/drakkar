@@ -32,6 +32,8 @@ struct InboxOverProjectsTests {
         #expect(!first.isInboxOpen)
 
         first.openInbox()
+        store.select(first)
+        #expect(first.isInboxOpen)
         store.select(second)
         #expect(!second.isInboxOpen)
         store.select(first)
