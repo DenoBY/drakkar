@@ -112,6 +112,14 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
         textView.isHorizontallyResizable = false
         textView.textContainer?.widthTracksTextView = true
         textView.delegate = self
+        for change in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(undoneOrRedone),
+                name: change,
+                object: undo
+            )
+        }
     }
 
     @available(*, unavailable)
@@ -159,7 +167,7 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
         save?(text)
     }
 
-    /// Sizes the text view to the visible area's width, its lines wrapping there.
+    /// Sizes the text view to the visible area's width, its lines wrapping there, and to the height of all of them.
     private func fitCodeView() {
         scroll.tile()
         let content = scroll.contentSize
@@ -168,8 +176,24 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
             height: content.height
         )
         textView.minSize = visible
-        let size = NSSize(width: visible.width, height: max(textView.frame.height, visible.height))
+        keepCodeView(at: NSSize(width: visible.width, height: textView.frame.height))
+        keepCodeView(at: NSSize(width: visible.width, height: max(wholeTextHeight ?? 0, visible.height)))
+    }
+
+    private func keepCodeView(at size: NSSize) {
+        textView.keptSize = size
         if textView.frame.size != size { textView.setFrameSize(size) }
+    }
+
+    /// Lays out every line for the text view's width and gives their height; `nil` without a width to wrap at.
+    ///
+    /// TextKit 2 lays out only the lines around the visible ones and guesses the height of the rest. A wrapped
+    /// line's height is far from the guess, so without this each line that comes into view moves the text, and
+    /// the end of the text turns out far from where the scroller shows it.
+    private var wholeTextHeight: CGFloat? {
+        guard let layout = textView.textLayoutManager, textView.frame.width > 0 else { return nil }
+        layout.ensureLayout(for: layout.documentRange)
+        return ceil(layout.usageBoundsForTextContainer.maxY) + textView.textContainerInset.height * 2
     }
 
     private func textChanged() {
@@ -191,11 +215,22 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
     }
 
     func textDidChange(_ notification: Notification) {
+        takeEditedText()
+    }
+
+    /// Takes the text after Undo or Redo: `NSTextView` changes it without sending `textDidChange`.
+    @objc private func undoneOrRedone() {
+        takeEditedText()
+    }
+
+    private func takeEditedText() {
         guard let storage = textView.textStorage else { return }
         let edited = editedRange.map { NSIntersectionRange($0, NSRange(location: 0, length: storage.length)) }
         editedRange = nil
         coloring.apply(to: storage, language: language, semantic: [], edited: edited)
         textChanged()
+        // Now, not on the next layout: the text view scrolls to the caret as soon as this returns.
+        fitCodeView()
     }
 
     func textDidEndEditing(_ notification: Notification) {

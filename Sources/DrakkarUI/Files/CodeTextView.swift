@@ -116,6 +116,11 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     }
     /// Width of the longest line with its padding: the view is never narrower.
     var widestLineWidth: CGFloat = 0
+    /// The size the view keeps whatever AppKit or TextKit 2 ask, for an owner that lays out wrapped text itself.
+    ///
+    /// AppKit gives the view the clip view's width on each tile, which throws the layout of every wrapped line
+    /// away, and its own guess at the height.
+    var keptSize: NSSize?
     /// Paints under the text, over the background and the caret line band, in the dirty rectangle given:
     /// the fills and outlines of the changes in the Merge… editor's result.
     var underlay: ((NSRect) -> Void)?
@@ -906,7 +911,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     // AppKit sizes the view to the clip view and TextKit 2 to the lines it has laid out, which leave out
     // a long line further down.
     override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(NSSize(width: max(newSize.width, widestLineWidth), height: newSize.height))
+        super.setFrameSize(keptSize ?? NSSize(width: max(newSize.width, widestLineWidth), height: newSize.height))
     }
 
     // AppKit's version lays the whole text out on every call, seconds in a long file, and drawing, hit
