@@ -67,8 +67,9 @@ package final class ModeRail: Surface {
         let panelShown = !project.isSidebarHidden
         for button in top + bottom {
             guard let mode = button.mode else { continue }
-            let current = project.mode == mode
-            let isFull = (panelShown || !mode.hasPanel) && !project.isInboxOpen
+            // The Inbox stands in for the mode while it is open: only its own button is lit.
+            let current = project.mode == mode && !project.isInboxOpen
+            let isFull = panelShown || !mode.hasPanel
             button.selection = current ? (isFull ? .on : .panelHidden) : .off
             button.toolTip = Keymap.tip(button.name, command: button.command, in: keymap)
         }
@@ -167,7 +168,7 @@ private final class RailButton: Surface {
         /// The current mode, its panel on screen or a mode without one; Scratch, the Inbox or the Git log while on
         /// screen.
         case on
-        /// The current mode with its panel hidden or under the Inbox: a quieter square.
+        /// The current mode with its panel hidden: a quieter square.
         case panelHidden
     }
 
