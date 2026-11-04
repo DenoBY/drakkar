@@ -40,6 +40,10 @@ enum BackgroundCommands {
                 appIsRunning: { InstanceLock.isHeld(folder) },
                 wakeApp: { await wakeApp(processes, environment) },
                 settings: { await FileSettingsStore(folder: folder).load() },
+                projects: {
+                    let state = try? await FileAppStateStore(folder: folder).load()
+                    return (state ?? nil)?.projects.map(\.name) ?? []
+                },
                 serverVersion: version
             )
             await server.responder.serve(input: .standardInput, output: .standardOutput)

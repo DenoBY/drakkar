@@ -95,6 +95,7 @@ package struct AutomationMCPServer: Sendable {
     private let appIsRunning: @Sendable () -> Bool
     private let wakeApp: @Sendable () async -> Void
     private let settings: @Sendable () async -> Settings
+    private let projects: @Sendable () async -> [String]
     private let now: @Sendable () -> Date
     private let serverVersion: String
 
@@ -108,6 +109,7 @@ package struct AutomationMCPServer: Sendable {
     ///   - appIsRunning: Whether the app holds the data folder.
     ///   - wakeApp: Starts the app in the background.
     ///   - settings: The settings on disk, read afresh.
+    ///   - projects: The names in Drakkar's list of projects, read afresh.
     ///   - now: The current moment.
     ///   - serverVersion: Drakkar's version.
     package init(
@@ -118,6 +120,7 @@ package struct AutomationMCPServer: Sendable {
         appIsRunning: @escaping @Sendable () -> Bool,
         wakeApp: @escaping @Sendable () async -> Void,
         settings: @escaping @Sendable () async -> Settings,
+        projects: @escaping @Sendable () async -> [String] = { [] },
         now: @escaping @Sendable () -> Date = { Date() },
         serverVersion: String
     ) {
@@ -131,6 +134,7 @@ package struct AutomationMCPServer: Sendable {
         self.appIsRunning = appIsRunning
         self.wakeApp = wakeApp
         self.settings = settings
+        self.projects = projects
         self.now = now
         self.serverVersion = serverVersion
     }
@@ -177,10 +181,10 @@ package struct AutomationMCPServer: Sendable {
 
     private func tools() async -> [MCPTool] {
         var tools = [Self.reportTool, Self.askTool]
-        if let context = await allowedAutomation(), context.isAllowed,
-            context.entry.automation?.tools.contains(AutomationInboxTools.startTaskName) == true
+        if let context = await allowedAutomation(), context.isAllowed, let automation = context.entry.automation,
+            automation.tools.contains(AutomationInboxTools.startTaskName)
         {
-            tools.append(Self.startTaskTool)
+            tools.append(Self.startTaskTool(names: automation.projectPath == nil ? await projects() : nil))
         }
         return tools
     }
@@ -268,20 +272,33 @@ package struct AutomationMCPServer: Sendable {
         ]
     )
 
-    private static let startTaskTool = MCPTool(
-        name: AutomationInboxTools.startTask,
-        description:
-            "Start a task in a new workspace of this automation's project, with an agent of its own. "
-            + "Drakkar queues it when several run. Whether it gets merged is up to your instructions.",
-        inputSchema: [
-            "type": "object",
-            "properties": [
-                "title": ["type": "string", "description": "What the task is, in one line."],
-                "prompt": ["type": "string", "description": "What the workspace's agent should do."],
-            ],
-            "required": ["title", "prompt"],
+    /// The tool that starts a task.
+    ///
+    /// - Parameter names: The projects to name one of, `nil` when the automation has a project of its own.
+    /// - Returns: The tool, with a `project` argument only when the agent has to name one.
+    private static func startTaskTool(names: [String]?) -> MCPTool {
+        var properties: [String: JSONValue] = [
+            "title": ["type": "string", "description": "What the task is, in one line."],
+            "prompt": ["type": "string", "description": "What the workspace's agent should do."],
         ]
-    )
+        var required: [JSONValue] = ["title", "prompt"]
+        if let names {
+            properties["project"] = [
+                "type": "string",
+                "description": "The project to work in, by name.",
+                "enum": .array(names.map(JSONValue.string)),
+            ]
+            required.append("project")
+        }
+        return MCPTool(
+            name: AutomationInboxTools.startTask,
+            description:
+                "Start a task in a new workspace of \(names == nil ? "this automation's project" : "a project you name"), "
+                + "with an agent of its own. Drakkar queues it when several run. Whether it gets merged is up to your "
+                + "instructions.",
+            inputSchema: ["type": "object", "properties": .object(properties), "required": .array(required)]
+        )
+    }
 
     // MARK: - Calls
 
@@ -301,7 +318,7 @@ package struct AutomationMCPServer: Sendable {
             guard context.isAllowed, automation.tools.contains(AutomationInboxTools.startTaskName) else {
                 return .error("This automation doesn't have \(AutomationInboxTools.startTaskName) on.")
             }
-            return await startTask(arguments, run: context.run)
+            return await startTask(arguments, run: context.run, automation: automation)
         default:
             return .error("Unknown tool: \(name)")
         }
@@ -367,15 +384,28 @@ package struct AutomationMCPServer: Sendable {
         return MCPToolResult(text: "The user will see this in the Inbox.")
     }
 
-    private func startTask(_ arguments: [String: JSONValue], run: AutomationRun) async -> MCPToolResult {
+    private func startTask(
+        _ arguments: [String: JSONValue],
+        run: AutomationRun,
+        automation: Automation
+    ) async -> MCPToolResult {
         guard let title = Self.text(arguments["title"]), let prompt = Self.text(arguments["prompt"]) else {
             return .error("title and prompt are required.")
         }
         guard await settings().agentsCanCreateWorkspaces else {
             return .error("Agents can't create workspaces: it's turned off in Drakkar's settings.")
         }
+        var project: String?
+        if automation.projectPath == nil {
+            let names = await projects()
+            let asked = Self.text(arguments["project"])
+            project = names.first { $0.caseInsensitiveCompare(asked ?? "") == .orderedSame }
+            guard project != nil else {
+                return .error("project must be one of Drakkar's projects: \(names.joined(separator: ", ")).")
+            }
+        }
         do throws(PersistenceError) {
-            let task = AutomationTaskRequest(runID: run.id, title: title, prompt: prompt)
+            let task = AutomationTaskRequest(runID: run.id, title: title, prompt: prompt, project: project)
             try requests.submit(.startTask(task), now: now())
         } catch {
             return .error("The task could not be asked for: \(error)")

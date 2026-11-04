@@ -10,7 +10,10 @@ extension InboxStore {
         guard let services, let app else { return }
         let checker = AutomationTaskChecker(folder: services.folder, catalog: services.store)
         let canCreate = app.settings.agentsCanCreateWorkspaces
-        let result = await checker.check(task, canCreateWorkspaces: canCreate, now: services.now())
+        let projects = app.knownProjects.map {
+            AutomationTaskProject(name: $0.name, path: $0.root.path(percentEncoded: false))
+        }
+        let result = await checker.check(task, projects: projects, canCreateWorkspaces: canCreate, now: services.now())
         let request = InboxTaskRequest(title: task.title, prompt: task.prompt, runID: task.runID)
         switch result {
         case .refused(let reason):
@@ -159,7 +162,14 @@ extension InboxStore {
             fail(id, title: title, reason: reason)
             return
         case .ready(let automation, _, _):
-            guard automation.tools.contains(AutomationInboxTools.startTaskName), let path = automation.projectPath
+            // A card's path comes from a file: without a project of its own, only Drakkar's list counts.
+            let listed = item.projectPath.flatMap { path in
+                app.knownProjects.first {
+                    PathKey.normalized($0.root) == PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
+                }?.root.path(percentEncoded: false)
+            }
+            guard automation.tools.contains(AutomationInboxTools.startTaskName),
+                let path = automation.projectPath ?? listed
             else {
                 fail(id, title: title, reason: "\(automation.name) can't start tasks any more.")
                 return

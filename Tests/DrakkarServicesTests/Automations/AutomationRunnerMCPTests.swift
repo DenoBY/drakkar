@@ -37,6 +37,7 @@ struct AutomationRunnerMCPTests {
                 appIsRunning: { [self] in fixture.isAppRunning },
                 wakeApp: { [self] in wakes.withLock { $0 += 1 } },
                 settings: { [self] in settings.withLock { $0 } },
+                projects: { ["Billing", "Site"] },
                 now: { [self] in fixture.clock.now },
                 serverVersion: "1.2.3"
             )
@@ -253,9 +254,87 @@ struct AutomationRunnerMCPTests {
     ) async -> AutomationTaskCheck {
         await AutomationTaskChecker(folder: fixture.support, catalog: fixture.catalog).check(
             AutomationTaskRequest(runID: run, title: "Fix", prompt: "Fix it"),
+            projects: [],
             canCreateWorkspaces: canCreateWorkspaces,
             now: fixture.clock.now
         )
+    }
+
+    @Test("start_task with no project of its own: the agent names one of Drakkar's list")
+    func startTaskNamesProject() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let server = try await Server(fixture: fixture) { $0.tools = [AutomationInboxTools.startTaskName] }
+
+        let none = try await server.call(AutomationInboxTools.startTask, ["title": "Fix", "prompt": "Fix it"])
+        #expect(none.isError)
+        #expect(none.text.contains("Billing, Site"))
+        let unknown = try await server.call(
+            AutomationInboxTools.startTask,
+            ["title": "Fix", "prompt": "Fix it", "project": "Other"]
+        )
+        #expect(unknown.isError)
+        #expect(fixture.requests.pending().isEmpty)
+
+        let named = try await server.call(
+            AutomationInboxTools.startTask,
+            ["title": "Fix", "prompt": "Fix it", "project": "billing"]
+        )
+        #expect(!named.isError)
+        let request = try #require(fixture.requests.pending().first)
+        #expect(
+            request.action
+                == .startTask(
+                    AutomationTaskRequest(runID: server.run.id, title: "Fix", prompt: "Fix it", project: "Billing")
+                )
+        )
+    }
+
+    @Test("A request's project counts only for an automation with none, and only from Drakkar's list")
+    func taskCheckProject() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let server = try await Server(fixture: fixture) { $0.tools = [AutomationInboxTools.startTaskName] }
+        let checker = AutomationTaskChecker(folder: fixture.support, catalog: fixture.catalog)
+        let list = [
+            AutomationTaskProject(name: "Billing", path: "/p/billing"),
+            AutomationTaskProject(name: "Twin", path: "/p/a"),
+            AutomationTaskProject(name: "Twin", path: "/p/b"),
+        ]
+        func result(_ project: String?) async -> AutomationTaskCheck {
+            await checker.check(
+                AutomationTaskRequest(runID: server.run.id, title: "Fix", prompt: "Fix it", project: project),
+                projects: list,
+                canCreateWorkspaces: true,
+                now: fixture.clock.now
+            )
+        }
+        guard case .accepted(_, let path) = await result("billing") else {
+            Issue.record("A listed project is accepted")
+            return
+        }
+        #expect(path == "/p/billing")
+        for project in [nil, "Other", "Twin", "/p/billing"] {
+            guard case .refused = await result(project) else {
+                Issue.record("\(project ?? "no project") is refused")
+                return
+            }
+        }
+
+        let project = fixture.temp.url.path(percentEncoded: false)
+        let own = try await Server(fixture: fixture) {
+            $0.tools = [AutomationInboxTools.startTaskName]
+            $0.projectPath = project
+        }
+        let check = await checker.check(
+            AutomationTaskRequest(runID: own.run.id, title: "Fix", prompt: "Fix it", project: "Billing"),
+            projects: list,
+            canCreateWorkspaces: true,
+            now: fixture.clock.now
+        )
+        guard case .accepted(_, let ownPath) = check else {
+            Issue.record("Its own project is accepted")
+            return
+        }
+        #expect(ownPath == project)
     }
 
     @Test("A request to start a task with the tool off is refused, whoever wrote it")

@@ -11,16 +11,31 @@ package struct AutomationTaskRequest: Sendable, Hashable, Codable {
     package var title: String
     /// What the workspace's agent is told to do.
     package var prompt: String
+    /// The project's name, which an automation with no project of its own has to give.
+    package var project: String?
 
     private enum CodingKeys: String, CodingKey {
         case runID = "run_id"
-        case title, prompt
+        case title, prompt, project
     }
 
-    package init(runID: UUID, title: String, prompt: String) {
+    package init(runID: UUID, title: String, prompt: String, project: String? = nil) {
         self.runID = runID
         self.title = title
         self.prompt = prompt
+        self.project = project
+    }
+}
+
+/// A project of Drakkar's list, which an automation with no project of its own may start a task in.
+package struct AutomationTaskProject: Sendable, Hashable {
+    package var name: String
+    /// The project's root folder.
+    package var path: String
+
+    package init(name: String, path: String) {
+        self.name = name
+        self.path = path
     }
 }
 
@@ -189,11 +204,13 @@ package struct AutomationTaskChecker: Sendable {
     ///
     /// - Parameters:
     ///   - request: The request, from a file anyone with a shell can write.
+    ///   - projects: Drakkar's list of projects, for an automation with no project of its own.
     ///   - canCreateWorkspaces: The setting that lets agents create workspaces.
     ///   - now: The current moment.
     /// - Returns: Whether it may start.
     package func check(
         _ request: AutomationTaskRequest,
+        projects: [AutomationTaskProject],
         canCreateWorkspaces: Bool,
         now: Date
     ) async -> AutomationTaskCheck {
@@ -221,10 +238,21 @@ package struct AutomationTaskChecker: Sendable {
             guard automation.tools.contains(AutomationInboxTools.startTaskName) else {
                 return .refused(reason: "\(automation.name) doesn't have \(AutomationInboxTools.startTaskName) on.")
             }
-            guard let projectPath = automation.projectPath else {
-                return .refused(reason: "\(automation.name) has no project to start a task in.")
+            // An automation's own project wins over whatever the request names.
+            if let projectPath = automation.projectPath {
+                return .accepted(automation: automation, projectPath: projectPath)
             }
-            return .accepted(automation: automation, projectPath: projectPath)
+            guard let name = request.project else {
+                return .refused(reason: "\(automation.name) has no project, and the task names none.")
+            }
+            let named = projects.filter { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+            guard named.count == 1 else {
+                return .refused(
+                    reason: named.isEmpty
+                        ? "Drakkar has no project named \(name)." : "More than one project is named \(name)."
+                )
+            }
+            return .accepted(automation: automation, projectPath: named[0].path)
         }
     }
 }
