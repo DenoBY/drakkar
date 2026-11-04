@@ -109,7 +109,9 @@ enum InboxScenario {
             try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
             try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode, as it was")
             let mode = try s.ui.railButton("Backlog", in: window)
-            try s.check(mode.isAccessibilitySelected(), "the Backlog icon still lit, quieter", got: "not lit")
+            try s.check(!mode.isAccessibilitySelected(), "the Backlog icon not lit", got: "lit")
+            let inbox = try s.ui.railButton("Inbox", in: window)
+            try s.check(inbox.isAccessibilitySelected(), "the Inbox icon lit", got: "not lit")
         }
         try await s.step("Click Inbox in the rail again: back on the Backlog") {
             try s.user.press(try s.ui.railButton("Inbox", in: window))
