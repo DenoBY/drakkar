@@ -235,24 +235,33 @@ package struct AutomationTaskChecker: Sendable {
         case .waitsForAllow:
             return .refused(reason: "\(entry.automation?.name ?? entry.slug) changed and waits for Allow.")
         case .ready(let automation, _, _):
-            guard automation.tools.contains(AutomationInboxTools.startTaskName) else {
-                return .refused(reason: "\(automation.name) doesn't have \(AutomationInboxTools.startTaskName) on.")
-            }
-            // An automation's own project wins over whatever the request names.
-            if let projectPath = automation.projectPath {
-                return .accepted(automation: automation, projectPath: projectPath)
-            }
-            guard let name = request.project else {
-                return .refused(reason: "\(automation.name) has no project, and the task names none.")
-            }
-            let named = projects.filter { $0.name.caseInsensitiveCompare(name) == .orderedSame }
-            guard named.count == 1 else {
-                return .refused(
-                    reason: named.isEmpty
-                        ? "Drakkar has no project named \(name)." : "More than one project is named \(name)."
-                )
-            }
-            return .accepted(automation: automation, projectPath: named[0].path)
+            return checkAllowed(request, of: automation, projects: projects)
         }
+    }
+
+    /// Checks a request of an automation that may run: its tool is on, and it knows its project.
+    private func checkAllowed(
+        _ request: AutomationTaskRequest,
+        of automation: Automation,
+        projects: [AutomationTaskProject]
+    ) -> AutomationTaskCheck {
+        guard automation.tools.contains(AutomationInboxTools.startTaskName) else {
+            return .refused(reason: "\(automation.name) doesn't have \(AutomationInboxTools.startTaskName) on.")
+        }
+        // An automation's own project wins over whatever the request names.
+        if let projectPath = automation.projectPath {
+            return .accepted(automation: automation, projectPath: projectPath)
+        }
+        guard let name = request.project else {
+            return .refused(reason: "\(automation.name) has no project, and the task names none.")
+        }
+        let named = projects.filter { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+        guard named.count == 1 else {
+            return .refused(
+                reason: named.isEmpty
+                    ? "Drakkar has no project named \(name)." : "More than one project is named \(name)."
+            )
+        }
+        return .accepted(automation: automation, projectPath: named[0].path)
     }
 }

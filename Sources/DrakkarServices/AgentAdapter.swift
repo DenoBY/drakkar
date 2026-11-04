@@ -66,7 +66,7 @@ package protocol AgentAdapter: Sendable {
     /// them when the session ends.
     ///
     /// - Parameter session: What the session gets.
-    /// - Returns: The files for ``AgentLaunchProfile/automationSession(tools:files:)``.
+    /// - Returns: The files for ``AgentLaunchProfile/automationSession(tools:files:model:)``.
     /// - Throws: ``AgentHeadlessRefusal``.
     func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal) -> AgentSessionFiles
 
@@ -280,8 +280,8 @@ package enum AgentLaunchProfile: Sendable, Hashable {
     /// `permissionMode`: no flows, no copies, and otherwise the agent runs as the user's own.
     case clean(permissionMode: AgentPermissionMode)
     /// What a run of an automation had and what reports its status, in the agent's usual permission mode: the session
-    /// goes on in a terminal.
-    case automationSession(tools: [AgentHeadlessTool], files: AgentSessionFiles)
+    /// goes on in a terminal, with the automation's model; `nil` for the agent's default.
+    case automationSession(tools: [AgentHeadlessTool], files: AgentSessionFiles, model: String?)
 }
 
 /// Where an agent starts in a pane and what it may read besides.

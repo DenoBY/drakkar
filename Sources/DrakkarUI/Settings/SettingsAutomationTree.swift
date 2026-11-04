@@ -264,7 +264,8 @@ private struct AutomationRow: View {
             of: entry,
             mode: automations.mode,
             running: id.flatMap { automations.runningRuns(of: $0).first },
-            lastRun: id.flatMap { state.runs[$0]?.first }
+            lastRun: id.flatMap { state.runs[$0]?.first },
+            stopReason: automations.stopReason(of: entry)
         )
     }
 

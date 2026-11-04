@@ -174,6 +174,185 @@ struct AutomationRunnerConnectionTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: keys.path(percentEncoded: false)).isEmpty)
     }
 
+    // MARK: - A key with a passphrase
+
+    private static let phrase = "the phrase of the key"
+
+    /// A stand-in for `ssh`: runs what `SSH_ASKPASS` names as `ssh` would, in its environment.
+    private static func fakeSSH(in folder: URL) throws -> URL {
+        let script = folder.appending(path: "ssh", directoryHint: .notDirectory)
+        try Data("#!/bin/sh\nexec \"$SSH_ASKPASS\" \"Enter passphrase for key: \"\n".utf8).write(to: script)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o700],
+            ofItemAtPath: script.path(percentEncoded: false)
+        )
+        return script
+    }
+
+    /// What ran in the environment of `request`, by `program` and `arguments`.
+    private static func output(of program: URL, arguments: [String] = [], for request: ProcessRequest) throws -> String
+    {
+        let process = Process()
+        process.executableURL = program
+        process.arguments = arguments
+        process.environment = request.environment
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(bytes: data, encoding: .utf8) ?? ""
+    }
+
+    private static func modes(in folder: URL) throws -> [String: Int] {
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
+        var modes: [String: Int] = [:]
+        for name in names {
+            let path = folder.appending(path: name, directoryHint: .notDirectory).path(percentEncoded: false)
+            modes[name] = try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int
+        }
+        return modes
+    }
+
+    /// What the stand-in saw during a call.
+    private struct AskpassCall: Sendable {
+        var answer: String
+        var request: ProcessRequest
+        var modes: [String: Int]
+    }
+
+    private func keysFolder(of fixture: Fixture) -> URL {
+        SSHConnectionRunner.keysFolder(in: AutomationPlaces(folder: fixture.support))
+    }
+
+    private func leftovers(of fixture: Fixture) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: keysFolder(of: fixture).path(percentEncoded: false))
+    }
+
+    @Test("A key with a passphrase: the askpass gives it to ssh, it is in no argument or value, and nothing stays")
+    func sshPassphrase() async throws {
+        let fixture = try Fixture()
+        let fake = try Self.fakeSSH(in: try fixture.temp.folder("bin"))
+        try await fixture.keychain.store("PRIVATE KEY TEXT", for: "prod/\(ConnectionSecrets.sshKeyName)")
+        try await fixture.keychain.store(Self.phrase, for: "prod/\(ConnectionSecrets.sshPassphraseName)")
+        _ = try await fixture.config.saveFromForm(Connection(name: "prod", kind: .ssh(stored)), replacing: nil)
+        let hosts = SSHKnownHosts(folder: fixture.support, processes: FakeProcessRunner())
+        try hosts.confirm([SSHHostKey(line: "[prod.example]:2222 ssh-ed25519 AAAA", fingerprint: "SHA256:x")])
+        let keys = keysFolder(of: fixture)
+        let calls = Mutex<[AskpassCall]>([])
+        let processes = FakeProcessRunner { request in
+            let answer = (try? Self.output(of: fake, for: request)) ?? ""
+            let modes = (try? Self.modes(in: keys)) ?? [:]
+            calls.withLock { $0.append(AskpassCall(answer: answer, request: request, modes: modes)) }
+            return ProcessResult(status: 0)
+        }
+        let runner = SSHConnectionRunner(folder: fixture.support, connections: fixture.config, processes: processes)
+
+        _ = try await runner.exec(connection: "prod", command: "uptime")
+
+        let call = try #require(calls.withLock { $0.first })
+        #expect(call.answer == Self.phrase)
+        #expect(call.request.environment[SSHAskpass.requireVariable] == "force")
+        #expect(!call.request.inheritsEnvironment)
+        #expect(!call.request.arguments.joined(separator: " ").contains(Self.phrase))
+        #expect(!call.request.environment.values.contains { $0.contains(Self.phrase) })
+        #expect(!call.request.arguments.contains("BatchMode=yes"))
+        #expect(call.request.arguments.contains("PreferredAuthentications=publickey"))
+        #expect(call.request.arguments.contains("KbdInteractiveAuthentication=no"))
+        #expect(call.modes.filter { $0.key.hasSuffix(".askpass") }.values.allSatisfy { $0 == 0o700 })
+        #expect(call.modes.filter { !$0.key.hasSuffix(".askpass") }.values.allSatisfy { $0 == 0o600 })
+        #expect(call.modes.count == 3)
+        #expect(try leftovers(of: fixture).isEmpty)
+    }
+
+    @Test("A key in a file gets its passphrase the same way, and that file stays; a call that fails leaves nothing")
+    func sshPassphraseOfFile() async throws {
+        let fixture = try Fixture()
+        let keyFile = try fixture.temp.folder("user").appending(path: "id_ed25519", directoryHint: .notDirectory)
+        try Data("KEY".utf8).write(to: keyFile)
+        try await fixture.keychain.store(Self.phrase, for: "prod/\(ConnectionSecrets.sshPassphraseName)")
+        let server = SSHServer(
+            host: "prod.example",
+            port: 22,
+            user: "deploy",
+            key: .file(keyFile.path(percentEncoded: false))
+        )
+        _ = try await fixture.config.saveFromForm(Connection(name: "prod", kind: .ssh(server)), replacing: nil)
+        let hosts = SSHKnownHosts(folder: fixture.support, processes: FakeProcessRunner())
+        try hosts.confirm([SSHHostKey(line: "prod.example ssh-ed25519 AAAA", fingerprint: "SHA256:x")])
+        let seen = Mutex<[ProcessRequest]>([])
+        let processes = FakeProcessRunner { request in
+            seen.withLock { $0.append(request) }
+            throw ProcessError.timedOut(executable: request.executable)
+        }
+        let runner = SSHConnectionRunner(folder: fixture.support, connections: fixture.config, processes: processes)
+
+        await #expect(throws: SSHExecError.self) {
+            _ = try await runner.exec(connection: "prod", command: "uptime")
+        }
+
+        #expect(seen.withLock { $0.first?.environment[SSHAskpass.programVariable] } != nil)
+        #expect(FileManager.default.fileExists(atPath: keyFile.path(percentEncoded: false)))
+        #expect(try leftovers(of: fixture).isEmpty)
+    }
+
+    @Test("A key without a passphrase keeps BatchMode and has no askpass")
+    func sshNoPassphrase() async throws {
+        let probe = SSHProbe()
+        let (fixture, runner) = try await sshFixture(probe: probe)
+        _ = try await runner.exec(connection: "prod", command: "uptime")
+        let seen = try #require(probe.seen.withLock { $0.first })
+        #expect(try leftovers(of: fixture).isEmpty)
+        #expect(seen.arguments.contains("BatchMode=yes"))
+        #expect(seen.environment[SSHAskpass.programVariable] == nil)
+        #expect(seen.environment[SSHAskpass.requireVariable] == nil)
+    }
+
+    @Test("The passphrase is not among the values a script of Secret from can get")
+    func sshPassphraseStaysFromScripts() async throws {
+        let fixture = try Fixture()
+        try await fixture.keychain.store("KEY", for: "prod/\(ConnectionSecrets.sshKeyName)")
+        try await fixture.keychain.store(Self.phrase, for: "prod/\(ConnectionSecrets.sshPassphraseName)")
+        let connection = Connection(name: "prod", kind: .ssh(stored))
+        let values = try await fixture.config.secrets.select(for: connection).values
+        #expect(values[ConnectionSecrets.sshPassphraseName] == nil)
+        #expect(!values.values.contains(Self.phrase))
+    }
+
+    @Test("A real encrypted key opens through the askpass, with OpenSSH's own program and no host")
+    func realKeyOpens() throws {
+        let temp = try TempFolder()
+        let key = temp.url.appending(path: "id_ed25519", directoryHint: .notDirectory)
+        let keygen = URL(filePath: "/usr/bin/ssh-keygen")
+        let made = Process()
+        made.executableURL = keygen
+        made.arguments = ["-q", "-t", "ed25519", "-a", "1", "-N", Self.phrase, "-f", key.path(percentEncoded: false)]
+        try made.run()
+        made.waitUntilExit()
+        #expect(made.terminationStatus == 0)
+        let askpass = try SSHAskpass(passphrase: Self.phrase, in: temp.url)
+        defer { askpass.remove() }
+        let server = SSHServer(host: "unused.example", port: 22, user: "deploy", key: .stored)
+        let request = SSHConnectionRunner.request(
+            server: server,
+            keyFile: key,
+            knownHosts: temp.url,
+            command: "true",
+            askpass: askpass.script
+        )
+
+        let opened = try Self.output(
+            of: keygen,
+            arguments: ["-y", "-f", key.path(percentEncoded: false)],
+            for: request
+        )
+
+        let publicKey = try String(contentsOf: key.appendingPathExtension("pub"), encoding: .utf8)
+        #expect(opened.hasPrefix("ssh-ed25519 "))
+        #expect(publicKey.hasPrefix(opened.trimmingCharacters(in: .whitespacesAndNewlines)))
+    }
+
     @Test("A host whose fingerprint nobody confirmed gets no connection and the reason says where to confirm")
     func sshUnconfirmed() async throws {
         let fixture = try Fixture()

@@ -52,6 +52,12 @@ extension AppStore {
         return knownProjects.first { PathKey.normalized($0.root) == key }
     }
 
+    /// The project that opens for a click on a banner while no project window is open: the last one opened whose
+    /// folder is still there, `nil` when there is none.
+    package var projectToOpenForInbox: URL? {
+        knownProjects.lastOpenedFirst.first { folderExists($0.root) }?.root
+    }
+
     /// Group names in display order: the saved groups, then any only a project still names.
     package var groupNames: [String] {
         var names = groups.map(\.name)

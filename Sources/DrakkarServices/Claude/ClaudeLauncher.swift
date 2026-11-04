@@ -11,7 +11,8 @@ import Foundation
 ///
 /// A clean start (``AgentLaunchProfile/clean(permissionMode:)``) passes no plugins: `--settings` names the
 /// file that only reports status (``HookSettings/cleanJSON(for:statusLine:)``), `--permission-mode` the mode of the
-/// start, and `--mcp-config` the same server, which by the pane offers it no workspaces. A session of an automation (``AgentLaunchProfile/automationSession(tools:files:)``)
+/// start, and `--mcp-config` the same server, which by the pane offers it no workspaces. A session of an automation
+/// (``AgentLaunchProfile/automationSession(tools:files:model:)``)
 /// takes that same file and what its run had instead, and starts without what reads as a secret in the
 /// environment: every server it starts would inherit it.
 package struct ClaudeLauncher: AgentLauncher {
@@ -168,8 +169,8 @@ package struct ClaudeLauncher: AgentLauncher {
                 [Self.mcpConfigOption, $0.path(percentEncoded: false), Self.allowedToolsOption, MCPConfig.permission]
             }
             return [Self.permissionModeOption, Self.argument(for: mode)] + (tools ?? [])
-        case .automationSession(let tools, let files):
-            return ClaudeHeadlessCommand.sessionArguments(tools: tools, files: files)
+        case .automationSession(let tools, let files, let model):
+            return ClaudeHeadlessCommand.sessionArguments(tools: tools, files: files, model: model)
         case .regular:
             break
         }

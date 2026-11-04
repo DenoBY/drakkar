@@ -24,6 +24,7 @@ enum InboxScenario {
             "Sources/DrakkarState/Automations/InboxStore+Plan.swift",
             "Sources/DrakkarUI/Sidebar/ModeRail.swift",
             "Sources/DrakkarUI/Window/ProjectView.swift",
+            "Sources/DrakkarUI/Window/WindowCoordinator.swift",
             "Sources/DrakkarServices/Claude/ClaudeLauncher.swift",
             "Sources/DrakkarServices/Automations/AutomationSessionFiles.swift",
             "Sources/Drakkar/Debug/InboxSample.swift"
@@ -32,7 +33,8 @@ enum InboxScenario {
             "⌘8 and the rail's icon open the Inbox over the mode and return to it; a plan's point goes to the backlog and "
             + "to an agent; an answer resumes the stand-in claude; the reason row leads to Tools; Continue in terminal "
             + "runs the session with its run's flags and a config outside the run files; Esc goes to the agent; "
-            + "Archive asks about a busy agent and ends an idle one quietly"
+            + "Archive asks about a busy agent and ends an idle one quietly; a banner's click with no project window "
+            + "opens the last project and the Inbox"
     ) { s in
         let run = try await InboxRun.start(s)
         try await emptyScreens(run)
@@ -46,7 +48,10 @@ enum InboxScenario {
         try await terminal(run)
         try await archiveSession(run)
         try await sessionEnds(run)
-        s.note("A launch with a waiting request to start a task stays behind other apps: a scenario's app is never active.")
+        try await bannerWithNoWindow(run)
+        s.note(
+            "A launch with a waiting request to start a task stays behind other apps: a scenario's app is never active."
+        )
     }
 
     // MARK: - Empty
@@ -64,7 +69,8 @@ enum InboxScenario {
         }
         await s.shot("inbox-no-automations", of: window)
         try await run.addAutomations()
-        try await s.step("The automations are there: the empty Inbox says what comes here") {} expect: {
+        try await s.step("The automations are there: the empty Inbox says what comes here") {
+        } expect: {
             _ = try s.ui.label("Nothing in the Inbox", in: window)
             try s.check(s.app.store.inbox.railDot == nil, "no dot to come back to", got: "a dot")
         }
@@ -76,9 +82,14 @@ enum InboxScenario {
 
     private static func openAndClose(_ run: InboxRun) async throws {
         let (s, window, project) = (run.s, run.window, run.project)
-        try await s.step("The results came: the newest is selected and counts as read") {} expect: {
-            try s.check(run.inbox.visibleItems.count == 6, "6 items listed", got: "\(run.inbox.visibleItems.count)")
-            try ScenarioCheckFailure.requireEqual(run.inbox.selectedItem?.title, InboxSample.Title.question, "the selection")
+        try await s.step("The results came: the newest is selected and counts as read") {
+        } expect: {
+            try s.check(run.inbox.visibleItems.count == 8, "8 items listed", got: "\(run.inbox.visibleItems.count)")
+            try ScenarioCheckFailure.requireEqual(
+                run.inbox.selectedItem?.title,
+                InboxSample.Title.question,
+                "the selection"
+            )
             _ = try run.row(InboxSample.Title.report)
         }
         try await s.step("Press ⌘8 again: back on the project, a dot on the icon") {
@@ -132,7 +143,11 @@ enum InboxScenario {
         try await s.step("Press ↓: the next row") {
             s.user.pressInFocus(String(UnicodeScalar(NSDownArrowFunctionKey) ?? " "), [], in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(run.inbox.selectedItem?.title, InboxSample.Title.queued, "the selection")
+            try ScenarioCheckFailure.requireEqual(
+                run.inbox.selectedItem?.title,
+                InboxSample.Title.queued,
+                "the selection"
+            )
         }
         try await s.step("Press Esc: the Inbox closes") {
             s.user.pressInFocus("\u{1b}", [], in: window)
@@ -162,8 +177,8 @@ enum InboxScenario {
             try s.user.press(try s.ui.menuItem("No project", in: window))
         } expect: {
             try ScenarioCheckFailure.requireEqual(run.inbox.filter, .noProject, "the filter")
-            try s.check(run.inbox.visibleItems.count == 3, "3 items listed", got: "\(run.inbox.visibleItems.count)")
-            _ = try s.ui.label("3 of 6", in: window)
+            try s.check(run.inbox.visibleItems.count == 4, "4 items listed", got: "\(run.inbox.visibleItems.count)")
+            _ = try s.ui.label("4 of 8", in: window)
             _ = try run.row(InboxSample.Title.noProject)
         }
         await s.shot("inbox-filter", of: window)
@@ -178,14 +193,18 @@ enum InboxScenario {
             try s.user.press(try s.ui.button("Clear filters", in: window))
         } expect: {
             try ScenarioCheckFailure.requireEqual(run.inbox.filter, .any, "the filter")
-            try ScenarioCheckFailure.requireEqual(run.inbox.selectedItem?.title, InboxSample.Title.archived, "the selection")
+            try ScenarioCheckFailure.requireEqual(
+                run.inbox.selectedItem?.title,
+                InboxSample.Title.archived,
+                "the selection"
+            )
             _ = try s.ui.button("Restore to Inbox", in: window)
         }
         await s.shot("inbox-archive", of: window)
         try await s.step("Click Inbox: the list again") {
-            try s.user.press(try run.segment("Inbox 6"))
+            try s.user.press(try run.segment("Inbox 8"))
         } expect: {
-            try s.check(run.inbox.visibleItems.count == 6, "6 items listed", got: "\(run.inbox.visibleItems.count)")
+            try s.check(run.inbox.visibleItems.count == 8, "8 items listed", got: "\(run.inbox.visibleItems.count)")
             _ = try run.row(InboxSample.Title.report)
         }
     }
@@ -213,7 +232,11 @@ enum InboxScenario {
         try await s.step("Click Start agent on the next point: a workspace with an agent", within: .seconds(30)) {
             try s.user.press(try s.ui.button("Start agent", in: window))
         } expect: {
-            try s.check(project.workspaces.count == workspaces + 1, "a workspace made", got: "\(project.workspaces.count)")
+            try s.check(
+                project.workspaces.count == workspaces + 1,
+                "a workspace made",
+                got: "\(project.workspaces.count)"
+            )
             _ = try s.ui.button("Go to workspace", in: window)
             guard case .report(let plan, _)? = run.inbox.item(report.id)?.kind else {
                 throw ScenarioCheckFailure(expected: "the report", actual: "gone")
@@ -231,23 +254,34 @@ enum InboxScenario {
         try await s.step("Press ⌘8: the same report") {
             try s.user.press("8", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(run.inbox.selectedItem?.title, InboxSample.Title.report, "the selection")
+            try ScenarioCheckFailure.requireEqual(
+                run.inbox.selectedItem?.title,
+                InboxSample.Title.report,
+                "the selection"
+            )
         }
     }
 
     private static func reasonRow(_ run: InboxRun) async throws {
         let s = run.s
-        try await s.step("Click “Agent wasn't allowed to use \(InboxSample.refusedTool)”: it leads to Tools, ticks nothing") {
+        s.ui.exposeSwiftUIAccessibility()
+        try await s.step(
+            "Click “Agent wasn't allowed to use \(InboxSample.refusedTool)”: it leads to Tools, ticks nothing"
+        ) {
             try s.user.press(try run.pressable("Agent wasn't allowed to use \(InboxSample.refusedTool)"))
         } expect: {
-            let request = try s.found(s.app.store.automations.automationToShow, "where it leads")
-            try ScenarioCheckFailure.requireEqual(request.automation, run.morningID, "the automation")
-            try ScenarioCheckFailure.requireEqual(request.page, .tools, "the part of the page")
+            let settings = try s.ui.settingsWindow()
+            try s.ui.requireSettingsPage("Automations", in: settings)
+            let name = s.ui.views(in: settings).compactMap { $0 as? NSTextField }.first {
+                $0.isEditable && $0.stringValue == "Morning logs"
+            }
+            try s.check(name != nil, "Morning logs selected", got: s.ui.summary(of: settings))
+            let tool = s.ui.accessibleElements(in: settings).first { $0.reads(AutomationInboxTools.startTaskName) }
+            try ScenarioCheckFailure.requireEqual(tool?.value, "off", "its Tools on show, the tool's tick")
             let automation = s.app.store.automations.entry(id: run.morningID)?.automation
             try s.check(automation?.tools.isEmpty == true, "no tool ticked", got: "\(automation?.tools ?? [])")
         }
-        try await s.prepare("Settings took the request, and goes away") {
-            s.app.store.automations.showHandled()
+        try await s.prepare("Settings goes away") {
             NSApp.windows.filter { $0.windowController is SettingsWindowController }.forEach { $0.orderOut(nil) }
         }
     }
@@ -256,12 +290,20 @@ enum InboxScenario {
         let (s, window, project) = (run.s, run.window, run.project)
         _ = try await run.selectRow(InboxSample.Title.noProject)
         await s.shot("inbox-no-project", of: window)
+        try await s.prepare("Drakkar also knows shop, a folder of several repositories") {
+            let web = try await s.disk.makeGitRepository("shop/web")
+            _ = try await s.disk.makeGitRepository("shop/api")
+            await s.app.store.open(web.deletingLastPathComponent(), focus: false)
+        }
         let backlog = try s.found(project.rootBacklog, "the backlog of billing")
         let before = backlog.tasks.count
         try await s.step("Click Add to Backlog of a point with no project: the menu asks") {
             try s.user.press(try s.ui.button("Add to Backlog", in: window))
         } expect: {
-            _ = try s.ui.menuItem("billing", in: window)
+            let billing = run.texts(of: try s.ui.menuItem("billing", in: window))
+            try s.check(billing.contains("suggested"), "billing marked suggested", got: "\(billing)")
+            let shop = run.texts(of: try s.ui.menuItem("shop", in: window))
+            try s.check(shop.contains("folder"), "shop marked folder", got: "\(shop)")
             try s.check(backlog.tasks.count == before, "nothing added yet", got: "\(backlog.tasks.count)")
         }
         await s.shot("inbox-project-menu", of: window)
@@ -303,6 +345,23 @@ enum InboxScenario {
         await s.shot("inbox-queued", of: window)
         let digest = try await run.selectRow(InboxSample.Title.digest)
         await s.shot("inbox-digest", of: window)
+        _ = try await run.selectRow(InboxSample.Title.repositories)
+        try await s.step("The points of a report name the repositories they touch") {
+        } expect: {
+            _ = try s.ui.label("admin-panel", in: window)
+        }
+        await s.shot("inbox-repositories", of: window)
+        _ = try await run.selectRow(InboxSample.Title.connectionDeleted)
+        try await s.step("A connection deleted: the record leads to Connections, with no run to repeat") {
+        } expect: {
+            _ = try run.pressable("Open Connections")
+            try s.check(
+                (try? run.pressable("Run again")) == nil,
+                "no Run again",
+                got: "Run again"
+            )
+        }
+        await s.shot("inbox-connection-deleted", of: window)
         try await s.step("Select another row: the digest that was read leaves for Archive, with Undo") {
             try s.user.press(try run.row(InboxSample.Title.report))
         } expect: {
@@ -340,15 +399,18 @@ enum InboxScenario {
         } expect: {
             let text = try String(contentsOf: record, encoding: .utf8)
             let arguments = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-            for word in ["--resume", InboxSample.reportSession, "--strict-mcp-config", "--setting-sources", "--tools",
-                "--add-dir", "--settings", "--mcp-config"]
-            {
+            for word in [
+                "--resume", InboxSample.reportSession, "--strict-mcp-config", "--setting-sources", "--tools",
+                "--add-dir", "--settings", "--mcp-config",
+            ] {
                 try s.check(arguments.contains(word), "“\(word)” in its arguments", got: "\(arguments)")
             }
             for word in ["--permission-mode", "--allowedTools", "-p"] {
                 try s.check(!arguments.contains(word), "no “\(word)” in its arguments", got: "\(arguments)")
             }
             try s.check(arguments.contains("Read,Edit,Write,Skill"), "the run's tools", got: "\(arguments)")
+            let model = arguments.firstIndex(of: "--model").map { arguments[$0 + 1] }
+            try ScenarioCheckFailure.requireEqual(model, InboxSample.model, "the automation's model")
             let config = try s.found(
                 arguments.firstIndex(of: "--mcp-config").map { arguments[$0 + 1] },
                 "the MCP config"
@@ -386,7 +448,11 @@ enum InboxScenario {
         } expect: {
             try s.check(!run.project.isInboxOpen, "the Inbox closed", got: "open")
             try s.check(run.panes.pane(ofItem: item.id) != nil, "the session alive", got: "gone")
-            try s.check(FileManager.default.fileExists(atPath: files.path(percentEncoded: false)), "its files there", got: "gone")
+            try s.check(
+                FileManager.default.fileExists(atPath: files.path(percentEncoded: false)),
+                "its files there",
+                got: "gone"
+            )
         }
         try await s.step("Press ⌘8") {
             try s.user.press("8", .command, in: window)
@@ -472,6 +538,31 @@ enum InboxScenario {
         }
         await s.shot("inbox-session-ended", of: window)
     }
+
+    // MARK: - A banner with no window
+
+    /// Clicking a banner comes from outside the app, so its request is made by hand.
+    private static func bannerWithNoWindow(_ run: InboxRun) async throws {
+        let s = run.s
+        let item = try s.found(run.inbox.items.first { $0.title == InboxSample.Title.report }, "the report")
+        try await s.prepare("Close every project window") {
+            s.app.store.windows.forEach(s.app.store.closeWindow)
+        }
+        try await s.step("Click a banner: the project opened last opens, on the Inbox and the record") {
+            run.inbox.show(item.id)
+        } expect: {
+            let window = try s.found(s.app.store.windows.first, "a project window")
+            let project = try s.found(window.selectedProject, "the project in it")
+            try ScenarioCheckFailure.requireEqual(
+                project.project.root,
+                s.app.store.projectToOpenForInbox,
+                "the last project opened"
+            )
+            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
+            try ScenarioCheckFailure.requireEqual(run.inbox.selectedID, item.id, "the record selected")
+            try s.check(run.inbox.itemToShow == nil, "the request handled", got: "still waiting")
+        }
+    }
 }
 
 /// A run of the `inbox` scenario.
@@ -523,6 +614,11 @@ private struct InboxRun {
         }
     }
 
+    /// What the labels inside `view` read.
+    func texts(of view: NSView) -> [String] {
+        UIProbe.subtree(view).compactMap { ($0 as? NSTextField)?.stringValue }
+    }
+
     /// A row or a row of decisions by what it reads.
     func pressable(_ name: String) throws(ScenarioCheckFailure) -> NSView {
         let found = s.ui.views(in: window).first {
@@ -549,7 +645,11 @@ private struct InboxRun {
             try ScenarioCheckFailure.requireEqual(inbox.selectedID, item.id, "the selection")
             // The row and the card's title: the next step must not press a button of the card before it.
             let titles = s.ui.labels(title, in: window).count
-            try s.check(panes.showsTerminal(ofItem: item.id) || titles == 2, "its card on show", got: "\(titles) titles")
+            try s.check(
+                panes.showsTerminal(ofItem: item.id) || titles == 2,
+                "its card on show",
+                got: "\(titles) titles"
+            )
         }
         return item
     }

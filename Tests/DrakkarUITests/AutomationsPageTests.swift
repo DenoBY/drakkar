@@ -119,6 +119,15 @@ struct AutomationsPageTests {
         #expect(state(entry(.broken(reason: "gone")), .always, nil, nil).line == "failed: gone")
         #expect(state(entry(), .always, run, failed).tone == .working)
         #expect(state(entry(), .always, nil, failed).line == "failed: boom")
+        let stopped = AutomationsPage.rowState(
+            of: entry(),
+            mode: .always,
+            running: nil,
+            lastRun: failed,
+            stopReason: "connection tracker deleted"
+        )
+        #expect(stopped.line == "failed: connection tracker deleted")
+        #expect(stopped.tone == .error)
         #expect(state(entry(), .off, nil, nil).line == "off · Every hour")
         #expect(state(entry(), .always, nil, nil).word == "scheduled")
         #expect(state(entry(enabled: false), .always, nil, nil).word == "not scheduled")

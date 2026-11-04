@@ -130,8 +130,14 @@ final class InboxCardView: FlippedView {
         case .started(let task):
             addStartedCard(task, content)
         case .failure(let reason, let lastOutput):
-            addText(reason, style: DesignTokens.Text.body, color: Theme.Color.textBody, gap: 0, width: InboxMetrics.textWidth)
-            if let lastOutput, !lastOutput.isEmpty { addOutput(lastOutput) }
+            addText(
+                reason,
+                style: DesignTokens.Text.body,
+                color: Theme.Color.textBody,
+                gap: 0,
+                width: InboxMetrics.textWidth
+            )
+            if let lastOutput, !lastOutput.isEmpty { addOutput(lastOutput, ofRun: item.runID != nil) }
             addFixes(reason: reason, content)
         }
         if blocks.count > gapBefore { blocks[gapBefore].gap = InboxMetrics.cardTitleGap }
@@ -211,7 +217,13 @@ final class InboxCardView: FlippedView {
         let context =
             task.workspace.map { "Workspace \($0) in \(project)." }
             ?? "In \(project). At most \(InboxStore.taskLimit) tasks run at once, so it starts when one ends."
-        addText(context, style: DesignTokens.Text.body, color: Theme.Color.textBody, gap: 0, width: InboxMetrics.textWidth)
+        addText(
+            context,
+            style: DesignTokens.Text.body,
+            color: Theme.Color.textBody,
+            gap: 0,
+            width: InboxMetrics.textWidth
+        )
         var rows: [NSView] = []
         if let workspace = task.workspace {
             rows.append(
@@ -236,10 +248,9 @@ final class InboxCardView: FlippedView {
         }
         if let path = item.taskRequest?.setupNotAllowedIn {
             let name = content.project ?? (path as NSString).lastPathComponent
+            let open: () -> Void = { [weak self] in self?.actions?.openSetup(atPath: path) }
             rows.append(
-                InboxDecisionRow(name: "Allow the setup", result: "Opens Workspace settings of \(name)") {
-                    [weak self] in self?.actions?.openSetup(atPath: path)
-                }
+                InboxDecisionRow(name: "Allow the setup", result: "Opens Workspace settings of \(name)", onPress: open)
             )
         }
         if reason.localizedCaseInsensitiveContains("connection") {
@@ -249,12 +260,15 @@ final class InboxCardView: FlippedView {
                 }
             )
         }
-        let again =
-            item.taskRequest != nil
-            ? "Starts the task again in a new workspace" : "Starts a new run with the same prompt and tools"
-        rows.append(
-            InboxDecisionRow(name: "Run again", result: again) { [weak self] in self?.actions?.runAgain(item) }
-        )
+        // A record of what stopped an automation has no run behind it to repeat: it would only fail the same way.
+        if item.runID != nil || item.taskRequest != nil {
+            let again =
+                item.taskRequest != nil
+                ? "Starts the task again in a new workspace" : "Starts a new run with the same prompt and tools"
+            rows.append(
+                InboxDecisionRow(name: "Run again", result: again) { [weak self] in self?.actions?.runAgain(item) }
+            )
+        }
         addBox(rows)
     }
 
@@ -285,14 +299,21 @@ final class InboxCardView: FlippedView {
 
     // MARK: - The quiet parts
 
-    private func addOutput(_ output: String) {
-        let label = TextLabel("The run's last output", style: DesignTokens.Text.monoSmall, color: Theme.Color.textFaint)
-        add(label, gap: InboxMetrics.logGap, width: InboxMetrics.textWidth) { _ in label.fittingSize.height }
+    /// What a run printed, under a line that says so, or what Drakkar itself has to list.
+    private func addOutput(_ output: String, ofRun isOfRun: Bool) {
+        if isOfRun {
+            let label = TextLabel(
+                "The run's last output",
+                style: DesignTokens.Text.monoSmall,
+                color: Theme.Color.textFaint
+            )
+            add(label, gap: InboxMetrics.logGap, width: InboxMetrics.textWidth) { _ in label.fittingSize.height }
+        }
         addText(
             output,
             style: DesignTokens.Text.monoSmall,
             color: Theme.Color.textMuted,
-            gap: 0,
+            gap: isOfRun ? 0 : InboxMetrics.logGap,
             width: InboxMetrics.textWidth
         )
     }
@@ -649,6 +670,7 @@ final class InboxPlanRow: FlippedView, InboxSizedRow {
     var onUndo: (() -> Void)?
     var onGo: (() -> Void)?
     private let name: TextLabel
+    private let chips: [InboxRepositoryChip]
     private let detail: TextLabel?
     private let taken: InboxTakenLine?
 
@@ -658,12 +680,16 @@ final class InboxPlanRow: FlippedView, InboxSizedRow {
             style: point.taken == nil ? DesignTokens.Text.bodyStrong : DesignTokens.Text.body,
             color: point.taken == nil ? Theme.Color.textPrimary : Theme.Color.textBody
         ).wraps()
-        detail = point.taken == nil ? point.detail.map {
-            TextLabel($0, style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
-        } : nil
+        detail =
+            point.taken == nil
+            ? point.detail.map {
+                TextLabel($0, style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
+            } : nil
         taken = point.taken.map(InboxTakenLine.init(taken:))
+        chips = point.repositories.map(InboxRepositoryChip.init(name:))
         super.init(frame: .zero)
         addSubview(name)
+        chips.forEach(addSubview)
         if let detail { addSubview(detail) }
         if let taken {
             addSubview(taken)
@@ -691,10 +717,66 @@ final class InboxPlanRow: FlippedView, InboxSizedRow {
         return width - Dims.decisionSide * 2 - (taken == nil ? Dims.planActionsRoom : 0)
     }
 
+    /// The width of the chips in one line, gaps included.
+    private var chipsWidth: CGFloat {
+        chips.reduce(0) { $0 + InboxRepositoryChipMetrics.gap + $1.fittingWidth }
+    }
+
+    /// Whether the chips stay on the title's only line; otherwise they flow in lines of their own under it.
+    private func chipsFollowTitle(inner: CGFloat) -> Bool {
+        name.fittingWidth + chipsWidth <= inner
+    }
+
+    /// The height of the title alone and with the chips that went under it.
+    private func titleHeight(inner: CGFloat) -> (name: CGFloat, total: CGFloat) {
+        let nameHeight = name.fittingHeight(width: inner)
+        guard !chips.isEmpty, !chipsFollowTitle(inner: inner) else { return (nameHeight, nameHeight) }
+        typealias Chip = InboxRepositoryChipMetrics
+        var lines: CGFloat = 1
+        var used: CGFloat = 0
+        for chip in chips {
+            let width = min(chip.fittingWidth, inner)
+            if used > 0, used + Chip.gap + width > inner {
+                lines += 1
+                used = 0
+            }
+            used += (used > 0 ? Chip.gap : 0) + width
+        }
+        return (nameHeight, nameHeight + lines * (Chip.height + DesignTokens.Space.s2))
+    }
+
+    private func placeChips(inner: CGFloat, nameHeight: CGFloat) {
+        typealias Dims = InboxMetrics
+        typealias Chip = InboxRepositoryChipMetrics
+        guard !chips.isEmpty else { return }
+        if chipsFollowTitle(inner: inner) {
+            var x = Dims.decisionSide + name.fittingWidth
+            let y = Dims.decisionTop + (nameHeight - Chip.height) / 2
+            for chip in chips {
+                x += Chip.gap
+                chip.frame = NSRect(x: x, y: y, width: chip.fittingWidth, height: Chip.height)
+                x += chip.fittingWidth
+            }
+            return
+        }
+        var x: CGFloat = 0
+        var y = Dims.decisionTop + nameHeight + DesignTokens.Space.s2
+        for chip in chips {
+            let width = min(chip.fittingWidth, inner)
+            if x > 0, x + Chip.gap + width > inner {
+                x = 0
+                y += Chip.height + DesignTokens.Space.s2
+            }
+            if x > 0 { x += Chip.gap }
+            chip.frame = NSRect(x: Dims.decisionSide + x, y: y, width: width, height: Chip.height)
+            x += width
+        }
+    }
+
     func height(width: CGFloat) -> CGFloat {
         typealias Dims = InboxMetrics
         let inner = textWidth(width)
-        var lines = name.fittingHeight(width: inner) + Dims.decisionGap
+        var lines = titleHeight(inner: inner).total + Dims.decisionGap
         if let detail { lines += detail.fittingHeight(width: inner) }
         if taken != nil { lines += Dims.decisionResult + DesignTokens.Space.s2 }
         return max(Dims.decisionMinHeight, Dims.decisionTop * 2 + lines)
@@ -704,16 +786,22 @@ final class InboxPlanRow: FlippedView, InboxSizedRow {
         super.layout()
         typealias Dims = InboxMetrics
         let inner = textWidth(bounds.width)
-        let nameHeight = name.fittingHeight(width: inner)
-        name.frame = NSRect(x: Dims.decisionSide, y: Dims.decisionTop, width: inner, height: nameHeight)
-        let below = Dims.decisionTop + nameHeight + Dims.decisionGap
+        let title = titleHeight(inner: inner)
+        name.frame = NSRect(x: Dims.decisionSide, y: Dims.decisionTop, width: inner, height: title.name)
+        placeChips(inner: inner, nameHeight: title.name)
+        let below = Dims.decisionTop + title.total + Dims.decisionGap
         detail?.frame = NSRect(
             x: Dims.decisionSide,
             y: below,
             width: inner,
             height: detail?.fittingHeight(width: inner) ?? 0
         )
-        taken?.frame = NSRect(x: Dims.decisionSide, y: below, width: inner, height: Dims.decisionResult + DesignTokens.Space.s2)
+        taken?.frame = NSRect(
+            x: Dims.decisionSide,
+            y: below,
+            width: inner,
+            height: Dims.decisionResult + DesignTokens.Space.s2
+        )
         guard taken == nil else { return }
         let height = DesignTokens.Size.control
         let y = (bounds.height - height) / 2
@@ -724,6 +812,47 @@ final class InboxPlanRow: FlippedView, InboxSizedRow {
             right -= width + DesignTokens.Space.s6
         }
     }
+}
+
+/// A repository next to a point's title.
+private final class InboxRepositoryChip: Surface {
+    private let label: TextLabel
+
+    init(name: String) {
+        label = TextLabel(name, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+        super.init()
+        border = Theme.Color.borderControl
+        cornerRadius = DesignTokens.Radius.xs
+        addSubview(label)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    var fittingWidth: CGFloat {
+        label.fittingWidth + Dims.side * 2
+    }
+
+    override func layout() {
+        super.layout()
+        let height = label.fittingSize.height
+        label.frame = NSRect(
+            x: Dims.side,
+            y: ((bounds.height - height) / 2).rounded(),
+            width: max(0, bounds.width - Dims.side * 2),
+            height: height
+        )
+    }
+
+    private typealias Dims = InboxRepositoryChipMetrics
+}
+
+private enum InboxRepositoryChipMetrics {
+    static let side: CGFloat = 5
+    static let height: CGFloat = 17
+    static let gap: CGFloat = 8
 }
 
 /// `✓ In billing backlog  Undo`, or `● Working in fix-login  Go to workspace`.

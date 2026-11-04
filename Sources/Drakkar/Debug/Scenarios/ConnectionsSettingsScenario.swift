@@ -443,6 +443,9 @@ enum ConnectionsSettingsScenario {
 
     // MARK: - Delete in use
 
+    private static let stoppedTitle = "Can’t run: connection tracker deleted"
+    private static let stoppedReason = "failed: connection tracker deleted"
+
     private static func deleteUsed(
         _ s: ScenarioContext,
         settings: NSWindow,
@@ -478,11 +481,27 @@ enum ConnectionsSettingsScenario {
                 "the automation it stopped named",
                 got: "not named"
             )
+            let inbox = s.app.store.inbox
+            let records = inbox.items.filter { $0.title == stoppedTitle }
+            try s.check(records.count == 1, "one failure in the Inbox", got: "\(records.count)")
+        }
+        try await s.step("Click Automations: it stands with the reason") {
+            try s.user.press(try s.ui.accessibleButton("Automations", in: settings))
+        } expect: {
+            try s.check(s.ui.showsText(stoppedReason, in: settings), "“\(stoppedReason)”", got: "not said")
+        }
+        await s.shot("automation-stopped", of: settings)
+        try await s.step("Click Connections") {
+            try s.user.press(try s.ui.accessibleButton("Connections", in: settings))
+        } expect: {
+            try s.ui.requireSettingsPage("Connections", in: settings)
         }
         try await s.step("Click Undo") {
             let notice = try s.found(undo, "the notice")
             try s.user.press(try s.ui.button("Undo", in: settings, inside: notice))
         } expect: {
+            let records = s.app.store.inbox.items.filter { $0.title == stoppedTitle }
+            try s.check(records.isEmpty, "the failure gone from the Inbox", got: "\(records.count)")
             try s.check(connections.entry(named: "tracker") != nil, "tracker back", got: "gone")
             let file = try String(contentsOf: live, encoding: .utf8)
             try s.check(file.contains("tracker"), "tracker in the file", got: file)

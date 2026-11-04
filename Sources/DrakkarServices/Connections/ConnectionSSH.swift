@@ -203,7 +203,50 @@ package enum SSHKeyFiles {
     }
 }
 
-/// Runs one command on an SSH connection's host, with a key the agent never sees.
+/// What gives `ssh` the passphrase of a key for one call: a 0600 file with the phrase beside the key's, and a script
+/// that prints it.
+///
+/// The phrase stays out of arguments and environment values, where other processes of the user could read it. It lives
+/// as long as the key's file, and a copy that crashed leaves it where the key's leftovers are removed. No subcommand of
+/// Drakkar prints it: an agent with a shell could call one.
+struct SSHAskpass {
+    /// The variable that names the script.
+    static let programVariable = "SSH_ASKPASS"
+    /// The variable that makes `ssh` ask the script with no display and no terminal.
+    static let requireVariable = "SSH_ASKPASS_REQUIRE"
+
+    /// The script for `SSH_ASKPASS`.
+    let script: URL
+    private let phrase: URL
+
+    /// Writes the files of one call.
+    ///
+    /// - Parameters:
+    ///   - passphrase: The phrase.
+    ///   - folder: The folder of the call's key.
+    /// - Throws: Whatever writing them threw; nothing is left then.
+    init(passphrase: String, in folder: URL) throws {
+        let name = UUID().uuidString
+        phrase = folder.appending(path: "\(name).phrase", directoryHint: .notDirectory)
+        script = folder.appending(path: "\(name).askpass", directoryHint: .notDirectory)
+        do {
+            try JSONFile.write(Data(passphrase.utf8), to: phrase, permissions: 0o600)
+            let text = "#!/bin/sh\nexec /bin/cat \(ShellQuote.word(FilePaths.plainPath(of: phrase)))\n"
+            try JSONFile.write(Data(text.utf8), to: script, permissions: 0o700)
+        } catch {
+            remove()
+            throw error
+        }
+    }
+
+    /// Removes the files, as the call is over.
+    func remove() {
+        try? FileManager.default.removeItem(at: phrase)
+        try? FileManager.default.removeItem(at: script)
+    }
+}
+
+/// Runs one command on an SSH connection's host, with a key and a passphrase the agent never sees.
 package struct SSHConnectionRunner: Sendable {
     /// The time a command may take.
     package static let commandLimit = Duration.seconds(600)
@@ -228,7 +271,7 @@ package struct SSHConnectionRunner: Sendable {
         knownHosts = SSHKnownHosts(folder: folder, processes: processes)
     }
 
-    /// The folder of the private keys of calls under way.
+    /// The folder of the private keys of calls under way, and of what gives `ssh` their passphrases.
     static func keysFolder(in places: AutomationPlaces) -> URL {
         places.ssh.appending(path: "keys", directoryHint: .isDirectory)
     }
@@ -251,15 +294,24 @@ package struct SSHConnectionRunner: Sendable {
         guard knownHosts.isConfirmed(server) else {
             throw .hostNotConfirmed(connection: connection, host: server.host)
         }
+        let passphrase: String?
+        do throws(ConnectionRefusal) {
+            passphrase = try await connections.secrets.sshPassphrase(of: connection)
+        } catch {
+            throw .refused(error)
+        }
         let keyFile = try writeKey(of: resolved, server: server)
         defer {
             if case .stored = server.key { try? FileManager.default.removeItem(at: keyFile) }
         }
+        let askpass = try writeAskpass(passphrase)
+        defer { askpass?.remove() }
         let request = Self.request(
             server: server,
             keyFile: keyFile,
             knownHosts: knownHosts.file,
-            command: command
+            command: command,
+            askpass: askpass?.script
         )
         do {
             return try await processes.run(request)
@@ -284,11 +336,7 @@ package struct SSHConnectionRunner: Sendable {
             let folder = Self.keysFolder(in: places)
             let file = folder.appending(path: UUID().uuidString, directoryHint: .notDirectory)
             do {
-                try FileManager.default.createDirectory(
-                    at: folder,
-                    withIntermediateDirectories: true,
-                    attributes: [.posixPermissions: 0o700]
-                )
+                try makeKeysFolder()
                 try JSONFile.write(Data(key.utf8), to: file, permissions: 0o600)
             } catch {
                 throw .failed("The key could not be written for this call.")
@@ -297,10 +345,50 @@ package struct SSHConnectionRunner: Sendable {
         }
     }
 
+    private func writeAskpass(_ passphrase: String?) throws(SSHExecError) -> SSHAskpass? {
+        guard let passphrase else { return nil }
+        do {
+            try makeKeysFolder()
+            return try SSHAskpass(passphrase: passphrase, in: Self.keysFolder(in: places))
+        } catch {
+            throw .failed("The key's passphrase could not be written for this call.")
+        }
+    }
+
+    private func makeKeysFolder() throws {
+        try FileManager.default.createDirectory(
+            at: Self.keysFolder(in: places),
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+    }
+
     /// Returns the `ssh` command line: the user's config and agent stay out, so only this key and these hosts count.
-    static func request(server: SSHServer, keyFile: URL, knownHosts: URL, command: String) -> ProcessRequest {
+    ///
+    /// `BatchMode` forbids asking for a passphrase, so a key with one goes without it. Then nothing but the key's own
+    /// question may reach the script: a server's keyboard-interactive prompt would get the phrase as its answer.
+    static func request(
+        server: SSHServer,
+        keyFile: URL,
+        knownHosts: URL,
+        command: String,
+        askpass: URL? = nil
+    ) -> ProcessRequest {
         // Quoted: `ssh` splits an option's value on spaces, and the data folder has one.
         let hosts = "\"\(knownHosts.path(percentEncoded: false))\""
+        let asking =
+            askpass == nil
+            ? ["-o", "BatchMode=yes"]
+            : [
+                "-o", "PreferredAuthentications=publickey",
+                "-o", "KbdInteractiveAuthentication=no",
+                "-o", "NumberOfPasswordPrompts=1",
+            ]
+        var environment = ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory()]
+        if let askpass {
+            environment[SSHAskpass.programVariable] = FilePaths.plainPath(of: askpass)
+            environment[SSHAskpass.requireVariable] = "force"
+        }
         var request = ProcessRequest(
             executable: "/usr/bin/ssh",
             arguments: [
@@ -308,17 +396,19 @@ package struct SSHConnectionRunner: Sendable {
                 "-i", keyFile.path(percentEncoded: false),
                 "-o", "IdentitiesOnly=yes",
                 "-o", "IdentityAgent=none",
-                "-o", "BatchMode=yes",
-                "-o", "PasswordAuthentication=no",
-                "-o", "StrictHostKeyChecking=yes",
-                "-o", "UserKnownHostsFile=\(hosts)",
-                "-o", "GlobalKnownHostsFile=/dev/null",
-                "-o", "ConnectTimeout=15",
-                "-p", "\(server.port)",
-                "-l", server.user,
-                "--", server.host, command,
-            ],
-            environment: ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory()],
+            ]
+                + asking
+                + [
+                    "-o", "PasswordAuthentication=no",
+                    "-o", "StrictHostKeyChecking=yes",
+                    "-o", "UserKnownHostsFile=\(hosts)",
+                    "-o", "GlobalKnownHostsFile=/dev/null",
+                    "-o", "ConnectTimeout=15",
+                    "-p", "\(server.port)",
+                    "-l", server.user,
+                    "--", server.host, command,
+                ],
+            environment: environment,
             timeout: commandLimit
         )
         request.inheritsEnvironment = false

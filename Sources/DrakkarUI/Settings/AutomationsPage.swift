@@ -181,7 +181,8 @@ package enum AutomationsPage {
         of entry: AutomationEntry,
         mode: AutomationRunMode,
         running: AutomationRun?,
-        lastRun: AutomationRun?
+        lastRun: AutomationRun?,
+        stopReason: String? = nil
     ) -> AutomationRowState {
         if let reason = entry.brokenReason {
             return AutomationRowState(dot: .error, line: "failed: \(reason)", word: "failed: \(reason)", tone: .error)
@@ -196,6 +197,14 @@ package enum AutomationsPage {
                 word: "running",
                 tone: .working,
                 runningSince: running.startedAt
+            )
+        }
+        if let stopReason {
+            return AutomationRowState(
+                dot: .error,
+                line: "failed: \(stopReason)",
+                word: "failed: \(stopReason)",
+                tone: .error
             )
         }
         if let lastRun, lastRun.status == .failed {

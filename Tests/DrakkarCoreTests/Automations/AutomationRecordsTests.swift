@@ -42,7 +42,12 @@ struct AutomationRecordsTests {
         arguments: [
             InboxItem.Kind.report(
                 plan: [
-                    InboxPlanPoint(title: "Fix the 500", detail: "41 times"),
+                    InboxPlanPoint(
+                        title: "Fix the 500",
+                        detail: "41 times",
+                        suggestedProject: "billing",
+                        repositories: ["api", "web"]
+                    ),
                     InboxPlanPoint(title: "Retry", taken: .init(project: "billing")),
                     InboxPlanPoint(title: "Quiet", taken: .init(project: "billing", workspace: "quiet-it")),
                 ],

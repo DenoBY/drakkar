@@ -212,7 +212,7 @@ struct AutomationsFixture {
         }
     }
 
-    /// A question of `entry`'s automation in the Inbox.
+    /// Writes a question of the automation of a row to the Inbox.
     @discardableResult
     func question(of entry: AutomationEntry, session: String? = "session-1") throws -> InboxItem {
         let item = InboxItem(

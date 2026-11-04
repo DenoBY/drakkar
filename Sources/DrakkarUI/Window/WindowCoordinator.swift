@@ -17,6 +17,8 @@ package final class WindowCoordinator {
     private var scratchWindow: ScratchWindowController?
     private var loop: ObservationLoop?
     private var inboxLoop: ObservationLoop?
+    /// True while a project opens for what the Inbox wants shown.
+    private var isOpeningForInbox = false
     /// Where the last Install in terminal typed its command, for See the pane.
     private var lastInstall = InstallTarget()
 
@@ -58,10 +60,18 @@ package final class WindowCoordinator {
         if isShown != inbox.isScreenOpen {
             if isShown { inbox.screenOpened() } else { inbox.screenClosed() }
         }
-        if inbox.itemToShow != nil, let project = frontmostController?.project ?? store.windows.first?.selectedProject {
+        guard inbox.itemToShow != nil else { return }
+        if let project = frontmostController?.project ?? store.windows.first?.selectedProject {
             store.select(project)
             project.openInbox()
             inbox.showHandled()
+        } else if store.isReady, !isOpeningForInbox, let root = store.projectToOpenForInbox {
+            // With no project known, Welcome stays and the request waits for a project.
+            isOpeningForInbox = true
+            Task { [weak self] in
+                await self?.store.open(root)
+                self?.isOpeningForInbox = false
+            }
         }
     }
 

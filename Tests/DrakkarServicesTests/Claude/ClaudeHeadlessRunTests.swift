@@ -187,6 +187,24 @@ struct ClaudeHeadlessRunTests {
         #expect(!FileManager.default.fileExists(atPath: fixture.record.appending(path: "args").path()))
     }
 
+    @Test("A session in a terminal refuses a model that could read as an option")
+    func sessionModel() async throws {
+        let fixture = try Fixture()
+        let request = fixture.request()
+        let session = AgentSessionRequest(
+            folder: request.folder,
+            filesFolder: request.filesFolder,
+            mcpServers: [],
+            model: "--help"
+        )
+        do {
+            _ = try await adapter().writeSessionFiles(session)
+            Issue.record("A model that reads as an option must not start a session")
+        } catch {
+            #expect(error.cause == .unusableValue)
+        }
+    }
+
     // MARK: - Prompt
 
     @Test("A prompt starting with - goes through stdin, whole, and nowhere in the arguments")
@@ -311,7 +329,9 @@ struct ClaudeHeadlessRunTests {
             ),
             AgentMCPServer(
                 name: "tracker",
-                transport: .http(MCPHTTPServer(url: "https://t.example/mcp", headers: ["Authorization": "Bearer s3cret"]))
+                transport: .http(
+                    MCPHTTPServer(url: "https://t.example/mcp", headers: ["Authorization": "Bearer s3cret"])
+                )
             ),
         ]
         _ = try await run(request)
@@ -319,21 +339,22 @@ struct ClaudeHeadlessRunTests {
         #expect(try fixture.recorded("mcp-config-mode") == "600\n")
         let config = try JSONDecoder().decode(JSONValue.self, from: Data(try fixture.recorded("mcp-config").utf8))
         #expect(
-            config == .object([
-                "mcpServers": .object([
-                    "logs": .object([
-                        "type": .string("stdio"),
-                        "command": .string("/bin/logs"),
-                        "args": .array([.string("--port"), .string("1")]),
-                        "env": .object(["A": .string("b")]),
-                    ]),
-                    "tracker": .object([
-                        "type": .string("http"),
-                        "url": .string("https://t.example/mcp"),
-                        "headers": .object(["Authorization": .string("Bearer s3cret")]),
-                    ]),
+            config
+                == .object([
+                    "mcpServers": .object([
+                        "logs": .object([
+                            "type": .string("stdio"),
+                            "command": .string("/bin/logs"),
+                            "args": .array([.string("--port"), .string("1")]),
+                            "env": .object(["A": .string("b")]),
+                        ]),
+                        "tracker": .object([
+                            "type": .string("http"),
+                            "url": .string("https://t.example/mcp"),
+                            "headers": .object(["Authorization": .string("Bearer s3cret")]),
+                        ]),
+                    ])
                 ])
-            ])
         )
         // What the config holds stays in the config.
         #expect(try !fixture.recorded("args").contains("s3cret"))
@@ -437,7 +458,9 @@ struct ClaudeHeadlessRunTests {
         // What this process itself has must not come through either.
         _ = try await run(
             request,
-            inherited: ["INHERITED_BY_THE_APP": "1", DrakkarEnvironment.token: "app-secret", "CLAUDE_CODE_CHILD_SESSION": "1"]
+            inherited: [
+                "INHERITED_BY_THE_APP": "1", DrakkarEnvironment.token: "app-secret", "CLAUDE_CODE_CHILD_SESSION": "1",
+            ]
         )
         let names = try fixture.variables()
         for kept in [

@@ -35,10 +35,14 @@ package final class ConnectionsStore {
     @ObservationIgnored private var deleted: [String: PendingDeletion] = [:]
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private var applied = 0
+    /// True once the files were read: until then no connection is known to be missing.
+    private var isRead = false
 
     private struct PendingDeletion {
         var entry: ConnectionEntry
         var forget: Task<Void, Never>
+        /// The failures it left in the Inbox, which Undo takes back.
+        var records: [UUID]
     }
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "connections")
@@ -70,12 +74,39 @@ package final class ConnectionsStore {
 
     /// The automations with a tool of the connection on, or taking its secret, by their names.
     package func automations(using name: String) -> [String] {
+        users(of: name).map(\.name)
+    }
+
+    private func users(of name: String) -> [Automation] {
         let prefix = "\(name)."
         return (app?.automations.entries ?? []).compactMap { entry in
             guard let automation = entry.automation else { return nil }
             let uses = automation.secretFrom == name || automation.tools.contains { $0.hasPrefix(prefix) }
-            return uses ? automation.name : nil
+            return uses ? automation : nil
         }
+    }
+
+    /// Why the automation stands, `nil` while every connection it uses is there.
+    ///
+    /// It goes by what the connections are now, so it holds across a relaunch and ends when the connection is back or
+    /// the automation no longer uses it.
+    ///
+    /// - Parameter automation: The automation.
+    /// - Returns: `connection tracker deleted`.
+    package func stopReason(of automation: Automation) -> String? {
+        guard isRead else { return nil }
+        return missingConnection(of: automation).map { "connection \($0) deleted" }
+    }
+
+    private func missingConnection(of automation: Automation) -> String? {
+        for tool in automation.tools {
+            guard case .mcp(let server, _)? = AgentHeadlessTool(name: tool), server != AutomationInboxTools.serverName,
+                !snapshot.entries.contains(where: { tool.hasPrefix("\($0.name).") })
+            else { continue }
+            return server
+        }
+        if let name = automation.secretFrom, entry(named: name) == nil { return name }
+        return nil
     }
 
     /// True when the tool gets the warning next to its checkbox: by its name, it runs commands.
@@ -134,6 +165,7 @@ package final class ConnectionsStore {
         applied = current
         snapshot = read
         if found != authors { authors = found }
+        isRead = true
     }
 
     // MARK: - Checks
@@ -277,14 +309,21 @@ package final class ConnectionsStore {
     @discardableResult
     package func delete(_ name: String) async throws(AutomationActionError) -> [String] {
         guard let config = services?.connections, let entry = entry(named: name) else { throw .noSuchAutomation }
-        let stopped = automations(using: name)
+        let users = users(of: name)
+        let stopped = users.map(\.name)
         do throws(ConnectionsConfigError) {
             try await config.remove(name)
         } catch {
             throw .refused(reason: error.description)
         }
+        let records = users.map { failureRecord(of: $0, afterDeleting: entry) }
+        records.forEach { app?.inbox.add($0) }
         deleted[name]?.forget.cancel()
-        deleted[name] = PendingDeletion(entry: entry, forget: forgetValues(of: name, config: config))
+        deleted[name] = PendingDeletion(
+            entry: entry,
+            forget: forgetValues(of: name, config: config),
+            records: records.map(\.id)
+        )
         statuses[name] = nil
         tools[name] = nil
         hostQuestions[name] = nil
@@ -297,6 +336,29 @@ package final class ConnectionsStore {
             actionsLastUntil: until
         )
         return stopped
+    }
+
+    /// The Inbox's record that `automation` can't run; no run stands behind it, so it has no session to go on with.
+    private func failureRecord(of automation: Automation, afterDeleting entry: ConnectionEntry) -> InboxItem {
+        let name = entry.name
+        let prefix = "\(name)."
+        let tools = automation.tools.filter { $0.hasPrefix(prefix) }
+        let secrets =
+            automation.secretFrom == name ? (entry.allowed ?? entry.current)?.keychainSecretNames ?? [name] : []
+        let lost = (tools + secrets).map { "\($0)  not available" }.joined(separator: "\n")
+        let what = tools.isEmpty ? "secret is" : "tools are"
+        return InboxItem(
+            id: UUID(),
+            automationID: automation.id,
+            automationName: automation.name,
+            projectPath: automation.projectPath,
+            createdAt: services?.now() ?? Date(),
+            title: "Can’t run: connection \(name) deleted",
+            kind: .failure(
+                reason: "Connection \(name) was deleted, so its \(what) no longer available.",
+                lastOutput: lost
+            )
+        )
     }
 
     private func forgetValues(of name: String, config: ConnectionsConfig) -> Task<Void, Never> {
@@ -330,6 +392,7 @@ package final class ConnectionsStore {
         } catch {
             throw .refused(reason: error.description)
         }
+        app?.inbox.takeBack(Set(pending.records))
         await refresh()
         check(name)
     }

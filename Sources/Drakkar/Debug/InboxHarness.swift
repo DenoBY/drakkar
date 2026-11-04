@@ -49,7 +49,10 @@ enum InboxHarnessServices {
         let chats = UUID()
         let path = FilePaths.plainPath(of: project.project.root)
         Task {
-            _ = try? await store.automations.create(InboxSample.morningLogs(id: morning, project: path), prompt: "Logs.")
+            _ = try? await store.automations.create(
+                InboxSample.morningLogs(id: morning, project: path),
+                prompt: "Logs."
+            )
             _ = try? await store.automations.create(InboxSample.chatRequests(id: chats), prompt: "Chats.")
             await store.automations.refresh()
             let items = InboxSample.items(morning: morning, chats: chats, project: path, now: Date())

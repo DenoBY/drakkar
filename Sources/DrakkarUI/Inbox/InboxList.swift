@@ -130,7 +130,9 @@ final class InboxListColumn: Surface {
             item.note = "\(choice.count)"
             item.noteColor = isOn ? Theme.Color.textBody : Theme.Color.textMuted
             item.monoTitle = mono
-            item.titleColor = choice.count == 0 && !isOn ? Theme.Color.textMuted : Theme.Color.textBody
+            // swiftlint:disable:next empty_count
+            let hasNone = choice.count == 0
+            item.titleColor = hasNone && !isOn ? Theme.Color.textMuted : Theme.Color.textBody
             return .item(item)
         }
         let any = choices.filter { $0.filter == .any }.map { entry($0, mono: false) }
@@ -141,7 +143,8 @@ final class InboxListColumn: Surface {
             if case .project = choice.filter { return true }
             return false
         }
-        let ordered = projects.filter { $0.filter == .project(current ?? "") }
+        let ordered =
+            projects.filter { $0.filter == .project(current ?? "") }
             + projects.filter { $0.filter != .project(current ?? "") }
         return any + [.divider] + ordered.map { entry($0, mono: true) } + none
     }
@@ -317,6 +320,12 @@ final class InboxRowView: PressControl {
             height: Dims.rowTitle,
             width: max(0, right - timeWidth - DesignTokens.Space.s10 - x)
         )
-        place(sub, x: x, top: Dims.rowTop + Dims.rowTitle + DesignTokens.Space.s2, height: Dims.rowSub, width: right - x)
+        place(
+            sub,
+            x: x,
+            top: Dims.rowTop + Dims.rowTitle + DesignTokens.Space.s2,
+            height: Dims.rowSub,
+            width: right - x
+        )
     }
 }

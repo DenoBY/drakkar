@@ -620,13 +620,7 @@ final class WindowHarness {
 
     /// Closes, renames or shows tabs for a state; false when the state needs something else.
     private func changeTabs(_ state: String, project: ProjectStore) -> Bool {
-        let fix = project.workspaces.first { $0.folderName == "fix-reattach" }
-        let ring = project.workspaces.first { $0.folderName == "ring-buffer" }
         switch state {
-        case "close":
-            if let tab = fix.flatMap(project.tab(for:)) { project.requestClose(tab) }
-        case "rename":
-            if let fix { project.beginRename(.workspace(fix.path)) }
         case "inbox":
             InboxHarnessServices.fill(store, project: project)
         case "gitlog", "gitlog-sessions", "gitlog-files", "gitlog-nosidebar":
@@ -637,6 +631,20 @@ final class WindowHarness {
             store.resizeGitLog(to: 480)
             project.toggleGitLog()
             if state == "resized-files" { project.show(.files) }
+        default:
+            return changeWorkspaceTab(state, project: project)
+        }
+        return true
+    }
+
+    private func changeWorkspaceTab(_ state: String, project: ProjectStore) -> Bool {
+        let fix = project.workspaces.first { $0.folderName == "fix-reattach" }
+        let ring = project.workspaces.first { $0.folderName == "ring-buffer" }
+        switch state {
+        case "close":
+            if let tab = fix.flatMap(project.tab(for:)) { project.requestClose(tab) }
+        case "rename":
+            if let fix { project.beginRename(.workspace(fix.path)) }
         case "exited":
             if let tab = ring.flatMap(project.tab(for:)) { project.activate(tab) }
         default:

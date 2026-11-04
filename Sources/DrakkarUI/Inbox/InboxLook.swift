@@ -105,6 +105,20 @@ struct InboxItemLook: Equatable {
     /// The working dot's halo.
     var isLive = false
 
+    /// What a session in the terminal says of its item, `nil` without one.
+    private static func session(_ state: InboxSessionState) -> InboxItemLook? {
+        switch state {
+        case .busy:
+            InboxItemLook(word: AgentStatus.working.word, color: Theme.Color.statusWorking, dot: .working, isLive: true)
+        case .needsYou:
+            InboxItemLook(word: "needs you", color: Theme.Color.statusWaiting, dot: .waiting)
+        case .idle:
+            InboxItemLook(word: AgentStatus.idle.word, color: Theme.Color.textMuted, dot: .idle)
+        case .noSession:
+            nil
+        }
+    }
+
     /// Reads the item as it is now: its session first, then what the user did with it, then its kind.
     init(_ item: InboxItem, store: AppStore) {
         let inbox = store.inbox
@@ -112,18 +126,9 @@ struct InboxItemLook: Equatable {
             self = Self.started(task.status)
             return
         }
-        switch store.inboxPanes.state(ofItem: item.id) {
-        case .busy:
-            self.init(word: AgentStatus.working.word, color: Theme.Color.statusWorking, dot: .working, isLive: true)
+        if let session = Self.session(store.inboxPanes.state(ofItem: item.id)) {
+            self = session
             return
-        case .needsYou:
-            self.init(word: "needs you", color: Theme.Color.statusWaiting, dot: .waiting)
-            return
-        case .idle:
-            self.init(word: AgentStatus.idle.word, color: Theme.Color.textMuted, dot: .idle)
-            return
-        case .noSession:
-            break
         }
         let isRunning = !store.automations.runningRuns(of: item.automationID).isEmpty
         if case .question(_, let answer) = item.kind, answer != nil || inbox.pendingAnswers[item.id] != nil {

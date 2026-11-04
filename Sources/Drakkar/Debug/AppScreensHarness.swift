@@ -218,14 +218,17 @@ final class AppScreensHarness {
         }
     }
 
-    private func build() async {
-        if let automations {
-            do {
-                try await AutomationsHarnessFixture.write(state: state, services: automations)
-            } catch {
-                Self.log.error("Automations fixture: \(String(describing: error), privacy: .public)")
-            }
+    private func writeAutomations() async {
+        guard let automations else { return }
+        do {
+            try await AutomationsHarnessFixture.write(state: state, services: automations)
+        } catch {
+            Self.log.error("Automations fixture: \(String(describing: error), privacy: .public)")
         }
+    }
+
+    private func build() async {
+        await writeAutomations()
         await store.start(launchDirectory: nil)
         screens.start()
         if state.hasPrefix("settings") {
@@ -561,22 +564,25 @@ final class AppScreensHarness {
         }
     }
 
+    /// Shows the states of the pages that have fixtures and parts of their own; false for the others.
+    private func showSettingsPageOfItsOwn() -> Bool {
+        if let connections {
+            screens.openSettings(page: "connections")
+            connections.present(on: screens.settingsModel)
+        } else if state.hasPrefix("settings-flows") {
+            showFlowsSettings()
+        } else if state.hasPrefix("settings-automations") {
+            showAutomationsSettings()
+        } else {
+            return false
+        }
+        return true
+    }
+
     private func showSettings() {
         let page = state.split(separator: "-").dropFirst().first.map(String.init)
         let model = screens.settingsModel
-        if let connections {
-            screens.openSettings(page: "connections")
-            connections.present(on: model)
-            return
-        }
-        if state.hasPrefix("settings-flows") {
-            showFlowsSettings()
-            return
-        }
-        if state.hasPrefix("settings-automations") {
-            showAutomationsSettings()
-            return
-        }
+        guard !showSettingsPageOfItsOwn() else { return }
         switch state {
         case "settings-select":
             screens.openSettings(page: "appearance")

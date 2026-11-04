@@ -97,6 +97,25 @@ struct AutomationRunnerMCPTests {
         #expect(!text.contains("secret-part"))
     }
 
+    @Test("A point can name its repositories, and suggest a project only when the automation has none")
+    func reportSchema() async throws {
+        let schema: @Sendable (Server) async throws -> JSONValue? = { server in
+            let answer = try await server.send("tools/list")
+            let tools = answer["result"]?["tools"]?.arrayValue ?? []
+            let report = tools.first { $0["name"]?.stringValue == AutomationInboxTools.report }
+            return report?["inputSchema"]?["properties"]?["plan"]?["items"]?["properties"]
+        }
+        let fixture = try AutomationRunnerFixture()
+        let noProject = try await schema(try await Server(fixture: fixture))
+        #expect(noProject?["repositories"] != nil)
+        #expect(noProject?["suggested_project"]?["enum"]?.arrayValue?.compactMap(\.stringValue) == ["Billing", "Site"])
+
+        let other = try AutomationRunnerFixture()
+        let withProject = try await schema(try await Server(fixture: other) { $0.projectPath = "/Projects/billing" })
+        #expect(withProject?["repositories"] != nil)
+        #expect(withProject?["suggested_project"] == nil)
+    }
+
     @Test("inbox_report writes an item the Inbox reads, with the run, the session and the missing tools")
     func report() async throws {
         let fixture = try AutomationRunnerFixture()
@@ -106,7 +125,15 @@ struct AutomationRunnerMCPTests {
             [
                 "title": "Errors in billing",
                 "body": "See below.",
-                "plan": [["title": "Fix the job", "detail": "It fails at 3am."], ["no": "title"]],
+                "plan": [
+                    [
+                        "title": "Fix the job",
+                        "detail": "It fails at 3am.",
+                        "suggested_project": "billing",
+                        "repositories": ["api", "web", ""],
+                    ],
+                    ["no": "title"],
+                ],
                 "missing_tools": ["jira"],
             ]
         )
@@ -119,7 +146,17 @@ struct AutomationRunnerMCPTests {
         #expect(item.missingTools == ["jira"])
         #expect(
             item.kind
-                == .report(plan: [InboxPlanPoint(title: "Fix the job", detail: "It fails at 3am.")], startedTasks: [])
+                == .report(
+                    plan: [
+                        InboxPlanPoint(
+                            title: "Fix the job",
+                            detail: "It fails at 3am.",
+                            suggestedProject: "billing",
+                            repositories: ["api", "web"]
+                        )
+                    ],
+                    startedTasks: []
+                )
         )
         #expect(fixture.runs.wasReported(server.run))
         let result = try String(contentsOf: fixture.runs.resultFile(of: server.run), encoding: .utf8)

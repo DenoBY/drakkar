@@ -168,6 +168,21 @@ package struct ConnectionSecrets: Sendable {
         return ConnectionSecretSet(values: values)
     }
 
+    /// Reads the passphrase of the connection's SSH key, `nil` for a key without one.
+    ///
+    /// Apart from ``select(for:)``, whose values a script can get: this one goes to `ssh` alone.
+    ///
+    /// - Parameter connection: The connection's name.
+    /// - Returns: The passphrase.
+    /// - Throws: `ConnectionRefusal.keychain`.
+    func sshPassphrase(of connection: String) async throws(ConnectionRefusal) -> String? {
+        do throws(KeychainError) {
+            return try await keychain.value(of: Self.account(connection: connection, secret: Self.sshPassphraseName))
+        } catch {
+            throw .keychain(connection: connection, error)
+        }
+    }
+
     private func accounts(of connection: String) async throws(KeychainError) -> [String] {
         let prefix = "\(connection)/"
         return try await keychain.accounts().filter { account in

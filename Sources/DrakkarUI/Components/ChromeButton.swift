@@ -95,12 +95,12 @@ package class ChromeButton: NSControl {
     package var alignsLeading = false {
         didSet { needsDisplay = true }
     }
-    /// Size of the icon in points.
     /// An icon after the title, such as the chevron of a button that opens a menu.
     package var trailingIcon: Icon? {
         didSet { contentChanged() }
     }
 
+    /// Size of the icon in points.
     package var iconSize: CGFloat = ButtonMetrics.icon {
         didSet { contentChanged() }
     }

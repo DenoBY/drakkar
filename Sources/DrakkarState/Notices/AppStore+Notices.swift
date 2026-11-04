@@ -18,6 +18,14 @@ extension AppStore: NoticeDomain {
         return problems
     }
 
+    private func canAct(onAutomation notice: AutomationNotice) -> Bool {
+        switch notice {
+        case .archived(let item, _, _): inbox.canUndoArchive(item)
+        case .connectionDeleted(let name, _): connections.canUndoDelete(name)
+        default: true
+        }
+    }
+
     package func canAct(on content: NoticeContent) -> Bool {
         switch content {
         case .flow(let notices):
@@ -36,10 +44,8 @@ extension AppStore: NoticeDomain {
         case .branchRenamed(let result):
             // Retry on origin checks the branch again itself and tells why it does nothing.
             result.retry != nil
-        case .automation(.archived(let item, _, _)):
-            inbox.canUndoArchive(item)
-        case .automation(.connectionDeleted(let name, _)):
-            connections.canUndoDelete(name)
+        case .automation(let notice):
+            canAct(onAutomation: notice)
         default:
             true
         }

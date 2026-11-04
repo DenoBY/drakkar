@@ -100,16 +100,20 @@ enum ClaudeHeadlessCommand {
     /// - Parameters:
     ///   - tools: The tools the automation has on.
     ///   - files: What ``ClaudeHeadlessFiles`` wrote; `--mcp-config` takes several values, so an option must follow.
+    ///   - model: The model, which ``AgentAdapter/writeSessionFiles(_:)`` checked; `nil` for the agent's default.
     /// - Returns: The arguments.
-    static func sessionArguments(tools: [AgentHeadlessTool], files: AgentSessionFiles) -> [String] {
+    static func sessionArguments(tools: [AgentHeadlessTool], files: AgentSessionFiles, model: String?) -> [String] {
         var arguments = ["--setting-sources", "", "--strict-mcp-config"]
         arguments += ["--tools", Self.tools(from: tools).joined(separator: ",")]
+        if let model { arguments += ["--model", model] }
         if let plugin = files.plugin { arguments += [ClaudeLauncher.pluginDirOption, FilePaths.plainPath(of: plugin)] }
         arguments += [ClaudeLauncher.mcpConfigOption, FilePaths.plainPath(of: files.mcpConfig)]
         return arguments
     }
 
-    /// The tools allowed without asking. Never a bare `Read` or `Edit`: a bare one allows every path.
+    /// The tools allowed without asking.
+    ///
+    /// Never a bare `Read` or `Edit`: a bare one allows every path.
     private static func allowedTools(of request: AgentHeadlessRequest, place: ClaudeHeadlessPlace) -> [String] {
         // Two slashes make the path absolute; `place.data` starts with the second.
         let dataRule = "Edit(/\(place.data)/**)"
@@ -140,15 +144,19 @@ enum ClaudeHeadlessCommand {
         return "\(rest[..<separator.lowerBound]).\(rest[separator.upperBound...])"
     }
 
-    private static func checkedModel(_ model: String) throws(AgentHeadlessRefusal) -> String {
+    /// Returns the name of a model unless it would read as an option of the program.
+    ///
+    /// The automation's file holds it.
+    static func checkedModel(_ model: String) throws(AgentHeadlessRefusal) -> String {
         guard !model.hasPrefix("-"), !model.isEmpty else {
             throw AgentHeadlessRefusal(cause: .unusableValue, description: "This model's name can't be used: \(model)")
         }
         return model
     }
 
-    /// A value starting with `-` would read as `claude`'s next option, and the record the id comes from is a
-    /// file an agent with a shell could change.
+    /// Returns the id of a session unless it would read as an option of the program.
+    ///
+    /// The record it comes from is a file an agent with a shell could change.
     private static func checkedSession(_ session: String) throws(AgentHeadlessRefusal) -> String {
         guard UUID(uuidString: session) != nil else {
             throw AgentHeadlessRefusal(cause: .unusableValue, description: "This session can't be continued.")

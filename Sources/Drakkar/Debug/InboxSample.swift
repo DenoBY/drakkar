@@ -13,7 +13,12 @@ enum InboxSample {
         static let digest = "Top 5 from Reddit"
         static let queued = "Add an index to the invoices table"
         static let archived = "Nothing unusual in the logs"
+        static let repositories = "Higher prices on 2 pages"
+        static let connectionDeleted = "Can’t run: connection tracker deleted"
     }
+
+    /// The model of the automation with a project, which a session goes on with.
+    static let model = "sample-model"
 
     /// The tool the report's agent asked for and was refused.
     static let refusedTool = "jira.search"
@@ -23,7 +28,7 @@ enum InboxSample {
 
     /// The automation with a project.
     static func morningLogs(id: UUID, project: String) -> Automation {
-        Automation(id: id, name: "Morning logs", projectPath: project)
+        Automation(id: id, name: "Morning logs", projectPath: project, model: model)
     }
 
     /// The automation without one.
@@ -59,7 +64,8 @@ enum InboxSample {
                 sessionID: questionSession,
                 createdAt: ago(1),
                 title: Title.question,
-                body: "Client X asks for a VAT field on the invoice form.\n\nClient X uses both billing and admin-panel.",
+                body:
+                    "Client X asks for a VAT field on the invoice form.\n\nClient X uses both billing and admin-panel.",
                 kind: .question(
                     options: [
                         InboxOption(label: "billing", outcome: "Creates a task in its backlog"),
@@ -120,8 +126,16 @@ enum InboxSample {
                 body: "Two work requests in the chats today. The automation has no project, so choose one for each.",
                 kind: .report(
                     plan: [
-                        InboxPlanPoint(title: "Add a VAT field to the invoice form", detail: "#billing-dev · Anna"),
-                        InboxPlanPoint(title: "Export the user list to CSV", detail: "#support · Mark"),
+                        InboxPlanPoint(
+                            title: "Add a VAT field to the invoice form",
+                            detail: "#billing-dev · Anna",
+                            suggestedProject: "billing"
+                        ),
+                        InboxPlanPoint(
+                            title: "Export the user list to CSV",
+                            detail: "#support · Mark",
+                            suggestedProject: "admin-panel"
+                        ),
                     ],
                     startedTasks: []
                 ),
@@ -133,6 +147,7 @@ enum InboxSample {
                 automationID: morning,
                 automationName: "Morning logs",
                 projectPath: project,
+                runID: UUID(),
                 createdAt: ago(60 * 48),
                 title: Title.failure,
                 kind: .failure(
@@ -153,6 +168,44 @@ enum InboxSample {
                 kind: .digest,
                 durationSeconds: 70,
                 tokens: AutomationTokens(input: 4800, output: 400)
+            ),
+            InboxItem(
+                id: UUID(),
+                automationID: morning,
+                automationName: "Morning logs",
+                projectPath: project,
+                sessionID: UUID().uuidString.lowercased(),
+                createdAt: ago(60 * 72),
+                title: Title.repositories,
+                body: "Two competitors are cheaper on the Team plan. The plan touches both repositories of shop.",
+                kind: .report(
+                    plan: [
+                        InboxPlanPoint(
+                            title: "Lower the Pro plan price",
+                            detail: "A competitor now charges less for the same plan.",
+                            repositories: ["billing"]
+                        ),
+                        InboxPlanPoint(
+                            title: "Update the pricing page",
+                            detail: "It still shows last year's prices.",
+                            repositories: ["billing", "admin-panel"]
+                        ),
+                    ],
+                    startedTasks: []
+                ),
+                durationSeconds: 258,
+                tokens: AutomationTokens(input: 24000, output: 3000)
+            ),
+            InboxItem(
+                id: UUID(),
+                automationID: chats,
+                automationName: "Chat requests",
+                createdAt: ago(60 * 73),
+                title: Title.connectionDeleted,
+                kind: .failure(
+                    reason: "Connection tracker was deleted, so its tools are no longer available.",
+                    lastOutput: "tracker.create  not available"
+                )
             ),
             InboxItem(
                 id: UUID(),

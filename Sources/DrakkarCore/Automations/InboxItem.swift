@@ -33,11 +33,37 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
     package var title: String
     package var detail: String?
     package var taken: Taken?
+    /// The project the agent thinks this is for, by name: only a label, it never picks a project by itself.
+    package var suggestedProject: String?
+    /// The repositories of a folder of several the point touches, by name.
+    package var repositories: [String]
 
-    package init(title: String, detail: String? = nil, taken: Taken? = nil) {
+    private enum CodingKeys: String, CodingKey {
+        case title, detail, taken, repositories
+        case suggestedProject = "suggested_project"
+    }
+
+    package init(
+        title: String,
+        detail: String? = nil,
+        taken: Taken? = nil,
+        suggestedProject: String? = nil,
+        repositories: [String] = []
+    ) {
         self.title = title
         self.detail = detail
         self.taken = taken
+        self.suggestedProject = suggestedProject
+        self.repositories = repositories
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        title = try container.decode(String.self, forKey: .title)
+        detail = try container.decodeIfPresent(String.self, forKey: .detail)
+        taken = try container.decodeIfPresent(Taken.self, forKey: .taken)
+        suggestedProject = try container.decodeIfPresent(String.self, forKey: .suggestedProject)
+        repositories = try container.decodeIfPresent([String].self, forKey: .repositories) ?? []
     }
 }
 

@@ -131,8 +131,13 @@ package final class InboxPanes: InboxSessions {
         pane.isQuietAfterRestore = true
         places[pane.id] = AgentLaunchPlace(
             directory: session.folder,
-            additionalDirectories: automation.projectPath.map { [URL(filePath: $0, directoryHint: .isDirectory)] } ?? [],
-            profile: .automationSession(tools: AutomationAgentServers.tools(of: automation), files: written)
+            additionalDirectories: automation.projectPath.map { [URL(filePath: $0, directoryHint: .isDirectory)] }
+                ?? [],
+            profile: .automationSession(
+                tools: AutomationAgentServers.tools(of: automation),
+                files: written,
+                model: automation.model
+            )
         )
         panes[id] = pane
         showingTerminal.insert(id)
@@ -159,7 +164,8 @@ package final class InboxPanes: InboxSessions {
             AgentSessionRequest(
                 folder: session.folder,
                 filesFolder: folder.files(ofItem: session.itemID),
-                mcpServers: servers
+                mcpServers: servers,
+                model: session.automation.model
             )
         )
     }

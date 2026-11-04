@@ -180,11 +180,12 @@ package struct AutomationMCPServer: Sendable {
     }
 
     private func tools() async -> [MCPTool] {
-        var tools = [Self.reportTool, Self.askTool]
-        if let context = await allowedAutomation(), context.isAllowed, let automation = context.entry.automation,
-            automation.tools.contains(AutomationInboxTools.startTaskName)
-        {
-            tools.append(Self.startTaskTool(names: automation.projectPath == nil ? await projects() : nil))
+        let context = await allowedAutomation()
+        let automation = context?.entry.automation
+        let names = automation?.projectPath == nil ? await projects() : nil
+        var tools = [Self.reportTool(names: names), Self.askTool]
+        if context?.isAllowed == true, automation?.tools.contains(AutomationInboxTools.startTaskName) == true {
+            tools.append(Self.startTaskTool(names: names))
         }
         return tools
     }
@@ -210,40 +211,59 @@ package struct AutomationMCPServer: Sendable {
             + ". If you need one of them, name it in missing_tools when you call \(AutomationInboxTools.report)."
     }
 
-    private static let reportTool = MCPTool(
-        name: AutomationInboxTools.report,
-        description:
-            "Report to the user. Call it for any result the user should see, once you have it. "
-            + "If you have nothing to tell the user, end without calling it.",
-        inputSchema: [
-            "type": "object",
-            "properties": [
-                "title": ["type": "string", "description": "One line that says what you found."],
-                "body": ["type": "string", "description": "The details, in Markdown."],
-                "plan": [
-                    "type": "array",
-                    "description": "Things to do next, each of which the user can send to an agent or the backlog.",
-                    "items": [
-                        "type": "object",
-                        "properties": ["title": ["type": "string"], "detail": ["type": "string"]],
-                        "required": ["title"],
+    /// The tool that reports a result.
+    ///
+    /// - Parameter names: The projects to suggest one of, `nil` when the automation has a project of its own.
+    /// - Returns: The tool; a point of its plan can suggest a project only when the user has to choose one.
+    private static func reportTool(names: [String]?) -> MCPTool {
+        var point: [String: JSONValue] = [
+            "title": ["type": "string"],
+            "detail": ["type": "string"],
+            "repositories": [
+                "type": "array",
+                "items": ["type": "string"],
+                "description": "In a project of several repositories: the ones this point touches, by name.",
+            ],
+        ]
+        if let names {
+            var suggested: [String: JSONValue] = [
+                "type": "string",
+                "description": "The project you think this point is for, by name. The user still chooses.",
+            ]
+            if !names.isEmpty { suggested["enum"] = .array(names.map(JSONValue.string)) }
+            point["suggested_project"] = .object(suggested)
+        }
+        return MCPTool(
+            name: AutomationInboxTools.report,
+            description:
+                "Report to the user. Call it for any result the user should see, once you have it. "
+                + "If you have nothing to tell the user, end without calling it.",
+            inputSchema: [
+                "type": "object",
+                "properties": [
+                    "title": ["type": "string", "description": "One line that says what you found."],
+                    "body": ["type": "string", "description": "The details, in Markdown."],
+                    "plan": [
+                        "type": "array",
+                        "description": "Things to do next, each of which the user can send to an agent or the backlog.",
+                        "items": ["type": "object", "properties": .object(point), "required": ["title"]],
+                    ],
+                    "kind": [
+                        "type": "string",
+                        "enum": ["report", "digest"],
+                        "description":
+                            "`digest` when the result is only to read; `report`, the default, for one to act on.",
+                    ],
+                    "missing_tools": [
+                        "type": "array",
+                        "items": ["type": "string"],
+                        "description": "Tools or connections you lacked for this work.",
                     ],
                 ],
-                "kind": [
-                    "type": "string",
-                    "enum": ["report", "digest"],
-                    "description":
-                        "`digest` when the result is only to read; `report`, the default, for one to act on.",
-                ],
-                "missing_tools": [
-                    "type": "array",
-                    "items": ["type": "string"],
-                    "description": "Tools or connections you lacked for this work.",
-                ],
-            ],
-            "required": ["title"],
-        ]
-    )
+                "required": ["title"],
+            ]
+        )
+    }
 
     private static let askTool = MCPTool(
         name: AutomationInboxTools.ask,
@@ -329,7 +349,12 @@ package struct AutomationMCPServer: Sendable {
         let body = arguments["body"]?.stringValue ?? ""
         let plan = (arguments["plan"]?.arrayValue ?? []).compactMap { point -> InboxPlanPoint? in
             guard let title = Self.text(point["title"]) else { return nil }
-            return InboxPlanPoint(title: title, detail: point["detail"]?.stringValue)
+            return InboxPlanPoint(
+                title: title,
+                detail: point["detail"]?.stringValue,
+                suggestedProject: Self.text(point["suggested_project"]),
+                repositories: (point["repositories"]?.arrayValue ?? []).compactMap(Self.text)
+            )
         }
         let isDigest = arguments["kind"]?.stringValue == "digest"
         let missing = (arguments["missing_tools"]?.arrayValue ?? []).compactMap(\.stringValue)

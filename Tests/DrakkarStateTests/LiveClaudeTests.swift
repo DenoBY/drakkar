@@ -593,7 +593,8 @@ struct LiveClaudeTests {
         where path != "data" && !path.hasPrefix("data/") {
             let file = folder.appending(path: path)
             var isFolder: ObjCBool = false
-            if manager.fileExists(atPath: file.path(percentEncoded: false), isDirectory: &isFolder), !isFolder.boolValue {
+            if manager.fileExists(atPath: file.path(percentEncoded: false), isDirectory: &isFolder), !isFolder.boolValue
+            {
                 files[path] = try Data(contentsOf: file)
             }
         }

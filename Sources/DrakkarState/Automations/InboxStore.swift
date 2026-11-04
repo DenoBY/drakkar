@@ -45,6 +45,18 @@ package struct InboxFilterChoice: Sendable, Hashable {
     package var count: Int
 }
 
+/// A project in the menu of an item without one.
+package struct InboxProjectChoice: Sendable, Hashable {
+    /// What the row says on its right; the suggestion comes first when both apply.
+    package enum Note: String, Sendable, Hashable {
+        case suggested
+        case folder
+    }
+
+    package var project: Project
+    package var note: Note?
+}
+
 /// The mark on the rail's button: the most important state, error > needs you > working > done.
 package struct InboxRailDot: Sendable, Hashable {
     package enum Status: Sendable, Hashable {
@@ -146,7 +158,7 @@ package final class InboxStore {
     package private(set) var itemToShow: UUID?
     /// The answers sent that the program has not taken up yet, by item.
     package private(set) var pendingAnswers: [UUID: String] = [:]
-    /// The failed items whose `Run again` was asked for: `Running now. A new item lands here when it ends.`
+    /// The failed items whose `Run again` was asked for, whose cards say a new item comes when the run ends.
     package var rerunning: Set<UUID> {
         Set(rerunAsked.keys)
     }
@@ -272,7 +284,8 @@ package final class InboxStore {
     }
 
     private nonisolated static func isNewer(_ first: InboxItem, than second: InboxItem) -> Bool {
-        first.createdAt == second.createdAt ? first.id.uuidString < second.id.uuidString
+        first.createdAt == second.createdAt
+            ? first.id.uuidString < second.id.uuidString
             : first.createdAt > second.createdAt
     }
 
@@ -370,6 +383,24 @@ package final class InboxStore {
         app?.knownProjects ?? []
     }
 
+    /// Returns what that menu shows for a point of a plan: ``projectChoices``, in their order, with their notes.
+    ///
+    /// - Parameter point: The point.
+    /// - Returns: The choices; none of them is picked, the suggested one included.
+    package func projectChoices(for point: InboxPlanPoint) async -> [InboxProjectChoice] {
+        var choices: [InboxProjectChoice] = []
+        for project in projectChoices {
+            var note: InboxProjectChoice.Note?
+            if project.name.caseInsensitiveCompare(point.suggestedProject ?? "") == .orderedSame {
+                note = .suggested
+            } else if let files = app?.services.files, await !files.nestedRepositories(in: project.root).isEmpty {
+                note = .folder
+            }
+            choices.append(InboxProjectChoice(project: project, note: note))
+        }
+        return choices
+    }
+
     /// The tasks a run started, for its report and its row in Runs.
     package func tasks(startedBy run: UUID) -> [InboxStartedTask] {
         items.compactMap { item in
@@ -378,7 +409,9 @@ package final class InboxStore {
         }
     }
 
-    /// The mark on the rail's button, `nil` when there is nothing to tell. The UI shows it while the screen is closed.
+    /// The mark on the rail's button, `nil` when there is nothing to tell.
+    ///
+    /// The UI shows it while the screen is closed.
     package var railDot: InboxRailDot? {
         let live = items.filter { $0.archivedAt == nil }
         let states = live.map { sessions?.state(ofItem: $0.id) ?? .noSession }
@@ -538,6 +571,22 @@ package final class InboxStore {
             try folder.write(item)
         } catch {
             Self.log.error("An Inbox item was not written: \(String(describing: error), privacy: .private)")
+        }
+    }
+
+    /// Takes items back as if they had not come, here at once and in their files.
+    func takeBack(_ ids: Set<UUID>) {
+        guard !ids.isEmpty, let folder else { return }
+        localChanges += 1
+        writesUnderWay += 1
+        items.removeAll { ids.contains($0.id) }
+        known.subtract(ids)
+        pickVisible()
+        let previous = lastWrite
+        lastWrite = Task { [weak self] in
+            await previous?.value
+            ids.forEach(folder.remove)
+            self?.writesUnderWay -= 1
         }
     }
 

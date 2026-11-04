@@ -273,7 +273,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
             take(item) { try await self.store.inbox.addToBacklog(item.id, point: point) }
             return
         }
-        chooseProject(title: "ADD TO BACKLOG OF", from: button) { [weak self] root in
+        chooseProject(title: "ADD TO BACKLOG OF", for: planPoint(point, of: item), from: button) { [weak self] root in
             self?.take(item) { try await self?.store.inbox.addToBacklog(item.id, point: point, project: root) }
         }
     }
@@ -283,7 +283,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
             take(item) { try await self.store.inbox.startAgent(item.id, point: point) }
             return
         }
-        chooseProject(title: "START AGENT IN", from: button) { [weak self] root in
+        chooseProject(title: "START AGENT IN", for: planPoint(point, of: item), from: button) { [weak self] root in
             self?.take(item) { try await self?.store.inbox.startAgent(item.id, point: point, project: root) }
         }
     }
@@ -304,15 +304,33 @@ final class InboxScreen: FlippedView, InboxCardActions {
         }
     }
 
-    /// An automation with no project asks each time: nothing goes anywhere on its own.
-    private func chooseProject(title: String, from button: NSView, pick: @escaping (URL) -> Void) {
-        guard let window else { return }
-        var entries: [MenuEntry] = [.header(title)]
-        for project in store.inbox.projectChoices {
-            entries.append(.item(MenuItem(project.name) { pick(project.root) }))
+    /// An automation with no project asks each time: nothing goes anywhere on its own, what the agent suggests neither.
+    private func chooseProject(
+        title: String,
+        for point: InboxPlanPoint?,
+        from button: NSView,
+        pick: @escaping (URL) -> Void
+    ) {
+        guard let point else { return }
+        Task { [weak self, weak button] in
+            guard let self else { return }
+            let choices = await store.inbox.projectChoices(for: point)
+            // Re-check after await: the card may have gone with its button.
+            guard let window, let button, button.window === window else { return }
+            var entries: [MenuEntry] = [.header(title)]
+            for choice in choices {
+                var item = MenuItem(choice.project.name) { pick(choice.project.root) }
+                item.note = choice.note?.rawValue
+                entries.append(.item(item))
+            }
+            let menu = PopupMenu(entries, width: InboxMetrics.projectMenuWidth)
+            menu.show(in: window, anchor: button.convert(button.bounds, to: nil), placement: .belowTrailing)
         }
-        let menu = PopupMenu(entries, width: InboxMetrics.projectMenuWidth)
-        menu.show(in: window, anchor: button.convert(button.bounds, to: nil), placement: .belowTrailing)
+    }
+
+    private func planPoint(_ index: Int, of item: InboxItem) -> InboxPlanPoint? {
+        guard case .report(let plan, _) = item.kind, plan.indices.contains(index) else { return nil }
+        return plan[index]
     }
 
     func showTools(of item: InboxItem) {
@@ -382,7 +400,9 @@ final class InboxEmptyState: FlippedView {
             action = ChromeButton("Automations", style: .link)
         case .nothing(let nextRun):
             titleText = "Nothing in the Inbox"
-            words = ["Reports, questions and failed runs land here.", nextRun].compactMap(\.self).joined(separator: "\n")
+            words = ["Reports, questions and failed runs land here.", nextRun].compactMap(\.self).joined(
+                separator: "\n"
+            )
             action = ChromeButton("Automations", style: .link)
         }
         title = TextLabel(titleText, style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
@@ -448,7 +468,11 @@ final class InboxStatusBar: Surface {
     private let store: AppStore
     /// Sends the agent of a pane what interrupts it.
     var onInterrupt: ((PaneModel) -> Void)?
-    private let location = TextLabel("This Mac · Inbox", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let location = TextLabel(
+        "This Mac · Inbox",
+        style: DesignTokens.Text.monoSmall,
+        color: Theme.Color.textMuted
+    )
     private let runningDot = TextLabel("●", style: DesignTokens.Text.monoSmall, color: Theme.Color.statusWorking)
     private let running = ChromeButton("", style: .link)
     private let separator = TextLabel("·", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)

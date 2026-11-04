@@ -126,6 +126,11 @@ package final class AutomationsStore {
 
     // MARK: - Reading
 
+    /// Why the automation stands though it can run, `nil` when nothing holds it.
+    package func stopReason(of entry: AutomationEntry) -> String? {
+        entry.automation.flatMap { app?.connections.stopReason(of: $0) }
+    }
+
     /// The row of `slug`.
     package func entry(slug: String) -> AutomationEntry? {
         entries.first { $0.slug == slug }
@@ -495,6 +500,7 @@ package final class AutomationsStore {
     /// - Parameters:
     ///   - name: The name asked for.
     ///   - slug: The row being renamed, whose own name doesn't count as taken.
+    /// - Returns: The reason, in the words of the place that shows it.
     package func nameProblem(_ name: String, renaming slug: String? = nil) -> String? {
         let wanted = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !wanted.isEmpty else { return "Couldn’t save: the name is empty" }

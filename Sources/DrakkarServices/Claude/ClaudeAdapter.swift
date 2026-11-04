@@ -56,6 +56,7 @@ package struct ClaudeAdapter: AgentAdapter {
     package func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal)
         -> AgentSessionFiles
     {
+        if let model = session.model { _ = try ClaudeHeadlessCommand.checkedModel(model) }
         let written = try await Self.writing(session)
         return AgentSessionFiles(mcpConfig: written.mcpConfig, plugin: written.plugin)
     }

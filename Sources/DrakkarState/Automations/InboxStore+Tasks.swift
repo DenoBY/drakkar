@@ -141,6 +141,38 @@ extension InboxStore {
     /// Makes the workspace of a task whose turn came.
     ///
     /// The request was checked when it came; what may have changed since is checked again.
+    /// Why a task may not start now.
+    private struct StartRefusal: Error {
+        var reason: String
+    }
+
+    /// The project a task starts in, checked against the automation as it is now.
+    private func startingRoot(
+        of item: InboxItem,
+        entry: AutomationEntry,
+        _ services: AutomationServices
+    ) async -> Result<String, StartRefusal> {
+        switch await services.store.check(item.automationID, inFolder: entry.slug) {
+        case .waitsForAllow:
+            return .failure(StartRefusal(reason: "\(entry.displayName) changed and waits for Allow."))
+        case .refused(let reason):
+            return .failure(StartRefusal(reason: reason))
+        case .ready(let automation, _, _):
+            // A card's path comes from a file: without a project of its own, only Drakkar's list counts.
+            let listed = item.projectPath.flatMap { path in
+                app?.knownProjects.first {
+                    PathKey.normalized($0.root) == PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
+                }?.root.path(percentEncoded: false)
+            }
+            guard automation.tools.contains(AutomationInboxTools.startTaskName),
+                let path = automation.projectPath ?? listed
+            else {
+                return .failure(StartRefusal(reason: "\(automation.name) can't start tasks any more."))
+            }
+            return .success(path)
+        }
+    }
+
     private func startWorkspace(of id: UUID) async {
         guard let services, let app, let item = item(id), let request = item.taskRequest else { return }
         let title = Self.cantStart(request.title)
@@ -154,27 +186,12 @@ extension InboxStore {
             return
         }
         let root: String
-        switch await services.store.check(item.automationID, inFolder: entry.slug) {
-        case .waitsForAllow:
-            fail(id, title: title, reason: "\(entry.displayName) changed and waits for Allow.")
-            return
-        case .refused(let reason):
-            fail(id, title: title, reason: reason)
-            return
-        case .ready(let automation, _, _):
-            // A card's path comes from a file: without a project of its own, only Drakkar's list counts.
-            let listed = item.projectPath.flatMap { path in
-                app.knownProjects.first {
-                    PathKey.normalized($0.root) == PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
-                }?.root.path(percentEncoded: false)
-            }
-            guard automation.tools.contains(AutomationInboxTools.startTaskName),
-                let path = automation.projectPath ?? listed
-            else {
-                fail(id, title: title, reason: "\(automation.name) can't start tasks any more.")
-                return
-            }
+        switch await startingRoot(of: item, entry: entry, services) {
+        case .success(let path):
             root = path
+        case .failure(let refusal):
+            fail(id, title: title, reason: refusal.reason)
+            return
         }
         let project = await app.open(URL(filePath: root, directoryHint: .isDirectory), focus: false)
         if let blocked = project.storeWithSetupNotAllowed() {

@@ -224,7 +224,8 @@ private struct AutomationEntryPane: View {
             of: entry,
             mode: automations.mode,
             running: run,
-            lastRun: id.flatMap { state.runs[$0]?.first }
+            lastRun: id.flatMap { state.runs[$0]?.first },
+            stopReason: automations.stopReason(of: entry)
         )
     }
 

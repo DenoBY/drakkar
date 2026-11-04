@@ -53,11 +53,14 @@ package struct AgentSessionRequest: Sendable, Hashable {
     /// A folder for this session's files alone, outside ``folder``: what they hold can be secret.
     package var filesFolder: URL
     package var mcpServers: [AgentMCPServer]
+    /// The model the session goes on with, `nil` for the agent's default.
+    package var model: String?
 
-    package init(folder: URL, filesFolder: URL, mcpServers: [AgentMCPServer]) {
+    package init(folder: URL, filesFolder: URL, mcpServers: [AgentMCPServer], model: String? = nil) {
         self.folder = folder
         self.filesFolder = filesFolder
         self.mcpServers = mcpServers
+        self.model = model
     }
 }
 
@@ -82,12 +85,15 @@ package struct AgentHeadlessRequest: Sendable, Hashable {
     /// The name of the folder of skills in ``folder``, each skill a folder of its own.
     package static let skillsFolderName = "skills"
 
-    /// The working directory. Its skills are copied when the run starts, so check the folder before it.
+    /// The working directory.
+    ///
+    /// Its skills are copied when the run starts, so check the folder before it.
     package var folder: URL
     /// The only place the agent may write, inside ``folder``.
     package var dataFolder: URL
-    /// A folder for this run's files alone, outside ``folder``: what they hold can be secret. It goes away with
-    /// the run; after a crash, whoever finds it removes it.
+    /// A folder for this run's files alone, outside ``folder``: what they hold can be secret.
+    ///
+    /// It goes away with the run; after a crash, whoever finds it removes it.
     package var filesFolder: URL
     /// The text the agent starts with, of any length and starting with any character.
     package var prompt: String
@@ -101,12 +107,14 @@ package struct AgentHeadlessRequest: Sendable, Hashable {
     package var model: String?
     /// The path of the agent's program from Settings, `nil` or empty to look for it.
     package var configuredProgram: String?
-    /// The user's environment, as `ShellEnvironment` read it. The agent gets this and ``marks``, nothing else
-    /// of this process, without what the adapter leaves out: variables of Drakkar and of a surrounding session,
-    /// and what reads as a secret.
+    /// The user's environment, as `ShellEnvironment` read it.
+    ///
+    /// The agent gets this and ``marks``, nothing else of this process, without what the adapter leaves out:
+    /// variables of Drakkar and of a surrounding session, and what reads as a secret.
     package var environment: [String: String]
-    /// Variables set as they are on top of ``environment``, to tell this run's processes from others'. They
-    /// reach every server the agent starts, so they must hold no secret.
+    /// Variables set as they are on top of ``environment``, to tell this run's processes from others'.
+    ///
+    /// They reach every server the agent starts, so they must hold no secret.
     package var marks: [String: String]
     /// Time limit after which the run is stopped with `ProcessError.timedOut`, `nil` for none.
     package var timeout: Duration?

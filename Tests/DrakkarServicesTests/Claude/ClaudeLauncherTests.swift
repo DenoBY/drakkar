@@ -77,7 +77,11 @@ struct ClaudeLauncherTests {
         let place = AgentLaunchPlace(
             directory: directory,
             additionalDirectories: [project],
-            profile: .automationSession(tools: [.shell, .mcp(server: "drakkar", tool: "inbox_report")], files: files)
+            profile: .automationSession(
+                tools: [.shell, .mcp(server: "drakkar", tool: "inbox_report")],
+                files: files,
+                model: "haiku"
+            )
         )
         let launch = try launcher.launch(.resume(sessionID: "abc"), program: claude, agentID: "p", in: place)
         #expect(launch.executable.path(percentEncoded: false) == "/usr/bin/env")
@@ -90,6 +94,7 @@ struct ClaudeLauncherTests {
                 "--setting-sources", "",
                 "--strict-mcp-config",
                 "--tools", "Read,Edit,Write,Skill,Bash",
+                "--model", "haiku",
                 "--plugin-dir", "/Users/dev/session/automation",
                 "--mcp-config", "/Users/dev/session/mcp.json",
                 "--settings", clean.path(percentEncoded: false),

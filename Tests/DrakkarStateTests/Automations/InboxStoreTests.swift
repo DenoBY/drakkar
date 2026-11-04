@@ -97,6 +97,58 @@ struct InboxStoreTests {
         #expect(fixture.inbox.pendingAnswers[question.id] == "billing")
     }
 
+    @Test("The menu marks what the agent suggested and a folder of several repositories, and picks nothing")
+    func projectChoices() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let shop = fixture.base.appending(path: "shop", directoryHint: .isDirectory)
+        let api = shop.appending(path: "api/.git", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: api, withIntermediateDirectories: true)
+        let plain = fixture.base.appending(path: "billing", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
+        fixture.app.knownProjects = [
+            Project(root: plain, name: "billing"),
+            Project(root: shop, name: "shop"),
+        ]
+
+        var notes = await fixture.inbox.projectChoices(for: InboxPlanPoint(title: "A", suggestedProject: "Billing"))
+        #expect(notes.map(\.project.name) == ["billing", "shop"])
+        #expect(notes.map(\.note) == [.suggested, .folder])
+
+        notes = await fixture.inbox.projectChoices(for: InboxPlanPoint(title: "A", suggestedProject: "shop"))
+        #expect(notes.map(\.note) == [nil, .suggested])
+
+        notes = await fixture.inbox.projectChoices(for: InboxPlanPoint(title: "A", suggestedProject: "gone"))
+        #expect(notes.map(\.note) == [nil, .folder])
+
+        let point = InboxPlanPoint(title: "A", suggestedProject: "billing")
+        let item = try fixture.item(.report(plan: [point], startedTasks: []))
+        await fixture.inbox.reload()
+        await #expect(throws: InboxActionError.needsProject) {
+            try await fixture.inbox.addToBacklog(item.id, point: 0)
+        }
+    }
+
+    @Test("The project a banner opens with no window is the last one opened whose folder is there")
+    func projectForBanner() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let old = fixture.base.appending(path: "old", directoryHint: .isDirectory)
+        let new = fixture.base.appending(path: "new", directoryHint: .isDirectory)
+        let gone = fixture.base.appending(path: "gone", directoryHint: .isDirectory)
+        fixture.harness.files.add(old, .folder)
+        fixture.harness.files.add(new, .folder)
+        fixture.app.knownProjects = []
+        #expect(fixture.app.projectToOpenForInbox == nil)
+        let now = Date()
+        fixture.app.knownProjects = [
+            Project(root: old, lastOpened: now.addingTimeInterval(-100)),
+            Project(root: gone, lastOpened: now),
+            Project(root: new, lastOpened: now.addingTimeInterval(-10)),
+        ]
+        #expect(fixture.app.projectToOpenForInbox == new)
+    }
+
     @Test("A second click sends one answer; a label that is not offered or a closed question sends none")
     func answerOnce() async throws {
         let fixture = try AutomationsFixture()
@@ -247,7 +299,9 @@ struct InboxStoreTests {
         #expect(fixture.inbox.item(unread.id)?.isSeen == false)
     }
 
-    @Test("Archive: a busy session asks first and ends once confirmed; an idle one ends quietly; Restore brings it back")
+    @Test(
+        "Archive: a busy session asks first and ends once confirmed; an idle one ends quietly; Restore brings it back"
+    )
     func archiveWithSession() async throws {
         let fixture = try AutomationsFixture()
         await opened(fixture)
@@ -546,10 +600,12 @@ struct AutomationsConnectionsTests {
         let store = fixture.connections
         let missing = Connection(name: "broken", kind: .mcpStdio(MCPStdioServer(command: "/nonexistent/drakkar-test")))
         try await store.save(missing, replacing: nil)
-        #expect(await eventually {
-            if case .failed = store.statuses["broken"] { return true }
-            return false
-        })
+        #expect(
+            await eventually {
+                if case .failed = store.statuses["broken"] { return true }
+                return false
+            }
+        )
         store.stop()
     }
 }
