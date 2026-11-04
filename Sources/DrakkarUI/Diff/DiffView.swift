@@ -197,7 +197,7 @@ package final class DiffView: NSView {
     private let changeMap: DiffChangeMapView
     private let sticky: DiffStickyHeaderView
 
-    private var revealed: [Int: Int] = [:]
+    private var revealed: [Int: DiffGapReveal] = [:]
     private var scopes = DiffScopes(lines: [])
     /// For each row, the new-file line whose scope the sticky header shows; for a removed row and a
     /// fold, the line after the cut or the first hidden line.
@@ -347,12 +347,35 @@ package final class DiffView: NSView {
 
     // MARK: - Folds, changes, scrolling
 
-    /// Reveals the next lines of a fold.
+    /// Opens lines of a fold; lines opened below the strip leave the code under it where it is on screen.
     ///
-    /// - Parameter gap: ``DiffFold/gap`` of the fold.
-    package func expandFold(gap: Int) {
-        revealed[gap, default: 0] += DiffRowBuilder.expansionStep
+    /// - Parameters:
+    ///   - gap: ``DiffFold/gap`` of the fold.
+    ///   - opening: What to open; a step on a side the fold has no lines for goes to the side it has.
+    package func expandFold(gap: Int, opening: DiffFoldOpening = .step(.below)) {
+        let fold = rows.lazy.compactMap { row -> DiffFold? in
+            if case .fold(let fold) = row, fold.gap == gap { fold } else { nil }
+        }.first
+        guard let fold, fold.canExpand else { return }
+        var reveal = revealed[gap] ?? DiffGapReveal()
+        var keepsCodeBelow = false
+        switch opening {
+        case .whole:
+            reveal.above += fold.hiddenCount
+        case .step(let side):
+            switch fold.side(preferring: side) {
+            case .above:
+                reveal.above += DiffRowBuilder.expansionStep
+            case .below:
+                reveal.below += DiffRowBuilder.expansionStep
+                keepsCodeBelow = true
+            }
+        }
+        revealed[gap] = reveal
+        let top = scrollView.contentView.bounds.minY
+        let height = content.layout.totalHeight
         reloadRows()
+        if keepsCodeBelow { scrollToY(top + content.layout.totalHeight - height) }
     }
 
     /// Makes a line one of the rows, opening the fold it is folded away in down to it.
@@ -370,7 +393,9 @@ package final class DiffView: NSView {
             return gap.isKnown && (gap.newStart..<gap.newStart + gap.length).contains(number)
         }
         guard let folded else { return false }
-        revealed[folded] = max(revealed[folded] ?? 0, number - gaps.gap(folded).newStart + 1)
+        var opened = revealed[folded] ?? DiffGapReveal()
+        opened.above = max(opened.above, number - gaps.gap(folded).newStart + 1)
+        revealed[folded] = opened
         reloadRows()
         return rowIndexByID[line] != nil
     }
@@ -575,7 +600,7 @@ package final class DiffView: NSView {
 
     func handleCommandKey(_ event: NSEvent) -> Bool {
         if options.lines == .none, event.specialKey == .carriageReturn || event.specialKey == .enter {
-            expandFirstVisibleFold()
+            expandFirstVisibleFold(side: event.modifierFlags.contains(.shift) ? .above : .below)
             return true
         }
         switch event.shortcutCharacters {
@@ -595,11 +620,11 @@ package final class DiffView: NSView {
         delegate?.diffView(self, didChangeModeTo: newMode)
     }
 
-    private func expandFirstVisibleFold() {
+    private func expandFirstVisibleFold(side: DiffFoldSide) {
         let visible = scrollView.contentView.bounds
         for index in content.layout.rows(from: visible.minY, to: visible.maxY) {
             if case .fold(let fold) = rows[index], fold.canExpand {
-                expandFold(gap: fold.gap)
+                expandFold(gap: fold.gap, opening: .step(side))
                 return
             }
         }
@@ -608,7 +633,7 @@ package final class DiffView: NSView {
     func handleClick(_ hit: DiffContentView.Hit?) {
         window?.makeFirstResponder(self)
         switch hit {
-        case .fold(let fold): expandFold(gap: fold.gap)
+        case .fold(let fold, let opening): expandFold(gap: fold.gap, opening: opening)
         case .lineNumber(let line): delegate?.diffView(self, didClickLineNumberOf: line)
         case nil: break
         }

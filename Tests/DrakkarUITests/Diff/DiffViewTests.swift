@@ -1,6 +1,6 @@
 import AppKit
 import DrakkarCore
-import DrakkarUI
+@testable import DrakkarUI
 import Testing
 
 private let text = [
@@ -41,12 +41,27 @@ func expandFold() {
     let view = makeView()
     #expect(view.rows.count == 6)
     view.expandFold(gap: 0)
-    #expect(view.rows.prefix(40).allSatisfy { $0.line != nil })
-    guard case .fold(let fold) = view.rows[40] else {
-        Issue.record("expected the rest of the gap folded")
+    guard case .fold(let fold) = view.rows[0] else {
+        Issue.record("expected the rest of the gap folded above the opened lines")
         return
     }
     #expect(fold.hiddenCount == 9)
+    #expect(view.rows[1...40].allSatisfy { $0.line != nil })
+}
+
+@Test("A press on a strip opens by where it lands: the label the whole fold, each side a step there")
+func foldOpeningByPlace() {
+    let metrics = DiffMetrics()
+    let strip = DiffFoldStrip(dashFont: metrics.codeFont, labelFont: metrics.foldFont, inset: metrics.bannerInset)
+    let visible = NSRect(x: 0, y: 0, width: 800, height: 24)
+    let middle = DiffFold(gap: 1, hiddenCount: 78, canExpand: true)
+    #expect(strip.opening(of: middle, atX: 400, visible: visible) == .whole)
+    #expect(strip.opening(of: middle, atX: 100, visible: visible) == .step(.above))
+    #expect(strip.opening(of: middle, atX: 700, visible: visible) == .step(.below))
+    let first = DiffFold(gap: 0, hiddenCount: 78, canExpand: true, sides: [.below])
+    #expect(strip.opening(of: first, atX: 100, visible: visible) == .step(.below))
+    let short = DiffFold(gap: 1, hiddenCount: 8, canExpand: true)
+    #expect(strip.opening(of: short, atX: 100, visible: visible) == .whole)
 }
 
 @Test("Another file closes the folds opened in the previous one")

@@ -16,7 +16,7 @@ final class DiffContentView: NSView {
     /// What a click landed on.
     enum Hit {
         case lineNumber(DiffRowLine)
-        case fold(DiffFold)
+        case fold(DiffFold, DiffFoldOpening)
     }
 
     /// A mouse event the view passes on to ``DiffView``.
@@ -323,12 +323,17 @@ final class DiffContentView: NSView {
     }
 
     private func drawFold(_ fold: DiffFold, top: CGFloat, isCursor: Bool) {
-        DiffFoldStrip(dashFont: metrics.codeFont, labelFont: metrics.foldFont, inset: metrics.bannerInset).draw(
+        foldStrip.draw(
             fold.label,
+            steps: fold.steps,
             in: NSRect(x: 0, y: top, width: bounds.width, height: metrics.foldHeight),
             visible: visibleRect,
             fill: (isCursor ? Theme.Color.diffCursorLine : Theme.Color.surfaceSidebar).nsColor
         )
+    }
+
+    private var foldStrip: DiffFoldStrip {
+        DiffFoldStrip(dashFont: metrics.codeFont, labelFont: metrics.foldFont, inset: metrics.bannerInset)
     }
 
     private func drawPlaceholder() {
@@ -353,7 +358,8 @@ final class DiffContentView: NSView {
         let offset = point.y - layout.top(of: index)
         switch rows[index] {
         case .fold(let fold):
-            return fold.canExpand ? .fold(fold) : nil
+            guard fold.canExpand else { return nil }
+            return .fold(fold, foldStrip.opening(of: fold, atX: point.x, visible: visibleRect))
         case .line(let line):
             // Below the line is its accessory view, which takes its own clicks.
             guard isInGutter(point.x), offset < metrics.rowHeight else { return nil }

@@ -73,6 +73,37 @@ package nonisolated struct DiffRowLine: Sendable, Hashable {
     }
 }
 
+/// Where the lines a fold opens appear, seen from its strip.
+package nonisolated enum DiffFoldSide: Sendable, Hashable {
+    case above
+    case below
+
+    /// The strip's text for one step: the arrow shows the way the strip moves.
+    package var stepLabel: String {
+        let arrow = self == .above ? "↓" : "↑"
+        return "\(arrow) \(DiffRowBuilder.expansionStep)"
+    }
+}
+
+/// What a press on a fold opens.
+package nonisolated enum DiffFoldOpening: Sendable, Hashable {
+    case step(DiffFoldSide)
+    case whole
+}
+
+/// Lines opened in one gap, from each of its ends.
+package nonisolated struct DiffGapReveal: Sendable, Hashable {
+    /// Lines open from the top of the gap, above the strip.
+    package var above: Int
+    /// Lines open from the bottom of the gap, below the strip.
+    package var below: Int
+
+    package init(above: Int = 0, below: Int = 0) {
+        self.above = above
+        self.below = below
+    }
+}
+
 /// Unchanged lines folded away between hunks.
 package nonisolated struct DiffFold: Sendable, Hashable {
     /// Index of the gap: 0 is before the first hunk, `hunks.count` after the last.
@@ -80,19 +111,30 @@ package nonisolated struct DiffFold: Sendable, Hashable {
     package var hiddenCount: Int
     /// False when the lines are not known (no full text) and the fold cannot open.
     package var canExpand: Bool
+    /// Sides lines can open on: the gaps at the ends of the file have code on one side only.
+    package var sides: [DiffFoldSide]
 
-    package init(gap: Int, hiddenCount: Int, canExpand: Bool) {
+    package init(gap: Int, hiddenCount: Int, canExpand: Bool, sides: [DiffFoldSide] = [.above, .below]) {
         self.gap = gap
         self.hiddenCount = hiddenCount
         self.canExpand = canExpand
+        self.sides = sides
+    }
+
+    /// Sides a step can open on; none when one step would open the whole fold anyway.
+    package var steps: [DiffFoldSide] {
+        canExpand && hiddenCount > DiffRowBuilder.expansionStep ? sides : []
+    }
+
+    /// Returns `side` when lines can open there, otherwise the side they can.
+    package func side(preferring side: DiffFoldSide) -> DiffFoldSide {
+        sides.contains(side) ? side : sides.first ?? side
     }
 
     /// The fold's text.
     package var label: String {
         let hidden = hiddenCount == 1 ? "1 line hidden" : "\(hiddenCount) lines hidden"
-        guard canExpand else { return hidden }
-        let step = DiffRowBuilder.expansionStep
-        return hiddenCount > step ? "\(hidden) · ↵ shows the next \(step)" : "\(hidden) · ↵ expands"
+        return canExpand && steps.isEmpty ? "\(hidden) · ↵ expands" : hidden
     }
 }
 
@@ -119,9 +161,9 @@ package nonisolated enum DiffRowBuilder {
     /// - Parameters:
     ///   - document: The diff and the full new text.
     ///   - mode: Whole file, Changes or Final.
-    ///   - revealed: Lines revealed per gap index, counted from the top of the gap.
+    ///   - revealed: Lines revealed per gap index.
     /// - Returns: Rows from the top of the file down.
-    package static func rows(for document: DiffDocument, mode: DiffMode, revealed: [Int: Int] = [:]) -> [DiffRow] {
+    package static func rows(for document: DiffDocument, mode: DiffMode, revealed: [Int: DiffGapReveal] = [:]) -> [DiffRow] {
         let gaps = DiffGaps(document: document)
         var rows: [DiffRow] = []
         let hunks = document.diff.hunks
@@ -129,14 +171,10 @@ package nonisolated enum DiffRowBuilder {
         // Whole file and Final read as the file itself, so known gaps are always open.
         let openAll = mode != .changes && document.newFileLines != nil
         for gapIndex in 0...hunks.count {
-            let gap = gaps.gap(gapIndex)
-            let shown = !gap.isKnown ? 0 : openAll ? gap.length : min(gap.length, revealed[gapIndex] ?? 0)
-            for offset in 0..<shown {
-                rows.append(.line(gaps.contextLine(gap, offset: offset)))
-            }
-            if shown < gap.length {
-                rows.append(.fold(DiffFold(gap: gapIndex, hiddenCount: gap.length - shown, canExpand: gap.isKnown)))
-            }
+            let reveal = openAll ? DiffGapReveal(above: .max) : revealed[gapIndex] ?? DiffGapReveal()
+            let sides: [DiffFoldSide] =
+                gapIndex == hunks.count ? [.above] : gapIndex == 0 ? [.below] : [.above, .below]
+            rows.append(contentsOf: gapRows(gapIndex, gaps: gaps, reveal: reveal, sides: sides))
             guard gapIndex < hunks.count else { break }
             let hunk = hunks[gapIndex]
             rows.append(contentsOf: lines(of: hunk, final: isFinal))
@@ -163,6 +201,24 @@ package nonisolated enum DiffRowBuilder {
             previousChanged = changed
         }
         return starts
+    }
+
+    private static func gapRows(
+        _ index: Int,
+        gaps: DiffGaps,
+        reveal: DiffGapReveal,
+        sides: [DiffFoldSide]
+    ) -> [DiffRow] {
+        let gap = gaps.gap(index)
+        let above = gap.isKnown ? min(gap.length, reveal.above) : 0
+        let below = gap.isKnown ? min(gap.length - above, reveal.below) : 0
+        var rows = (0..<above).map { DiffRow.line(gaps.contextLine(gap, offset: $0)) }
+        let hidden = gap.length - above - below
+        if hidden > 0 {
+            rows.append(.fold(DiffFold(gap: index, hiddenCount: hidden, canExpand: gap.isKnown, sides: sides)))
+        }
+        rows += (gap.length - below..<gap.length).map { DiffRow.line(gaps.contextLine(gap, offset: $0)) }
+        return rows
     }
 
     private static func lines(of hunk: Hunk, final: Bool) -> [DiffRow] {

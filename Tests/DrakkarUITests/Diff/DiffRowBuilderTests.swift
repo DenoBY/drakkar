@@ -64,7 +64,7 @@ func changesMode() {
 
 @Test("Context lines of a gap carry their old and new numbers")
 func gapNumbers() {
-    let rows = DiffRowBuilder.rows(for: document(), mode: .changes, revealed: [2: 40])
+    let rows = DiffRowBuilder.rows(for: document(), mode: .changes, revealed: [2: DiffGapReveal(above: 40)])
     let last = rows.last?.line
     #expect(last?.text == "line 20")
     #expect(last?.oldNumber == 20)
@@ -73,7 +73,7 @@ func gapNumbers() {
 
 @Test("A fully opened gap joins its hunk to the one above, without an @@ line")
 func openedGapDropsHeader() {
-    let rows = DiffRowBuilder.rows(for: document(), mode: .changes, revealed: [1: 40])
+    let rows = DiffRowBuilder.rows(for: document(), mode: .changes, revealed: [1: DiffGapReveal(above: 40)])
     #expect(
         sketch(rows) == [
             "fold 8", "  9", "- 10", "+ 10", "  11",
@@ -99,7 +99,11 @@ func expansionStep() {
         " row 101",
     ].joined(separator: "\n")
     let document = DiffDocument(diff: GitParser.unifiedDiff(text)[0], newFileLines: longNew)
-    let rows = DiffRowBuilder.rows(for: document, mode: .changes, revealed: [0: DiffRowBuilder.expansionStep])
+    let rows = DiffRowBuilder.rows(
+        for: document,
+        mode: .changes,
+        revealed: [0: DiffGapReveal(above: DiffRowBuilder.expansionStep)]
+    )
     #expect(rows.first?.line?.newNumber == 1)
     #expect(rows[39].line?.newNumber == 40)
     guard case .fold(let fold) = rows[40] else {
@@ -107,7 +111,41 @@ func expansionStep() {
         return
     }
     #expect(fold.hiddenCount == 58)
-    #expect(fold.label == "58 lines hidden · ↵ shows the next 40")
+    #expect(fold.label == "58 lines hidden")
+}
+
+@Test("A gap opens from each end, and the strip stays between the lines until they meet")
+func gapOpensFromBothEnds() {
+    let partly = DiffRowBuilder.rows(
+        for: document(),
+        mode: .changes,
+        revealed: [1: DiffGapReveal(above: 1, below: 2)]
+    )
+    #expect(
+        sketch(partly) == [
+            "fold 8", "  9", "- 10", "+ 10", "  11",
+            "  12", "fold 2", "  15", "  16", "  17", "- 18", "  18",
+            "fold 1",
+        ]
+    )
+    let met = DiffRowBuilder.rows(for: document(), mode: .changes, revealed: [1: DiffGapReveal(above: 3, below: 9)])
+    #expect(sketch(met).contains("fold 5") == false)
+    #expect(sketch(met).filter { $0 == "  14" }.count == 1)
+}
+
+@Test("The gaps at the ends of the file open on their one side with code; a short fold opens whole")
+func foldSides() {
+    let folds = DiffRowBuilder.rows(for: document(), mode: .changes).compactMap { row -> DiffFold? in
+        if case .fold(let fold) = row { fold } else { nil }
+    }
+    #expect(folds.map(\.sides) == [[.below], [.above, .below], [.above]])
+    #expect(folds.allSatisfy { $0.steps.isEmpty })
+    #expect(folds[0].label == "8 lines hidden · ↵ expands")
+    #expect(folds[0].side(preferring: .above) == .below)
+    let long = DiffFold(gap: 1, hiddenCount: 78, canExpand: true)
+    #expect(long.steps == [.above, .below])
+    #expect(DiffFoldSide.above.stepLabel == "↓ 40")
+    #expect(DiffFoldSide.below.stepLabel == "↑ 40")
 }
 
 @Test("Whole file shows every line of the file and the removed ones, without folds or @@ lines")
@@ -150,7 +188,7 @@ func cutAtEnd() {
 
 @Test("Without the full text gaps stay folded and cannot open")
 func withoutText() {
-    let rows = DiffRowBuilder.rows(for: document(withText: false), mode: .wholeFile, revealed: [1: 40])
+    let rows = DiffRowBuilder.rows(for: document(withText: false), mode: .wholeFile, revealed: [1: DiffGapReveal(above: 40)])
     let folds = rows.compactMap { row -> DiffFold? in
         if case .fold(let fold) = row { fold } else { nil }
     }

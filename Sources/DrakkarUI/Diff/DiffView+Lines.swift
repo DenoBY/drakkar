@@ -294,8 +294,8 @@ extension DiffView {
         case .leftArrow? where flags.isEmpty, .tab?, .backTab?:
             return delegate?.diffViewWantsToLeave(self) == true
         case .carriageReturn?, .enter?:
-            guard flags.isEmpty else { return false }
-            returnKey()
+            guard flags.isSubset(of: [.shift]) else { return false }
+            return returnKey(side: flags.isEmpty ? .below : .above)
         case .f10? where flags == [.shift]:
             showLineMenu()
         default:
@@ -357,16 +357,20 @@ extension DiffView {
         revealCursor(margin: DiffNavigation.jumpMargin)
     }
 
-    /// Return: on a fold shows more, on a line or a selection starts a note.
-    private func returnKey() {
+    /// Return: on a fold shows more on `side`, on a line or a selection starts a note.
+    ///
+    /// - Returns: False for Shift-Return off a fold, which the diff leaves to others.
+    private func returnKey(side: DiffFoldSide) -> Bool {
         if let index = cursorIndex(), case .fold(let fold) = rows[index] {
             if fold.canExpand {
-                expandFold(gap: fold.gap)
+                expandFold(gap: fold.gap, opening: .step(side))
                 revealCursor(margin: 0)
             }
-            return
+            return true
         }
+        guard side == .below else { return false }
         askNote()
+        return true
     }
 
     /// Esc drops the selection first; without one it hands the keyboard back to the file list.
@@ -557,7 +561,7 @@ extension DiffView {
         drag = nil
         if let index = content.layout.row(at: point.y), case .fold(let fold) = rows[index] {
             setCursor(index, extend: false)
-            if fold.canExpand { expandFold(gap: fold.gap) }
+            if case .fold(_, let opening) = content.hit(at: point) { expandFold(gap: fold.gap, opening: opening) }
             return
         }
         guard let index = lineRow(at: point) else { return }
