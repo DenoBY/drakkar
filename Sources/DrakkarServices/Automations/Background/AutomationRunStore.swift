@@ -43,6 +43,16 @@ package struct AutomationRunStore: Sendable {
         folder(of: run).appending(path: Self.resultName, directoryHint: .notDirectory)
     }
 
+    /// Returns what a run printed so far, nothing when it printed nothing.
+    package func output(of run: AutomationRun) -> Data {
+        (try? Data(contentsOf: outputFile(of: run))) ?? Data()
+    }
+
+    /// Returns a run's result, `nil` when it has none.
+    package func result(of run: AutomationRun) -> String? {
+        try? String(contentsOf: resultFile(of: run), encoding: .utf8)
+    }
+
     /// Writes a record atomically.
     ///
     /// - Throws: `PersistenceError.writeFailed`.
@@ -109,6 +119,16 @@ package struct AutomationRunStore: Sendable {
     /// Returns every run recorded as running.
     package func running() -> [AutomationRun] {
         automationFolders().flatMap(runFolders(in:)).compactMap(read).filter { $0.status == .running }
+    }
+
+    /// Returns whether a run recorded as running holds a session.
+    ///
+    /// - Parameters:
+    ///   - run: The run that began the session.
+    ///   - session: The session, when it is known; a later run goes on with it under its own record.
+    /// - Returns: True for that run, or for any run with that session.
+    package func holdsSession(run: UUID?, session: String?) -> Bool {
+        running().contains { $0.id == run || ($0.sessionID != nil && $0.sessionID == session) }
     }
 
     /// Removes the record of a run with all its files.

@@ -484,6 +484,7 @@ final class ConnectionsDialogs {
 
 /// The delegate of a lone field in a dialog: what it does as it changes, on Return and on Esc.
 private final class ConnectionFieldDelegate: NSObject, NSTextFieldDelegate {
+    // Safe: only its address is used, as an associated object's key; its value is never read or written.
     nonisolated(unsafe) static var key: UInt8 = 0
     private let onChange: () -> Void
     private let onReturn: () -> Void

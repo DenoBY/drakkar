@@ -28,8 +28,11 @@ package enum ConnectionsPage {
         "What agents and scripts can reach: MCP servers as JSON config, SSH servers and plain secrets. Drakkar turns "
         + "the config into each agent's format when it starts. Each automation turns on the tools it needs."
     static let emptyTitle = "No connections yet"
-    static let emptyText =
-        "A connection is how the agent reaches logs, chats or a server. Add one, or take what Claude already has."
+    /// The empty list's text; it offers Import only where there is something to import from.
+    static func emptyText(importSource: String?) -> String {
+        let intro = "A connection is how the agent reaches logs, chats or a server."
+        return importSource.map { "\(intro) Add one, or take what \($0) already has." } ?? "\(intro) Add one."
+    }
     static let secretHint =
         "The agent never sees this secret. A script you pick in an automation, like Run after, gets it as env under "
         + "this name."

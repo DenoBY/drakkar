@@ -214,11 +214,12 @@ struct AutomationsFixture {
 
     /// Writes a question of the automation of a row to the Inbox.
     @discardableResult
-    func question(of entry: AutomationEntry, session: String? = "session-1") throws -> InboxItem {
+    func question(of entry: AutomationEntry, session: String? = "session-1", run: UUID? = nil) throws -> InboxItem {
         let item = InboxItem(
             id: UUID(),
             automationID: try requireValue(entry.automation?.id),
             automationName: entry.displayName,
+            runID: run,
             sessionID: session,
             createdAt: Date(),
             title: "Which project?",

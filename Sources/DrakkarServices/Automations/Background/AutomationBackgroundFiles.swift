@@ -165,4 +165,18 @@ package final class AutomationBackgroundLock: Sendable {
         }
         return AutomationBackgroundLock(descriptor: descriptor)
     }
+
+    /// Returns whether a copy lives on `folder`, for whoever only needs to know: a record left `running` by a copy
+    /// that crashed says nothing once no copy lives.
+    ///
+    /// A copy that starts in the very moment of this read leaves at once, and the next wake starts another.
+    package static func isHeld(_ folder: AppSupportFolder) -> Bool {
+        let path = AutomationPlaces(folder: folder).backgroundLock.path(percentEncoded: false)
+        let descriptor = open(path, O_RDONLY | O_CLOEXEC)
+        guard descriptor >= 0 else { return false }
+        defer { close(descriptor) }
+        guard flock(descriptor, LOCK_SH | LOCK_NB) == 0 else { return errno == EWOULDBLOCK }
+        flock(descriptor, LOCK_UN)
+        return false
+    }
 }

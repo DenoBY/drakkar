@@ -122,7 +122,10 @@ extension ConnectionsConfig {
 
 /// The environment of a stdio server.
 package enum ConnectionEnvironment {
-    /// Returns what a server gets: the caller's own without session and Drakkar variables, plus its `env`.
+    /// Returns what a server gets: the caller's own without session and Drakkar variables and without what reads as
+    /// a secret, whoever it was kept for, plus its `env`.
+    ///
+    /// A server is someone else's program: the only secrets it gets are those its config names.
     ///
     /// - Parameters:
     ///   - base: The environment to start from.
@@ -134,7 +137,7 @@ package enum ConnectionEnvironment {
             DrakkarEnvironment.statusLineNested,
         ]
         return SessionEnvironment.cleaned(base)
-            .filter { !drakkar.contains($0.key) }
+            .filter { !drakkar.contains($0.key) && !SecretVariableName.matches($0.key) }
             .merging(server.env) { _, own in own }
     }
 }

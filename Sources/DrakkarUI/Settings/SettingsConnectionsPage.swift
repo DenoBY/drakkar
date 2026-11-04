@@ -434,7 +434,7 @@ private struct ConnectionsEmptyPane: View {
             Text(ConnectionsPage.emptyTitle)
                 .font(fonts.title)
                 .foregroundStyle(Theme.Color.textPrimary.color)
-            Text(ConnectionsPage.emptyText)
+            Text(ConnectionsPage.emptyText(importSource: model.app.connections.importSource))
                 .font(fonts.body)
                 .foregroundStyle(Theme.Color.textMuted.color)
                 .multilineTextAlignment(.center)

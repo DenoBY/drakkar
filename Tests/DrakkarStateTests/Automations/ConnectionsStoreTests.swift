@@ -17,6 +17,31 @@ struct ConnectionsStoreTests {
         kind: .mcpHTTP(MCPHTTPServer(url: "http://127.0.0.1:2/mcp"))
     )
 
+    @Test("The app's start removes what a quit during a delete's Undo left in Keychain, on the user's own folder only")
+    func leftValuesAtStart() async throws {
+        let fixture = try AutomationsFixture(ownsJob: true)
+        let config = ConnectionsConfig(folder: fixture.support, keychain: fixture.keychain)
+        _ = try await config.saveFromForm(Self.tracker, replacing: nil)
+        try await fixture.keychain.store("kept", for: "tracker/KEY")
+        try await fixture.keychain.store("left", for: "deleted/KEY")
+
+        await fixture.connections.start()
+        await fixture.connections.leftValues?.value
+
+        #expect(try await fixture.keychain.accounts() == ["tracker/KEY"])
+        fixture.connections.stop()
+
+        // Harnesses and tests share the service with the user's connections, and their files name none of them.
+        let other = try AutomationsFixture()
+        try await other.keychain.store("the user's", for: "deleted/KEY")
+        _ = try await ConnectionsConfig(folder: other.support, keychain: other.keychain)
+            .saveFromForm(Self.tracker, replacing: nil)
+        await other.connections.start()
+        #expect(other.connections.leftValues == nil)
+        #expect(try await other.keychain.accounts() == ["deleted/KEY"])
+        other.connections.stop()
+    }
+
     @Test("Undo of a delete keeps a change that waited for Allow waiting")
     func undoKeepsWaiting() async throws {
         let fixture = try AutomationsFixture()

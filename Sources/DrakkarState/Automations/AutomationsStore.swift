@@ -177,8 +177,7 @@ package final class AutomationsStore {
     /// Returns what a run printed so far.
     package func output(of run: AutomationRun) async -> Data {
         guard let folder = services?.folder else { return Data() }
-        let file = AutomationRunStore(folder: folder).outputFile(of: run)
-        return await readingFiles { (try? Data(contentsOf: file)) ?? Data() }
+        return await readingFiles { AutomationRunStore(folder: folder).output(of: run) }
     }
 
     /// Streams what a run under way prints, from its first byte; the stream ends when the record goes.
@@ -203,8 +202,7 @@ package final class AutomationsStore {
     /// Returns a run's result, `nil` when it has none.
     package func result(of run: AutomationRun) async -> String? {
         guard let folder = services?.folder else { return nil }
-        let file = AutomationRunStore(folder: folder).resultFile(of: run)
-        return await readingFiles { try? String(contentsOf: file, encoding: .utf8) }
+        return await readingFiles { AutomationRunStore(folder: folder).result(of: run) }
     }
 
     /// Returns what a whole line of a run's output says for a person.

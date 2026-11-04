@@ -60,4 +60,13 @@ package protocol KeychainStore: Sendable {
 
     /// Returns every account of the service, without reading a value.
     func accounts() async throws(KeychainError) -> [String]
+
+    /// Returns the store for work nobody asked for at this moment, which fails rather than shows a dialog.
+    func refusingDialogs() -> any KeychainStore
+}
+
+extension KeychainStore {
+    package func refusingDialogs() -> any KeychainStore {
+        self
+    }
 }

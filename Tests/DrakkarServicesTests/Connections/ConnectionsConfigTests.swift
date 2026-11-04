@@ -463,6 +463,78 @@ struct ConnectionsConfigTests {
         )
         #expect(environment == ["KEY": "value", "PATH": "/own", "HOME": "/h"])
     }
+
+    @Test("A server gets none of the secrets the user's shell exports, only those its config names")
+    func aServerGetsNoSecretOfTheShell() {
+        let server = MCPStdioServer(command: "c", env: ["GITHUB_TOKEN": "its-own"])
+        let environment = ConnectionEnvironment.forServer(
+            base: [
+                "GITHUB_TOKEN": "the-users", "NPM_TOKEN": "the-users", "DB_PASSWORD": "the-users",
+                "DEPLOY_KEY": "the-users", "PATH": "/usr/bin", "HTTPS_PROXY": "http://proxy",
+            ],
+            server: server
+        )
+        #expect(environment == ["GITHUB_TOKEN": "its-own", "PATH": "/usr/bin", "HTTPS_PROXY": "http://proxy"])
+    }
+
+    @Test("A server gets none of what the agent signs in with, which a run keeps for the agent")
+    func aServerGetsNoSignInOfTheAgent() {
+        let signIn = [
+            "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
+            "AWS_SESSION_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "GOOGLE_APPLICATION_CREDENTIALS",
+        ]
+        var base = Dictionary(uniqueKeysWithValues: signIn.map { ($0, "sign-in") })
+        base["HOME"] = "/h"
+        let environment = ConnectionEnvironment.forServer(base: base, server: MCPStdioServer(command: "c"))
+        #expect(environment == ["HOME": "/h"])
+    }
+
+    // MARK: - Values a delete left
+
+    @Test("At the start, values of a connection on neither list go; those on either list and foreign accounts stay")
+    func leftValuesGo() async throws {
+        let fixture = try Fixture(items: [
+            "gone/KEY": "left", "gone/SSH_PRIVATE_KEY": "left",
+            "logs/KEY": "live", "waiting/KEY": "live", "removedFromFile/KEY": "allowed",
+            "not an account of ours": "foreign",
+        ])
+        _ = try await fixture.config.saveFromForm(stdio("logs"), replacing: nil)
+        _ = try await fixture.config.saveFromForm(stdio("removedFromFile"), replacing: nil)
+        try await fixture.config.propose(stdio("waiting"))
+        try fixture.writeFromOutside([stdio("logs"), stdio("waiting")])
+
+        #expect(try await fixture.config.removeLeftValues() == 2)
+        #expect(
+            Set(fixture.keychain.items.keys) == [
+                "logs/KEY", "waiting/KEY", "removedFromFile/KEY", "not an account of ours",
+            ]
+        )
+
+        #expect(try await fixture.config.removeLeftValues() == 0)
+    }
+
+    @Test("A broken file, a newer format or no file at all costs no value")
+    func leftValuesStayWithoutACleanFile() async throws {
+        let fixture = try Fixture(items: ["gone/KEY": "left"])
+
+        #expect(try await fixture.config.removeLeftValues() == 0)
+
+        try Data("{not json".utf8).write(to: fixture.liveFile)
+        #expect(try await fixture.config.removeLeftValues() == 0)
+
+        try Data(#"{"version":99,"connections":[]}"#.utf8).write(to: fixture.liveFile)
+        #expect(try await fixture.config.removeLeftValues() == 0)
+
+        try fixture.writeFromOutside([])
+        try Data("{not json".utf8).write(to: fixture.allowedFile)
+        #expect(try await fixture.config.removeLeftValues() == 0)
+
+        #expect(fixture.keychain.items == ["gone/KEY": "left"])
+
+        try FileManager.default.removeItem(at: fixture.allowedFile)
+        #expect(try await fixture.config.removeLeftValues() == 1)
+        #expect(fixture.keychain.items.isEmpty)
+    }
 }
 
 struct ConnectionToolWarningTests {

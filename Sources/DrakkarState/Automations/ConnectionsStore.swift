@@ -33,6 +33,8 @@ package final class ConnectionsStore {
     @ObservationIgnored private var checks: [String: Task<Void, Never>] = [:]
     /// Connections deleted whose Undo still works, by name.
     @ObservationIgnored private var deleted: [String: PendingDeletion] = [:]
+    /// The one look for values a delete left in Keychain, which never holds up the start.
+    @ObservationIgnored private(set) var leftValues: Task<Void, Never>?
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private var applied = 0
     /// True once the files were read: until then no connection is known to be missing.
@@ -127,12 +129,25 @@ package final class ConnectionsStore {
     func start() async {
         guard let services, watching == nil else { return }
         await refresh()
+        // A test's or a harness's folder shares the service in Keychain with the user's connections, and names none.
+        if services.usesStandardFolder { leftValues = removeLeftValues(services.connections) }
         // The data folder holds much else: only the one file an agent or an editor changes counts.
         let suffix = "/\(ConnectionsConfig.fileName)"
         let events = watcher.changes(under: services.folder.url, latency: .seconds(1))
         watching = Task { [weak self] in
             for await batch in events where batch.contains(where: { $0.path.hasSuffix(suffix) }) {
                 await self?.refresh()
+            }
+        }
+    }
+
+    private func removeLeftValues(_ config: ConnectionsConfig) -> Task<Void, Never> {
+        Task {
+            do throws(ConnectionsConfigError) {
+                let count = try await config.removeLeftValues()
+                if count > 0 { Self.log.notice("Removed \(count, privacy: .public) values of deleted connections") }
+            } catch {
+                Self.log.error("Values of deleted connections stayed: \(String(describing: error), privacy: .private)")
             }
         }
     }

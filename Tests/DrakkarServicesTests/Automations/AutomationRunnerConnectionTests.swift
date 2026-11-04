@@ -58,6 +58,32 @@ struct AutomationRunnerConnectionTests {
         #expect(!"\(prepared)".contains("logs-value"))
     }
 
+    @Test("mcp:launch, which a run and Continue in terminal start, passes on no secret of the agent or the shell")
+    func launchPassesNoOtherSecret() async throws {
+        let fixture = try Fixture()
+        try await fixture.keychain.store("logs-value", for: "logs/LOGS_TOKEN")
+        _ = try await fixture.config.saveFromForm(stdio("logs", secret: "LOGS_TOKEN"), replacing: nil)
+        let servers = try await fixture.config.agentServers(named: ["logs"], program: "/App/Drakkar")
+        guard case .stdio(let started)? = servers.first?.transport else {
+            Issue.record("Not a server started by a command")
+            return
+        }
+        #expect(started.args == ["mcp:launch", "logs"])
+
+        let prepared = try await ConnectionLaunchCommand(connections: fixture.config).prepare(
+            "logs",
+            environment: [
+                "PATH": "/usr/bin:/bin",
+                "ANTHROPIC_API_KEY": "sign-in",
+                "AWS_ACCESS_KEY_ID": "sign-in",
+                "AWS_SECRET_ACCESS_KEY": "sign-in",
+                "CLAUDE_CODE_OAUTH_TOKEN": "sign-in",
+                "GITHUB_TOKEN": "the-users",
+            ]
+        )
+        #expect(prepared.environment == ["PATH": "/usr/bin:/bin", "TOKEN": "logs-value"])
+    }
+
     @Test("mcp:launch refuses a config that was never allowed, and reads no secret for it")
     func launchRefusesUnallowed() async throws {
         let fixture = try Fixture()

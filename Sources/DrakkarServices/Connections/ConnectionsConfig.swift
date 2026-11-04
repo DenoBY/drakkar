@@ -240,6 +240,29 @@ package actor ConnectionsConfig {
         _ = try saveFromForm(connection, replacing: nil)
     }
 
+    /// Removes the values of connections neither file names, such as those of a delete whose Undo outlived the app.
+    ///
+    /// A new connection of that name would pick them up. Nothing goes unless both files read cleanly and
+    /// `connections.json` is there: a broken or missing file says nothing of what the user has, and must never cost
+    /// them their secrets.
+    ///
+    /// - Returns: How many values went.
+    /// - Throws: `ConnectionsConfigError`.
+    package func removeLeftValues() async throws(ConnectionsConfigError) -> Int {
+        guard FileManager.default.fileExists(atPath: liveFile.path(percentEncoded: false)) else { return 0 }
+        let names: [String]
+        do throws(PersistenceError) {
+            names = try (read(liveFile) + read(allowedFile)).map(\.name)
+        } catch {
+            return 0
+        }
+        do throws(ConnectionSecretError) {
+            return try await secrets.removeValues(ofAllBut: Set(names))
+        } catch {
+            throw .secrets(error)
+        }
+    }
+
     // MARK: - Files
 
     private func checkName(of connection: Connection) throws(ConnectionsConfigError) {

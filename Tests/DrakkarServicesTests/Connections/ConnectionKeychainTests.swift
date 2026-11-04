@@ -82,6 +82,13 @@ struct ConnectionKeychainTests {
         #expect(fake.log.withLock { $0 } == ["dialogs off", "copy", "dialogs on"])
     }
 
+    @Test func theCopyForUnaskedWorkTurnsDialogsOff() async throws {
+        let fake = FakeCalls()
+        try await fake.keychain(.allowed).refusingDialogs().remove("a/KEY")
+        #expect(fake.log.withLock { $0 } == ["dialogs off", "delete", "dialogs on"])
+        #expect(fake.lastQuery.withLock { $0 }.service == "test.service")
+    }
+
     @Test func aCallAtTheAppLeavesDialogsAlone() async throws {
         let fake = FakeCalls()
         _ = try await fake.keychain(.allowed).value(of: "a/KEY")

@@ -159,6 +159,10 @@ package struct SystemKeychain: KeychainStore {
         }
     }
 
+    package func refusingDialogs() -> any KeychainStore {
+        SystemKeychain(service: service, interaction: .refused, deadline: deadline, calls: calls, queue: queue)
+    }
+
     private func itemQuery(_ account: String) -> SendableQuery {
         SendableQuery(service: service, account: account)
     }

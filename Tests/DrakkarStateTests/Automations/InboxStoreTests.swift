@@ -97,6 +97,133 @@ struct InboxStoreTests {
         #expect(fixture.inbox.pendingAnswers[question.id] == "billing")
     }
 
+    /// A record of a run of `entry`, as the program writes it.
+    private func recordRun(
+        of entry: AutomationEntry,
+        _ fixture: AutomationsFixture,
+        id: UUID = UUID(),
+        status: AutomationRun.Status,
+        session: String? = nil
+    ) throws -> AutomationRun {
+        var run = AutomationRun(
+            id: id,
+            automationID: try #require(entry.automation?.id),
+            status: status,
+            startedAt: Date()
+        )
+        run.sessionID = session
+        try fixture.runs.write(run)
+        return run
+    }
+
+    private func reason(_ outcome: InboxContinueOutcome) -> String? {
+        if case .blocked(let block) = outcome { return block.reason }
+        return nil
+    }
+
+    @Test("While the run that asked goes, the answer is sent and waits; Continue in terminal is refused and says why")
+    func whileTheRunGoes() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let entry = try await fixture.create()
+        // The agent asked before the program knew its session.
+        var run = try recordRun(of: entry, fixture, status: .running)
+        let question = try fixture.question(of: entry, session: nil, run: run.id)
+        await fixture.inbox.reload()
+        let program = try #require(try AutomationBackgroundLock.claim(fixture.support))
+
+        let refused = await fixture.inbox.continueInTerminal(question.id)
+        #expect(reason(refused)?.contains("Morning logs is still running") == true)
+        if case .blocked(let block) = refused { #expect(block.awaitsAllowOf == nil) }
+
+        #expect(await fixture.inbox.answer(question.id, label: "billing") == .sent)
+        #expect(answerRequests(fixture).count == 1)
+        #expect(fixture.inbox.pendingAnswers[question.id] == "billing")
+        #expect(fixture.inbox.resumeBlock(of: question) == nil)
+        #expect(await reason(fixture.inbox.continueInTerminal(question.id)) != nil)
+
+        run.status = .done
+        run.sessionID = "session-1"
+        try fixture.runs.write(run)
+        // The run ended and its answer has not gone yet: a terminal would still be a second agent of the session.
+        #expect(await reason(fixture.inbox.continueInTerminal(question.id))?.contains("on its way") == true)
+
+        answerRequests(fixture).forEach(fixture.requests.remove)
+        guard case .ready(let session) = await fixture.inbox.continueInTerminal(question.id) else {
+            Issue.record("Continue in terminal stays refused after the run")
+            return
+        }
+        #expect(session.sessionID == "session-1")
+        withExtendedLifetime(program) {}
+    }
+
+    @Test("A later run of the automation blocks neither the answer nor Continue in terminal")
+    func aLaterRunBlocksNothing() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let entry = try await fixture.create()
+        let asked = try recordRun(of: entry, fixture, status: .done, session: "session-1")
+        _ = try recordRun(of: entry, fixture, status: .running, session: "session-2")
+        let question = try fixture.question(of: entry, session: nil, run: asked.id)
+        await fixture.inbox.reload()
+        let program = try #require(try AutomationBackgroundLock.claim(fixture.support))
+
+        guard case .ready(let session) = await fixture.inbox.continueInTerminal(question.id) else {
+            Issue.record("A later run refused Continue in terminal")
+            return
+        }
+        #expect(session.sessionID == "session-1")
+        #expect(await fixture.inbox.answer(question.id, label: "billing") == .sent)
+        withExtendedLifetime(program) {}
+    }
+
+    @Test("A run that went on with the session of a question holds it as the first run did")
+    func aRunOfTheSameSessionHoldsIt() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let entry = try await fixture.create()
+        let asked = try recordRun(of: entry, fixture, status: .done, session: "session-1")
+        _ = try recordRun(of: entry, fixture, status: .running, session: "session-1")
+        let question = try fixture.question(of: entry, run: asked.id)
+        await fixture.inbox.reload()
+        let program = try #require(try AutomationBackgroundLock.claim(fixture.support))
+
+        #expect(await reason(fixture.inbox.continueInTerminal(question.id))?.contains("still running") == true)
+        withExtendedLifetime(program) {}
+    }
+
+    @Test("A record left running with no program alive holds nothing back: no agent has the session")
+    func aStaleRecordHoldsNothing() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let entry = try await fixture.create()
+        let run = try recordRun(of: entry, fixture, status: .running, session: "session-1")
+        let question = try fixture.question(of: entry, run: run.id)
+        await fixture.inbox.reload()
+
+        guard case .ready = await fixture.inbox.continueInTerminal(question.id) else {
+            Issue.record("A record nobody stands behind refused Continue in terminal")
+            return
+        }
+    }
+
+    @Test("An answer that still waits shows as sent after the app starts again; one that fits nothing does not")
+    func aWaitingAnswerOutlivesTheApp() async throws {
+        let fixture = try AutomationsFixture()
+        _ = await fixture.harness.open()
+        let entry = try await fixture.create()
+        fixture.inbox.stop()
+        let question = try fixture.question(of: entry)
+        let other = try fixture.question(of: entry)
+        try fixture.requests.submit(.answer(itemID: question.id, label: "billing"), now: Date())
+        try fixture.requests.submit(.answer(itemID: other.id, label: "not offered"), now: Date())
+
+        await fixture.inbox.start()
+
+        #expect(fixture.inbox.pendingAnswers == [question.id: "billing"])
+        #expect(answerRequests(fixture).count == 2)
+    }
+
     @Test("The menu marks what the agent suggested and a folder of several repositories, and picks nothing")
     func projectChoices() async throws {
         let fixture = try AutomationsFixture()

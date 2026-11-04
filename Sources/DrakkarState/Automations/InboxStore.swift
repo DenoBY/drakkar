@@ -216,10 +216,23 @@ package final class InboxStore {
     func start() async {
         guard let services, watching.isEmpty else { return }
         await reload()
+        await restorePendingAnswers(services)
         failTasksLeftBehind()
         startWatching(services)
         await takeRequests()
         followStartedTasks()
+    }
+
+    /// Shows as sent what waits for the program to take it: an answer that waits for its run outlives the app.
+    private func restorePendingAnswers(_ services: AutomationServices) async {
+        let folder = AutomationRequestFolder(folder: services.folder)
+        let waiting = await readingFiles { folder.pending() }
+        for request in waiting {
+            guard case .answer(let id, let label) = request.action, pendingAnswers[id] == nil,
+                case .question(let options, nil)? = item(id)?.kind, options.contains(where: { $0.label == label })
+            else { continue }
+            pendingAnswers[id] = label
+        }
     }
 
     /// Stops following the files.
@@ -667,6 +680,8 @@ package final class InboxStore {
 
     /// Answers a question: the agent goes on in the background, unless the automation changed.
     ///
+    /// While the run that asked still goes, the answer waits for it and goes on when it ends.
+    ///
     /// - Parameters:
     ///   - id: The question's item.
     ///   - label: The label picked.
@@ -696,7 +711,7 @@ package final class InboxStore {
         }
     }
 
-    /// `Continue in terminal`: says what the session starts with, unless the automation changed.
+    /// `Continue in terminal`: says what the session starts with, unless the automation changed or an agent has it.
     ///
     /// - Parameter id: The item.
     /// - Returns: `.blocked` with the reason when no agent may start.
@@ -709,19 +724,37 @@ package final class InboxStore {
             await app?.automations.refresh()
             return .blocked(block)
         case .success(let ready):
-            return .ready(
-                InboxContinuation(
-                    itemID: id,
-                    sessionID: ready.sessionID,
-                    automation: ready.automation,
-                    folder: ready.folder
+            if ready.session.hasWaitingAnswer {
+                // A copy on its way out left it for the next one, and with no schedule nothing else starts one.
+                await services.background.startProgram()
+                return .blocked(
+                    InboxResumeBlock(reason: "Your answer is on its way to the agent, so it can't go on in a terminal.")
                 )
+            }
+            guard !ready.session.isInUse, let session = ready.session.id else {
+                let name = ready.automation.name
+                return .blocked(
+                    InboxResumeBlock(reason: "\(name) is still running, so its agent can't go on in a terminal yet.")
+                )
+            }
+            return .ready(
+                InboxContinuation(itemID: id, sessionID: session, automation: ready.automation, folder: ready.folder)
             )
         }
     }
 
+    /// What the program's files say of the session behind an item.
+    private struct ResumeSession: Sendable, Hashable {
+        /// `nil` while a run that just began has not told its session yet.
+        var id: String?
+        /// A run under way holds it.
+        var isInUse: Bool
+        /// An answer to the item waits for the program.
+        var hasWaitingAnswer: Bool
+    }
+
     private struct ReadyResume: Sendable, Hashable {
-        var sessionID: String
+        var session: ResumeSession
         var automation: Automation
         var folder: URL
     }
@@ -733,10 +766,8 @@ package final class InboxStore {
 
     /// Checks on the disk, right before anything starts, that the agent of `item` may go on.
     private func resumeCheck(of item: InboxItem, _ services: AutomationServices) async -> ResumeResult {
-        let runID = item.runID
-        let folder = services.folder
-        let recorded = await readingFiles { runID.flatMap { AutomationRunStore(folder: folder).find($0)?.sessionID } }
-        guard let session = item.sessionID ?? recorded else {
+        let session = await session(of: item, services.folder)
+        guard session.id != nil || session.isInUse else {
             return .failure(InboxResumeBlock(reason: "This run left no session to go on with."))
         }
         guard let entry = await services.store.list().first(where: { $0.automation?.id == item.automationID }) else {
@@ -744,11 +775,30 @@ package final class InboxStore {
         }
         switch await services.store.check(item.automationID, inFolder: entry.slug) {
         case .ready(let automation, let folder, _):
-            return .success(ReadyResume(sessionID: session, automation: automation, folder: folder))
+            return .success(ReadyResume(session: session, automation: automation, folder: folder))
         case .waitsForAllow:
             return .failure(Self.waitsBlock(name: entry.displayName, id: item.automationID))
         case .refused(let reason):
             return .failure(InboxResumeBlock(reason: reason))
+        }
+    }
+
+    private func session(of item: InboxItem, _ folder: AppSupportFolder) async -> ResumeSession {
+        let itemID = item.id
+        let runID = item.runID
+        let known = item.sessionID
+        return await readingFiles {
+            let runs = AutomationRunStore(folder: folder)
+            let session = known ?? runID.flatMap { runs.find($0)?.sessionID }
+            let hasAnswer = AutomationRequestFolder(folder: folder).pending().contains { request in
+                if case .answer(itemID, _) = request.action { return true }
+                return false
+            }
+            return ResumeSession(
+                id: session,
+                isInUse: runs.holdsSession(run: runID, session: session) && AutomationBackgroundLock.isHeld(folder),
+                hasWaitingAnswer: hasAnswer
+            )
         }
     }
 

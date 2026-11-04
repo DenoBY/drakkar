@@ -246,17 +246,17 @@ struct AutomationToolsTab: View {
             Text("No connections yet")
                 .font(fonts.title)
                 .foregroundStyle(Theme.Color.textPrimary.color)
-            Text(
-                "A connection is how the agent reaches logs, chats or a server. Add one, or take what Claude already has."
-            )
-            .font(fonts.body)
-            .foregroundStyle(Theme.Color.textMuted.color)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: AutomationsMetrics.exampleWidth)
+            Text(ConnectionsPage.emptyText(importSource: model.app.connections.importSource))
+                .font(fonts.body)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: AutomationsMetrics.exampleWidth)
             HStack(spacing: DesignTokens.Space.s8) {
                 AllowButton(title: "Add connection…") { model.openAddConnection() }
-                SettingsButton(title: "Import from Claude") { model.openConnectionsImport() }
+                if let source = model.app.connections.importSource {
+                    SettingsButton(title: "Import from \(source)") { model.openConnectionsImport() }
+                }
             }
             .padding(.top, DesignTokens.Space.s8)
         }

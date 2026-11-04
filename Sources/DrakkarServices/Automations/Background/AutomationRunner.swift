@@ -395,6 +395,8 @@ package actor AutomationRunner {
                 let age = services.now().timeIntervalSince(request.createdAt)
                 if age <= Self.requestLifetime { await runNow(automationID) }
             case .answer(let itemID, let label):
+                // It stays on disk: this copy takes it when the run ends, or the next one does.
+                guard !isSessionInUse(ofItem: itemID) else { continue }
                 requests.remove(request)
                 await answer(itemID, label: label)
             default:
@@ -427,6 +429,18 @@ package actor AutomationRunner {
             return
         }
         await start(entry, automation, trigger: .runNow)
+    }
+
+    /// Returns whether a run of this copy holds the session behind a question: a second agent would write to it too.
+    ///
+    /// Another run of the automation has a session of its own, and an answer goes beside it.
+    private func isSessionInUse(ofItem id: UUID) -> Bool {
+        guard let item = inbox.item(id) else { return false }
+        let session = item.sessionID ?? item.runID.flatMap { runs.find($0)?.sessionID }
+        return active.values.contains { entry in
+            let run = entry.context.run
+            return run.id == item.runID || (run.sessionID != nil && run.sessionID == session)
+        }
     }
 
     /// Resumes the session behind a question, after the same checks as any run.

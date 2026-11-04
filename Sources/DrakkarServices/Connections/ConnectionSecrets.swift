@@ -125,6 +125,31 @@ package struct ConnectionSecrets: Sendable {
         }
     }
 
+    /// Removes the values of every connection but `kept`, never showing a dialog: nobody asked for this.
+    ///
+    /// An account that isn't `<connection>/<secret>` was not written here, and stays.
+    ///
+    /// - Parameter kept: The connections whose values stay.
+    /// - Returns: How many values went.
+    /// - Throws: `ConnectionSecretError`, for the first that could not go; the rest stay for the next try.
+    func removeValues(ofAllBut kept: Set<String>) async throws(ConnectionSecretError) -> Int {
+        let quiet = keychain.refusingDialogs()
+        var removed = 0
+        do throws(KeychainError) {
+            for account in try await quiet.accounts() {
+                guard let slash = account.lastIndex(of: "/"),
+                    SecretReference.isValidName(account[account.index(after: slash)...]),
+                    !kept.contains(String(account[..<slash]))
+                else { continue }
+                try await quiet.remove(account)
+                removed += 1
+            }
+        } catch {
+            throw .keychain(error)
+        }
+        return removed
+    }
+
     /// Moves every value of a connection to its new name.
     ///
     /// A plain secret is named after its connection, so its own item takes the new name twice.
