@@ -259,6 +259,8 @@ extension InboxStore {
         guard app.folderExists(root) else { throw folderAway(of: taken.project, at: path) }
         try await takingPoint(index, of: id) { () async throws(InboxActionError) in
             let store = await app.open(root, focus: false)
+            // Another click may be opening it: with its tabs not placed yet, a live pane would look closed.
+            await store.untilOpened()
             // Re-check after await: the project may have closed, and the point moved to another session.
             guard !store.isClosed else { return }
             let now = self.item(id).flatMap { try? point(index, of: $0).taken } ?? taken

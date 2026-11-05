@@ -511,8 +511,10 @@ package final class AppStore {
         // Taken before the load: a save while it runs, or closing the project, keeps it.
         let layout = takeSavedLayout(for: root)
         store.layoutToRestore = layout
+        store.startOpening()
         await store.load()
         if let layout, store.layoutToRestore != nil { store.restore(layout) }
+        store.finishOpening()
         scheduleSave()
         // Its tabs are known now, and a point whose agent's tab is not among them can be taken again.
         inbox.noteAgentStatusChanged()

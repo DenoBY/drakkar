@@ -140,6 +140,9 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored package internal(set) weak var app: AppStore?
     /// The saved layout while the project still loads, kept so a save in the meantime does not lose it.
     @ObservationIgnored var layoutToRestore: ProjectLayout?
+    /// True from the project's appearing until ``AppStore`` has loaded it and placed its tabs.
+    @ObservationIgnored private(set) var isOpening = false
+    @ObservationIgnored private var openingWaiters: [CheckedContinuation<Void, Never>] = []
     /// Saved tabs of copies git did not list when they were restored, such as while git failed or
     /// an external disk was not mounted: they are saved again as they were and open once the copy
     /// shows up.
@@ -637,6 +640,25 @@ package final class ProjectStore: Identifiable {
         pendingMergeChecks = []
         pendingSubagentChecks = []
         pendingAgentFileChecks = []
+    }
+
+    /// Notes that ``AppStore`` began loading the project and placing its tabs.
+    func startOpening() {
+        isOpening = true
+    }
+
+    /// Notes that the project's tabs are placed, and wakes what waited for them.
+    func finishOpening() {
+        isOpening = false
+        let waiters = openingWaiters
+        openingWaiters = []
+        waiters.forEach { $0.resume() }
+    }
+
+    /// Returns once the project's tabs are placed; at once for a project already open.
+    func untilOpened() async {
+        guard isOpening else { return }
+        await withCheckedContinuation { openingWaiters.append($0) }
     }
 
     /// Stops every pane: the project is closing.

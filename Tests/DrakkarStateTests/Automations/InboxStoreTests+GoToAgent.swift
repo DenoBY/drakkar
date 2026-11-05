@@ -154,6 +154,21 @@ extension InboxStoreTests {
 
     // MARK: - A live pane
 
+    @Test("Go to session while the project is being opened waits for its tabs: a live pane doesn't look closed")
+    func goToWaitsForOpening() async throws {
+        let agent = try await agent(in: .mainCheckout, try AutomationsFixture())
+        #expect(await agent.finishes())
+        agent.userElsewhere()
+        agent.project.startOpening()
+        let going = Task { try await agent.goes() }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(agent.project.mode == .backlog)
+        #expect(agent.project.isInboxOpen)
+        agent.project.finishOpening()
+        try await going.value
+        agent.expectOnPane(agent.pane, in: agent.project)
+    }
+
     @Test("Go to session in main: the pane the point names, not the first agent of its tab; no Sessions")
     func goToLivePaneInMain() async throws {
         let agent = try await agent(in: .mainCheckout, try AutomationsFixture())
