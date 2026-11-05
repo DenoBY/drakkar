@@ -126,7 +126,7 @@ struct ClaudeHeadlessRunTests {
             try fixture.arguments() == [
                 "-p", "--output-format", "stream-json", "--verbose", "--setting-sources", "",
                 "--strict-mcp-config", "--mcp-config", "\(files)/mcp.json",
-                "--tools", "Read,Edit,Write,Skill",
+                "--tools", "Read,Edit,Write,Skill,Glob,Grep",
                 "--allowedTools", "mcp__inbox__inbox_report",
                 "--allowedTools", "mcp__prod-logs__exec_it",
                 "--allowedTools", "Skill",
@@ -145,13 +145,13 @@ struct ClaudeHeadlessRunTests {
         var request = fixture.request()
         request.tools = [.mcp(server: "logs", tool: "shell")]
         _ = try await run(request)
-        #expect(try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill"])
+        #expect(try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill,Glob,Grep"])
         #expect(try !fixture.values(after: "--allowedTools").contains("Bash"))
         #expect(try fixture.values(after: "--allowedTools").contains("mcp__logs__shell"))
 
         request.tools = [.shell]
         _ = try await run(request)
-        #expect(try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill,Bash"])
+        #expect(try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill,Glob,Grep,Bash"])
         #expect(try fixture.values(after: "--allowedTools").contains("Bash"))
     }
 
@@ -161,7 +161,7 @@ struct ClaudeHeadlessRunTests {
         var request = fixture.request()
         request.tools = [.command("git log"), .command("git show")]
         _ = try await run(request)
-        #expect(try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill,Bash"])
+        #expect(try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill,Glob,Grep,Bash"])
         #expect(
             try fixture.values(after: "--allowedTools").prefix(2) == ["Bash(git log *)", "Bash(git show *)"]
         )
@@ -169,7 +169,7 @@ struct ClaudeHeadlessRunTests {
 
         request.tools = [.subagents, .webFetch, .webSearch]
         _ = try await run(request)
-        #expect(try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill,Agent,WebFetch,WebSearch"])
+        #expect(try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill,Glob,Grep,Agent,WebFetch,WebSearch"])
         #expect(try fixture.values(after: "--allowedTools").prefix(3) == ["Agent", "WebFetch", "WebSearch"])
     }
 
@@ -286,7 +286,7 @@ struct ClaudeHeadlessRunTests {
         request.configuredProgram = nil
         let (_, result) = try await run(request)
         #expect(!result.isError)
-        #expect(try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill"])
+        #expect(try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill,Glob,Grep"])
     }
 
     // MARK: - Skills

@@ -45,10 +45,11 @@ struct ClaudeHeadlessPlace: Sendable, Hashable {
 enum ClaudeHeadlessCommand {
     /// The tools of every run; only making them exist, what they may do is apart.
     ///
-    /// The rest exist only when the automation turns them on: once `Bash` exists, read-only commands run without
+    /// `Glob` and `Grep` only read, and like `Read` only inside the run's folders: outside them the settings refuse
+    /// them. The rest exist only when the automation turns them on: once `Bash` exists, read-only commands run without
     /// any permission, even when only one command is turned on; `WebSearch` and `WebFetch` reach outside this Mac;
     /// `Agent` starts subagents, which get these same tools and rules.
-    static let baseTools = ["Read", "Edit", "Write", "Skill"]
+    static let baseTools = ["Read", "Edit", "Write", "Skill", "Glob", "Grep"]
 
     /// The `claude` name of the agent's own way to run commands.
     static let shellTool = "Bash"
