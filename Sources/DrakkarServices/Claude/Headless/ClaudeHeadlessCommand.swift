@@ -60,9 +60,6 @@ enum ClaudeHeadlessCommand {
     /// The `claude` name of the tool that starts subagents.
     static let subagentsTool = "Agent"
 
-    /// Settings of every run, which `ClaudeHeadlessRun.minimumVersion` is the first version to know.
-    private static let blockOutsideFolders =
-        #"{"permissions":{"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true}}"#
 
     /// Returns the arguments of a run.
     ///
@@ -86,7 +83,7 @@ enum ClaudeHeadlessCommand {
         for rule in allowedTools(of: request, place: place) { arguments += ["--allowedTools", rule] }
         if let project = place.project { arguments += [ClaudeLauncher.addDirOption, project] }
         arguments += [ClaudeLauncher.permissionModeOption, "dontAsk", "--permission-prompts", "none"]
-        arguments += ["--settings", blockOutsideFolders]
+        arguments += ["--settings", try ClaudeHeadlessSettings.text(for: request, place: place)]
         if let model = request.model { arguments += ["--model", try checkedModel(model)] }
         if let session = request.resumeSessionID { arguments += ["--resume", try checkedSession(session)] }
         return arguments

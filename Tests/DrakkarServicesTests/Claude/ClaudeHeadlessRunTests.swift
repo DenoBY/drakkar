@@ -68,6 +68,12 @@ struct ClaudeHeadlessRunTests {
             let arguments = try arguments()
             return arguments.indices.dropLast().filter { arguments[$0] == option }.map { arguments[$0 + 1] }
         }
+
+        /// The `sandbox` of the run's `--settings`, `nil` for none.
+        func sandbox() throws -> JSONValue? {
+            let text = try #require(try values(after: "--settings").first)
+            return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))["sandbox"]
+        }
     }
 
     private func adapter(inherited: [String: String] = [:]) -> ClaudeAdapter {
@@ -173,6 +179,92 @@ struct ClaudeHeadlessRunTests {
             try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill,Glob,Grep,ToolSearch,Agent,WebFetch,WebSearch"]
         )
         #expect(try fixture.values(after: "--allowedTools").prefix(3) == ["Agent", "WebFetch", "WebSearch"])
+    }
+
+    @Test("Only a command tool brings the sandbox, which lets commands write in data/ and not the rest or the project")
+    func sandbox() async throws {
+        let fixture = try Fixture()
+        let project = try fixture.temp.folder("project")
+        var request = fixture.request()
+        request.project = project
+        request.tools = [.mcp(server: "logs", tool: "shell"), .webSearch, .webFetch, .subagents]
+        _ = try await run(request)
+        #expect(try fixture.sandbox() == nil)
+
+        let folder = FilePaths.realPath(of: fixture.folder)
+        let denied = [".claude", ".mcp.json", "CLAUDE.md", "PROMPT.md", "automation.json", "hooks", "skills"]
+        let expected: JSONValue = [
+            "enabled": true,
+            "failIfUnavailable": true,
+            "allowUnsandboxedCommands": false,
+            "autoAllowBashIfSandboxed": false,
+            "filesystem": [
+                "denyWrite": .array((denied.map { "\(folder)/\($0)" } + [FilePaths.realPath(of: project)]).map(JSONValue.string)),
+                "allowWrite": .array([.string("\(folder)/data")]),
+            ],
+            "network": ["allowedDomains": ["*"]],
+        ]
+        for tools in [[AgentHeadlessTool.shell], [.command("git log")]] {
+            request.tools = tools
+            _ = try await run(request)
+            #expect(try fixture.sandbox() == expected)
+            let settings = try #require(try fixture.values(after: "--settings").first)
+            #expect(settings.contains(#""blockWritesOutsideWorkingDirectories":true"#))
+            #expect(!settings.contains("//"))
+        }
+
+        request.resumeSessionID = "08af1bdd-0379-4d6b-afe7-51a697272eaf"
+        _ = try await run(request)
+        #expect(try fixture.sandbox() == expected)
+    }
+
+    @Test("A path the sandbox would read as a pattern refuses a run with commands, and only that run")
+    func sandboxPatternInPath() async throws {
+        let fixture = try Fixture()
+        try fixture.temp.write("x", to: "automations/morning/notes[1].md")
+        var request = fixture.request()
+        _ = try await run(request)
+        request.tools = [.command("git log")]
+        let refusal = try await refusal(request)
+        #expect(refusal?.cause == .unusableFolder)
+        #expect(refusal?.description.contains("notes[1].md") == true)
+
+        try FileManager.default.removeItem(at: fixture.folder.appending(path: "notes[1].md"))
+        request.project = try fixture.temp.folder("pro{j}ect")
+        #expect(try await self.refusal(request)?.cause == .unusableFolder)
+        request.tools = [.webSearch]
+        _ = try await run(request)
+        #expect(try fixture.sandbox() == nil)
+    }
+
+    @Test(
+        "A sandbox that can't start fails the run with claude's reason and not its advice to run without one",
+        arguments: [true, false]
+    )
+    func sandboxUnavailable(asResult: Bool) async throws {
+        let fixture = try Fixture()
+        let message = "Sandbox required but unavailable: sandbox is enabled but unavailable in this session. "
+            + "Set sandbox.failIfUnavailable=false to allow unsandboxed execution."
+        let line =
+            #"{"type":"result","subtype":"error_during_execution","is_error":true,"errors":[""#
+            + message + #""],"startup_failure_reason":"sandbox_required_unavailable"}"#
+        let output = try fixture.temp.write(asResult ? line + "\n" : "", to: "output.jsonl")
+        var request = fixture.request(
+            marks: [
+                "FAKE_CLAUDE_OUTPUT": output.path(percentEncoded: false),
+                "FAKE_CLAUDE_STATUS": "1",
+                "FAKE_CLAUDE_STDERR": message,
+            ]
+        )
+        request.tools = [.shell]
+        let (_, result) = try await run(request)
+        #expect(result.isError)
+        #expect(
+            result.failureReason
+                == "Claude Code can't start its sandbox, and the automation's commands run only inside it, so the "
+                + "agent did not start: sandbox is enabled but unavailable in this session. Run /sandbox in claude to "
+                + "see why, or turn the automation's commands off."
+        )
     }
 
     @Test("A resume repeats every flag, with the project and model of a new run")
