@@ -107,11 +107,8 @@ if [ ! -d "$ARTIFACT/GhosttyKit.xcframework" ]; then
     git -C "$SRC" apply "$patch" 9>&-
   done
 
-  # Zig's HTTP client cannot authenticate to a proxy (it gets 407), so its
-  # dependency downloads go direct.
   # shellcheck disable=SC2086 # the flags are meant to split
-  (cd "$SRC" && env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy -u ALL_PROXY -u all_proxy \
-    "$ZIG" build $ZIG_BUILD_FLAGS -Dxcframework-target="$XCFRAMEWORK_TARGET") 9>&-
+  (cd "$SRC" && "$ZIG" build $ZIG_BUILD_FLAGS -Dxcframework-target="$XCFRAMEWORK_TARGET") 9>&-
 
   # Assembled next to its final place and renamed: an interrupted copy never
   # passes for a finished artifact.
