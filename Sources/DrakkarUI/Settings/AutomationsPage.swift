@@ -50,6 +50,15 @@ struct AutomationToolGroup: Equatable {
     var failed = false
 }
 
+/// What the Commands row of the Tools tab turns on.
+enum AutomationCommands: Equatable {
+    case off
+    /// Any command on this Mac, `bash`.
+    case any
+    /// Only these commands, such as `git log`, in the order the automation names them.
+    case only([String])
+}
+
 /// A line of the yellow block under its head.
 struct AutomationAllowRow: Hashable {
     var text: String
@@ -388,20 +397,87 @@ package enum AutomationsPage {
 
     // MARK: - Tools
 
+    /// The rows of the Built-in group after Commands, by their names in `tools`.
+    static let builtInTools = [
+        AutomationToolName.webSearchName, AutomationToolName.webFetchName, AutomationToolName.subagentsName,
+    ]
+    /// The rows of the Built-in group: Commands and ``builtInTools``.
+    static let builtInRowCount = builtInTools.count + 1
+
+    /// Whether `name` is one of the agent's own tools, which the Built-in group shows.
+    static func isBuiltIn(_ name: String) -> Bool {
+        switch AutomationToolName(name) {
+        case .server?, nil: false
+        case .anyCommand?, .command?, .webSearch?, .webFetch?, .subagents?: true
+        }
+    }
+
+    private static func isCommand(_ name: String) -> Bool {
+        switch AutomationToolName(name) {
+        case .anyCommand?, .command?: true
+        default: false
+        }
+    }
+
+    /// What of the commands `tools` turn on.
+    static func commands(in tools: [String]) -> AutomationCommands {
+        let names = tools.compactMap(AutomationToolName.init)
+        if names.contains(.anyCommand) { return .any }
+        let commands = names.compactMap { name -> String? in
+            if case .command(let command) = name { command } else { nil }
+        }
+        return commands.isEmpty ? .off : .only(commands)
+    }
+
+    /// `tools` after a click on the Commands box: off turns on any command, anything else turns off.
+    ///
+    /// A click never widens a list of commands to any command.
+    static func togglingCommands(in tools: [String]) -> [String] {
+        guard commands(in: tools) == .off else { return tools.filter { !isCommand($0) } }
+        return tools + [AutomationToolName.anyCommandName]
+    }
+
+    /// `tools` without `command` in the list; with the last one gone, Commands is off.
+    static func removing(command: String, from tools: [String]) -> [String] {
+        let name = AutomationToolName.command(command).name
+        return tools.filter { $0 != name }
+    }
+
+    /// How many rows of the Built-in group `tools` turn on.
+    static func builtInCount(in tools: [String]) -> Int {
+        (commands(in: tools) == .off ? 0 : 1) + builtInTools.count(where: tools.contains)
+    }
+
+    /// `tools` after a click on the Built-in box: all on turns all off, otherwise the rest turns on.
+    ///
+    /// Commands off turns on any command; a list of commands stays as it is.
+    static func togglingBuiltIn(in tools: [String]) -> [String] {
+        guard builtInCount(in: tools) < builtInRowCount else { return tools.filter { !isBuiltIn($0) } }
+        var result = commands(in: tools) == .off ? tools + [AutomationToolName.anyCommandName] : tools
+        result += builtInTools.filter { !result.contains($0) }
+        return result
+    }
+
+    /// The count beside Tools: the rows `tools` turn on, a list of commands being the one row Commands.
+    static func toolRowsOn(in tools: [String]) -> Int {
+        tools.count { !isCommand($0) } + (commands(in: tools) == .off ? 0 : 1)
+    }
+
     /// The groups of the Tools tab: each connection with what it offers, and what stays on without a connection
     /// to show it, so that nothing the agent gets is out of sight.
     ///
     /// - Parameters:
     ///   - connections: The connections by name.
     ///   - statuses: How talking to their servers went.
-    ///   - turnedOn: The tools turned on, except Drakkar's own.
+    ///   - turnedOn: The tools turned on, except Drakkar's own; the agent's own, which Built-in shows, are left
+    ///     out.
     /// - Returns: The groups, those with no tools left out.
     static func toolGroups(
         connections: [Connection],
         statuses: [String: MCPServerStatus],
         turnedOn: [String]
     ) -> [AutomationToolGroup] {
-        var left = turnedOn
+        var left = turnedOn.filter { !isBuiltIn($0) }
         var groups: [AutomationToolGroup] = []
         for connection in connections {
             let prefix = "\(connection.name)."

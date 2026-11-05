@@ -44,6 +44,18 @@ enum AutomationsMetrics {
     static let toolRowHeight = Scale.length(21)
     static let groupRowHeight = Scale.length(23)
     static let toolNameWidth = Scale.length(170)
+    static let commandChipHeight = Scale.length(18)
+    static let commandChipLeading = Scale.length(6)
+    static let commandChipTrailing = Scale.length(1)
+    static let commandChipGap = Scale.length(1)
+    static let commandRemove = Scale.length(14)
+    static let commandRemoveIcon: CGFloat = 8
+    static let commandRemoveRadius: CGFloat = 3
+    /// Centres the first line of chips on the row's first line.
+    static let commandChipsTop = (toolRowHeight - commandChipHeight) / 2
+    static let commandChipsRowGap = Scale.length(3)
+    /// The gap after `Only:`, beside the chips' own.
+    static let commandOnlyGap = Scale.length(2)
     static let chipInsets = EdgeInsets(top: 0, leading: Scale.length(5), bottom: 0, trailing: Scale.length(5))
     static let emptyTextWidth = Scale.length(400)
     static let runHeadPadding = Scale.length(14)

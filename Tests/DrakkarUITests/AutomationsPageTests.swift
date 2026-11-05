@@ -406,9 +406,9 @@ struct AutomationsPageTests {
         let groups = AutomationsPage.toolGroups(
             connections: [logs, host, secret],
             statuses: ["logs": .connected(tools: [search])],
-            turnedOn: ["logs.old", "bash", "gone.tool"]
+            turnedOn: ["logs.old", "bash", "bash(git log)", "web-search", "web-fetch", "subagents", "gone.tool"]
         )
-        #expect(groups.map(\.name) == ["logs", "prod", "bash", "gone"])
+        #expect(groups.map(\.name) == ["logs", "prod", "gone"])
         #expect(groups[0].tools.map(\.name) == ["logs.search", "logs.old"])
         #expect(groups[0].tools[0].about == "Finds")
         #expect(groups[1].tools.map(\.name) == ["prod.exec"])
@@ -418,6 +418,58 @@ struct AutomationsPageTests {
             turnedOn: ["logs.search"]
         )
         #expect(failed.first?.failed == true)
+    }
+
+    @Test("Commands reads off, any command, or only a list, in the order the automation names them")
+    func commandsState() {
+        #expect(AutomationsPage.commands(in: ["logs.search"]) == .off)
+        #expect(AutomationsPage.commands(in: ["bash", "logs.search"]) == .any)
+        let list = ["bash(git show)", "web-search", "bash(git log)"]
+        #expect(AutomationsPage.commands(in: list) == .only(["git show", "git log"]))
+        #expect(AutomationsPage.commands(in: ["bash(git log; rm x)"]) == .off)
+    }
+
+    @Test("A click on Commands turns off any command or a list, and turns on any command only from off")
+    func commandsClick() {
+        #expect(AutomationsPage.togglingCommands(in: ["logs.search"]) == ["logs.search", "bash"])
+        #expect(AutomationsPage.togglingCommands(in: ["bash", "logs.search"]) == ["logs.search"])
+        #expect(
+            AutomationsPage.togglingCommands(in: ["bash(git log)", "web-search", "bash(git show)"]) == ["web-search"]
+        )
+    }
+
+    @Test("× takes one command out of the list; the last one gone turns Commands off")
+    func commandsRemove() {
+        let two = ["bash(git log)", "web-search", "bash(git show)"]
+        let one = AutomationsPage.removing(command: "git log", from: two)
+        #expect(one == ["web-search", "bash(git show)"])
+        #expect(AutomationsPage.commands(in: one) == .only(["git show"]))
+        let none = AutomationsPage.removing(command: "git show", from: one)
+        #expect(none == ["web-search"])
+        #expect(AutomationsPage.commands(in: none) == .off)
+    }
+
+    @Test("Built-in counts its four rows; its box turns all on, a list staying a list, or all off when all are on")
+    func builtInClick() {
+        #expect(AutomationsPage.builtInCount(in: []) == 0)
+        #expect(AutomationsPage.builtInCount(in: ["bash(git log)", "bash(git show)", "web-fetch"]) == 2)
+
+        let fromOff = AutomationsPage.togglingBuiltIn(in: ["logs.search"])
+        #expect(fromOff == ["logs.search", "bash", "web-search", "web-fetch", "subagents"])
+        #expect(AutomationsPage.builtInCount(in: fromOff) == 4)
+
+        let fromList = AutomationsPage.togglingBuiltIn(in: ["bash(git log)", "web-fetch"])
+        #expect(fromList == ["bash(git log)", "web-fetch", "web-search", "subagents"])
+        #expect(AutomationsPage.commands(in: fromList) == .only(["git log"]))
+
+        #expect(AutomationsPage.togglingBuiltIn(in: fromList + ["logs.search"]) == ["logs.search"])
+    }
+
+    @Test("Tools counts the rows turned on: a list of commands is the one row Commands")
+    func toolRowsOn() {
+        #expect(AutomationsPage.toolRowsOn(in: []) == 0)
+        #expect(AutomationsPage.toolRowsOn(in: ["bash(git log)", "bash(git show)", "logs.search"]) == 2)
+        #expect(AutomationsPage.toolRowsOn(in: ["bash", "web-search", "drakkar.start_task"]) == 3)
     }
 
     @Test("A row that is gone gives the selection to the first one, showing its files")

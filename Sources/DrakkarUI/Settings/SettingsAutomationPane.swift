@@ -300,7 +300,7 @@ private struct AutomationEntryPane: View {
                 SettingsSegment(
                     id: section.rawValue,
                     label: section.title,
-                    count: section == .tools ? "\(tools.count)" : nil
+                    count: section == .tools ? "\(AutomationsPage.toolRowsOn(in: tools))" : nil
                 )
             },
             selected: state.section.rawValue,

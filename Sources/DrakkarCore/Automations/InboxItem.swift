@@ -413,10 +413,10 @@ package struct InboxReasonRow: Sendable, Hashable {
         "Agent wasn't allowed to use \(tool)"
     }
 
-    /// True for what the automation's Tools can list: a connection's tool, `jira.search`, and not a built-in
-    /// one such as `Bash`, which has no row there.
-    package var isConnectionTool: Bool {
-        tool.contains(".")
+    /// True for a tool with a row in the automation's Tools: a connection's tool, `jira.search`, or one of the
+    /// agent's own there, such as `bash`; not one such as `Edit`, which has no row.
+    package var hasToolsRow: Bool {
+        AutomationToolName(tool) != nil
     }
 }
 

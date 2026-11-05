@@ -775,6 +775,10 @@ struct InboxStoreTests {
     func reasonRowLeadsToTools() throws {
         let fixture = try AutomationsFixture()
         #expect(fixture.inbox.canTurnOn(InboxReasonRow(tool: "jira.search")))
+        for tool in ["bash", "web-search", "web-fetch", "subagents"] {
+            #expect(fixture.inbox.canTurnOn(InboxReasonRow(tool: tool)), "\(tool)")
+        }
+        #expect(!fixture.inbox.canTurnOn(InboxReasonRow(tool: "Edit")))
         #expect(!fixture.inbox.canTurnOn(InboxReasonRow(tool: "Bash")))
     }
 

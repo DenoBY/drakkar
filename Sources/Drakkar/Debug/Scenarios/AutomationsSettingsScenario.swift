@@ -10,7 +10,8 @@ import Foundation
 /// a taken name, a file in a folder shown alone, a folder that collapses with the file still shown, the arrows and ↵,
 /// Run now from a row's menu with the file still shown, a skill's form and its file; a field of General; a file changed from outside waits for Allow with its tick inactive; the prompt in
 /// Split, Preview and Editor; a long prompt of wrapped lines keeps still as it scrolls; the mode; the servers asked
-/// only on entering Tools; Delete and its Undo; with a project open, a run's report opens in the Inbox or Archive, a
+/// only on entering Tools; Built-in in Tools: the commands the agent listed, × and the Commands box; Delete and its
+/// Undo; with a project open, a run's report opens in the Inbox or Archive, a
 /// run with none shows its page, and Show output shows the page of any.
 ///
 /// The launch's data folder is not the user's, so nothing reaches launchd: the program is started by hand.
@@ -135,6 +136,7 @@ enum AutomationsSettingsScenario {
         try await clickAutomation(s, settings: settings)
         try await changeMode(s, settings: settings)
         try await connectionTools(s, settings: settings, support: support)
+        try await builtInTools(s, settings: settings)
         try await deleteAndUndo(s, settings: settings, folder: folder)
         try await runsInInbox(s, settings: settings)
     }
@@ -809,6 +811,96 @@ enum AutomationsSettingsScenario {
             try s.check(connections.statuses["prod-logs"] == nil, "SSH not asked", got: "\(connections.statuses)")
         }
         await s.shot("tools", of: settings)
+    }
+
+    /// Built-in over Drakkar in Tools: the commands the agent listed show as chips, × takes one out, a click on the
+    /// box turns a list off and only off turns on any command, the last × turns Commands off.
+    private static func builtInTools(_ s: ScenarioContext, settings: NSWindow) async throws {
+        let automations = s.app.store.automations
+        let anyNote = "Runs anything you can run on this Mac, outside its folders too."
+        let onlyNote =
+            "Read-only commands like ls, cat and grep also run, only inside this automation’s folders and its project."
+        func isCommand(_ name: String) -> Bool {
+            switch AutomationToolName(name) {
+            case .anyCommand?, .command?: true
+            default: false
+            }
+        }
+        func tools() throws(ScenarioCheckFailure) -> [String] {
+            try s.found(automations.entry(slug: slug)?.automation?.tools, "the automation’s tools")
+        }
+        func agentLists(_ commands: [String]) async throws {
+            let entry = try s.found(automations.entry(slug: slug), "the automation’s row")
+            var automation = try s.found(entry.automation, "the automation")
+            let listed = commands.map { AutomationToolName.command($0).name }
+            automation.tools = automation.tools.filter { !isCommand($0) } + listed
+            _ = try await automations.edit(slug, shown: entry.hash, edits: [.settings(automation)])
+        }
+        // The command names among the tools, and the Commands box on with any of them.
+        func requireCommands(_ expected: [String]) throws(ScenarioCheckFailure) {
+            try ScenarioCheckFailure.requireEqual(try tools().filter(isCommand), expected, "the commands turned on")
+            let box = try s.ui.accessibleSwitch("Commands", in: settings)
+            try ScenarioCheckFailure.requireEqual(box.isOn, !expected.isEmpty, "the Commands box")
+        }
+
+        try await s.prepare("The agent lists git log and git show as the commands it may run, and it is allowed") {
+            try await agentLists(["git log", "git show"])
+        }
+        try await s.step("Look at Built-in in Tools") {
+        } expect: {
+            try requireCommands(["bash(git log)", "bash(git show)"])
+            let group = try s.ui.accessibleSwitch("Built-in", in: settings)
+            try ScenarioCheckFailure.requireEqual(group.value, "mixed", "the Built-in box, 1 of 4")
+            for text in ["Only:", "git log", "git show", "Web search", "Web fetch", "Subagents"] {
+                try s.check(s.ui.showsText(text, in: settings), "the text \(text)", got: "not there")
+            }
+            _ = try s.ui.accessibleButton("Remove git log", in: settings)
+            try s.check(s.ui.showsText(onlyNote, in: settings), "the note under the list", got: "not there")
+            // The list is the one row Commands.
+            let rows = try tools().count { !isCommand($0) } + 1
+            let tab = try s.found(s.ui.accessibleButtons("Tools", in: settings).last, "the section Tools")
+            try ScenarioCheckFailure.requireEqual(tab.name, "Tools, \(rows)", "the section Tools")
+        }
+        await s.shot("tools-commands", of: settings)
+
+        try await s.step("Click × of git log") {
+            try s.user.press(try s.ui.accessibleButton("Remove git log", in: settings))
+        } expect: {
+            try requireCommands(["bash(git show)"])
+            try s.check(!s.ui.showsText("git log", in: settings), "git log gone", got: "still there")
+        }
+
+        try await s.step("Click the box of Commands") {
+            try s.user.press(try s.ui.accessibleSwitch("Commands", in: settings))
+        } expect: {
+            try requireCommands([])
+            try s.check(s.ui.showsText("Run commands on this Mac", in: settings), "Commands off", got: "not there")
+        }
+
+        try await s.step("Click the box of Commands again") {
+            try s.user.press(try s.ui.accessibleSwitch("Commands", in: settings))
+        } expect: {
+            try requireCommands([AutomationToolName.anyCommandName])
+            try s.check(s.ui.showsText("Any command on this Mac", in: settings), "any command", got: "not there")
+            try s.check(s.ui.showsText(anyNote, in: settings), "the note under it", got: "not there")
+        }
+        await s.shot("tools-any-command", of: settings)
+
+        try await s.prepare("The agent lists only git log") {
+            try await agentLists(["git log"])
+        }
+        try await s.step("Wait for git log in Commands") {
+        } expect: {
+            _ = try s.ui.accessibleButton("Remove git log", in: settings)
+        }
+        try await s.step("Click × of git log, the last command") {
+            try s.user.press(try s.ui.accessibleButton("Remove git log", in: settings))
+        } expect: {
+            try requireCommands([])
+            let group = try s.ui.accessibleSwitch("Built-in", in: settings)
+            try ScenarioCheckFailure.requireEqual(group.value, "off", "the Built-in box, 0 of 4")
+            try s.check(!s.ui.showsText(anyNote, in: settings), "no note", got: "still there")
+        }
     }
 
     private static func deleteAndUndo(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
