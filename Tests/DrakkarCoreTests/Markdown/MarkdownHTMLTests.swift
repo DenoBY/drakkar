@@ -294,4 +294,53 @@ struct MarkdownHTMLTests {
         )
         #expect(page.html.contains("<svg"))
     }
+
+    @Test("With listed files only, a relative link is a link only to a file of the list")
+    func listedFilesOnly() {
+        func render(_ text: String, path: String = "docs/guide.md", files: [String]?) -> String {
+            MarkdownHTML.render(
+                text,
+                at: MarkdownLocation(path: path, files: files),
+                options: .listedFilesOnly
+            ).html
+        }
+        let files = ["docs/guide.md", "docs/a.md", "my pic.md"]
+        #expect(render("[a](a.md)", files: files).contains("<a href=\"a.md\" title=\"Opens docs/a.md in the editor\">a</a>"))
+        #expect(render("[a](a.md#part)", files: files).contains("<a href=\"a.md#part\""))
+        #expect(render("[own](guide.md)", files: files).contains("<a href=\"guide.md\""))
+        #expect(render("[pic](/my%20pic.md)", files: files).contains("<a href=\"/my%20pic.md\""))
+
+        // Not among them, a folder of them, above the root: the text alone, its own marks kept.
+        #expect(render("[**gone**](b.md)", files: files) == "<p data-line=\"1\"><strong>gone</strong></p>\n")
+        #expect(!render("[docs](.)", files: files).contains("<a"))
+        #expect(!render("[up](../../x.md)", files: files).contains("<a"))
+        #expect(!render("[bad](javascript:alert(1))", files: files).contains("<a"))
+
+        // No list: no relative link at all.
+        #expect(!render("[a](a.md)", files: nil).contains("<a"))
+        #expect(!render("[a](a.md)", files: []).contains("<a"))
+
+        // Whatever the list, these stay links.
+        #expect(render("[web](https://example.com)", files: nil).contains("<a href=\"https://example.com\""))
+        #expect(render("[mail](mailto:a@example.com)", files: nil).contains("<a href=\"mailto:a@example.com\""))
+        #expect(render("[part](#part)", files: nil).contains("<a href=\"#part\""))
+
+        // Without the option nothing changes.
+        #expect(MarkdownHTML.render("[a](b.md)", at: MarkdownLocation(path: "c.md", files: [])).html.contains("<a href=\"b.md\""))
+    }
+
+    @Test("A header left empty stays off the page, and the text under it keeps its line numbers")
+    func blankedHeader() {
+        let file = "---\nname: tips\ndescription: <b>hidden</b>\n---\n\n# Title\n\nText."
+        let page = MarkdownHTML.render(Frontmatter.blankingHeader(in: file), at: MarkdownLocation(path: "a.md"))
+        #expect(!page.html.contains("tips"))
+        #expect(!page.html.contains("hidden"))
+        #expect(page.html.contains("<h1 id=\"title\" data-line=\"6\">Title</h1>"))
+        #expect(page.html.contains("<p data-line=\"8\">Text.</p>"))
+        #expect(page.lineCount == 8)
+
+        #expect(Frontmatter.blankingHeader(in: "# No header\n---\n") == "# No header\n---\n")
+        #expect(Frontmatter.blankingHeader(in: "---\nnever closed") == "---\nnever closed")
+        #expect(Frontmatter.blankingHeader(in: "---\r\na: 1\r\n---\r\nText") == "\n\n\nText")
+    }
 }

@@ -25,6 +25,15 @@ package struct Frontmatter {
         return (parse(Array(lines[1..<end])), body)
     }
 
+    /// `text` with the lines of its header left empty: what is below it keeps its line numbers.
+    package static func blankingHeader(in text: String) -> String {
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        guard lines.first?.trimmingCharacters(in: .whitespaces) == "---",
+            let end = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" })
+        else { return text }
+        return String(repeating: "\n", count: end + 1) + lines[(end + 1)...].joined(separator: "\n")
+    }
+
     private static func parse(_ lines: [String]) -> Frontmatter {
         var header = Frontmatter()
         var current: String?

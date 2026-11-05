@@ -14,10 +14,38 @@ struct FlowCodePreview {
     var ignoresPickedMode = false
     /// The shortcut that cycles the modes, which the switch's tooltips name.
     var cycleKeys: String?
+    /// The file from the root its links and pictures are read from, and the files a link may open; no list
+    /// keeps every relative link plain text.
+    var location = MarkdownLocation(path: "")
+    /// Leaves the file's header off the page, as a file with one in its text.
+    var hidesHeader = false
+    /// Reads a file for the page, by its path from the root as a URL writes it; `nil` shows no picture.
+    var read: (@MainActor (String) async -> Data?)?
+    /// Opens a listed file, by its path from the root, when a link is clicked.
+    var openFile: ((String) -> Void)?
+    /// Opens a web or mail address.
+    var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
 
     /// The mode the editor opens in.
     var startMode: MarkdownViewMode {
         ignoresPickedMode ? defaultMode : modes.mode(of: key) ?? defaultMode
+    }
+
+    /// The links a page of this description makes besides those its text writes, and how it reads them.
+    nonisolated static let linkOptions: MarkdownLinkOptions = [.listedFilesOnly]
+
+    /// A ``read`` that takes the path as a URL writes it, decodes it and stays under the root: what climbs out of
+    /// it reads nothing.
+    ///
+    /// - Parameter file: Reads a file by its plain path from the root.
+    /// - Returns: The ``read``.
+    static func reading(
+        _ file: @escaping @MainActor (String) async -> Data?
+    ) -> @MainActor (String) async -> Data? {
+        { path in
+            guard case .file(let plain, _) = MarkdownLinkTarget.resolve("/" + path, from: "") else { return nil }
+            return await file(plain)
+        }
     }
 }
 
@@ -56,8 +84,11 @@ final class FlowCodeMarkdown {
 
     /// Takes the description the page gives now; the mode stays what the user sees.
     func update(_ description: FlowCodePreview) {
+        let filesChanged = description.location != self.description.location
         self.description = description
         modeSwitch.cycleKeys = description.cycleKeys
+        // A file added or gone makes a link of the text or text of a link.
+        if filesChanged { renderPreview(after: nil) }
     }
 
     /// Takes the switch and the page off the editor.
@@ -111,7 +142,13 @@ final class FlowCodeMarkdown {
 
     private func makePreview() {
         guard preview == nil, let editor else { return }
-        let view = MarkdownPreviewView(directory: "") { _ in nil }
+        let view = MarkdownPreviewView(
+            directory: description.location.directory,
+            links: FlowCodePreview.linkOptions
+        ) { [weak self] path in
+            guard let read = self?.description.read else { return nil }
+            return await read(path)
+        }
         view.owner = self
         view.controlsOnTop = [modeSwitch]
         editor.addSubview(view, positioned: .below, relativeTo: modeSwitch)
@@ -160,13 +197,15 @@ final class FlowCodeMarkdown {
     func renderPreview(after delay: Duration?, line: Double? = nil) {
         guard mode != .editor, let preview, let editor else { return }
         render?.cancel()
-        let text = editor.textView.string
+        let source = editor.textView.string
+        let text = description.hidesHeader ? Frontmatter.blankingHeader(in: source) : source
+        let location = description.location
         render = Task { [weak self, weak preview] in
             if let delay {
                 try? await Task.sleep(for: delay)
                 guard !Task.isCancelled else { return }
             }
-            let page = await Self.page(of: text)
+            let page = await Self.page(of: text, at: location)
             // Re-check after await: the mode, the text or the editor may have changed meanwhile.
             guard !Task.isCancelled, let self, let preview, self.preview === preview, self.mode != .editor
             else { return }
@@ -176,8 +215,8 @@ final class FlowCodeMarkdown {
     }
 
     @concurrent
-    nonisolated private static func page(of text: String) async -> MarkdownPage {
-        MarkdownHTML.render(text, at: MarkdownLocation(path: ""))
+    nonisolated private static func page(of text: String, at location: MarkdownLocation) async -> MarkdownPage {
+        MarkdownHTML.render(text, at: location, options: FlowCodePreview.linkOptions)
     }
 
     // MARK: - Layout and scrolling
@@ -245,7 +284,21 @@ extension FlowCodeMarkdown: MarkdownPreviewOwner {
         follow(line)
     }
 
-    func previewOpens(_ target: MarkdownLinkTarget) {}
+    func previewOpens(_ target: MarkdownLinkTarget) {
+        switch target {
+        case .external(let url):
+            description.openURL(url)
+        case .anchor(let anchor):
+            preview?.scroll(toAnchor: anchor)
+        case .file(let path, let anchor) where path == description.location.path:
+            if let anchor { preview?.scroll(toAnchor: anchor) }
+        case .file(let path, _):
+            // Raw HTML of the file can link to anything: only what the list holds opens.
+            if description.location.files?.contains(path) == true { description.openFile?(path) }
+        case .fileLine, .blocked:
+            break
+        }
+    }
 
     // This page has no find bar.
     func previewWantsFind() {}

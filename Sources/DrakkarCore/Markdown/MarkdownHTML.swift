@@ -371,14 +371,28 @@ private struct MarkdownHTMLWriter {
 
     private mutating func link(_ link: Link) {
         let destination = link.destination ?? ""
-        var attributes = " href=\"\(MarkdownHTML.escape(destination))\""
         let target = MarkdownLinkTarget.resolve(destination, from: location.directory, options: options)
+        guard isLinked(target) else {
+            inlines(of: link)
+            return
+        }
+        var attributes = " href=\"\(MarkdownHTML.escape(destination))\""
         if let hint = linkHint(target) {
             attributes += " title=\"\(MarkdownHTML.escape(hint))\""
         }
         html += "<a\(attributes)>"
         inlines(of: link)
         html += "</a>"
+    }
+
+    /// Whether the options leave a link to `target` a link.
+    private func isLinked(_ target: MarkdownLinkTarget) -> Bool {
+        guard options.contains(.listedFilesOnly) else { return true }
+        switch target {
+        case .file(let path, _): return location.files?.contains(path) == true
+        case .blocked: return false
+        case .external, .anchor, .fileLine: return true
+        }
     }
 
     /// The tooltip of a link: where it goes and what a click does.

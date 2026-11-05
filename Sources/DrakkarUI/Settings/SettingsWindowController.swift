@@ -97,6 +97,18 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
     }
 }
 
+// The Settings editor never takes the focus by itself: the window takes the command for the editor it shows.
+extension SettingsWindowController: MarkdownMenuCommands, NSMenuItemValidation {
+    package func cycleMarkdownView(_ sender: Any?) {
+        FlowCodeView.withPreview(under: window?.contentView)?.markdown?.cycle()
+    }
+
+    package func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard menuItem.action == #selector(cycleMarkdownView(_:)) else { return true }
+        return FlowCodeView.withPreview(under: window?.contentView) != nil
+    }
+}
+
 /// Title bar on top, the SwiftUI page in the middle, the status bar at the bottom.
 private final class SettingsRootLayout: FlippedView {
     private let titleBar: NSView
