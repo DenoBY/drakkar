@@ -24,6 +24,113 @@ struct AutomationsPageTests {
         #expect(AutomationsPage.authorLine(author, now: saved) == "From the agent in billing · Today 11:02")
     }
 
+    private func request(
+        isNew: Bool = false,
+        changes: [AutomationFileChange] = [],
+        runs: [AutomationAllowRequest.Run] = [],
+        removed: [AutomationRunItem] = []
+    ) -> AutomationAllowRequest {
+        AutomationAllowRequest(hash: "h", isNewAutomation: isNew, changes: changes, runs: runs, removedRuns: removed)
+    }
+
+    private func allowed(_ kind: AutomationRunItem.Kind, _ value: String) -> AutomationAllowRequest.Run {
+        .init(item: .init(kind: kind, value: value), isNew: false)
+    }
+
+    private func added(_ kind: AutomationRunItem.Kind, _ value: String) -> AutomationAllowRequest.Run {
+        .init(item: .init(kind: kind, value: value), isNew: true)
+    }
+
+    @Test("A changed version shows the files that differ and nothing already allowed")
+    func allowRowsOnlyChangedFiles() {
+        let rows = AutomationsPage.allowRows(
+            request(
+                changes: [
+                    .init(path: "PROMPT.md", kind: .changed),
+                    .init(path: "notes.txt", kind: .added),
+                    .init(path: "old.txt", kind: .removed),
+                ],
+                runs: [allowed(.tool, "logs.search"), allowed(.runFirst, "scripts/first.py")]
+            )
+        )
+        #expect(rows.map(\.text) == ["PROMPT.md", "notes.txt (new)", "old.txt (removed)"])
+        #expect(rows.allSatisfy { !$0.isNew })
+    }
+
+    @Test("A new permission is shown with its mark, and the one taken away by its name")
+    func allowRowsNewAndRemovedPermissions() {
+        let rows = AutomationsPage.allowRows(
+            request(
+                changes: [.init(path: "automation.json", kind: .changed)],
+                runs: [allowed(.tool, "logs.search"), added(.tool, "prod.exec")],
+                removed: [.init(kind: .secretFrom, value: "ZABBIX")]
+            )
+        )
+        #expect(
+            rows == [
+                .init(text: "tool prod.exec", isNew: true),
+                .init(text: "secret from ZABBIX (removed)"),
+                .init(text: "automation.json"),
+            ]
+        )
+    }
+
+    @Test("A new automation has nothing to compare with and shows all that runs")
+    func allowRowsNewAutomation() {
+        let rows = AutomationsPage.allowRows(
+            request(
+                isNew: true,
+                changes: [.init(path: "PROMPT.md", kind: .added)],
+                runs: [added(.tool, "logs.search"), added(.script, "scripts/a.py")]
+            )
+        )
+        #expect(
+            rows == [.init(text: "tool logs.search", isNew: true), .init(text: "script scripts/a.py", isNew: true)]
+        )
+    }
+
+    @Test("Only automation.json changed: the block names it; with nothing to name it shows all that runs")
+    func allowRowsNeverEmpty() {
+        let runs = [allowed(.tool, "logs.search")]
+        #expect(
+            AutomationsPage.allowRows(request(changes: [.init(path: "automation.json", kind: .changed)], runs: runs))
+                == [.init(text: "automation.json")]
+        )
+        #expect(AutomationsPage.allowRows(request(runs: runs)) == [.init(text: "tool logs.search")])
+    }
+
+    @Test("A script with a line of what runs is shown once, by that line")
+    func allowRowsOneLineForAScript() {
+        let rows = AutomationsPage.allowRows(
+            request(
+                changes: [
+                    .init(path: "PROMPT.md", kind: .changed),
+                    .init(path: "scripts/collect.py", kind: .changed),
+                    .init(path: "scripts/gone.py", kind: .removed),
+                    .init(path: "scripts/new.py", kind: .added),
+                    .init(path: "scripts/remote.py", kind: .changed),
+                ],
+                runs: [
+                    allowed(.tool, "prod.exec"),
+                    allowed(.runFirst, "scripts/collect.py"),
+                    allowed(.runAfter, "scripts/commit.py"),
+                    allowed(.script, "scripts/remote.py"),
+                    added(.script, "scripts/new.py"),
+                ],
+                removed: [.init(kind: .script, value: "scripts/gone.py")]
+            )
+        )
+        #expect(
+            rows == [
+                .init(text: "run first scripts/collect.py"),
+                .init(text: "script scripts/remote.py"),
+                .init(text: "script scripts/new.py", isNew: true),
+                .init(text: "script scripts/gone.py (removed)"),
+                .init(text: "PROMPT.md"),
+            ]
+        )
+    }
+
     private func row(_ path: String, executable: Bool = false) -> AutomationFileRow {
         AutomationFileRow(path: path, isExecutable: executable)
     }

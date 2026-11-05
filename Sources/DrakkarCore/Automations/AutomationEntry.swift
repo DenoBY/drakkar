@@ -67,12 +67,21 @@ package struct AutomationAllowRequest: Sendable, Hashable {
     package var changes: [AutomationFileChange]
     /// Everything that will run, in full.
     package var runs: [Run]
+    /// What the version last allowed ran and this one does not.
+    package var removedRuns: [AutomationRunItem]
 
-    package init(hash: String, isNewAutomation: Bool, changes: [AutomationFileChange], runs: [Run]) {
+    package init(
+        hash: String,
+        isNewAutomation: Bool,
+        changes: [AutomationFileChange],
+        runs: [Run],
+        removedRuns: [AutomationRunItem] = []
+    ) {
         self.hash = hash
         self.isNewAutomation = isNewAutomation
         self.changes = changes
         self.runs = runs
+        self.removedRuns = removedRuns
     }
 }
 
