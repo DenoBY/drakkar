@@ -7,8 +7,8 @@ import Foundation
 
 /// Settings › Automations on the real background program with the fake agent: + Add, a name that can't be saved and
 /// one that can, the tick, Run now with its live output and Stop all, a finished run in Runs, a taken file name in a
-/// tab, a field of General; a file changed from outside waits for Allow with its tick inactive; the mode; Delete and
-/// its Undo.
+/// tab, a field of General; a file changed from outside waits for Allow with its tick inactive; a long prompt of
+/// wrapped lines keeps still as it scrolls; the mode; Delete and its Undo.
 ///
 /// The launch's data folder is not the user's, so nothing reaches launchd: the program is started by hand.
 enum AutomationsSettingsScenario {
@@ -31,6 +31,7 @@ enum AutomationsSettingsScenario {
             "Sources/DrakkarUI/Settings/SettingsAutomationPane.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationGeneral.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationFiles.swift",
+            "Sources/DrakkarUI/Settings/SettingsFlowEditor.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationTools.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationRuns.swift",
             "Sources/DrakkarUI/Settings/SettingsWindowController.swift",
@@ -42,7 +43,8 @@ enum AutomationsSettingsScenario {
             "Sources/DrakkarServices/Claude/Headless/",
         ),
         summary: "Settings › Automations: + Add, rename in place, the tick, Run now with the fake agent, Runs, a file "
-            + "changed from outside waits for Allow with the tick inactive, the mode, Delete and Undo"
+            + "changed from outside waits for Allow with the tick inactive, a long wrapped prompt keeps still as it "
+            + "scrolls, the mode, Delete and Undo"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let folder = support.appending(path: "automations/\(slug)", directoryHint: .isDirectory)
@@ -103,6 +105,7 @@ enum AutomationsSettingsScenario {
         await s.shot("general", of: settings)
 
         try await waitForAllow(s, settings: settings, folder: folder)
+        try await scrollLongPrompt(s, settings: settings, folder: folder)
         try await changeMode(s, settings: settings)
         try await deleteAndUndo(s, settings: settings, folder: folder)
     }
@@ -346,6 +349,106 @@ enum AutomationsSettingsScenario {
             try s.check(try tick(in: settings, s: s).isEnabled, "the tick active", got: "inactive")
             _ = try s.notice("\(name) allowed", in: settings)
         }
+    }
+
+    /// About a hundred lines of Russian prose, most of them wrapping many times at the editor's width.
+    private static let longPrompt: String = {
+        let sentence =
+            "Проверь журнал за ночь, выпиши ошибки и предупреждения, сгруппируй их по сервисам и коротко "
+            + "объясни, что случилось и почему это важно для дежурного инженера. "
+        return (0..<100).map { String(repeating: sentence, count: $0 % 6) }.joined(separator: "\n")
+    }()
+
+    /// The editor is as tall as its wrapped lines at once, and neither the scroller nor the wheel changes that or
+    /// moves the text past what they ask; a new width keeps the text at the top in place.
+    private static func scrollLongPrompt(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
+        try await s.step("Another program writes a long PROMPT.md", within: .seconds(30)) {
+            try longPrompt.write(to: folder.appending(path: "PROMPT.md"), atomically: true, encoding: .utf8)
+        } expect: {
+            _ = try s.ui.accessibleButton("Allow", in: settings)
+        }
+        try await s.step("Click Allow") {
+            try s.user.press(try s.ui.accessibleButton("Allow", in: settings))
+        } expect: {
+            try s.check(s.ui.accessibleButtons("Allow", in: settings).isEmpty, "no Allow left", got: "an Allow")
+        }
+        var shown: NSTextView?
+        var height: CGFloat = 0
+        try await s.step("Click PROMPT.md") {
+            try s.user.press(try s.ui.accessibleButton("PROMPT.md", in: settings))
+        } expect: {
+            let editor = try s.ui.editorText(in: settings)
+            try ScenarioCheckFailure.requireEqual(editor.string, longPrompt, "the long prompt")
+            let laidOut = try s.found(editor.textLayoutManager, "its layout").usageBoundsForTextContainer.maxY
+            try ScenarioCheckFailure.requireEqual(editor.frame.height, ceil(laidOut), "the editor’s height")
+            shown = editor
+            height = editor.frame.height
+        }
+        await s.shot("long-prompt", of: settings)
+        let editor = try s.found(shown, "the editor")
+        let scroll = try s.found(editor.enclosingScrollView, "its scroll view")
+        let scroller = try s.found(scroll.verticalScroller, "its scroller")
+        let keepsHeight = { () throws(ScenarioCheckFailure) in
+            try ScenarioCheckFailure.requireEqual(editor.frame.height, height, "the editor’s height")
+        }
+        var top: CGFloat = 0
+        let drags = 5
+        let step = (scroller.bounds.height - 8) / CGFloat(drags)
+        for drag in 0..<drags {
+            try await s.step("Drag the scroller down, part \(drag + 1) of \(drags)") {
+                let start = NSPoint(x: scroller.bounds.midX, y: 4 + step * CGFloat(drag))
+                let point = scroller.convert(start, to: nil)
+                try s.user.drag(at: point, by: NSSize(width: 0, height: step), in: settings)
+            } expect: {
+                try keepsHeight()
+                let now = scroll.contentView.bounds.minY
+                try s.check(now > top, "the text further down than \(top)", got: "\(now)")
+                top = now
+            }
+        }
+        try ScenarioCheckFailure.requireEqual(top, height - scroll.contentView.bounds.height, "the text at its end")
+
+        let middle = scroll.convert(NSPoint(x: scroll.bounds.midX, y: scroll.bounds.midY), to: nil)
+        for tick in 1...30 {
+            try await s.step("Turn the wheel up, tick \(tick)") {
+                try s.user.scroll(at: middle, by: NSSize(width: 0, height: -30), in: settings)
+            } expect: {
+                try keepsHeight()
+                try ScenarioCheckFailure.requireEqual(scroll.contentView.bounds.minY, top - 30, "the text’s place")
+                top -= 30
+            }
+        }
+
+        let rowHeight = try s.found(editor.defaultParagraphStyle, "the line’s style").minimumLineHeight
+        let shownFirst = try s.found(rowStart(of: editor), "the top row")
+        let width = editor.frame.width
+        let wide = settings.contentLayoutRect.size
+        try await s.step("Narrow the window") {
+            settings.setContentSize(NSSize(width: wide.width - 80, height: wide.height))
+        } expect: {
+            try s.check(editor.frame.width < width, "the text narrower than \(width)", got: "\(editor.frame.width)")
+            let screen = editor.firstRect(forCharacterRange: NSRange(location: shownFirst, length: 1), actualRange: nil)
+            let place = editor.convert(settings.convertFromScreen(screen), from: nil).minY
+            let top = scroll.contentView.bounds.minY
+            try s.check(abs(place - top) < rowHeight, "the same text at the top, at \(top)", got: "at \(place)")
+        }
+        try await s.step("Widen the window back") {
+            settings.setContentSize(wide)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(editor.frame.width, width, "the text’s width")
+            try ScenarioCheckFailure.requireEqual(rowStart(of: editor), shownFirst, "the first character in sight")
+        }
+    }
+
+    /// The offset of the first character of the top row in sight of `editor`.
+    private static func rowStart(of editor: NSTextView) -> Int? {
+        guard let layout = editor.textLayoutManager, let content = layout.textContentManager else { return nil }
+        let top = editor.visibleRect.minY
+        guard let fragment = layout.textLayoutFragment(for: CGPoint(x: 0, y: top)) else { return nil }
+        let below = top - fragment.layoutFragmentFrame.minY
+        let row = fragment.textLineFragments.first { $0.typographicBounds.maxY > below }
+        let start = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
+        return row.map { start + $0.characterRange.location }
     }
 
     private static func changeMode(_ s: ScenarioContext, settings: NSWindow) async throws {
