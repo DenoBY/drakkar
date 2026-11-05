@@ -51,6 +51,26 @@ package enum AutomationAgentServers {
                 return AgentMCPServer(name: server.name, transport: .stdio(stdio))
             }
     }
+
+    /// Gives the SSH connections among `servers` the label of the run under way.
+    ///
+    /// Stopping the run then stops their `ssh` too. Only a run's servers get it: a session that goes on after its run
+    /// must not be stopped by its label.
+    ///
+    /// - Parameters:
+    ///   - servers: The servers of the run's agent.
+    ///   - run: The run's label.
+    ///   - program: The path of Drakkar's own binary.
+    /// - Returns: The servers, the SSH ones labeled.
+    package static func labeling(_ servers: [AgentMCPServer], run: String, program: String) -> [AgentMCPServer] {
+        servers.map { server in
+            guard case .stdio(var stdio) = server.transport, stdio.command == program,
+                stdio.args.first == ConnectionCommand.ssh
+            else { return server }
+            stdio.env[DrakkarEnvironment.automationRun] = run
+            return AgentMCPServer(name: server.name, transport: .stdio(stdio))
+        }
+    }
 }
 
 /// The folder of the files terminal sessions of the Inbox keep while they live: their servers' config can hold secrets.

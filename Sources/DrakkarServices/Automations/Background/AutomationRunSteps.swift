@@ -493,11 +493,16 @@ struct AutomationRunSteps: Sendable {
 
     private func servers(of automation: Automation, run: AutomationRun) async throws -> [AgentMCPServer] {
         do throws(ConnectionRefusal) {
-            return try await AutomationAgentServers.servers(
+            let servers = try await AutomationAgentServers.servers(
                 of: automation,
                 run: run.id,
                 folder: places.folder,
                 connections: services.connections,
+                program: services.program
+            )
+            return AutomationAgentServers.labeling(
+                servers,
+                run: run.id.uuidString.lowercased(),
                 program: services.program
             )
         } catch {

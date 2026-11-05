@@ -52,9 +52,15 @@ enum BackgroundCommands {
         case .mcpLaunch(let connection):
             return await launch(connection, connections, environment)
         case .mcpSSH(let connection, let exec):
-            let ssh = SSHConnectionRunner(folder: folder, connections: connections, processes: processes)
+            let ssh = SSHConnectionRunner(
+                folder: folder,
+                connections: connections,
+                processes: processes,
+                runLabel: environment[DrakkarEnvironment.automationRun]
+            )
             if let exec { return await runForScript(ssh, connection: connection, command: exec) }
-            await ssh.responder(connection: connection, serverVersion: version)
+            // Automations run Claude Code only.
+            await ssh.responder(connection: connection, serverVersion: version, agentIdleLimit: MCPConfig.toolIdleLimit)
                 .serve(input: .standardInput, output: .standardOutput)
             return 0
         }

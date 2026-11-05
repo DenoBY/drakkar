@@ -11,15 +11,22 @@ package enum AutomationMCPTools {
     package static let automationList = "automation_list"
     package static let automationRun = "automation_run"
     package static let automationResult = "automation_result"
+    package static let automationRuns = "automation_runs"
     package static let connectionSave = "connection_save"
     package static let connectionList = "connection_list"
     package static let connectionDelete = "connection_delete"
 
     /// Every automation and connection tool name.
     package static let names: Set<String> = [
-        automationSave, automationList, automationRun, automationResult, connectionSave, connectionList,
-        connectionDelete,
+        automationSave, automationList, automationRun, automationResult, automationRuns, connectionSave,
+        connectionList, connectionDelete,
     ]
+
+    /// How many runs `automation_runs` lists without `limit`.
+    package static let runsListed = 20
+
+    /// The most runs `automation_runs` lists: as many as Drakkar keeps of an automation.
+    package static let mostRunsListed = 100
 
     /// The argument of `automation_save` that only the agent of Scratch has: an agent of a project works in its own.
     package static let projectKey = "project"
@@ -84,10 +91,37 @@ package enum AutomationMCPTools {
             MCPTool(
                 name: automationResult,
                 description: "Read how an automation's last run went: status, when, what it reported with the points "
-                    + "of its plan, why it failed, and the tools it was refused; and whether a run is under way.",
+                    + "of its plan, why it failed, and the tools it was refused; and whether a run is under way. "
+                    + "With `run` it reads that run instead, under `run` rather than `last_run`.",
                 inputSchema: [
                     "type": "object",
-                    "properties": ["automation": automationProperty],
+                    "properties": [
+                        "automation": automationProperty,
+                        "run": [
+                            "type": "string",
+                            "description": "A run's id, as automation_runs shows it. Omit for the last run.",
+                        ],
+                    ],
+                    "required": ["automation"],
+                    "additionalProperties": false,
+                ]
+            ),
+            MCPTool(
+                name: automationRuns,
+                description: "List an automation's past runs, newest first, to compare them: each one's id, status, "
+                    + "when it started and finished, its summary, why it failed and how many points its plan has. "
+                    + "Read a whole run with automation_result and its `run`.",
+                inputSchema: [
+                    "type": "object",
+                    "properties": [
+                        "automation": automationProperty,
+                        "limit": [
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": .number(Double(mostRunsListed)),
+                            "description": .string("How many of the newest runs to list; \(runsListed) by default."),
+                        ],
+                    ],
                     "required": ["automation"],
                     "additionalProperties": false,
                 ]

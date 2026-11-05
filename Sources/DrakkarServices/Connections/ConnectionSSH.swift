@@ -248,8 +248,11 @@ struct SSHAskpass {
 
 /// Runs one command on an SSH connection's host, with a key and a passphrase the agent never sees.
 package struct SSHConnectionRunner: Sendable {
-    /// The time a command may take.
+    /// The time a command may take when the agent gives it none.
     package static let commandLimit = Duration.seconds(600)
+    /// The time kept between a command's limit and the agent's: `exec` is silent until the command ends, and the agent
+    /// drops a silent call at its limit, so ssh must stop and the agent hear why before that.
+    private static let stopMargin = Duration.seconds(60)
     /// The most of a command's output an agent gets back, its end.
     private static let outputLimit = 1 << 20
 
@@ -257,6 +260,7 @@ package struct SSHConnectionRunner: Sendable {
     private let connections: ConnectionsConfig
     private let processes: any ProcessRunner
     private let knownHosts: SSHKnownHosts
+    private let runLabel: String?
 
     /// Creates the runner.
     ///
@@ -264,11 +268,18 @@ package struct SSHConnectionRunner: Sendable {
     ///   - folder: Drakkar's Application Support folder.
     ///   - connections: The connections, whose Keychain refuses dialogs: nobody may be at the Mac.
     ///   - processes: Runs `ssh`.
-    package init(folder: AppSupportFolder, connections: ConnectionsConfig, processes: any ProcessRunner) {
+    ///   - runLabel: The id of the automation run this process belongs to, which `ssh` carries too.
+    package init(
+        folder: AppSupportFolder,
+        connections: ConnectionsConfig,
+        processes: any ProcessRunner,
+        runLabel: String? = nil
+    ) {
         places = AutomationPlaces(folder: folder)
         self.connections = connections
         self.processes = processes
         knownHosts = SSHKnownHosts(folder: folder, processes: processes)
+        self.runLabel = runLabel
     }
 
     /// The folder of the private keys of calls under way, and of what gives `ssh` their passphrases.
@@ -281,9 +292,14 @@ package struct SSHConnectionRunner: Sendable {
     /// - Parameters:
     ///   - connection: The connection's name.
     ///   - command: The command, as one text for the remote shell.
+    ///   - timeout: The time the command may take.
     /// - Returns: What it printed and its status.
     /// - Throws: `SSHExecError`.
-    package func exec(connection: String, command: String) async throws(SSHExecError) -> ProcessResult {
+    package func exec(
+        connection: String,
+        command: String,
+        timeout: Duration = commandLimit
+    ) async throws(SSHExecError) -> ProcessResult {
         let resolved: ResolvedConnection
         do throws(ConnectionRefusal) {
             resolved = try await connections.resolved(named: connection)
@@ -311,12 +327,14 @@ package struct SSHConnectionRunner: Sendable {
             keyFile: keyFile,
             knownHosts: knownHosts.file,
             command: command,
-            askpass: askpass?.script
+            askpass: askpass?.script,
+            timeout: timeout,
+            runLabel: runLabel
         )
         do {
             return try await processes.run(request)
         } catch ProcessError.timedOut {
-            throw .failed("The command took longer than \(Self.commandLimit.components.seconds) seconds.")
+            throw .failed("The command took longer than \(timeout.components.seconds) seconds.")
         } catch {
             throw .failed("ssh could not run: \(error)")
         }
@@ -367,12 +385,17 @@ package struct SSHConnectionRunner: Sendable {
     ///
     /// `BatchMode` forbids asking for a passphrase, so a key with one goes without it. Then nothing but the key's own
     /// question may reach the script: a server's keyboard-interactive prompt would get the phrase as its answer.
+    ///
+    /// The run's label lets a stopped or failed run stop `ssh` too: `Drakkar mcp:ssh`, which would stop it at its
+    /// limit, goes with the agent, and `ssh` lives in a process group of its own.
     static func request(
         server: SSHServer,
         keyFile: URL,
         knownHosts: URL,
         command: String,
-        askpass: URL? = nil
+        askpass: URL? = nil,
+        timeout: Duration = commandLimit,
+        runLabel: String? = nil
     ) -> ProcessRequest {
         // Quoted: `ssh` splits an option's value on spaces, and the data folder has one.
         let hosts = "\"\(knownHosts.path(percentEncoded: false))\""
@@ -389,6 +412,7 @@ package struct SSHConnectionRunner: Sendable {
             environment[SSHAskpass.programVariable] = FilePaths.plainPath(of: askpass)
             environment[SSHAskpass.requireVariable] = "force"
         }
+        environment[DrakkarEnvironment.automationRun] = runLabel
         var request = ProcessRequest(
             executable: "/usr/bin/ssh",
             arguments: [
@@ -409,7 +433,7 @@ package struct SSHConnectionRunner: Sendable {
                     "--", server.host, command,
                 ],
             environment: environment,
-            timeout: commandLimit
+            timeout: timeout
         )
         request.inheritsEnvironment = false
         request.stopsProcessGroup = true
@@ -427,19 +451,42 @@ package struct SSHConnectionRunner: Sendable {
         return MCPToolResult(text: text)
     }
 
+    /// Returns the most time an agent may give a command, when it drops a tool call silent for `agentIdleLimit`.
+    static func maxCommandLimit(agentIdleLimit: Duration) -> Duration {
+        agentIdleLimit - stopMargin
+    }
+
     /// Returns the MCP server of one connection, `Drakkar mcp:ssh <connection>`: one tool, `exec`.
     ///
     /// - Parameters:
     ///   - connection: The connection's name.
     ///   - serverVersion: Drakkar's version.
+    ///   - agentIdleLimit: How long the agent waits on a tool call that sends nothing before it drops the call.
     /// - Returns: The responder to serve.
-    package func responder(connection: String, serverVersion: String) -> MCPStdioResponder {
+    package func responder(
+        connection: String,
+        serverVersion: String,
+        agentIdleLimit: Duration
+    ) -> MCPStdioResponder {
+        let standard = Self.commandLimit.components.seconds
+        let most = Int(Self.maxCommandLimit(agentIdleLimit: agentIdleLimit).components.seconds)
         let tool = MCPTool(
             name: "exec",
             description: "Run a command on \(connection) over SSH and get what it prints.",
             inputSchema: [
                 "type": "object",
-                "properties": ["command": ["type": "string", "description": "The command for the remote shell."]],
+                "properties": [
+                    "command": ["type": "string", "description": "The command for the remote shell."],
+                    "timeout_seconds": [
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": .number(Double(most)),
+                        "description": .string(
+                            "Seconds before the command is stopped: \(standard) by default, at most \(most). "
+                                + "Give more only to a command known to take long, such as a search in large logs."
+                        ),
+                    ],
+                ],
                 "required": ["command"],
             ]
         )
@@ -452,8 +499,15 @@ package struct SSHConnectionRunner: Sendable {
                 guard let command = arguments["command"]?.stringValue, !command.isEmpty else {
                     return .error("command is required.")
                 }
+                var timeout = Self.commandLimit
+                if let value = arguments["timeout_seconds"], !value.isNull {
+                    guard let seconds = value.intValue, (1...most).contains(seconds) else {
+                        return .error("timeout_seconds must be a whole number of seconds, from 1 to \(most).")
+                    }
+                    timeout = .seconds(seconds)
+                }
                 do throws(SSHExecError) {
-                    return Self.answer(to: try await exec(connection: connection, command: command))
+                    return Self.answer(to: try await exec(connection: connection, command: command, timeout: timeout))
                 } catch {
                     return .error(error.description)
                 }

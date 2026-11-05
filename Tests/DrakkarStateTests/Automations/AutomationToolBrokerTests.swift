@@ -155,7 +155,9 @@ struct AutomationToolBrokerTests {
 
         #expect(try await setup.listed(by: setup.mainAgent) == ["Mine"])
 
-        for tool in [AutomationMCPTools.automationRun, AutomationMCPTools.automationResult] {
+        for tool in [
+            AutomationMCPTools.automationRun, AutomationMCPTools.automationResult, AutomationMCPTools.automationRuns,
+        ] {
             for name in ["Theirs", "Nobody's"] {
                 let result = await setup.call(tool, ["automation": .string(name)], agent: setup.mainAgent)
                 #expect(result.isError && result.text.contains("No automation \(name)"), "\(result.text)")
@@ -377,6 +379,137 @@ struct AutomationToolBrokerTests {
         #expect(point?["group"]?.stringValue == "Prod")
         #expect(point?["solution"]?.stringValue == "Close 3306.")
         #expect(point?["detail"]?.stringValue == "Port 3306 listens on every address.")
+    }
+
+    /// Three runs of the automation of `entry` an hour apart, newest first.
+    ///
+    /// The oldest failed and reported a plan.
+    private func threeRuns(of entry: AutomationEntry, in setup: Setup) throws -> [AutomationRun] {
+        let id = try #require(entry.automation?.id)
+        let now = Date()
+        let oldest = AutomationRun(
+            id: UUID(),
+            automationID: id,
+            status: .failed,
+            startedAt: now.addingTimeInterval(-7200),
+            finishedAt: now.addingTimeInterval(-7100),
+            permissionDenials: ["logs.search"],
+            reason: "It fell over.",
+            summary: "report in Inbox"
+        )
+        let middle = AutomationRun(
+            id: UUID(),
+            automationID: id,
+            status: .nothingToDo,
+            startedAt: now.addingTimeInterval(-3600),
+            finishedAt: now.addingTimeInterval(-3500)
+        )
+        let newest = AutomationRun(id: UUID(), automationID: id, status: .done, startedAt: now, finishedAt: now)
+        for run in [middle, newest, oldest] { try setup.fixture.runs.write(run) }
+        let points = [
+            InboxPlanPoint(title: "MySQL is open", group: "Prod", severity: .urgent),
+            InboxPlanPoint(title: "Disk is full", group: "Prod", severity: .normal),
+        ]
+        setup.fixture.inbox.add(
+            InboxItem(
+                id: UUID(),
+                automationID: id,
+                automationName: entry.displayName,
+                runID: oldest.id,
+                createdAt: oldest.startedAt,
+                title: "2 problems",
+                kind: .report(plan: points, startedTasks: [])
+            )
+        )
+        return [newest, middle, oldest]
+    }
+
+    @Test("automation_runs lists the runs newest first with their plan's size, as many as `limit` asks")
+    func runsList() async throws {
+        let setup = try await setup()
+        let entry = try await setup.fixture.create("Morning logs", projectPath: setup.root)
+        let runs = try threeRuns(of: entry, in: setup)
+
+        let all = await setup.call(
+            AutomationMCPTools.automationRuns,
+            ["automation": "Morning logs"],
+            agent: setup.mainAgent
+        )
+        let listed = try #require(try json(all)["runs"]?.arrayValue)
+        #expect(listed.compactMap { $0["id"]?.stringValue } == runs.map { $0.id.uuidString.lowercased() })
+        #expect(listed.map { $0["status"]?.stringValue } == ["done", "nothing_to_do", "failed"])
+        #expect(listed.map { $0["plan_points"]?.intValue } == [0, 0, 2])
+        let oldest = listed[2]
+        #expect(oldest["reason"]?.stringValue == "It fell over.")
+        #expect(oldest["summary"]?.stringValue == "report in Inbox")
+        #expect(oldest["started_at"] != nil && oldest["finished_at"] != nil)
+        #expect(oldest["result"] == nil && oldest["plan"] == nil)
+
+        let two = await setup.call(
+            AutomationMCPTools.automationRuns,
+            ["automation": "Morning logs", "limit": 2],
+            agent: setup.mainAgent
+        )
+        let newest = try #require(try json(two)["runs"]?.arrayValue)
+        #expect(newest.compactMap { $0["id"]?.stringValue } == runs.prefix(2).map { $0.id.uuidString.lowercased() })
+
+        for limit: JSONValue in [0, 101, "2", 1.5] {
+            let bad = await setup.call(
+                AutomationMCPTools.automationRuns,
+                ["automation": "Morning logs", "limit": limit],
+                agent: setup.mainAgent
+            )
+            #expect(bad.isError && bad.text.contains("`limit`"), "\(limit): \(bad.text)")
+        }
+    }
+
+    @Test("automation_result with `run` reads that run with its plan; without it, the last run as before")
+    func resultOfRun() async throws {
+        let setup = try await setup()
+        let entry = try await setup.fixture.create("Morning logs", projectPath: setup.root)
+        let runs = try threeRuns(of: entry, in: setup)
+        let oldest = runs[2]
+
+        for id in [oldest.id.uuidString.lowercased(), oldest.id.uuidString.uppercased()] {
+            let read = await setup.call(
+                AutomationMCPTools.automationResult,
+                ["automation": "Morning logs", "run": .string(id)],
+                agent: setup.mainAgent
+            )
+            #expect(!read.isError, "\(read.text)")
+            let answer = try json(read)
+            #expect(answer["last_run"] == nil)
+            let run = try #require(answer["run"])
+            #expect(run["status"]?.stringValue == "failed" && run["reason"]?.stringValue == "It fell over.")
+            #expect(run["summary"]?.stringValue == "report in Inbox")
+            #expect(run["tools_refused"] == ["logs.search"])
+            let plan = try #require(run["plan"]?.arrayValue)
+            #expect(plan.map { $0["title"]?.stringValue } == ["MySQL is open", "Disk is full"])
+        }
+
+        let other = try await setup.fixture.create("Evening logs", projectPath: setup.root)
+        let foreign = try #require(try threeRuns(of: other, in: setup).first)
+        let unknown = UUID().uuidString.lowercased()
+        for id in [foreign.id.uuidString.lowercased(), unknown, "last"] {
+            let refused = await setup.call(
+                AutomationMCPTools.automationResult,
+                ["automation": "Morning logs", "run": .string(id)],
+                agent: setup.mainAgent
+            )
+            #expect(refused.isError, "\(id): \(refused.text)")
+            #expect(refused.text.contains("no run \(id) of \(entry.slug)"), "\(refused.text)")
+        }
+
+        let last = await setup.call(
+            AutomationMCPTools.automationResult,
+            ["automation": "Morning logs"],
+            agent: setup.mainAgent
+        )
+        let answer = try json(last)
+        #expect(answer["run"] == nil && answer["runs"]?.intValue == 3)
+        let newest = try #require(answer["last_run"])
+        #expect(newest["status"]?.stringValue == "done" && newest["plan"] == nil)
+        #expect(newest["id"] == nil)
     }
 
     @Test("A project's agent proposes a connection: it waits for Allow, nothing runs, and Allow makes it work")
