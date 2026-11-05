@@ -44,6 +44,30 @@ struct WorktreeManagerTests {
         )
     }
 
+    @Test("A post-checkout hook that fails takes back the worktree and branch git made, and the name is free again")
+    func hookRefusesSingle() async throws {
+        let project = try await project()
+        // git makes the worktree, then fails with the hook.
+        let hook = project.url.appending(path: ".git/hooks/post-checkout")
+        try Data("#!/bin/sh\necho refused >&2\nexit 1\n".utf8).write(to: hook)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: hook.path(percentEncoded: false)
+        )
+        var options = WorkspaceOptions()
+        options.name = "refused"
+        options.branch = "feature/refused"
+        await #expect(throws: (any Error).self) { try await create(options, in: project) }
+        #expect(try await TempRepository.client.worktrees(in: project.url).count == 1)
+        #expect(try await !TempRepository.client.branchExists("feature/refused", in: project.url))
+        let folder = project.layout.workspacesFolder(project: project.url).appending(path: "refused")
+        #expect(!FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)))
+
+        try FileManager.default.removeItem(at: hook)
+        let created = try await create(options, in: project)
+        #expect(created.workspace.name == "refused")
+    }
+
     // MARK: - Names and layout
 
     @Test("Next free name waits for a worktree being added: git cannot list one it has not finished")

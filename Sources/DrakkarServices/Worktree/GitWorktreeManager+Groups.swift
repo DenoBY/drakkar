@@ -305,7 +305,7 @@ extension GitWorktreeManager {
     }
 
     /// True when git lists a worktree of `project` at `path` on `branch`: one a refused `worktree add` made.
-    private func holdsWorktree(at path: URL, on branch: String, in project: URL) async -> Bool {
+    func holdsWorktree(at path: URL, on branch: String, in project: URL) async -> Bool {
         guard let listed = try? await git.worktrees(in: project) else { return false }
         // git prints `/private/var` where the path may say `/var`.
         let key = WorktreeGroupPath.key(path.resolvingSymlinksInPath())

@@ -163,7 +163,16 @@ package struct GitWorktreeManager: WorktreeManager {
         marker.paneID = options.paneID
         marker.sessionID = options.sessionID
         marker.ports = await allocatePorts(for: [project], layout: layout)
-        try await addWorktree(at: path, project: project, marker: marker)
+        do {
+            try await addWorktree(at: path, project: project, marker: marker)
+        } catch {
+            // git may refuse after making the worktree, as when a post-checkout hook fails: it goes back too.
+            // What can't be taken back stays an ordinary worktree, which the project's next refresh lists.
+            if await holdsWorktree(at: path, on: branch, in: project) {
+                _ = await rollBack([(project, path)], branch: branch, folder: path)
+            }
+            throw error
+        }
         return (Workspace(name: name, path: path, branch: branch, isMain: false), marker.ports)
     }
 

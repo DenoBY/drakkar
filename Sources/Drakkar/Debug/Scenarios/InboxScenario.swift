@@ -667,6 +667,7 @@ enum InboxScenario {
     private static func refusedAtItsCard(_ run: InboxRun) async throws {
         let (s, window) = (run.s, run.window)
         let title = "Currency rate asked for on every invoice"
+        let workspaces = run.project.workspaces.count
         let hook = try await s.prepare("billing gets a post-checkout hook that fails") {
             let hooks = URL(
                 filePath: try await s.disk.git(
@@ -696,8 +697,8 @@ enum InboxScenario {
             let line = UIProbe.subtree(card).first { $0 is InboxRefusalLine }
             let shown = try s.found(line, "the refusal on the card")
             try s.check(UIProbe.isOnScreen(shown), "the refusal on screen", got: "out of sight")
-            // git keeps the worktree its hook refused and the project's next refresh lists it, so counting the rows
-            // would depend on when that comes. Until a refused worktree is taken back, the point is what can be told.
+            let count = run.project.workspaces.count
+            try s.check(count == workspaces, "no workspace made", got: "\(count)")
             let point = run.inbox.selectedItem?.planPoints.first { $0.title == title }
             try s.check(point != nil && point?.taken == nil, "the point free", got: "\(String(describing: point))")
             _ = try s.ui.button("Start agent", in: window, inside: card)
