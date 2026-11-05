@@ -70,6 +70,12 @@ extension ProjectStore {
         activate(tab)
     }
 
+    /// Shows the Sessions mode with session `id` selected and in view, whatever the filters left.
+    func showSession(_ id: String) {
+        sessionToShow = id
+        show(.sessions)
+    }
+
     /// Continues or forks a session in a new agent tab, in the folder it ran in.
     ///
     /// A session of a workspace whose tab is open joins that tab as a split, since a workspace has

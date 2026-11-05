@@ -806,7 +806,10 @@ final class FakeSessions: SessionStore, Sendable {
     let summaries = Mutex<[SessionSummary]>([])
 
     func sessions(in scope: SessionScope) async -> [SessionSummary] { summaries.withLock { $0 } }
-    func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> { AsyncStream { _ in } }
+    func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
+        let current = summaries.withLock { $0 }
+        return AsyncStream { $0.yield(current) }
+    }
     func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { [] }
     func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
         AsyncThrowingStream { _ in }

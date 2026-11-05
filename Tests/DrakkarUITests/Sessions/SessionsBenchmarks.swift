@@ -92,7 +92,7 @@ struct SessionsBenchmarks {
     )
 
     /// Writes `count` two-message sessions of the project's root to the sandbox's `projects` folder.
-    private static func write(_ count: Int, of project: BenchProject) throws {
+    static func write(_ count: Int, of project: BenchProject) throws {
         var path = project.root.path(percentEncoded: false)
         if path.count > 1, path.hasSuffix("/") { path.removeLast() }
         let folder = project.homes.claude.projects.appending(

@@ -125,6 +125,26 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
             place != .backlog
         }
 
+        /// Where the link of a point an agent took leads.
+        package enum Link: Sendable, Hashable {
+            case workspace
+            case session
+        }
+
+        /// The link this point shows, `nil` for none: a merged workspace's point, or a point of the backlog.
+        ///
+        /// - Parameter hasLivePane: True while a pane still has the point's agent.
+        /// - Returns: A workspace leads to itself, but once its agent finished and its pane closed all that is left
+        ///   to see is the session.
+        package func link(hasLivePane: Bool) -> Link? {
+            if isMerged { return nil }
+            switch place {
+            case .backlog: return nil
+            case .mainCheckout: return .session
+            case .workspace: return status == .finished && !hasLivePane ? .session : .workspace
+            }
+        }
+
         /// True for a point whose agent is in pane `pane`, or on session `old` when it is not `nil`: it follows
         /// ``BacklogEvent/sessionMoved(pane:from:to:)``.
         func followsSession(pane: UUID, from old: String?) -> Bool {

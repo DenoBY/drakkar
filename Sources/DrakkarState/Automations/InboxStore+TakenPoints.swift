@@ -32,8 +32,7 @@ extension InboxStore {
         var workspace: WorkspaceModel?
         if let folder {
             // Not listed: the project is still reading them, or the disk says it went (``reconcileTakenPoints()``).
-            let key = PathKey.normalized(folder)
-            workspace = project.workspace(at: folder) ?? project.copies.first { PathKey.normalized($0.path) == key }
+            workspace = project.workspaceOrCopy(at: folder)
             guard let workspace else { return taken }
             if workspace.isMerged {
                 followed.isMerged = true
@@ -55,6 +54,17 @@ extension InboxStore {
         let key = PathKey.normalized(folder)
         if app.trash.keepsWorkspace(at: key) { return true }
         return root.map { app.stores(at: $0).contains { $0.finishingByUser.contains(key) } } ?? false
+    }
+
+    /// The pane that has the agent of `taken` now, `nil` when none does or its project is not open.
+    func livePane(of taken: InboxPlanPoint.Taken) -> PaneModel? {
+        guard let path = taken.projectPath,
+            let project = app?.project(at: URL(filePath: path, directoryHint: .isDirectory)), !project.isClosed
+        else { return nil }
+        let workspace = taken.workspacePath.flatMap {
+            project.workspaceOrCopy(at: URL(filePath: $0, directoryHint: .isDirectory))
+        }
+        return agentPane(of: taken, in: workspace, of: project)
     }
 
     /// The agent's pane: the one the point names, or the first agent of its workspace for a point that names none yet.
@@ -95,6 +105,14 @@ extension InboxStore {
             if waitsToStart || project.runningSetup(at: workspace.path) != nil { return taken }
         }
         return taken.status == .finished ? taken : nil
+    }
+}
+
+extension ProjectStore {
+    /// The workspace at `folder`, or a copy listed under another workspace.
+    fileprivate func workspaceOrCopy(at folder: URL) -> WorkspaceModel? {
+        let key = PathKey.normalized(folder)
+        return workspace(at: folder) ?? copies.first { PathKey.normalized($0.path) == key }
     }
 }
 

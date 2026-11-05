@@ -17,7 +17,7 @@ struct InboxProblemCardTests {
         func notATask(_ item: InboxItem) {}
         func runAgain(_ item: InboxItem) {}
         func openWorkspace(of item: InboxItem) {}
-        func openWorkspace(of item: InboxItem, point: Int) {}
+        func goToAgent(of item: InboxItem, point: Int) {}
         func add(_ item: InboxItem, point: Int, from button: NSView) {}
         func start(_ item: InboxItem, point: Int, from button: NSView) { started.append(point) }
         func undoAdd(_ item: InboxItem, point: Int) {}

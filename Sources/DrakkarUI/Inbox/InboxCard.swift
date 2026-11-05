@@ -12,7 +12,7 @@ protocol InboxCardActions: AnyObject {
     func notATask(_ item: InboxItem)
     func runAgain(_ item: InboxItem)
     func openWorkspace(of item: InboxItem)
-    func openWorkspace(of item: InboxItem, point: Int)
+    func goToAgent(of item: InboxItem, point: Int)
     func add(_ item: InboxItem, point: Int, from button: NSView)
     func start(_ item: InboxItem, point: Int, from button: NSView)
     func undoAdd(_ item: InboxItem, point: Int)
@@ -217,7 +217,7 @@ package final class InboxCardView: FlippedView {
             actions?.start(item, point: index, from: card.startButton)
         }
         card.onUndo = { [weak self] in self?.actions?.undoAdd(item, point: index) }
-        card.onGo = { [weak self] in self?.actions?.openWorkspace(of: item, point: index) }
+        card.onGo = { [weak self] in self?.actions?.goToAgent(of: item, point: index) }
         card.onDetails = { [weak self, weak card] in
             guard let self, let card, let analysis = point.analysis else { return }
             toggleDetail(of: index, analysis: analysis, in: card)
@@ -257,7 +257,7 @@ package final class InboxCardView: FlippedView {
                 actions?.start(item, point: index, from: row.startButton)
             }
             row.onUndo = { [weak self] in self?.actions?.undoAdd(item, point: index) }
-            row.onGo = { [weak self] in self?.actions?.openWorkspace(of: item, point: index) }
+            row.onGo = { [weak self] in self?.actions?.goToAgent(of: item, point: index) }
             return row
         }
         addBox(rows, header: "Plan")

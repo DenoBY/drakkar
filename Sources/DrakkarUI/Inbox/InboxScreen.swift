@@ -274,8 +274,8 @@ final class InboxScreen: FlippedView, InboxCardActions {
         store.inbox.openWorkspace(ofItem: item.id)
     }
 
-    func openWorkspace(of item: InboxItem, point: Int) {
-        store.inbox.openWorkspace(ofItem: item.id, point: point)
+    func goToAgent(of item: InboxItem, point: Int) {
+        take(item, point: point) { try await self.store.inbox.goToAgent(ofItem: item.id, point: point) }
     }
 
     func add(_ item: InboxItem, point: Int, from button: NSView) {

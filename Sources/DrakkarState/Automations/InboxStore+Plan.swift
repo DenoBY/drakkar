@@ -221,25 +221,95 @@ extension InboxStore {
         openWorkspace(atPath: path, projectPath: root)
     }
 
-    /// `Go to workspace` of a point an agent took.
-    package func openWorkspace(ofItem id: UUID, point index: Int) {
-        guard let item = item(id), let taken = try? point(index, of: item).taken, let path = taken.workspacePath,
-            let root = taken.projectPath
-        else { return }
-        openWorkspace(atPath: path, projectPath: root)
-    }
-
     private func openWorkspace(atPath path: String, projectPath root: String) {
         let rootURL = URL(filePath: root, directoryHint: .isDirectory)
         guard let app, let store = app.project(at: rootURL) else { return }
-        for project in app.projects { project.closeInbox() }
-        app.select(store)
+        bringForward(store)
         store.mode = .workspaces
         if let workspace = store.workspace(at: URL(filePath: path, directoryHint: .isDirectory)),
             let tab = store.tab(for: workspace)
         {
             store.activate(tab)
         }
+    }
+
+    /// The link `taken` shows now, `nil` for none.
+    package func link(of taken: InboxPlanPoint.Taken) -> InboxPlanPoint.Taken.Link? {
+        taken.link(hasLivePane: livePane(of: taken) != nil)
+    }
+
+    /// `Go to workspace` and `Go to session` of a point an agent took: the pane that has its agent, else where
+    /// ``link(of:)`` leads with no pane.
+    ///
+    /// A closed project opens first, and may bring the pane back. Nothing is shown until it is sure what: a refusal
+    /// stands at the point, in the Inbox.
+    ///
+    /// - Parameters:
+    ///   - id: The report.
+    ///   - index: The point of its plan.
+    /// - Throws: `InboxActionError`; `.refused` when the folder or the session is not there.
+    package func goToAgent(ofItem id: UUID, point index: Int) async throws(InboxActionError) {
+        guard let item = item(id), let app else { throw .noSuchPoint }
+        guard let taken = try point(index, of: item).taken, link(of: taken) != nil else { return }
+        guard let path = taken.projectPath else { throw .refused(reason: "This point doesn't say where it went.") }
+        let root = URL(filePath: path, directoryHint: .isDirectory)
+        // `open` would make a project of a folder that isn't there.
+        guard app.folderExists(root) else { throw folderAway(of: taken.project, at: path) }
+        try await takingPoint(index, of: id) { () async throws(InboxActionError) in
+            let store = await app.open(root, focus: false)
+            // Re-check after await: the project may have closed, and the point moved to another session.
+            guard !store.isClosed else { return }
+            let now = self.item(id).flatMap { try? point(index, of: $0).taken } ?? taken
+            if let pane = livePane(of: now), let tab = store.tab(of: pane) {
+                bringForward(store)
+                tab.focusedPaneID = pane.id
+                store.activate(tab)
+            } else if now.link(hasLivePane: false) == .session {
+                try await showSession(of: now, in: store)
+            } else {
+                try showWorkspace(of: now, in: store)
+            }
+        }
+    }
+
+    private func showSession(of taken: InboxPlanPoint.Taken, in store: ProjectStore) async throws(InboxActionError) {
+        guard let session = taken.sessionID else { throw .refused(reason: "This agent's session isn't known.") }
+        // The list holds what this lists; a session it won't hold would leave another row looking selected.
+        let sessions = await store.services.sessions.sessions(in: store.sessionScope)
+        guard sessions.contains(where: { $0.id == session }) else {
+            throw .refused(reason: "The transcript of this agent's session is gone.")
+        }
+        // Re-check after await: the project may have closed.
+        guard !store.isClosed else { return }
+        bringForward(store)
+        store.showSession(session)
+    }
+
+    private func showWorkspace(of taken: InboxPlanPoint.Taken, in store: ProjectStore) throws(InboxActionError) {
+        var workspace: WorkspaceModel?
+        if let path = taken.workspacePath {
+            let folder = URL(filePath: path, directoryHint: .isDirectory)
+            guard app?.folderExists(folder) == true else {
+                throw folderAway(of: taken.workspace ?? folder.lastPathComponent, at: path)
+            }
+            workspace = store.workspace(at: folder)
+        }
+        bringForward(store)
+        if let tab = workspace.flatMap(store.tab(for:)) {
+            store.activate(tab)
+        } else {
+            store.show(.workspaces)
+        }
+    }
+
+    private func bringForward(_ store: ProjectStore) {
+        guard let app else { return }
+        for project in app.projects { project.closeInbox() }
+        app.select(store)
+    }
+
+    private func folderAway(of name: String, at path: String) -> InboxActionError {
+        .refused(reason: "The folder of \(name) isn't there: \(path). If it's on a disk, connect it and try again.")
     }
 }
 

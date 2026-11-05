@@ -60,6 +60,32 @@ package nonisolated struct SessionFilter: Sendable, Hashable {
     package var narrows: Bool {
         !query.isEmpty || branch != .all || liveOnly || favouritesOnly
     }
+
+    /// True when the lowercased text `query` is in the title or the branch of `row`.
+    fileprivate static func text(_ query: String, matches row: SessionRow) -> Bool {
+        query.isEmpty || row.summary.title.lowercased().contains(query) || row.branch.lowercased().contains(query)
+    }
+
+    fileprivate func branchMatches(_ row: SessionRow) -> Bool {
+        switch branch {
+        case .all: true
+        case .workspaces: row.place.isWorkspace
+        // The project's checkout changes branches; the branch a session recorded tells
+        // which one it ran on, its folder does not.
+        case .branch(let name): row.summary.branch == name
+        }
+    }
+
+    /// This filter without what hides `row`; what leaves it in the list stays as the user set it.
+    package func showing(_ row: SessionRow) -> SessionFilter {
+        var shown = self
+        if !Self.text(query.lowercased(), matches: row) { shown.text = "" }
+        if !branchMatches(row) { shown.branch = .all }
+        if !row.liveness.isLive { shown.liveOnly = false }
+        if !row.isFavourite { shown.favouritesOnly = false }
+        if row.summary.isHeadless { shown.showsSDK = true }
+        return shown
+    }
 }
 
 /// Where a session ran, from its working directory.
@@ -194,19 +220,8 @@ package nonisolated struct SessionListing: Sendable, Hashable {
         let pool = sorted.filter { filter.showsSDK || !$0.summary.isHeadless }
         let query = filter.query.lowercased()
         let listed = pool.filter { row in
-            let matchesText =
-                query.isEmpty || row.summary.title.lowercased().contains(query)
-                || row.branch.lowercased().contains(query)
-            let matchesBranch =
-                switch filter.branch {
-                case .all: true
-                case .workspaces: row.place.isWorkspace
-                // The project's checkout changes branches; the branch a session recorded tells
-                // which one it ran on, its folder does not.
-                case .branch(let name): row.summary.branch == name
-                }
-            return matchesText && matchesBranch && (!filter.liveOnly || row.liveness.isLive)
-                && (!filter.favouritesOnly || row.isFavourite)
+            SessionFilter.text(query, matches: row) && filter.branchMatches(row)
+                && (!filter.liveOnly || row.liveness.isLive) && (!filter.favouritesOnly || row.isFavourite)
         }
         branches = Self.branches(of: pool)
         favourites = pool.count(where: \.isFavourite)

@@ -10,14 +10,14 @@ private typealias Taken = InboxPlanPoint.Taken
 
 /// A report's only point and the agent `Start agent` put on it, with what a test drives that agent by.
 @MainActor
-private struct PointAgent {
+struct PointAgent {
     let inbox: InboxStore
     let app: AppStore
     let report: UUID
     let project: ProjectStore
     let pane: PaneModel
 
-    var taken: Taken? { inbox.item(report)?.planPoints.first?.taken }
+    var taken: InboxPlanPoint.Taken? { inbox.item(report)?.planPoints.first?.taken }
     var tab: TabModel? { project.tab(of: pane) }
 
     /// Plays a hook of the agent; on its point's session unless told another.
@@ -69,7 +69,7 @@ private struct PointAgent {
     }
 
     /// Waits for what the app's own calls make of the point; the test follows nothing itself.
-    func arrives(at status: Taken.Status) async -> Bool {
+    func arrives(at status: InboxPlanPoint.Taken.Status) async -> Bool {
         await eventually { taken?.status == status }
     }
 
@@ -79,7 +79,7 @@ private struct PointAgent {
     }
 
     /// The status once the point followed, for what must stay as it is: nothing else would make that show.
-    func followedStatus() -> Taken.Status? {
+    func followedStatus() -> InboxPlanPoint.Taken.Status? {
         inbox.followTakenPoints()
         return taken?.status
     }
@@ -105,7 +105,7 @@ private func folderWithSetup() throws -> URL {
 }
 
 @MainActor
-private func report(_ fixture: AutomationsFixture, points: [String] = ["Fix the 500"]) async throws -> UUID {
+func report(_ fixture: AutomationsFixture, points: [String] = ["Fix the 500"]) async throws -> UUID {
     _ = await fixture.harness.open()
     fixture.inbox.screenOpened()
     let item = try fixture.item(
@@ -118,7 +118,7 @@ private func report(_ fixture: AutomationsFixture, points: [String] = ["Fix the 
 
 /// An agent started on a new report's point, its program found and its pane named by the point.
 @MainActor
-private func agent(
+func agent(
     in place: InboxStartPlace,
     _ fixture: AutomationsFixture,
     waitsForCommand: Bool = true

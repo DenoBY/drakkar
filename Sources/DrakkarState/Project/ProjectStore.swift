@@ -61,6 +61,8 @@ package final class ProjectStore: Identifiable {
     /// The Branch filter All N sessions… of the row menu asked for; the Sessions mode takes it when
     /// it comes on screen.
     @ObservationIgnored var sessionsBranchRequest: SessionBranchFilter?
+    /// The session ``showSession(_:)`` asked for; the Sessions mode takes it once its list holds it.
+    var sessionToShow: String?
     /// The copy and file the Review mode shows, saved for the next launch; Review keeps it current.
     package internal(set) var reviewPosition: ReviewPosition?
     /// Width the user dragged the Backlog's task card to, saved with the project; `nil` for the default.
