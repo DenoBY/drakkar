@@ -65,6 +65,8 @@ package final class SettingsModel {
     var keymapQuery = ""
     /// The dropdown that is open, by row id.
     package var openMenu: String?
+    /// The window the pages are in.
+    @ObservationIgnored weak var window: NSWindow?
     /// The command waiting for its new shortcut.
     package var recording: String? {
         get { keyRecording.command }

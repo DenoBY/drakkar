@@ -30,6 +30,14 @@ struct TreeNavigationTests {
         TreeNavigation.step(key, from: cursor, in: nodes(collapsed: collapsed))
     }
 
+    @Test("↵ opens and closes a folder, does nothing on a file or without a cursor")
+    func enter() {
+        #expect(step(.enter, 1) == .collapse(1))
+        #expect(step(.enter, 1, collapsed: ["app/Domains/Ai/Billing"]) == .expand(1))
+        #expect(step(.enter, 2) == nil)
+        #expect(step(.enter, nil) == nil)
+    }
+
     @Test("↑ and ↓ go to the row above and below, files and folders alike, and stop at the ends")
     func upAndDown() {
         #expect(step(.down, 3) == .move(to: 4))

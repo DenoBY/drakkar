@@ -62,7 +62,7 @@ final class FlowsPageUI {
 
     /// Ends typing in a field or the editor, which saves it before what comes next.
     func endEditing() {
-        NSApp.keyWindow?.makeFirstResponder(nil)
+        model.window?.makeFirstResponder(nil)
     }
 
     // MARK: - Lines

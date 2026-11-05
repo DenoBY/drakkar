@@ -90,6 +90,7 @@ extension FlowsPageState {
     /// Whether `node` is lit in the tree of `flow`: the selected row, or a collapsed row with the selected one under
     /// it.
     package func isLit(_ node: FlowTreeNode, in flow: String) -> Bool {
+        if let folderCursor { return node.id == folderCursor }
         guard let selection else { return false }
         return node.selection == selection || (node.holds(selection.key) && !isExpanded(node, in: flow))
     }
@@ -97,9 +98,9 @@ extension FlowsPageState {
     /// The row ⌫ deletes in the tree of `flow`: the one selected, unless a collapsed row above it is lit in its place.
     ///
     /// That row deletes nothing: a folder has no Delete, and a skill, role or set would take more than the row shown;
-    /// `Delete` in its menu does it.
+    /// `Delete` in its menu does it. So does a folder the arrows stand on.
     package func rowToDelete(among tree: [FlowTreeNode], in flow: String) -> FlowSelection? {
-        guard let selection else { return nil }
+        guard let selection, folderCursor == nil else { return nil }
         let isStoodInFor = tree.flatMap(\.flattened).contains { $0.holds(selection.key) && !isExpanded($0, in: flow) }
         return isStoodInFor ? nil : selection
     }
@@ -109,9 +110,19 @@ extension FlowsPageState {
     /// That is the row selected, or on a skill's row a file of that skill. A folder has nothing to show, so what shows
     /// stays too.
     package func selectForMenu(_ node: FlowTreeNode) {
+        if node.id != folderCursor { folderCursor = nil }
         guard let row = node.selection, row != selection else { return }
         if case .line(let line) = row, case .file(line, _) = selection { return }
         select(row)
+    }
+
+    /// Goes to `node` as a click does, except that a folder only takes the light: a click there collapses it.
+    package func move(to node: FlowTreeNode) {
+        if let selection = node.selection {
+            select(selection)
+        } else {
+            folderCursor = node.id
+        }
     }
 
     /// Keeps the selected row in sight wherever it goes in `flow`, as when the Set field moves it into a collapsed set.

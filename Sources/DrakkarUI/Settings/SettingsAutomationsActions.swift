@@ -67,7 +67,7 @@ final class AutomationsPageUI {
 
     /// Ends typing in a field or the editor, which saves it before what comes next.
     func endEditing() {
-        NSApp.keyWindow?.makeFirstResponder(nil)
+        model.window?.makeFirstResponder(nil)
     }
 
     /// Runs a change in turn; what it throws shows in the panel's head.

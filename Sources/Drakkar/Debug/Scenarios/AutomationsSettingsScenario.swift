@@ -7,7 +7,7 @@ import Foundation
 
 /// Settings › Automations on the real background program with the fake agent: + Add, a name that can't be saved and
 /// one that can, the tick, Run now with its live output and Stop all, a finished run in Runs; the tree: New file with
-/// a taken name, a file in a folder shown alone, a folder that collapses with the file still shown,
+/// a taken name, a file in a folder shown alone, a folder that collapses with the file still shown, the arrows and ↵,
 /// Run now from a row's menu with the file still shown, a skill's form and its file; a field of General; a file changed from outside waits for Allow with its tick inactive; the prompt in
 /// Split, Preview and Editor; a long prompt of wrapped lines keeps still as it scrolls; the mode; the servers asked
 /// only on entering Tools; Delete and its Undo; with a project open, a run's report opens in the Inbox or Archive, a
@@ -24,6 +24,8 @@ enum AutomationsSettingsScenario {
     static let dataFolder = "data"
     static let dataFile = "data/known.md"
     static let folderFile = "data/plan.md"
+    /// What a finished run leaves in its folder, the row between the two above.
+    static let lastRunFile = "data/last-run.txt"
     static let newSkill = "new-skill"
     static let reportTitle = "Morning logs: two errors"
     static let waits = "waits for Allow"
@@ -42,6 +44,8 @@ enum AutomationsSettingsScenario {
             "Sources/DrakkarUI/Settings/SettingsAutomationGeneral.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationFiles.swift",
             "Sources/DrakkarUI/Settings/SettingsTreeNameRow.swift",
+            "Sources/DrakkarUI/Settings/SettingsTreeKeys.swift",
+            "Sources/DrakkarState/TreeNavigation.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowEditor.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowPreview.swift",
             "Sources/Drakkar/Debug/Scenarios/SettingsEditorProbes.swift",
@@ -100,6 +104,7 @@ enum AutomationsSettingsScenario {
         try await runToTheEnd(s, settings: settings)
         try await nameFile(s, settings: settings, folder: folder)
         try await walkTree(s, settings: settings)
+        try await walkTreeByKeys(s, settings: settings)
         try await runNowFromMenu(s, settings: settings)
         try await skillFormAndFile(s, settings: settings)
         try await clickAutomation(s, settings: settings)
@@ -403,6 +408,77 @@ enum AutomationsSettingsScenario {
         } expect: {
             try s.requireRow(dataFile, isLit: true, in: settings)
             try s.requireRow(dataFolder, isLit: false, in: settings)
+        }
+    }
+
+    /// The arrows go along the rows and show what they reach; a folder only takes the light, and ↵ folds it. In the
+    /// editor the keys are the editor's, and a click on a row brings them back.
+    private static func walkTreeByKeys(_ s: ScenarioContext, settings: NSWindow) async throws {
+        try await s.step("Press ↑ on \(dataFile)") {
+            s.user.postKey(String(Arrow.up), [], in: settings)
+        } expect: {
+            try s.requireRow(dataFolder, isLit: true, in: settings)
+            try s.requireRow(dataFile, isLit: false, in: settings)
+            _ = try s.ui.editorText(in: settings)
+        }
+
+        try await s.step("Press ↵ on the folder \(dataFolder)") {
+            s.user.postKey("\r", [], in: settings)
+        } expect: {
+            try s.requireNoRow(dataFile, in: settings)
+            try s.requireRow(dataFolder, isLit: true, in: settings)
+            _ = try s.ui.editorText(in: settings)
+        }
+
+        try await s.step("Press → on the collapsed folder") {
+            s.user.postKey(String(Arrow.right), [], in: settings)
+        } expect: {
+            try s.requireRow(dataFile, isLit: false, in: settings)
+            try s.requireRow(dataFolder, isLit: true, in: settings)
+        }
+
+        try await s.step("Press → on the expanded folder") {
+            s.user.postKey(String(Arrow.right), [], in: settings)
+        } expect: {
+            try s.requireRow(dataFile, isLit: true, in: settings)
+            try s.requireRow(dataFolder, isLit: false, in: settings)
+        }
+
+        try await s.step("Press ↓ to \(lastRunFile)") {
+            s.user.postKey(String(Arrow.down), [], in: settings)
+        } expect: {
+            try s.requireRow(lastRunFile, isLit: true, in: settings)
+        }
+
+        try await s.step("Press ← to its folder") {
+            s.user.postKey(String(Arrow.left), [], in: settings)
+        } expect: {
+            try s.requireRow(dataFolder, isLit: true, in: settings)
+            try s.requireRow(lastRunFile, isLit: false, in: settings)
+        }
+
+        try await s.step("Click into the editor and press ↓") {
+            settings.makeFirstResponder(try s.ui.editorText(in: settings))
+            s.user.postKey(String(Arrow.down), [], in: settings)
+        } expect: {
+            try s.requireRow(dataFolder, isLit: true, in: settings)
+            // The caret moving tells that the key reached the editor, and not the tree.
+            let caret = try s.ui.editorText(in: settings).selectedRange().location
+            try s.check(caret > 0, "the caret moved down the text", got: "at \(caret)")
+        }
+
+        try await s.step("Click \(dataFile), then press ↓") {
+            try s.user.press(try s.ui.accessibleButton(dataFile, in: settings))
+            s.user.postKey(String(Arrow.down), [], in: settings)
+        } expect: {
+            try s.requireRow(lastRunFile, isLit: true, in: settings)
+        }
+
+        try await s.step("Press ↑ ↑ ↑ ↑ to \(name)") {
+            for _ in 0..<4 { s.user.postKey(String(Arrow.up), [], in: settings) }
+        } expect: {
+            try s.requireRow(name, isLit: true, in: settings)
+            _ = try s.ui.accessibleButton("Project", in: settings)
         }
     }
 

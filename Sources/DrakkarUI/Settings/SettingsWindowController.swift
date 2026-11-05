@@ -26,6 +26,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         )
         super.init(window: window)
         window.delegate = self
+        model.window = window
         let root = SettingsRootLayout(titleBar: titleBar, content: content, statusBar: statusBar)
         window.contentView = root
         let host = OverlayHost.of(window)

@@ -106,6 +106,9 @@ package final class FlowsPageState {
     package var flow: String?
     /// What the tree has selected; ``FlowsPage/draftID`` names a new line or set not saved yet.
     package private(set) var selection: FlowSelection?
+    /// The folder's row the arrows stand on, by ``FlowTreeNode/id``: it is lit and what shows stays, as a folder has
+    /// nothing to show. Picking any other row ends it.
+    package var folderCursor: String?
     /// The file open in the editor: the path of the skill's file selected, `SKILL.md` for its own text and for any
     /// other selection.
     package private(set) var tab = FlowFile.skillFileName
@@ -202,6 +205,7 @@ package final class FlowsPageState {
     /// skill's file opens it; any other selection leaves no file open, so an editor's address never points at a file
     /// while a line's settings show.
     package func select(_ selection: FlowSelection?) {
+        folderCursor = nil
         if let draft, selection?.line != draft.line.id {
             closedDraft = draft
             self.draft = nil

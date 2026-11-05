@@ -37,6 +37,9 @@ struct FlowTreeView: View {
                     guard let selection else { return }
                     scroller.scrollTo(selection.key)
                 }
+                .onChange(of: state.folderCursor) { _, row in
+                    if let row { scroller.scrollTo(row) }
+                }
                 .onAppear {
                     guard let selection = state.selection else { return }
                     // After the first layout, which has no rows to scroll to yet.
@@ -54,34 +57,27 @@ struct FlowTreeView: View {
         .overlay(alignment: .trailing) {
             if model.openMenu != FlowMenu.add { grip }
         }
+        .treeKeys(isActive: model.openMenu == nil && !model.isDialogShown) { key in
+            state.press(key, among: rows, in: flow.slug)
+        }
+        // The row it stood on went: collapsed under another, or gone from the flow.
+        .onChange(of: isFolderCursorGone, initial: true) { _, isGone in
+            if isGone { state.folderCursor = nil }
+        }
     }
 
-    /// The rows shown, depth first, without the rows of collapsed ones.
+    private var isFolderCursorGone: Bool {
+        guard let cursor = state.folderCursor else { return false }
+        return !rows.contains { $0.id == cursor }
+    }
+
     private var rows: [FlowTreeRowModel] {
-        var shown: [FlowTreeRowModel] = []
-        func add(_ node: FlowTreeNode, level: Int, place: FlowTreeRowModel.Place, depth: Int = 0) {
-            shown.append(FlowTreeRowModel(node: node, level: level, place: place, depth: depth, naming: renaming(node)))
-            guard !node.children.isEmpty, state.isExpanded(node, in: flow.slug) else { return }
-            let inner = node.isFolder ? depth + 1 : 0
-            let new = newFile(under: node).map {
-                FlowTreeRowModel(node: node, level: level, place: .file, depth: inner, naming: $0)
-            }
-            if node.isFolder, let new { shown.append(new) }
-            for (index, child) in node.children.enumerated() {
-                switch child.item {
-                case .file, .folder: add(child, level: level, place: .file, depth: inner)
-                case .pluginItem: add(child, level: level, place: .pluginItem)
-                case .line where node.item.isLine: add(child, level: level, place: .roleChild)
-                default: add(child, level: level + 1, place: .row)
-                }
-                // After `SKILL.md`, the first of a skill's rows.
-                if index == 0, !node.isFolder, let new { shown.append(new) }
-            }
-        }
-        for node in state.tree(of: flow, flows: model.app.flows) {
-            add(node, level: 0, place: .row)
-        }
-        return shown
+        FlowTreeRowModel.rows(
+            of: state.tree(of: flow, flows: model.app.flows),
+            isExpanded: { state.isExpanded($0, in: flow.slug) },
+            renaming: renaming,
+            newFile: newFile
+        )
     }
 
     /// The name typed for the file of `node`.
@@ -228,10 +224,76 @@ struct FlowTreeRowModel {
     var depth = 0
     /// The name typed in the row: of its file, or of a new file under `node`.
     var naming: FlowFileNaming?
+    /// How many rows it lies under, on whatever place it stands.
+    var nesting = 0
+    /// Whether it shows the rows under it.
+    var isExpanded = false
 
     var id: String {
-        if let naming, naming.path == nil { return "new/\(node.id)" }
+        if isNewName { return "new/\(node.id)" }
         return node.id
+    }
+
+    /// True for the field of a new file's name, which `node` only tells the place of.
+    var isNewName: Bool {
+        naming != nil && naming?.path == nil
+    }
+
+    /// The row as the keys of the tree see it.
+    var keyNode: TreeNode {
+        TreeNode(depth: nesting, isFolder: !node.children.isEmpty, isExpanded: isExpanded)
+    }
+
+    /// The rows shown of a tree, depth first, without the rows of collapsed ones: the one list the tree draws and its
+    /// keys walk.
+    ///
+    /// - Parameters:
+    ///   - tree: The top level of the tree.
+    ///   - isExpanded: Whether a row shows the rows under it.
+    ///   - renaming: The name typed for a row's own file.
+    ///   - newFile: The name typed for a new file right under a row.
+    /// - Returns: The rows, top to bottom.
+    static func rows(
+        of tree: [FlowTreeNode],
+        isExpanded: (FlowTreeNode) -> Bool,
+        renaming: (FlowTreeNode) -> FlowFileNaming? = { _ in nil },
+        newFile: (FlowTreeNode) -> FlowFileNaming? = { _ in nil }
+    ) -> [FlowTreeRowModel] {
+        var shown: [FlowTreeRowModel] = []
+        func add(_ node: FlowTreeNode, nesting: Int, level: Int, place: Place, depth: Int = 0) {
+            let expanded = !node.children.isEmpty && isExpanded(node)
+            shown.append(
+                FlowTreeRowModel(
+                    node: node,
+                    level: level,
+                    place: place,
+                    depth: depth,
+                    naming: renaming(node),
+                    nesting: nesting,
+                    isExpanded: expanded
+                )
+            )
+            guard expanded else { return }
+            let inner = node.isFolder ? depth + 1 : 0
+            let new = newFile(node).map {
+                FlowTreeRowModel(node: node, level: level, place: .file, depth: inner, naming: $0)
+            }
+            if node.isFolder, let new { shown.append(new) }
+            for (index, child) in node.children.enumerated() {
+                switch child.item {
+                case .file, .folder: add(child, nesting: nesting + 1, level: level, place: .file, depth: inner)
+                case .pluginItem: add(child, nesting: nesting + 1, level: level, place: .pluginItem)
+                case .line where node.item.isLine: add(child, nesting: nesting + 1, level: level, place: .roleChild)
+                default: add(child, nesting: nesting + 1, level: level + 1, place: .row)
+                }
+                // After `SKILL.md`, the first of a skill's rows.
+                if index == 0, !node.isFolder, let new { shown.append(new) }
+            }
+        }
+        for node in tree {
+            add(node, nesting: 0, level: 0, place: .row)
+        }
+        return shown
     }
 
     /// Where the row's content starts.
@@ -242,6 +304,27 @@ struct FlowTreeRowModel {
         case .roleChild: return base + FlowsSettingsMetrics.roleChildIndent
         case .pluginItem: return base + FlowsSettingsMetrics.fileIndent
         case .file: return base + FlowsSettingsMetrics.skillFileIndent + FilesMetrics.treeIndent * CGFloat(depth)
+        }
+    }
+}
+
+extension FlowsPageState {
+    /// Acts on a key of the tree, from the row lit.
+    ///
+    /// - Parameters:
+    ///   - key: The key pressed.
+    ///   - rows: The rows the tree draws, top to bottom.
+    ///   - flow: The flow they are of.
+    func press(_ key: TreeKey, among rows: [FlowTreeRowModel], in flow: String) {
+        let shown = rows.filter { !$0.isNewName }
+        let current = shown.firstIndex { isLit($0.node, in: flow) }
+        switch TreeNavigation.step(key, from: current, in: shown.map(\.keyNode)) {
+        case .move(let target):
+            move(to: shown[target].node)
+        case .expand(let row), .collapse(let row):
+            toggle(shown[row].node, in: flow)
+        case nil:
+            break
         }
     }
 }
@@ -300,7 +383,10 @@ private struct FlowTreeRow: View {
                     .padding(.trailing, FlowsSettingsMetrics.chevronGap)
             }
             if let check = node.check {
-                FlowCheckbox(check: check, waitingHelp: waitingHelp) { toggle() }
+                FlowCheckbox(check: check, waitingHelp: waitingHelp) {
+                    ui.endEditing()
+                    toggle()
+                }
                     .padding(.trailing, FlowsSettingsMetrics.iconGap)
             }
             icon.padding(.trailing, row.place == .file ? FileIcon.nameGap : FlowsSettingsMetrics.iconGap)
@@ -345,6 +431,7 @@ private struct FlowTreeRow: View {
             let isExpanded = state.isExpanded(node, in: flow.slug)
             let icon = isExpanded ? Icon.chevronDown : Icon.chevronRight
             Button {
+                ui.endEditing()
                 state.toggle(node, in: flow.slug)
             } label: {
                 SettingsIcon(data: icon.pathData)

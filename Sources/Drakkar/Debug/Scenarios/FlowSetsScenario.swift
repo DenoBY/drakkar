@@ -8,7 +8,7 @@ import Foundation
 /// Settings › Flows on the tree: Allow a check that runs a command, move it into a set, delete the set
 /// from its right-click menu and Undo; a skill's row shows its form alone and a file its text alone; edit a file of a
 /// skill and delete it with Undo; New file from a skill's menu, whose name stays in the tree with the reason on a taken
-/// one, and from a folder's; a folder collapses with its file still shown; an earlier version from a file's History;
+/// one, and from a folder's; a folder collapses with its file still shown; the arrows and ↵ in the tree; an earlier version from a file's History;
 /// the border above a line's text, its height the same for every line until a double click; ⌥⌘P through a rule's
 /// Markdown modes, no switch on a check; New flow, with no dialog.
 ///
@@ -50,6 +50,8 @@ enum FlowSetsScenario {
             "Sources/DrakkarUI/Settings/SettingsFlowsActions.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowTree.swift",
             "Sources/DrakkarUI/Settings/SettingsTreeNameRow.swift",
+            "Sources/DrakkarUI/Settings/SettingsTreeKeys.swift",
+            "Sources/DrakkarState/TreeNavigation.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowParts.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowProperties.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowEditor.swift",
@@ -70,7 +72,7 @@ enum FlowSetsScenario {
         ).adding(Scenarios.notices),
         summary: "Settings › Flows: Allow a check, move it into the set Review, delete the set and Undo; "
             + "a skill's form and its files; edit a file, delete it and Undo; files move, the Allow stays; New file "
-            + "with a taken name and in a folder; a folder collapses; a file's History; the border above a line's "
+            + "with a taken name and in a folder; a folder collapses; the arrows and ↵; a file's History; the border above a line's "
             + "text; ⌥⌘P through a rule's Markdown modes, no switch on a check; New flow"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
@@ -210,6 +212,7 @@ enum FlowSetsScenario {
         try await nameNewFile(s, settings: settings, folder: folder)
         try await nameFileInFolder(s, settings: settings, folder: folder)
         try await collapseFolder(s, settings: settings)
+        try await walkTreeByKeys(s, settings: settings)
         try await bringBackVersion(s, settings: settings, folder: folder)
         try await dragBorder(s, settings: settings)
         try await previewRule(s, settings: settings)
@@ -482,6 +485,65 @@ enum FlowSetsScenario {
         }
     }
 
+    /// The arrows go along the rows and show what they reach; a folder only takes the light, and ↵ folds it.
+    private static func walkTreeByKeys(_ s: ScenarioContext, settings: NSWindow) async throws {
+        func requireEditor(_ text: String) throws {
+            let editor = try codeEditor(in: settings, s: s)
+            try ScenarioCheckFailure.requireEqual(editor.string, text, "the editor's text")
+        }
+
+        try await s.step("Press ↑ on \(folderFile)") {
+            s.user.postKey(String(Arrow.up), [], in: settings)
+        } expect: {
+            try s.requireRow(skillFolder, isLit: true, in: settings)
+            try s.requireRow(folderFile, isLit: false, in: settings)
+            try requireEditor(folderFileText)
+        }
+
+        try await s.step("Press ↵ on the folder \(skillFolder)") {
+            s.user.postKey("\r", [], in: settings)
+        } expect: {
+            try s.requireNoRow(folderFile, in: settings)
+            try s.requireRow(skillFolder, isLit: true, in: settings)
+            try requireEditor(folderFileText)
+        }
+
+        try await s.step("Press → and → to \(folderFile)") {
+            s.user.postKey(String(Arrow.right), [], in: settings)
+            s.user.postKey(String(Arrow.right), [], in: settings)
+        } expect: {
+            try s.requireRow(folderFile, isLit: true, in: settings)
+            try s.requireRow(skillFolder, isLit: false, in: settings)
+        }
+
+        try await s.step("Press ↑ ↑ ↑ to Notes") {
+            for _ in 0..<3 { s.user.postKey(String(Arrow.up), [], in: settings) }
+        } expect: {
+            try s.requireRow("Notes", isLit: true, in: settings)
+            try requireSkillForm(in: settings, s: s)
+        }
+
+        try await s.step("Press ← on Notes") {
+            s.user.postKey(String(Arrow.left), [], in: settings)
+        } expect: {
+            try s.requireNoRow(FlowFile.skillFileName, in: settings)
+            try s.requireRow("Notes", isLit: true, in: settings)
+        }
+
+        try await s.step("Press ↵ on Notes") {
+            s.user.postKey("\r", [], in: settings)
+        } expect: {
+            _ = try s.ui.accessibleButton(FlowFile.skillFileName, in: settings)
+            try s.requireRow("Notes", isLit: true, in: settings)
+        }
+
+        try await s.step("Click \(folderFile) in the tree") {
+            try s.user.press(try s.ui.accessibleButton(folderFile, in: settings))
+        } expect: {
+            try s.requireRow(folderFile, isLit: true, in: settings)
+        }
+    }
+
     /// `History` in a file's menu lists what it read before, and the earlier text comes back in the file and the
     /// editor.
     private static func bringBackVersion(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
@@ -497,18 +559,31 @@ enum FlowSetsScenario {
         try await s.step("Choose History") {
             try s.user.press(try s.ui.accessibleButton("History", in: settings))
         } expect: {
-            _ = try s.ui.accessibleButton(after: versionsHead, in: settings)
+            _ = try s.found(s.ui.accessibleElements(in: settings).first { $0.name == versionsHead }, versionsHead)
+            _ = try await newestVersion(in: settings, s: s)
             try s.check(s.ui.accessibleButtons("No earlier versions", in: settings).isEmpty, "a version", got: "none")
         }
         await s.shot("file-history", of: settings)
 
         try await s.step("Choose the earlier version") {
-            try s.user.press(try s.ui.accessibleButton(after: versionsHead, in: settings))
+            try s.user.press(try await newestVersion(in: settings, s: s))
         } expect: {
             let text = try String(contentsOf: file, encoding: .utf8)
             try ScenarioCheckFailure.requireEqual(text, templateText, "the file")
             try ScenarioCheckFailure.requireEqual(try codeEditor(in: settings, s: s).string, templateText, "the editor")
         }
+    }
+
+    /// The newest version in the menu of History, by the date it reads: in reading order the menu's items need not
+    /// follow its head.
+    private static func newestVersion(
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws(ScenarioCheckFailure) -> AccessibleElement {
+        let versions = await s.app.store.flows.history(ofFile: skillFile, line: skill, in: slug)
+        let date = try s.found(versions.first?.date, "a version of \(skillFile)")
+        let name = date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+        return try s.ui.accessibleButton(name, in: window)
     }
 
     /// The border above a line's text: a drag holds for other lines, a double click puts it back, and a list of the

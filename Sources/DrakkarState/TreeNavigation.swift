@@ -25,6 +25,8 @@ package nonisolated enum TreeKey: Sendable, Hashable {
     case right
     /// ←: closes an open folder, otherwise steps out to the parent.
     case left
+    /// ↵: opens or closes a folder.
+    case enter
 }
 
 /// What a key does to a tree, by row index.
@@ -38,15 +40,14 @@ package nonisolated enum TreeStep: Sendable, Hashable {
 package nonisolated enum TreeNavigation {
     /// Returns what `key` does with the cursor on row `cursor` (`nil` for none), or `nil` when it does nothing.
     ///
-    /// Without a cursor ↑ and End pick the last row and every other key the first. Rows that are not
+    /// Without a cursor ↑ and End pick the last row, ↵ nothing and every other key the first. Rows that are not
     /// selectable are passed over.
     package static func step(_ key: TreeKey, from cursor: Int?, in nodes: [TreeNode]) -> TreeStep? {
         let selectable = nodes.indices.filter { nodes[$0].isSelectable }
         guard let firstRow = selectable.first, let lastRow = selectable.last else { return nil }
         guard let cursor, nodes.indices.contains(cursor) else {
-            return .move(to: key == .up || key == .last ? lastRow : firstRow)
+            return start(key, firstRow: firstRow, lastRow: lastRow)
         }
-        let node = nodes[cursor]
         let target: Int?
         switch key {
         case .up:
@@ -60,13 +61,34 @@ package nonisolated enum TreeNavigation {
         case .right:
             return right(from: cursor, in: nodes)
         case .left:
-            if node.isFolder, node.isExpanded { return .collapse(cursor) }
-            target = nodes[..<cursor].lastIndex { $0.depth < node.depth }.flatMap { parent in
-                nodes[parent].isSelectable ? parent : nil
-            }
+            return left(from: cursor, in: nodes)
+        case .enter:
+            return enter(from: cursor, in: nodes)
         }
         guard let target, target != cursor else { return nil }
         return .move(to: target)
+    }
+
+    private static func start(_ key: TreeKey, firstRow: Int, lastRow: Int) -> TreeStep? {
+        switch key {
+        case .enter: nil
+        case .up, .last: .move(to: lastRow)
+        case .down, .first, .left, .right: .move(to: firstRow)
+        }
+    }
+
+    private static func left(from cursor: Int, in nodes: [TreeNode]) -> TreeStep? {
+        let node = nodes[cursor]
+        if node.isFolder, node.isExpanded { return .collapse(cursor) }
+        guard let parent = nodes[..<cursor].lastIndex(where: { $0.depth < node.depth }), nodes[parent].isSelectable
+        else { return nil }
+        return .move(to: parent)
+    }
+
+    private static func enter(from cursor: Int, in nodes: [TreeNode]) -> TreeStep? {
+        let node = nodes[cursor]
+        guard node.isFolder else { return nil }
+        return node.isExpanded ? .collapse(cursor) : .expand(cursor)
     }
 
     private static func right(from cursor: Int, in nodes: [TreeNode]) -> TreeStep? {
