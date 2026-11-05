@@ -93,7 +93,7 @@ struct ClaudeLauncherTests {
                 "--add-dir", project.path(percentEncoded: false),
                 "--setting-sources", "",
                 "--strict-mcp-config",
-                "--tools", "Read,Edit,Write,Skill,Glob,Grep,Bash",
+                "--tools", "Read,Edit,Write,Skill,Glob,Grep,ToolSearch,Bash",
                 "--model", "haiku",
                 "--plugin-dir", "/Users/dev/session/automation",
                 "--mcp-config", "/Users/dev/session/mcp.json",
@@ -125,7 +125,7 @@ struct ClaudeLauncherTests {
         let arguments = try launcher.launch(.resume(sessionID: "abc"), program: claude, agentID: "p", in: place)
             .arguments
         let tools = try #require(arguments.firstIndex(of: "--tools")).advanced(by: 1)
-        #expect(arguments[tools] == "Read,Edit,Write,Skill,Glob,Grep,Bash,WebSearch,WebFetch,Agent")
+        #expect(arguments[tools] == "Read,Edit,Write,Skill,Glob,Grep,ToolSearch,Bash,WebSearch,WebFetch,Agent")
         #expect(!arguments.contains("--allowedTools"))
         #expect(!arguments.contains { $0.contains("git log") })
     }

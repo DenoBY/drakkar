@@ -798,7 +798,9 @@ enum InboxScenario {
             for word in ["--permission-mode", "--allowedTools", "-p"] {
                 try s.check(!arguments.contains(word), "no “\(word)” in its arguments", got: "\(arguments)")
             }
-            try s.check(arguments.contains("Read,Edit,Write,Skill,Glob,Grep"), "the run's tools", got: "\(arguments)")
+            try s.check(
+                arguments.contains("Read,Edit,Write,Skill,Glob,Grep,ToolSearch"), "the run's tools", got: "\(arguments)"
+            )
             let model = arguments.firstIndex(of: "--model").map { arguments[$0 + 1] }
             try ScenarioCheckFailure.requireEqual(model, InboxSample.model, "the automation's model")
             let config = try s.found(
