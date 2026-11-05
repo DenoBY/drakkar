@@ -1,0 +1,261 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// How the Settings editor previews its text as Markdown; an editor without one has no switch and no page.
+struct FlowCodePreview {
+    /// Where a picked mode is kept.
+    var modes: SettingsEditorModes
+    /// The file or line among `modes`; `nil` keeps no mode, as for a line not saved yet.
+    var key: String?
+    /// The mode it opens in until another is picked.
+    var defaultMode = MarkdownViewMode.editor
+    /// Opens in `defaultMode` even when another was picked before.
+    var ignoresPickedMode = false
+    /// The shortcut that cycles the modes, which the switch's tooltips name.
+    var cycleKeys: String?
+
+    /// The mode the editor opens in.
+    var startMode: MarkdownViewMode {
+        ignoresPickedMode ? defaultMode : modes.mode(of: key) ?? defaultMode
+    }
+}
+
+/// The switch, the page and the divider of an editor with a preview.
+///
+/// The code stays laid out for the whole width under the page in Preview: its height is real and its scroll
+/// position stays, so coming back moves nothing.
+final class FlowCodeMarkdown {
+    private(set) var mode = MarkdownViewMode.editor
+    private(set) var preview: MarkdownPreviewView?
+    private weak var editor: FlowCodeView?
+    private var description: FlowCodePreview
+    private let modeSwitch = MarkdownModeSwitch()
+    private let divider = Surface(background: Theme.Color.borderDivider)
+    private let handle = DividerHandle(.horizontal)
+    /// Share of the width the code takes in Split.
+    private var splitFraction: CGFloat = 0.5
+    private var splitDragStart: CGFloat = 0
+    private var render: Task<Void, Never>?
+    /// True while the code scrolls to follow the page, so it does not drive the page back.
+    private var followingPreview = false
+
+    init(editor: FlowCodeView, description: FlowCodePreview) {
+        self.editor = editor
+        self.description = description
+        modeSwitch.cycleKeys = description.cycleKeys
+        modeSwitch.onPick = { [weak self] in self?.pick($0) }
+        editor.addSubview(modeSwitch)
+        editor.textView.controlsOnTop = [modeSwitch]
+    }
+
+    /// Shows the mode the file opens in.
+    func open() {
+        show(description.startMode)
+    }
+
+    /// Takes the description the page gives now; the mode stays what the user sees.
+    func update(_ description: FlowCodePreview) {
+        self.description = description
+        modeSwitch.cycleKeys = description.cycleKeys
+    }
+
+    /// Takes the switch and the page off the editor.
+    func remove() {
+        render?.cancel()
+        modeSwitch.removeFromSuperview()
+        preview?.removeFromSuperview()
+        divider.removeFromSuperview()
+        handle.removeFromSuperview()
+        editor?.textView.controlsOnTop = []
+    }
+
+    // MARK: - Modes
+
+    /// Moves to the next mode, as ⌥⌘P does.
+    func cycle() {
+        pick(mode.next)
+    }
+
+    private func pick(_ mode: MarkdownViewMode) {
+        description.modes.remember(mode, of: description.key)
+        show(mode)
+    }
+
+    private func show(_ new: MarkdownViewMode) {
+        guard let editor, new != mode else { return }
+        let old = mode
+        let hadFocus = (editor.window?.firstResponder as? NSView)?.isDescendant(of: editor) == true
+        let line = editor.codeTopLine
+        mode = new
+        modeSwitch.mode = new
+        if new != .editor { makePreview() }
+        editor.modeChanged()
+        switch new {
+        case .editor:
+            render?.cancel()
+            if old == .preview { followPreviewTop() }
+        case .split:
+            renderPreview(after: nil)
+            if old == .preview { followPreviewTop() }
+        case .preview:
+            renderPreview(after: nil, line: old == .editor ? line : nil)
+        }
+        if hadFocus { editor.window?.makeFirstResponder(keyView) }
+    }
+
+    /// The view that takes the keyboard in this mode.
+    private var keyView: NSView? {
+        mode == .preview ? preview?.focusView : editor?.textView
+    }
+
+    private func makePreview() {
+        guard preview == nil, let editor else { return }
+        let view = MarkdownPreviewView(directory: "") { _ in nil }
+        view.owner = self
+        view.controlsOnTop = [modeSwitch]
+        editor.addSubview(view, positioned: .below, relativeTo: modeSwitch)
+        preview = view
+        editor.addSubview(divider, positioned: .below, relativeTo: modeSwitch)
+        editor.addSubview(handle, positioned: .below, relativeTo: modeSwitch)
+        handle.onBegin = { [weak self, weak editor] in
+            guard let self, let editor else { return }
+            self.splitDragStart = self.splitFraction * editor.bounds.width
+        }
+        handle.onDrag = { [weak self, weak editor] distance in
+            guard let self, let editor, editor.bounds.width > 0 else { return }
+            self.splitFraction = (self.splitDragStart + distance) / editor.bounds.width
+            editor.needsLayout = true
+        }
+        handle.onReset = { [weak self, weak editor] in
+            self?.splitFraction = 0.5
+            editor?.needsLayout = true
+        }
+    }
+
+    /// Scrolls the code to the page's top line once the page tells it.
+    private func followPreviewTop() {
+        guard let preview else { return }
+        Task { [weak self, weak preview] in
+            guard let line = await preview?.topLine() else { return }
+            // Re-check after await: the mode may have changed again.
+            guard let self, self.mode != .preview else { return }
+            self.follow(line)
+        }
+    }
+
+    private func follow(_ line: Double) {
+        followingPreview = true
+        defer { followingPreview = false }
+        editor?.scrollCode(toLine: line)
+    }
+
+    // MARK: - Rendering
+
+    /// Renders the editor's text into the page, now or after a pause in typing, saved or not.
+    ///
+    /// - Parameters:
+    ///   - delay: The pause; `nil` renders at once.
+    ///   - line: Where the page scrolls in Preview; Split follows the code anyway.
+    func renderPreview(after delay: Duration?, line: Double? = nil) {
+        guard mode != .editor, let preview, let editor else { return }
+        render?.cancel()
+        let text = editor.textView.string
+        render = Task { [weak self, weak preview] in
+            if let delay {
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled else { return }
+            }
+            let page = await Self.page(of: text)
+            // Re-check after await: the mode, the text or the editor may have changed meanwhile.
+            guard !Task.isCancelled, let self, let preview, self.preview === preview, self.mode != .editor
+            else { return }
+            let split = self.mode == .split
+            preview.show(page, split: split, line: split ? self.editor?.codeTopLine : line)
+        }
+    }
+
+    @concurrent
+    nonisolated private static func page(of text: String) async -> MarkdownPage {
+        MarkdownHTML.render(text, at: MarkdownLocation(path: ""))
+    }
+
+    // MARK: - Layout and scrolling
+
+    /// Places the switch, the divider and the page for the mode.
+    ///
+    /// - Returns: The width the code is laid out for.
+    func layout(in bounds: NSRect) -> CGFloat {
+        typealias Dims = FilesMetrics
+        let width = bounds.width
+        var source = width
+        let split = mode == .split
+        divider.isHidden = !split
+        handle.isHidden = !split
+        preview?.isHidden = mode == .editor
+        switch mode {
+        case .editor:
+            break
+        case .split:
+            let least = min(Dims.markdownMinimumSide, width / 2)
+            source = min(max(least, (width * splitFraction).rounded()), width - least)
+            divider.frame = NSRect(x: source, y: 0, width: 1, height: bounds.height)
+            let thickness = Metrics.resizeHandleThickness
+            handle.frame = NSRect(x: source + 0.5 - thickness / 2, y: 0, width: thickness, height: bounds.height)
+            preview?.frame = NSRect(x: source + 1, y: 0, width: max(0, width - source - 1), height: bounds.height)
+        case .preview:
+            preview?.frame = bounds
+        }
+        placeSwitch(in: bounds)
+        return source
+    }
+
+    private func placeSwitch(in bounds: NSRect) {
+        typealias Dims = FilesMetrics
+        let size = modeSwitch.fittingSize
+        // Over the code the switch keeps clear of the scroller: off it straight onto the switch, the cursor
+        // stayed the scroller's or the text's.
+        let right =
+            mode == .editor ? ScrollerMetrics.strip + Dims.markdownSwitchScrollerGap : Dims.markdownSwitchRight
+        let frame = NSRect(
+            x: bounds.width - right - size.width,
+            y: bounds.height - Dims.markdownSwitchTop - size.height,
+            width: size.width,
+            height: size.height
+        )
+        if modeSwitch.frame != frame {
+            modeSwitch.frame = frame
+            if let editor { editor.window?.invalidateCursorRects(for: editor.textView) }
+        }
+        preview?.controlsMoved()
+    }
+
+    /// The code scrolled: in Split the page follows, unless the code is following it.
+    func codeScrolled() {
+        guard mode == .split, !followingPreview, let preview, let editor else { return }
+        preview.scroll(toLine: editor.codeTopLine)
+    }
+}
+
+// MARK: - The page's requests
+
+extension FlowCodeMarkdown: MarkdownPreviewOwner {
+    func previewScrolled(toLine line: Double) {
+        guard mode == .split else { return }
+        follow(line)
+    }
+
+    func previewOpens(_ target: MarkdownLinkTarget) {}
+
+    // This page has no find bar.
+    func previewWantsFind() {}
+
+    func previewWantsFindNext(backwards: Bool) {}
+
+    // Esc gives up nothing here: the page has nothing to give up.
+    func previewCancelled() {}
+
+    func previewWantsSave() {
+        editor?.saveIfChanged()
+    }
+}

@@ -125,6 +125,17 @@ extension FlowsPageState {
         return FlowEditorAddress(flow: flow.slug, line: id)
     }
 
+    /// The key of the mode picked in the editor at `address`; `nil` for a new line, as all of them share its id.
+    package static func editorModeKey(_ address: FlowEditorAddress) -> String? {
+        guard address.line != FlowsPage.draftID else { return nil }
+        return "line/\(address.flow)/\(address.line)/\(address.file ?? "")"
+    }
+
+    /// The key of the mode picked for the file `path` of an imported plugin, by its line.
+    package static func editorModeKey(plugin line: String, path: String) -> String {
+        "plugin/\(line)/\(path)"
+    }
+
     /// Whether a save to `address` may be written: not when its line or file was deleted, or the
     /// file renamed, from the page.
     package func mayWrite(_ address: FlowEditorAddress) -> Bool {

@@ -101,6 +101,8 @@ package final class AutomationsPageState {
     /// Why the last change failed, in the panel's head.
     package var problem: String?
     var contextMenu: AutomationContextMenu?
+    /// The modes picked in the file editor, by ``textKey(_:_:)``.
+    package let editorModes = SettingsEditorModes()
     /// The files of each automation, by its folder.
     package private(set) var files: [String: [AutomationFileRow]] = [:]
     /// The bytes of the files read, by `folder/path`.
