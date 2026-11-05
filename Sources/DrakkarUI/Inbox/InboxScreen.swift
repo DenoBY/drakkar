@@ -116,10 +116,21 @@ final class InboxScreen: FlippedView, InboxCardActions {
                 sentBy: store.automations.entry(id: item.automationID)?.automation?.runAfter,
                 hasProjects: !inbox.projectChoices.isEmpty,
                 pointsBeingTaken: Set(inbox.pointsBeingTaken.filter { $0.item == item.id }.map(\.point)),
-                refusals: refusals[item.id] ?? [:]
+                refusals: refusals[item.id] ?? [:],
+                links: links(of: item)
             )
         )
         if hadTerminal { takeKeyboard() }
+    }
+
+    /// Where the links of the points of `item` lead now, read here so that the screen renders again as tabs close.
+    private func links(of item: InboxItem) -> [Int: InboxPlanPoint.Taken.Link] {
+        guard case .report(let plan, _) = item.kind else { return [:] }
+        var links: [Int: InboxPlanPoint.Taken.Link] = [:]
+        for (index, point) in plan.enumerated() {
+            if let taken = point.taken { links[index] = store.inbox.link(of: taken) }
+        }
+        return links
     }
 
     private func showEmpty() {
@@ -283,22 +294,35 @@ final class InboxScreen: FlippedView, InboxCardActions {
             take(item, point: point) { try await self.store.inbox.addToBacklog(item.id, point: point) }
             return
         }
-        chooseProject(title: "ADD TO BACKLOG OF", for: planPoint(point, of: item), from: button) { [weak self] root in
-            self?.take(item, point: point) {
-                try await self?.store.inbox.addToBacklog(item.id, point: point, project: root)
+        chooseProject(for: planPoint(point, of: item), from: button, placement: .belowTrailing) { [weak self] choices in
+            var entries: [MenuEntry] = [.header("ADD TO BACKLOG OF")]
+            for choice in choices {
+                var row = MenuItem(choice.project.name) {
+                    self?.take(item, point: point) {
+                        try await self?.store.inbox.addToBacklog(item.id, point: point, project: choice.project.root)
+                    }
+                }
+                row.note = choice.note?.rawValue
+                entries.append(.item(row))
             }
+            return PopupMenu(entries, width: InboxMetrics.projectMenuWidth)
         }
     }
 
-    func start(_ item: InboxItem, point: Int, from button: NSView) {
+    func start(_ item: InboxItem, point: Int, from button: NSView, placement: PopupMenu.Placement) {
+        let start: (URL?, InboxStartPlace) -> Void = { [weak self] project, place in
+            self?.take(item, point: point) {
+                try await self?.store.inbox.startAgent(item.id, point: point, project: project, in: place)
+            }
+        }
         guard item.projectPath == nil else {
-            take(item, point: point) { try await self.store.inbox.startAgent(item.id, point: point, in: .newWorkspace) }
+            guard let window else { return }
+            let menu = InboxStartMenu.places { start(nil, $0) }
+            menu.show(in: window, anchor: button.convert(button.bounds, to: nil), placement: placement)
             return
         }
-        chooseProject(title: "START AGENT IN", for: planPoint(point, of: item), from: button) { [weak self] root in
-            self?.take(item, point: point) {
-                try await self?.store.inbox.startAgent(item.id, point: point, project: root, in: .newWorkspace)
-            }
+        chooseProject(for: planPoint(point, of: item), from: button, placement: placement) { choices in
+            InboxStartMenu.projects(choices, pick: start)
         }
     }
 
@@ -320,10 +344,10 @@ final class InboxScreen: FlippedView, InboxCardActions {
 
     /// An automation with no project asks each time: nothing goes anywhere on its own, what the agent suggests neither.
     private func chooseProject(
-        title: String,
         for point: InboxPlanPoint?,
         from button: NSView,
-        pick: @escaping (URL) -> Void
+        placement: PopupMenu.Placement,
+        menu: @escaping ([InboxProjectChoice]) -> PopupMenu
     ) {
         guard let point else { return }
         Task { [weak self, weak button] in
@@ -331,14 +355,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
             let choices = await store.inbox.projectChoices(for: point)
             // Re-check after await: the card may have gone with its button.
             guard let window, let button, button.window === window else { return }
-            var entries: [MenuEntry] = [.header(title)]
-            for choice in choices {
-                var item = MenuItem(choice.project.name) { pick(choice.project.root) }
-                item.note = choice.note?.rawValue
-                entries.append(.item(item))
-            }
-            let menu = PopupMenu(entries, width: InboxMetrics.projectMenuWidth)
-            menu.show(in: window, anchor: button.convert(button.bounds, to: nil), placement: .belowTrailing)
+            menu(choices).show(in: window, anchor: button.convert(button.bounds, to: nil), placement: placement)
         }
     }
 
@@ -381,6 +398,39 @@ final class InboxScreen: FlippedView, InboxCardActions {
     /// The pages of Settings the Inbox leads to.
     static let automationsPage = "automations"
     private static let connectionsPage = "connections"
+}
+
+/// The menus of `Start agent`: where the agent runs and, for an item with no project, first which project's.
+enum InboxStartMenu {
+    private static func placeEntries(pick: @escaping (InboxStartPlace) -> Void) -> [MenuEntry] {
+        [
+            .item(MenuItem("In new workspace") { pick(.newWorkspace) }),
+            .item(MenuItem("In main checkout") { pick(.mainCheckout) }),
+        ]
+    }
+
+    /// Returns the menu of an item with a project: the title of the button says what it is for, so no header.
+    static func places(pick: @escaping (InboxStartPlace) -> Void) -> PopupMenu {
+        PopupMenu(placeEntries(pick: pick), width: InboxMetrics.projectMenuWidth)
+    }
+
+    /// Returns the menu of an item with no project: without one there is no telling whose main checkout it would be.
+    static func projects(_ choices: [InboxProjectChoice], pick: @escaping (URL, InboxStartPlace) -> Void) -> PopupMenu {
+        var entries: [MenuEntry] = [.header("START AGENT IN")]
+        for choice in choices {
+            let root = choice.project.root
+            var row = MenuItem(choice.project.name)
+            row.note = choice.note?.rawValue
+            row.showsMore = true
+            row.submenu = {
+                PopupMenu(placeEntries { pick(root, $0) }, width: InboxMetrics.placeMenuWidth)
+            }
+            entries.append(.item(row))
+        }
+        let menu = PopupMenu(entries, width: InboxMetrics.projectMenuWidth)
+        menu.submenuPlacement = SubmenuPlacement(side: .right, gap: DesignTokens.Space.s2)
+        return menu
+    }
 }
 
 /// What the right side says with nothing to show.

@@ -55,6 +55,11 @@ package struct InboxProjectChoice: Sendable, Hashable {
 
     package var project: Project
     package var note: Note?
+
+    package init(project: Project, note: Note?) {
+        self.project = project
+        self.note = note
+    }
 }
 
 /// The mark on the rail's button: the most important state, error > needs you > working > done.

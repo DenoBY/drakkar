@@ -30,7 +30,6 @@ enum InboxMetrics {
     static let decisionResult = Scale.length(16)
     static let decisionGap: CGFloat = 1
     static let boxHeader = Scale.length(26)
-    static let planActionsRoom = Scale.length(250)
     static let statusRow = Scale.length(30)
     /// Its text starts where the text of a row of decisions does, in from the box's edge.
     static let problemSide = boxInset + decisionSide
@@ -49,6 +48,7 @@ enum InboxMetrics {
     static let emptyTextWidth = Scale.length(400)
     static let filterMenuWidth = Scale.length(230)
     static let projectMenuWidth = Scale.length(220)
+    static let placeMenuWidth = Scale.length(180)
     static let barSide = Scale.length(14)
     static let backHeight = Scale.length(20)
 }

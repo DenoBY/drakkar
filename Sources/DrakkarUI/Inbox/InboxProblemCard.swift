@@ -18,7 +18,7 @@ package final class InboxProblemCard: Surface {
     private let details: ChromeButton?
     private let dot: StatusDotView?
     private let name: TextLabel
-    /// The chips, which follow the title while they fit.
+    /// The chips, at the right edge of the title's first line while the title has room beside them.
     private let chips: [InboxRepositoryChip]
     private let texts: [SelectableText]
     private let taken: InboxTakenLine?
@@ -33,12 +33,14 @@ package final class InboxProblemCard: Surface {
     ///   - needsProject: The item has no project, so its buttons open a menu.
     ///   - isBeingTaken: Its buttons take no click while that goes on.
     ///   - refusal: Why taking it last did nothing.
+    ///   - link: Where the link of its agent leads now, `nil` for none.
     ///   - onEscape: Runs on Esc in its text.
     init(
         point: InboxPlanPoint,
         needsProject: Bool,
         isBeingTaken: Bool,
         refusal: String?,
+        link: InboxPlanPoint.Taken.Link?,
         onEscape: @escaping () -> Void
     ) {
         let isUrgent = point.isUrgent && point.taken == nil
@@ -51,7 +53,7 @@ package final class InboxProblemCard: Surface {
         dot = isUrgent ? StatusDotView(.error, diameter: Metrics.dotLarge) : nil
         chips = ([point.tag].compactMap(\.self) + point.repositories).map(InboxRepositoryChip.init(name:))
         texts = point.taken == nil ? Self.texts(of: point, onEscape: onEscape) : []
-        taken = point.taken.map(InboxTakenLine.init(taken:))
+        taken = point.taken.map { InboxTakenLine(taken: $0, link: link) }
         self.refusal = refusal.map(InboxRefusalLine.init(reason:))
         details = point.analysis.map { _ in ChromeButton("Details", icon: .chevronRight, style: .plain) }
         super.init(
@@ -67,10 +69,8 @@ package final class InboxProblemCard: Surface {
             taken.onUndo = { [weak self] in self?.onUndo?() }
             taken.onGo = { [weak self] in self?.onGo?() }
         } else {
-            if needsProject {
-                startButton.trailingIcon = .chevronDown
-                addButton.trailingIcon = .chevronDown
-            }
+            startButton.trailingIcon = .chevronDown
+            if needsProject { addButton.trailingIcon = .chevronDown }
             startButton.isEnabled = !isBeingTaken
             addButton.isEnabled = !isBeingTaken
             startButton.onPress = { [weak self] in self?.onStart?() }
@@ -153,8 +153,8 @@ package final class InboxProblemCard: Surface {
         let inner = max(0, width - side * 2)
         var y = Dims.problemTop
         y = arrangeHead(x: side, y: y, width: inner, places: places)
-        for text in texts {
-            y += DesignTokens.Space.s2
+        for (index, text) in texts.enumerated() {
+            y += index == 0 ? DesignTokens.Space.s6 : DesignTokens.Space.s2
             let height = text.height(forWidth: inner)
             if places { text.frame = NSRect(x: side, y: y, width: inner, height: height) }
             y += height
@@ -177,14 +177,17 @@ package final class InboxProblemCard: Surface {
         return y + Dims.problemTop
     }
 
-    /// The title, with the dot of an urgent problem before it and the chips after it while they fit: they go on lines
-    /// of their own otherwise, and a title that wraps leaves them no room on its last line.
+    /// Arranges the title, with the dot of an urgent problem before it, and the chips.
+    ///
+    /// The chips stand at the right edge of the title's first line and the title wraps before them; they go on lines
+    /// of their own under it when it would keep too little room.
     private func arrangeHead(x: CGFloat, y: CGFloat, width: CGFloat, places: Bool) -> CGFloat {
         typealias Chip = InboxRepositoryChipMetrics
         let room = dot == nil ? 0 : Metrics.dotLarge + DesignTokens.Space.s6
-        let titleWidth = max(0, width - room)
-        let isOneLine = name.fittingWidth <= titleWidth
-        let shownWidth = isOneLine ? name.fittingWidth : titleWidth
+        let goUnder = InboxRepositoryChip.goUnder(chips, textWidth: room + name.fittingWidth, column: width)
+        let lineWidth = InboxRepositoryChip.lineWidth(of: chips)
+        let column = chips.isEmpty || goUnder ? width : width - lineWidth - DesignTokens.Space.s12
+        let shownWidth = min(name.fittingWidth, max(0, column - room))
         let titleHeight = name.fittingHeight(width: shownWidth)
         let firstLine = InboxMetrics.decisionName
         if places {
@@ -196,25 +199,16 @@ package final class InboxProblemCard: Surface {
                 height: Metrics.dotLarge
             )
         }
-        var used = isOneLine ? room + shownWidth : width
-        var lineTop = y
-        var lineHeight = max(titleHeight, firstLine)
-        for chip in chips {
-            let chipWidth = min(chip.fittingWidth, width)
-            if used + Chip.gap + chipWidth > width {
-                lineTop += lineHeight + DesignTokens.Space.s2
-                lineHeight = 0
-                used = 0
-            }
-            let start = used > 0 ? used + Chip.gap : 0
+        let bottom = y + max(titleHeight, firstLine)
+        guard goUnder else {
             if places {
-                let top = lineTop + (firstLine - Chip.height) / 2
-                chip.frame = NSRect(x: x + start, y: top, width: chipWidth, height: Chip.height)
+                InboxRepositoryChip.placeLine(chips, endingAt: x + width, y: y + (firstLine - Chip.height) / 2)
             }
-            used = start + chipWidth
-            lineHeight = max(lineHeight, max(Chip.height, firstLine))
+            return bottom
         }
-        return lineTop + lineHeight
+        let top = bottom + DesignTokens.Space.s2
+        let origin = NSPoint(x: x, y: top)
+        return top + InboxRepositoryChip.flow(chips, from: origin, width: width, lineHeight: firstLine, places: places)
     }
 
     /// The buttons, or the line of what became of the point, with `Details` at the right edge of the first line in
