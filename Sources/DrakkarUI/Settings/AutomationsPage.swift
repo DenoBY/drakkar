@@ -50,6 +50,12 @@ struct AutomationToolGroup: Equatable {
     var failed = false
 }
 
+/// A line of the yellow block under its head.
+struct AutomationAllowRow: Hashable {
+    var text: String
+    var isNew = false
+}
+
 /// What Settings › Automations shows, worked out from what the stores hold; no state of its own.
 package enum AutomationsPage {
     /// The name of the prompt in the folder.
@@ -483,17 +489,40 @@ package enum AutomationsPage {
         "From the agent in \(author.place) · \(runDate(author.savedAt, now: now, calendar: calendar))"
     }
 
-    /// The muted line of the yellow block: which files differ from the version last allowed.
-    static func allowChanges(_ request: AutomationAllowRequest) -> String? {
-        guard !request.isNewAutomation, !request.changes.isEmpty else { return nil }
-        let words = request.changes.map { change -> String in
-            switch change.kind {
-            case .added: "\(change.path) (new)"
-            case .changed: change.path
-            case .removed: "\(change.path) (removed)"
-            }
+    /// The lines of the yellow block: what differs from the version last allowed, as what was allowed needs no second
+    /// look; all that runs for a new automation, or when no difference can be named, so the block is not left empty.
+    ///
+    /// A file that has a line of what runs is shown by that line alone.
+    static func allowRows(_ request: AutomationAllowRequest) -> [AutomationAllowRow] {
+        let all = request.runs.map { AutomationAllowRow(text: runText($0.item), isNew: $0.isNew) }
+        if request.isNewAutomation { return all }
+        let changed = Set(request.changes.map(\.path))
+        let runs = request.runs.filter { $0.isNew || (namesFile($0.item) && changed.contains($0.item.value)) }
+        let named = Set((runs.map(\.item) + request.removedRuns).filter(namesFile).map(\.value))
+        let rows =
+            runs.map { AutomationAllowRow(text: runText($0.item), isNew: $0.isNew) }
+            + request.removedRuns.map { AutomationAllowRow(text: "\(runText($0)) (removed)") }
+            + request.changes.filter { !named.contains($0.path) }.map { AutomationAllowRow(text: fileText($0)) }
+        return rows.isEmpty ? all : rows
+    }
+
+    private static func runText(_ item: AutomationRunItem) -> String {
+        "\(runLabel(item.kind)) \(runValue(item))"
+    }
+
+    private static func namesFile(_ item: AutomationRunItem) -> Bool {
+        switch item.kind {
+        case .runFirst, .runAfter, .script: true
+        case .project, .tool, .secretFrom, .command: false
         }
-        return "Changed: \(words.joined(separator: ", "))"
+    }
+
+    private static func fileText(_ change: AutomationFileChange) -> String {
+        switch change.kind {
+        case .added: "\(change.path) (new)"
+        case .changed: change.path
+        case .removed: "\(change.path) (removed)"
+        }
     }
 
     // MARK: - Names

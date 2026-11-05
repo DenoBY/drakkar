@@ -193,7 +193,8 @@ struct AutomationFolderReader: Sendable {
             hash: hash,
             isNewAutomation: allowed == nil,
             changes: changes(from: allowed?.files ?? [], to: parts.files),
-            runs: runs.map { AutomationAllowRequest.Run(item: $0, isNew: allowed?.runs.contains($0) != true) }
+            runs: runs.map { AutomationAllowRequest.Run(item: $0, isNew: allowed?.runs.contains($0) != true) },
+            removedRuns: (allowed?.runs ?? []).filter { !runs.contains($0) }
         )
     }
 

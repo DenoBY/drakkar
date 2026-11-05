@@ -259,6 +259,7 @@ struct AutomationAllowTests {
                 .init(item: .init(kind: .command, value: "!`uptime`"), isNew: true),
             ]
         )
+        #expect(request.removedRuns == [.init(kind: .script, value: "scripts/gone.sh")])
     }
 }
 
