@@ -302,7 +302,8 @@ enum AutomationsHarnessFixture {
 
     // MARK: - Connections
 
-    private static let serverScript = #"""
+    /// A stdio MCP server in `sh`: it answers the handshake and lists the tools it gets as its argument.
+    static let serverScript = #"""
         #!/bin/sh
         reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$1"; }
         while IFS= read -r line; do
@@ -316,14 +317,16 @@ enum AutomationsHarnessFixture {
 
         """#
 
+    /// The server of ``serverScript`` at `path` listing `list`, each tool by its name and what it does.
+    static func server(script path: String, tools list: [(String, String)]) -> MCPStdioServer {
+        let items = list.map { #"{"name":"\#($0.0)","description":"\#($0.1)","inputSchema":{"type":"object"}}"# }
+        return MCPStdioServer(command: "/bin/sh", args: [path, #"{"tools":[\#(items.joined(separator: ","))]}"#])
+    }
+
     private static func writeConnections(_ services: AutomationServices) async throws {
         let script = services.folder.url.appending(path: "fake-server.sh")
         try serverScript.write(to: script, atomically: true, encoding: .utf8)
         let path = script.path(percentEncoded: false)
-        func tools(_ list: [(String, String)]) -> String {
-            let items = list.map { #"{"name":"\#($0.0)","description":"\#($0.1)","inputSchema":{"type":"object"}}"# }
-            return #"{"tools":[\#(items.joined(separator: ","))]}"#
-        }
         let servers: [(String, [(String, String)])] = [
             ("browser", [("open", "Open a page and read it")]),
             ("chats", [("read", "Read new messages"), ("send", "Send a message")]),
@@ -331,9 +334,8 @@ enum AutomationsHarnessFixture {
             ("metrics", [("query", "Query a metric")]),
         ]
         for (name, list) in servers {
-            let server = MCPStdioServer(command: "/bin/sh", args: [path, tools(list)])
             _ = try await services.connections.saveFromForm(
-                Connection(name: name, kind: .mcpStdio(server)),
+                Connection(name: name, kind: .mcpStdio(server(script: path, tools: list))),
                 replacing: nil
             )
         }
