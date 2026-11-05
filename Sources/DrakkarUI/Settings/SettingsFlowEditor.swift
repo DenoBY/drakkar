@@ -128,7 +128,6 @@ final class FlowCodeView: NSView, NSTextViewDelegate {
         scroll.drawsBackground = true
         scroll.backgroundColor = Theme.Color.surfaceTerminal.nsColor
         scroll.hasVerticalScroller = true
-        scroll.scrollerRoom = .always
         scroll.borderType = .noBorder
         scroll.documentView = textView
         gutter = CodeGutter(scrollView: scroll, codeView: textView)
@@ -140,7 +139,8 @@ final class FlowCodeView: NSView, NSTextViewDelegate {
         // Lines wrap at the editor's width: rules and instructions are prose. A wrapped line keeps one
         // number in the gutter, at its first row.
         textView.isHorizontallyResizable = false
-        textView.textContainer?.widthTracksTextView = true
+        // The text stops short of the scroller, which lies over the view; the caret line's band goes on to the edge.
+        textView.textContainer?.widthTracksTextView = false
         textView.delegate = self
         for change in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
             NotificationCenter.default.addObserver(
@@ -216,6 +216,7 @@ final class FlowCodeView: NSView, NSTextViewDelegate {
         )
         textView.minSize = visible
         let anchor = textView.frame.width == visible.width ? nil : anchorAtTop
+        wrapText(inViewWidth: visible.width)
         keepCodeView(at: NSSize(width: visible.width, height: textView.frame.height))
         keepCodeView(at: NSSize(width: visible.width, height: max(wholeTextHeight ?? 0, visible.height)))
         if let anchor { scroll(to: anchor) }
@@ -239,6 +240,13 @@ final class FlowCodeView: NSView, NSTextViewDelegate {
         clip.scroll(to: clip.constrainBoundsRect(wanted).origin)
         scroll.reflectScrolledClipView(clip)
         wrapAnchor = WrapAnchor(offset: anchor.offset, depth: anchor.depth, top: clip.bounds.minY)
+    }
+
+    /// Wraps the lines clear of the strip the scroller lies in.
+    private func wrapText(inViewWidth width: CGFloat) {
+        let wrap = max(0, width - textView.textContainerInset.width * 2 - ScrollerMetrics.strip)
+        guard let container = textView.textContainer, container.size.width != wrap else { return }
+        container.size = NSSize(width: wrap, height: CGFloat.greatestFiniteMagnitude)
     }
 
     private func keepCodeView(at size: NSSize) {
