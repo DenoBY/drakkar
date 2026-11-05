@@ -82,9 +82,14 @@ extension ProjectStore {
     /// A pane restored on launch comes back under a new id, so it is found by its session then.
     package func backlogPane(of task: BacklogTask) -> PaneModel? {
         guard case .mainSession(let paneID, let sessionID)? = task.link else { return nil }
-        if let pane = tabs.lazy.compactMap({ $0.panes[paneID] }).first { return pane }
-        guard let sessionID else { return nil }
-        return tabs.lazy.flatMap(\.panes.values).first { $0.sessionID == sessionID }
+        return pane(id: paneID, session: sessionID)
+    }
+
+    /// The pane `id`, else the one on `session`: a pane restored on launch comes back under a new id.
+    func pane(id: UUID?, session: String?) -> PaneModel? {
+        if let id, let pane = tabs.lazy.compactMap({ $0.panes[id] }).first { return pane }
+        guard let session else { return nil }
+        return tabs.lazy.flatMap(\.panes.values).first { $0.sessionID == session }
     }
 
     /// Shows the workspace a task is worked on in, in the Workspaces mode (Go to workspace): its last tab, or

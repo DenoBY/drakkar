@@ -69,6 +69,16 @@ extension DesignTokens {
         package static let labelIdea = RGBA(hex: 0xC28EBA)
         /// Backlog task label chore: mono text of the label chip. 5.9:1 on surface-terminal, 5.3:1 on surface-chrome.
         package static let labelChore = RGBA(hex: 0xBEA574)
+        /// Chip text of a tag or a repository name, picked by the text's hash; border-control border, no fill.
+        package static let tagTeal = RGBA(hex: 0x5FB5AC)
+        /// Chip text of a tag or a repository name, picked by the text's hash; border-control border, no fill.
+        package static let tagViolet = RGBA(hex: 0xB39AEA)
+        /// Chip text of a tag or a repository name, picked by the text's hash; border-control border, no fill.
+        package static let tagPink = RGBA(hex: 0xE583B4)
+        /// Chip text of a tag or a repository name, picked by the text's hash; border-control border, no fill.
+        package static let tagSand = RGBA(hex: 0xC4B196)
+        /// Chip text of a tag or a repository name, picked by the text's hash; border-control border, no fill.
+        package static let tagMist = RGBA(hex: 0xB8C0C8)
         /// Border of a permission prompt box inside a pane.
         package static let promptBorder = RGBA(hex: 0xBE9117)
         /// Fill of a permission prompt box.

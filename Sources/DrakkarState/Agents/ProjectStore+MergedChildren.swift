@@ -61,7 +61,9 @@ extension ProjectStore {
             while !Task.isCancelled, let child = self?.nextMergeCheck() {
                 await self?.checkMerged(child)
             }
-            if !Task.isCancelled { self?.mergeCheckTask = nil }
+            guard !Task.isCancelled else { return }
+            self?.mergeCheckTask = nil
+            self?.app?.inbox.noteAgentStatusChanged()
         }
     }
 

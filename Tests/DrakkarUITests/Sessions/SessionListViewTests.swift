@@ -65,4 +65,57 @@ struct SessionListViewTests {
         list.layoutSubtreeIfNeeded()
         #expect(canvas.frame.width == scroll.frame.width)
     }
+
+    @Test("A session asked for comes into view, and again after the reader scrolled away from it")
+    func askedSessionComesIntoView() async throws {
+        let project = try BenchProject(name: "shop")
+        defer { project.remove() }
+        try project.fill(commits: 1, local: 0, remote: 0, tags: 0)
+        try SessionsBenchmarks.write(200, of: project)
+        let host = FlippedView()
+        let window = Bench.window(with: host, size: NSSize(width: 1000, height: 600))
+        let store = SessionsStore(project: project.store)
+        let screen = SessionListScreen(store: store)
+        host.addSubview(screen)
+        screen.frame = host.bounds
+        store.resume()
+        defer { store.pause() }
+        #expect(await eventually { store.listed?.total == 200 })
+        let id = try #require(store.listed?.rows[150].id)
+        let scroll = try #require(findScroll(in: screen))
+        func offset() -> CGFloat {
+            Bench.settle(window)
+            return scroll.contentView.bounds.minY
+        }
+        #expect(offset() == 0)
+
+        project.store.showSession(id)
+        #expect(await eventually { store.selectedID == id && offset() > 0 })
+        let revealed = offset()
+
+        scroll.contentView.scroll(to: .zero)
+        scroll.reflectScrolledClipView(scroll.contentView)
+        #expect(offset() == 0)
+        project.store.showSession(id)
+        #expect(await eventually { offset() == revealed })
+        withExtendedLifetime(window) {}
+    }
+
+    private func eventually(_ condition: () -> Bool) async -> Bool {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(30)
+        while clock.now < deadline {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        return condition()
+    }
+
+    private func findScroll(in view: NSView) -> NSScrollView? {
+        for subview in view.subviews {
+            if let scroll = subview as? NSScrollView { return scroll }
+            if let scroll = findScroll(in: subview) { return scroll }
+        }
+        return nil
+    }
 }

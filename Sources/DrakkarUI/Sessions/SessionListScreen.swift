@@ -11,6 +11,8 @@ final class SessionListScreen: Panel {
     private var rendering: VisibleRendering?
     /// The selection last scrolled into view, so a re-render does not fight the reader's scrolling.
     private var revealedID: String?
+    /// The store's ``SessionsStore/revealRequests`` last answered.
+    private var answeredReveals = 0
     /// The list had the keyboard when an empty result hid it.
     private var listLostKeyboard = false
 
@@ -77,7 +79,10 @@ final class SessionListScreen: Panel {
             if window?.firstResponder === window { list.focus() }
         }
         if isEmpty { empty.show(store.filter, searched: listing.searched, hasFavourites: !store.favourites.isEmpty) }
-        if selected?.id != revealedID {
+        // Asked for a row the list may not hold yet: its turn comes with the listing that has it.
+        let isAsked = store.revealRequests != answeredReveals && selected?.id == store.selectedID
+        if isAsked { answeredReveals = store.revealRequests }
+        if selected?.id != revealedID || isAsked {
             revealedID = selected?.id
             list.revealSelection()
         }

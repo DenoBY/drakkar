@@ -542,7 +542,7 @@ struct InboxStoreTests {
         )
         await fixture.inbox.reload()
 
-        try await fixture.inbox.startAgent(report.id, point: 0)
+        try await fixture.inbox.startAgent(report.id, point: 0, in: .newWorkspace)
         let project = try #require(fixture.app.project(at: root))
         #expect(project.workspaces.count == 1)
         guard case .report(let taken, _)? = fixture.inbox.item(report.id)?.kind else {
@@ -592,10 +592,12 @@ struct InboxStoreTests {
         #expect(fixture.folder.all().first { $0.id == report }?.planPoints.first?.taken == nil)
 
         fixture.inbox.record(.deletionUndone(batch: batch))
-        #expect(try point(fixture, of: report).taken == was)
+        var back = was
+        back.status = .needsYou
+        #expect(try point(fixture, of: report).taken == back)
         #expect(try point(fixture, of: report).released == nil)
         await fixture.inbox.writesEnded()
-        #expect(fixture.folder.all().first { $0.id == report }?.planPoints.first?.taken == was)
+        #expect(fixture.folder.all().first { $0.id == report }?.planPoints.first?.taken == back)
     }
 
     @Test("Once the Delete can't be undone nothing is left to restore; a Forget never had anything")
@@ -706,7 +708,7 @@ struct InboxStoreTests {
         #expect(task.title == "MySQL is open")
         #expect(task.body == "The full analysis")
 
-        try await fixture.inbox.startAgent(report.id, point: 1)
+        try await fixture.inbox.startAgent(report.id, point: 1, in: .newWorkspace)
         let project = try #require(fixture.app.project(at: root))
         let tab = try #require(project.workspaces.first.flatMap(project.tab(for:)))
         #expect(await eventually { tab.agentPane?.command?.command?.contains("The full analysis") == true })
@@ -729,8 +731,8 @@ struct InboxStoreTests {
         )
         await fixture.inbox.reload()
 
-        async let first: Void = fixture.inbox.startAgent(report.id, point: 0)
-        async let second: Void = fixture.inbox.startAgent(report.id, point: 0)
+        async let first: Void = fixture.inbox.startAgent(report.id, point: 0, in: .newWorkspace)
+        async let second: Void = fixture.inbox.startAgent(report.id, point: 0, in: .newWorkspace)
         _ = try await (first, second)
         let project = try #require(fixture.app.project(at: root))
         #expect(project.workspaces.count == 1)

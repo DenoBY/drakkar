@@ -39,6 +39,8 @@ package final class SessionsStore {
     }
     /// The session open on the Session screen; `nil` shows the list.
     package private(set) var viewer: SessionViewer?
+    /// Counts the times the selected row was asked into view: the reader may have scrolled away from it since.
+    package private(set) var revealRequests = 0
     /// The list as the filters leave it, worked out off the main actor while the mode is on
     /// screen; `nil` until the first one is ready.
     package private(set) var listed: SessionListing?
@@ -83,6 +85,7 @@ package final class SessionsStore {
         isFollowing = true
         takeBranchRequest()
         followGeneration += 1
+        followSessionRequest(generation: followGeneration)
         followSummaries(generation: followGeneration)
         followListing(generation: followGeneration)
         let updates = services.sessions.liveSessionUpdates()
@@ -113,9 +116,37 @@ package final class SessionsStore {
         if viewer != nil { closeViewer() }
     }
 
+    /// Takes what ``ProjectStore/showSession(_:)`` asks, which with the mode already on screen, under the Inbox, comes
+    /// with no resume.
+    private func followSessionRequest(generation: Int) {
+        guard isFollowing, generation == followGeneration else { return }
+        withObservationTracking {
+            _ = project.sessionToShow
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followSessionRequest(generation: generation) }
+        }
+        takeSessionRequest()
+    }
+
+    /// Shows the asked session's row, the list rather than a session, and takes off only the filters that hide it.
+    ///
+    /// Until the list holds the session the request waits: it was asked for by a list of the same sessions.
+    private func takeSessionRequest() {
+        guard let id = project.sessionToShow, let row = untimedRows().first(where: { $0.id == id }) else { return }
+        project.sessionToShow = nil
+        filter = filter.showing(row)
+        if viewer != nil { closeViewer() }
+        select(id)
+        renamingID = nil
+        revealRequests += 1
+    }
+
     /// Stops following the files while the mode is off screen; what was read stays.
+    ///
+    /// A session still asked for is dropped: left, it would take the selection and the filters much later.
     package func pause() {
         isFollowing = false
+        project.sessionToShow = nil
         followGeneration += 1
         summariesTask?.cancel()
         liveTask?.cancel()
@@ -162,6 +193,7 @@ package final class SessionsStore {
         if let viewer, let fresh = list.first(where: { $0.id == viewer.summary.id }) {
             viewer.update(fresh)
         }
+        takeSessionRequest()
     }
 
     // MARK: - The list

@@ -15,7 +15,7 @@ extension InboxStore {
         return plan[index]
     }
 
-    private func setTaken(_ taken: InboxPlanPoint.Taken?, point index: Int, of id: UUID) {
+    func setTaken(_ taken: InboxPlanPoint.Taken?, point index: Int, of id: UUID) {
         change(id) { stored in
             guard case .report(var plan, let started) = stored.kind, plan.indices.contains(index) else { return }
             plan[index].taken = taken
@@ -86,48 +86,71 @@ extension InboxStore {
         }
     }
 
-    /// `Start agent`: a workspace with an agent on the point, at once.
+    /// `Start agent`: an agent on the point at once, in `place`.
     ///
     /// The user asked, so neither the limit of tasks nor the setting for agents applies, and a setup not allowed yet
-    /// asks as for any New workspace.
+    /// asks as for any New workspace. In the main checkout the agent starts in a background tab: the user stays where
+    /// he is.
     ///
     /// - Parameters:
     ///   - id: The report.
     ///   - index: The point of its plan.
     ///   - project: The project chosen in the menu; `nil` for the item's own.
+    ///   - place: Where the agent runs.
     /// - Throws: `InboxActionError`; `.needsProject` for an item without one, when none was chosen.
-    package func startAgent(_ id: UUID, point index: Int, project: URL? = nil) async throws(InboxActionError) {
+    package func startAgent(
+        _ id: UUID,
+        point index: Int,
+        project: URL? = nil,
+        in place: InboxStartPlace
+    ) async throws(InboxActionError) {
         guard let item = item(id), let app else { throw .noSuchPoint }
         let point = try point(index, of: item)
         guard point.taken == nil else { return }
         let root = try root(for: item, chosen: project)
         try await takingPoint(index, of: id) { () async throws(InboxActionError) in
             let store = await app.open(root, focus: false)
+            // Re-check after await: the project may have closed while it loaded.
+            guard !store.isClosed else { return }
             let prompt = [point.title, point.detail].compactMap(\.self).joined(separator: "\n\n")
-            let result = await store.startTaskWorkspace(title: point.title, prompt: prompt, isUsersOwn: true)
-            switch result {
-            case .success(let child):
-                let taken = InboxPlanPoint.Taken(
-                    project: store.project.name,
-                    workspace: child.name,
-                    workspacePath: child.workspace.path.path(percentEncoded: false),
-                    projectPath: store.project.root.path(percentEncoded: false)
-                )
-                setTaken(taken, point: index, of: id)
-                app.noticeCenter.post(
-                    .message(
-                        NoticeMessage(
-                            .working,
-                            title: "Agent started",
-                            detail: "\(store.project.name) · \(child.name)"
-                        )
-                    ),
-                    category: nil,
-                    in: app.appNoticeWindow
-                )
-            case .failure(let failure):
-                throw .refused(reason: failure.message)
-            }
+            let started: StartedAgent =
+                switch place {
+                case .newWorkspace: try await startInNewWorkspace(of: store, title: point.title, prompt: prompt)
+                case .mainCheckout: store.startInMainCheckout(title: point.title, prompt: prompt)
+                }
+            setTaken(started.taken, point: index, of: id)
+            // A workspace's setup may have stopped the agent already, and its pane is there to note.
+            followTakenPoints()
+            app.noticeCenter.post(
+                .message(
+                    NoticeMessage(
+                        .working,
+                        title: "Agent started",
+                        detail: "\(store.project.name) · \(started.placeName)"
+                    )
+                ),
+                category: nil,
+                in: app.appNoticeWindow
+            )
+        }
+    }
+
+    private func startInNewWorkspace(
+        of store: ProjectStore,
+        title: String,
+        prompt: String
+    ) async throws(InboxActionError) -> StartedAgent {
+        switch await store.startTaskWorkspace(title: title, prompt: prompt, isUsersOwn: true) {
+        case .success(let child):
+            let taken = InboxPlanPoint.Taken(
+                project: store.project.name,
+                workspace: child.name,
+                workspacePath: child.workspace.path.path(percentEncoded: false),
+                projectPath: store.project.root.path(percentEncoded: false)
+            )
+            return StartedAgent(taken: taken, placeName: child.name)
+        case .failure(let failure):
+            throw .refused(reason: failure.message)
         }
     }
 
@@ -200,19 +223,10 @@ extension InboxStore {
         openWorkspace(atPath: path, projectPath: root)
     }
 
-    /// `Go to workspace` of a point an agent took.
-    package func openWorkspace(ofItem id: UUID, point index: Int) {
-        guard let item = item(id), let taken = try? point(index, of: item).taken, let path = taken.workspacePath,
-            let root = taken.projectPath
-        else { return }
-        openWorkspace(atPath: path, projectPath: root)
-    }
-
     private func openWorkspace(atPath path: String, projectPath root: String) {
         let rootURL = URL(filePath: root, directoryHint: .isDirectory)
         guard let app, let store = app.project(at: rootURL) else { return }
-        for project in app.projects { project.closeInbox() }
-        app.select(store)
+        bringForward(store)
         store.mode = .workspaces
         if let workspace = store.workspace(at: URL(filePath: path, directoryHint: .isDirectory)),
             let tab = store.tab(for: workspace)
@@ -220,9 +234,125 @@ extension InboxStore {
             store.activate(tab)
         }
     }
+
+    /// The link `taken` shows now, `nil` for none.
+    package func link(of taken: InboxPlanPoint.Taken) -> InboxPlanPoint.Taken.Link? {
+        taken.link(hasLivePane: livePane(of: taken) != nil)
+    }
+
+    /// `Go to workspace` and `Go to session` of a point an agent took: the pane that has its agent, else where
+    /// ``link(of:)`` leads with no pane.
+    ///
+    /// A closed project opens first, and may bring the pane back. Nothing is shown until it is sure what: a refusal
+    /// stands at the point, in the Inbox.
+    ///
+    /// - Parameters:
+    ///   - id: The report.
+    ///   - index: The point of its plan.
+    /// - Throws: `InboxActionError`; `.refused` when the folder or the session is not there.
+    package func goToAgent(ofItem id: UUID, point index: Int) async throws(InboxActionError) {
+        guard let item = item(id), let app else { throw .noSuchPoint }
+        guard let taken = try point(index, of: item).taken, link(of: taken) != nil else { return }
+        guard let path = taken.projectPath else { throw .refused(reason: "This point doesn't say where it went.") }
+        let root = URL(filePath: path, directoryHint: .isDirectory)
+        // `open` would make a project of a folder that isn't there.
+        guard app.folderExists(root) else { throw folderAway(of: taken.project, at: path) }
+        try await takingPoint(index, of: id) { () async throws(InboxActionError) in
+            let store = await app.open(root, focus: false)
+            // Re-check after await: the project may have closed, and the point moved to another session.
+            guard !store.isClosed else { return }
+            let now = self.item(id).flatMap { try? point(index, of: $0).taken } ?? taken
+            if let pane = livePane(of: now), let tab = store.tab(of: pane) {
+                bringForward(store)
+                tab.focusedPaneID = pane.id
+                store.activate(tab)
+            } else if now.link(hasLivePane: false) == .session {
+                try await showSession(of: now, in: store)
+            } else {
+                try showWorkspace(of: now, in: store)
+            }
+        }
+    }
+
+    private func showSession(of taken: InboxPlanPoint.Taken, in store: ProjectStore) async throws(InboxActionError) {
+        guard let session = taken.sessionID else { throw .refused(reason: "This agent's session isn't known.") }
+        // The list holds what this lists; a session it won't hold would leave another row looking selected.
+        let sessions = await store.services.sessions.sessions(in: store.sessionScope)
+        guard sessions.contains(where: { $0.id == session }) else {
+            throw .refused(reason: "The transcript of this agent's session is gone.")
+        }
+        // Re-check after await: the project may have closed.
+        guard !store.isClosed else { return }
+        bringForward(store)
+        store.showSession(session)
+    }
+
+    private func showWorkspace(of taken: InboxPlanPoint.Taken, in store: ProjectStore) throws(InboxActionError) {
+        var workspace: WorkspaceModel?
+        if let path = taken.workspacePath {
+            let folder = URL(filePath: path, directoryHint: .isDirectory)
+            guard app?.folderExists(folder) == true else {
+                throw folderAway(of: taken.workspace ?? folder.lastPathComponent, at: path)
+            }
+            workspace = store.workspace(at: folder)
+        }
+        bringForward(store)
+        if let tab = workspace.flatMap(store.tab(for:)) {
+            store.activate(tab)
+        } else {
+            store.show(.workspaces)
+        }
+    }
+
+    private func bringForward(_ store: ProjectStore) {
+        guard let app else { return }
+        for project in app.projects { project.closeInbox() }
+        app.select(store)
+    }
+
+    private func folderAway(of name: String, at path: String) -> InboxActionError {
+        .refused(reason: "The folder of \(name) isn't there: \(path). If it's on a disk, connect it and try again.")
+    }
+}
+
+/// An agent `Start agent` just started on a point.
+struct StartedAgent {
+    /// What the point keeps of it.
+    var taken: InboxPlanPoint.Taken
+    /// Where it runs, for the notice.
+    var placeName: String
 }
 
 extension ProjectStore {
+    /// Opens a tab with an agent on `prompt` in the main checkout, behind what the user is looking at.
+    ///
+    /// The session is known here and not on the pane, which has none until the agent starts.
+    ///
+    /// - Parameters:
+    ///   - title: What the tab is called.
+    ///   - prompt: What the agent is told.
+    /// - Returns: The agent, with the branch it starts on when there is one to name.
+    func startInMainCheckout(title: String, prompt: String) -> StartedAgent {
+        let session = UUID()
+        let tab = addTab(
+            in: main.path,
+            kind: .defaultAgent,
+            start: .request(sessionID: session, prompt: prompt),
+            activating: false
+        )
+        tab.rename(title)
+        let branch = repository.isMultiRepo ? nil : main.branch
+        let taken = InboxPlanPoint.Taken(
+            project: project.name,
+            projectPath: project.root.path(percentEncoded: false),
+            mainCheckout: InboxPlanPoint.Taken.MainCheckout(branch: branch),
+            // `addTab` always puts one pane in the new tab.
+            paneID: tab.orderedPanes[0].id,
+            sessionID: session.uuidString.lowercased()
+        )
+        return StartedAgent(taken: taken, placeName: branch ?? "main checkout")
+    }
+
     /// The store whose setup a task may not run: its own, or in a folder of several repositories any repository's.
     func storeWithSetupNotAllowed() -> ProjectStore? {
         guard case .multiRepo = repository else { return setupNeedsApproval() ? self : nil }

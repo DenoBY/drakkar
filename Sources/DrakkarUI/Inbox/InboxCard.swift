@@ -12,9 +12,9 @@ protocol InboxCardActions: AnyObject {
     func notATask(_ item: InboxItem)
     func runAgain(_ item: InboxItem)
     func openWorkspace(of item: InboxItem)
-    func openWorkspace(of item: InboxItem, point: Int)
+    func goToAgent(of item: InboxItem, point: Int)
     func add(_ item: InboxItem, point: Int, from button: NSView)
-    func start(_ item: InboxItem, point: Int, from button: NSView)
+    func start(_ item: InboxItem, point: Int, from button: NSView, placement: PopupMenu.Placement)
     func undoAdd(_ item: InboxItem, point: Int)
     func showTools(of item: InboxItem)
     func canTurnOn(_ reason: InboxReasonRow) -> Bool
@@ -46,6 +46,8 @@ struct InboxCardContent: Equatable {
     var pointsBeingTaken: Set<Int> = []
     /// Why taking each point last did nothing.
     var refusals: [Int: String] = [:]
+    /// Where the links of the points an agent took lead now: tabs closing change them, and not the points.
+    var links: [Int: InboxPlanPoint.Taken.Link] = [:]
 }
 
 /// The card of an item, read from top to bottom: title, context, the block of decisions, the quiet line of
@@ -206,6 +208,7 @@ package final class InboxCardView: FlippedView {
             needsProject: item.projectPath == nil,
             isBeingTaken: content.pointsBeingTaken.contains(index),
             refusal: content.refusals[index],
+            link: content.links[index],
             onEscape: { [weak self] in self?.actions?.cancelled() }
         )
         card.onAdd = { [weak self, weak card] in
@@ -214,10 +217,10 @@ package final class InboxCardView: FlippedView {
         }
         card.onStart = { [weak self, weak card] in
             guard let self, let card else { return }
-            actions?.start(item, point: index, from: card.startButton)
+            actions?.start(item, point: index, from: card.startButton, placement: .belowLeading)
         }
         card.onUndo = { [weak self] in self?.actions?.undoAdd(item, point: index) }
-        card.onGo = { [weak self] in self?.actions?.openWorkspace(of: item, point: index) }
+        card.onGo = { [weak self] in self?.actions?.goToAgent(of: item, point: index) }
         card.onDetails = { [weak self, weak card] in
             guard let self, let card, let analysis = point.analysis else { return }
             toggleDetail(of: index, analysis: analysis, in: card)
@@ -246,7 +249,8 @@ package final class InboxCardView: FlippedView {
                 point: plan[index],
                 needsProject: item.projectPath == nil,
                 isBeingTaken: content.pointsBeingTaken.contains(index),
-                refusal: content.refusals[index]
+                refusal: content.refusals[index],
+                link: content.links[index]
             )
             row.onAdd = { [weak self, weak row] in
                 guard let self, let row else { return }
@@ -254,10 +258,10 @@ package final class InboxCardView: FlippedView {
             }
             row.onStart = { [weak self, weak row] in
                 guard let self, let row else { return }
-                actions?.start(item, point: index, from: row.startButton)
+                actions?.start(item, point: index, from: row.startButton, placement: .belowTrailing)
             }
             row.onUndo = { [weak self] in self?.actions?.undoAdd(item, point: index) }
-            row.onGo = { [weak self] in self?.actions?.openWorkspace(of: item, point: index) }
+            row.onGo = { [weak self] in self?.actions?.goToAgent(of: item, point: index) }
             return row
         }
         addBox(rows, header: "Plan")
@@ -790,6 +794,9 @@ private enum InboxDoneRowMetrics {
 }
 
 /// A point of a plan: its title and detail with `Add to Backlog` and `Start agent`, or what became of it.
+///
+/// The chips stand between the text and the buttons, level with the buttons, unless the text would keep too little
+/// room beside them: then they go under the text.
 final class InboxPlanRow: FlippedView, InboxSizedRow {
     let addButton = ChromeButton("Add to Backlog", style: .secondary)
     let startButton = ChromeButton("Start agent", style: .secondary)
@@ -803,7 +810,25 @@ final class InboxPlanRow: FlippedView, InboxSizedRow {
     private let taken: InboxTakenLine?
     private let refusal: InboxRefusalLine?
 
-    init(point: InboxPlanPoint, needsProject: Bool, isBeingTaken: Bool = false, refusal: String? = nil) {
+    /// How the row falls at a width.
+    private struct Plan {
+        /// Between the row's text edge and the buttons or, without them, the row's other text edge.
+        var column: CGFloat
+        /// The width of the title and the lines under it.
+        var text: CGFloat
+        var chipsGoUnder: Bool
+        var title: CGFloat
+        /// The height of the title and all that stands under it.
+        var block: CGFloat
+    }
+
+    init(
+        point: InboxPlanPoint,
+        needsProject: Bool,
+        isBeingTaken: Bool = false,
+        refusal: String? = nil,
+        link: InboxPlanPoint.Taken.Link? = nil
+    ) {
         name = TextLabel(
             point.title,
             style: point.taken == nil ? DesignTokens.Text.bodyStrong : DesignTokens.Text.body,
@@ -814,7 +839,7 @@ final class InboxPlanRow: FlippedView, InboxSizedRow {
             ? point.detail.map {
                 TextLabel($0, style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
             } : nil
-        taken = point.taken.map(InboxTakenLine.init(taken:))
+        taken = point.taken.map { InboxTakenLine(taken: $0, link: link) }
         chips = point.repositories.map(InboxRepositoryChip.init(name:))
         self.refusal = refusal.map(InboxRefusalLine.init(reason:))
         super.init(frame: .zero)
@@ -827,10 +852,8 @@ final class InboxPlanRow: FlippedView, InboxSizedRow {
             taken.onUndo = { [weak self] in self?.onUndo?() }
             taken.onGo = { [weak self] in self?.onGo?() }
         } else {
-            if needsProject {
-                addButton.trailingIcon = .chevronDown
-                startButton.trailingIcon = .chevronDown
-            }
+            if needsProject { addButton.trailingIcon = .chevronDown }
+            startButton.trailingIcon = .chevronDown
             addButton.isEnabled = !isBeingTaken
             startButton.isEnabled = !isBeingTaken
             addButton.onPress = { [weak self] in self?.onAdd?() }
@@ -845,125 +868,104 @@ final class InboxPlanRow: FlippedView, InboxSizedRow {
         fatalError("init(coder:) is not supported")
     }
 
-    private func textWidth(_ width: CGFloat) -> CGFloat {
+    /// The width of the buttons, the gap between them included; none on a taken point.
+    private var buttonsWidth: CGFloat {
+        guard taken == nil else { return 0 }
+        return addButton.intrinsicContentSize.width + DesignTokens.Space.s6 + startButton.intrinsicContentSize.width
+    }
+
+    private var lineHeightUnderTitle: CGFloat { InboxMetrics.decisionResult + DesignTokens.Space.s2 }
+
+    private func plan(width: CGFloat) -> Plan {
         typealias Dims = InboxMetrics
-        return width - Dims.decisionSide * 2 - (taken == nil ? Dims.planActionsRoom : 0)
-    }
-
-    /// The width of the chips in one line, gaps included.
-    private var chipsWidth: CGFloat {
-        chips.reduce(0) { $0 + InboxRepositoryChipMetrics.gap + $1.fittingWidth }
-    }
-
-    /// Whether the chips stay on the title's only line; otherwise they flow in lines of their own under it.
-    private func chipsFollowTitle(inner: CGFloat) -> Bool {
-        name.fittingWidth + chipsWidth <= inner
-    }
-
-    /// The height of the title alone and with the chips that went under it.
-    private func titleHeight(inner: CGFloat) -> (name: CGFloat, total: CGFloat) {
-        let nameHeight = name.fittingHeight(width: inner)
-        guard !chips.isEmpty, !chipsFollowTitle(inner: inner) else { return (nameHeight, nameHeight) }
-        typealias Chip = InboxRepositoryChipMetrics
-        var lines: CGFloat = 1
-        var used: CGFloat = 0
-        for chip in chips {
-            let width = min(chip.fittingWidth, inner)
-            if used > 0, used + Chip.gap + width > inner {
-                lines += 1
-                used = 0
-            }
-            used += (used > 0 ? Chip.gap : 0) + width
+        let gap = DesignTokens.Space.s12
+        let inner = max(0, width - Dims.decisionSide * 2)
+        let column = taken == nil ? max(0, inner - buttonsWidth - gap) : inner
+        let natural = max(name.fittingWidth, detail?.fittingWidth ?? 0, taken?.fittingWidth ?? 0)
+        let goUnder = InboxRepositoryChip.goUnder(chips, textWidth: natural, column: column)
+        let lineWidth = InboxRepositoryChip.lineWidth(of: chips)
+        let text = chips.isEmpty || goUnder ? column : max(0, column - lineWidth - gap)
+        let title = name.fittingHeight(width: text)
+        var block = title
+        if let detail { block += Dims.decisionGap + detail.fittingHeight(width: text) }
+        if taken != nil { block += Dims.decisionGap + lineHeightUnderTitle }
+        if goUnder {
+            block +=
+                DesignTokens.Space.s2
+                + InboxRepositoryChip.flow(
+                    chips,
+                    from: .zero,
+                    width: column,
+                    lineHeight: InboxRepositoryChipMetrics.height,
+                    places: false
+                )
         }
-        return (nameHeight, nameHeight + lines * (Chip.height + DesignTokens.Space.s2))
-    }
-
-    private func placeChips(inner: CGFloat, nameHeight: CGFloat) {
-        typealias Dims = InboxMetrics
-        typealias Chip = InboxRepositoryChipMetrics
-        guard !chips.isEmpty else { return }
-        if chipsFollowTitle(inner: inner) {
-            var x = Dims.decisionSide + name.fittingWidth
-            let y = Dims.decisionTop + (nameHeight - Chip.height) / 2
-            for chip in chips {
-                x += Chip.gap
-                chip.frame = NSRect(x: x, y: y, width: chip.fittingWidth, height: Chip.height)
-                x += chip.fittingWidth
-            }
-            return
-        }
-        var x: CGFloat = 0
-        var y = Dims.decisionTop + nameHeight + DesignTokens.Space.s2
-        for chip in chips {
-            let width = min(chip.fittingWidth, inner)
-            if x > 0, x + Chip.gap + width > inner {
-                x = 0
-                y += Chip.height + DesignTokens.Space.s2
-            }
-            if x > 0 { x += Chip.gap }
-            chip.frame = NSRect(x: Dims.decisionSide + x, y: y, width: width, height: Chip.height)
-            x += width
-        }
+        if let refusal { block += DesignTokens.Space.s2 + refusal.height(width: text) }
+        return Plan(column: column, text: text, chipsGoUnder: goUnder, title: title, block: block)
     }
 
     func height(width: CGFloat) -> CGFloat {
-        typealias Dims = InboxMetrics
-        let inner = textWidth(width)
-        var lines = titleHeight(inner: inner).total + Dims.decisionGap
-        if let detail { lines += detail.fittingHeight(width: inner) }
-        if taken != nil { lines += Dims.decisionResult + DesignTokens.Space.s2 }
-        if let refusal { lines += DesignTokens.Space.s2 + refusal.height(width: inner) }
-        return max(Dims.decisionMinHeight, Dims.decisionTop * 2 + lines)
+        max(InboxMetrics.decisionMinHeight, InboxMetrics.decisionTop * 2 + plan(width: width).block)
     }
 
     override func layout() {
         super.layout()
         typealias Dims = InboxMetrics
-        let inner = textWidth(bounds.width)
-        let title = titleHeight(inner: inner)
-        name.frame = NSRect(x: Dims.decisionSide, y: Dims.decisionTop, width: inner, height: title.name)
-        placeChips(inner: inner, nameHeight: title.name)
-        let below = Dims.decisionTop + title.total + Dims.decisionGap
-        detail?.frame = NSRect(
-            x: Dims.decisionSide,
-            y: below,
-            width: inner,
-            height: detail?.fittingHeight(width: inner) ?? 0
-        )
-        taken?.frame = NSRect(
-            x: Dims.decisionSide,
-            y: below,
-            width: inner,
-            height: Dims.decisionResult + DesignTokens.Space.s2
-        )
-        if let refusal {
-            let above =
-                detail?.fittingHeight(width: inner) ?? (taken == nil ? 0 : Dims.decisionResult + DesignTokens.Space.s2)
-            refusal.frame = NSRect(
-                x: Dims.decisionSide,
-                y: below + above + DesignTokens.Space.s2,
-                width: inner,
-                height: refusal.height(width: inner)
+        typealias Chip = InboxRepositoryChipMetrics
+        let plan = plan(width: bounds.width)
+        let x = Dims.decisionSide
+        var y = ((bounds.height - plan.block) / 2).rounded()
+        name.frame = NSRect(x: x, y: y, width: plan.text, height: plan.title)
+        y += plan.title
+        if let detail {
+            let height = detail.fittingHeight(width: plan.text)
+            y += Dims.decisionGap
+            detail.frame = NSRect(x: x, y: y, width: plan.text, height: height)
+            y += height
+        }
+        if let taken {
+            y += Dims.decisionGap
+            taken.frame = NSRect(x: x, y: y, width: plan.text, height: lineHeightUnderTitle)
+            y += lineHeightUnderTitle
+        }
+        if plan.chipsGoUnder {
+            y += DesignTokens.Space.s2
+            y += InboxRepositoryChip.flow(
+                chips,
+                from: NSPoint(x: x, y: y),
+                width: plan.column,
+                lineHeight: Chip.height,
+                places: true
             )
+        } else {
+            InboxRepositoryChip.placeLine(
+                chips,
+                endingAt: x + plan.column,
+                y: (bounds.height - Chip.height) / 2
+            )
+        }
+        if let refusal {
+            y += DesignTokens.Space.s2
+            refusal.frame = NSRect(x: x, y: y, width: plan.text, height: refusal.height(width: plan.text))
         }
         guard taken == nil else { return }
         let height = DesignTokens.Size.control
-        let y = (bounds.height - height) / 2
+        let top = (bounds.height - height) / 2
         var right = bounds.width - Dims.decisionSide
         for button in [startButton, addButton] {
             let width = button.intrinsicContentSize.width
-            button.frame = NSRect(x: right - width, y: y, width: width, height: height)
+            button.frame = NSRect(x: right - width, y: top, width: width, height: height)
             right -= width + DesignTokens.Space.s6
         }
     }
 }
 
-/// A repository next to a point's title.
+/// A short label of a point, a tag or the name of a repository, in the colour its text picks.
 final class InboxRepositoryChip: Surface {
     private let label: TextLabel
 
     init(name: String) {
-        label = TextLabel(name, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+        label = TextLabel(name, style: DesignTokens.Text.monoSmall, color: TagPalette.color(of: name))
         super.init()
         border = Theme.Color.borderControl
         cornerRadius = DesignTokens.Radius.xs
@@ -991,42 +993,121 @@ final class InboxRepositoryChip: Surface {
     }
 
     private typealias Dims = InboxRepositoryChipMetrics
+
+    /// Returns the width of `chips` in one line, the gaps between them included.
+    static func lineWidth(of chips: [InboxRepositoryChip]) -> CGFloat {
+        let widths = chips.reduce(0) { $0 + $1.fittingWidth }
+        return widths + Dims.gap * CGFloat(max(0, chips.count - 1))
+    }
+
+    /// Says whether `chips` leave the line of a text for lines of their own under it: when the text doesn't fit beside
+    /// them, and wrapping beside them would leave it less than half of `column`.
+    ///
+    /// - Parameters:
+    ///   - chips: The chips.
+    ///   - textWidth: The width the text needs on one line.
+    ///   - column: The width the text and the chips share.
+    /// - Returns: True when they go under the text.
+    static func goUnder(_ chips: [InboxRepositoryChip], textWidth: CGFloat, column: CGFloat) -> Bool {
+        guard !chips.isEmpty else { return false }
+        let room = column - lineWidth(of: chips) - DesignTokens.Space.s12
+        return textWidth > room && room < column / 2
+    }
+
+    /// Stands `chips` in one line whose right edge is `right`.
+    static func placeLine(_ chips: [InboxRepositoryChip], endingAt right: CGFloat, y: CGFloat) {
+        var x = right - lineWidth(of: chips)
+        for chip in chips {
+            chip.frame = NSRect(x: x, y: y, width: chip.fittingWidth, height: Dims.height)
+            x += chip.fittingWidth + Dims.gap
+        }
+    }
+
+    /// Lays `chips` in lines from `origin` that wrap at `width`, each chip no wider than that, centred in its line.
+    ///
+    /// - Returns: The height of the lines.
+    static func flow(
+        _ chips: [InboxRepositoryChip],
+        from origin: NSPoint,
+        width: CGFloat,
+        lineHeight: CGFloat,
+        places: Bool
+    ) -> CGFloat {
+        guard !chips.isEmpty else { return 0 }
+        var used: CGFloat = 0
+        var top: CGFloat = 0
+        for chip in chips {
+            let chipWidth = min(chip.fittingWidth, width)
+            if used > 0, used + Dims.gap + chipWidth > width {
+                top += lineHeight + DesignTokens.Space.s2
+                used = 0
+            }
+            let start = used > 0 ? used + Dims.gap : 0
+            if places {
+                chip.frame = NSRect(
+                    x: origin.x + start,
+                    y: origin.y + top + (lineHeight - Dims.height) / 2,
+                    width: chipWidth,
+                    height: Dims.height
+                )
+            }
+            used = start + chipWidth
+        }
+        return top + lineHeight
+    }
 }
 
 enum InboxRepositoryChipMetrics {
-    static let side: CGFloat = 5
-    static let height: CGFloat = 17
-    static let gap: CGFloat = 8
+    static let side = Scale.length(5)
+    static let height = Scale.length(17)
+    static let gap = DesignTokens.Space.s8
 }
 
-/// `✓ In billing backlog  Undo`, or `● Working in fix-login  Go to workspace`.
+/// What became of a point: `✓ In billing backlog  Undo`, `● Working in fix-login  Go to workspace`, `● Needs you`,
+/// `✓ Agent finished`, `✓ Done`.
 final class InboxTakenLine: FlippedView {
     var onUndo: (() -> Void)?
     var onGo: (() -> Void)?
-    private let dot = StatusDotView(.working, diameter: Metrics.dotLarge)
-    private let check = IconView(.check, size: 12, color: Theme.Color.statusDone)
+    private let mark: NSView
+    private let markSide: CGFloat
     private let text: TextLabel
-    private let link: ChromeButton
-    private let isAgent: Bool
+    private let link: ChromeButton?
 
-    init(taken: InboxPlanPoint.Taken) {
-        isAgent = taken.workspace != nil
-        text = TextLabel(
-            taken.workspace.map { "Working in \($0)" } ?? "In \(taken.project) backlog",
-            style: DesignTokens.Text.small,
-            color: Theme.Color.textMuted
-        )
-        link = ChromeButton(isAgent ? "Go to workspace" : "Undo", style: .link)
-        super.init(frame: .zero)
-        dot.showsHalo = true
-        dot.isHidden = !isAgent
-        check.isHidden = isAgent
-        link.textFont = DesignTokens.Text.small.nsFont
-        link.onPress = { [weak self] in
-            guard let self else { return }
-            if isAgent { onGo?() } else { onUndo?() }
+    private static let checkSide = Scale.length(12)
+
+    /// Creates the line of `taken`.
+    ///
+    /// - Parameters:
+    ///   - taken: What became of the point.
+    ///   - link: Where its agent's link leads now, `nil` for none; a point in the backlog has `Undo` in any case.
+    init(taken: InboxPlanPoint.Taken, link: InboxPlanPoint.Taken.Link?) {
+        let (words, dot): (String, DotStyle?) =
+            switch taken.place {
+            case .backlog: ("In \(taken.project) backlog", nil)
+            case .workspace(let name): Self.agentLine(of: taken, in: name)
+            case .mainCheckout(let branch): Self.agentLine(of: taken, in: branch ?? "main checkout")
+            }
+        text = TextLabel(words, style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+        if let dot {
+            let view = StatusDotView(dot, diameter: Metrics.dotLarge)
+            view.showsHalo = dot == .working
+            mark = view
+            markSide = Metrics.dotLarge
+        } else {
+            mark = IconView(.check, size: Self.checkSide, color: Theme.Color.statusDone)
+            markSide = Self.checkSide
         }
-        [dot, check, text, link].forEach(addSubview)
+        let isBacklog = taken.place == .backlog
+        self.link = (isBacklog ? "Undo" : link.map(Self.title(of:))).map { ChromeButton($0, style: .link) }
+        super.init(frame: .zero)
+        [mark, text].forEach(addSubview)
+        if let button = self.link {
+            button.textFont = DesignTokens.Text.small.nsFont
+            button.onPress = { [weak self] in
+                if isBacklog { self?.onUndo?() } else { self?.onGo?() }
+            }
+            addSubview(button)
+        }
     }
 
     @available(*, unavailable)
@@ -1034,25 +1115,44 @@ final class InboxTakenLine: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
+    /// The words and dot of a point an agent took in `place`; no dot means the check mark.
+    private static func agentLine(of taken: InboxPlanPoint.Taken, in place: String) -> (String, DotStyle?) {
+        if taken.isMerged { return ("Done", nil) }
+        switch taken.status {
+        case .working: return ("Working in \(place)", .working)
+        case .needsYou: return ("Needs you", .waiting)
+        case .finished: return ("Agent finished", nil)
+        }
+    }
+
+    private static func title(of link: InboxPlanPoint.Taken.Link) -> String {
+        switch link {
+        case .workspace: "Go to workspace"
+        case .session: "Go to session"
+        }
+    }
+
+    private var linkRoom: CGFloat {
+        link.map { DesignTokens.Space.s6 + $0.intrinsicContentSize.width } ?? 0
+    }
+
     /// The width its mark, text and link take in a line.
     var fittingWidth: CGFloat {
-        let side: CGFloat = isAgent ? Metrics.dotLarge : 12
-        return side + DesignTokens.Space.s6 + text.fittingWidth + DesignTokens.Space.s6
-            + link.intrinsicContentSize.width
+        markSide + DesignTokens.Space.s6 + text.fittingWidth + linkRoom
     }
 
     override func layout() {
         super.layout()
         let height = bounds.height
-        let mark: NSView = isAgent ? dot : check
-        let side: CGFloat = isAgent ? Metrics.dotLarge : 12
-        mark.frame = NSRect(x: 0, y: (height - side) / 2, width: side, height: side)
-        var x = side + DesignTokens.Space.s6
-        let width = text.fittingWidth
+        mark.frame = NSRect(x: 0, y: (height - markSide) / 2, width: markSide, height: markSide)
+        let x = markSide + DesignTokens.Space.s6
+        // A long name gives way: the link stays whole.
+        let width = min(text.fittingWidth, max(0, bounds.width - x - linkRoom))
         place(text, x: x, height: height, width: width)
-        x += width + DesignTokens.Space.s6
-        let linkWidth = link.intrinsicContentSize.width
-        link.frame = NSRect(x: x, y: 0, width: linkWidth, height: height)
+        if let link {
+            let linkWidth = link.intrinsicContentSize.width
+            link.frame = NSRect(x: x + width + DesignTokens.Space.s6, y: 0, width: linkWidth, height: height)
+        }
     }
 }
 

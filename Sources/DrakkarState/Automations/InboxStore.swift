@@ -55,6 +55,11 @@ package struct InboxProjectChoice: Sendable, Hashable {
 
     package var project: Project
     package var note: Note?
+
+    package init(project: Project, note: Note?) {
+        self.project = project
+        self.note = note
+    }
 }
 
 /// The mark on the rail's button: the most important state, error > needs you > working > done.
@@ -113,6 +118,14 @@ package enum InboxArchiveOutcome: Sendable, Hashable {
     case archived
     /// The session's agent is working: the UI asks, and calls again with `confirmed`.
     case asksFirst
+}
+
+/// Where `Start agent` runs the agent of a point.
+package enum InboxStartPlace: Sendable, Hashable {
+    /// A new workspace of its own.
+    case newWorkspace
+    /// A new tab of the main checkout.
+    case mainCheckout
 }
 
 /// A point of a report's plan.
@@ -199,7 +212,7 @@ package final class InboxStore {
     @ObservationIgnored private var takeAgain = false
     /// The tasks waiting for a free place, oldest first, by item.
     @ObservationIgnored var queue: [UUID] = []
-    @ObservationIgnored private var followScheduled = false
+    @ObservationIgnored var followScheduled = false
     /// Events of workspaces that came before the items were read.
     @ObservationIgnored var waitingEvents: [BacklogEvent] = []
 
@@ -237,6 +250,7 @@ package final class InboxStore {
         startWatching(services)
         await takeRequests()
         followStartedTasks()
+        followTakenPoints()
     }
 
     /// Shows as sent what waits for the program to take it: an answer that waits for its run outlives the app.
@@ -287,6 +301,7 @@ package final class InboxStore {
         reconcileTakenPoints()
         await takeRequests()
         followStartedTasks()
+        followTakenPoints()
     }
 
     /// Reads the folder again and tells of what is new.
@@ -918,13 +933,17 @@ package final class InboxStore {
         if still != pendingAnswers { pendingAnswers = still }
     }
 
-    /// An agent's status changed: the cards of started tasks follow, once per turn of the main actor.
+    /// An agent's status changed, or its pane came or went: the cards of started tasks and the points agents took
+    /// follow, once per turn of the main actor.
+    ///
+    /// Never at once: a pane moving to another tab leaves its tab first, and for that moment it looks closed.
     func noteAgentStatusChanged() {
         guard !followScheduled, services != nil else { return }
         followScheduled = true
         Task { [weak self] in
             self?.followScheduled = false
             self?.followStartedTasks()
+            self?.followTakenPoints()
         }
     }
 }

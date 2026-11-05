@@ -193,6 +193,7 @@ extension AppStore {
         pane.agentMissing = nil
         pane.isStarting = false
         pane.status = .error
+        inbox.noteAgentStatusChanged()
     }
 
     /// Notifies a status that needs it, wherever the agent runs.

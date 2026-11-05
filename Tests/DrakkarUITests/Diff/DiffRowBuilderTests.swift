@@ -188,7 +188,11 @@ func cutAtEnd() {
 
 @Test("Without the full text gaps stay folded and cannot open")
 func withoutText() {
-    let rows = DiffRowBuilder.rows(for: document(withText: false), mode: .wholeFile, revealed: [1: DiffGapReveal(above: 40)])
+    let rows = DiffRowBuilder.rows(
+        for: document(withText: false),
+        mode: .wholeFile,
+        revealed: [1: DiffGapReveal(above: 40)]
+    )
     let folds = rows.compactMap { row -> DiffFold? in
         if case .fold(let fold) = row { fold } else { nil }
     }
