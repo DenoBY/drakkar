@@ -81,10 +81,13 @@ package struct FlowTreeNode: Sendable, Hashable, Identifiable {
         case pluginItem(FlowPluginEntry)
         /// A file of a skill folder: the skill and the file's path in it.
         case file(FlowLine, path: String)
+        /// A folder in a skill folder: the skill and the folder's path in it. It has no screen of its own.
+        case folder(FlowLine, path: String)
     }
 
     package var item: Item
-    package var selection: FlowSelection
+    /// What a click on the row shows; `nil` for a folder, which a click only collapses.
+    package var selection: FlowSelection?
     package var name: String
     /// Under the name: when it acts in plain words, `waits for Allow`, or why a plugin does not load;
     /// empty for none.
@@ -101,7 +104,16 @@ package struct FlowTreeNode: Sendable, Hashable, Identifiable {
     package var isExecutable = false
     package var children: [FlowTreeNode] = []
 
-    package var id: String { selection.key }
+    package var id: String {
+        if case .folder(let line, let path) = item { return "folder/\(line.id)/\(path)" }
+        return selection?.key ?? ""
+    }
+
+    /// True for a folder in a skill folder.
+    package var isFolder: Bool {
+        if case .folder = item { return true }
+        return false
+    }
 
     /// Whether the row with ``FlowSelection/key`` `key` is under it, at any depth.
     package func holds(_ key: String) -> Bool {
@@ -119,7 +131,8 @@ extension FlowsPage {
     /// then the lines in no set.
     ///
     /// Lines go by kind — rules, skills, roles, commands on each message, checks, hooks — and keep
-    /// the flow's order within a kind. A skill folder holds its files, `SKILL.md` first; a role holds
+    /// the flow's order within a kind. A skill folder holds `SKILL.md`, then its folders, then its other
+    /// files, each by the last part of its path; a role holds
     /// its "when it finishes" lines, which follow it into its set; one whose role is gone sits at the
     /// top level after the roles. A line naming a set the flow lacks is at the top level, greyed.
     ///
@@ -203,25 +216,12 @@ extension FlowsPage {
         var children: [FlowTreeNode] = []
         switch line.kind {
         case .skill(let skill) where skill.isFolder:
-            let main = FlowTreeNode(
-                item: .file(line, path: FlowFile.skillFileName),
-                selection: .file(line: line.id, path: FlowFile.skillFileName),
-                name: FlowFile.skillFileName,
-                when: "",
-                isOff: !isActive
+            let commands = Set(skill.files.filter(\.executable).map(\.path))
+            children = FolderTreeNode.tree(
+                of: [FlowFile.skillFileName] + skill.files.map(\.path),
+                main: FlowFile.skillFileName
             )
-            children =
-                [main]
-                + skill.files.map { file in
-                    FlowTreeNode(
-                        item: .file(line, path: file.path),
-                        selection: .file(line: line.id, path: file.path),
-                        name: file.path,
-                        when: "",
-                        isOff: !isActive,
-                        isExecutable: file.executable
-                    )
-                }
+            .map { fileNode($0, of: line, commands: commands, isOff: !isActive) }
         case .role:
             children = flow.lines.filter { child in
                 if case .roleDone(let done) = child.kind { return done.role == line.id }
@@ -240,6 +240,24 @@ extension FlowsPage {
             isOff: !isActive,
             check: isWaiting ? .waiting : !line.enabled ? .off : isActive ? .on : .held,
             children: children
+        )
+    }
+
+    /// The row of a file or folder of skill `line`, with what the folder holds.
+    private static func fileNode(
+        _ node: FolderTreeNode,
+        of line: FlowLine,
+        commands: Set<String>,
+        isOff: Bool
+    ) -> FlowTreeNode {
+        FlowTreeNode(
+            item: node.isFolder ? .folder(line, path: node.path) : .file(line, path: node.path),
+            selection: node.isFolder ? nil : .file(line: line.id, path: node.path),
+            name: node.name,
+            when: "",
+            isOff: isOff,
+            isExecutable: commands.contains(node.path),
+            children: node.children.map { fileNode($0, of: line, commands: commands, isOff: isOff) }
         )
     }
 

@@ -164,6 +164,8 @@ package final class FlowsPageState {
     @ObservationIgnored var removedSets: Set<FlowSetRef> = []
     /// Tree rows the user expanded, as `flow/row`; the others stay collapsed.
     var toggledRows: Set<String> = []
+    /// Folders of skills the user collapsed, as `flow/row`; a folder not here shows what it holds.
+    var collapsedFolders: Set<String> = []
     /// Rows selected without the tree (Show on a notice, an Undo, the pick after a delete): the rows
     /// above them stay expanded until the user collapses one.
     var revealed: Set<ShownRow> = []

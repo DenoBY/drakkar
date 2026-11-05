@@ -58,14 +58,23 @@ extension FlowsPageState {
 
     /// Whether `node` of the tree of `flow` shows its rows: collapsed until the user expands it;
     /// always while the selected row, or a row selected without the tree, is under it.
+    ///
+    /// A folder of a skill is the other way round: it shows its rows until the user collapses it, whatever is
+    /// selected.
     package func isExpanded(_ node: FlowTreeNode, in flow: String) -> Bool {
-        isExpandedByUser(node, in: flow) || selection.map { node.holds($0.key) } == true
+        if node.isFolder { return !collapsedFolders.contains(Self.rowKey(node.id, in: flow)) }
+        return isExpandedByUser(node, in: flow) || selection.map { node.holds($0.key) } == true
             || revealed.contains { $0.flow == flow && node.holds($0.key) }
     }
 
-    /// Shows or hides the rows of `node`; hiding the selected row selects `node` instead.
+    /// Shows or hides the rows of `node`; hiding the selected row selects `node` instead, except under a folder of a
+    /// skill, which has nothing to show: the selection stays.
     package func toggle(_ node: FlowTreeNode, in flow: String) {
         let key = Self.rowKey(node.id, in: flow)
+        if node.isFolder {
+            collapsedFolders.formSymmetricDifference([key])
+            return
+        }
         guard isExpanded(node, in: flow) else {
             toggledRows.formSymmetricDifference([key])
             return
@@ -78,6 +87,14 @@ extension FlowsPageState {
         }
         if isExpandedByUser(node, in: flow) { toggledRows.formSymmetricDifference([key]) }
         if let selection, node.holds(selection.key) { select(node.selection) }
+    }
+
+    /// Whether `node` is lit in the tree of `flow`: the selected row, or a collapsed folder with the selected file
+    /// in it.
+    package func isLit(_ node: FlowTreeNode, in flow: String) -> Bool {
+        guard let selection else { return false }
+        if node.isFolder { return !isExpanded(node, in: flow) && node.holds(selection.key) }
+        return node.selection == selection
     }
 
     private func isExpandedByUser(_ node: FlowTreeNode, in flow: String) -> Bool {

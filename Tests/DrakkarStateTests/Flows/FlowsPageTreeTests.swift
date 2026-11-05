@@ -186,7 +186,7 @@ extension FlowsPageTests {
         #expect(planning.name == "Planning")
         #expect(planning.check == .on)
         #expect(
-            planning.children.map(\.selection)
+            planning.children.compactMap(\.selection)
                 == ["plan-mode", "plan", "plan-gate", "only-plan", "end-hook"].map(FlowSelection.line)
         )
         #expect(
@@ -236,8 +236,10 @@ extension FlowsPageTests {
         #expect(plugin.children.allSatisfy { $0.check == nil })
 
         let notes = try #require(Self.node("line/release-notes", in: tree))
-        #expect(notes.children.map(\.name) == ["SKILL.md", "scripts/collect.sh", "template.md"])
-        #expect(notes.children.map(\.isExecutable) == [false, true, false])
+        #expect(notes.children.map(\.name) == ["SKILL.md", "scripts", "template.md"])
+        #expect(notes.children[1].children.map(\.name) == ["collect.sh"])
+        #expect(notes.children[1].children.map(\.isExecutable) == [true])
+        #expect(notes.children.map(\.isExecutable) == [false, false, false])
         let worker = try #require(Self.node("line/worker", in: tree))
         #expect(worker.children.map(\.id) == ["line/worker-done"])
         #expect(worker.children[0].when == "when Worker finishes")
@@ -473,6 +475,91 @@ extension FlowsPageTests {
         #expect(page.treeWidth == 460)
         page.resizeTree(to: 333)
         #expect(page.treeWidth == 333)
+    }
+
+    private static let nestedSkill = Flow(
+        slug: "f",
+        name: "F",
+        lines: [
+            FlowLine(
+                id: "triage",
+                title: "triage",
+                kind: .skill(
+                    FlowSkill(
+                        name: "triage",
+                        when: "x",
+                        body: "y",
+                        files: [
+                            file("scripts/parse.py", executable: true),
+                            file("scripts/lib/helpers.py"),
+                            file("references/format.md"),
+                            file("notes.md"),
+                        ]
+                    )
+                )
+            )
+        ]
+    )
+
+    @Test("A skill's files stand in folders under short names: SKILL.md, folders, files; a folder has no screen")
+    func skillFileTree() throws {
+        let tree = FlowsPage.tree(of: Self.nestedSkill, dialect: flowDialect)
+        let skill = try #require(Self.node("line/triage", in: tree))
+        #expect(skill.children.map(\.name) == ["SKILL.md", "references", "scripts", "notes.md"])
+        #expect(
+            skill.children.map(\.id) == [
+                "file/triage/SKILL.md", "folder/triage/references", "folder/triage/scripts", "file/triage/notes.md",
+            ]
+        )
+        let scripts = try #require(Self.node("folder/triage/scripts", in: tree))
+        #expect(scripts.isFolder)
+        #expect(scripts.selection == nil)
+        #expect(scripts.check == nil)
+        #expect(scripts.children.map(\.name) == ["lib", "parse.py"])
+        #expect(scripts.children[1].selection == .file(line: "triage", path: "scripts/parse.py"))
+        #expect(scripts.children[1].isExecutable)
+        let helpers = try #require(Self.node("file/triage/scripts/lib/helpers.py", in: tree))
+        #expect(helpers.name == "helpers.py")
+        #expect(skill.holds(helpers.id))
+    }
+
+    @Test("A folder of a skill shows its rows until collapsed; collapsing only moves the light onto it")
+    func skillFolderCollapses() throws {
+        let flow = Self.nestedSkill
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let tree = FlowsPage.tree(of: flow, dialect: flowDialect)
+        let scripts = try #require(Self.node("folder/triage/scripts", in: tree))
+        let lib = try #require(Self.node("folder/triage/scripts/lib", in: tree))
+        let helpers = try #require(Self.node("file/triage/scripts/lib/helpers.py", in: tree))
+        let path = "scripts/lib/helpers.py"
+        #expect(page.isExpanded(scripts, in: "f") && page.isExpanded(lib, in: "f"))
+
+        page.select(.file(line: "triage", path: path))
+        #expect(page.isLit(helpers, in: "f"))
+        #expect(!page.isLit(lib, in: "f") && !page.isLit(scripts, in: "f"))
+
+        page.toggle(lib, in: "f")
+        #expect(!page.isExpanded(lib, in: "f"))
+        #expect(page.selection == .file(line: "triage", path: path))
+        #expect(page.tab == path)
+        #expect(page.editorAddress(in: flow)?.file == path)
+        #expect(page.isLit(lib, in: "f"))
+        #expect(!page.isLit(scripts, in: "f"))
+
+        page.toggle(scripts, in: "f")
+        #expect(page.isLit(scripts, in: "f"))
+        page.toggle(scripts, in: "f")
+        page.toggle(lib, in: "f")
+        #expect(page.isLit(helpers, in: "f"))
+        #expect(!page.isLit(lib, in: "f"))
+
+        // Nothing of it open: a collapsed folder stays dark and the selection stays.
+        page.select(.line("triage"))
+        page.toggle(scripts, in: "f")
+        #expect(!page.isLit(scripts, in: "f"))
+        #expect(page.selection == .line("triage"))
+        // What was collapsed in one flow says nothing of another.
+        #expect(page.isExpanded(scripts, in: "other"))
     }
 
     @Test(

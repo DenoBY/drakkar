@@ -44,8 +44,11 @@ enum FlowsSettingsMetrics {
     static let iconGap = Scale.length(8)
     /// A role's finish line: its checkbox under the role's icon.
     static let roleChildIndent: CGFloat = levelStep + checkbox + iconGap
-    /// A file of a skill folder or an entry of a plugin: its icon under the parent's name.
+    /// An entry of a plugin: its icon under the plugin's name.
     static let fileIndent: CGFloat = roleChildIndent + icon + iconGap
+    /// A file or folder of a skill: its chevron's place two levels in from the skill, so the rows of a skill line up
+    /// with those of the Files tree.
+    static let skillFileIndent: CGFloat = levelStep * 2
     static let nameGap = Scale.length(1)
     static let tagInsets = EdgeInsets(top: 0, leading: Scale.length(5), bottom: 0, trailing: Scale.length(5))
     static let grip: CGFloat = 7
@@ -560,23 +563,22 @@ struct FlowCaptionText: View {
 struct FlowFileIcon: View {
     var path: String
     var isExecutable = false
+    /// The size of `>_` and of the outline of a file of no known type.
+    var lineIcon = FlowsSettingsMetrics.icon
 
     var body: some View {
         Group {
             if isExecutable {
                 SettingsIcon(data: Icon.terminal.pathData)
                     .icon(
-                        size: FlowsSettingsMetrics.icon,
+                        size: lineIcon,
                         color: Theme.Color.textMuted.color,
                         lineWidth: Icon.terminal.strokeWidth
                     )
             } else if let type = FileType.of(path), let image = FileIcon.image(type, scale: 2) {
                 Image(nsImage: image).resizable()
             } else {
-                SettingsIcon(data: Icon.file.pathData).icon(
-                    size: FlowsSettingsMetrics.icon,
-                    color: Theme.Color.textMuted.color
-                )
+                SettingsIcon(data: Icon.file.pathData).icon(size: lineIcon, color: Theme.Color.textMuted.color)
             }
         }
         .frame(width: FlowsSettingsMetrics.fileIcon, height: FlowsSettingsMetrics.fileIcon)

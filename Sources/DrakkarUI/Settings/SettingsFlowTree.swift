@@ -53,12 +53,12 @@ struct FlowTreeView: View {
     /// The rows shown, depth first, without the rows of collapsed ones.
     private var rows: [FlowTreeRowModel] {
         var shown: [FlowTreeRowModel] = []
-        func add(_ node: FlowTreeNode, level: Int, place: FlowTreeRowModel.Place) {
-            shown.append(FlowTreeRowModel(node: node, level: level, place: place))
+        func add(_ node: FlowTreeNode, level: Int, place: FlowTreeRowModel.Place, depth: Int = 0) {
+            shown.append(FlowTreeRowModel(node: node, level: level, place: place, depth: depth))
             guard !node.children.isEmpty, state.isExpanded(node, in: flow.slug) else { return }
             for child in node.children {
                 switch child.item {
-                case .file: add(child, level: level, place: .file)
+                case .file, .folder: add(child, level: level, place: .file, depth: node.isFolder ? depth + 1 : 0)
                 case .pluginItem: add(child, level: level, place: .pluginItem)
                 case .line where node.item.isLine: add(child, level: level, place: .roleChild)
                 default: add(child, level: level + 1, place: .row)
@@ -186,13 +186,15 @@ struct FlowTreeRowModel {
         case pluginItem
         /// A role's finish line: its checkbox under the role's icon.
         case roleChild
-        /// A file of a skill folder: its icon under the skill's name.
+        /// A file or folder of a skill folder, as the rows of the Files tree.
         case file
     }
 
     var node: FlowTreeNode
     var level: Int
     var place: Place
+    /// How many folders of the skill a ``Place/file`` lies in.
+    var depth = 0
 }
 
 /// A row of the tree: chevron, checkbox, icon, the name and when it acts under it; a click selects
@@ -206,11 +208,19 @@ private struct FlowTreeRow: View {
 
     private var state: FlowsPageState { model.flowsPage }
     private var node: FlowTreeNode { row.node }
-    private var isSelected: Bool { state.selection == node.selection }
+    private var isSelected: Bool { state.isLit(node, in: flow.slug) }
+    /// The path in the skill of a file or folder.
+    private var path: String? {
+        switch node.item {
+        case .file(_, let path), .folder(_, let path): path
+        default: nil
+        }
+    }
+    private var label: String { path ?? (node.name.isEmpty ? placeholderName : node.name) }
 
     var body: some View {
         HStack(spacing: 0) {
-            if row.place == .row {
+            if row.place == .row || row.place == .file {
                 chevron
                     .frame(width: FlowsSettingsMetrics.chevron)
                     .padding(.trailing, FlowsSettingsMetrics.chevronGap)
@@ -219,7 +229,7 @@ private struct FlowTreeRow: View {
                 FlowCheckbox(check: check, waitingHelp: waitingHelp) { toggle() }
                     .padding(.trailing, FlowsSettingsMetrics.iconGap)
             }
-            icon.padding(.trailing, FlowsSettingsMetrics.iconGap)
+            icon.padding(.trailing, row.place == .file ? FileIcon.nameGap : FlowsSettingsMetrics.iconGap)
             words
             // A set's count stands at the row's right edge, as a folder's in Review: next to the
             // name it read as part of it.
@@ -242,9 +252,10 @@ private struct FlowTreeRow: View {
         .onTapGesture { select() }
         .overlay { menuArea }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(node.name)
+        .accessibilityLabel(path ?? node.name)
         .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
         .accessibilityAction { select() }
+        .padding(.top, row.place == .file ? FilesMetrics.treeRowSpacing : 0)
     }
 
     private var leading: CGFloat {
@@ -252,7 +263,8 @@ private struct FlowTreeRow: View {
         switch row.place {
         case .row: return base
         case .roleChild: return base + FlowsSettingsMetrics.roleChildIndent
-        case .file, .pluginItem: return base + FlowsSettingsMetrics.fileIndent
+        case .pluginItem: return base + FlowsSettingsMetrics.fileIndent
+        case .file: return base + FlowsSettingsMetrics.skillFileIndent + FilesMetrics.treeIndent * CGFloat(row.depth)
         }
     }
 
@@ -260,7 +272,7 @@ private struct FlowTreeRow: View {
         switch node.item {
         case .line, .pluginItem: FlowsSettingsMetrics.lineRowHeight
         case .plugin: node.when.isEmpty ? FlowsSettingsMetrics.rowHeight : FlowsSettingsMetrics.lineRowHeight
-        case .set, .file: FlowsSettingsMetrics.rowHeight
+        case .set, .file, .folder: FlowsSettingsMetrics.rowHeight
         }
     }
 
@@ -290,7 +302,12 @@ private struct FlowTreeRow: View {
     @ViewBuilder private var icon: some View {
         switch node.item {
         case .file(_, let path):
-            FlowFileIcon(path: path, isExecutable: node.isExecutable)
+            FlowFileIcon(path: path, isExecutable: node.isExecutable, lineIcon: FilesMetrics.treeIcon)
+        case .folder:
+            SettingsIcon(data: Icon.folder.pathData).icon(
+                size: FilesMetrics.treeIcon,
+                color: faded(Theme.Color.textMuted).color
+            )
         default:
             SettingsIcon(data: iconPath).icon(
                 size: FlowsSettingsMetrics.icon,
@@ -301,7 +318,7 @@ private struct FlowTreeRow: View {
 
     private var iconPath: String {
         switch node.item {
-        case .set: Icon.folder.pathData
+        case .set, .folder: Icon.folder.pathData
         case .line(let line): FlowIcon.of(line)
         case .plugin: FlowIcon.plugin
         case .pluginItem(let entry): FlowIcon.of(entry)
@@ -316,9 +333,10 @@ private struct FlowTreeRow: View {
                 Text(node.name.isEmpty ? placeholderName : node.name)
                     .font(fonts.field)
                     .fontWeight(isBlock ? .medium : nil)
-                    .foregroundStyle((node.name.isEmpty ? Theme.Color.textFaint : faded(Theme.Color.textBody)).color)
+                    .foregroundStyle(nameColor.color)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .help(path ?? "")
                 if let tag = node.tag {
                     Text(tag)
                         .font(fonts.font(DesignTokens.Text.monoTiny))
@@ -340,6 +358,11 @@ private struct FlowTreeRow: View {
                     .truncationMode(.tail)
             }
         }
+    }
+
+    private var nameColor: RGBA {
+        if node.name.isEmpty { return Theme.Color.textFaint }
+        return faded(row.place == .file && isSelected ? Theme.Color.textPrimary : Theme.Color.textBody)
     }
 
     private var isBlock: Bool {
@@ -372,7 +395,11 @@ private struct FlowTreeRow: View {
     private func select() {
         ui.endEditing()
         model.openMenu = nil
-        state.select(node.selection)
+        if node.isFolder {
+            state.toggle(node, in: flow.slug)
+        } else {
+            state.select(node.selection)
+        }
     }
 
     private func toggle() {
@@ -382,7 +409,7 @@ private struct FlowTreeRow: View {
             ui.changeSet(set.id, in: flow.slug) { $0.enabled.toggle() }
         case .line(let line), .plugin(let line, _):
             ui.change(line.id, in: flow.slug) { $0.enabled.toggle() }
-        case .pluginItem, .file:
+        case .pluginItem, .file, .folder:
             break
         }
     }
@@ -392,7 +419,7 @@ private struct FlowTreeRow: View {
     @ViewBuilder private var menuArea: some View {
         if let target {
             GeometryReader { geometry in
-                FlowRowMenuArea(label: "Menu for \(node.name.isEmpty ? placeholderName : node.name)") { point in
+                FlowRowMenuArea(label: "Menu for \(label)") { point in
                     let origin = geometry.frame(in: .named(SettingsFlowsPage.space)).origin
                     openMenu(target, at: CGPoint(x: origin.x + point.x, y: origin.y + point.y))
                 }
@@ -405,7 +432,7 @@ private struct FlowTreeRow: View {
         case .set(let set): flow.set(set.id) == nil ? nil : .set(set.id)
         case .line(let line): flow.line(line.id) == nil ? nil : .line(line.id)
         case .file(let line, let path): .file(line: line.id, path: path)
-        case .plugin, .pluginItem: nil
+        case .plugin, .pluginItem, .folder: nil
         }
     }
 

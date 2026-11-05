@@ -3,8 +3,9 @@ import DrakkarCore
 import DrakkarState
 import SwiftUI
 
-/// Sizes of Settings › Automations that Flows does not have: the head `max-width: 500px`, the select 250 wide; own
-/// files 38 in, skill rows 22, a skill's files 60; the table of runs; the live output 196 tall.
+/// Sizes of Settings › Automations that Flows does not have: the head `max-width: 500px`, the select 250 wide; skill
+/// rows 22 in, the chevron's place of own files and folders 22, of a skill's 38; the table of runs; the live output
+/// 196 tall.
 enum AutomationsMetrics {
     static let leadWidth = Scale.length(500)
     /// The room a 12-point line needs on 18, and a 11.5-point one on 16.
@@ -12,9 +13,9 @@ enum AutomationsMetrics {
     static let hintLineGap = Scale.length(2)
     static let titleLinePadding = Scale.length(1)
     static let modeSelectWidth = Scale.length(250)
-    static let fileRowLeading = Scale.length(38)
+    static let fileRowLeading = Scale.length(22)
     static let skillRowLeading = Scale.length(22)
-    static let skillFileRowLeading = Scale.length(60)
+    static let skillFileRowLeading = Scale.length(38)
     static let groupHeight = Scale.length(26)
     static let groupInset = Scale.length(6)
     /// The fields over the tabs before the border is dragged, with `Run after` and while the yellow block takes room.

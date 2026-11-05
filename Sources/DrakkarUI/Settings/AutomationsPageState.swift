@@ -83,6 +83,8 @@ package final class AutomationsPageState {
     package var isFileRowLit = false
     /// The rows that show what they hold: an automation by its folder, a skill by `folder/skill`.
     package var expanded: Set<String> = []
+    /// The folders of files that don't show what they hold, by ``textKey(_:_:)``; a folder not here does.
+    package var collapsedFolders: Set<String> = []
     /// The open tab of each automation, by its folder.
     package var ownTabs: [String: String] = [:]
     /// The open tab of each skill, by `folder/skill`.
@@ -231,6 +233,54 @@ package final class AutomationsPageState {
     /// Whether a row shows what it holds.
     package func toggle(_ key: String) {
         if expanded.remove(key) == nil { expanded.insert(key) }
+    }
+
+    /// Whether the folder at `path` in the automation's folder hides what it holds.
+    package func isCollapsed(folder path: String, in slug: String) -> Bool {
+        collapsedFolders.contains(Self.textKey(slug, path))
+    }
+
+    /// Shows or hides what the folder at `path` in the automation's folder holds; what is open and shown stays.
+    package func toggle(folder path: String, in slug: String) {
+        collapsedFolders.formSymmetricDifference([Self.textKey(slug, path)])
+    }
+
+    /// The rows of `tree` that show, a tree of the automation's own files or of `skill`'s.
+    func shownRows(of tree: [FolderTreeNode], skill: String?, in slug: String) -> [FolderTreeRow] {
+        FolderTreeNode.rows(of: tree) { isCollapsed(folder: AutomationsPage.pathInFolder($0, skill: skill), in: slug) }
+    }
+
+    // MARK: - What is lit
+
+    /// The file the tree lights, by its path in the automation's folder; `nil` while no file of `slug` is open.
+    func litFile(in slug: String, automation: Automation?, rows: [AutomationFileRow]) -> String? {
+        guard isFileRowLit, let selection, selection.slug == slug else { return nil }
+        switch selection {
+        case .automation:
+            guard section == .general else { return nil }
+            return ownTab(in: slug, among: AutomationsPage.ownTabs(of: automation, in: rows))
+        case .skill(_, let name):
+            let tab = skillTab(name, in: slug, among: AutomationsPage.skillFiles(name, in: rows))
+            return AutomationsPage.pathInFolder(tab, skill: name)
+        }
+    }
+
+    /// Whether the folder at `path` stands in for the file `lit`: collapsed, with that file in it.
+    func isFolderLit(_ path: String, in slug: String, lit: String?) -> Bool {
+        guard let lit, lit.hasPrefix("\(path)/") else { return false }
+        return isCollapsed(folder: path, in: slug)
+    }
+
+    /// Whether an automation's row is lit: its settings show, or a file of it is open while it is collapsed.
+    func isAutomationLit(_ slug: String) -> Bool {
+        guard isFileRowLit else { return selection == .automation(slug: slug) }
+        return selection?.slug == slug && !expanded.contains(slug)
+    }
+
+    /// Whether a skill's row is lit: its settings show, or a file of it is open while it is collapsed.
+    func isSkillLit(_ name: String, in slug: String) -> Bool {
+        guard selection == .skill(slug: slug, name: name) else { return false }
+        return !isFileRowLit || !expanded.contains(Self.skillKey(slug, name))
     }
 
     /// The key of a skill among ``expanded`` and ``skillTabs``.

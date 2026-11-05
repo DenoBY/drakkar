@@ -78,6 +78,91 @@ struct AutomationsPageTests {
         #expect(!scripts.contains("data/run.sh"))
     }
 
+    @Test("The tree goes prompt, folders, files under short names, nothing of a skill; a skill's files read the same")
+    func fileTrees() {
+        let own = AutomationsPage.ownTree(of: nil, in: rows)
+        #expect(own.map(\.path) == ["PROMPT.md", "data", "scripts", "notes2.txt", "notes10.txt"])
+        #expect(own[1].children.map(\.name) == ["run.sh", "seen.txt"])
+        #expect(own[2].children.map(\.path) == ["scripts/a.py", "scripts/z.sh"])
+        let skill = AutomationsPage.skillTree("read-logs", in: rows)
+        #expect(skill.map(\.path) == ["SKILL.md", "scripts"])
+        #expect(skill[1].children.map(\.path) == ["scripts/count.sh"])
+    }
+
+    @Test("The scripts Run first and Run after pick say so in their row, also in a skill, and stay in their folder")
+    func runNotes() {
+        let chosen = "skills/read-logs/scripts/count.sh"
+        let automation = Automation(id: UUID(), name: "A", runFirst: chosen, runAfter: "scripts/z.sh")
+        #expect(AutomationsPage.runNote(of: chosen, automation: automation) == "run first")
+        #expect(AutomationsPage.runNote(of: "scripts/z.sh", automation: automation) == "run after")
+        #expect(AutomationsPage.runNote(of: "scripts/a.py", automation: automation) == nil)
+        #expect(AutomationsPage.runNote(of: "scripts/z.sh", automation: nil) == nil)
+        let own = AutomationsPage.ownTree(of: automation, in: rows)
+        #expect(own.map(\.path) == ["PROMPT.md", "data", "scripts", "notes2.txt", "notes10.txt"])
+    }
+
+    @Test("A folder is expanded until collapsed; collapsing keeps the open file and moves the light onto the folder")
+    func folderCollapses() {
+        let state = AutomationsPageState()
+        let own = AutomationsPage.ownTree(of: nil, in: rows)
+        func shown() -> [String] { state.shownRows(of: own, skill: nil, in: "a").map(\.node.path) }
+        func lit() -> String? { state.litFile(in: "a", automation: nil, rows: rows) }
+        state.expanded.insert("a")
+        #expect(!state.isCollapsed(folder: "data", in: "a"))
+        #expect(shown().contains("data/seen.txt"))
+        #expect(state.shownRows(of: own, skill: nil, in: "a").first { $0.node.path == "data/seen.txt" }?.depth == 1)
+
+        state.open(file: "data/seen.txt", in: "a")
+        #expect(lit() == "data/seen.txt")
+        #expect(!state.isFolderLit("data", in: "a", lit: lit()))
+
+        state.toggle(folder: "data", in: "a")
+        #expect(!shown().contains("data/seen.txt"))
+        #expect(shown().contains("scripts/a.py"))
+        #expect(lit() == "data/seen.txt")
+        #expect(state.isFileRowLit)
+        #expect(state.selection == .automation(slug: "a"))
+        #expect(state.isFolderLit("data", in: "a", lit: lit()))
+        #expect(!state.isFolderLit("scripts", in: "a", lit: lit()))
+        #expect(!state.isAutomationLit("a"))
+
+        state.toggle(folder: "data", in: "a")
+        #expect(shown().contains("data/seen.txt"))
+        #expect(!state.isFolderLit("data", in: "a", lit: lit()))
+
+        // Nothing open: a collapsed folder stays dark.
+        state.toggle(folder: "data", in: "a")
+        state.select(slug: "a")
+        #expect(lit() == nil)
+        #expect(!state.isFolderLit("data", in: "a", lit: lit()))
+        #expect(state.isAutomationLit("a"))
+    }
+
+    @Test("A skill's folder collapses apart from the same path of the automation; a collapsed parent takes the light")
+    func skillFolderCollapses() {
+        let state = AutomationsPageState()
+        let skill = AutomationsPage.skillTree("read-logs", in: rows)
+        func shown() -> [String] { state.shownRows(of: skill, skill: "read-logs", in: "a").map(\.node.path) }
+        func lit() -> String? { state.litFile(in: "a", automation: nil, rows: rows) }
+        let key = AutomationsPageState.skillKey("a", "read-logs")
+        let folder = "skills/read-logs/scripts"
+        state.expanded.formUnion(["a", key])
+        state.open(file: "scripts/count.sh", ofSkill: "read-logs", in: "a")
+        #expect(lit() == "skills/read-logs/scripts/count.sh")
+
+        state.toggle(folder: folder, in: "a")
+        #expect(shown() == ["SKILL.md", "scripts"])
+        #expect(state.isFolderLit(folder, in: "a", lit: lit()))
+        #expect(!state.isCollapsed(folder: "scripts", in: "a"))
+        #expect(!state.isSkillLit("read-logs", in: "a"))
+
+        state.expanded.remove(key)
+        #expect(state.isSkillLit("read-logs", in: "a"))
+        #expect(!state.isAutomationLit("a"))
+        state.expanded.remove("a")
+        #expect(state.isAutomationLit("a"))
+    }
+
     @Test(
         "A file's name is refused for what the tab says, with the owner's word",
         arguments: [

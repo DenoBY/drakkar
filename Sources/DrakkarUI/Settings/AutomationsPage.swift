@@ -123,6 +123,28 @@ package enum AutomationsPage {
         ownTabs(of: automation, in: rows).filter { !$0.path.hasPrefix(skillsPrefix) }
     }
 
+    /// The own files of an automation as folders and files, the prompt first.
+    static func ownTree(of automation: Automation?, in rows: [AutomationFileRow]) -> [FolderTreeNode] {
+        FolderTreeNode.tree(of: ownRows(of: automation, in: rows).map(\.path), main: promptFile)
+    }
+
+    /// The files of a skill as folders and files by their path in it, `SKILL.md` first.
+    static func skillTree(_ name: String, in rows: [AutomationFileRow]) -> [FolderTreeNode] {
+        FolderTreeNode.tree(of: skillFiles(name, in: rows).map(\.path), main: AutomationSkillFile.fileName)
+    }
+
+    /// The path in the automation's folder of a path in `skill`, or of the automation's own for `nil`.
+    static func pathInFolder(_ path: String, skill: String?) -> String {
+        skill.map { "\(skillsPrefix)\($0)/\(path)" } ?? path
+    }
+
+    /// The words at the right of the row of a script `Run first` or `Run after` picks, by its path in the folder.
+    static func runNote(of path: String, automation: Automation?) -> String? {
+        if path == automation?.runFirst { return "run first" }
+        if path == automation?.runAfter { return "run after" }
+        return nil
+    }
+
     /// What `Run first` and `Run after` may pick: `data/` is not checked by Allow, so nothing runs from it.
     static func runnableScripts(in rows: [AutomationFileRow]) -> [String] {
         rows.filter { isScript($0) && !$0.isData }.map(\.path)
