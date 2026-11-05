@@ -54,7 +54,9 @@ struct AutomationsPageTests {
                 runs: [allowed(.tool, "logs.search"), allowed(.runFirst, "scripts/first.py")]
             )
         )
-        #expect(rows == [.init("notes.txt", in: .added), .init("old.txt", in: .removed), .init("PROMPT.md", in: .changed)])
+        #expect(
+            rows == [.init("notes.txt", in: .added), .init("old.txt", in: .removed), .init("PROMPT.md", in: .changed)]
+        )
     }
 
     @Test("A new permission is in Added, the one taken away in Removed, a changed file in Changed")
@@ -75,7 +77,9 @@ struct AutomationsPageTests {
         )
     }
 
-    @Test("New commands are one Commands row in Added, the agent's own tools by their names; an empty group is left out")
+    @Test(
+        "New commands are one Commands row in Added, the agent's own tools by their names; an empty group is left out"
+    )
     func allowRowsBuiltInTools() {
         let rows = AutomationsPage.allowRows(
             request(
@@ -106,18 +110,30 @@ struct AutomationsPageTests {
         let more = AutomationsPage.allowRows(
             request(
                 changes: [json],
-                runs: [allowed(.tool, "bash(git log)"), allowed(.tool, "bash(git show)"), added(.tool, "bash(git diff)")]
+                runs: [
+                    allowed(.tool, "bash(git log)"), allowed(.tool, "bash(git show)"), added(.tool, "bash(git diff)"),
+                ]
             )
         )
         #expect(more.first == .init("Commands: only git log, git show, git diff", in: .added))
         let fewer = AutomationsPage.allowRows(
-            request(changes: [json], runs: [allowed(.tool, "bash(git log)")], removed: [.init(kind: .tool, value: "bash(git show)")])
+            request(
+                changes: [json],
+                runs: [allowed(.tool, "bash(git log)")],
+                removed: [.init(kind: .tool, value: "bash(git show)")]
+            )
         )
         #expect(fewer == [.init("Commands: only git log", in: .added), .init("automation.json", in: .changed)])
         let any = AutomationsPage.allowRows(
-            request(changes: [json], runs: [added(.tool, "bash")], removed: [.init(kind: .tool, value: "bash(git log)")])
+            request(
+                changes: [json],
+                runs: [added(.tool, "bash")],
+                removed: [.init(kind: .tool, value: "bash(git log)")]
+            )
         )
-        #expect(any == [.init("Commands: any command on this Mac", in: .added), .init("automation.json", in: .changed)])
+        #expect(
+            any == [.init("Commands: any command on this Mac", in: .added), .init("automation.json", in: .changed)]
+        )
         let off = AutomationsPage.allowRows(
             request(
                 changes: [json],

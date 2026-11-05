@@ -111,7 +111,10 @@ struct ConnectionsPageTests {
     @Test("A connection removed outside Drakkar shows all it ran in Removed")
     func allowRowsRemoved() {
         let was = Connection(name: "chats", kind: .mcpHTTP(MCPHTTPServer(url: "https://chats/mcp")))
-        let ssh = Connection(name: "prod", kind: .ssh(SSHServer(host: "logs.example.com", user: "deploy", key: .stored)))
+        let ssh = Connection(
+            name: "prod",
+            kind: .ssh(SSHServer(host: "logs.example.com", user: "deploy", key: .stored))
+        )
         #expect(
             ConnectionsPage.allowRows(of: ConnectionEntry(name: "chats", current: nil, allowed: was))
                 == [.init("url https://chats/mcp", in: .removed)]

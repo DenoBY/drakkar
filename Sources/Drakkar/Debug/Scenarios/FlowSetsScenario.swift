@@ -115,7 +115,11 @@ enum FlowSetsScenario {
             // The command under Added, and when it runs under the group.
             let box = s.ui.texts(after: "Added", count: 2, in: settings)
             try ScenarioCheckFailure.requireEqual(box.first, "swift test", "the command under Added")
-            try s.check(box.last?.hasPrefix("Runs ") == true, "when it runs under it", got: box.joined(separator: " | "))
+            try s.check(
+                box.last?.hasPrefix("Runs ") == true,
+                "when it runs under it",
+                got: box.joined(separator: " | ")
+            )
         }
         await s.shot("waiting", of: settings)
 
