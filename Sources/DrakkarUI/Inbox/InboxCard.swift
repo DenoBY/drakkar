@@ -1073,7 +1073,7 @@ final class InboxTakenLine: FlippedView {
     private let text: TextLabel
     private let link: ChromeButton?
 
-    private static let checkSide: CGFloat = 12
+    private static let checkSide = Scale.length(12)
 
     /// Creates the line of `taken`.
     ///

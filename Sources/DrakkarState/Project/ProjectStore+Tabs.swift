@@ -567,6 +567,7 @@ extension ProjectStore {
     /// this attempt.
     package func paneDidNotStart(_ pane: PaneModel, at date: Date = Date()) {
         pane.startFailure = date
+        app?.inbox.noteAgentStatusChanged()
     }
 
     /// The pane's terminal is up, at once or after Retry.

@@ -89,6 +89,8 @@ extension InboxStore {
     ) -> InboxPlanPoint.Taken? {
         // Its tab may still come back.
         guard project.layoutToRestore == nil, project.unplacedLayouts.isEmpty else { return taken }
+        // Merged is known only to a check after a restart, and a point freed before it ends can't be Done.
+        if workspace != nil, project.mergeCheckTask != nil { return taken }
         var followed = taken
         // Its folder may be on a drive not mounted: the point stays with the row, until the user forgets it.
         if workspace?.availability == .missing {

@@ -110,6 +110,8 @@ extension InboxStore {
         let root = try root(for: item, chosen: project)
         try await takingPoint(index, of: id) { () async throws(InboxActionError) in
             let store = await app.open(root, focus: false)
+            // Re-check after await: the project may have closed while it loaded.
+            guard !store.isClosed else { return }
             let prompt = [point.title, point.detail].compactMap(\.self).joined(separator: "\n\n")
             let started: StartedAgent =
                 switch place {

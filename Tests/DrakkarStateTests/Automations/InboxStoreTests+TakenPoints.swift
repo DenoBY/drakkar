@@ -1104,6 +1104,55 @@ extension InboxStoreTests {
         #expect(agent.taken?.isMerged == true)
     }
 
+    @Test("A closed tab's point waits for the merge check under way, which can still say Done")
+    func pointWaitsForMergeCheck() async throws {
+        let fixture = try AutomationsFixture()
+        let agent = try await agent(in: .newWorkspace, fixture)
+        let workspace = try #require(agent.project.workspaces.first)
+        #expect(await eventually { agent.project.mergeCheckTask == nil })
+        agent.project.mergeCheckTask = Task {}
+        agent.project.close(try #require(agent.tab), answer: .stop)
+        agent.inbox.followTakenPoints()
+        #expect(agent.taken != nil)
+        agent.project.mergeCheckTask = nil
+        workspace.markMerged(tip: "abc")
+        agent.inbox.followTakenPoints()
+        #expect(agent.taken?.isMerged == true)
+    }
+
+    @Test("The end of a merge check frees the point it held")
+    func mergeCheckEndFreesPoint() async throws {
+        let fixture = try AutomationsFixture()
+        let agent = try await agent(in: .newWorkspace, fixture)
+        let workspace = try #require(agent.project.workspaces.first)
+        #expect(await eventually { agent.project.mergeCheckTask == nil })
+        agent.project.scheduleMergeChecks(after: [workspace])
+        #expect(agent.project.mergeCheckTask != nil)
+        agent.project.close(try #require(agent.tab), answer: .stop)
+        agent.inbox.followTakenPoints()
+        #expect(agent.taken != nil)
+        #expect(await agent.isFreed())
+    }
+
+    @Test("A project closed while it opens takes no agent: no tab, and the point stays free")
+    func projectClosedWhileOpening() async throws {
+        let fixture = try AutomationsFixture()
+        let id = try await report(fixture)
+        let root = fixture.harness.root
+        fixture.app.closeProject(try #require(fixture.app.project(at: root)))
+
+        let starting = Task { try await fixture.inbox.startAgent(id, point: 0, in: .mainCheckout) }
+        // Yields, not a wait: the load must still be running when the project closes.
+        while fixture.app.project(at: root) == nil { await Task.yield() }
+        let store = try #require(fixture.app.project(at: root))
+        #expect(store.layoutToRestore == nil && store.tabs.isEmpty)
+        store.close()
+        try await starting.value
+
+        #expect(fixture.inbox.item(id)?.planPoints.first?.taken == nil)
+        #expect(store.tabs.isEmpty)
+    }
+
     @Test("Only a change is written: following a point that stays leaves its file alone")
     func onlyChangesAreSaved() async throws {
         let agent = try await agent(in: .mainCheckout, try AutomationsFixture())
