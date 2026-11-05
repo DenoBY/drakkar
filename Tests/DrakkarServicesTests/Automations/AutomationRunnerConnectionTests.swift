@@ -178,6 +178,11 @@ struct AutomationRunnerConnectionTests {
         )
     }
 
+    /// The server of `prod` as Claude Code gets it.
+    private static func responder(of runner: SSHConnectionRunner) -> MCPStdioResponder {
+        runner.responder(connection: "prod", serverVersion: "1", agentIdleLimit: MCPConfig.toolIdleLimit)
+    }
+
     @Test("A command goes with its key in a 0600 file for this call, its own known_hosts and strict checking")
     func sshCall() async throws {
         let probe = SSHProbe()
@@ -402,7 +407,7 @@ struct AutomationRunnerConnectionTests {
     func sshServer() async throws {
         let probe = SSHProbe()
         let (fixture, runner) = try await sshFixture(probe: probe)
-        let responder = runner.responder(connection: "prod", serverVersion: "1")
+        let responder = Self.responder(of: runner)
         #expect(try #require(await responder.tools().first).name == "exec")
         #expect(await responder.tools().count == 1)
         let tool = try #require(AgentHeadlessTool(name: "prod.exec"))
@@ -426,12 +431,13 @@ struct AutomationRunnerConnectionTests {
     func sshTimeout() async throws {
         let probe = SSHProbe()
         let (fixture, runner) = try await sshFixture(probe: probe)
-        let responder = runner.responder(connection: "prod", serverVersion: "1")
+        let responder = Self.responder(of: runner)
 
         #expect(!(await responder.call("exec", ["command": "uptime", "timeout_seconds": 1200])).isError)
         #expect(!(await responder.call("exec", ["command": "uptime"])).isError)
 
         #expect(probe.seen.withLock { $0.map(\.timeout) } == [.seconds(1200), .seconds(600)])
+        #expect(SSHConnectionRunner.maxCommandLimit(agentIdleLimit: MCPConfig.toolIdleLimit) == .seconds(1740))
         #expect(try leftovers(of: fixture).isEmpty)
     }
 
@@ -442,7 +448,7 @@ struct AutomationRunnerConnectionTests {
     func sshTimeoutRefused(_ timeout: JSONValue) async throws {
         let probe = SSHProbe()
         let (fixture, runner) = try await sshFixture(probe: probe)
-        let responder = runner.responder(connection: "prod", serverVersion: "1")
+        let responder = Self.responder(of: runner)
 
         let result = await responder.call("exec", ["command": "uptime", "timeout_seconds": timeout])
 
@@ -462,7 +468,7 @@ struct AutomationRunnerConnectionTests {
         let processes = FakeProcessRunner { request in throw ProcessError.timedOut(executable: request.executable) }
         let runner = SSHConnectionRunner(folder: fixture.support, connections: fixture.config, processes: processes)
 
-        let result = await runner.responder(connection: "prod", serverVersion: "1")
+        let result = await Self.responder(of: runner)
             .call("exec", ["command": "uptime", "timeout_seconds": 1200])
 
         #expect(result.isError)
@@ -510,11 +516,11 @@ struct AutomationRunnerConnectionTests {
             run: UUID(),
             folder: fixture.support,
             connections: fixture.config,
-            program: "/App/Drakkar",
-            runLabel: runLabel
+            program: "/App/Drakkar"
         )
+        let labeled = runLabel.map { AutomationAgentServers.labeling(servers, run: $0, program: "/App/Drakkar") }
         var environments: [String: [String: String]] = [:]
-        for server in servers {
+        for server in labeled ?? servers {
             if case .stdio(let started) = server.transport { environments[server.name] = started.env }
         }
         return environments

@@ -114,7 +114,9 @@ final class AutomationToolBroker {
         return found
     }
 
-    /// Returns the id of `entry`'s automation; a broken one has none to run or read runs of.
+    /// Returns the id of the automation of `entry`.
+    ///
+    /// A broken automation has none: it can't be run, nor its runs read.
     private func automationID(of entry: AutomationEntry) throws(Refusal) -> UUID {
         guard let id = entry.automation?.id else {
             throw Refusal("\(entry.slug) can't run: \(entry.brokenReason ?? "its settings can't be read").")

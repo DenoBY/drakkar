@@ -15,6 +15,11 @@ package enum MCPConfig {
     package static let fileName = "claude-mcp.json"
     /// The permission rule that lets every tool of the server run without asking.
     static let permission = "mcp__\(MCPProtocol.serverName)"
+    /// How long Claude Code waits on a tool call of a stdio server that sends nothing before it drops the call.
+    ///
+    /// Its default, checked with 2.1.318: `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` or a server's `timeout` change it,
+    /// `MCP_TOOL_TIMEOUT` does not.
+    package static let toolIdleLimit = Duration.seconds(1800)
 
     /// The config JSON for `endpoint`.
     package static func json(for endpoint: HookEndpoint) -> Data {

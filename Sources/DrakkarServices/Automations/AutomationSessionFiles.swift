@@ -16,8 +16,6 @@ package enum AutomationAgentServers {
     ///   - folder: Drakkar's Application Support folder.
     ///   - connections: The connections.
     ///   - program: The path of Drakkar's own binary.
-    ///   - runLabel: The label of the run under way, which its SSH connections' `ssh` carries so that stopping the run
-    ///     stops them; `nil` for a session that goes on after its run, which nothing may stop by that run's label.
     /// - Returns: The servers.
     /// - Throws: `ConnectionRefusal` for the first connection that can't be used.
     package static func servers(
@@ -25,8 +23,7 @@ package enum AutomationAgentServers {
         run: UUID,
         folder: AppSupportFolder,
         connections: ConnectionsConfig,
-        program: String,
-        runLabel: String?
+        program: String
     ) async throws(ConnectionRefusal) -> [AgentMCPServer] {
         var names: [String] = []
         for tool in automation.tools.compactMap(AgentHeadlessTool.init(name:)) {
@@ -51,11 +48,28 @@ package enum AutomationAgentServers {
             + servers.map { server in
                 guard case .stdio(var stdio) = server.transport else { return server }
                 stdio.env.merge(folderVariable) { _, new in new }
-                if stdio.command == program, stdio.args.first == ConnectionCommand.ssh {
-                    stdio.env[DrakkarEnvironment.automationRun] = runLabel
-                }
                 return AgentMCPServer(name: server.name, transport: .stdio(stdio))
             }
+    }
+
+    /// Gives the SSH connections among `servers` the label of the run under way.
+    ///
+    /// Stopping the run then stops their `ssh` too. Only a run's servers get it: a session that goes on after its run
+    /// must not be stopped by its label.
+    ///
+    /// - Parameters:
+    ///   - servers: The servers of the run's agent.
+    ///   - run: The run's label.
+    ///   - program: The path of Drakkar's own binary.
+    /// - Returns: The servers, the SSH ones labeled.
+    package static func labeling(_ servers: [AgentMCPServer], run: String, program: String) -> [AgentMCPServer] {
+        servers.map { server in
+            guard case .stdio(var stdio) = server.transport, stdio.command == program,
+                stdio.args.first == ConnectionCommand.ssh
+            else { return server }
+            stdio.env[DrakkarEnvironment.automationRun] = run
+            return AgentMCPServer(name: server.name, transport: .stdio(stdio))
+        }
     }
 }
 

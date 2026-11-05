@@ -381,7 +381,9 @@ struct AutomationToolBrokerTests {
         #expect(point?["detail"]?.stringValue == "Port 3306 listens on every address.")
     }
 
-    /// Three runs of `entry`'s automation an hour apart, newest first; the oldest failed and reported a plan.
+    /// Three runs of the automation of `entry` an hour apart, newest first.
+    ///
+    /// The oldest failed and reported a plan.
     private func threeRuns(of entry: AutomationEntry, in setup: Setup) throws -> [AutomationRun] {
         let id = try #require(entry.automation?.id)
         let now = Date()

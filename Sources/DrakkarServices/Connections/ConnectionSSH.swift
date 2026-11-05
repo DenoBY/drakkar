@@ -250,11 +250,9 @@ struct SSHAskpass {
 package struct SSHConnectionRunner: Sendable {
     /// The time a command may take when the agent gives it none.
     package static let commandLimit = Duration.seconds(600)
-    /// The most time an agent may give a command.
-    ///
-    /// Claude stops an MCP tool that stays silent for 1800 seconds, and `exec` is silent until the command ends: the
-    /// margin leaves time to stop ssh and tell the agent why.
-    static let maxCommandLimit = Duration.seconds(1740)
+    /// The time kept between a command's limit and the agent's: `exec` is silent until the command ends, and the agent
+    /// drops a silent call at its limit, so ssh must stop and the agent hear why before that.
+    private static let stopMargin = Duration.seconds(60)
     /// The most of a command's output an agent gets back, its end.
     private static let outputLimit = 1 << 20
 
@@ -453,15 +451,25 @@ package struct SSHConnectionRunner: Sendable {
         return MCPToolResult(text: text)
     }
 
+    /// Returns the most time an agent may give a command, when it drops a tool call silent for `agentIdleLimit`.
+    static func maxCommandLimit(agentIdleLimit: Duration) -> Duration {
+        agentIdleLimit - stopMargin
+    }
+
     /// Returns the MCP server of one connection, `Drakkar mcp:ssh <connection>`: one tool, `exec`.
     ///
     /// - Parameters:
     ///   - connection: The connection's name.
     ///   - serverVersion: Drakkar's version.
+    ///   - agentIdleLimit: How long the agent waits on a tool call that sends nothing before it drops the call.
     /// - Returns: The responder to serve.
-    package func responder(connection: String, serverVersion: String) -> MCPStdioResponder {
+    package func responder(
+        connection: String,
+        serverVersion: String,
+        agentIdleLimit: Duration
+    ) -> MCPStdioResponder {
         let standard = Self.commandLimit.components.seconds
-        let most = Int(Self.maxCommandLimit.components.seconds)
+        let most = Int(Self.maxCommandLimit(agentIdleLimit: agentIdleLimit).components.seconds)
         let tool = MCPTool(
             name: "exec",
             description: "Run a command on \(connection) over SSH and get what it prints.",

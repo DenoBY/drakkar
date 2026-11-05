@@ -59,7 +59,8 @@ enum BackgroundCommands {
                 runLabel: environment[DrakkarEnvironment.automationRun]
             )
             if let exec { return await runForScript(ssh, connection: connection, command: exec) }
-            await ssh.responder(connection: connection, serverVersion: version)
+            // Automations run Claude Code only.
+            await ssh.responder(connection: connection, serverVersion: version, agentIdleLimit: MCPConfig.toolIdleLimit)
                 .serve(input: .standardInput, output: .standardOutput)
             return 0
         }
