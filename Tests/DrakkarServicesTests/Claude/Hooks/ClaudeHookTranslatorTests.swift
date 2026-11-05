@@ -245,3 +245,110 @@ struct ClaudeHookTranslatorTests {
         #expect(try translator.translate(Self.stop([]))?.work?.wakeExpected == false)
     }
 }
+
+@Suite("Session crons as background work")
+struct SessionCronTranslatorTests {
+    private static func hook(_ name: String, session: String = "s1", _ fields: String = "") throws -> ClaudeHookEvent {
+        let extra = fields.isEmpty ? "" : ",\(fields)"
+        let json = #"{"hook_event_name":"\#(name)","session_id":"\#(session)","cwd":"/tmp/repo"\#(extra)}"#
+        return try ClaudeHookEvent(json: Data(json.utf8), agentID: "pane-1")
+    }
+
+    /// A `Stop` with no background task whose `session_crons` is `crons`, or has none.
+    private static func stop(crons: String?, session: String = "s1") throws -> ClaudeHookEvent {
+        let list = crons.map { #","session_crons":\#($0)"# } ?? ""
+        return try hook("Stop", session: session, #""background_tasks":[]\#(list)"#)
+    }
+
+    private static func prompt(_ text: String, session: String = "s1") throws -> ClaudeHookEvent {
+        try hook("UserPromptSubmit", session: session, #""prompt":"\#(text)""#)
+    }
+
+    private static let crons = """
+        [{"id":"8ef51338","schedule":"*/30 * * * *","recurring":true,"prompt":"say hi"},
+        {"id":"8e6f07af","schedule":"59 22 5 11 *","recurring":false,"prompt":"say bye"}]
+        """
+
+    /// The kinds of the tasks the end of turn `event` lists.
+    private static func tasks(_ event: AgentEvent?) -> [BackgroundTaskKind] {
+        guard case .turnEnded(_, let work?) = event?.kind else { return [] }
+        return work.tasks.values.map(\.kind)
+    }
+
+    @Test("session_crons gives each cron with its prompt; an empty list none, a missing one nil")
+    func decoded() throws {
+        let stop = try Self.stop(crons: Self.crons)
+        let hi = ClaudeHookEvent.SessionCron(id: "8ef51338", prompt: "say hi")
+        #expect(stop.sessionCrons == [hi, ClaudeHookEvent.SessionCron(id: "8e6f07af", prompt: "say bye")])
+        #expect(try Self.stop(crons: "[]").sessionCrons == [])
+        #expect(try Self.stop(crons: nil).sessionCrons == nil)
+    }
+
+    @Test("A Stop's crons are tasks of the agent's own until a Stop without them")
+    func listedUntilDropped() throws {
+        let translator = Translator()
+        #expect(Self.tasks(translator.translate(try Self.stop(crons: Self.crons))) == [.cron, .cron])
+        _ = translator.translate(try Self.prompt("go on"))
+        let one = try Self.stop(crons: #"[{"id":"8ef51338","prompt":"say hi"}]"#)
+        #expect(Self.tasks(translator.translate(one)) == [.cron])
+        #expect(Self.tasks(translator.translate(try Self.stop(crons: "[]"))).isEmpty)
+        _ = translator.translate(try Self.stop(crons: Self.crons))
+        #expect(Self.tasks(translator.translate(try Self.stop(crons: nil))).isEmpty)
+    }
+
+    @Test("A subagent's end lists the crons too, and keeps them when it has no list of crons")
+    func subagentEnd() throws {
+        let translator = Translator()
+        _ = translator.translate(try Self.stop(crons: Self.crons))
+        let end = try Self.hook("SubagentStop", #""agent_id":"a1","background_tasks":[]"#)
+        guard case .subagentEnded(let work?, _) = translator.translate(end)?.kind else {
+            Issue.record("No work listed")
+            return
+        }
+        #expect(work.tasks.values.map(\.kind) == [.cron, .cron])
+        #expect(!work.wakeExpected)
+    }
+
+    @Test("A prompt that is a listed cron's wakes the agent; another prompt is the user's, and keeps the crons")
+    func cronPromptWakes() throws {
+        let translator = Translator()
+        #expect(translator.translate(try Self.prompt("say bye"))?.kind == .promptSubmitted(by: .user, title: nil))
+        _ = translator.translate(try Self.stop(crons: Self.crons))
+        #expect(translator.translate(try Self.prompt("say hi"))?.kind == .promptSubmitted(by: .wake, title: nil))
+        #expect(translator.translate(try Self.prompt("say hi there"))?.kind == .promptSubmitted(by: .user, title: nil))
+        #expect(translator.translate(try Self.prompt("say bye"))?.kind == .promptSubmitted(by: .wake, title: nil))
+        // Another session's crons are not this one's.
+        #expect(
+            translator.translate(try Self.prompt("say bye", session: "s2"))?.kind
+                == .promptSubmitted(by: .user, title: nil)
+        )
+    }
+
+    @Test("A long cron prompt, listed cut, still matches the prompt it fires")
+    func longPrompt() throws {
+        let cron = ClaudeHookEvent.SessionCron(id: "c1", prompt: "Check the deploy… [+42 chars]")
+        #expect(cron.fired(as: "Check the deploy and tell me what failed in the last forty runs"))
+        #expect(!cron.fired(as: "Check the build"))
+        #expect(!ClaudeHookEvent.SessionCron(id: "c2").fired(as: "say hi"))
+    }
+
+    @Test("The session's end, a new process and a forgotten session drop its crons")
+    func droppedWithSession() throws {
+        let translator = Translator()
+        for end in [
+            { _ = translator.translate(try Self.hook("SessionEnd", #""reason":"other""#)) },
+            { _ = translator.translate(try Self.hook("SessionStart", #""source":"resume""#)) },
+            { translator.forget(session: "s1") },
+        ] as [() throws -> Void] {
+            _ = translator.translate(try Self.stop(crons: Self.crons))
+            try end()
+            #expect(translator.translate(try Self.prompt("say hi"))?.kind == .promptSubmitted(by: .user, title: nil))
+            let subagentEnd = try Self.hook("SubagentStop", #""agent_id":"a1","background_tasks":[]"#)
+            guard case .subagentEnded(let work?, _) = translator.translate(subagentEnd)?.kind else {
+                Issue.record("No work listed")
+                return
+            }
+            #expect(work.tasks.isEmpty)
+        }
+    }
+}

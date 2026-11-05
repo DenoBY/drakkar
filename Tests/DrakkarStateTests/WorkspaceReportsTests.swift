@@ -28,6 +28,8 @@ struct WorkspaceReportsTests {
             message: String? = nil,
             error: String? = nil,
             shells: [String: String]? = nil,
+            crons: [String: String] = [:],
+            prompt: String? = nil,
             to pane: PaneModel? = nil
         ) {
             store.handle(
@@ -40,10 +42,12 @@ struct WorkspaceReportsTests {
                     errorDetails: error.map { "\($0) details" },
                     source: source,
                     reason: reason,
+                    prompt: prompt,
                     lastAssistantMessage: message,
                     backgroundAgents: shells.map { _ in [] },
                     backgroundTasks: shells?.mapValues { _ in .shell },
-                    backgroundCommands: shells
+                    backgroundCommands: shells,
+                    sessionCrons: shells.map { _ in crons.map { .init(id: $0.key, prompt: $0.value) } }
                 )
             )
         }
@@ -147,6 +151,33 @@ struct WorkspaceReportsTests {
         creator.send(.userPromptSubmit, source: "system")
         creator.send(.stop)
         #expect(await eventually { creator.pane.displayStatus == .done })
+    }
+
+    @Test("A child whose cron is due reports its turn at once, holds through each fire, and reports once it is gone")
+    func cronChildHolds() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+
+        let loop = ["c1": "check the deploy"]
+        creator.send(.stop, session: "child-form", message: "Looping.", shells: [:], crons: loop, to: child.pane)
+        #expect(child.pane.statusWord == "waiting · 1 cron")
+        #expect(creator.sent(await wait.value) == paused(child, "Looping."))
+        let next = await takeUp(creator)
+
+        // Each fire is a turn of the child's own: only its first pause woke the creator.
+        creator.send(.userPromptSubmit, session: "child-form", prompt: "check the deploy", to: child.pane)
+        #expect(child.pane.status == .working)
+        let message = "Still deploying."
+        creator.send(.stop, session: "child-form", message: message, shells: [:], crons: loop, to: child.pane)
+        #expect(await eventually { creator.store.workspaceReports.values.first?.report.text == "Still deploying." })
+        #expect(creator.store.reportWaits[creator.pane.id] != nil)
+        #expect(creator.pane.holdingWorkspaces == 1)
+
+        creator.send(.userPromptSubmit, session: "child-form", prompt: "check the deploy", to: child.pane)
+        creator.send(.stop, session: "child-form", message: "Deployed.", shells: [:], to: child.pane)
+        #expect(creator.sent(await next.value) == report("Workspace \(child.name) finished:\nDeployed."))
     }
 
     @Test("A pause report that came while the creator worked goes out at its Stop at once; the child still holds")

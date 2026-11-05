@@ -165,10 +165,12 @@ struct PaneSubagents: Equatable {
         servers.formUnion(ids.intersection(tasks.keys))
     }
 
-    /// The background work as the user's prompt leaves it: nothing runs until the next list says so;
-    /// which tasks serve and since when each is checked is kept for it.
+    /// The background work as the user's prompt leaves it: nothing runs until the next list says so, but
+    /// a session cron, which the prompt leaves due; which tasks serve and since when each is checked is kept
+    /// for it.
     func forgettingWork() -> PaneSubagents {
         var fresh = PaneSubagents()
+        fresh.tasks = tasks.filter { $0.value == .cron }
         fresh.servers = servers
         fresh.probeStarts = probeStarts
         fresh.listeningSince = listeningSince

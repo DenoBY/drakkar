@@ -6,6 +6,8 @@ package enum BackgroundTaskKind: Sendable, Hashable, Codable, CaseIterable {
     case shell
     case monitor
     case workflow
+    /// A prompt the agent scheduled for itself in its session, such as a `/loop`: it wakes the agent when due.
+    case cron
     /// A kind without a word of its own, such as an MCP task or a teammate.
     case other
 
@@ -15,6 +17,7 @@ package enum BackgroundTaskKind: Sendable, Hashable, Codable, CaseIterable {
         case .shell: "shell"
         case .monitor: "monitor"
         case .workflow: "workflow"
+        case .cron: "cron"
         case .other: "task"
         }
     }
@@ -25,12 +28,14 @@ package struct BackgroundTaskCounts: Sendable, Hashable, Codable {
     package var shells = 0
     package var monitors = 0
     package var workflows = 0
+    package var crons = 0
     package var others = 0
 
-    package init(shells: Int = 0, monitors: Int = 0, workflows: Int = 0, others: Int = 0) {
+    package init(shells: Int = 0, monitors: Int = 0, workflows: Int = 0, crons: Int = 0, others: Int = 0) {
         self.shells = shells
         self.monitors = monitors
         self.workflows = workflows
+        self.crons = crons
         self.others = others
     }
 
@@ -46,6 +51,7 @@ package struct BackgroundTaskCounts: Sendable, Hashable, Codable {
             case .shell: shells
             case .monitor: monitors
             case .workflow: workflows
+            case .cron: crons
             case .other: others
             }
         }
@@ -54,13 +60,14 @@ package struct BackgroundTaskCounts: Sendable, Hashable, Codable {
             case .shell: shells = newValue
             case .monitor: monitors = newValue
             case .workflow: workflows = newValue
+            case .cron: crons = newValue
             case .other: others = newValue
             }
         }
     }
 
     /// All the tasks, of every kind.
-    package var total: Int { shells + monitors + workflows + others }
+    package var total: Int { shells + monitors + workflows + crons + others }
 
     /// True when no task of any kind runs.
     package var isEmpty: Bool { total == 0 }
