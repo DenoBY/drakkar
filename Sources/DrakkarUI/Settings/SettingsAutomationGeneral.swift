@@ -80,7 +80,7 @@ private struct AutomationShortField: View {
     }
 }
 
-/// An automation's fields, all in sight and scrolling on their own over the file tabs.
+/// An automation's fields, scrolling on their own when they don't fit.
 struct AutomationGeneralFields: View {
     var model: SettingsModel
     var ui: AutomationsPageUI

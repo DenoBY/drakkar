@@ -1,0 +1,75 @@
+import DrakkarCore
+import SwiftUI
+
+/// The name of a new or renamed file, typed in its row of a Settings tree: Return gives it, Esc drops it, leaving the
+/// field gives it too; a name that can't be taken stays here with the reason, over the keys on a second line.
+struct SettingsTreeNameRow: View {
+    var name: Binding<String>
+    var isNew: Bool
+    /// Why the place can't take the name given last.
+    var problem: String?
+    /// Where the chevron's place of the row stands.
+    var leading: CGFloat
+    var give: () -> Void
+    var cancel: () -> Void
+    @FocusState private var isFocused: Bool
+    @Environment(\.settingsFonts) private var fonts
+
+    private static let placeholder = "name.md"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                Color.clear
+                    .frame(width: FlowsSettingsMetrics.chevron, height: FlowsSettingsMetrics.rowHeight)
+                    .padding(.trailing, FlowsSettingsMetrics.chevronGap)
+                FlowFileIcon(
+                    path: name.wrappedValue.isEmpty ? Self.placeholder : name.wrappedValue,
+                    lineIcon: FilesMetrics.treeIcon
+                )
+                .padding(.trailing, FileIcon.nameGap)
+                field
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                if let problem {
+                    Text(problem)
+                        .font(fonts.small)
+                        .foregroundStyle(Theme.Color.statusError.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                KeyHintText(
+                    isNew ? FlowsSettingsMetrics.createHints : FlowsSettingsMetrics.renameHints,
+                    font: fonts.monoSmall
+                )
+            }
+            .padding(.leading, FlowsSettingsMetrics.treeNameIndent)
+        }
+        .padding(.leading, leading)
+        .padding(.trailing, FlowsSettingsMetrics.rowTrailing)
+        .padding(.top, FilesMetrics.treeRowSpacing)
+    }
+
+    private var field: some View {
+        TextField(
+            "",
+            text: name,
+            prompt: Text(Self.placeholder).foregroundStyle(Theme.Color.textFaint.color)
+        )
+        .textFieldStyle(.plain)
+        .font(fonts.mono)
+        .foregroundStyle(Theme.Color.textPrimary.color)
+        .focused($isFocused)
+        .frame(height: FlowsSettingsMetrics.treeNameHeight)
+        .overlay(alignment: .bottom) { Theme.Color.accent.color.frame(height: 1) }
+        .onAppear { isFocused = true }
+        .onSubmit {
+            give()
+            isFocused = true
+        }
+        .onExitCommand(perform: cancel)
+        .onChange(of: isFocused) { _, focused in
+            if !focused { give() }
+        }
+        .accessibilityLabel(isNew ? "New file name" : "File name")
+    }
+}

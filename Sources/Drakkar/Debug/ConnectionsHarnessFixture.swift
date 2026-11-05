@@ -85,7 +85,7 @@ final class ConnectionsHarnessFixture {
 
     /// Writes the connections of the state with their values, the automations that use them and the keys in `.ssh`.
     func settle(_ store: AppStore, page: ConnectionsPageState) async {
-        page.checksOnOpen = false
+        page.checksShownRow = false
         writeKeys()
         writeImportFile()
         guard variant != "empty" else {

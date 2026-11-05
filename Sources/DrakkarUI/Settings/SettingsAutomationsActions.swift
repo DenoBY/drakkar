@@ -65,6 +65,11 @@ final class AutomationsPageUI {
 
     // MARK: - Doing
 
+    /// Ends typing in a field or the editor, which saves it before what comes next.
+    func endEditing() {
+        NSApp.keyWindow?.makeFirstResponder(nil)
+    }
+
     /// Runs a change in turn; what it throws shows in the panel's head.
     private func perform(_ work: @escaping @MainActor () async throws -> Void) {
         saves.run { [self] in
@@ -188,8 +193,9 @@ final class AutomationsPageUI {
         skill.map { "\(AutomationsPage.skillsPrefix)\($0)/" } ?? ""
     }
 
-    /// Saves the text of a file typed in its editor.
+    /// Saves the text of a file typed in its editor; an editor saves as it closes, and a file gone by then stays gone.
     func saveText(_ text: String, path: String, in slug: String) {
+        guard state.files[slug]?.contains(where: { $0.path == path }) != false else { return }
         let data = Data(text.utf8)
         state.keep(text: data, at: AutomationsPageState.textKey(slug, path))
         perform { [automations] in try await automations.apply([.write(path: path, data: data)], in: slug) }
@@ -208,18 +214,23 @@ final class AutomationsPageUI {
         }
     }
 
-    /// Gives the name typed in a tab: a name that can't be taken stays there with the reason.
-    func applyNaming(in slug: String) {
-        guard let naming = state.naming else { return }
+    /// Gives the name typed in the tree, from the folder it was typed in.
+    ///
+    /// A name that can't be taken stays there with the reason. The file then opens as a click on its row does, its
+    /// folders showing, unless another row was picked.
+    func applyNaming(_ id: UUID) {
+        guard let naming = state.naming, naming.id == id else { return }
         let typed = naming.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if typed.isEmpty || typed == naming.path {
+        let path = FolderTreeNode.join(naming.folder, typed)
+        if typed.isEmpty || path == naming.path {
             state.naming = nil
             return
         }
+        let slug = naming.slug
         let rows = state.files[slug] ?? []
         let taken = naming.skill.map { AutomationsPage.skillFiles($0, in: rows).map(\.path) } ?? rows.map(\.path)
         if let problem = AutomationsPage.fileNameProblem(
-            typed,
+            path,
             renaming: naming.path,
             taken: taken,
             skill: naming.skill != nil
@@ -229,7 +240,9 @@ final class AutomationsPageUI {
         }
         state.naming = nil
         let prefix = Self.prefix(ofSkill: naming.skill)
-        let target = prefix + typed
+        let target = prefix + path
+        let shown = state.shown
+        let closesByItself = naming.path.map { state.litFile(in: slug) == prefix + $0 } ?? false
         perform { [self] in
             if let old = naming.path {
                 try await move(prefix + old, to: target, in: slug)
@@ -237,15 +250,15 @@ final class AutomationsPageUI {
                 try await automations.apply([.write(path: target, data: Data())], in: slug)
             }
             await refreshFiles(of: slug)
-            openAfterNaming(typed, skill: naming.skill, in: slug)
-        }
-    }
-
-    private func openAfterNaming(_ path: String, skill: String?, in slug: String) {
-        if let skill {
-            state.skillTabs[AutomationsPageState.skillKey(slug, skill)] = path
-        } else {
-            state.ownTabs[slug] = path
+            state.showRows(downTo: FolderTreeNode.folder(of: path), skill: naming.skill, in: slug)
+            // Re-check after await: another row may have been picked. An open file renamed closes as its old name goes.
+            let closed = AutomationShown(selection: shown.selection, openFile: nil)
+            guard state.shown == shown || (closesByItself && state.shown == closed) else { return }
+            if let skill = naming.skill {
+                state.open(file: path, ofSkill: skill, in: slug)
+            } else {
+                state.open(file: path, in: slug)
+            }
         }
     }
 
@@ -332,7 +345,7 @@ final class AutomationsPageUI {
         return "\(wanted)-\(number)"
     }
 
-    /// `New skill`: a skill with an empty `SKILL.md`, its name ready to be typed.
+    /// `New skill`: a skill with an empty `SKILL.md` showing under its row, its name ready to be typed.
     func newSkill(in slug: String) {
         perform { [self] in
             let name = freeSkillName("new-skill", in: slug)
@@ -340,7 +353,7 @@ final class AutomationsPageUI {
             let path = "\(Self.prefix(ofSkill: name))\(AutomationSkillFile.fileName)"
             try await automations.apply([.write(path: path, data: Data(file.text.utf8))], in: slug)
             await refreshFiles(of: slug)
-            state.expanded.insert(slug)
+            state.showRows(downTo: "", skill: name, in: slug)
             state.select(skill: name, in: slug)
             state.focusesName = true
         }
@@ -365,12 +378,13 @@ final class AutomationsPageUI {
         return edits
     }
 
-    /// `Duplicate` of a skill.
+    /// `Duplicate` of a skill: the copy's files show under its row, its name ready to be typed.
     func duplicateSkill(_ name: String, in slug: String) {
         perform { [self] in
             let target = freeSkillName("\(name)-copy", in: slug)
             try await automations.apply(try await copies(ofSkill: name, to: target, in: slug), in: slug)
             await refreshFiles(of: slug)
+            state.showRows(downTo: "", skill: target, in: slug)
             state.select(skill: target, in: slug)
             state.focusesName = true
         }
@@ -388,6 +402,7 @@ final class AutomationsPageUI {
     func renameSkill(_ name: String, to typed: String, in slug: String) {
         let target = AutomationsPage.skillSlug(typed)
         guard !target.isEmpty, target != name else { return }
+        let shown = state.shown
         perform { [self] in
             let prefix = Self.prefix(ofSkill: name)
             var edits = try await copies(ofSkill: name, to: target, in: slug)
@@ -406,9 +421,16 @@ final class AutomationsPageUI {
             await refreshFiles(of: slug)
             let oldKey = AutomationsPageState.skillKey(slug, name)
             let newKey = AutomationsPageState.skillKey(slug, target)
-            state.skillTabs[newKey] = state.skillTabs[oldKey]
             if state.expanded.remove(oldKey) != nil { state.expanded.insert(newKey) }
-            state.select(skill: target, in: slug)
+            // Re-check after await: another row may have been picked. The old name gone shows the automation by itself.
+            let fellBack = AutomationShown(selection: .automation(slug: slug), openFile: nil)
+            guard shown.selection == .skill(slug: slug, name: name), state.shown == shown || state.shown == fellBack
+            else { return }
+            if let open = shown.openFile {
+                state.open(file: open, ofSkill: target, in: slug)
+            } else {
+                state.select(skill: target, in: slug)
+            }
         }
     }
 

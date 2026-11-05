@@ -6,9 +6,12 @@ import DrakkarUI
 import Foundation
 
 /// Settings › Automations on the real background program with the fake agent: + Add, a name that can't be saved and
-/// one that can, the tick, Run now with its live output and Stop all, a finished run in Runs, a taken file name in a
-/// tab, a field of General; a file changed from outside waits for Allow with its tick inactive; the prompt in Split,
-/// Preview and Editor; a long prompt of wrapped lines keeps still as it scrolls; the mode; Delete and its Undo.
+/// one that can, the tick, Run now with its live output and Stop all, a finished run in Runs; the tree: New file with
+/// a taken name, a file in a folder shown alone, a folder that collapses with the file still shown, a skill's form and
+/// its file; a field of General; a file changed from outside waits for Allow with its tick inactive; the prompt in
+/// Split, Preview and Editor; a long prompt of wrapped lines keeps still as it scrolls; the mode; the servers asked
+/// only on entering Tools; Delete and its Undo; with a project open, a run's report opens in the Inbox or Archive, a
+/// run with none shows its page, and Show output shows the page of any.
 ///
 /// The launch's data folder is not the user's, so nothing reaches launchd: the program is started by hand.
 enum AutomationsSettingsScenario {
@@ -18,6 +21,11 @@ enum AutomationsSettingsScenario {
     static let emptyName = "Couldn’t save: the name is empty"
     static let takenFile = "the automation already has PROMPT.md"
     static let newFile = "notes.md"
+    static let dataFolder = "data"
+    static let dataFile = "data/known.md"
+    static let folderFile = "data/plan.md"
+    static let newSkill = "new-skill"
+    static let reportTitle = "Morning logs: two errors"
     static let waits = "waits for Allow"
     static let changedTitle = "Changed from outside"
     static let changedPrompt = "# \(changedTitle)\n\nRead the logs.\n"
@@ -33,6 +41,7 @@ enum AutomationsSettingsScenario {
             "Sources/DrakkarUI/Settings/SettingsAutomationPane.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationGeneral.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationFiles.swift",
+            "Sources/DrakkarUI/Settings/SettingsTreeNameRow.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowEditor.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowPreview.swift",
             "Sources/Drakkar/Debug/Scenarios/SettingsEditorProbes.swift",
@@ -43,12 +52,15 @@ enum AutomationsSettingsScenario {
             "Sources/DrakkarUI/Settings/SettingsPages.swift",
             "Sources/DrakkarUI/App/AppChrome.swift",
             "Sources/DrakkarState/Automations/AutomationsStore.swift",
+            "Sources/DrakkarState/Automations/InboxStore.swift",
+            "Sources/DrakkarUI/Window/WindowCoordinator.swift",
             "Sources/DrakkarServices/Automations/",
             "Sources/DrakkarServices/Claude/Headless/",
         ),
-        summary: "Settings › Automations: + Add, rename in place, the tick, Run now with the fake agent, Runs, a file "
-            + "changed from outside waits for Allow with the tick inactive, the prompt in Split, Preview and Editor, "
-            + "a long wrapped prompt keeps still as it scrolls, the mode, Delete and Undo"
+        summary: "Settings › Automations: + Add, rename in place, the tick, Run now with the fake agent, Runs, the "
+            + "file tree, a file changed from outside waits for Allow with the tick inactive, the prompt in Split, "
+            + "Preview and Editor, a long wrapped prompt keeps still as it scrolls, the mode, Tools, Delete and Undo, "
+            + "a run's report in the Inbox"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let folder = support.appending(path: "automations/\(slug)", directoryHint: .isDirectory)
@@ -87,6 +99,9 @@ enum AutomationsSettingsScenario {
         try await runAndStop(s, settings: settings)
         try await runToTheEnd(s, settings: settings)
         try await nameFile(s, settings: settings, folder: folder)
+        try await walkTree(s, settings: settings)
+        try await skillFormAndFile(s, settings: settings)
+        try await clickAutomation(s, settings: settings)
 
         try await s.step("Click the When field") {
             try s.user.press(try s.ui.accessibleButton("When", in: settings))
@@ -111,8 +126,11 @@ enum AutomationsSettingsScenario {
         try await waitForAllow(s, settings: settings, folder: folder)
         try await previewPrompt(s, settings: settings)
         try await scrollLongPrompt(s, settings: settings, folder: folder)
+        try await clickAutomation(s, settings: settings)
         try await changeMode(s, settings: settings)
+        try await connectionTools(s, settings: settings, support: support)
         try await deleteAndUndo(s, settings: settings, folder: folder)
+        try await runsInInbox(s, settings: settings)
     }
 
     private static func row(of automations: AutomationsStore, s: ScenarioContext) throws(ScenarioCheckFailure)
@@ -290,23 +308,34 @@ enum AutomationsSettingsScenario {
         }
     }
 
-    /// `+` of the tabs: a taken name stays with the reason, a free one is a file that needs no new Allow.
-    private static func nameFile(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
-        try await s.step("Click + in the tabs") {
-            try s.user.press(try s.ui.accessibleButton("Add a file", in: settings))
+    /// `New file` in the menu of the row `row`, the name's field taking its place in the tree.
+    private static func startNaming(from row: String, _ s: ScenarioContext, settings: NSWindow) async throws {
+        try await s.step("Right-click \(row) in the tree") {
+            try s.user.showMenu(of: try rowMenu(row, in: settings, s: s))
         } expect: {
+            _ = try s.ui.accessibleButton("New file", in: settings)
+        }
+
+        try await s.step("Choose New file") {
+            try s.user.press(try s.ui.accessibleButton("New file", in: settings))
+        } expect: {
+            try s.check(s.ui.showsText("New file name", in: settings), "the name's field", got: "not there")
             try s.check(s.ui.showsText("↵ create · Esc cancel", in: settings), "the key hint", got: "no hint")
         }
 
         try await s.step("Click the name") {
-            let fields = s.ui.views(in: settings).compactMap { $0 as? NSTextField }
-            let field = fields.first { ($0.placeholderAttributedString?.string ?? $0.placeholderString) == "name.md" }
-            try s.user.focus(try s.found(field, "the field of the name"))
+            try s.user.focus(try nameField(in: settings, s: s))
         } expect: {
-            let fields = s.ui.views(in: settings).compactMap { $0 as? NSTextField }
-            let field = fields.first { ($0.placeholderAttributedString?.string ?? $0.placeholderString) == "name.md" }
-            try s.check(field?.currentEditor() != nil, "the name focused", got: s.ui.focus(in: settings))
+            let field = try nameField(in: settings, s: s)
+            try s.check(field.currentEditor() != nil, "the name focused", got: s.ui.focus(in: settings))
         }
+    }
+
+    /// New file from the automation's row: a taken name stays with the reason, a free one is a file that opens and
+    /// needs no new Allow.
+    private static func nameFile(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
+        try await startNaming(from: name, s, settings: settings)
+        await s.shot("file-name", of: settings)
 
         try await s.step("Type PROMPT.md and press ↵") {
             s.user.type("PROMPT.md\n", in: settings)
@@ -322,7 +351,117 @@ enum AutomationsSettingsScenario {
             try s.check(!s.ui.showsText(takenFile, in: settings), "the reason gone", got: "still there")
             let entry = try row(of: s.app.store.automations, s: s)
             try s.check(entry.isRunnable, "still allowed: the form made it", got: "\(entry.status)")
+            try s.requireRow(newFile, isLit: true, in: settings)
         }
+
+        try await startNaming(from: name, s, settings: settings)
+        try await s.step("Type \(dataFile) and press ↵") {
+            s.user.type(dataFile + "\n", in: settings)
+        } expect: {
+            try s.check(s.disk.exists(folder.appending(path: dataFile)), "\(dataFile) on disk", got: "no file")
+            _ = try s.ui.accessibleButton(dataFolder, in: settings)
+            try s.requireRow(dataFile, isLit: true, in: settings)
+        }
+
+        try await startNaming(from: dataFolder, s, settings: settings)
+        await s.shot("file-name-in-folder", of: settings)
+        try await s.step("Type the name without its folder and press ↵") {
+            s.user.type("plan.md\n", in: settings)
+        } expect: {
+            try s.check(s.disk.exists(folder.appending(path: folderFile)), "\(folderFile) on disk", got: "no file")
+            try s.requireRow(folderFile, isLit: true, in: settings)
+        }
+    }
+
+    /// A file shows alone under the automation's name and Run now; a folder collapses with it still shown.
+    private static func walkTree(_ s: ScenarioContext, settings: NSWindow) async throws {
+        try await s.step("Click \(dataFile) in the tree") {
+            try s.user.press(try s.ui.accessibleButton(dataFile, in: settings))
+        } expect: {
+            try s.requireRow(dataFile, isLit: true, in: settings)
+            _ = try s.ui.editorText(in: settings)
+            _ = try s.ui.accessibleButton("Run now", in: settings)
+            for gone in ["Tools", "Runs", "Delete"] {
+                try s.check(s.ui.accessibleButtons(gone, in: settings).isEmpty, "no \(gone) over a file", got: "there")
+            }
+            try s.check(!s.ui.showsText("not scheduled", in: settings), "no status over a file", got: "there")
+        }
+        await s.shot("file-open", of: settings)
+
+        try await s.step("Click the folder \(dataFolder)") {
+            try s.user.press(try s.ui.accessibleButton(dataFolder, in: settings))
+        } expect: {
+            try s.requireNoRow(dataFile, in: settings)
+            try s.requireRow(dataFolder, isLit: true, in: settings)
+            _ = try s.ui.editorText(in: settings)
+            try s.check(s.ui.accessibleButtons("Tools", in: settings).isEmpty, "the file still shown", got: "settings")
+        }
+        await s.shot("folder-collapsed", of: settings)
+
+        try await s.step("Click the folder \(dataFolder) again") {
+            try s.user.press(try s.ui.accessibleButton(dataFolder, in: settings))
+        } expect: {
+            try s.requireRow(dataFile, isLit: true, in: settings)
+            try s.requireRow(dataFolder, isLit: false, in: settings)
+        }
+    }
+
+    /// A skill's row shows its form alone, and its `SKILL.md` a row of its own under it.
+    private static func skillFormAndFile(_ s: ScenarioContext, settings: NSWindow) async throws {
+        try await s.step("Right-click \(name) in the tree") {
+            try s.user.showMenu(of: try rowMenu(name, in: settings, s: s))
+        } expect: {
+            _ = try s.ui.accessibleButton("New skill", in: settings)
+        }
+
+        try await s.step("Choose New skill") {
+            try s.user.press(try s.ui.accessibleButton("New skill", in: settings))
+        } expect: {
+            try s.requireRow(newSkill, isLit: true, in: settings)
+            try s.check(s.ui.showsText("Loads when", in: settings), "the skill's form", got: "not there")
+            _ = try s.ui.accessibleButton("Delete skill", in: settings)
+            _ = try s.ui.accessibleButton(AutomationSkillFile.fileName, in: settings)
+            try s.requireNoMarkdownSwitch(in: settings)
+        }
+        await s.shot("skill-form", of: settings)
+
+        try await s.step("Click \(AutomationSkillFile.fileName) in the tree") {
+            try s.user.press(try s.ui.accessibleButton(AutomationSkillFile.fileName, in: settings))
+        } expect: {
+            try s.requireRow(AutomationSkillFile.fileName, isLit: true, in: settings)
+            try s.requireMarkdownMode(.editor, in: settings)
+            try s.check(!s.ui.showsText("Loads when", in: settings), "the form gone", got: "still there")
+            try s.check(s.ui.accessibleButtons("Delete skill", in: settings).isEmpty, "no Delete skill", got: "there")
+        }
+        await s.shot("skill-file", of: settings)
+    }
+
+    /// A click on the automation's row always shows its General.
+    private static func clickAutomation(_ s: ScenarioContext, settings: NSWindow) async throws {
+        try await s.step("Click \(name) in the tree") {
+            try s.user.press(try s.ui.accessibleButton(name, in: settings))
+        } expect: {
+            try s.requireRow(name, isLit: true, in: settings)
+            _ = try s.ui.accessibleButton("Project", in: settings)
+            _ = try s.ui.accessibleButton("Tools", in: settings)
+        }
+    }
+
+    /// The right-click area of the tree's row `row`.
+    private static func rowMenu(
+        _ row: String,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) throws(ScenarioCheckFailure) -> FlowRowMenuView {
+        let areas = s.ui.views(in: window).compactMap { $0 as? FlowRowMenuView }
+        return try s.found(areas.first { $0.label == "Menu for \(row)" }, "the row \(row)")
+    }
+
+    /// The field of a new file's name in the tree, by its placeholder.
+    private static func nameField(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) -> NSTextField {
+        let fields = s.ui.views(in: window).compactMap { $0 as? NSTextField }
+        let field = fields.first { ($0.placeholderAttributedString?.string ?? $0.placeholderString) == "name.md" }
+        return try s.found(field, "the field of the name")
     }
 
     private static func waitForAllow(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
@@ -517,6 +656,41 @@ enum AutomationsSettingsScenario {
         }
     }
 
+    /// Connections from an earlier launch stay unasked until the first entry into Tools, which asks the MCP servers
+    /// and leaves SSH alone.
+    private static func connectionTools(_ s: ScenarioContext, settings: NSWindow, support: URL) async throws {
+        let connections = s.app.store.connections
+        try await s.prepare("An earlier launch left two MCP servers and an SSH host in the files") {
+            let script = support.appending(path: "fake-server.sh", directoryHint: .notDirectory)
+            try AutomationsHarnessFixture.serverScript.write(to: script, atomically: true, encoding: .utf8)
+            let path = script.path(percentEncoded: false)
+            let logs = [("search", "Search log lines"), ("tail", "Follow the logs")]
+            let metrics = [("query", "Query a metric")]
+            let host = SSHServer(host: "127.0.0.1", port: 1, user: "deploy", key: .file("~/.ssh/id_ed25519"))
+            let server = AutomationsHarnessFixture.server(script:tools:)
+            try await ConnectionsSettingsScenario.writePastTheStore(
+                [
+                    Connection(name: "logs", kind: .mcpStdio(server(path, logs))),
+                    Connection(name: "metrics", kind: .mcpStdio(server(path, metrics))),
+                    Connection(name: "prod-logs", kind: .ssh(host)),
+                ],
+                s: s
+            )
+            try s.check(connections.statuses.isEmpty, "nothing asked on General", got: "\(connections.statuses)")
+        }
+
+        // The page list comes first.
+        try await s.step("Click Tools") {
+            try s.user.press(try s.found(s.ui.accessibleButtons("Tools", in: settings).last, "the section Tools"))
+        } expect: {
+            for tool in ["logs.search", "logs.tail", "metrics.query", "prod-logs.exec"] {
+                try s.check(s.ui.showsText(tool, in: settings), "the tool \(tool)", got: "not there")
+            }
+            try s.check(connections.statuses["prod-logs"] == nil, "SSH not asked", got: "\(connections.statuses)")
+        }
+        await s.shot("tools", of: settings)
+    }
+
     private static func deleteAndUndo(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
         let notice = "Deleted \(name)"
         try await s.step("Click Delete") {
@@ -535,5 +709,142 @@ enum AutomationsSettingsScenario {
             try s.check(s.disk.exists(folder.appending(path: newFile)), "the folder back", got: "no folder")
             _ = try s.ui.accessibleButton(name, in: settings)
         }
+    }
+
+    /// With a project open, a run with a report opens that in the Inbox, or in Archive once it went there, and Settings
+    /// stays; a run with no report shows its own page, and Show output shows the page of one that has.
+    private static func runsInInbox(_ s: ScenarioContext, settings: NSWindow) async throws {
+        let inbox = s.app.store.inbox
+        let repo = try await s.prepare("Make the repository billing on main") {
+            try await s.disk.makeRepository("billing")
+        }
+        let window = try await s.openProject(repo)
+        let project = try s.ui.project(at: repo)
+        try await clickAutomation(s, settings: settings)
+        try await s.step("Click Runs") {
+            try s.user.press(try s.found(s.ui.accessibleButtons("Runs", in: settings).last, "the section Runs"))
+        } expect: {
+            let tab = try s.found(s.ui.accessibleButtons("Runs", in: settings).last, "the section Runs")
+            try s.check(tab.isSelected, "the section Runs", got: "another section")
+        }
+
+        let reported = try await runToEnd(s, settings: settings)
+        let report = try await s.prepare("The run left a report in the Inbox") {
+            let folder = InboxFolder(folder: try s.found(inbox.supportFolder, "the data folder"))
+            let item = InboxItem(
+                id: UUID(),
+                automationID: reported.automationID,
+                automationName: name,
+                projectPath: FilePaths.plainPath(of: repo),
+                runID: reported.id,
+                createdAt: Date(),
+                title: reportTitle,
+                body: "Two errors in the night's logs.",
+                kind: .report(plan: [], startedTasks: [])
+            )
+            try folder.write(item)
+            await inbox.reload()
+            return item
+        }
+
+        try await s.step("Click the run with a report") {
+            try s.user.press(try s.found(doneRows(in: settings, s: s).first, "the run's row"))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(inbox.selectedID, report.id, "the record selected")
+            try ScenarioCheckFailure.requireEqual(inbox.view, .inbox, "the view")
+            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(!s.ui.labels(reportTitle, in: window).isEmpty, "its card", got: s.ui.summary(of: window))
+            try s.check(settings.isVisible, "Settings still open", got: "closed")
+            try s.check(s.ui.accessibleButtons("‹ Runs", in: settings).isEmpty, "the list, not a page", got: "a page")
+        }
+        await s.shot("run-report-inbox", of: window)
+        await s.shot("run-report-settings", of: settings)
+
+        try await s.prepare("The report goes to Archive and the Inbox closes") {
+            _ = inbox.archive(report.id, confirmed: true)
+            await inbox.writesEnded()
+            project.closeInbox()
+        }
+        try await s.step("Wait for the Inbox to close") {
+        } expect: {
+            try s.check(!project.isInboxOpen, "the Inbox closed", got: "open")
+            try ScenarioCheckFailure.requireEqual(inbox.view, .inbox, "the view")
+        }
+        try await s.step("Click the run with the report in Archive") {
+            try s.user.press(try s.found(doneRows(in: settings, s: s).first, "the run's row"))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(inbox.selectedID, report.id, "the record selected")
+            try ScenarioCheckFailure.requireEqual(inbox.view, .archive, "the view")
+            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
+            try s.check(settings.isVisible, "Settings still open", got: "closed")
+        }
+        await s.shot("run-report-archive", of: window)
+
+        try await s.prepare("The Inbox closes") { project.closeInbox() }
+        _ = try await runToEnd(s, settings: settings)
+        try await s.step("Click the run with no report") {
+            try s.user.press(try s.found(doneRows(in: settings, s: s).first, "the run's row"))
+        } expect: {
+            _ = try s.ui.accessibleButton("‹ Runs", in: settings)
+            try s.check(s.ui.showsText("Fake claude: done.", in: settings), "the output", got: "no output")
+            try s.check(!project.isInboxOpen, "the Inbox closed", got: "open")
+        }
+        await s.shot("run-no-report", of: settings)
+
+        try await s.step("Click ‹ Runs") {
+            try s.user.press(try s.ui.accessibleButton("‹ Runs", in: settings))
+        } expect: {
+            try s.check(doneRows(in: settings, s: s).count >= 2, "the list", got: s.ui.buttonSummary(in: settings))
+        }
+
+        try await s.step("Right-click the run with a report") {
+            // Runs of one minute read the same: the newest stands first, and this one is under it.
+            let areas = s.ui.views(in: settings).compactMap { $0 as? FlowRowMenuView }
+                .filter { $0.label.hasPrefix("Menu for run ") }
+                .sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }
+            try s.check(areas.count >= 2, "two runs' menus", got: "\(areas.count)")
+            try s.user.showMenu(of: areas[1])
+        } expect: {
+            _ = try s.ui.accessibleButton("Show output", in: settings)
+        }
+
+        try await s.step("Choose Show output") {
+            try s.user.press(try s.ui.accessibleButton("Show output", in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton("‹ Runs", in: settings)
+            try s.check(s.ui.showsText("Fake claude: done.", in: settings), "the output", got: "no output")
+            try s.check(!project.isInboxOpen, "the Inbox closed", got: "open")
+        }
+        await s.shot("run-output", of: settings)
+    }
+
+    /// Run now until the run ends, its row first in the list; returns the run.
+    private static func runToEnd(_ s: ScenarioContext, settings: NSWindow) async throws -> AutomationRun {
+        let automations = s.app.store.automations
+        let id = try s.found(automations.entry(slug: slug)?.automation?.id, "its id")
+        // A run's record keeps its start to the second: one in the same second as the last may sort under it.
+        try await s.prepare("A new second starts") { try await Task.sleep(for: .seconds(1)) }
+        let before = await automations.runs(of: id).count
+        var ended: AutomationRun?
+        try await s.step("Click Run now", within: .seconds(60)) {
+            try s.user.press(try s.ui.accessibleButton("Run now", in: settings))
+        } expect: {
+            let runs = await automations.runs(of: id)
+            try ScenarioCheckFailure.requireEqual(runs.count, before + 1, "the runs")
+            try ScenarioCheckFailure.requireEqual(runs.first?.status, .done, "the last run’s status")
+            _ = try s.ui.accessibleButton("Run now", in: settings)
+            try ScenarioCheckFailure.requireEqual(
+                doneRows(in: settings, s: s).count,
+                runs.filter { $0.status == .done }.count,
+                "the rows of runs done"
+            )
+            ended = runs.first
+        }
+        return try s.found(ended, "the run")
+    }
+
+    /// The rows of the runs that ended well, the newest first.
+    private static func doneRows(in window: NSWindow, s: ScenarioContext) -> [AccessibleElement] {
+        s.ui.accessibleElements(in: window).filter { $0.role == .button && $0.name.contains(", done") }
     }
 }

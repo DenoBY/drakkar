@@ -788,7 +788,7 @@ struct FlowCodeEditorPageTests {
         #expect(!state.mayOpenLink(to: "../other/SKILL.md", in: line))
         #expect(!state.mayOpenLink(to: "guide.md", in: FlowsPage.blank(.rule, id: "l")))
 
-        state.startFileNaming(line: "l")
+        state.startFileNaming(line: "l", in: "f")
         #expect(!state.mayOpenLink(to: "guide.md", in: line))
     }
 
@@ -808,40 +808,49 @@ struct FlowCodeEditorPageTests {
         return state
     }
 
-    @Test("A link in an automation's file opens its tab, and a skill's file by selecting the skill")
+    @Test("A link in an automation's file opens the file as its row does, and a skill's file by selecting the skill")
     func automationLinks() throws {
         let state = automationState()
         let rows = try #require(state.files["auto"])
-        #expect(AutomationsPage.linkableFiles(of: nil, in: rows).contains("skills/x/a.md"))
+        #expect(AutomationsPage.linkableFiles(in: rows).contains("skills/x/a.md"))
 
-        #expect(state.openLinkedFile("docs/a.md", fromSkill: nil, in: "auto", automation: nil))
-        #expect(state.ownTabs["auto"] == "docs/a.md")
+        #expect(state.openLinkedFile("docs/a.md", fromSkill: nil, in: "auto"))
+        #expect(state.openFile == "docs/a.md")
         #expect(state.selection == .automation(slug: "auto"))
+        #expect(state.litFile(in: "auto") == "docs/a.md")
 
-        #expect(state.openLinkedFile("skills/x/a.md", fromSkill: nil, in: "auto", automation: nil))
+        #expect(state.openLinkedFile("skills/x/a.md", fromSkill: nil, in: "auto"))
         #expect(state.selection == .skill(slug: "auto", name: "x"))
-        #expect(state.skillTabs[AutomationsPageState.skillKey("auto", "x")] == "a.md")
+        #expect(state.openFile == "a.md")
         #expect(state.expanded.contains(AutomationsPageState.skillKey("auto", "x")))
-        // The tab it left stays as it was: the skill's file did not become an own tab.
-        #expect(state.ownTabs["auto"] == "docs/a.md")
+    }
+
+    @Test("A link does not open a collapsed folder: the folder stands in for the file")
+    func automationLinkIntoCollapsedFolder() {
+        let state = automationState()
+        state.toggle(folder: "docs", in: "auto")
+        #expect(state.openLinkedFile("docs/a.md", fromSkill: nil, in: "auto"))
+        #expect(state.isCollapsed(folder: "docs", in: "auto"))
+        #expect(state.isFolderLit("docs", in: "auto", lit: state.litFile(in: "auto")))
     }
 
     @Test("A missing file, another skill and a typed name open nothing")
     func automationLinksRefused() {
         let state = automationState()
-        #expect(!state.openLinkedFile("gone.md", fromSkill: nil, in: "auto", automation: nil))
-        #expect(!state.openLinkedFile("skills/x/gone.md", fromSkill: nil, in: "auto", automation: nil))
+        #expect(!state.openLinkedFile("gone.md", fromSkill: nil, in: "auto"))
+        #expect(!state.openLinkedFile("skills/x/gone.md", fromSkill: nil, in: "auto"))
         #expect(state.selection == .automation(slug: "auto"))
+        #expect(state.openFile == nil)
 
         state.select(skill: "x", in: "auto")
-        #expect(state.openLinkedFile("a.md", fromSkill: "x", in: "auto", automation: nil))
-        #expect(state.skillTabs[AutomationsPageState.skillKey("auto", "x")] == "a.md")
-        #expect(!state.openLinkedFile("gone.md", fromSkill: "x", in: "auto", automation: nil))
-        #expect(!state.openLinkedFile("../y/SKILL.md", fromSkill: "x", in: "auto", automation: nil))
+        #expect(state.openLinkedFile("a.md", fromSkill: "x", in: "auto"))
+        #expect(state.openFile == "a.md")
+        #expect(!state.openLinkedFile("gone.md", fromSkill: "x", in: "auto"))
+        #expect(!state.openLinkedFile("../y/SKILL.md", fromSkill: "x", in: "auto"))
         #expect(state.selection == .skill(slug: "auto", name: "x"))
 
-        state.startNaming(skill: "x")
-        #expect(!state.openLinkedFile("SKILL.md", fromSkill: "x", in: "auto", automation: nil))
-        #expect(state.skillTabs[AutomationsPageState.skillKey("auto", "x")] == "a.md")
+        state.startNaming(in: "auto", skill: "x")
+        #expect(!state.openLinkedFile("SKILL.md", fromSkill: "x", in: "auto"))
+        #expect(state.openFile == "a.md")
     }
 }

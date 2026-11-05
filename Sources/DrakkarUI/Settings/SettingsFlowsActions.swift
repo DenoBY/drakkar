@@ -4,18 +4,32 @@ import DrakkarState
 import Observation
 import os
 
-/// A menu opened at the pointer by a right click on the tree or a tab.
+/// A menu opened at the pointer by a right click on the tree.
 struct FlowContextMenu: Equatable {
     enum Target: Equatable {
         case line(String)
         case set(String)
+        /// A folder of a skill folder.
+        case folder(line: String, path: String)
         /// A file of a skill folder, `SKILL.md` among them.
         case file(line: String, path: String)
+        /// The earlier versions of a file of a skill folder, opened from its menu.
+        case history(line: String, path: String)
     }
 
     var target: Target
     /// Where the click was, in the page.
     var point: CGPoint
+
+    /// The row's selection in the tree; `nil` for a folder, which has none, and for a file's versions.
+    var selection: FlowSelection? {
+        switch target {
+        case .line(let id): .line(id)
+        case .set(let id): .set(id)
+        case .file(let line, let path): .file(line: line, path: path)
+        case .folder, .history: nil
+        }
+    }
 }
 
 /// What Settings › Flows keeps besides ``FlowsPageState``: the menu at the pointer, Rename's focus;
@@ -27,7 +41,7 @@ final class FlowsPageUI {
     var renaming: FlowSelection?
     /// The set + Add puts a new line in when opened from the set's menu.
     var addTarget: String?
-    /// Earlier versions of the open file of a skill, for History.
+    /// Earlier versions of a file of a skill, for History.
     var fileHistory: [FlowFileHistoryEntry] = []
 
     @ObservationIgnored let model: SettingsModel
@@ -111,7 +125,7 @@ final class FlowsPageUI {
             let approves = !flows.isAwaitingApproval(id, in: slug)
             await perform("duplicate", line: id) { [flows, state] in
                 try await flows.saveLine(copy, in: slug, approvedByUser: approves)
-                state.show(.line(copy.id), in: slug)
+                state.showNew(copy, in: slug)
             }
         }
     }
@@ -129,18 +143,8 @@ final class FlowsPageUI {
         }
     }
 
-    /// Brings back an earlier text of the file `path` of skill `line`, as ``restore(_:of:in:)`` does.
-    func restore(_ text: String, file path: String, of line: String, in slug: String) {
-        saves.run { [self] in
-            guard let shown = flows.flow(slug)?.line(line) else { return }
-            await perform("save", line: line) { [flows] in
-                try await flows.saveSkillFile(path, data: Data(text.utf8), of: shown, in: slug, approvedByUser: false)
-            }
-        }
-    }
-
-    /// Loads History of the open file of line `line`.
-    func loadHistory(of line: String, file: String?, in slug: String) {
+    /// Loads History of line `line`, or of its file `file`.
+    func loadHistory(of line: String, file: String? = nil, in slug: String) {
         state.history = []
         fileHistory = []
         Task { [state, flows] in
@@ -153,6 +157,74 @@ final class FlowsPageUI {
                 let entries = await flows.history(of: line, in: slug)
                 guard state.openLine == line else { return }
                 state.history = entries
+            }
+        }
+    }
+
+    /// The items of History: of a line's own text or, for a `file`, of that file.
+    func historyItems(file: String? = nil) -> [SettingsMenuItem] {
+        let head = SettingsMenuItem(id: "head", label: "Earlier versions", isHeader: true)
+        let rows: [SettingsMenuItem]
+        if file != nil {
+            let notes = FlowsPage.historyNotes(fileHistory.map(\.changedBy))
+            rows = fileHistory.enumerated().map { index, entry in
+                SettingsMenuItem(
+                    id: "\(index)",
+                    label: Self.dateText(entry.date),
+                    note: notes[index],
+                    icon: FlowIcon.history
+                )
+            }
+        } else {
+            let notes = FlowsPage.historyNotes(state.history.map(\.changedBy))
+            rows = state.history.enumerated().map { index, entry in
+                SettingsMenuItem(
+                    id: "\(index)",
+                    label: Self.dateText(entry.date),
+                    note: entry.line == nil ? "no longer reads" : notes[index],
+                    isEnabled: entry.line != nil,
+                    icon: FlowIcon.history
+                )
+            }
+        }
+        guard !rows.isEmpty else {
+            return [head, SettingsMenuItem(id: "none", label: "No earlier versions", isEnabled: false)]
+        }
+        return [head] + rows
+    }
+
+    private static func dateText(_ date: Date?) -> String {
+        guard let date else { return "An earlier version" }
+        return date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+    }
+
+    /// The line's own text as the version picked in History had it.
+    private func version(_ id: String) -> FlowLine? {
+        guard let index = Int(id), state.history.indices.contains(index) else { return nil }
+        return state.history[index].line
+    }
+
+    /// Restores the version picked in History of the own text of line `line`.
+    func restoreVersion(_ id: String, of line: String, in slug: String) {
+        if let old = version(id) { restore(old, of: line, in: slug) }
+    }
+
+    /// Restores the version picked in History of the file `path` of skill `line`, which shows; what was typed in the
+    /// editor is saved first, as a version of its own.
+    func restoreVersion(_ id: String, ofFile path: String, line: String, in slug: String) {
+        endEditing()
+        guard path != FlowFile.skillFileName else {
+            // Taken first: showing the file drops what History read.
+            guard let old = version(id) else { return }
+            state.showFile(path, of: line)
+            restore(old, of: line, in: slug)
+            return
+        }
+        guard let index = Int(id), fileHistory.indices.contains(index) else { return }
+        let text = fileHistory[index].text
+        saves.run { [self] in
+            await perform("save", line: line) { [state, flows] in
+                try await state.restoreFile(text, path: path, of: line, in: slug, flows: flows)
             }
         }
     }

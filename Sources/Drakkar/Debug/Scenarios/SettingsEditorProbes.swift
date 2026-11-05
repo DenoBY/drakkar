@@ -4,6 +4,30 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
+// MARK: - The tree of a Settings page
+
+extension ScenarioContext {
+    /// The chevron of the tree's row that reads `name`, the first button in that row.
+    func treeChevron(ofRow name: String, in window: NSWindow) throws(ScenarioCheckFailure) -> AccessibleElement {
+        let elements = ui.accessibleElements(in: window)
+        let index = try found(elements.firstIndex { $0.role == .button && $0.reads(name) }, "the row \(name)")
+        let chevron = try found(elements[(index + 1)...].first { $0.role == .button }, "a button after \(name)")
+        try check(["Expand", "Collapse"].contains(chevron.name), "the chevron of \(name)", got: chevron.description)
+        return chevron
+    }
+
+    /// Fails unless the tree's row that reads `name` is lit, or isn't.
+    func requireRow(_ name: String, isLit: Bool, in window: NSWindow) throws(ScenarioCheckFailure) {
+        let row = try ui.accessibleButton(name, in: window)
+        try check(row.isSelected == isLit, "the row \(name) \(isLit ? "lit" : "not lit")", got: "\(row.isSelected)")
+    }
+
+    /// Fails while the tree shows a row that reads `name`.
+    func requireNoRow(_ name: String, in window: NSWindow) throws(ScenarioCheckFailure) {
+        try check(ui.accessibleButtons(name, in: window).isEmpty, "no row \(name)", got: ui.buttonSummary(in: window))
+    }
+}
+
 // MARK: - The Markdown switch of a Settings editor
 
 extension ScenarioContext {

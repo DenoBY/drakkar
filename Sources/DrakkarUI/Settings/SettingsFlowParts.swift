@@ -8,11 +8,11 @@ import SwiftUI
 /// The head `padding: 16px 28px 14px` with a 250-point flow select; the tree 220–460 wide
 /// (`padding: 6px 8px`), rows 26 tall and lines 38 (`gap: 1px` between name and when), each level
 /// 16 further in after 6, a 10-point chevron slot and 6 after it, a 14-point checkbox and icon, 8
-/// after each; a role's finish lines 38 in, a skill's files and a plugin's entries 60; 42-point
+/// after each; a role's finish lines 38 in, a plugin's entries 60; 42-point
 /// footers (`padding: 0 16px`) with 28-point bordered buttons (`padding: 0 10px`); the right side's
 /// head `padding: 14px 20px 10px`, a 74-point label column with `gap: 8px 12px`, `padding: 2px 20px
-/// 14px`; 32-point tabs (`padding: 0 12px`, `gap: 6px`, up to 240 wide, a 2-point accent line on
-/// the current one, a 30-point +); a 26-point script bar; the Allow box `margin: 0 20px 12px`.
+/// 14px`; the 32-point tab over a plugin's file (`padding: 0 12px`, `gap: 6px`, a 2-point accent line);
+/// the Allow box `margin: 0 20px 12px`.
 enum FlowsSettingsMetrics {
     static let headInsets = EdgeInsets(
         top: Scale.length(16),
@@ -39,13 +39,16 @@ enum FlowsSettingsMetrics {
     static let checkTick: CGFloat = 10
     static let checkTickWidth: CGFloat = 3.4
     static let icon: CGFloat = 14
-    /// The + of `+ Add ▾` and of the file tabs, the icon of a menu button and of the script bar.
+    /// The + of `+ Add ▾`, the icon of a menu button.
     static let smallIcon: CGFloat = 12
     static let iconGap = Scale.length(8)
     /// A role's finish line: its checkbox under the role's icon.
     static let roleChildIndent: CGFloat = levelStep + checkbox + iconGap
-    /// A file of a skill folder or an entry of a plugin: its icon under the parent's name.
+    /// An entry of a plugin: its icon under the plugin's name.
     static let fileIndent: CGFloat = roleChildIndent + icon + iconGap
+    /// A file or folder of a skill: its chevron's place two levels in from the skill, so the rows of a skill line up
+    /// with those of the Files tree.
+    static let skillFileIndent: CGFloat = levelStep * 2
     static let nameGap = Scale.length(1)
     static let tagInsets = EdgeInsets(top: 0, leading: Scale.length(5), bottom: 0, trailing: Scale.length(5))
     static let grip: CGFloat = 7
@@ -63,19 +66,12 @@ enum FlowsSettingsMetrics {
     static let aboutTop = Scale.length(3)
     /// The text of a field edited in place stands this far into its hover and focus box.
     static let inlineInset = Scale.length(4)
-    /// The key hint under a name typed in: 2 under the field, `4px 12px` around it under the file tabs.
+    /// The key hint under a name typed in: 2 under the field.
     static let renameHintGap = Scale.length(2)
-    static let renameHintInsets = EdgeInsets(
-        top: Scale.length(4),
-        leading: Scale.length(12),
-        bottom: Scale.length(4),
-        trailing: Scale.length(12)
-    )
     /// `↵ rename · Esc cancel` under a name typed in place.
     static let renameHints = [KeyHint("↵", "rename"), KeyHint("Esc", "cancel")]
     static let createHints = [KeyHint("↵", "create"), KeyHint("Esc", "cancel")]
-    /// A row of fields stays over the border above the tabs; the tabs, a path bar and three lines of the
-    /// editor under it.
+    /// A row of fields stays over the border above the text, and the text under it.
     static let fieldsLimits = FlowFieldsLimits(fields: Scale.length(36), part: Scale.length(124))
     static let labelWidth = Scale.length(74)
     static let propRowGap = Scale.length(8)
@@ -101,15 +97,10 @@ enum FlowsSettingsMetrics {
         bottom: Scale.length(4),
         trailing: Scale.length(9)
     )
-    static let tabsHeight = Scale.length(32)
-    static let tabPadding = Scale.length(12)
-    static let tabGap = Scale.length(6)
-    static let tabMaxWidth = Scale.length(240)
-    static let tabAccent: CGFloat = 2
-    static let tabAddWidth = Scale.length(30)
-    static let tabNameMinWidth = Scale.length(70)
     static let fileIcon: CGFloat = 16
-    static let scriptBarHeight = Scale.length(26)
+    /// The name typed in a row of the tree: the field, and the lines under it from where the field starts.
+    static let treeNameHeight = Scale.length(18)
+    static let treeNameIndent: CGFloat = levelStep + fileIcon + FileIcon.nameGap
     static let allowMargins = EdgeInsets(
         top: 0,
         leading: Scale.length(20),
@@ -137,7 +128,9 @@ enum FlowMenu {
     static let history = "flows.history"
     static let lineContext = "flows.ctx.line"
     static let setContext = "flows.ctx.set"
+    static let folderContext = "flows.ctx.folder"
     static let fileContext = "flows.ctx.file"
+    static let fileHistory = "flows.ctx.file.history"
     /// A select of the right side, by its row: `flows.select.when`.
     static func select(_ row: String) -> String { "flows.select." + row }
 }
@@ -560,23 +553,22 @@ struct FlowCaptionText: View {
 struct FlowFileIcon: View {
     var path: String
     var isExecutable = false
+    /// The size of `>_` and of the outline of a file of no known type.
+    var lineIcon = FlowsSettingsMetrics.icon
 
     var body: some View {
         Group {
             if isExecutable {
                 SettingsIcon(data: Icon.terminal.pathData)
                     .icon(
-                        size: FlowsSettingsMetrics.icon,
+                        size: lineIcon,
                         color: Theme.Color.textMuted.color,
                         lineWidth: Icon.terminal.strokeWidth
                     )
             } else if let type = FileType.of(path), let image = FileIcon.image(type, scale: 2) {
                 Image(nsImage: image).resizable()
             } else {
-                SettingsIcon(data: Icon.file.pathData).icon(
-                    size: FlowsSettingsMetrics.icon,
-                    color: Theme.Color.textMuted.color
-                )
+                SettingsIcon(data: Icon.file.pathData).icon(size: lineIcon, color: Theme.Color.textMuted.color)
             }
         }
         .frame(width: FlowsSettingsMetrics.fileIcon, height: FlowsSettingsMetrics.fileIcon)

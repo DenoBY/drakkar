@@ -79,6 +79,9 @@ struct SettingsFlowsPage: View {
         }
         .onAppear(perform: selectFirstIfNone)
         .onChange(of: ui.shownFlow?.slug) { _, _ in selectFirstIfNone() }
+        .onChange(of: ui.shownFlow.map(state.isOpenFileGone) == true, initial: true) { _, isGone in
+            if isGone, let flow = ui.shownFlow { state.closeOpenFileIfGone(in: flow) }
+        }
     }
 
     private var isHeadMenuOpen: Bool {
@@ -96,15 +99,19 @@ struct SettingsFlowsPage: View {
         ui.duplicate(id, in: slug)
     }
 
-    /// ⌫ deletes the selection with Undo, as Delete in its menu does; typed in a field or the
-    /// editor, it deletes text there instead.
+    /// ⌫ deletes the row selected with Undo, as Delete in its menu does, unless a collapsed row is lit in its place;
+    /// typed in a field or the editor, it deletes text there instead.
     private func deleteSelection() {
         if let text = NSApp.keyWindow?.firstResponder as? NSText {
             text.deleteBackward(nil)
             return
         }
-        guard let selection = state.selection, let slug = ui.shownFlow?.slug else { return }
-        ui.delete(selection, in: slug)
+        guard let flow = ui.shownFlow,
+            let row = state.rowToDelete(among: state.tree(of: flow, flows: flows), in: flow.slug)
+        else { return }
+        // An open menu is about its own row, which a right click on the selected row may leave unlit.
+        if let menu = ui.contextMenu, model.openMenu == contextMenuID(menu.target), menu.selection != row { return }
+        ui.delete(row, in: flow.slug)
     }
 
     // MARK: - Menu at the pointer
@@ -113,9 +120,8 @@ struct SettingsFlowsPage: View {
         if let menu = ui.contextMenu, let flow = ui.shownFlow, model.openMenu == contextMenuID(menu.target) {
             GeometryReader { page in
                 let width = contextWidth(menu.target)
-                let items = Self.contextItems(menu.target, in: flow, dialect: flows.dialect)
-                SettingsMenu(items: items, width: width, leadingSlot: true) { id in
-                    pickContext(id, menu.target, in: flow)
+                SettingsMenu(items: contextItems(of: menu.target, in: flow), width: width, leadingSlot: true) { id in
+                    pickContext(id, menu, in: flow)
                 }
                 .fixedSize()
                 .onGeometryChange(for: CGFloat.self) {
@@ -150,7 +156,9 @@ struct SettingsFlowsPage: View {
         switch target {
         case .line: FlowMenu.lineContext
         case .set: FlowMenu.setContext
+        case .folder: FlowMenu.folderContext
         case .file: FlowMenu.fileContext
+        case .history: FlowMenu.fileHistory
         }
     }
 
@@ -158,8 +166,16 @@ struct SettingsFlowsPage: View {
         switch target {
         case .line: FlowsSettingsMetrics.lineMenuWidth
         case .set: FlowsSettingsMetrics.setMenuWidth
-        case .file: FlowsSettingsMetrics.fileMenuWidth
+        case .folder, .file: FlowsSettingsMetrics.fileMenuWidth
+        case .history: FlowsSettingsMetrics.historyWidth
         }
+    }
+
+    private func contextItems(of target: FlowContextMenu.Target, in flow: Flow) -> [SettingsMenuItem] {
+        guard case .history(_, let path) = target else {
+            return Self.contextItems(target, in: flow, dialect: flows.dialect)
+        }
+        return ui.historyItems(file: path == FlowFile.skillFileName ? nil : path)
     }
 
     /// The items of the menu of `target`: an action is called the same in every menu, with `…` only
@@ -218,17 +234,22 @@ struct SettingsFlowsPage: View {
                     icon: Icon.trash.pathData
                 ),
             ]
+        case .folder:
+            return [newFileItem, SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: FlowIcon.reveal)]
         case .file(_, let path):
             let isMain = path == FlowFile.skillFileName
             let note = isMain ? "the skill itself" : nil
             return [
+                newFileItem,
                 SettingsMenuItem(
                     id: "rename",
                     label: "Rename",
                     note: note,
                     isEnabled: !isMain,
+                    startsSection: true,
                     icon: Icon.pencil.pathData
                 ),
+                SettingsMenuItem(id: "history", label: "History", icon: FlowIcon.history),
                 SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: FlowIcon.reveal),
                 SettingsMenuItem(
                     id: "delete",
@@ -240,29 +261,38 @@ struct SettingsFlowsPage: View {
                     icon: Icon.trash.pathData
                 ),
             ]
+        case .history:
+            return []
         }
     }
 
+    private static let newFileItem = SettingsMenuItem(id: "newFile", label: "New file", icon: Icon.newFile.pathData)
+
     /// `New file` for a skill folder, the only line with files of its own.
     private static func newFileItems(of line: FlowLine?) -> [SettingsMenuItem] {
-        guard line?.isSkillFolder == true else { return [] }
-        return [SettingsMenuItem(id: "newFile", label: "New file", icon: Icon.newFile.pathData)]
+        line?.isSkillFolder == true ? [newFileItem] : []
     }
 
-    private func pickContext(_ id: String, _ target: FlowContextMenu.Target, in flow: Flow) {
+    private func pickContext(_ id: String, _ menu: FlowContextMenu, in flow: Flow) {
         model.openMenu = nil
         ui.contextMenu = nil
-        switch target {
+        switch menu.target {
         case .line(let line): pickLine(id, line, in: flow)
         case .set(let set): pickSet(id, set, in: flow)
+        case .folder(let line, let path): pickFolder(id, path, of: line, in: flow)
+        case .file(let line, let path) where id == "history":
+            openHistory(ofFile: path, line: line, at: menu.point, in: flow)
         case .file(let line, let path): pickFile(id, path, of: line, in: flow)
+        case .history(let line, let path): ui.restoreVersion(id, ofFile: path, line: line, in: flow.slug)
         }
     }
 
     private func pickLine(_ id: String, _ line: String, in flow: Flow) {
         switch id {
-        case "newFile": state.startFileNaming(line: line)
-        case "rename": ui.renaming = .line(line)
+        case "newFile": state.startFileNaming(line: line, in: flow.slug)
+        case "rename":
+            state.select(.line(line))
+            ui.renaming = .line(line)
         case "duplicate": ui.duplicate(line, in: flow.slug)
         case "reveal": ui.reveal(.line(line), in: flow)
         case "delete": ui.delete(.line(line), in: flow.slug)
@@ -283,9 +313,26 @@ struct SettingsFlowsPage: View {
         }
     }
 
+    /// Opens the earlier versions of a file where its menu stood; the row showed the file as its menu opened.
+    private func openHistory(ofFile path: String, line: String, at point: CGPoint, in flow: Flow) {
+        ui.endEditing()
+        ui.loadHistory(of: line, file: path == FlowFile.skillFileName ? nil : path, in: flow.slug)
+        ui.contextMenu = FlowContextMenu(target: .history(line: line, path: path), point: point)
+        model.openMenu = FlowMenu.fileHistory
+    }
+
+    private func pickFolder(_ id: String, _ path: String, of line: String, in flow: Flow) {
+        switch id {
+        case "newFile": state.startFileNaming(line: line, in: flow.slug, folder: path)
+        case "reveal": ui.reveal(.file(line: line, path: path), in: flow)
+        default: break
+        }
+    }
+
     private func pickFile(_ id: String, _ path: String, of line: String, in flow: Flow) {
         switch id {
-        case "rename": state.startFileNaming(line: line, path: path)
+        case "newFile": state.startFileNaming(line: line, in: flow.slug, folder: FolderTreeNode.folder(of: path))
+        case "rename": state.startFileNaming(line: line, in: flow.slug, path: path)
         case "reveal": ui.reveal(.file(line: line, path: path), in: flow)
         case "delete": ui.delete(.file(line: line, path: path), in: flow.slug)
         default: break

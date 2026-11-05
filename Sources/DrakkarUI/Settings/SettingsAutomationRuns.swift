@@ -2,7 +2,8 @@ import DrakkarCore
 import DrakkarState
 import SwiftUI
 
-/// The Runs tab: the list of runs, the one under way first with its live output under it; a finished run opens.
+/// The Runs tab: the list of runs, the one under way first with its live output under it; a finished run opens its
+/// result in the Inbox or, with none to show there, its own page.
 struct AutomationRunsTab: View {
     var model: SettingsModel
     var entry: AutomationEntry
@@ -62,10 +63,30 @@ struct AutomationRunsTab: View {
             AutomationRunRow(model: model, run: run)
                 .contentShape(Rectangle())
                 .pointerStyle(.link)
-                .onTapGesture { state.openRun = run.id }
+                .onTapGesture { open(run) }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
-                .accessibilityAction { state.openRun = run.id }
+                .accessibilityAction { open(run) }
+                .overlay { menuArea(of: run) }
+        }
+    }
+
+    private func open(_ run: AutomationRun) {
+        model.openMenu = nil
+        if !model.app.inbox.showResult(of: run) { state.openRun = run.id }
+    }
+
+    private func menuArea(of run: AutomationRun) -> some View {
+        GeometryReader { geometry in
+            FlowRowMenuArea(label: "Menu for run \(AutomationsPage.runDate(run.startedAt, now: Date()))") { point in
+                let origin = geometry.frame(in: .named(SettingsAutomationsPage.space)).origin
+                state.contextMenu = AutomationContextMenu(
+                    slug: entry.slug,
+                    target: .run(run.id),
+                    point: CGPoint(x: origin.x + point.x, y: origin.y + point.y)
+                )
+                model.openMenu = AutomationsPageState.contextMenuID
+            }
         }
     }
 }

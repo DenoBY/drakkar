@@ -416,16 +416,15 @@ final class AppScreensHarness {
     /// What a state of Settings › Flows selects in Strict review, the file open and the menu shown.
     private struct FlowsShot {
         var selection: FlowSelection
-        var tab: String?
         /// A menu by its `SettingsModel.openMenu` id.
         var menu: String?
-        /// The row or tab whose right-click menu shows, by its accessibility label.
+        /// The row whose right-click menu shows, by its accessibility label.
         var rowMenu: String?
     }
 
     private static let flowsShots: [String: FlowsShot] = [
         "settings-flows-skill": FlowsShot(selection: .line("release-notes")),
-        "settings-flows-skill-file": FlowsShot(selection: .line("release-notes"), tab: "scripts/collect.sh"),
+        "settings-flows-skill-file": FlowsShot(selection: .file(line: "release-notes", path: "scripts/collect.sh")),
         "settings-flows-role": FlowsShot(selection: .line("worker")),
         "settings-flows-command": FlowsShot(selection: .line("worker-done")),
         "settings-flows-finish": FlowsShot(selection: .line("review")),
@@ -470,7 +469,6 @@ final class AppScreensHarness {
             page.show(.pluginItem(plugin: "team", item: "skill:commits"), in: "strict-review")
         }
         page.show(shot.selection, in: "strict-review")
-        if let tab = shot.tab { page.selectTab(tab) }
         model.openMenu = shot.menu
         if let label = shot.rowMenu { Task { await showRowMenu(label) } }
         if state == "settings-flows-rename-line" { Task { await focusField(showing: "release-notes") } }

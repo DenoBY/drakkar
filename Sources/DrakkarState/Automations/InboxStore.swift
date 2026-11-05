@@ -369,6 +369,17 @@ package final class InboxStore {
         items.first { $0.id == id }
     }
 
+    /// The record of what a run came to: its report or digest, the newest when there are several, archived or not.
+    package func result(ofRun run: UUID) -> InboxItem? {
+        items.first { item in
+            guard item.runID == run else { return false }
+            switch item.kind {
+            case .report, .digest: return true
+            case .question, .failure, .started: return false
+            }
+        }
+    }
+
     /// The item the screen shows.
     package var selectedItem: InboxItem? {
         selectedID.flatMap(item)
@@ -560,6 +571,16 @@ package final class InboxStore {
         if isScreenOpen { markSeen(id) }
         // A banner may name an item written a moment ago.
         if item(id) == nil { Task { [weak self] in await self?.reload() } }
+    }
+
+    /// Opens the result of a run that ended well, when it has one and the Inbox has somewhere to open.
+    ///
+    /// - Parameter run: The run.
+    /// - Returns: False when nothing opens, and the run's own page is the place to look.
+    package func showResult(of run: AutomationRun) -> Bool {
+        guard run.status == .done, app?.canShowInbox == true, let result = result(ofRun: run.id) else { return false }
+        show(result.id)
+        return true
     }
 
     /// The UI opened what ``itemToShow`` asked for.

@@ -1,11 +1,13 @@
 import AppKit
 import DrakkarCore
+import DrakkarServices
 import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Settings › Connections: Add connection takes a pasted JSON, gives the reason when it doesn't parse and waits for
-/// the value of each `${NAME}`, which goes to Keychain and never to the file; a change from outside waits for Allow
+/// Settings › Connections: of servers in the files from an earlier launch only the row shown is asked, the first as
+/// the page opens, then the one chosen; Add connection takes a pasted JSON, gives the reason when it doesn't parse and
+/// waits for the value of each `${NAME}`, which goes to Keychain and never to the file; a change from outside waits for Allow
 /// with the editor read-only; JSON typed in the panel that doesn't parse stays there and the last valid config works;
 /// Secret and SSH forms; deleting a connection in use asks, and Undo brings it back; Import copies what the agent has.
 ///
@@ -28,6 +30,8 @@ enum ConnectionsSettingsScenario {
     static let typedValue = "typed-secret-value"
     static let automationName = "Morning logs"
     static let readOnlyHint = "Read-only here until you allow it."
+    /// Servers written past the store, the first of them the first row.
+    static let earlierServers = ["alpha", "bravo", "charlie"]
 
     static let scenario = Scenario(
         block: .settings,
@@ -48,7 +52,8 @@ enum ConnectionsSettingsScenario {
             "Sources/DrakkarCore/Automations/ConnectionViews.swift"
         ),
         summary:
-            "Settings › Connections: JSON with ${NAME} waits for its value; invalid JSON gives the reason; a change "
+            "Settings › Connections: only the row shown is checked; JSON with ${NAME} waits for its value; invalid "
+            + "JSON gives the reason; a change "
             + "from outside waits for Allow, read-only; Secret, SSH, delete in use with Undo, Import"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
@@ -57,6 +62,7 @@ enum ConnectionsSettingsScenario {
         let connections = s.app.store.connections
         let settings = try await openPage(s)
 
+        try await checkOnlyShown(s, settings: settings, connections: connections)
         try await addJSON(s, settings: settings, connections: connections, live: live)
         try await outsideChange(s, settings: settings, connections: connections, live: live, allowed: allowed)
         try await invalidInPanel(s, settings: settings, live: live)
@@ -98,6 +104,88 @@ enum ConnectionsSettingsScenario {
         }
         await s.shot("empty", of: settings)
         return settings
+    }
+
+    // MARK: - The row shown
+
+    /// Writes `list` to the files as the form does and has the store read them, with no check of its own: what an
+    /// earlier launch left looks like this.
+    static func writePastTheStore(_ list: [Connection], s: ScenarioContext) async throws {
+        let config = connectionsFiles(s)
+        for connection in list {
+            _ = try await config.saveFromForm(connection, replacing: nil)
+        }
+        await s.app.store.connections.refresh()
+    }
+
+    private static func connectionsFiles(_ s: ScenarioContext) -> ConnectionsConfig {
+        let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
+        return ConnectionsConfig(folder: AppSupportFolder(url: support), keychain: ThrowawayKeychain())
+    }
+
+    /// The page asks the row it shows and no other, and they go again so the rest starts from the empty page.
+    private static func checkOnlyShown(
+        _ s: ScenarioContext,
+        settings: NSWindow,
+        connections: ConnectionsStore
+    ) async throws {
+        try await s.step("Click Automations") {
+            try s.user.press(try s.ui.accessibleButton("Automations", in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton("Run automations", in: settings)
+        }
+        try await s.prepare("An earlier launch left three MCP servers in the files") {
+            let servers = earlierServers.map { name in
+                Connection(name: name, kind: .mcpHTTP(MCPHTTPServer(url: refusingURL)))
+            }
+            try await writePastTheStore(servers, s: s)
+            try s.check(connections.statuses.isEmpty, "nothing asked yet", got: "\(connections.statuses)")
+        }
+        try await s.step("Click Connections") {
+            try s.user.press(try s.ui.accessibleButton("Connections", in: settings))
+        } expect: {
+            try s.ui.requireSettingsPage("Connections", in: settings)
+            try requireStatuses(failed: ["alpha"], none: ["bravo", "charlie"], connections: connections, s: s)
+            try s.check(s.ui.showsText("failed", in: settings), "failed on the first", got: "not shown")
+        }
+        await s.shot("first-checked", of: settings)
+
+        try await s.step("Click bravo") {
+            try s.user.press(try s.ui.accessibleButton("bravo", in: settings))
+        } expect: {
+            try requireStatuses(failed: ["alpha", "bravo"], none: ["charlie"], connections: connections, s: s)
+        }
+        await s.shot("second-checked", of: settings)
+
+        try await s.prepare("They leave the files") {
+            let config = connectionsFiles(s)
+            for name in earlierServers { try await config.remove(name) }
+            await connections.refresh()
+        }
+        try await s.step("Look at the empty page") {
+        } expect: {
+            try s.check(s.ui.showsText("No connections yet", in: settings), "the empty state", got: "not shown")
+        }
+    }
+
+    /// Fails unless the checks of `failed` ended with the port refusing and no name of `none` has a status.
+    private static func requireStatuses(
+        failed: [String],
+        none: [String],
+        connections: ConnectionsStore,
+        s: ScenarioContext
+    ) throws {
+        for name in failed {
+            guard case .failed = connections.statuses[name] else {
+                throw ScenarioCheckFailure(
+                    expected: "\(name) failed, the port refusing",
+                    actual: "\(String(describing: connections.statuses[name]))"
+                )
+            }
+        }
+        for name in none {
+            try s.check(connections.statuses[name] == nil, "no status on \(name)", got: "\(connections.statuses)")
+        }
     }
 
     // MARK: - Add: JSON

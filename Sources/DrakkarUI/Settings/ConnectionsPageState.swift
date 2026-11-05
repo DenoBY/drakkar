@@ -98,8 +98,8 @@ package final class ConnectionsPageState {
     package var dialog: ConnectionsDialog?
     /// The row whose menu is open.
     var contextMenu: ConnectionContextMenu?
-    /// False for a screen that sets the statuses itself: the page then asks no server as it opens.
-    package var checksOnOpen = true
+    /// False for a screen that sets the statuses itself: the page then asks no server about the row it shows.
+    package var checksShownRow = true
 
     package init() {}
 

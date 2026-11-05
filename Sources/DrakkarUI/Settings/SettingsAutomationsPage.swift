@@ -3,8 +3,9 @@ import DrakkarCore
 import DrakkarState
 import SwiftUI
 
-/// Sizes of Settings › Automations that Flows does not have: the head `max-width: 500px`, the select 250 wide; own
-/// files 38 in, skill rows 22, a skill's files 60; the table of runs; the live output 196 tall.
+/// Sizes of Settings › Automations that Flows does not have: the head `max-width: 500px`, the select 250 wide; skill
+/// rows 22 in, the chevron's place of own files and folders 22, of a skill's 38; the table of runs; the live output
+/// 196 tall.
 enum AutomationsMetrics {
     static let leadWidth = Scale.length(500)
     /// The room a 12-point line needs on 18, and a 11.5-point one on 16.
@@ -12,15 +13,11 @@ enum AutomationsMetrics {
     static let hintLineGap = Scale.length(2)
     static let titleLinePadding = Scale.length(1)
     static let modeSelectWidth = Scale.length(250)
-    static let fileRowLeading = Scale.length(38)
+    static let fileRowLeading = Scale.length(22)
     static let skillRowLeading = Scale.length(22)
-    static let skillFileRowLeading = Scale.length(60)
+    static let skillFileRowLeading = Scale.length(38)
     static let groupHeight = Scale.length(26)
     static let groupInset = Scale.length(6)
-    /// The fields over the tabs before the border is dragged, with `Run after` and while the yellow block takes room.
-    static let fieldsHeight = Scale.length(256)
-    static let fieldsWithRunAfter = Scale.length(292)
-    static let fieldsWhileWaiting = Scale.length(116)
     static let projectWidth = Scale.length(190)
     static let whenWidth = Scale.length(170)
     static let timeWidth = Scale.length(60)
@@ -133,7 +130,6 @@ struct SettingsAutomationsPage: View {
             .hidden()
         )
         .task(id: automations.entries) { await ui.reload() }
-        .task { model.app.connections.checkAll() }
         .onChange(of: automations.runsRevision) { _, _ in Task { await ui.reload() } }
     }
 
@@ -142,39 +138,27 @@ struct SettingsAutomationsPage: View {
         ui.duplicateSkill(name, in: slug)
     }
 
-    /// ⌫ deletes the selected skill or file with Undo; typed in a field or the editor, it deletes text there.
+    /// ⌫ deletes ``AutomationsPageState/rowToDelete`` with Undo; typed in a field or the editor, it deletes text there.
     private func deleteSelection() {
         if let text = NSApp.keyWindow?.firstResponder as? NSText {
             text.deleteBackward(nil)
             return
         }
-        switch state.selection {
-        case .skill(let slug, let name):
-            guard state.isFileRowLit else {
-                ui.deleteSkill(name, in: slug)
-                return
-            }
-            let rows = AutomationsPage.skillFiles(name, in: state.files[slug] ?? [])
-            let tab = state.skillTab(name, in: slug, among: rows)
-            if tab != AutomationSkillFile.fileName {
-                ui.deleteFile("\(AutomationsPage.skillsPrefix)\(name)/\(tab)", in: slug)
-            }
-        case .automation(let slug):
-            let tabs = AutomationsPage.ownTabs(
-                of: automations.entry(slug: slug)?.automation,
-                in: state.files[slug] ?? []
-            )
-            let tab = state.ownTab(in: slug, among: tabs)
-            if state.isFileRowLit, tab != AutomationsPage.promptFile { ui.deleteFile(tab, in: slug) }
-        case nil:
-            break
+        guard let slug = state.selection?.slug else { return }
+        let isMenuOpen = model.openMenu == AutomationsPageState.contextMenuID
+        switch isMenuOpen ? state.rowToDeleteUnderMenu : state.rowToDelete {
+        case .skill(let name): ui.deleteSkill(name, in: slug)
+        case .file(let path): ui.deleteFile(path, in: slug)
+        default: break
         }
     }
 
     // MARK: - Menu at the pointer
 
     @ViewBuilder private var contextMenu: some View {
-        if let menu = state.contextMenu, model.openMenu == AutomationsPageState.contextMenuID, let entry = ui.selected {
+        if let menu = state.contextMenu, model.openMenu == AutomationsPageState.contextMenuID,
+            let entry = automations.entry(slug: menu.slug)
+        {
             GeometryReader { page in
                 let width = Self.width(of: menu.target)
                 SettingsMenu(items: Self.items(of: menu.target), width: width, leadingSlot: true) { id in
@@ -201,7 +185,7 @@ struct SettingsAutomationsPage: View {
     private static func width(of target: AutomationContextMenu.Target) -> CGFloat {
         switch target {
         case .automation, .skill: FlowsSettingsMetrics.lineMenuWidth
-        case .file: FlowsSettingsMetrics.fileMenuWidth
+        case .folder, .file, .run: FlowsSettingsMetrics.fileMenuWidth
         }
     }
 
@@ -239,16 +223,22 @@ struct SettingsAutomationsPage: View {
                     icon: Icon.trash.pathData
                 ),
             ]
+        case .folder:
+            return [newFile, reveal]
+        case .run:
+            return [SettingsMenuItem(id: "showOutput", label: "Show output", icon: Icon.terminal.pathData)]
         case .file(let path):
             let isSkillFile = path.hasSuffix("/\(AutomationSkillFile.fileName)")
-            let isFixed = path == AutomationsPage.promptFile || isSkillFile
+            let isFixed = AutomationsPage.isFixedFile(path)
             let note = isFixed ? (isSkillFile ? "the skill itself" : "always here") : nil
             return [
+                newFile,
                 SettingsMenuItem(
                     id: "rename",
                     label: "Rename",
                     note: note,
                     isEnabled: !isFixed,
+                    startsSection: true,
                     icon: Icon.pencil.pathData
                 ),
                 reveal,
@@ -271,16 +261,18 @@ struct SettingsAutomationsPage: View {
         switch target {
         case .automation: pickAutomation(id, entry)
         case .skill(let name): pickSkill(id, name, entry)
+        case .folder(let path): pickFolder(id, path, entry)
         case .file(let path): pickFile(id, path, entry)
+        case .run(let run): state.openRun = run
         }
     }
 
     private func pickAutomation(_ id: String, _ entry: AutomationEntry) {
         switch id {
-        case "newFile": state.startNaming(skill: nil)
+        case "newFile": state.startNaming(in: entry.slug, skill: nil)
         case "newSkill": ui.newSkill(in: entry.slug)
         case "rename":
-            state.section = .general
+            state.select(slug: entry.slug)
             state.focusesName = true
         case "reveal": ui.reveal("", in: entry)
         case "delete": ui.delete(entry)
@@ -290,8 +282,10 @@ struct SettingsAutomationsPage: View {
 
     private func pickSkill(_ id: String, _ name: String, _ entry: AutomationEntry) {
         switch id {
-        case "newFile": state.startNaming(skill: name)
-        case "rename": state.focusesName = true
+        case "newFile": state.startNaming(in: entry.slug, skill: name)
+        case "rename":
+            state.select(skill: name, in: entry.slug)
+            state.focusesName = true
         case "duplicate": ui.duplicateSkill(name, in: entry.slug)
         case "reveal": ui.reveal("\(AutomationsPage.skillsPrefix)\(name)", in: entry)
         case "delete": ui.deleteSkill(name, in: entry.slug)
@@ -299,12 +293,22 @@ struct SettingsAutomationsPage: View {
         }
     }
 
-    private func pickFile(_ id: String, _ path: String, _ entry: AutomationEntry) {
+    private func pickFolder(_ id: String, _ path: String, _ entry: AutomationEntry) {
+        let place = AutomationsPage.skillFile(at: path)
         switch id {
-        case "rename":
-            let skill = state.selection?.skill
-            let prefix = skill.map { "\(AutomationsPage.skillsPrefix)\($0)/" } ?? ""
-            state.startNaming(skill: skill, path: String(path.dropFirst(prefix.count)))
+        case "newFile": state.startNaming(in: entry.slug, skill: place?.skill, folder: place?.path ?? path)
+        case "reveal": ui.reveal(path, in: entry)
+        default: break
+        }
+    }
+
+    private func pickFile(_ id: String, _ path: String, _ entry: AutomationEntry) {
+        let place = AutomationsPage.skillFile(at: path)
+        let inPlace = place?.path ?? path
+        switch id {
+        case "newFile":
+            state.startNaming(in: entry.slug, skill: place?.skill, folder: FolderTreeNode.folder(of: inPlace))
+        case "rename": state.startNaming(in: entry.slug, skill: place?.skill, path: inPlace)
         case "reveal": ui.reveal(path, in: entry)
         case "delete": ui.deleteFile(path, in: entry.slug)
         default: break

@@ -59,6 +59,11 @@ struct AutomationToolsTab: View {
     }
 
     var body: some View {
+        // On the tab, not where `section` is set: that happens in several places, such as an Inbox item's button.
+        content.task { connections.checkServersOnce() }
+    }
+
+    @ViewBuilder private var content: some View {
         let groups = groups
         if connections.snapshot.entries.isEmpty, groups.isEmpty {
             VStack(alignment: .leading, spacing: 0) {

@@ -1,15 +1,43 @@
 import AppKit
 import SwiftUI
 
-/// The fields of a line over the tabs and the editor, with the border between them that drags.
+/// Fields that scroll on their own when they don't fit, with what stays in sight under them.
+private struct FlowFieldsScroll<Fields: View, Note: View>: View {
+    @ViewBuilder var fields: Fields
+    @ViewBuilder var note: Note
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                fields
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .chromeScrollers()
+            }
+            .environment(\.liftsSettingsLists, true)
+            note
+        }
+    }
+}
+
+/// The fields of what has no text under them, on all the height there is.
+struct FlowFieldsPane<Fields: View, Note: View>: View {
+    @ViewBuilder var fields: Fields
+    /// What stays in sight under the fields, however they scroll.
+    @ViewBuilder var note: Note
+
+    var body: some View {
+        FlowFieldsScroll { fields } note: { note }
+            .drawsLiftedSettingsLists()
+    }
+}
+
+/// The fields of a line over its text, with the border between them that drags.
 ///
 /// The fields are as tall as they are until the border is dragged, and scroll on their own when they
 /// don't fit; a double click puts the border back.
 struct FlowFieldsSplit<Fields: View, Note: View, Part: View>: View {
-    /// The height the border was dragged to, kept by the page; `nil` for the default.
+    /// The height the border was dragged to, kept by the page; `nil` for as tall as the fields are.
     @Binding var height: Double?
-    /// The height before the border is dragged; `nil` for as tall as the fields are.
-    var defaultHeight: CGFloat?
     @ViewBuilder var fields: Fields
     /// What stays in sight under the fields, however they scroll.
     @ViewBuilder var note: Note
@@ -22,19 +50,11 @@ struct FlowFieldsSplit<Fields: View, Note: View, Part: View>: View {
 
     var body: some View {
         FlowFieldsLayout(
-            stored: height.map { CGFloat($0) } ?? defaultHeight,
+            stored: height.map { CGFloat($0) },
             limits: FlowsSettingsMetrics.fieldsLimits,
             edgeThickness: Metrics.resizeHandleThickness
         ) {
-            VStack(spacing: 0) {
-                ScrollView {
-                    fields
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .chromeScrollers()
-                }
-                .environment(\.liftsSettingsLists, true)
-                note
-            }
+            FlowFieldsScroll { fields } note: { note }
             .onGeometryChange(for: CGFloat.self) {
                 $0.size.height
             } action: {
@@ -61,7 +81,7 @@ struct FlowFieldsSplit<Fields: View, Note: View, Part: View>: View {
     }
 }
 
-/// How far the border above the tabs goes: the least the fields and what is under them keep.
+/// How far the border above the text goes: the least the fields and what is under them keep.
 nonisolated struct FlowFieldsLimits: Sendable {
     var fields: CGFloat
     var part: CGFloat
@@ -104,7 +124,7 @@ private struct FlowFieldsLayout: Layout {
     }
 }
 
-/// The strip over the 1-point line above the tabs that drags it.
+/// The strip over the 1-point line above the text that drags it.
 private struct FlowFieldsEdge: NSViewRepresentable {
     var begin: () -> Void
     /// How far the mouse is from the press; up is positive.

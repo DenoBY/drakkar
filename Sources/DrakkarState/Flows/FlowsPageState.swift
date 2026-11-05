@@ -46,25 +46,35 @@ package enum FlowsDialog: Sendable, Hashable {
     case gitImport(String)
 }
 
-/// A file of a skill being named in its tab: a new one, or one renamed.
+/// A file of a skill being named in its row of the tree: a new one, or one renamed.
 package struct FlowFileNaming: Sendable, Equatable, Identifiable {
     package let id = UUID()
+    /// The flow, by slug.
+    package let flow: String
     /// The skill, by id.
     package let line: String
-    /// The file renamed; `nil` for a new one.
+    /// The folder of the skill the name is typed from; empty for its root.
+    package let folder: String
+    /// The file renamed, by its path in the skill; `nil` for a new one.
     package let path: String?
-    /// The name as typed.
+    /// What was selected as the name opened: the file opens only if nothing else was picked since.
+    let startedOn: FlowSelection?
+    /// The name as typed; a `/` in it makes folders.
     package var name: String
     /// Why the skill can't take the name given last; it goes as the name changes.
     package var problem: String?
+
+    /// The path it gives in the skill.
+    var typedPath: String {
+        FolderTreeNode.join(folder, name.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
 }
 
 /// What Settings › Flows shows besides the flows: the flow picked, what is selected in its tree and
 /// which file of it is open, a new line or set, the expanded rows, the last deletion to undo, the
 /// dialogs, the last failed change.
 ///
-/// Fields and editors save on their own, also as they close (another selection, another tab, the
-/// page going), so a save can arrive after its line was deselected; ``lineToSave(_:in:)``,
+/// Fields and editors save on their own, also as they close (another selection, the page going), so a save can arrive after its line was deselected; ``lineToSave(_:in:)``,
 /// ``setToSave(_:in:)`` and ``mayWrite(_:)`` still name a new line or set then, and drop a save for
 /// one just deleted.
 @Observable
@@ -96,8 +106,8 @@ package final class FlowsPageState {
     package var flow: String?
     /// What the tree has selected; ``FlowsPage/draftID`` names a new line or set not saved yet.
     package private(set) var selection: FlowSelection?
-    /// The file of the selected line open in the editor: a skill's file path, `SKILL.md` for its own
-    /// text and for any other line.
+    /// The file open in the editor: the path of the skill's file selected, `SKILL.md` for its own text and for any
+    /// other selection.
     package private(set) var tab = FlowFile.skillFileName
     /// The new line while it is selected.
     package private(set) var draft: Draft?
@@ -129,9 +139,9 @@ package final class FlowsPageState {
     package var importNote: ImportNote?
     /// Width of the tree in points, within ``treeWidths``.
     package internal(set) var treeWidth = FlowsPageState.defaultTreeWidth
-    /// The name typed in a tab of a skill's files, while that tab is open.
+    /// The name typed in a row of a skill's files, while that row is open.
     package internal(set) var fileNaming: FlowFileNaming?
-    /// Height of a line's fields in points as the border above its tabs was dragged, the same for every
+    /// Height of a line's fields in points as the border above its text was dragged, the same for every
     /// line for as long as the window's page state lives; `nil` for as tall as the fields are.
     package var fieldsHeight: Double?
     /// The modes picked in the file editor, by ``editorModeKey(_:)`` and ``editorModeKey(plugin:path:)``.
@@ -164,6 +174,8 @@ package final class FlowsPageState {
     @ObservationIgnored var removedSets: Set<FlowSetRef> = []
     /// Tree rows the user expanded, as `flow/row`; the others stay collapsed.
     var toggledRows: Set<String> = []
+    /// Folders of skills the user collapsed, as `flow/row`; a folder not here shows what it holds.
+    var collapsedFolders: Set<String> = []
     /// Rows selected without the tree (Show on a notice, an Undo, the pick after a delete): the rows
     /// above them stay expanded until the user collapses one.
     var revealed: Set<ShownRow> = []
@@ -187,7 +199,8 @@ package final class FlowsPageState {
     /// Selects `selection` in the tree, or nothing for `nil`.
     ///
     /// A new line or set not selected any more closes; its late saves still belong to it. Selecting a
-    /// skill's file opens it; selecting another line opens its own text.
+    /// skill's file opens it; any other selection leaves no file open, so an editor's address never points at a file
+    /// while a line's settings show.
     package func select(_ selection: FlowSelection?) {
         if let draft, selection?.line != draft.line.id {
             closedDraft = draft
@@ -197,20 +210,14 @@ package final class FlowsPageState {
             closedSetDraft = setDraft
             self.setDraft = nil
         }
-        switch selection {
-        case .file(_, let path): tab = path
-        case .line(let id) where id == self.selection?.line: break
-        default: tab = FlowFile.skillFileName
+        if case .file(_, let path) = selection {
+            tab = path
+        } else {
+            tab = FlowFile.skillFileName
         }
         self.selection = selection
         history = []
         problem = nil
-    }
-
-    /// Opens the file `path` of the selected line in the editor; a selected file row follows it.
-    package func selectTab(_ path: String) {
-        if case .file(let line, _) = selection { selection = .file(line: line, path: path) }
-        tab = path
     }
 
     /// Shows `flow` with line `line` selected and the rows above it expanded, as Show on a flow
@@ -226,6 +233,12 @@ package final class FlowsPageState {
         if let selection { revealed.insert(ShownRow(flow: flow, key: selection.key)) }
     }
 
+    /// Shows `line`, just made in `flow`, as `show(_:in:)` does; a skill's row also shows its files.
+    package func showNew(_ line: FlowLine, in flow: String) {
+        show(.line(line.id), in: flow)
+        if case .skill(let skill) = line.kind, skill.isFolder { showRows(downTo: "", of: line.id, in: flow) }
+    }
+
     /// Opens an empty line of `addition` in `flow`, inside set `set` when one is given.
     package func add(_ addition: FlowAddition, to flow: String, set: String? = nil) {
         select(nil)
@@ -234,7 +247,7 @@ package final class FlowsPageState {
         draft = Draft(flow: flow, addition: addition, line: line)
         // A new line deleted before keeps no hold on this one.
         removed.remove(FlowLineRef(flow: flow, line: FlowsPage.draftID))
-        show(.line(FlowsPage.draftID), in: flow)
+        showNew(line, in: flow)
     }
 
     // MARK: - Dialogs
@@ -361,6 +374,8 @@ package final class FlowsPageState {
         {
             let saved = named(line, as: closed, in: flow)
             closedDraft?.line = saved
+            // Another new line opened since has the row of the same name.
+            if draft == nil { moveExpanded(.line(FlowsPage.draftID), to: .line(saved.id), in: flow.slug) }
             return saved
         }
         return line.id == FlowsPage.draftID ? nil : line
