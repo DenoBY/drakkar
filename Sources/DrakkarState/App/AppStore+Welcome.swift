@@ -58,6 +58,12 @@ extension AppStore {
         knownProjects.lastOpenedFirst.first { folderExists($0.root) }?.root
     }
 
+    /// True when a request to show an Inbox item is sure to open: the first window shows a project, or a project
+    /// can open for it. Without either the request would wait for a project with nothing on the screen.
+    package var canShowInbox: Bool {
+        windows.first?.selectedProject != nil || projectToOpenForInbox != nil
+    }
+
     /// Group names in display order: the saved groups, then any only a project still names.
     package var groupNames: [String] {
         var names = groups.map(\.name)

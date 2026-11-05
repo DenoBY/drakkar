@@ -193,7 +193,7 @@ struct SettingsAutomationsPage: View {
     private static func width(of target: AutomationContextMenu.Target) -> CGFloat {
         switch target {
         case .automation, .skill: FlowsSettingsMetrics.lineMenuWidth
-        case .folder, .file: FlowsSettingsMetrics.fileMenuWidth
+        case .folder, .file, .run: FlowsSettingsMetrics.fileMenuWidth
         }
     }
 
@@ -233,6 +233,8 @@ struct SettingsAutomationsPage: View {
             ]
         case .folder:
             return [newFile, reveal]
+        case .run:
+            return [SettingsMenuItem(id: "showOutput", label: "Show output", icon: Icon.terminal.pathData)]
         case .file(let path):
             let isSkillFile = path.hasSuffix("/\(AutomationSkillFile.fileName)")
             let isFixed = path == AutomationsPage.promptFile || isSkillFile
@@ -269,6 +271,7 @@ struct SettingsAutomationsPage: View {
         case .skill(let name): pickSkill(id, name, entry)
         case .folder(let path): pickFolder(id, path, entry)
         case .file(let path): pickFile(id, path, entry)
+        case .run(let run): state.openRun = run
         }
     }
 

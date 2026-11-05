@@ -77,6 +77,8 @@ struct AutomationContextMenu: Equatable {
         case folder(String)
         /// A file by its path in the automation's folder.
         case file(String)
+        /// A finished run in Runs.
+        case run(UUID)
     }
 
     /// The automation the row belongs to: a right click on a folder selects nothing.

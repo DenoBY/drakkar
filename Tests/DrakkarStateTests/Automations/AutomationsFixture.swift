@@ -257,6 +257,7 @@ struct AutomationsFixture {
         title: String = "Result",
         automation: UUID = UUID(),
         projectPath: String? = nil,
+        run: UUID? = nil,
         createdAt: Date = Date()
     ) throws -> InboxItem {
         let item = InboxItem(
@@ -264,6 +265,7 @@ struct AutomationsFixture {
             automationID: automation,
             automationName: "Morning logs",
             projectPath: projectPath,
+            runID: run,
             createdAt: createdAt,
             title: title,
             kind: kind
