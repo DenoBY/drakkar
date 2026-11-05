@@ -373,15 +373,14 @@ enum AutomationsSettingsScenario {
         }
     }
 
-    /// A file shows alone under the automation's name and Run now; a folder collapses with it still shown.
+    /// A file shows alone from the top of the panel; a folder collapses with it still shown.
     private static func walkTree(_ s: ScenarioContext, settings: NSWindow) async throws {
         try await s.step("Click \(dataFile) in the tree") {
             try s.user.press(try s.ui.accessibleButton(dataFile, in: settings))
         } expect: {
             try s.requireRow(dataFile, isLit: true, in: settings)
             _ = try s.ui.editorText(in: settings)
-            _ = try s.ui.accessibleButton("Run now", in: settings)
-            for gone in ["Tools", "Runs", "Delete"] {
+            for gone in ["Run now", "Tools", "Runs", "Delete"] {
                 try s.check(s.ui.accessibleButtons(gone, in: settings).isEmpty, "no \(gone) over a file", got: "there")
             }
             try s.check(!s.ui.showsText("not scheduled", in: settings), "no status over a file", got: "there")

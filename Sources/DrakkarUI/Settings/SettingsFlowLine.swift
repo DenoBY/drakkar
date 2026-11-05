@@ -100,8 +100,6 @@ struct FlowPaneHead: View {
     var namePlaceholder: String
     var about = ""
     var aboutPlaceholder = ""
-    /// False over a file of a skill: only the name.
-    var showsAbout = true
     /// Read only, as a plugin's: no fields.
     var isReadOnly = false
     var focusesName = false
@@ -135,7 +133,7 @@ struct FlowPaneHead: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            if showsAbout { aboutLine }
+            aboutLine
         }
         .padding(FlowsSettingsMetrics.paneHeadInsets)
     }
@@ -342,8 +340,8 @@ private struct FlowLinePane: View {
     }
 }
 
-/// A file of a skill open in the place of its settings: over its editor only the skill's name, and the Allow box while
-/// the skill waits; History and Delete stand in the menus of the tree.
+/// A file of a skill open in the place of its settings: its editor from the top of the panel, under only the Allow box
+/// while the skill waits and why the last change failed; History and Delete stand in the menus of the tree.
 private struct FlowFilePane: View {
     var model: SettingsModel
     var ui: FlowsPageUI
@@ -351,22 +349,20 @@ private struct FlowFilePane: View {
     var line: FlowLine
 
     private var flows: FlowsStore { model.app.flows }
+    private var isWaiting: Bool { flows.isAwaitingApproval(line.id, in: flow.slug) }
+    private var hasProblem: Bool { model.flowsPage.problem?.line == line.id }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            FlowPaneHead(
-                icon: FlowIcon.of(line),
-                name: line.title,
-                namePlaceholder: "Name",
-                showsAbout: false,
-                rename: { title in ui.change(line.id, in: flow.slug) { $0.title = title } }
-            )
-            if flows.isAwaitingApproval(line.id, in: flow.slug) {
-                FlowLineAllowBox(ui: ui, flows: flows, flow: flow, line: line)
+            if isWaiting || hasProblem {
+                VStack(alignment: .leading, spacing: 0) {
+                    if isWaiting { FlowLineAllowBox(ui: ui, flows: flows, flow: flow, line: line) }
+                    FlowProblemLine(model: model, id: line.id)
+                }
+                .padding(.top, FlowsSettingsMetrics.paneHeadInsets.top)
+                // The caret line's band has the colour of what stands here: on the first line they would run together.
+                Theme.Color.borderDivider.color.frame(height: 1)
             }
-            FlowProblemLine(model: model, id: line.id)
-            // The caret line's band has the header's colour: on the first line they would run together.
-            Theme.Color.borderDivider.color.frame(height: 1)
             FlowLineEditor(model: model, ui: ui, flow: flow, line: line)
         }
     }

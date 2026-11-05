@@ -107,7 +107,7 @@ struct AutomationAllowBox: View {
     }
 }
 
-/// The first line over an automation's settings and its files: its icon, its name edited in place, `Run now`.
+/// The first line over an automation's settings: its icon, its name edited in place, `Run now`.
 private struct AutomationNameLine: View {
     var model: SettingsModel
     var ui: AutomationsPageUI
@@ -175,8 +175,9 @@ private struct AutomationNameLine: View {
     }
 }
 
-/// A file open in the place of the settings: over its editor only what it belongs to, and the yellow block while that
-/// waits; no status, no sections, no footer, as Delete there would take the automation or skill, not the file.
+/// A file open in the place of the settings: its editor from the top of the panel, under only the yellow block while
+/// what it belongs to waits and why the last change failed; no name, no status, no sections, no footer, as Delete there
+/// would take the automation or skill, not the file.
 private struct AutomationFilePane: View {
     var model: SettingsModel
     var ui: AutomationsPageUI
@@ -191,11 +192,8 @@ private struct AutomationFilePane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let skill {
-                AutomationSkillHead(model: model, ui: ui, entry: entry, skill: skill, about: nil)
-            } else {
+            if entry.allowRequest != nil || state.problem != nil {
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
-                    AutomationNameLine(model: model, ui: ui, entry: entry)
                     if let request = entry.allowRequest {
                         AutomationAllowBox(request: request, author: automations.author(of: entry)) {
                             ui.allow(entry, shown: request)
@@ -204,6 +202,8 @@ private struct AutomationFilePane: View {
                     if let problem = state.problem { AutomationProblemLine(text: problem) }
                 }
                 .padding(FlowsSettingsMetrics.paneHeadInsets)
+                // The caret line's band has the colour of what stands here: on the first line they would run together.
+                Theme.Color.borderDivider.color.frame(height: 1)
             }
             AutomationFileEditor(model: model, ui: ui, entry: entry, skill: skill, path: path)
         }
@@ -341,14 +341,14 @@ private struct AutomationEntryPane: View {
     }
 }
 
-/// The head of a skill's settings and of its open file: its icon and name, the line about it unless `about` is `nil`,
-/// the yellow block while it waits, why the last change failed.
+/// The head of a skill's settings: its icon and name, the line about it, the yellow block while it waits, why the last
+/// change failed.
 private struct AutomationSkillHead: View {
     var model: SettingsModel
     var ui: AutomationsPageUI
     var entry: AutomationEntry
     var skill: String
-    var about: String?
+    var about: String
 
     private var state: AutomationsPageState { model.automationsPage }
 
@@ -357,9 +357,8 @@ private struct AutomationSkillHead: View {
             icon: FlowIcon.skill,
             name: skill,
             namePlaceholder: "Name",
-            about: about ?? "",
+            about: about,
             aboutPlaceholder: "What it does, in one line",
-            showsAbout: about != nil,
             focusesName: state.focusesName,
             nameProblem: { ui.skillNameProblem($0, of: skill, in: entry.slug) },
             rename: { ui.renameSkill(skill, to: $0, in: entry.slug) },
