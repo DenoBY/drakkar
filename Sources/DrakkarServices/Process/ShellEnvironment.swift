@@ -4,7 +4,7 @@ import os
 /// The environment of the user's login and interactive shell, applied to the app's own process.
 ///
 /// An app started from the Dock gets launchd's environment, without what the user exports in
-/// `.zprofile` or `.zshrc` (`PATH`, `HTTPS_PROXY`, tokens). Like kitty and VS Code, Drakkar asks
+/// `.zprofile` or `.zshrc` (`PATH`, tokens). Like kitty and VS Code, Drakkar asks
 /// the shell once at startup and sets the result in its process, so every terminal, `claude`, git,
 /// gh and language server it starts inherits it.
 package enum ShellEnvironment {
@@ -105,7 +105,7 @@ package enum ShellEnvironment {
         let shell = current["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
         guard let variables = await resolve(runner: runner, shell: shell) else { return }
         apply(merged(app: SessionEnvironment.cleaned(ProcessInfo.processInfo.environment), shell: variables))
-        // Values are secrets (tokens, proxy passwords); only the count is logged.
+        // Values are secrets (tokens, passwords); only the count is logged.
         log.info("Shell environment applied: \(variables.count, privacy: .public) variables")
     }
 

@@ -137,7 +137,7 @@ struct AutomationRunSteps: Sendable {
         let data = try await dataFolder(of: context)
         guard let shell = await services.resolveEnvironment() else {
             throw StepEnd.failed(
-                "Your shell's environment could not be read in time, so the run has no PATH or proxy. "
+                "Your shell's environment could not be read in time, so the run has no PATH. "
                     + "Check that your shell starts in under 5 seconds."
             )
         }
