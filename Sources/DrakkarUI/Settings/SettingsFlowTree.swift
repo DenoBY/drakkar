@@ -244,23 +244,16 @@ struct FlowTreeRowModel {
         TreeNode(depth: nesting, isFolder: !node.children.isEmpty, isExpanded: isExpanded)
     }
 
-    /// The rows shown of a tree, depth first, without the rows of collapsed ones: the one list the tree draws and its
-    /// keys walk.
+    /// Collects the rows of a tree.
     ///
-    /// - Parameters:
-    ///   - tree: The top level of the tree.
-    ///   - isExpanded: Whether a row shows the rows under it.
-    ///   - renaming: The name typed for a row's own file.
-    ///   - newFile: The name typed for a new file right under a row.
-    /// - Returns: The rows, top to bottom.
-    static func rows(
-        of tree: [FlowTreeNode],
-        isExpanded: (FlowTreeNode) -> Bool,
-        renaming: (FlowTreeNode) -> FlowFileNaming? = { _ in nil },
-        newFile: (FlowTreeNode) -> FlowFileNaming? = { _ in nil }
-    ) -> [FlowTreeRowModel] {
+    /// A type of its own: a local function capturing the closures doesn't build in release.
+    private struct RowWalk {
+        let isExpanded: (FlowTreeNode) -> Bool
+        let renaming: (FlowTreeNode) -> FlowFileNaming?
+        let newFile: (FlowTreeNode) -> FlowFileNaming?
         var shown: [FlowTreeRowModel] = []
-        func add(_ node: FlowTreeNode, nesting: Int, level: Int, place: Place, depth: Int = 0) {
+
+        mutating func add(_ node: FlowTreeNode, nesting: Int, level: Int, place: Place, depth: Int) {
             let expanded = !node.children.isEmpty && isExpanded(node)
             shown.append(
                 FlowTreeRowModel(
@@ -282,18 +275,37 @@ struct FlowTreeRowModel {
             for (index, child) in node.children.enumerated() {
                 switch child.item {
                 case .file, .folder: add(child, nesting: nesting + 1, level: level, place: .file, depth: inner)
-                case .pluginItem: add(child, nesting: nesting + 1, level: level, place: .pluginItem)
-                case .line where node.item.isLine: add(child, nesting: nesting + 1, level: level, place: .roleChild)
-                default: add(child, nesting: nesting + 1, level: level + 1, place: .row)
+                case .pluginItem: add(child, nesting: nesting + 1, level: level, place: .pluginItem, depth: 0)
+                case .line where node.item.isLine:
+                    add(child, nesting: nesting + 1, level: level, place: .roleChild, depth: 0)
+                default: add(child, nesting: nesting + 1, level: level + 1, place: .row, depth: 0)
                 }
                 // After `SKILL.md`, the first of a skill's rows.
                 if index == 0, !node.isFolder, let new { shown.append(new) }
             }
         }
+    }
+
+    /// The rows shown of a tree, depth first, without the rows of collapsed ones: the one list the tree draws and its
+    /// keys walk.
+    ///
+    /// - Parameters:
+    ///   - tree: The top level of the tree.
+    ///   - isExpanded: Whether a row shows the rows under it.
+    ///   - renaming: The name typed for a row's own file.
+    ///   - newFile: The name typed for a new file right under a row.
+    /// - Returns: The rows, top to bottom.
+    static func rows(
+        of tree: [FlowTreeNode],
+        isExpanded: @escaping (FlowTreeNode) -> Bool,
+        renaming: @escaping (FlowTreeNode) -> FlowFileNaming? = { _ in nil },
+        newFile: @escaping (FlowTreeNode) -> FlowFileNaming? = { _ in nil }
+    ) -> [FlowTreeRowModel] {
+        var walk = RowWalk(isExpanded: isExpanded, renaming: renaming, newFile: newFile)
         for node in tree {
-            add(node, nesting: 0, level: 0, place: .row)
+            walk.add(node, nesting: 0, level: 0, place: .row, depth: 0)
         }
-        return shown
+        return walk.shown
     }
 
     /// Where the row's content starts.
@@ -387,7 +399,7 @@ private struct FlowTreeRow: View {
                     ui.endEditing()
                     toggle()
                 }
-                    .padding(.trailing, FlowsSettingsMetrics.iconGap)
+                .padding(.trailing, FlowsSettingsMetrics.iconGap)
             }
             icon.padding(.trailing, row.place == .file ? FileIcon.nameGap : FlowsSettingsMetrics.iconGap)
             words
