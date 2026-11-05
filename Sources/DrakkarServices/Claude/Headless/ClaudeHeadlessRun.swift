@@ -3,7 +3,8 @@ import Foundation
 
 /// Runs `claude` once without a terminal.
 struct ClaudeHeadlessRun: Sendable {
-    /// The first version with the settings that block reading and writing outside the folders of a run.
+    /// The first version with the settings that block reading and writing outside the folders of a run, and with
+    /// every sandbox setting of a run with commands.
     static let minimumVersion = "2.1.314"
     private static let versionTimeout = Duration.seconds(5)
     private static let programName = "claude"
