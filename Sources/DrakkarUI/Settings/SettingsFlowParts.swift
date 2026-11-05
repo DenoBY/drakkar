@@ -134,6 +134,7 @@ enum FlowMenu {
     static let setContext = "flows.ctx.set"
     static let folderContext = "flows.ctx.folder"
     static let fileContext = "flows.ctx.file"
+    static let fileHistory = "flows.ctx.file.history"
     /// A select of the right side, by its row: `flows.select.when`.
     static func select(_ row: String) -> String { "flows.select." + row }
 }

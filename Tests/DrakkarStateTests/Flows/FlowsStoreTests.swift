@@ -19,6 +19,8 @@ final class FakeFlowStore: FlowStore, Sendable {
     private let trash = Mutex<[URL: FlowSkillFile]>([:])
     /// Runs once inside the next ``restoreLine(_:approvedByUser:)``, before the line is back.
     let duringRestore = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
+    /// What ``history(ofFile:line:in:)`` answers, by the file's path.
+    let fileVersions = Mutex<[String: [FlowLineVersion]]>([:])
 
     /// - Parameters:
     ///   - flows: The flows at start; every line counts as approved.
@@ -281,7 +283,9 @@ final class FakeFlowStore: FlowStore, Sendable {
         try changeFiles(of: shown, in: trashed.flow, approving: true) { $0.append(file) }
     }
 
-    func history(ofFile path: String, line id: String, in flow: String) async -> [FlowLineVersion] { [] }
+    func history(ofFile path: String, line id: String, in flow: String) async -> [FlowLineVersion] {
+        fileVersions.withLock { $0[path] ?? [] }
+    }
 
     /// Changes the files of skill `shown` with `edit`; approves as the file store does: only when the
     /// skill runs what `shown` runs and did not wait for Allow.

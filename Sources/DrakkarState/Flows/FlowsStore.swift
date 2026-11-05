@@ -311,6 +311,11 @@ package final class FlowsStore {
         await reload()
     }
 
+    /// Earlier versions of the file `path` of skill `id` in `flow`, newest first.
+    package func history(ofFile path: String, line id: String, in flow: String) async -> [FlowFileHistoryEntry] {
+        (await store?.history(ofFile: path, line: id, in: flow) ?? []).map(FlowsPage.fileEntry)
+    }
+
     /// Allows line `id` of `flow` to run, the user's Allow, if it still runs what `shown` runs.
     ///
     /// - Parameters:

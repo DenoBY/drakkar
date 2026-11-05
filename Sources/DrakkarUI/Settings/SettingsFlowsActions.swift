@@ -13,6 +13,8 @@ struct FlowContextMenu: Equatable {
         case folder(line: String, path: String)
         /// A file of a skill folder, `SKILL.md` among them.
         case file(line: String, path: String)
+        /// The earlier versions of a file of a skill folder, opened from its menu.
+        case history(line: String, path: String)
     }
 
     var target: Target
@@ -29,6 +31,8 @@ final class FlowsPageUI {
     var renaming: FlowSelection?
     /// The set + Add puts a new line in when opened from the set's menu.
     var addTarget: String?
+    /// Earlier versions of a file of a skill, for History.
+    var fileHistory: [FlowFileHistoryEntry] = []
 
     @ObservationIgnored let model: SettingsModel
     @ObservationIgnored private let saves = FlowSaveQueue()
@@ -129,14 +133,89 @@ final class FlowsPageUI {
         }
     }
 
-    /// Loads History of line `line`.
-    func loadHistory(of line: String, in slug: String) {
+    /// Loads History of line `line`, or of its file `file`.
+    func loadHistory(of line: String, file: String? = nil, in slug: String) {
         state.history = []
+        fileHistory = []
         Task { [state, flows] in
-            let entries = await flows.history(of: line, in: slug)
-            // Re-check after await: another line may be open by now.
-            guard state.openLine == line else { return }
-            state.history = entries
+            if let file {
+                let entries = await flows.history(ofFile: file, line: line, in: slug)
+                // Re-check after await: another line or file may be open by now.
+                guard state.openLine == line, state.tab == file else { return }
+                fileHistory = entries
+            } else {
+                let entries = await flows.history(of: line, in: slug)
+                guard state.openLine == line else { return }
+                state.history = entries
+            }
+        }
+    }
+
+    /// The items of History: of a line's own text or, for a `file`, of that file.
+    func historyItems(file: String? = nil) -> [SettingsMenuItem] {
+        let head = SettingsMenuItem(id: "head", label: "Earlier versions", isHeader: true)
+        let rows: [SettingsMenuItem]
+        if file != nil {
+            let notes = FlowsPage.historyNotes(fileHistory.map(\.changedBy))
+            rows = fileHistory.enumerated().map { index, entry in
+                SettingsMenuItem(
+                    id: "\(index)",
+                    label: Self.dateText(entry.date),
+                    note: notes[index],
+                    icon: FlowIcon.history
+                )
+            }
+        } else {
+            let notes = FlowsPage.historyNotes(state.history.map(\.changedBy))
+            rows = state.history.enumerated().map { index, entry in
+                SettingsMenuItem(
+                    id: "\(index)",
+                    label: Self.dateText(entry.date),
+                    note: entry.line == nil ? "no longer reads" : notes[index],
+                    isEnabled: entry.line != nil,
+                    icon: FlowIcon.history
+                )
+            }
+        }
+        guard !rows.isEmpty else {
+            return [head, SettingsMenuItem(id: "none", label: "No earlier versions", isEnabled: false)]
+        }
+        return [head] + rows
+    }
+
+    private static func dateText(_ date: Date?) -> String {
+        guard let date else { return "An earlier version" }
+        return date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+    }
+
+    /// The line's own text as the version picked in History had it.
+    private func version(_ id: String) -> FlowLine? {
+        guard let index = Int(id), state.history.indices.contains(index) else { return nil }
+        return state.history[index].line
+    }
+
+    /// Restores the version picked in History of line `line`'s own text.
+    func restoreVersion(_ id: String, of line: String, in slug: String) {
+        if let old = version(id) { restore(old, of: line, in: slug) }
+    }
+
+    /// Restores the version picked in History of the file `path` of skill `line`, which shows; what was typed in the
+    /// editor is saved first, as a version of its own.
+    func restoreVersion(_ id: String, ofFile path: String, line: String, in slug: String) {
+        endEditing()
+        guard path != FlowFile.skillFileName else {
+            // Taken first: showing the file drops what History read.
+            guard let old = version(id) else { return }
+            state.showFile(path, of: line)
+            restore(old, of: line, in: slug)
+            return
+        }
+        guard let index = Int(id), fileHistory.indices.contains(index) else { return }
+        let text = fileHistory[index].text
+        saves.run { [self] in
+            await perform("save", line: line) { [state, flows] in
+                try await state.restoreFile(text, path: path, of: line, in: slug, flows: flows)
+            }
         }
     }
 

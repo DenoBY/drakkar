@@ -291,6 +291,29 @@ extension FlowsPageState {
         if wasOpen, selection?.line == line { select(.file(line: line, path: newPath)) }
     }
 
+    /// Shows the file `path` of skill `line` as a click on its row does, unless it shows already.
+    package func showFile(_ path: String, of line: String) {
+        let row = FlowSelection.file(line: line, path: path)
+        if selection != row { select(row) }
+    }
+
+    /// Brings back an earlier text of the file `path` of skill `line` of flow `slug` and shows the file.
+    ///
+    /// It is never allowed by this: it runs only if that exact text was allowed before. A file deleted or renamed from
+    /// the page, or gone from the skill, stays as it is.
+    ///
+    /// - Throws: `FlowStoreError`.
+    package func restoreFile(_ text: String, path: String, of line: String, in slug: String, flows: FlowsStore)
+        async throws(FlowStoreError)
+    {
+        guard mayWrite(FlowEditorAddress(flow: slug, line: line, file: path)),
+            let shown = flows.flow(slug)?.line(line), case .skill(let skill) = shown.kind,
+            skill.files.contains(where: { $0.path == path })
+        else { return }
+        showFile(path, of: line)
+        try await flows.saveSkillFile(path, data: Data(text.utf8), of: shown, in: slug, approvedByUser: false)
+    }
+
     /// Whether the file selected is gone from `flow`, by the page or from outside it.
     package func isOpenFileGone(in flow: Flow) -> Bool {
         guard case .file(let id, let path) = selection, path != FlowFile.skillFileName,

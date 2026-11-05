@@ -812,6 +812,55 @@ extension FlowsPageTests {
         #expect(page.mayWrite(address))
     }
 
+    @Test("A version picked in a file's History goes into that file, which shows; a file deleted since stays deleted")
+    func restoreFileVersion() async throws {
+        let store = FakeFlowStore([Self.defaultFlow])
+        store.fileVersions.withLock {
+            $0["critic-code.md"] = [
+                FlowLineVersion(stamp: "20261105-101500-000", text: "# Old", changedBy: .user)
+            ]
+        }
+        let flows = FlowsStore(store: store, plugins: nil, dialect: flowDialect)
+        await flows.start()
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        page.select(.line("keep-clean"))
+
+        let versions = await flows.history(ofFile: "critic-code.md", line: "plan", in: "default")
+        #expect(versions.map(\.text) == ["# Old"])
+        #expect(versions.first?.changedBy == .user)
+        #expect(versions.first?.date != nil)
+        #expect(await flows.history(ofFile: "critic-intent.md", line: "plan", in: "default").isEmpty)
+
+        let text = try #require(versions.first?.text)
+        try await page.restoreFile(text, path: "critic-code.md", of: "plan", in: "default", flows: flows)
+        #expect(Self.fileText("critic-code.md", of: "plan", in: flows) == "# Old")
+        #expect(page.selection == .file(line: "plan", path: "critic-code.md"))
+        #expect(page.tab == "critic-code.md")
+
+        // Showing already, it stays as it is.
+        try await page.restoreFile("# Older", path: "critic-code.md", of: "plan", in: "default", flows: flows)
+        #expect(Self.fileText("critic-code.md", of: "plan", in: flows) == "# Older")
+        #expect(page.selection == .file(line: "plan", path: "critic-code.md"))
+
+        try await page.delete(.file(line: "plan", path: "critic-code.md"), in: "default", flows: flows)
+        try await page.restoreFile(text, path: "critic-code.md", of: "plan", in: "default", flows: flows)
+        #expect(Self.files(of: "plan", in: flows) == ["critic-intent.md"])
+        #expect(page.selection == .line("plan"))
+    }
+
+    @Test("A skill's own file shows as a click on its row does, only if it does not show yet")
+    func showFile() {
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        page.select(.line("plan"))
+        page.history = [FlowHistoryEntry(line: nil, date: nil, changedBy: nil)]
+        page.showFile("SKILL.md", of: "plan")
+        #expect(page.selection == .file(line: "plan", path: "SKILL.md"))
+        #expect(page.history.isEmpty)
+        page.history = [FlowHistoryEntry(line: nil, date: nil, changedBy: nil)]
+        page.showFile("SKILL.md", of: "plan")
+        #expect(page.history.count == 1)
+    }
+
     @Test("Delete set leaves its lines and selects the first skill; Undo puts the set back with them and selects it")
     func deleteAndUndoSet() async throws {
         let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)

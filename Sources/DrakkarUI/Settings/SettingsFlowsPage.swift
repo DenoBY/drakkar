@@ -116,9 +116,8 @@ struct SettingsFlowsPage: View {
         if let menu = ui.contextMenu, let flow = ui.shownFlow, model.openMenu == contextMenuID(menu.target) {
             GeometryReader { page in
                 let width = contextWidth(menu.target)
-                let items = Self.contextItems(menu.target, in: flow, dialect: flows.dialect)
-                SettingsMenu(items: items, width: width, leadingSlot: true) { id in
-                    pickContext(id, menu.target, in: flow)
+                SettingsMenu(items: contextItems(of: menu.target, in: flow), width: width, leadingSlot: true) { id in
+                    pickContext(id, menu, in: flow)
                 }
                 .fixedSize()
                 .onGeometryChange(for: CGFloat.self) {
@@ -155,6 +154,7 @@ struct SettingsFlowsPage: View {
         case .set: FlowMenu.setContext
         case .folder: FlowMenu.folderContext
         case .file: FlowMenu.fileContext
+        case .history: FlowMenu.fileHistory
         }
     }
 
@@ -163,7 +163,15 @@ struct SettingsFlowsPage: View {
         case .line: FlowsSettingsMetrics.lineMenuWidth
         case .set: FlowsSettingsMetrics.setMenuWidth
         case .folder, .file: FlowsSettingsMetrics.fileMenuWidth
+        case .history: FlowsSettingsMetrics.historyWidth
         }
+    }
+
+    private func contextItems(of target: FlowContextMenu.Target, in flow: Flow) -> [SettingsMenuItem] {
+        guard case .history(_, let path) = target else {
+            return Self.contextItems(target, in: flow, dialect: flows.dialect)
+        }
+        return ui.historyItems(file: path == FlowFile.skillFileName ? nil : path)
     }
 
     /// The items of the menu of `target`: an action is called the same in every menu, with `…` only
@@ -237,6 +245,7 @@ struct SettingsFlowsPage: View {
                     startsSection: true,
                     icon: Icon.pencil.pathData
                 ),
+                SettingsMenuItem(id: "history", label: "History", icon: FlowIcon.history),
                 SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: FlowIcon.reveal),
                 SettingsMenuItem(
                     id: "delete",
@@ -248,6 +257,8 @@ struct SettingsFlowsPage: View {
                     icon: Icon.trash.pathData
                 ),
             ]
+        case .history:
+            return []
         }
     }
 
@@ -258,14 +269,17 @@ struct SettingsFlowsPage: View {
         line?.isSkillFolder == true ? [newFileItem] : []
     }
 
-    private func pickContext(_ id: String, _ target: FlowContextMenu.Target, in flow: Flow) {
+    private func pickContext(_ id: String, _ menu: FlowContextMenu, in flow: Flow) {
         model.openMenu = nil
         ui.contextMenu = nil
-        switch target {
+        switch menu.target {
         case .line(let line): pickLine(id, line, in: flow)
         case .set(let set): pickSet(id, set, in: flow)
         case .folder(let line, let path): pickFolder(id, path, of: line, in: flow)
+        case .file(let line, let path) where id == "history":
+            openHistory(ofFile: path, line: line, at: menu.point, in: flow)
         case .file(let line, let path): pickFile(id, path, of: line, in: flow)
+        case .history(let line, let path): ui.restoreVersion(id, ofFile: path, line: line, in: flow.slug)
         }
     }
 
@@ -291,6 +305,14 @@ struct SettingsFlowsPage: View {
         case "deleteAll": state.deletingSet = FlowSetRef(flow: flow.slug, set: set)
         default: break
         }
+    }
+
+    /// Opens the earlier versions of a file where its menu stood; the row showed the file as its menu opened.
+    private func openHistory(ofFile path: String, line: String, at point: CGPoint, in flow: Flow) {
+        ui.endEditing()
+        ui.loadHistory(of: line, file: path == FlowFile.skillFileName ? nil : path, in: flow.slug)
+        ui.contextMenu = FlowContextMenu(target: .history(line: line, path: path), point: point)
+        model.openMenu = FlowMenu.fileHistory
     }
 
     private func pickFolder(_ id: String, _ path: String, of line: String, in flow: Flow) {

@@ -50,6 +50,16 @@ package struct FlowHistoryEntry: Sendable, Hashable {
     package var changedBy: FlowVersionAuthor?
 }
 
+/// An earlier version of a file of a skill folder, as the History menu lists it.
+package struct FlowFileHistoryEntry: Sendable, Hashable {
+    /// The file's text then.
+    package var text: String
+    /// When it was replaced.
+    package var date: Date?
+    /// Who wrote it; `nil` when Drakkar did not note it.
+    package var changedBy: FlowVersionAuthor?
+}
+
 /// A project in the Projects… list of a flow.
 package struct FlowProjectChoice: Sendable, Hashable, Identifiable {
     package var root: URL
@@ -346,6 +356,15 @@ package enum FlowsPage {
     static func entry(_ version: FlowLineVersion, id: String, reserved: [String]) -> FlowHistoryEntry {
         FlowHistoryEntry(
             line: try? FlowFile.parseLine(version.text, id: id, reserved: reserved),
+            date: stampFormat.date(from: version.stamp),
+            changedBy: version.changedBy
+        )
+    }
+
+    /// The History entry of an earlier text of a file of a skill folder.
+    static func fileEntry(_ version: FlowLineVersion) -> FlowFileHistoryEntry {
+        FlowFileHistoryEntry(
+            text: version.text,
             date: stampFormat.date(from: version.stamp),
             changedBy: version.changedBy
         )

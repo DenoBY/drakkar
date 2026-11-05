@@ -511,6 +511,7 @@ private struct FlowTreeRow: View {
         case .set: model.openMenu = FlowMenu.setContext
         case .folder: model.openMenu = FlowMenu.folderContext
         case .file: model.openMenu = FlowMenu.fileContext
+        case .history: break
         }
     }
 }

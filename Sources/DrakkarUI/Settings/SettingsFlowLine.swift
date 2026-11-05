@@ -318,11 +318,13 @@ private struct FlowLinePane: View {
                 opensUp: true
             ) {
                 SettingsMenu(
-                    items: historyItems,
+                    items: ui.historyItems(),
                     width: FlowsSettingsMetrics.historyWidth,
-                    leadingSlot: true,
-                    pick: restore
-                )
+                    leadingSlot: true
+                ) { id in
+                    model.openMenu = nil
+                    ui.restoreVersion(id, of: line.id, in: flow.slug)
+                }
             }
             Spacer(minLength: 0)
             FlowDeleteButton(title: "Delete") { ui.delete(.line(line.id), in: flow.slug) }
@@ -338,41 +340,10 @@ private struct FlowLinePane: View {
         model.openMenu = FlowMenu.history
         ui.loadHistory(of: line.id, in: flow.slug)
     }
-
-    private var historyItems: [SettingsMenuItem] {
-        let head = SettingsMenuItem(id: "head", label: "Earlier versions", isHeader: true)
-        let notes = FlowsPage.historyNotes(state.history.map(\.changedBy))
-        let rows = state.history.enumerated().map { index, entry in
-            SettingsMenuItem(
-                id: "\(index)",
-                label: Self.dateText(entry.date),
-                note: entry.line == nil ? "no longer reads" : notes[index],
-                isEnabled: entry.line != nil,
-                icon: FlowIcon.history
-            )
-        }
-        guard !rows.isEmpty else {
-            return [head, SettingsMenuItem(id: "none", label: "No earlier versions", isEnabled: false)]
-        }
-        return [head] + rows
-    }
-
-    private static func dateText(_ date: Date?) -> String {
-        guard let date else { return "An earlier version" }
-        return date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
-    }
-
-    private func restore(_ id: String) {
-        model.openMenu = nil
-        guard let index = Int(id), state.history.indices.contains(index), let old = state.history[index].line else {
-            return
-        }
-        ui.restore(old, of: line.id, in: flow.slug)
-    }
 }
 
 /// A file of a skill open in the place of its settings: over its editor only the skill's name, and the Allow box while
-/// the skill waits; History and Delete stand on the skill's own row.
+/// the skill waits; History and Delete stand in the menus of the tree.
 private struct FlowFilePane: View {
     var model: SettingsModel
     var ui: FlowsPageUI
