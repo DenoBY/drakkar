@@ -99,7 +99,7 @@ private struct PageRig {
     }
 
     func text(_ path: String) async -> String? {
-        (try? await automations.read(path, in: slug)).map { String(decoding: $0, as: UTF8.self) }
+        (try? await automations.read(path, in: slug)).flatMap { String(bytes: $0, encoding: .utf8) }
     }
 
     /// Types `name` in a naming opened by `start` and presses ↵.
