@@ -148,6 +148,21 @@ struct SessionStoreTests {
         #expect(await store.sessions(in: [fixture.root, fixture.worktree]).map(\.id) == ["live"])
     }
 
+    @Test("A home behind a symlink lists a workspace's session once, found both directly and by prefix")
+    func homeBehindSymlink() async throws {
+        let fixture = try Fixture()
+        try fixture.transcript("live", in: fixture.worktreePath, lines: [
+            Lines.user("u1", "Work", cwd: fixture.worktreePath)
+        ])
+        let real = fixture.home.projects.deletingLastPathComponent()
+        let link = real.deletingLastPathComponent().appending(path: "claude-link", directoryHint: .isDirectory)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        let store = ClaudeSessionStore(home: ClaudeHome(root: link), watcher: fixture.watcher) { _ in false }
+        let workspaces = fixture.root.appending(path: ".worktrees", directoryHint: .isDirectory)
+        let scope = SessionScope(directories: [fixture.worktree], workspacesFolders: [workspaces])
+        #expect(await store.sessions(in: scope).map(\.id) == ["live"])
+    }
+
     @Test("Several copy folders are searched: the legacy one and Claude's copies in the main checkout")
     func severalFolders() async throws {
         let fixture = try Fixture()

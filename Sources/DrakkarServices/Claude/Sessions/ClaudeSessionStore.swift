@@ -78,7 +78,11 @@ package actor ClaudeSessionStore: SessionStore {
         // Transcripts read by this call or one it joined, and whether their folder needs `filter`.
         var awaited: [(url: URL, byPrefix: Bool)] = []
         let direct = directFolders(for: scope.directories)
-        let byPrefix = workspaceFolders(inside: scope.workspacesFolders).filter { !direct.contains($0) }
+        // By name: a home behind a symlink lists the same folder under another path, and its sessions would come twice.
+        let directNames = Set(direct.map(\.lastPathComponent))
+        let byPrefix = workspaceFolders(inside: scope.workspacesFolders).filter {
+            !directNames.contains($0.lastPathComponent)
+        }
         let folders = direct + byPrefix
         let filter = WorkspaceFilter(
             workspacesFolders: scope.workspacesFolders.flatMap(ClaudeHome.spellings(ofFolder:))
