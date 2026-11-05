@@ -31,6 +31,8 @@ package final class ConnectionsStore {
     @ObservationIgnored private let watcher: any FileWatcher
     @ObservationIgnored private var watching: Task<Void, Never>?
     @ObservationIgnored private var checks: [String: Task<Void, Never>] = [:]
+    /// The connections a check was started for since the app started, which ``checkOnce(_:)`` leaves alone.
+    @ObservationIgnored private var checked: Set<String> = []
     /// Connections deleted whose Undo still works, by name.
     @ObservationIgnored private var deleted: [String: PendingDeletion] = [:]
     /// The one look for values a delete left in Keychain, which never holds up the start.
@@ -177,16 +179,19 @@ package final class ConnectionsStore {
 
     /// Talks to a server through its last allowed config: `connecting…`, then the result.
     ///
-    /// A plain secret has no server to talk to. A check running for the same connection stops first.
+    /// A plain secret has no server to talk to. A check running for the same connection stops first, and from here on
+    /// ``checkOnce(_:)`` leaves the connection alone.
     ///
     /// - Parameters:
     ///   - name: The connection.
     ///   - asksToTrust: Whether an SSH host nobody trusted yet puts its key to the user, as after Add; without it
-    ///     the check only says so, as when the page opens.
+    ///     the check only says so, as when a row is first shown.
     package func check(_ name: String, asksToTrust: Bool = false) {
         guard let services, let kind = (entry(named: name)?.allowed ?? entry(named: name)?.current)?.kind else {
             return
         }
+        // Not before the guard: a value set ahead of a new connection's save checks nothing, and the save still has to.
+        checked.insert(name)
         checks[name]?.cancel()
         switch kind {
         case .secret:
@@ -219,9 +224,23 @@ package final class ConnectionsStore {
         hostQuestions[name] = question
     }
 
-    /// Talks to every server, as when the page opens.
-    package func checkAll() {
-        for entry in snapshot.entries { check(entry.name) }
+    /// Checks a connection unless that already happened since the app started; for what merely came into view.
+    ///
+    /// It never stops a check under way, which may be the one that asks to trust an SSH host, as after Add, and it
+    /// asks nothing itself.
+    package func checkOnce(_ name: String) {
+        guard !checked.contains(name) else { return }
+        check(name)
+    }
+
+    /// Checks once every MCP server, whose answers are what an automation can turn on; SSH offers its tool unasked.
+    package func checkServersOnce() {
+        for entry in snapshot.entries {
+            switch (entry.allowed ?? entry.current)?.kind {
+            case .mcpStdio, .mcpHTTP: checkOnce(entry.name)
+            case .ssh, .secret, nil: break
+            }
+        }
     }
 
     // MARK: - Changing
@@ -333,6 +352,7 @@ package final class ConnectionsStore {
         statuses[name] = nil
         tools[name] = nil
         hostQuestions[name] = nil
+        checked.remove(name)
         await refresh()
         let until = (app?.noticeCenter.now ?? .now) + Self.undoWindow
         app?.noticeCenter.post(
@@ -406,8 +426,16 @@ package final class ConnectionsStore {
 
     /// Renames a connection with its values, keeping whether it was allowed.
     ///
+    /// - Parameters:
+    ///   - name: The connection.
+    ///   - newName: Its new name.
+    ///   - whenRenamed: Runs as the list first holds the new name, before the automations that use it follow.
     /// - Throws: `AutomationActionError`, such as a name that's taken.
-    package func rename(_ name: String, to newName: String) async throws(AutomationActionError) {
+    package func rename(
+        _ name: String,
+        to newName: String,
+        whenRenamed: () -> Void = {}
+    ) async throws(AutomationActionError) {
         guard let config = services?.connections else { throw .noSuchAutomation }
         do throws(ConnectionsConfigError) {
             try await config.rename(name, to: newName)
@@ -417,10 +445,16 @@ package final class ConnectionsStore {
         keepValues(of: newName)
         checks[name]?.cancel()
         checks[name] = nil
-        if let status = statuses.removeValue(forKey: name) { statuses[newName] = status }
+        checked.remove(name)
+        // A check that ended carries over. One stopped here will never report, so the new name is still to be checked.
+        if let status = statuses.removeValue(forKey: name), status != .connecting {
+            statuses[newName] = status
+            checked.insert(newName)
+        }
         if let listed = tools.removeValue(forKey: name) { tools[newName] = listed }
         hostQuestions[newName] = hostQuestions.removeValue(forKey: name)
         await refresh()
+        whenRenamed()
         await followRename(of: name, to: newName)
     }
 

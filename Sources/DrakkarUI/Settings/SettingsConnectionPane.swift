@@ -171,9 +171,11 @@ struct ConnectionPane: View {
         let name = entry.name
         Task {
             do throws(AutomationActionError) {
-                try await store.rename(name, to: newName)
-                state.renameProblem = nil
-                state.select(newName)
+                // At once: while the automations follow, the old name's selection would show and check the first row.
+                try await store.rename(name, to: newName) {
+                    state.renameProblem = nil
+                    state.select(newName)
+                }
             } catch {
                 state.renameProblem = ConnectionRenameProblem(
                     connection: name,

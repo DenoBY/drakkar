@@ -128,8 +128,8 @@ struct SettingsConnectionsPage: View {
         .overlay(alignment: .topLeading) { contextMenu }
         .coordinateSpace(.named(Self.space))
         .background(Theme.Color.surfaceChrome.color)
-        .onAppear {
-            if state.checksOnOpen { store.checkAll() }
+        .onChange(of: shownEntry?.name, initial: true) { _, shown in
+            if state.checksShownRow, let shown { store.checkOnce(shown) }
         }
     }
 

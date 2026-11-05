@@ -130,7 +130,6 @@ struct SettingsAutomationsPage: View {
             .hidden()
         )
         .task(id: automations.entries) { await ui.reload() }
-        .task { model.app.connections.checkAll() }
         .onChange(of: automations.runsRevision) { _, _ in Task { await ui.reload() } }
     }
 

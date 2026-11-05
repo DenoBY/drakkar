@@ -56,12 +56,19 @@ final class FakeJobControl: LaunchControl {
 /// Runs nothing and remembers what it was asked to run: an agent started shows up here.
 final class RecordingProcesses: ProcessRunner {
     private let log = Mutex<[ProcessRequest]>([])
+    private let answers = Mutex<(@Sendable (ProcessRequest) async -> ProcessResult)?>(nil)
 
     var requests: [ProcessRequest] { log.withLock { $0 } }
 
+    /// Answers every later `run` with `answer` instead of a plain success.
+    func answer(with answer: @escaping @Sendable (ProcessRequest) async -> ProcessResult) {
+        answers.withLock { $0 = answer }
+    }
+
     func run(_ request: ProcessRequest) async throws -> ProcessResult {
         log.withLock { $0.append(request) }
-        return ProcessResult(status: 0)
+        guard let answer = answers.withLock({ $0 }) else { return ProcessResult(status: 0) }
+        return await answer(request)
     }
 
     func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {

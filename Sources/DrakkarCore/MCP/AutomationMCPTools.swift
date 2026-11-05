@@ -108,8 +108,10 @@ package enum AutomationMCPTools {
             MCPTool(
                 name: connectionList,
                 description: "List the connections automations can use: name, kind, where it points, whether it waits "
-                    + "for the user's Allow, the names of its secrets and whether each has a value, and the tools it "
-                    + "last offered. An automation turns a tool on as `<connection>.<tool>`. It shows no value, and "
+                    + "for the user's Allow, the names of its secrets and whether each has a value. `tools` lists what "
+                    + "it last offered and is there only for a connection checked since Drakkar started; this call "
+                    + "starts no check, so without `tools` ask the user to open the connection in Settings › "
+                    + "Connections. An automation turns a tool on as `<connection>.<tool>`. It shows no value, and "
                     + "neither arguments nor headers, which can hold one.",
                 inputSchema: ["type": "object", "properties": [:], "additionalProperties": false]
             ),
@@ -188,7 +190,7 @@ package enum AutomationMCPTools {
                 "items": ["type": "string"],
                 "description": .string(
                     "The whole list of tools it gets, such as logs.search; connection_list shows what connections "
-                        + "offer."
+                        + "offer, once they were checked."
                 ),
             ],
             "files": [
