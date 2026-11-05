@@ -412,7 +412,7 @@ enum SessionsScenario {
 
     /// Writes each session as Claude Code does: `<home>/claude/projects/<encoded path>/<id>.jsonl`, a user
     /// prompt, for ``cart`` the edit its agent made, and the assistant's reply, one compact JSON record a line.
-    private static func write(_ sessions: [Session], of repo: URL, home: URL) throws {
+    static func write(_ sessions: [Session], of repo: URL, home: URL) throws {
         // As git and Claude Code spell it, /private/var and all, without the trailing slash.
         var path = repo.path(percentEncoded: false)
         if path.count > 1, path.hasSuffix("/") { path.removeLast() }

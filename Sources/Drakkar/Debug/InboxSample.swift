@@ -17,6 +17,16 @@ enum InboxSample {
         static let connectionDeleted = "Can’t run: connection tracker deleted"
         static let problems = "5 problems in the night logs"
         static let problemsNoProject = "A problem from the chats"
+        static let agents = "5 things for agents"
+    }
+
+    /// The points of ``agentsReport(morning:project:now:)``, by what becomes of them.
+    enum AgentPoint {
+        static let finishedInMain = "Export times out on large accounts"
+        static let closedInMain = "Update the runbook of the health checks"
+        static let closedInWorkspace = "Webhook retries share one queue"
+        static let finishedInWorkspace = "Invoice PDF loses its footer"
+        static let merged = "Health check logs at the wrong level"
     }
 
     /// The urgent problem listed first in ``problemsReport(morning:project:now:)``.
@@ -134,6 +144,58 @@ enum InboxSample {
             ),
             durationSeconds: 278,
             tokens: AutomationTokens(input: 26000, output: 5200)
+        )
+    }
+
+    /// A report whose points each take an agent, a plain step with its repositories among the problems.
+    static func agentsReport(morning: UUID, project: String, now: Date) -> InboxItem {
+        InboxItem(
+            id: UUID(),
+            automationID: morning,
+            automationName: "Morning logs",
+            projectPath: project,
+            sessionID: UUID().uuidString.lowercased(),
+            createdAt: now,
+            title: Title.agents,
+            body: "Five things an agent can take on.",
+            kind: .report(
+                plan: [
+                    InboxPlanPoint(
+                        title: AgentPoint.closedInMain,
+                        detail: "It still names last year's checks.",
+                        repositories: ["billing", "admin-panel"]
+                    ),
+                    InboxPlanPoint(
+                        title: AgentPoint.finishedInMain,
+                        severity: .normal,
+                        tag: "export",
+                        summary: "Accounts with over 10,000 invoices hit the 30 s limit.",
+                        solution: "Export them in the background."
+                    ),
+                    InboxPlanPoint(
+                        title: AgentPoint.closedInWorkspace,
+                        severity: .normal,
+                        tag: "webhook",
+                        summary: "One slow customer holds up everyone's retries.",
+                        solution: "Give each customer a queue."
+                    ),
+                    InboxPlanPoint(
+                        title: AgentPoint.finishedInWorkspace,
+                        severity: .normal,
+                        tag: "export",
+                        summary: "The footer goes missing on the last page.",
+                        solution: "Reserve its height."
+                    ),
+                    InboxPlanPoint(
+                        title: AgentPoint.merged,
+                        severity: .normal,
+                        tag: "logs",
+                        summary: "A normal answer is written as a `warning`.",
+                        solution: "Lower the entry to `debug`."
+                    ),
+                ],
+                startedTasks: []
+            )
         )
     }
 

@@ -10,7 +10,8 @@ import Foundation
 /// ⌘8 and the rail's icon open it over the mode and take it back to where it was. Its cards take a plan's point to the
 /// backlog or to an agent, send a question's answer to the background program, which resumes the stand-in, and lead to
 /// the automation's Tools. `Continue in terminal` runs the stand-in with what its run had; Archive asks about a busy
-/// session and ends an idle one quietly.
+/// session and ends an idle one quietly. `Start agent` asks where the agent runs, and the point follows that agent
+/// (``agentStates(_:)``).
 ///
 /// A scenario's app never becomes active, so it can't show that a launch with a waiting request to start a task stays
 /// behind other apps.
@@ -20,9 +21,11 @@ enum InboxScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Inbox/",
             "Sources/DrakkarCore/Automations/InboxItem.swift",
+            "Sources/DrakkarCore/Design/TagPalette.swift",
             "Sources/DrakkarState/Automations/InboxPanes.swift",
             "Sources/DrakkarState/Automations/InboxStore.swift",
             "Sources/DrakkarState/Automations/InboxStore+Plan.swift",
+            "Sources/DrakkarState/Automations/InboxStore+TakenPoints.swift",
             "Sources/DrakkarUI/Sidebar/ModeRail.swift",
             "Sources/DrakkarUI/Window/ProjectView.swift",
             "Sources/DrakkarUI/Window/WindowCoordinator.swift",
@@ -37,7 +40,10 @@ enum InboxScenario {
             + "Archive asks about a busy agent and ends an idle one quietly; a banner's click with no project window "
             + "opens the last project and the Inbox; a report of problems shows cards whose Details opens in place and "
             + "whose Start agent puts a workspace on them, while a report with a plain plan stays as it was; deleting "
-            + "the workspace of a taken point brings its buttons back, and that Delete's Undo brings Working in back"
+            + "the workspace of a taken point brings its buttons back, and that Delete's Undo brings Needs you; "
+            + "Start agent asks where, and in the main checkout leaves the user in the Inbox; a point follows its agent "
+            + "through Working in, Needs you, Agent finished and Done; its link leads to the pane or the session; a "
+            + "tab closed before the agent finished frees the point, one closed after keeps Agent finished"
     ) { s in
         let run = try await InboxRun.start(s)
         try await emptyScreens(run)
@@ -53,6 +59,7 @@ enum InboxScenario {
         try await problemCards(run)
         try await problemNoProject(run)
         try await oldPlanStays(run)
+        try await agentStates(run)
         try await terminal(run)
         try await archiveSession(run)
         try await sessionEnds(run)
@@ -272,8 +279,15 @@ enum InboxScenario {
         }
         await s.shot("inbox-point-taken", of: window)
         let workspaces = project.workspaces.count
-        try await s.step("Click Start agent on the next point: a workspace with an agent", within: .seconds(30)) {
+        try await s.step("Click Start agent on the next point: a menu asks where the agent runs") {
             try s.user.press(try s.ui.button("Start agent", in: window))
+        } expect: {
+            try run.requirePlaceMenu()
+            try s.check(project.workspaces.count == workspaces, "no workspace yet", got: "\(project.workspaces.count)")
+        }
+        await s.shot("inbox-start-menu", of: window)
+        try await s.step("Choose In new workspace: a workspace with an agent", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("In new workspace", in: window))
         } expect: {
             try s.check(
                 project.workspaces.count == workspaces + 1,
@@ -302,6 +316,7 @@ enum InboxScenario {
                 InboxSample.Title.report,
                 "the selection"
             )
+            _ = try s.ui.button("Go to workspace", in: window)
         }
     }
 
@@ -360,15 +375,18 @@ enum InboxScenario {
             try ScenarioCheckFailure.requireEqual(startButtons(), before + 1, "the Start agent buttons")
         }
         await s.shot("inbox-point-released", of: window)
-        try await s.step("Click Undo on the notice: Working in is back", within: .seconds(40)) {
+        try await s.step("Click Undo on the notice: the Delete stopped the agent, so Needs you", within: .seconds(40)) {
             let notice = try s.notice("\(name) deleted", in: window)
             try s.user.press(try s.ui.button("Undo", in: window, inside: notice))
         } expect: {
             try s.check(s.disk.exists(path), "the folder back", got: "still gone")
             let point = try point()
-            try ScenarioCheckFailure.requireEqual(point.taken, taken, "the point")
+            let back = try s.found(point.taken, "the point taken again")
+            try ScenarioCheckFailure.requireEqual(back.workspacePath, taken.workspacePath, "the point's folder")
+            try ScenarioCheckFailure.requireEqual(back.status, .needsYou, "the point's status")
             try s.check(point.released == nil, "the Delete forgotten", got: "still remembered")
-            _ = try s.ui.label(line, in: window)
+            _ = try s.ui.label("Needs you", in: window)
+            try s.check(s.ui.labels(line, in: window).isEmpty, "no “\(line)”", got: "still there")
             _ = try s.ui.button("Go to workspace", in: window)
             try ScenarioCheckFailure.requireEqual(startButtons(), before, "the Start agent buttons")
         }
@@ -402,13 +420,14 @@ enum InboxScenario {
         let (s, window, project) = (run.s, run.window, run.project)
         _ = try await run.selectRow(InboxSample.Title.noProject)
         await s.shot("inbox-no-project", of: window)
-        try await s.prepare("Drakkar also knows shop, a folder of several repositories") {
+        let shop = try await s.prepare("Drakkar also knows shop, a folder of several repositories") {
             let web = try await s.disk.makeGitRepository("shop/web")
             _ = try await s.disk.makeGitRepository("shop/api")
-            await s.app.store.open(web.deletingLastPathComponent(), focus: false)
+            return await s.app.store.open(web.deletingLastPathComponent(), focus: false)
         }
         let backlog = try s.found(project.rootBacklog, "the backlog of billing")
         let before = backlog.tasks.count
+        try await projectMenuOfStart(run)
         try await s.step("Click Add to Backlog of a point with no project: the menu asks") {
             try s.user.press(try s.ui.button("Add to Backlog", in: window))
         } expect: {
@@ -425,6 +444,7 @@ enum InboxScenario {
             try s.check(backlog.tasks.count == before + 1, "the task added", got: "\(backlog.tasks.count)")
             _ = try s.ui.label("In billing backlog", in: window)
         }
+        try await agentInFolderOfRepositories(run, shop: shop)
     }
 
     // MARK: - The question
@@ -563,11 +583,23 @@ enum InboxScenario {
             }
             return plan
         }
-        try await s.step("Double-click Start agent on the urgent card: one workspace on it", within: .seconds(30)) {
+        try await s.step("Click Start agent on the urgent card: a menu asks where") {
+            let card = try run.problemCard("The payment webhook loses an event after a 429")
+            try s.user.press(try s.ui.button("Start agent", in: window, inside: card))
+        } expect: {
+            try run.requirePlaceMenu()
+        }
+        try await s.step(
+            "Choose In new workspace twice before the first has begun: one workspace",
+            within: .seconds(30)
+        ) {
             let card = try run.problemCard("The payment webhook loses an event after a 429")
             let start = try s.ui.button("Start agent", in: window, inside: card)
+            try s.user.press(try s.ui.menuItem("In new workspace", in: window))
             try s.user.press(start)
-            try s.user.press(start)
+            // The rows of a menu get their place on the next pass of layout, and this one waits for nothing.
+            window.contentView?.layoutSubtreeIfNeeded()
+            try s.user.press(try s.ui.menuItem("In new workspace", in: window))
         } expect: {
             let taken = try plan().first { $0.title.hasPrefix("The payment webhook") }?.taken
             try s.check(taken?.workspace != nil, "the point names its workspace", got: "\(String(describing: taken))")
@@ -601,7 +633,7 @@ enum InboxScenario {
             _ = try s.ui.label("In billing backlog", in: window, inside: card)
             try s.check(
                 project.workspaces.count == workspaces + 1,
-                "a single workspace, for the double click too",
+                "a single workspace, for the second start too",
                 got: "\(project.workspaces.count - workspaces)"
             )
             let edges = try [
@@ -633,7 +665,7 @@ enum InboxScenario {
     /// A failing `post-checkout` hook refuses the worktree: the refusal stands on the card that was clicked, and goes
     /// once taking it works.
     private static func refusedAtItsCard(_ run: InboxRun) async throws {
-        let (s, window, project) = (run.s, run.window, run.project)
+        let (s, window) = (run.s, run.window)
         let title = "Currency rate asked for on every invoice"
         let hook = try await s.prepare("billing gets a post-checkout hook that fails") {
             let hooks = URL(
@@ -651,25 +683,37 @@ enum InboxScenario {
             )
             return hook
         }
-        let workspaces = project.workspaces.count
-        try await s.step("Click Start agent on a card: the refusal stands on that card", within: .seconds(30)) {
+        try await s.step("Click Start agent on a card: a menu asks where") {
             let card = try run.problemCard(title)
             try s.user.press(try s.ui.button("Start agent", in: window, inside: card))
+        } expect: {
+            try run.requirePlaceMenu()
+        }
+        try await s.step("Choose In new workspace: the refusal stands on that card", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("In new workspace", in: window))
         } expect: {
             let card = try run.problemCard(title)
             let line = UIProbe.subtree(card).first { $0 is InboxRefusalLine }
             let shown = try s.found(line, "the refusal on the card")
             try s.check(UIProbe.isOnScreen(shown), "the refusal on screen", got: "out of sight")
-            try s.check(project.workspaces.count == workspaces, "no workspace made", got: "\(project.workspaces.count)")
+            // git keeps the worktree its hook refused and the project's next refresh lists it, so counting the rows
+            // would depend on when that comes. Until a refused worktree is taken back, the point is what can be told.
+            let point = run.inbox.selectedItem?.planPoints.first { $0.title == title }
+            try s.check(point != nil && point?.taken == nil, "the point free", got: "\(String(describing: point))")
             _ = try s.ui.button("Start agent", in: window, inside: card)
         }
         await s.shot("inbox-problem-refused", of: window)
         try await s.prepare("The hook goes away") {
             try FileManager.default.removeItem(at: hook)
         }
-        try await s.step("Click Start agent again: it works and the refusal goes", within: .seconds(30)) {
+        try await s.step("Click Start agent again: a menu asks where") {
             let card = try run.problemCard(title)
             try s.user.press(try s.ui.button("Start agent", in: window, inside: card))
+        } expect: {
+            try run.requirePlaceMenu()
+        }
+        try await s.step("Choose In new workspace: it works and the refusal goes", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("In new workspace", in: window))
         } expect: {
             let card = try run.problemCard(title)
             _ = try s.ui.button("Go to workspace", in: window, inside: card)
@@ -840,6 +884,10 @@ enum InboxScenario {
             try s.requireTyping(into: try run.session(of: item), in: window)
         }
         try await s.prepare("Close ledger") { s.app.store.closeProject(other) }
+        try await s.step("ledger's tab goes, and with it the view whose rail would be pressed next") {
+        } expect: {
+            try s.check(s.ui.labels("ledger", in: window).isEmpty, "no tab of ledger", got: "still there")
+        }
     }
 
     private static func archiveSession(_ run: InboxRun) async throws {
@@ -947,7 +995,7 @@ enum InboxScenario {
 }
 
 /// A run of the `inbox` scenario.
-private struct InboxRun {
+struct InboxRun {
     let s: ScenarioContext
     let window: NSWindow
     let project: ProjectStore
@@ -1003,6 +1051,24 @@ private struct InboxRun {
             try folder.write(InboxSample.problemNoProject(chats: chatsID, now: now))
             await inbox.reload()
         }
+    }
+
+    func addAgentsReport() async throws -> InboxItem {
+        try await s.prepare("The background program left a report for the agents") {
+            let folder = InboxFolder(folder: try s.found(inbox.supportFolder, "the data folder"))
+            let item = InboxSample.agentsReport(morning: morningID, project: repoPath, now: Date())
+            try folder.write(item)
+            await inbox.reload()
+            return item
+        }
+    }
+
+    /// Throws unless the open menu is the one of `Start agent` for an item with a project: where, and nothing else.
+    func requirePlaceMenu() throws {
+        let rows = s.ui.menuItems(in: window).compactMap { $0.accessibilityLabel() }
+        try ScenarioCheckFailure.requireEqual(rows, ["In new workspace", "In main checkout"], "the rows of the menu")
+        // Each row has its place only on the next pass of layout, and only then takes a press.
+        for row in rows { _ = try s.ui.menuItem(row, in: window) }
     }
 
     /// The scroll view of the card on show.
@@ -1111,9 +1177,20 @@ private struct InboxRun {
     }
 
     /// Hands the app an event of the agent of `pane` as the hook server does: the stand-in sends none.
-    func send(_ name: ClaudeHookEvent.Name, from pane: PaneModel) {
+    ///
+    /// - Parameters:
+    ///   - name: The event.
+    ///   - pane: The agent's pane.
+    ///   - session: The session it comes from, for a pane that doesn't know its own yet.
+    ///   - tool: The tool it is about.
+    func send(_ name: ClaudeHookEvent.Name, from pane: PaneModel, session: String? = nil, tool: String? = nil) {
         s.app.store.handle(
-            ClaudeHookEvent(name: name, sessionID: pane.sessionID ?? "session", agentID: pane.agentID, toolName: nil)
+            ClaudeHookEvent(
+                name: name,
+                sessionID: session ?? pane.sessionID ?? "session",
+                agentID: pane.agentID,
+                toolName: tool
+            )
         )
     }
 }
