@@ -219,51 +219,16 @@ struct FlowPluginItemPane: View {
                 aboutPlaceholder: "",
                 isReadOnly: true
             )
-            VStack(alignment: .leading, spacing: FlowsSettingsMetrics.propRowGap) {
-                FlowPropertyRow(label: "Kind", caption: nil) {
-                    Text("\(kindLabel) from \(pluginName)")
-                        .font(fonts.field)
-                        .foregroundStyle(Theme.Color.textBody.color)
-                        .fixedSize()
-                    if let file {
-                        Text(file.path)
-                            .font(fonts.monoSmall)
-                            .foregroundStyle(Theme.Color.textMuted.color)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                }
-                FlowPropertyRow(
-                    label: "When",
-                    caption: .technical(
-                        FlowsPage.technical(of: entry, plugin: pluginName, dialect: model.app.flows.dialect)
-                    )
-                ) {
-                    Text(FlowsPage.when(of: entry, dialect: model.app.flows.dialect)).font(fonts.field)
-                        .foregroundStyle(Theme.Color.textBody.color)
+            FlowFieldsSplit(height: Bindable(model.flowsPage).fieldsHeight) {
+                properties
+            } note: {
+                EmptyView()
+            } part: {
+                VStack(spacing: 0) {
+                    Theme.Color.borderDivider.color.frame(height: 1)
+                    content
                 }
             }
-            .padding(FlowsSettingsMetrics.propsInsets)
-            HStack(spacing: 0) {
-                HStack(spacing: FlowsSettingsMetrics.tabGap) {
-                    FlowFileIcon(path: file?.path ?? "SKILL.md")
-                    Text(file.map { $0.path.split(separator: "/").last.map(String.init) ?? $0.path } ?? "")
-                        .font(fonts.field)
-                        .foregroundStyle(Theme.Color.textPrimary.color)
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, FlowsSettingsMetrics.tabPadding)
-                .frame(maxHeight: .infinity)
-                .background(Theme.Color.surfaceTerminal.color)
-                .overlay(alignment: .top) { Theme.Color.accent.color.frame(height: FlowsSettingsMetrics.tabAccent) }
-                .overlay(alignment: .trailing) { Theme.Color.borderDivider.color.frame(width: 1) }
-                Spacer(minLength: 0)
-            }
-            .frame(height: FlowsSettingsMetrics.tabsHeight)
-            .background(Theme.Color.surfaceSidebar.color)
-            .overlay(alignment: .top) { Theme.Color.borderDivider.color.frame(height: 1) }
-            .overlay(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
-            content
             FlowFooter {
                 Text("Read only — edit it in the plugin’s source")
                     .font(fonts.small)
@@ -276,6 +241,34 @@ struct FlowPluginItemPane: View {
             guard let folder else { return }
             file = await model.app.flows.file(of: entry, in: folder)
         }
+    }
+
+    private var properties: some View {
+        VStack(alignment: .leading, spacing: FlowsSettingsMetrics.propRowGap) {
+            FlowPropertyRow(label: "Kind", caption: nil) {
+                Text("\(kindLabel) from \(pluginName)")
+                    .font(fonts.field)
+                    .foregroundStyle(Theme.Color.textBody.color)
+                    .fixedSize()
+                if let file {
+                    Text(file.path)
+                        .font(fonts.monoSmall)
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            FlowPropertyRow(
+                label: "When",
+                caption: .technical(
+                    FlowsPage.technical(of: entry, plugin: pluginName, dialect: model.app.flows.dialect)
+                )
+            ) {
+                Text(FlowsPage.when(of: entry, dialect: model.app.flows.dialect)).font(fonts.field)
+                    .foregroundStyle(Theme.Color.textBody.color)
+            }
+        }
+        .padding(FlowsSettingsMetrics.propsInsets)
     }
 
     /// Where the entry's file is read from.

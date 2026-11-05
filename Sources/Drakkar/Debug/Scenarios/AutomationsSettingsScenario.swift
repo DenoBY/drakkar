@@ -420,14 +420,8 @@ enum AutomationsSettingsScenario {
             try s.requireRow(newSkill, isLit: true, in: settings)
             try s.check(s.ui.showsText("Loads when", in: settings), "the skill's form", got: "not there")
             _ = try s.ui.accessibleButton("Delete skill", in: settings)
-            try s.requireNoMarkdownSwitch(in: settings)
-        }
-
-        try await s.step("Click the chevron of \(newSkill)") {
-            try s.user.press(try s.treeChevron(ofRow: newSkill, in: settings))
-        } expect: {
             _ = try s.ui.accessibleButton(AutomationSkillFile.fileName, in: settings)
-            try s.requireRow(newSkill, isLit: true, in: settings)
+            try s.requireNoMarkdownSwitch(in: settings)
         }
         await s.shot("skill-form", of: settings)
 

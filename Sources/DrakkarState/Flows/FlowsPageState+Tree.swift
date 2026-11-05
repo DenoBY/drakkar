@@ -56,9 +56,10 @@ extension FlowsPageState {
         )
     }
 
-    /// Whether `node` of the tree of `flow` shows its rows: collapsed until the user expands it, or while a row
-    /// selected without the tree is under it. What is selected in the tree does not hold it open: the user may
-    /// collapse a row with its file open.
+    /// Whether `node` of the tree of `flow` shows its rows.
+    ///
+    /// It is collapsed until the user expands it, or while a row selected without the tree is under it. What is selected
+    /// in the tree does not hold it open: the user may collapse a row with its file open.
     ///
     /// A folder of a skill is the other way round: it shows its rows until the user collapses it.
     package func isExpanded(_ node: FlowTreeNode, in flow: String) -> Bool {
@@ -95,12 +96,22 @@ extension FlowsPageState {
 
     /// The row ⌫ deletes in the tree of `flow`: the one selected, unless a collapsed row above it is lit in its place.
     ///
-    /// That row deletes nothing: a folder has no Delete, and a skill, role or set would take more than the row shown.
-    /// Its menu selects it first, and then ⌫ deletes it.
+    /// That row deletes nothing: a folder has no Delete, and a skill, role or set would take more than the row shown;
+    /// `Delete` in its menu does it.
     package func rowToDelete(among tree: [FlowTreeNode], in flow: String) -> FlowSelection? {
         guard let selection else { return nil }
         let isStoodInFor = tree.flatMap(\.flattened).contains { $0.holds(selection.key) && !isExpanded($0, in: flow) }
         return isStoodInFor ? nil : selection
+    }
+
+    /// Selects `node` as its menu opens, unless what shows is its own already.
+    ///
+    /// That is the row selected, or on a skill's row a file of that skill. A folder has nothing to show, so what shows
+    /// stays too.
+    package func selectForMenu(_ node: FlowTreeNode) {
+        guard let row = node.selection, row != selection else { return }
+        if case .line(let line) = row, case .file(line, _) = selection { return }
+        select(row)
     }
 
     /// Keeps the selected row in sight wherever it goes in `flow`, as when the Set field moves it into a collapsed set.
@@ -114,7 +125,7 @@ extension FlowsPageState {
     ///   - folder: The folder's path in the skill; empty for its root.
     ///   - line: The skill.
     ///   - flow: The flow.
-    private func showRows(downTo folder: String, of line: String, in flow: String) {
+    func showRows(downTo folder: String, of line: String, in flow: String) {
         toggledRows.insert(Self.rowKey(FlowSelection.line(line).key, in: flow))
         let way = folder.isEmpty ? [] : [folder] + FolderTreeNode.folders(above: folder)
         for path in way {
@@ -132,8 +143,15 @@ extension FlowsPageState {
 
     /// Moves what keeps a new line's or set's rows expanded to the id its first save gave it.
     func renameShown(_ old: FlowSelection, to new: FlowSelection, in flow: String) {
+        moveExpanded(old, to: new, in: flow)
         guard revealed.remove(ShownRow(flow: flow, key: old.key)) != nil else { return }
         revealed.insert(ShownRow(flow: flow, key: new.key))
+    }
+
+    /// Keeps a new line's own row expanded under the id its first save gave it.
+    func moveExpanded(_ old: FlowSelection, to new: FlowSelection, in flow: String) {
+        guard toggledRows.remove(Self.rowKey(old.key, in: flow)) != nil else { return }
+        toggledRows.insert(Self.rowKey(new.key, in: flow))
     }
 
     /// Shows `flow` with its first row selected, so no collapsed row opens to show it.

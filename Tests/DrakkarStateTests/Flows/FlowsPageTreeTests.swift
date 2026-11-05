@@ -440,7 +440,7 @@ extension FlowsPageTests {
 
     // MARK: - Selection
 
-    @Test("A skill's file row opens the file, its own row shows the form with no file open; the editor's address follows")
+    @Test("A skill's file row opens the file, its own row shows the form with no file open; the address follows")
     func selectionAndFiles() throws {
         let flow = Self.strictFlow
         let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
@@ -662,7 +662,7 @@ extension FlowsPageTests {
         page.toggle(skill, in: "f")
         #expect(page.isLit(skill, in: "f"))
         #expect(page.rowToDelete(among: nested, in: "f") == nil)
-        // Its menu selects the skill: then the row lit is the row that goes, as the menu's ⌫ says.
+        // A click selects the skill: then the row lit is the row that goes.
         page.select(.line("triage"))
         #expect(page.rowToDelete(among: nested, in: "f") == .line("triage"))
 
@@ -672,6 +672,79 @@ extension FlowsPageTests {
         #expect(page.rowToDelete(among: tree, in: "default") == nil)
         page.select(.set("planning"))
         #expect(page.rowToDelete(among: tree, in: "default") == .set("planning"))
+    }
+
+    @Test("A right click keeps what the selected row, or the skill of the file open, shows; other rows get selected")
+    func menuKeepsWhatShows() throws {
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let tree = FlowsPage.tree(of: Self.nestedSkill, dialect: flowDialect)
+        let skill = try #require(Self.node("line/triage", in: tree))
+        let scripts = try #require(Self.node("folder/triage/scripts", in: tree))
+        let parse = try #require(Self.node("file/triage/scripts/parse.py", in: tree))
+        let main = try #require(Self.node("file/triage/\(FlowFile.skillFileName)", in: tree))
+        let open = FlowSelection.file(line: "triage", path: "scripts/parse.py")
+
+        page.select(open)
+        page.problem = FlowProblem(line: "triage", text: "Couldn’t save")
+        page.selectForMenu(skill)
+        page.selectForMenu(parse)
+        page.selectForMenu(scripts)
+        #expect(page.selection == open)
+        #expect(page.tab == "scripts/parse.py")
+        #expect(page.problem != nil)
+
+        page.selectForMenu(main)
+        #expect(page.selection == .file(line: "triage", path: FlowFile.skillFileName))
+
+        page.select(.line("triage"))
+        page.problem = FlowProblem(line: "triage", text: "Couldn’t save")
+        page.selectForMenu(skill)
+        #expect(page.selection == .line("triage"))
+        #expect(page.problem != nil)
+        page.selectForMenu(parse)
+        #expect(page.selection == open)
+
+        let other = FlowsPage.tree(of: Self.defaultFlow, dialect: flowDialect)
+        page.selectForMenu(try #require(Self.node("line/plan", in: other)))
+        #expect(page.selection == .line("plan"))
+        #expect(page.tab == FlowFile.skillFileName)
+    }
+
+    @Test("A new skill and a copy of one show their form over an expanded row, also once a save names them")
+    func newSkillExpanded() throws {
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        func row(_ line: FlowLine) throws -> FlowTreeNode {
+            let flow = Flow(slug: "work", name: "Work", lines: [line])
+            return try #require(FlowsPage.tree(of: flow, dialect: flowDialect).first)
+        }
+
+        page.add(.skill, to: "work")
+        var draft = try #require(page.draft?.line)
+        #expect(page.selection == .line(FlowsPage.draftID))
+        #expect(try row(draft).children.map(\.name) == [FlowFile.skillFileName])
+        #expect(page.isExpanded(try row(draft), in: "work"))
+
+        draft.title = "Plan"
+        let saved = try #require(page.lineToSave(draft, in: Flow(slug: "work", name: "Work")))
+        #expect(page.selection == .line(saved.id))
+        #expect(page.isExpanded(try row(saved), in: "work"))
+
+        page.add(.skill, to: "work")
+        var closed = try #require(page.draft?.line)
+        closed.title = "Later"
+        page.select(nil)
+        let late = try #require(page.lineToSave(closed, in: Flow(slug: "work", name: "Work")))
+        #expect(late.id == "later")
+        #expect(page.isExpanded(try row(late), in: "work"))
+
+        let copy = FlowLine(id: "plan-copy", title: "Plan copy", kind: saved.kind)
+        page.showNew(copy, in: "work")
+        #expect(page.selection == .line("plan-copy"))
+        #expect(page.isExpanded(try row(copy), in: "work"))
+
+        let role = FlowsPage.blank(.role, id: "worker")
+        page.showNew(role, in: "work")
+        #expect(!page.toggledRows.contains("work/\(FlowSelection.line("worker").key)"))
     }
 
     @Test("An open file gone from the flow shows the skill's settings; one still there and SKILL.md stay")

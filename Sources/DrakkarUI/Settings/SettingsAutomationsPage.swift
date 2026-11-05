@@ -145,7 +145,8 @@ struct SettingsAutomationsPage: View {
             return
         }
         guard let slug = state.selection?.slug else { return }
-        switch state.rowToDelete {
+        let isMenuOpen = model.openMenu == AutomationsPageState.contextMenuID
+        switch isMenuOpen ? state.rowToDeleteUnderMenu : state.rowToDelete {
         case .skill(let name): ui.deleteSkill(name, in: slug)
         case .file(let path): ui.deleteFile(path, in: slug)
         default: break
@@ -271,7 +272,7 @@ struct SettingsAutomationsPage: View {
         case "newFile": state.startNaming(in: entry.slug, skill: nil)
         case "newSkill": ui.newSkill(in: entry.slug)
         case "rename":
-            state.section = .general
+            state.select(slug: entry.slug)
             state.focusesName = true
         case "reveal": ui.reveal("", in: entry)
         case "delete": ui.delete(entry)
@@ -282,7 +283,9 @@ struct SettingsAutomationsPage: View {
     private func pickSkill(_ id: String, _ name: String, _ entry: AutomationEntry) {
         switch id {
         case "newFile": state.startNaming(in: entry.slug, skill: name)
-        case "rename": state.focusesName = true
+        case "rename":
+            state.select(skill: name, in: entry.slug)
+            state.focusesName = true
         case "duplicate": ui.duplicateSkill(name, in: entry.slug)
         case "reveal": ui.reveal("\(AutomationsPage.skillsPrefix)\(name)", in: entry)
         case "delete": ui.deleteSkill(name, in: entry.slug)

@@ -97,10 +97,6 @@ enum FlowsSettingsMetrics {
         bottom: Scale.length(4),
         trailing: Scale.length(9)
     )
-    static let tabsHeight = Scale.length(32)
-    static let tabPadding = Scale.length(12)
-    static let tabGap = Scale.length(6)
-    static let tabAccent: CGFloat = 2
     static let fileIcon: CGFloat = 16
     /// The name typed in a row of the tree: the field, and the lines under it from where the field starts.
     static let treeNameHeight = Scale.length(18)

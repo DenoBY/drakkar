@@ -20,6 +20,16 @@ struct FlowContextMenu: Equatable {
     var target: Target
     /// Where the click was, in the page.
     var point: CGPoint
+
+    /// The row's selection in the tree; `nil` for a folder, which has none, and for a file's versions.
+    var selection: FlowSelection? {
+        switch target {
+        case .line(let id): .line(id)
+        case .set(let id): .set(id)
+        case .file(let line, let path): .file(line: line, path: path)
+        case .folder, .history: nil
+        }
+    }
 }
 
 /// What Settings › Flows keeps besides ``FlowsPageState``: the menu at the pointer, Rename's focus;
@@ -115,7 +125,7 @@ final class FlowsPageUI {
             let approves = !flows.isAwaitingApproval(id, in: slug)
             await perform("duplicate", line: id) { [flows, state] in
                 try await flows.saveLine(copy, in: slug, approvedByUser: approves)
-                state.show(.line(copy.id), in: slug)
+                state.showNew(copy, in: slug)
             }
         }
     }
@@ -194,7 +204,7 @@ final class FlowsPageUI {
         return state.history[index].line
     }
 
-    /// Restores the version picked in History of line `line`'s own text.
+    /// Restores the version picked in History of the own text of line `line`.
     func restoreVersion(_ id: String, of line: String, in slug: String) {
         if let old = version(id) { restore(old, of: line, in: slug) }
     }

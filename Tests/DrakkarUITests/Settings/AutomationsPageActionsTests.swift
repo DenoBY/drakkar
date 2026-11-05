@@ -185,6 +185,26 @@ struct AutomationsPageActionsTests {
         #expect(rig.state.openFile == nil)
     }
 
+    @Test("A new skill and a copy of a skill show their form with their files under an expanded row")
+    func newSkillExpanded() async throws {
+        let rig = try await PageRig()
+        defer { rig.bench.remove() }
+        let key = { (name: String) in AutomationsPageState.skillKey(rig.slug, name) }
+
+        rig.ui.newSkill(in: rig.slug)
+        #expect(await rig.eventually { rig.state.selection == .skill(slug: rig.slug, name: "new-skill") })
+        #expect(rig.state.expanded.isSuperset(of: [rig.slug, key("new-skill")]))
+        #expect(rig.state.openFile == nil)
+        #expect(rig.hasRow("skills/new-skill/\(AutomationSkillFile.fileName)"))
+
+        rig.state.toggle(key("new-skill"))
+        rig.ui.duplicateSkill("new-skill", in: rig.slug)
+        #expect(await rig.eventually { rig.state.selection == .skill(slug: rig.slug, name: "new-skill-copy") })
+        #expect(rig.state.expanded.contains(key("new-skill-copy")))
+        #expect(!rig.state.expanded.contains(key("new-skill")))
+        #expect(rig.state.openFile == nil)
+    }
+
     @Test("Text saved before a Delete comes back with Undo; a save after the file went does not bring it back")
     func saveAndDelete() async throws {
         let rig = try await PageRig()

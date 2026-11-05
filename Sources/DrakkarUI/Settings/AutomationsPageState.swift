@@ -158,7 +158,7 @@ package final class AutomationsPageState {
         problem = nil
     }
 
-    /// Opens a file of the automation in place of its settings; `section` waits for them.
+    /// Opens a file of the automation in place of its settings.
     package func open(file path: String, in slug: String) {
         selection = .automation(slug: slug)
         openFile = path
@@ -174,6 +174,17 @@ package final class AutomationsPageState {
         naming = nil
         openRun = nil
         problem = nil
+    }
+
+    /// Selects an automation's row as its menu opens: already selected, it keeps what it shows, a section, a run or a
+    /// file of it; only a click goes back to `General`.
+    func selectForMenu(slug: String) {
+        if selection != .automation(slug: slug) { select(slug: slug) }
+    }
+
+    /// Selects a skill's row as its menu opens: already selected, it keeps what it shows, a file of it too.
+    func selectForMenu(skill name: String, in slug: String) {
+        if selection != .skill(slug: slug, name: name) { select(skill: name, in: slug) }
     }
 
     /// Opens the file a link in a preview names, as a click on its row does.
@@ -266,7 +277,7 @@ package final class AutomationsPageState {
         }
     }
 
-    /// The rows of `tree` that show, a tree of the automation's own files or of `skill`'s.
+    /// The rows that show of `tree`, a tree of the automation's own files or of the files of `skill`.
     func shownRows(of tree: [FolderTreeNode], skill: String?, in slug: String) -> [FolderTreeRow] {
         FolderTreeNode.rows(of: tree) { isCollapsed(folder: AutomationsPage.pathInFolder($0, skill: skill), in: slug) }
     }
@@ -300,12 +311,18 @@ package final class AutomationsPageState {
     /// The row ⌫ deletes: the skill whose settings show, or the open file while its own row holds the light.
     ///
     /// A collapsed row lit in the file's place deletes nothing: a folder has no Delete, an automation none under ⌫, and
-    /// a skill would take all its files for the one shown. Its menu selects it first, and then ⌫ deletes it.
+    /// a skill would take all its files for the one shown; `Delete` in its menu does it.
     var rowToDelete: AutomationContextMenu.Target? {
         guard let selection else { return nil }
         guard let openFile else { return selection.skill.map { .skill($0) } }
         let path = AutomationsPage.pathInFolder(openFile, skill: selection.skill)
         return isOpenFileRowShown && !AutomationsPage.isFixedFile(path) ? .file(path) : nil
+    }
+
+    /// The row ⌫ deletes while the menu at the pointer is open: an open menu is about its own row, which a right click
+    /// on the selected row may leave unlit.
+    var rowToDeleteUnderMenu: AutomationContextMenu.Target? {
+        contextMenu?.target == rowToDelete ? rowToDelete : nil
     }
 
     /// Whether the open file has its row in the tree, with no collapsed row above it.
@@ -371,7 +388,10 @@ package final class AutomationsPageState {
         }
         guard let openFile else { return }
         let path = AutomationsPage.pathInFolder(openFile, skill: selection.skill)
-        if !rows.contains(where: { $0.path == path }) { self.openFile = nil }
+        if !rows.contains(where: { $0.path == path }) {
+            self.openFile = nil
+            section = .general
+        }
     }
 
     /// Keeps what a file holds.

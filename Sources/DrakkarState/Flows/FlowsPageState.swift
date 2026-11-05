@@ -233,6 +233,12 @@ package final class FlowsPageState {
         if let selection { revealed.insert(ShownRow(flow: flow, key: selection.key)) }
     }
 
+    /// Shows `line`, just made in `flow`, as `show(_:in:)` does; a skill's row also shows its files.
+    package func showNew(_ line: FlowLine, in flow: String) {
+        show(.line(line.id), in: flow)
+        if case .skill(let skill) = line.kind, skill.isFolder { showRows(downTo: "", of: line.id, in: flow) }
+    }
+
     /// Opens an empty line of `addition` in `flow`, inside set `set` when one is given.
     package func add(_ addition: FlowAddition, to flow: String, set: String? = nil) {
         select(nil)
@@ -241,7 +247,7 @@ package final class FlowsPageState {
         draft = Draft(flow: flow, addition: addition, line: line)
         // A new line deleted before keeps no hold on this one.
         removed.remove(FlowLineRef(flow: flow, line: FlowsPage.draftID))
-        show(.line(FlowsPage.draftID), in: flow)
+        showNew(line, in: flow)
     }
 
     // MARK: - Dialogs
@@ -368,6 +374,8 @@ package final class FlowsPageState {
         {
             let saved = named(line, as: closed, in: flow)
             closedDraft?.line = saved
+            // Another new line opened since has the row of the same name.
+            if draft == nil { moveExpanded(.line(FlowsPage.draftID), to: .line(saved.id), in: flow.slug) }
             return saved
         }
         return line.id == FlowsPage.draftID ? nil : line

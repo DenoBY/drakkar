@@ -184,7 +184,7 @@ struct AutomationsPageTests {
         #expect(state.isSkillLit("s", in: "a"))
         #expect(state.rowToDelete == nil)
 
-        // Its menu selects the skill: then the row lit is the row that goes, as the menu's ⌫ says.
+        // A click selects the skill: then the row lit is the row that goes.
         state.select(skill: "s", in: "a")
         #expect(state.rowToDelete == .skill("s"))
         state.expanded.insert(key)
@@ -320,7 +320,7 @@ struct AutomationsPageTests {
         #expect(state.selection == nil)
     }
 
-    @Test("A row shows its settings, General for an automation; a file shows alone and keeps the section for them")
+    @Test("A row shows its settings, General for an automation; a file shows alone")
     func rowAndFile() {
         let state = AutomationsPageState()
         state.expanded.insert("a")
@@ -331,7 +331,6 @@ struct AutomationsPageTests {
         state.open(file: "data/seen.txt", in: "a")
         #expect(state.isFileRowLit)
         #expect(state.openRun == nil)
-        #expect(state.section == .runs)
         #expect(state.litFile(in: "a") == "data/seen.txt")
         #expect(!state.isAutomationLit("a"))
 
@@ -367,9 +366,11 @@ struct AutomationsPageTests {
         #expect(state.openFile == "data/seen.txt")
         state.keep(files: Self.rowsOf(["PROMPT.md", "data/seen.txt"]), of: "a")
         #expect(state.openFile == "data/seen.txt")
+        #expect(state.section == .runs)
 
         state.keep(files: Self.rowsOf(["PROMPT.md"]), of: "a")
         #expect(state.openFile == nil)
+        #expect(state.section == .general)
         #expect(state.selection == .automation(slug: "a"))
         #expect(state.isAutomationLit("a"))
 
@@ -387,6 +388,74 @@ struct AutomationsPageTests {
         state.keep(files: Self.rowsOf(["PROMPT.md"]), of: "a")
         #expect(state.selection == .automation(slug: "a"))
         #expect(state.openFile == nil)
+    }
+
+    @Test("A right click on the selected row keeps what it shows; on another row it selects that row")
+    func menuKeepsWhatShows() {
+        let state = AutomationsPageState()
+        state.select(slug: "a")
+
+        state.section = .tools
+        state.selectForMenu(slug: "a")
+        #expect(state.section == .tools)
+
+        let run = UUID()
+        state.section = .runs
+        state.openRun = run
+        state.problem = "Couldn’t save"
+        state.selectForMenu(slug: "a")
+        #expect(state.section == .runs)
+        #expect(state.openRun == run)
+        #expect(state.problem == "Couldn’t save")
+
+        state.open(file: "notes.md", in: "a")
+        state.selectForMenu(slug: "a")
+        #expect(state.openFile == "notes.md")
+        #expect(state.selection == .automation(slug: "a"))
+
+        state.section = .tools
+        state.selectForMenu(slug: "b")
+        #expect(state.selection == .automation(slug: "b"))
+        #expect(state.section == .general)
+        #expect(state.openFile == nil)
+
+        state.open(file: "notes.md", ofSkill: "s", in: "a")
+        state.selectForMenu(skill: "s", in: "a")
+        #expect(state.openFile == "notes.md")
+        #expect(state.selection == .skill(slug: "a", name: "s"))
+
+        state.selectForMenu(slug: "a")
+        #expect(state.selection == .automation(slug: "a"))
+        #expect(state.openFile == nil)
+
+        state.open(file: "notes.md", in: "a")
+        state.selectForMenu(skill: "s", in: "a")
+        #expect(state.selection == .skill(slug: "a", name: "s"))
+        #expect(state.openFile == nil)
+    }
+
+    @Test("⌫ under an open menu deletes only the menu's own row, when it is also the row lit")
+    func deleteKeyUnderMenu() {
+        let state = AutomationsPageState()
+        state.expanded.formUnion(["a", AutomationsPageState.skillKey("a", "s")])
+        let menu = { (target: AutomationContextMenu.Target) in
+            AutomationContextMenu(slug: "a", target: target, point: .zero)
+        }
+
+        state.open(file: "notes.md", in: "a")
+        #expect(state.rowToDelete == .file("notes.md"))
+        state.contextMenu = menu(.automation)
+        #expect(state.rowToDeleteUnderMenu == nil)
+        state.contextMenu = menu(.file("notes.md"))
+        #expect(state.rowToDeleteUnderMenu == .file("notes.md"))
+
+        state.open(file: "notes.md", ofSkill: "s", in: "a")
+        #expect(state.rowToDelete == .file("skills/s/notes.md"))
+        state.contextMenu = menu(.skill("s"))
+        #expect(state.rowToDeleteUnderMenu == nil)
+
+        state.select(skill: "s", in: "a")
+        #expect(state.rowToDeleteUnderMenu == .skill("s"))
     }
 
     @Test("A name opens in sight: its rows and folders show, it types from the folder, a rename from the file's")

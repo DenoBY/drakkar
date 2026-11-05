@@ -114,8 +114,8 @@ private struct AutomationTreeRowFrame<Content: View>: View {
     var leading: CGFloat
     var isSelected: Bool
     var menuTarget: AutomationContextMenu.Target
-    /// Whether a click on the row also takes place as its menu opens; a folder's click would collapse it.
-    var selectsWithMenu = true
+    /// What selects the row as its menu opens; `nil` keeps what shows, as a folder's click would only collapse it.
+    var selectForMenu: (() -> Void)?
     var select: () -> Void
     @ViewBuilder var content: Content
 
@@ -140,7 +140,7 @@ private struct AutomationTreeRowFrame<Content: View>: View {
                         let origin = geometry.frame(in: .named(SettingsAutomationsPage.space)).origin
                         // Saved now, so that a Delete from the menu keeps the typed text for its Undo.
                         ui.endEditing()
-                        if selectsWithMenu { select() }
+                        selectForMenu?()
                         model.automationsPage.contextMenu = AutomationContextMenu(
                             slug: slug,
                             target: menuTarget,
@@ -205,7 +205,8 @@ private struct AutomationRow: View {
             height: FlowsSettingsMetrics.lineRowHeight,
             leading: FlowsSettingsMetrics.rowLeading,
             isSelected: isSelected,
-            menuTarget: .automation
+            menuTarget: .automation,
+            selectForMenu: selectForMenu
         ) {
             state.select(slug: entry.slug)
         } content: {
@@ -224,6 +225,10 @@ private struct AutomationRow: View {
                 second
             }
         }
+    }
+
+    private func selectForMenu() {
+        state.selectForMenu(slug: entry.slug)
     }
 
     private var check: FlowTreeCheck {
@@ -287,7 +292,8 @@ private struct AutomationSkillRow: View {
             height: FlowsSettingsMetrics.lineRowHeight,
             leading: AutomationsMetrics.skillRowLeading,
             isSelected: isSelected,
-            menuTarget: .skill(skill)
+            menuTarget: .skill(skill),
+            selectForMenu: selectForMenu
         ) {
             state.select(skill: skill, in: entry.slug)
         } content: {
@@ -309,6 +315,10 @@ private struct AutomationSkillRow: View {
                     .lineLimit(1)
             }
         }
+    }
+
+    private func selectForMenu() {
+        state.selectForMenu(skill: skill, in: entry.slug)
     }
 }
 
@@ -424,7 +434,6 @@ private struct AutomationFolderTreeRow: View {
             leading: leading,
             isSelected: isSelected,
             menuTarget: menuTarget,
-            selectsWithMenu: false,
             select: toggle
         ) {
             AutomationTreeChevron(isExpanded: isExpanded, height: FlowsSettingsMetrics.rowHeight, toggle: toggle)
@@ -466,6 +475,7 @@ private struct AutomationFileTreeRow: View {
             leading: leading,
             isSelected: isSelected,
             menuTarget: menuTarget,
+            selectForMenu: isSelected ? nil : select,
             select: select
         ) {
             Color.clear

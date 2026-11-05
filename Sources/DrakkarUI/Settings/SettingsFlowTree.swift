@@ -503,8 +503,7 @@ private struct FlowTreeRow: View {
 
     private func openMenu(_ target: FlowContextMenu.Target, at point: CGPoint) {
         ui.endEditing()
-        // A folder has nothing to show: what is shown stays, and the folder stays as it is.
-        if let selection = node.selection { state.select(selection) }
+        state.selectForMenu(node)
         ui.contextMenu = FlowContextMenu(target: target, point: point)
         switch target {
         case .line: model.openMenu = FlowMenu.lineContext

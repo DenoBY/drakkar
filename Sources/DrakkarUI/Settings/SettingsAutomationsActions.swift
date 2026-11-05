@@ -214,8 +214,10 @@ final class AutomationsPageUI {
         }
     }
 
-    /// Gives the name typed in the tree, from the folder it was typed in: a name that can't be taken stays there with
-    /// the reason. The file then opens as a click on its row does, its folders showing, unless another row was picked.
+    /// Gives the name typed in the tree, from the folder it was typed in.
+    ///
+    /// A name that can't be taken stays there with the reason. The file then opens as a click on its row does, its
+    /// folders showing, unless another row was picked.
     func applyNaming(_ id: UUID) {
         guard let naming = state.naming, naming.id == id else { return }
         let typed = naming.name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -343,7 +345,7 @@ final class AutomationsPageUI {
         return "\(wanted)-\(number)"
     }
 
-    /// `New skill`: a skill with an empty `SKILL.md`, its name ready to be typed.
+    /// `New skill`: a skill with an empty `SKILL.md` showing under its row, its name ready to be typed.
     func newSkill(in slug: String) {
         perform { [self] in
             let name = freeSkillName("new-skill", in: slug)
@@ -351,7 +353,7 @@ final class AutomationsPageUI {
             let path = "\(Self.prefix(ofSkill: name))\(AutomationSkillFile.fileName)"
             try await automations.apply([.write(path: path, data: Data(file.text.utf8))], in: slug)
             await refreshFiles(of: slug)
-            state.expanded.insert(slug)
+            state.showRows(downTo: "", skill: name, in: slug)
             state.select(skill: name, in: slug)
             state.focusesName = true
         }
@@ -376,12 +378,13 @@ final class AutomationsPageUI {
         return edits
     }
 
-    /// `Duplicate` of a skill.
+    /// `Duplicate` of a skill: the copy's files show under its row, its name ready to be typed.
     func duplicateSkill(_ name: String, in slug: String) {
         perform { [self] in
             let target = freeSkillName("\(name)-copy", in: slug)
             try await automations.apply(try await copies(ofSkill: name, to: target, in: slug), in: slug)
             await refreshFiles(of: slug)
+            state.showRows(downTo: "", skill: target, in: slug)
             state.select(skill: target, in: slug)
             state.focusesName = true
         }

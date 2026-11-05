@@ -109,6 +109,8 @@ struct SettingsFlowsPage: View {
         guard let flow = ui.shownFlow,
             let row = state.rowToDelete(among: state.tree(of: flow, flows: flows), in: flow.slug)
         else { return }
+        // An open menu is about its own row, which a right click on the selected row may leave unlit.
+        if let menu = ui.contextMenu, model.openMenu == contextMenuID(menu.target), menu.selection != row { return }
         ui.delete(row, in: flow.slug)
     }
 
@@ -288,7 +290,9 @@ struct SettingsFlowsPage: View {
     private func pickLine(_ id: String, _ line: String, in flow: Flow) {
         switch id {
         case "newFile": state.startFileNaming(line: line, in: flow.slug)
-        case "rename": ui.renaming = .line(line)
+        case "rename":
+            state.select(.line(line))
+            ui.renaming = .line(line)
         case "duplicate": ui.duplicate(line, in: flow.slug)
         case "reveal": ui.reveal(.line(line), in: flow)
         case "delete": ui.delete(.line(line), in: flow.slug)
