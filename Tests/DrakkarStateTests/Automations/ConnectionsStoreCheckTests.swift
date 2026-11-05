@@ -202,6 +202,23 @@ struct ConnectionsStoreCheckTests {
         store.stop()
     }
 
+    @Test("A delete during a check stops it: its late answer writes no status for a name that is gone")
+    func deleteDuringCheck() async throws {
+        let gate = ScanGate()
+        let fixture = try fixture(gate: gate)
+        try await seed([Self.host], in: fixture)
+        let connections = fixture.connections
+        connections.check(Self.host.name)
+        #expect(await eventually { scans(fixture) == 1 })
+        #expect(connections.statuses[Self.host.name] == .connecting)
+
+        _ = try await connections.delete(Self.host.name)
+        #expect(connections.statuses[Self.host.name] == nil)
+        await gate.open()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(connections.statuses[Self.host.name] == nil)
+    }
+
     @Test("Delete drops the mark, Undo checks as it always did")
     func deleteAndUndo() async throws {
         let fixture = try fixture()

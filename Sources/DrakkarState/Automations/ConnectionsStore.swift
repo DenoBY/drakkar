@@ -203,6 +203,8 @@ package final class ConnectionsStore {
             let updates = services.connections.statuses(ofConnectionNamed: name, client: services.client)
             checks[name] = Task { [weak self] in
                 for await status in updates {
+                    // A cancelled check may still get what was on its way.
+                    guard !Task.isCancelled else { return }
                     self?.note(status, of: name)
                 }
             }
@@ -349,6 +351,9 @@ package final class ConnectionsStore {
             forget: forgetValues(of: name, config: config),
             records: records.map(\.id)
         )
+        // A check under way would write the status of a name that is gone.
+        checks[name]?.cancel()
+        checks[name] = nil
         statuses[name] = nil
         tools[name] = nil
         hostQuestions[name] = nil
