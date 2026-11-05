@@ -76,7 +76,7 @@ struct AutomationTreeView: View {
             let files = state.files[entry.slug] ?? []
             AutomationFileRows(model: model, ui: ui, entry: entry, skill: nil, files: files)
             ForEach(AutomationsPage.skills(in: files), id: \.self) { skill in
-                AutomationSkillRow(model: model, entry: entry, skill: skill)
+                AutomationSkillRow(model: model, ui: ui, entry: entry, skill: skill)
                 if state.expanded.contains(AutomationsPageState.skillKey(entry.slug, skill)) {
                     AutomationFileRows(model: model, ui: ui, entry: entry, skill: skill, files: files)
                 }
@@ -107,6 +107,7 @@ struct AutomationTreeView: View {
 /// opens the menu at the pointer.
 private struct AutomationTreeRowFrame<Content: View>: View {
     var model: SettingsModel
+    var ui: AutomationsPageUI
     var slug: String
     var name: String
     var height: CGFloat
@@ -137,6 +138,8 @@ private struct AutomationTreeRowFrame<Content: View>: View {
                 GeometryReader { geometry in
                     FlowRowMenuArea(label: "Menu for \(name)") { point in
                         let origin = geometry.frame(in: .named(SettingsAutomationsPage.space)).origin
+                        // Saved now, so that a Delete from the menu keeps the typed text for its Undo.
+                        ui.endEditing()
                         if selectsWithMenu { select() }
                         model.automationsPage.contextMenu = AutomationContextMenu(
                             slug: slug,
@@ -196,6 +199,7 @@ private struct AutomationRow: View {
     var body: some View {
         AutomationTreeRowFrame(
             model: model,
+            ui: ui,
             slug: entry.slug,
             name: entry.displayName,
             height: FlowsSettingsMetrics.lineRowHeight,
@@ -264,6 +268,7 @@ private struct AutomationRow: View {
 /// A skill's row: chevron, icon, its name and what it is.
 private struct AutomationSkillRow: View {
     var model: SettingsModel
+    var ui: AutomationsPageUI
     var entry: AutomationEntry
     var skill: String
     @Environment(\.settingsFonts) private var fonts
@@ -276,6 +281,7 @@ private struct AutomationSkillRow: View {
     var body: some View {
         AutomationTreeRowFrame(
             model: model,
+            ui: ui,
             slug: entry.slug,
             name: skill,
             height: FlowsSettingsMetrics.lineRowHeight,
@@ -347,6 +353,7 @@ private struct AutomationFileRows: View {
         if row.node.isFolder {
             AutomationFolderTreeRow(
                 model: model,
+                ui: ui,
                 slug: entry.slug,
                 node: row.node,
                 leading: leading(depth: row.depth),
@@ -357,6 +364,7 @@ private struct AutomationFileRows: View {
         } else {
             AutomationFileTreeRow(
                 model: model,
+                ui: ui,
                 slug: entry.slug,
                 node: row.node,
                 isScript: files.contains { $0.path == path && AutomationsPage.isScript($0) },
@@ -396,6 +404,7 @@ private struct AutomationFileRows: View {
 /// A folder's row: chevron, its outline and its name; a click only shows or hides what it holds.
 private struct AutomationFolderTreeRow: View {
     var model: SettingsModel
+    var ui: AutomationsPageUI
     var slug: String
     var node: FolderTreeNode
     var leading: CGFloat
@@ -408,6 +417,7 @@ private struct AutomationFolderTreeRow: View {
     var body: some View {
         AutomationTreeRowFrame(
             model: model,
+            ui: ui,
             slug: slug,
             name: node.path,
             height: FlowsSettingsMetrics.rowHeight,
@@ -435,6 +445,7 @@ private struct AutomationFolderTreeRow: View {
 /// A file's row: its icon, its name, and what the script is for at the right; the name gives way to that.
 private struct AutomationFileTreeRow: View {
     var model: SettingsModel
+    var ui: AutomationsPageUI
     var slug: String
     var node: FolderTreeNode
     var isScript: Bool
@@ -448,6 +459,7 @@ private struct AutomationFileTreeRow: View {
     var body: some View {
         AutomationTreeRowFrame(
             model: model,
+            ui: ui,
             slug: slug,
             name: node.path,
             height: FlowsSettingsMetrics.rowHeight,

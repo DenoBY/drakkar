@@ -55,6 +55,11 @@ package enum AutomationsPage {
     /// The name of the prompt in the folder.
     package static let promptFile = Automation.promptFileName
     static let skillsPrefix = "skills/"
+
+    /// Whether the file at `path` in the automation's folder must stay: the prompt, or a skill's own file.
+    static func isFixedFile(_ path: String) -> Bool {
+        path == promptFile || path.hasSuffix("/\(AutomationSkillFile.fileName)")
+    }
     package static let dataPrefix = "data/"
     private static let scriptSuffixes = [".sh", ".py"]
     /// The schedule a new `Custom` starts from.

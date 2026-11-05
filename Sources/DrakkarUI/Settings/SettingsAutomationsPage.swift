@@ -138,25 +138,17 @@ struct SettingsAutomationsPage: View {
         ui.duplicateSkill(name, in: slug)
     }
 
-    /// ⌫ deletes the selected skill or file with Undo; typed in a field or the editor, it deletes text there.
+    /// ⌫ deletes ``AutomationsPageState/rowToDelete`` with Undo; typed in a field or the editor, it deletes text there.
     private func deleteSelection() {
         if let text = NSApp.keyWindow?.firstResponder as? NSText {
             text.deleteBackward(nil)
             return
         }
-        switch state.selection {
-        case .skill(let slug, let name):
-            guard state.isFileRowLit else {
-                ui.deleteSkill(name, in: slug)
-                return
-            }
-            if let file = state.openFile, file != AutomationSkillFile.fileName {
-                ui.deleteFile(AutomationsPage.pathInFolder(file, skill: name), in: slug)
-            }
-        case .automation(let slug):
-            if let file = state.openFile, file != AutomationsPage.promptFile { ui.deleteFile(file, in: slug) }
-        case nil:
-            break
+        guard let slug = state.selection?.slug else { return }
+        switch state.rowToDelete {
+        case .skill(let name): ui.deleteSkill(name, in: slug)
+        case .file(let path): ui.deleteFile(path, in: slug)
+        default: break
         }
     }
 
@@ -236,7 +228,7 @@ struct SettingsAutomationsPage: View {
             return [SettingsMenuItem(id: "showOutput", label: "Show output", icon: Icon.terminal.pathData)]
         case .file(let path):
             let isSkillFile = path.hasSuffix("/\(AutomationSkillFile.fileName)")
-            let isFixed = path == AutomationsPage.promptFile || isSkillFile
+            let isFixed = AutomationsPage.isFixedFile(path)
             let note = isFixed ? (isSkillFile ? "the skill itself" : "always here") : nil
             return [
                 newFile,

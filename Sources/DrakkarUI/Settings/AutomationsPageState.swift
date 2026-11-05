@@ -87,6 +87,12 @@ struct AutomationContextMenu: Equatable {
     var point: CGPoint
 }
 
+/// What the right side of Settings › Automations shows, to tell after an `await` whether another row was picked.
+struct AutomationShown: Equatable {
+    var selection: AutomationSelection?
+    var openFile: String?
+}
+
 /// What Settings › Automations keeps while the window lives: the selection, the file open, the sizes, and what it
 /// read of the folders.
 @Observable
@@ -123,6 +129,8 @@ package final class AutomationsPageState {
     package private(set) var unreadable: [String: String] = [:]
     /// Each automation's records, newest first.
     package private(set) var runs: [UUID: [AutomationRun]] = [:]
+
+    var shown: AutomationShown { AutomationShown(selection: selection, openFile: openFile) }
 
     /// True while a file is shown instead of the settings of what is selected.
     package var isFileRowLit: Bool { openFile != nil }
@@ -287,6 +295,26 @@ package final class AutomationsPageState {
     func isSkillLit(_ name: String, in slug: String) -> Bool {
         guard selection == .skill(slug: slug, name: name) else { return false }
         return !isFileRowLit || !expanded.contains(Self.skillKey(slug, name))
+    }
+
+    /// The row ⌫ deletes: the skill whose settings show, or the open file while its own row holds the light.
+    ///
+    /// A collapsed row lit in the file's place deletes nothing: a folder has no Delete, an automation none under ⌫, and
+    /// a skill would take all its files for the one shown. Its menu selects it first, and then ⌫ deletes it.
+    var rowToDelete: AutomationContextMenu.Target? {
+        guard let selection else { return nil }
+        guard let openFile else { return selection.skill.map { .skill($0) } }
+        let path = AutomationsPage.pathInFolder(openFile, skill: selection.skill)
+        return isOpenFileRowShown && !AutomationsPage.isFixedFile(path) ? .file(path) : nil
+    }
+
+    /// Whether the open file has its row in the tree, with no collapsed row above it.
+    private var isOpenFileRowShown: Bool {
+        guard let selection, let openFile, expanded.contains(selection.slug) else { return false }
+        if let skill = selection.skill, !expanded.contains(Self.skillKey(selection.slug, skill)) { return false }
+        return FolderTreeNode.folders(above: openFile).allSatisfy {
+            !isCollapsed(folder: AutomationsPage.pathInFolder($0, skill: selection.skill), in: selection.slug)
+        }
     }
 
     /// The key of a skill among ``expanded``.

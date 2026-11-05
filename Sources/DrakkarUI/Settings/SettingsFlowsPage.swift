@@ -99,15 +99,17 @@ struct SettingsFlowsPage: View {
         ui.duplicate(id, in: slug)
     }
 
-    /// ⌫ deletes the selection with Undo, as Delete in its menu does; typed in a field or the
-    /// editor, it deletes text there instead.
+    /// ⌫ deletes the row selected with Undo, as Delete in its menu does, unless a collapsed row is lit in its place;
+    /// typed in a field or the editor, it deletes text there instead.
     private func deleteSelection() {
         if let text = NSApp.keyWindow?.firstResponder as? NSText {
             text.deleteBackward(nil)
             return
         }
-        guard let selection = state.selection, let slug = ui.shownFlow?.slug else { return }
-        ui.delete(selection, in: slug)
+        guard let flow = ui.shownFlow,
+            let row = state.rowToDelete(among: state.tree(of: flow, flows: flows), in: flow.slug)
+        else { return }
+        ui.delete(row, in: flow.slug)
     }
 
     // MARK: - Menu at the pointer

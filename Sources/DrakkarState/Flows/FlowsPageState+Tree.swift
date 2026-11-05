@@ -93,6 +93,16 @@ extension FlowsPageState {
         return node.selection == selection || (node.holds(selection.key) && !isExpanded(node, in: flow))
     }
 
+    /// The row ⌫ deletes in the tree of `flow`: the one selected, unless a collapsed row above it is lit in its place.
+    ///
+    /// That row deletes nothing: a folder has no Delete, and a skill, role or set would take more than the row shown.
+    /// Its menu selects it first, and then ⌫ deletes it.
+    package func rowToDelete(among tree: [FlowTreeNode], in flow: String) -> FlowSelection? {
+        guard let selection else { return nil }
+        let isStoodInFor = tree.flatMap(\.flattened).contains { $0.holds(selection.key) && !isExpanded($0, in: flow) }
+        return isStoodInFor ? nil : selection
+    }
+
     /// Keeps the selected row in sight wherever it goes in `flow`, as when the Set field moves it into a collapsed set.
     package func keepSelectionInSight(in flow: String) {
         if let selection { revealed.insert(ShownRow(flow: flow, key: selection.key)) }

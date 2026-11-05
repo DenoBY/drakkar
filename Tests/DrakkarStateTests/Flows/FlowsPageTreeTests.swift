@@ -642,6 +642,38 @@ extension FlowsPageTests {
         #expect(page.isLit(tree[0], in: "default"))
     }
 
+    @Test("⌫ deletes only the row lit: a collapsed folder, skill or set lit in the row's place deletes nothing")
+    func deleteKeyFollowsTheLight() throws {
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let nested = FlowsPage.tree(of: Self.nestedSkill, dialect: flowDialect)
+        let skill = try #require(Self.node("line/triage", in: nested))
+        let scripts = try #require(Self.node("folder/triage/scripts", in: nested))
+        let file = FlowSelection.file(line: "triage", path: "scripts/parse.py")
+        page.toggle(skill, in: "f")
+        page.select(file)
+        #expect(page.rowToDelete(among: nested, in: "f") == file)
+
+        page.toggle(scripts, in: "f")
+        #expect(page.isLit(scripts, in: "f"))
+        #expect(page.rowToDelete(among: nested, in: "f") == nil)
+        page.toggle(scripts, in: "f")
+        #expect(page.rowToDelete(among: nested, in: "f") == file)
+
+        page.toggle(skill, in: "f")
+        #expect(page.isLit(skill, in: "f"))
+        #expect(page.rowToDelete(among: nested, in: "f") == nil)
+        // Its menu selects the skill: then the row lit is the row that goes, as the menu's ⌫ says.
+        page.select(.line("triage"))
+        #expect(page.rowToDelete(among: nested, in: "f") == .line("triage"))
+
+        let tree = FlowsPage.tree(of: Self.defaultFlow, dialect: flowDialect)
+        page.select(.line("plan-gate"))
+        #expect(page.isLit(tree[0], in: "default"))
+        #expect(page.rowToDelete(among: tree, in: "default") == nil)
+        page.select(.set("planning"))
+        #expect(page.rowToDelete(among: tree, in: "default") == .set("planning"))
+    }
+
     @Test("An open file gone from the flow shows the skill's settings; one still there and SKILL.md stay")
     func openFileGone() throws {
         var flow = Self.defaultFlow

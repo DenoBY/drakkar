@@ -150,6 +150,48 @@ struct AutomationsPageTests {
         #expect(state.isAutomationLit("a"))
     }
 
+    @Test("⌫ deletes only the row lit: a collapsed folder or parent lit in the file's place deletes nothing")
+    func deleteKeyFollowsTheLight() {
+        let state = AutomationsPageState()
+        let key = AutomationsPageState.skillKey("a", "s")
+        state.expanded.formUnion(["a", key])
+
+        // An automation has no ⌫.
+        state.select(slug: "a")
+        #expect(state.rowToDelete == nil)
+
+        state.open(file: "data/deep/seen.txt", in: "a")
+        #expect(state.rowToDelete == .file("data/deep/seen.txt"))
+        state.toggle(folder: "data", in: "a")
+        #expect(state.rowToDelete == nil)
+        state.toggle(folder: "data", in: "a")
+        state.toggle(folder: "data/deep", in: "a")
+        #expect(state.rowToDelete == nil)
+        state.toggle(folder: "data/deep", in: "a")
+        state.expanded.remove("a")
+        #expect(state.isAutomationLit("a"))
+        #expect(state.rowToDelete == nil)
+        state.expanded.insert("a")
+        state.open(file: AutomationsPage.promptFile, in: "a")
+        #expect(state.rowToDelete == nil)
+
+        state.open(file: "scripts/count.sh", ofSkill: "s", in: "a")
+        #expect(state.rowToDelete == .file("skills/s/scripts/count.sh"))
+        state.toggle(folder: "skills/s/scripts", in: "a")
+        #expect(state.rowToDelete == nil)
+        state.toggle(folder: "skills/s/scripts", in: "a")
+        state.expanded.remove(key)
+        #expect(state.isSkillLit("s", in: "a"))
+        #expect(state.rowToDelete == nil)
+
+        // Its menu selects the skill: then the row lit is the row that goes, as the menu's ⌫ says.
+        state.select(skill: "s", in: "a")
+        #expect(state.rowToDelete == .skill("s"))
+        state.expanded.insert(key)
+        state.open(file: AutomationSkillFile.fileName, ofSkill: "s", in: "a")
+        #expect(state.rowToDelete == nil)
+    }
+
     @Test(
         "A file's path is refused for what the line under it says, with the owner's word",
         arguments: [
