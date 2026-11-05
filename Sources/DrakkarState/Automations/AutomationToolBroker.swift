@@ -66,6 +66,7 @@ final class AutomationToolBroker {
         case AutomationMCPTools.automationList: list(for: caller)
         case AutomationMCPTools.automationRun: try await run(arguments, for: caller)
         case AutomationMCPTools.automationResult: try await result(arguments, for: caller)
+        case AutomationMCPTools.automationRuns: try await runs(arguments, for: caller)
         case AutomationMCPTools.connectionSave: try await saveConnection(arguments, for: caller)
         case AutomationMCPTools.connectionList: await listConnections()
         case AutomationMCPTools.connectionDelete: try await deleteConnection(arguments)
@@ -111,6 +112,14 @@ final class AutomationToolBroker {
             throw Refusal("No automation \(reference) here; automation_list shows the ones you can reach.")
         }
         return found
+    }
+
+    /// Returns the id of `entry`'s automation; a broken one has none to run or read runs of.
+    private func automationID(of entry: AutomationEntry) throws(Refusal) -> UUID {
+        guard let id = entry.automation?.id else {
+            throw Refusal("\(entry.slug) can't run: \(entry.brokenReason ?? "its settings can't be read").")
+        }
+        return id
     }
 
     // MARK: - Reading
@@ -319,9 +328,7 @@ final class AutomationToolBroker {
     private func run(_ arguments: [String: JSONValue], for caller: Caller) async throws(Refusal) -> MCPToolResult {
         guard let automations = app?.automations else { throw Refusal(Self.gone) }
         let entry = try entry(arguments["automation"]?.stringValue, for: caller)
-        guard let id = entry.automation?.id else {
-            throw Refusal("\(entry.slug) can't run: \(entry.brokenReason ?? "its settings can't be read").")
-        }
+        let id = try automationID(of: entry)
         guard automations.runningRuns(of: id).isEmpty else {
             throw Refusal("\(entry.displayName) is running already; automation_result tells how it goes.")
         }
@@ -346,32 +353,76 @@ final class AutomationToolBroker {
     private func result(_ arguments: [String: JSONValue], for caller: Caller) async throws(Refusal) -> MCPToolResult {
         guard let automations = app?.automations else { throw Refusal(Self.gone) }
         let entry = try entry(arguments["automation"]?.stringValue, for: caller)
-        guard let id = entry.automation?.id else {
-            throw Refusal("\(entry.slug) can't run: \(entry.brokenReason ?? "its settings can't be read").")
-        }
+        let id = try automationID(of: entry)
         let runs = await automations.runs(of: id)
         var object: [String: JSONValue] = ["automation": .string(entry.slug), "runs": .number(Double(runs.count))]
+        if let asked = arguments["run"] {
+            guard let reference = asked.stringValue else { throw Refusal("`run` is a run's id from automation_runs.") }
+            guard let runID = UUID(uuidString: reference), let run = runs.first(where: { $0.id == runID }) else {
+                throw Refusal("Drakkar has no run \(reference) of \(entry.slug); automation_runs lists its runs.")
+            }
+            object["run"] = .object(await details(of: run, in: automations))
+            return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(object)))
+        }
         guard let run = runs.first else {
             object["note"] = "It has no runs yet; one just asked for can take a moment to start."
             return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(object)))
         }
-        var last: [String: JSONValue] = [
+        object["last_run"] = .object(await details(of: run, in: automations))
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(object)))
+    }
+
+    private func runs(_ arguments: [String: JSONValue], for caller: Caller) async throws(Refusal) -> MCPToolResult {
+        guard let automations = app?.automations else { throw Refusal(Self.gone) }
+        let entry = try entry(arguments["automation"]?.stringValue, for: caller)
+        var limit = AutomationMCPTools.runsListed
+        if let asked = arguments["limit"] {
+            let most = AutomationMCPTools.mostRunsListed
+            guard let count = asked.intValue, (1...most).contains(count) else {
+                throw Refusal("`limit` is a whole number from 1 to \(most).")
+            }
+            limit = count
+        }
+        let id = try automationID(of: entry)
+        let runs = await automations.runs(of: id).prefix(limit)
+        var points: [UUID: Int] = [:]
+        for item in app?.inbox.items ?? [] {
+            if let run = item.runID { points[run, default: 0] += item.planPoints.count }
+        }
+        let items = runs.map { run in
+            var fields = Self.outline(of: run)
+            fields["id"] = .string(run.id.uuidString.lowercased())
+            fields["plan_points"] = .number(Double(points[run.id] ?? 0))
+            return JSONValue.object(fields)
+        }
+        let json: JSONValue = ["automation": .string(entry.slug), "runs": .array(items)]
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: json))
+    }
+
+    /// What `automation_runs` and `automation_result` both tell of `run`: how it stands, when, and why it failed.
+    private static func outline(of run: AutomationRun) -> [String: JSONValue] {
+        var fields: [String: JSONValue] = [
             "status": .string(run.status.rawValue),
-            "started_at": .string(Self.time(run.startedAt)),
+            "started_at": .string(time(run.startedAt)),
         ]
-        if let finished = run.finishedAt { last["finished_at"] = .string(Self.time(finished)) }
-        if let summary = run.summary { last["summary"] = .string(summary) }
-        if let reason = run.reason { last["reason"] = .string(reason) }
+        if let finished = run.finishedAt { fields["finished_at"] = .string(time(finished)) }
+        if let summary = run.summary { fields["summary"] = .string(summary) }
+        if let reason = run.reason { fields["reason"] = .string(reason) }
+        return fields
+    }
+
+    /// What `automation_result` tells of `run`, the last one or the one asked for alike.
+    private func details(of run: AutomationRun, in automations: AutomationsStore) async -> [String: JSONValue] {
+        var fields = Self.outline(of: run)
         if !run.permissionDenials.isEmpty {
-            last["tools_refused"] = .array(run.permissionDenials.map(JSONValue.string))
+            fields["tools_refused"] = .array(run.permissionDenials.map(JSONValue.string))
         }
         if let text = await automations.result(of: run) {
-            last["result"] = .string(String(text.prefix(Self.resultLimit)))
-            if text.count > Self.resultLimit { last["result_cut"] = true }
+            fields["result"] = .string(String(text.prefix(Self.resultLimit)))
+            if text.count > Self.resultLimit { fields["result_cut"] = true }
         }
-        last.merge(planFields(of: run)) { _, new in new }
-        object["last_run"] = .object(last)
-        return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(object)))
+        fields.merge(planFields(of: run)) { _, new in new }
+        return fields
     }
 
     /// What `automation_result` tells of the plan `run` reported; nothing when it has none.
