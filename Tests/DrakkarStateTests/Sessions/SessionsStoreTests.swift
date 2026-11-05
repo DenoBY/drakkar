@@ -508,6 +508,31 @@ struct SessionsStoreTests {
         store.pause()
     }
 
+    @Test("A session asked for takes Favourites off the list, and the user's choice stays saved for the next launch")
+    func askedSessionKeepsFavouritesSaved() async {
+        let harness = SessionsHarness()
+        harness.sessions.summaries.withLock {
+            $0 = [summary("a", in: harness.folder("")), summary("b", in: harness.folder(""))]
+        }
+        let project = await harness.open()
+        let store = SessionsStore(project: project)
+        store.resume()
+        #expect(await eventually { store.listed?.rows.count == 2 })
+        store.toggleFavourite("b")
+        store.filter.favouritesOnly = true
+        #expect(await eventually { store.listed?.rows.map(\.id) == ["b"] })
+
+        project.showSession("a")
+        #expect(await eventually { store.selectedID == "a" })
+        #expect(!store.filter.favouritesOnly)
+        #expect(harness.store.snapshot().projectPreferences.first?.favouritesOnly == true)
+
+        store.filter.favouritesOnly = true
+        store.filter.favouritesOnly = false
+        #expect(harness.store.snapshot().projectPreferences.first?.favouritesOnly == false)
+        store.pause()
+    }
+
     @Test("A star toggles on a session id, marks its row and is kept with the app state with the toggle")
     func toggleFavourite() async {
         let harness = SessionsHarness()

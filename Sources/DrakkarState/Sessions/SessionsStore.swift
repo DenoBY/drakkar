@@ -18,10 +18,12 @@ package final class SessionsStore {
     package private(set) var liveSessions: [AgentPresence] = []
     /// False until the first list arrived.
     package private(set) var isLoaded = false
+    /// True while the filters give way to a session asked for: the user's choice of Favourites stays saved.
+    private var isShowingAskedSession = false
     package var filter = SessionFilter() {
         didSet {
             if filter != oldValue { renamingID = nil }
-            if filter.favouritesOnly != oldValue.favouritesOnly {
+            if filter.favouritesOnly != oldValue.favouritesOnly, !isShowingAskedSession {
                 let isOn = filter.favouritesOnly
                 project.updatePreferences { $0.favouritesOnly = isOn }
             }
@@ -134,7 +136,9 @@ package final class SessionsStore {
     private func takeSessionRequest() {
         guard let id = project.sessionToShow, let row = untimedRows().first(where: { $0.id == id }) else { return }
         project.sessionToShow = nil
+        isShowingAskedSession = true
         filter = filter.showing(row)
+        isShowingAskedSession = false
         if viewer != nil { closeViewer() }
         select(id)
         renamingID = nil
