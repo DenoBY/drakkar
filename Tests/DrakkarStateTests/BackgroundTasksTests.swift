@@ -96,6 +96,46 @@ struct BackgroundTasksTests {
         #expect(!agent.harness.store.isAnyAgentWorking)
     }
 
+    @Test("A Stop with a session cron waits for it, with no notice; it fires, and a Stop without it is one Finished")
+    func cronWaits() async throws {
+        let agent = try await agent()
+        try agent.post(Payload.prompt("Say bye at 22:59"))
+        try agent.post(Payload.stop("[]", crons: [("c1", "say bye")]))
+        #expect(agent.pane.status == .waiting(agents: 0, tasks: BackgroundTaskCounts(crons: 1)))
+        #expect(agent.pane.statusWord == "waiting · 1 cron")
+        #expect(agent.pane.displayStatus.isBusy)
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(agent.pane.statusWord == "waiting · 1 cron")
+        #expect(agent.posted.isEmpty)
+        #expect(agent.project.unseenEvent(of: agent.tab) == nil)
+
+        // Claude Code submits the cron's prompt as if typed; the one-shot cron is gone from the next list.
+        try agent.post(Payload.prompt("say bye"))
+        #expect(agent.pane.status == .working)
+        try agent.post(Payload.stop("[]"))
+        #expect(agent.pane.status == .done)
+        #expect(await eventually { agent.posted == ["Finished"] })
+    }
+
+    @Test("Crons count with the shells; a recurring one holds after each fire; the user's prompt keeps them")
+    func recurringCrons() async throws {
+        let agent = try await agent()
+        try agent.post(Payload.prompt("/loop 30m say hi"))
+        try agent.post(Payload.stop(Payload.shells(["b1"]), crons: [("c1", "say hi"), ("c2", "say bye")]))
+        #expect(agent.pane.statusWord == "waiting · 1 shell · 2 crons")
+        try agent.post(Payload.prompt("say hi"))
+        try agent.post(Payload.stop("[]", crons: [("c1", "say hi")]))
+        #expect(agent.pane.statusWord == "waiting · 1 cron")
+        #expect(agent.posted.isEmpty)
+        // The user's prompt leaves the cron due; the next list tells.
+        try agent.post(Payload.prompt("Anything new?"))
+        #expect(agent.pane.subagents.taskCounts == BackgroundTaskCounts(crons: 1))
+        try agent.post(Payload.stop("[]", crons: [("c1", "say hi")]))
+        #expect(agent.pane.statusWord == "waiting · 1 cron")
+        try agent.post(#"{"hook_event_name":"SessionEnd",\#(Payload.common),"reason":"other"}"#)
+        #expect(agent.pane.subagents.taskCounts.isEmpty)
+    }
+
     @Test("Subagents and tasks together: waiting · 1 agent · 1 shell; the subagent's end leaves waiting · 1 shell")
     func withSubagents() async throws {
         let agent = try await agent()
@@ -469,10 +509,10 @@ struct BackgroundTasksTests {
 
     @Test("The words count each kind; workspaces come last")
     func words() {
-        let tasks = BackgroundTaskCounts(shells: 2, monitors: 1, workflows: 1, others: 3)
+        let tasks = BackgroundTaskCounts(shells: 2, monitors: 1, workflows: 1, crons: 2, others: 3)
         #expect(
             AgentStatus.waiting(agents: 1, tasks: tasks, workspaces: 2).word
-                == "waiting · 1 agent · 2 shells · 1 monitor · 1 workflow · 3 tasks · 2 workspaces"
+                == "waiting · 1 agent · 2 shells · 1 monitor · 1 workflow · 2 crons · 3 tasks · 2 workspaces"
         )
         let shell = AgentStatus.waiting(agents: 0, tasks: BackgroundTaskCounts(shells: 1))
         #expect(shell.holding(workspaces: 1).word == "waiting · 1 shell · 1 workspace")
@@ -523,9 +563,14 @@ private enum Payload {
             + #""tool_response":{"taskId":"\#(id)",\#(limit)}}"#
     }
 
-    /// A `Stop` whose `background_tasks` is `tasks`, or has none.
-    static func stop(_ tasks: String?) -> String {
-        let list = tasks.map { #","background_tasks":\#($0),"session_crons":[]"# } ?? ""
+    /// A `Stop` whose `background_tasks` is `tasks`, or has none, with the session crons `crons` by id and
+    /// prompt.
+    static func stop(_ tasks: String?, crons: [(id: String, prompt: String)] = []) -> String {
+        let entries = crons.map {
+            #"{"id":"\#($0.id)","schedule":"*/30 * * * *","recurring":true,"prompt":"\#($0.prompt)"}"#
+        }
+        let cronList = "[" + entries.joined(separator: ",") + "]"
+        let list = tasks.map { #","background_tasks":\#($0),"session_crons":\#(cronList)"# } ?? ""
         return #"{"hook_event_name":"Stop",\#(common),"stop_hook_active":false,"#
             + #""last_assistant_message":"Checks are running."\#(list)}"#
     }

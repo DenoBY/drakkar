@@ -32,6 +32,7 @@ enum AgentStatusScenario {
             "Sources/DrakkarState/Tabs/PaneSubagents.swift",
             "Sources/DrakkarServices/Claude/Hooks/BackgroundTaskOwners.swift",
             "Sources/DrakkarServices/Claude/Hooks/ClaudeHookTranslator.swift",
+            "Sources/DrakkarCore/Hooks/BackgroundTasks.swift",
             "Sources/DrakkarServices/Process/ServerProbe.swift",
             "Sources/Drakkar/Debug/Scenarios/QuitBusyScenario.swift",
         ).adding(Scenarios.tabs, Scenarios.agentNotices),
@@ -42,7 +43,8 @@ enum AgentStatusScenario {
             + "listed — 1 agent ● waiting, no Finished; "
             + "the last one done, the agent stops with a background shell — 1 shell ● waiting, a blue ring, "
             + "no Finished; the shell done — one Finished that rings its tab in the strip and its row, not the Workspaces item, × keeps "
-            + "the rings, a click on the tab takes them off; a failure gives claude failed · rate limit, Go to tab takes its "
+            + "the rings, a click on the tab takes them off; tab 1 stops with a session cron due — 1 cron ● waiting, no "
+            + "Finished; the cron fires and the agent stops with none listed — done; a failure gives claude failed · rate limit, Go to tab takes its "
             + "rings off; the claude in sight asks to run cd <repo> && swift test — its header says needs you, "
             + "without the command; tab 1 fails on a server error out of sight and works again — its rings go by themselves; ⇧⌘[ "
             + "goes back to tab 1; tab 2 stops with only a dev server running in the background, a real process "
@@ -219,6 +221,33 @@ enum AgentStatusScenario {
             try requireDot(on: stripTab(first, of: project, in: window, s: s), .done, ringed: false, s: s)
         }
         await s.shot("finished-seen", of: window)
+
+        try await s.prepare("claude schedules a prompt for itself and stops with it listed (UserPromptSubmit, Stop)") {
+            send(.userPromptSubmit, prompt: "Say bye in a minute", from: agent, s: s)
+            send(.stop, running: [], tasks: [:], crons: ["c1": "say bye"], from: agent, s: s)
+        }
+        try await s.step("Look at the tab row while the cron is due") {
+        } expect: {
+            try tabRow(says: "1 cron", in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(
+                agent.status,
+                AgentStatus.waiting(agents: 0, tasks: BackgroundTaskCounts(crons: 1)),
+                "the agent's status"
+            )
+            let finished = s.ui.labels("claude finished", in: window)
+            try s.check(finished.isEmpty, "no Finished while the cron is due", got: "\(finished.count) notices")
+        }
+        await s.shot("waiting-cron", of: window)
+
+        try await s.prepare("The cron fires: its prompt, then a Stop with no cron listed (UserPromptSubmit, Stop)") {
+            send(.userPromptSubmit, prompt: "say bye", from: agent, s: s)
+            send(.stop, running: [], tasks: [:], crons: [:], from: agent, s: s)
+        }
+        try await s.step("Look at tab 1's status") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.done, "the agent's status")
+            try s.check(tabRowLabels("1 cron", in: window, s: s).isEmpty, "no cron in the tab row", got: "still there")
+        }
 
         try await s.prepare("The claude of tab 2 works, then fails on a rate limit (StopFailure)") {
             send(.userPromptSubmit, from: claudes[1], s: s)
@@ -520,6 +549,7 @@ enum AgentStatusScenario {
         running: Set<String>? = nil,
         tasks: [String: BackgroundTaskKind]? = nil,
         commands: [String: String]? = nil,
+        crons: [String: String]? = nil,
         prompt: String? = nil,
         startedTask: String? = nil,
         timeLimit: Duration? = nil,
@@ -540,7 +570,8 @@ enum AgentStatusScenario {
             startedTaskTimeLimit: timeLimit,
             backgroundAgents: running,
             backgroundTasks: tasks,
-            backgroundCommands: commands
+            backgroundCommands: commands,
+            sessionCrons: crons.map { $0.map { ClaudeHookEvent.SessionCron(id: $0.key, prompt: $0.value) } }
         )
         event.receivedAt = readAt
         s.app.store.handle(event)

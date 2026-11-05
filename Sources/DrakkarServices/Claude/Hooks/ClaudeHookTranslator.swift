@@ -22,6 +22,9 @@ extension AgentTimings {
 /// - A monitor is stopped once its time limit is up, and no hook tells of it: a monitor of a subagent that
 ///   is over wakes nobody, so no later list drops it. Its `PostToolUse` tells the limit, and the translator
 ///   gives the listed task its deadline.
+/// - `session_crons` lists the prompts the session scheduled for itself; they are the agent's own background
+///   work, listed with its tasks until a list without them. Claude Code submits a due one as if typed, with no
+///   `source`: a prompt of the main agent that is the text of one listed is its wake, not the user's.
 package struct ClaudeHookTranslator: Sendable {
     /// When a task with a time limit is over at the latest, and its session.
     private struct Deadline: Sendable {
@@ -36,6 +39,8 @@ package struct ClaudeHookTranslator: Sendable {
     private var deadlines: [String: Deadline] = [:]
     /// The background tasks the agent itself started since its last `Stop` or prompt, by session.
     private var startedInTurn: [String: Set<String>] = [:]
+    /// The session crons of the last list, by session.
+    private var crons: [String: [ClaudeHookEvent.SessionCron]] = [:]
 
     /// How long past its time limit a task still counts as running: Claude Code stops it, and wakes the agent
     /// with the notice, within seconds; that wake, when it comes, ends the wait the usual way.
@@ -70,6 +75,7 @@ package struct ClaudeHookTranslator: Sendable {
         monitors = monitors.filter { $0.value != session }
         deadlines = deadlines.filter { $0.value.session != session }
         startedInTurn[session] = nil
+        crons[session] = nil
     }
 
     /// Takes the task `event` says was started, and who started it.
@@ -85,6 +91,21 @@ package struct ClaudeHookTranslator: Sendable {
         if event.subagentID == nil, let task = event.startedTaskID {
             startedInTurn[event.sessionID, default: []].insert(task)
         }
+        // The main agent's end of turn lists them all, none when it has no list; a subagent's only when it has one.
+        if event.name == .stop, event.subagentID == nil {
+            crons[event.sessionID] = event.sessionCrons.flatMap { $0.isEmpty ? nil : $0 }
+        } else if event.name == .subagentStop, let list = event.sessionCrons {
+            crons[event.sessionID] = list.isEmpty ? nil : list
+        }
+    }
+
+    /// Whether `event` is a prompt that wakes the agent: one of Claude Code's, such as a background task's
+    /// result, or the main agent's session cron that came due.
+    private func isWake(_ event: ClaudeHookEvent) -> Bool {
+        guard event.name == .userPromptSubmit else { return false }
+        if event.isInjectedPrompt { return true }
+        guard event.subagentID == nil, let prompt = event.prompt else { return false }
+        return crons[event.sessionID]?.contains { $0.fired(as: prompt) } ?? false
     }
 
     /// Forgets what `event` ends: the session, the turn, a subagent's tasks.
@@ -97,7 +118,7 @@ package struct ClaudeHookTranslator: Sendable {
         where event.subagentID == nil && [.startup, .resume].contains(Self.startReason(event.source)):
             // A new process runs the session: the tasks of an earlier one ended with it.
             forget(session: session)
-        case .userPromptSubmit where event.subagentID == nil && !event.isInjectedPrompt:
+        case .userPromptSubmit where event.subagentID == nil && !isWake(event):
             startedInTurn[session] = nil
         case .stop where event.subagentID == nil, .stopFailure where event.subagentID == nil:
             startedInTurn[session] = nil
@@ -119,7 +140,7 @@ package struct ClaudeHookTranslator: Sendable {
         case .sessionEnd:
             return .sessionEnded(reason: Self.endReason(event.reason))
         case .userPromptSubmit:
-            return .promptSubmitted(by: event.isInjectedPrompt ? .wake : .user, title: event.sessionTitle)
+            return .promptSubmitted(by: isWake(event) ? .wake : .user, title: event.sessionTitle)
         case .preToolUse, .permissionRequest, .elicitation, .postToolUse, .postToolUseFailure, .elicitationResult:
             return Self.toolKind(of: event)
         case .stop:
@@ -171,7 +192,7 @@ package struct ClaudeHookTranslator: Sendable {
         owners.take(running: Set(listed.keys), session: session)
         monitors = monitors.filter { $0.value != session || listed[$0.key] != nil }
         deadlines = deadlines.filter { $0.value.session != session || listed[$0.key] != nil }
-        let tasks = listed.reduce(into: [String: RunningTask]()) { tasks, entry in
+        var tasks = listed.reduce(into: [String: RunningTask]()) { tasks, entry in
             let (id, kind) = entry
             tasks[id] = RunningTask(
                 kind: monitors[id] != nil ? .monitor : kind,
@@ -180,6 +201,7 @@ package struct ClaudeHookTranslator: Sendable {
                 deadline: deadlines[id]?.at
             )
         }
+        for cron in crons[session] ?? [] { tasks[Self.cronTaskPrefix + cron.id] = RunningTask(kind: .cron) }
         log(event, tasks: tasks)
         // A failed turn wakes nobody.
         let wakes = event.name == .stop && event.subagentID == nil && event.backgroundTasks != nil
@@ -191,8 +213,11 @@ package struct ClaudeHookTranslator: Sendable {
         )
     }
 
+    /// The start of the id of a session cron among the tasks, which keeps it apart from a task's own id.
+    private static let cronTaskPrefix = "cron:"
+
     /// Logs the `background_tasks` list of `event`: each entry's type, id, status and description, with the
-    /// owner and deadline of a running task; commands are never logged.
+    /// owner and deadline of a running task, then the session crons; commands and prompts are never logged.
     private func log(_ event: ClaudeHookEvent, tasks: [String: RunningTask]) {
         let entries = (event.backgroundEntries ?? []).map { entry in
             let id = entry.id ?? "?"
@@ -204,7 +229,8 @@ package struct ClaudeHookTranslator: Sendable {
                 entry.description ?? ""
             )
         }
-        let listed = entries.map(\.0).joined(separator: "; ")
+        let crons = tasks.keys.filter { $0.hasPrefix(Self.cronTaskPrefix) }.sorted()
+        let listed = (entries.map(\.0) + crons).joined(separator: "; ")
         let descriptions = entries.map(\.1).joined(separator: "; ")
         let source = event.subagentID.map { "subagent \($0)" } ?? "agent"
         Self.log.info(

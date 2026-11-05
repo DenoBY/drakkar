@@ -63,6 +63,9 @@ package struct ClaudeHookEvent: Sendable, Hashable {
     package var backgroundCommands: [String: String]?
     /// Every entry of that list, running or not, as the log shows it; `nil` when the event has none.
     package var backgroundEntries: [BackgroundTaskEntry]?
+    /// The prompts the session scheduled for itself (`CronCreate`, `ScheduleWakeup`, `/loop`) that are still
+    /// due, from `session_crons` of `Stop` and `SubagentStop`; `nil` when the event has no such list.
+    package var sessionCrons: [SessionCron]?
 
     package init(
         name: Name,
@@ -91,7 +94,8 @@ package struct ClaudeHookEvent: Sendable, Hashable {
         backgroundAgents: Set<String>? = nil,
         backgroundTasks: [String: BackgroundTaskKind]? = nil,
         backgroundCommands: [String: String]? = nil,
-        backgroundEntries: [BackgroundTaskEntry]? = nil
+        backgroundEntries: [BackgroundTaskEntry]? = nil,
+        sessionCrons: [SessionCron]? = nil
     ) {
         self.name = name
         self.sessionID = sessionID
@@ -120,6 +124,7 @@ package struct ClaudeHookEvent: Sendable, Hashable {
         self.backgroundTasks = backgroundTasks
         self.backgroundCommands = backgroundCommands
         self.backgroundEntries = backgroundEntries
+        self.sessionCrons = sessionCrons
     }
 
     /// Decodes the JSON a hook receives on stdin or as an HTTP body.
@@ -162,7 +167,8 @@ package struct ClaudeHookEvent: Sendable, Hashable {
             backgroundAgents: raw.backgroundAgents,
             backgroundTasks: raw.backgroundTasks,
             backgroundCommands: raw.backgroundCommands,
-            backgroundEntries: raw.backgroundEntries
+            backgroundEntries: raw.backgroundEntries,
+            sessionCrons: raw.sessionCrons
         )
     }
 
@@ -223,6 +229,8 @@ package struct ClaudeHookEvent: Sendable, Hashable {
         var backgroundCommands: [String: String]?
         /// Every entry of `background_tasks`; `nil` when it is absent.
         var backgroundEntries: [BackgroundTaskEntry]?
+        /// The entries of `session_crons` with an id; `nil` when it is absent.
+        var sessionCrons: [SessionCron]?
         /// `timeout_ms` and `persistent` of `tool_input`, as a `Monitor` call asks.
         private var askedTimeoutMs: Double?
         private var askedPersistent: Bool?
@@ -258,6 +266,23 @@ package struct ClaudeHookEvent: Sendable, Hashable {
             if var tasks = try? input.nestedUnkeyedContainer(forKey: AnyKey("background_tasks")) {
                 readBackgroundTasks(&tasks)
             }
+            if var crons = try? input.nestedUnkeyedContainer(forKey: AnyKey("session_crons")) {
+                sessionCrons = Self.crons(&crons)
+            }
+        }
+
+        /// The entries of a `session_crons` list that have an id.
+        private static func crons(_ list: inout UnkeyedDecodingContainer) -> [SessionCron] {
+            var crons: [SessionCron] = []
+            while !list.isAtEnd {
+                guard let entry = try? list.nestedContainer(keyedBy: AnyKey.self) else {
+                    _ = try? list.decode(Skipped.self)
+                    continue
+                }
+                guard let id = entry.lenient(String.self, "id") else { continue }
+                crons.append(SessionCron(id: id, prompt: entry.lenient(String.self, "prompt")))
+            }
+            return crons
         }
 
         /// How long a `Monitor` call's task runs before Claude Code stops it: the `timeoutMs` Claude Code took,
@@ -372,6 +397,28 @@ package struct ClaudeHookEvent: Sendable, Hashable {
 }
 
 extension ClaudeHookEvent {
+    /// A prompt a session scheduled for itself, once or recurring, as `session_crons` lists it: Claude Code
+    /// submits the prompt when it is due, as if typed, and drops a one-shot one once it fired.
+    package struct SessionCron: Sendable, Hashable {
+        package var id: String
+        /// The prompt, cut to its first 1000 characters and a `… [+N chars]` note when longer.
+        package var prompt: String?
+
+        package init(id: String, prompt: String? = nil) {
+            self.id = id
+            self.prompt = prompt
+        }
+
+        /// Whether `submitted`, the text of a prompt, is this one fired.
+        package func fired(as submitted: String) -> Bool {
+            guard let prompt else { return false }
+            guard let cut = prompt.range(of: #"… \[\+\d+ chars\]$"#, options: .regularExpression) else {
+                return submitted == prompt
+            }
+            return submitted.hasPrefix(prompt[..<cut.lowerBound])
+        }
+    }
+
     /// An entry of `background_tasks` as listed, for the log; its command is not kept.
     package struct BackgroundTaskEntry: Sendable, Hashable {
         package var id: String?
