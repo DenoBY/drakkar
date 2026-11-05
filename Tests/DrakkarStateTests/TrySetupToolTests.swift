@@ -212,6 +212,7 @@ struct TrySetupToolTests {
         )
 
         let own = await fixture.trial(["project": "web"])
+        #expect(!own.isError, "\(own.text)")
         #expect(try json(own)["projects"]?.arrayValue?.map { $0["project"] } == ["web"])
     }
 
