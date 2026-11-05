@@ -25,14 +25,14 @@ extension FlowsPage {
         }
     }
 
-    /// Everything a waiting line runs, whole, every line of it: what Allow approves.
+    /// Everything a waiting line runs, whole, every line of it, as one row in Added: what Allow approves.
     ///
     /// A skill's executable files and load commands, or the command or hook; never its About.
-    package static func allowText(of line: FlowLine, loading: any FlowLoadCommands) -> String {
-        runsText(of: line, loading: loading) ?? command(of: line) ?? editorText(of: line)
+    package static func allowRows(of line: FlowLine, loading: any FlowLoadCommands) -> [AllowRow] {
+        [AllowRow(runsText(of: line, loading: loading) ?? command(of: line) ?? editorText(of: line), in: .added)]
     }
 
-    /// When a waiting line runs and for how long, under ``allowText(of:loading:)``: `Runs before finishing a
+    /// When a waiting line runs and for how long, under ``allowRows(of:loading:)``: `Runs before finishing a
     /// reply · up to 600 s`; `nil` for a skill or rule, which run as the agent loads them.
     package static func allowWhen(of line: FlowLine, in flow: Flow, dialect: any FlowDialect) -> String? {
         switch line.kind {
@@ -51,20 +51,28 @@ extension FlowsPage {
             : "The update changed what it runs. It loads after you allow it:"
     }
 
-    /// What the yellow box of a plugin waiting for Allow shows it runs, one thing a line.
+    /// What the yellow box of a plugin waiting for Allow shows it runs, one thing a row.
     ///
-    /// Such as `PostToolUse · Edit|Write → ./lint.sh` or `bin/lint`; for an update, only what the
-    /// copy allowed before (`before`) did not run, and `isNew` then. All it runs when nothing is
-    /// new, a script changed in place.
+    /// Such as `PostToolUse · Edit|Write → ./lint.sh` or `bin/lint`. All a plugin loaded for the first time runs, in
+    /// Added; for an update, only what the copy allowed before (`before`) did not run, in Added. All it runs without
+    /// groups when the difference can't be named: nothing is new, as for a script changed in place, or the copy
+    /// before is not read.
+    ///
+    /// - Parameters:
+    ///   - contents: What the plugin waiting holds.
+    ///   - before: What the copy allowed before holds; `nil` until it is read, and for a plugin not loaded before.
+    ///   - isUpdate: Whether a copy was allowed before.
+    /// - Returns: The rows.
     package static func pluginRuns(
         _ contents: FlowPluginContents,
-        before: FlowPluginContents?
-    ) -> (runs: String, isNew: Bool) {
+        before: FlowPluginContents?,
+        isUpdate: Bool
+    ) -> [AllowRow] {
         let all = runLines(of: contents)
-        guard let before else { return (all.joined(separator: "\n"), false) }
+        guard let before else { return all.map { AllowRow($0, in: isUpdate ? nil : .added) } }
         let old = Set(runLines(of: before))
         let new = all.filter { !old.contains($0) }
-        return new.isEmpty ? (all.joined(separator: "\n"), false) : (new.joined(separator: "\n"), true)
+        return new.isEmpty ? all.map { AllowRow($0) } : new.map { AllowRow($0, in: .added) }
     }
 
     private static func runLines(of contents: FlowPluginContents) -> [String] {

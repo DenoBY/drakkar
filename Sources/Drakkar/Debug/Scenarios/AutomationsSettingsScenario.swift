@@ -8,7 +8,7 @@ import Foundation
 /// Settings › Automations on the real background program with the fake agent: + Add, a name that can't be saved and
 /// one that can, the tick, Run now with its live output and Stop all, a finished run in Runs; the tree: New file with
 /// a taken name, a file in a folder shown alone, a folder that collapses with the file still shown, the arrows and ↵,
-/// Run now from a row's menu with the file still shown, a skill's form and its file; a field of General; a file changed from outside waits for Allow with its tick inactive; the prompt in
+/// Run now from a row's menu with the file still shown, a skill's form and its file; a field of General; a file changed from outside waits for Allow with its tick inactive, the yellow block in groups Added, Removed and Changed; the prompt in
 /// Split, Preview and Editor; a long prompt of wrapped lines keeps still as it scrolls; the mode; the servers asked
 /// only on entering Tools; Built-in in Tools: the commands the agent listed, × and the Commands box; Delete and its
 /// Undo; with a project open, a run's report opens in the Inbox or Archive, a
@@ -42,6 +42,8 @@ enum AutomationsSettingsScenario {
             "Sources/DrakkarUI/Settings/SettingsAutomationsActions.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationTree.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationPane.swift",
+            "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
+            "Sources/DrakkarState/App/AllowRow.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationGeneral.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationFiles.swift",
             "Sources/DrakkarUI/Settings/SettingsTreeNameRow.swift",
@@ -573,12 +575,33 @@ enum AutomationsSettingsScenario {
 
     private static func waitForAllow(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
         let automations = s.app.store.automations
-        try await s.step("Another program changes PROMPT.md", within: .seconds(30)) {
+        let settingsFile = folder.appending(path: Automation.fileName)
+        // The tools an edit from outside gives: `tools` of automation.json changed with `change`.
+        func changeTools(_ change: (inout [String]) -> Void) throws {
+            var automation = try Automation.parse(try Data(contentsOf: settingsFile))
+            change(&automation.tools)
+            try automation.encoded().write(to: settingsFile)
+        }
+        // The groups of the yellow block and the rows under them, read under its Allow, and nothing else there.
+        func requireAllowRows(_ rows: [String]) throws(ScenarioCheckFailure) {
+            let shown = s.ui.texts(after: "Allow", count: rows.count + 1, in: settings)
+            try ScenarioCheckFailure.requireEqual(Array(shown.prefix(rows.count)), rows, "the yellow block")
+            try s.check(
+                shown.count == rows.count || !["Added", "Removed", "Changed"].contains(shown[rows.count]),
+                "no other group",
+                got: shown.joined(separator: " | ")
+            )
+        }
+        try await s.step(
+            "Another program changes PROMPT.md and gives the commands git log and git show and Web search",
+            within: .seconds(30)
+        ) {
             try changedPrompt.write(
                 to: folder.appending(path: "PROMPT.md"),
                 atomically: true,
                 encoding: .utf8
             )
+            try changeTools { $0 += ["bash(git log)", "bash(git show)", AutomationToolName.webSearchName] }
         } expect: {
             let entry = try row(of: automations, s: s)
             try s.check(entry.allowRequest != nil, "it waits for Allow", got: "\(entry.status)")
@@ -588,6 +611,9 @@ enum AutomationsSettingsScenario {
             let run = try s.ui.accessibleButton("Run now", in: settings)
             try s.check(!run.isEnabled, "Run now inactive", got: "active")
             _ = try s.ui.accessibleButton("Allow", in: settings)
+            try requireAllowRows([
+                "Added", "Commands: only git log, git show", "Web search", "Changed", "PROMPT.md", Automation.fileName,
+            ])
         }
         await s.shot("waiting", of: settings)
 
@@ -614,6 +640,24 @@ enum AutomationsSettingsScenario {
             try s.check(s.ui.accessibleButtons("Allow", in: settings).isEmpty, "no Allow left", got: "an Allow")
             try s.check(try tick(in: settings, s: s).isEnabled, "the tick active", got: "inactive")
             _ = try s.notice("\(name) allowed", in: settings)
+        }
+
+        try await s.step("Another program takes Web search away", within: .seconds(30)) {
+            try changeTools { $0.removeAll { $0 == AutomationToolName.webSearchName } }
+        } expect: {
+            let entry = try row(of: automations, s: s)
+            try s.check(entry.allowRequest != nil, "it waits for Allow", got: "\(entry.status)")
+            _ = try s.ui.accessibleButton("Allow", in: settings)
+            try requireAllowRows(["Removed", "Web search", "Changed", Automation.fileName])
+        }
+        await s.shot("waiting-removed", of: settings)
+
+        try await s.step("Click Allow for the tool taken away") {
+            try s.user.press(try s.ui.accessibleButton("Allow", in: settings))
+        } expect: {
+            let entry = try row(of: automations, s: s)
+            try s.check(entry.isRunnable, "allowed", got: "\(entry.status)")
+            try s.check(s.ui.accessibleButtons("Allow", in: settings).isEmpty, "no Allow left", got: "an Allow")
         }
     }
 

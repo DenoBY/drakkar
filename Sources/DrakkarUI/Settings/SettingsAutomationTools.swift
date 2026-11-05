@@ -139,17 +139,17 @@ struct AutomationToolsTab: View {
 
     private struct BuiltInTool {
         var name: String
-        var title: String
         var about: String
         var hint: String?
+
+        var title: String { AutomationsPage.builtInTitle(name) ?? name }
     }
 
     private static let builtInTools = [
-        BuiltInTool(name: AutomationToolName.webSearchName, title: "Web search", about: "Search the web"),
-        BuiltInTool(name: AutomationToolName.webFetchName, title: "Web fetch", about: "Read a page by its address"),
+        BuiltInTool(name: AutomationToolName.webSearchName, about: "Search the web"),
+        BuiltInTool(name: AutomationToolName.webFetchName, about: "Read a page by its address"),
         BuiltInTool(
             name: AutomationToolName.subagentsName,
-            title: "Subagents",
             about: "Hand parts of the work to helper agents",
             hint: "They get the same tools as this automation."
         ),

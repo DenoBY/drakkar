@@ -92,21 +92,50 @@ struct ConnectionsPageTests {
         #expect(ConnectionsPage.allowHead(of: changed) == "This config changed outside Drakkar. \(then)")
     }
 
-    @Test("The Allow box lists all a config runs and sends, marking what was not allowed")
+    @Test("The Allow box shows only what changed: a new value in Added, a secret gone in Removed")
     func allowRows() {
         let was = Connection(
             name: "logs",
-            kind: .mcpStdio(MCPStdioServer(command: "npx", args: ["logs"], env: ["T": "${T}"]))
+            kind: .mcpStdio(MCPStdioServer(command: "npx", args: ["logs"], env: ["T": "${T}", "U": "${U}"]))
         )
         let now = Connection(
             name: "logs",
             kind: .mcpStdio(MCPStdioServer(command: "npx", args: ["logs@2"], env: ["T": "${T}"]))
         )
         let rows = ConnectionsPage.allowRows(of: ConnectionEntry(name: "logs", current: now, allowed: was))
-        #expect(rows.map(\.text) == ["command npx logs@2", "secret T"])
-        #expect(rows.map(\.isNew) == [true, false])
+        #expect(rows == [.init("command npx logs@2", in: .added), .init("secret U", in: .removed)])
         let added = ConnectionsPage.allowRows(of: ConnectionEntry(name: "logs", current: now, allowed: nil))
-        #expect(added.map(\.isNew) == [true, true])
+        #expect(added == [.init("command npx logs@2", in: .added), .init("secret T", in: .added)])
+    }
+
+    @Test("A connection removed outside Drakkar shows all it ran in Removed")
+    func allowRowsRemoved() {
+        let was = Connection(name: "chats", kind: .mcpHTTP(MCPHTTPServer(url: "https://chats/mcp")))
+        let ssh = Connection(name: "prod", kind: .ssh(SSHServer(host: "logs.example.com", user: "deploy", key: .stored)))
+        #expect(
+            ConnectionsPage.allowRows(of: ConnectionEntry(name: "chats", current: nil, allowed: was))
+                == [.init("url https://chats/mcp", in: .removed)]
+        )
+        #expect(
+            ConnectionsPage.allowRows(of: ConnectionEntry(name: "prod", current: nil, allowed: ssh))
+                == [.init("server deploy@logs.example.com", in: .removed), .init("tool prod.exec", in: .removed)]
+        )
+    }
+
+    @Test("Only env changed, which the box does not list: all the config runs, without groups")
+    func allowRowsEnvOnly() {
+        let was = Connection(
+            name: "logs",
+            kind: .mcpStdio(MCPStdioServer(command: "npx", args: ["logs"], env: ["T": "${T}"]))
+        )
+        let now = Connection(
+            name: "logs",
+            kind: .mcpStdio(MCPStdioServer(command: "npx", args: ["logs"], env: ["T": "${T}", "MODE": "debug"]))
+        )
+        #expect(
+            ConnectionsPage.allowRows(of: ConnectionEntry(name: "logs", current: now, allowed: was))
+                == [.init("command npx logs"), .init("secret T")]
+        )
     }
 
     @Test("Add connection reads the JSON: reason, taken name, servers and their secrets")

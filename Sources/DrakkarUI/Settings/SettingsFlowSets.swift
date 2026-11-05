@@ -90,11 +90,9 @@ struct FlowPluginPane: View {
                 isReadOnly: true
             )
             if let plugin = waitingPlugin {
-                let runs = FlowsPage.pluginRuns(plugin.contents, before: before)
                 FlowAllowBox(
                     head: FlowsPage.pluginAllowHead(plugin),
-                    runs: runs.runs,
-                    when: runs.isNew ? "new since the last version" : nil
+                    rows: FlowsPage.pluginRuns(plugin.contents, before: before, isUpdate: plugin.loadedFolder != nil)
                 ) {
                     ui.allowPlugin(plugin, line: line.id, in: flow.slug)
                 }

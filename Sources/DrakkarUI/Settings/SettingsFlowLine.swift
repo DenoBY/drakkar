@@ -158,21 +158,16 @@ struct FlowPaneHead: View {
     }
 }
 
-/// The yellow box of a flow item waiting for Allow: what changed, all it runs, when, and Allow.
+/// The yellow box of a flow item waiting for Allow: what changed, what it runs in its groups, when, and Allow.
 struct FlowAllowBox: View {
     var head: String
-    var runs: String
+    var rows: [AllowRow]
     var when: String?
     var allow: () -> Void
-    @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
         SettingsAllowBox(head: head, allow: allow) {
-            Text(runs)
-                .font(fonts.mono)
-                .foregroundStyle(Theme.Color.textPrimary.color)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+            AllowBoxRows(rows: rows)
             if let when { AllowBoxCaption(text: when) }
         }
         .padding(FlowsSettingsMetrics.allowMargins)
@@ -378,7 +373,7 @@ private struct FlowLineAllowBox: View {
     var body: some View {
         FlowAllowBox(
             head: FlowsPage.allowHead(flows.waitReason(of: line.id, in: flow.slug), dialect: flows.dialect),
-            runs: FlowsPage.allowText(of: line, loading: flows.loading),
+            rows: FlowsPage.allowRows(of: line, loading: flows.loading),
             when: FlowsPage.allowWhen(of: line, in: flow, dialect: flows.dialect)
         ) { ui.allow(line, in: flow.slug) }
     }
