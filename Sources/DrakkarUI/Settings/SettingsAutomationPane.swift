@@ -56,8 +56,8 @@ struct AutomationPane: View {
     }
 }
 
-/// The yellow block: what changed, then all that will run, in full, under `Allow` rather than beside it, where long
-/// paths would wrap; what is new has its mark.
+/// The yellow block: what differs from the version last allowed, under `Allow` rather than beside it, where long paths
+/// would wrap; what is new has its mark.
 struct AutomationAllowBox: View {
     var request: AutomationAllowRequest
     /// The agent that saved what waits; `nil` when anything else changed it.
@@ -73,18 +73,15 @@ struct AutomationAllowBox: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 AllowButton(title: "Allow", action: allow)
             }
-            ForEach(request.runs, id: \.self) { run in
+            ForEach(AutomationsPage.allowRows(request), id: \.self) { row in
                 HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s6) {
-                    Text("\(AutomationsPage.runLabel(run.item.kind)) \(AutomationsPage.runValue(run.item))")
+                    Text(row.text)
                         .font(fonts.mono)
                         .foregroundStyle(Theme.Color.textPrimary.color)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
-                    if run.isNew { chip }
+                    if row.isNew { chip }
                 }
-            }
-            if let changes = AutomationsPage.allowChanges(request) {
-                AllowBoxCaption(text: changes)
             }
             if let author {
                 AllowBoxCaption(text: AutomationsPage.authorLine(author, now: .now))

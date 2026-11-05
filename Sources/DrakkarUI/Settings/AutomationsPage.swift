@@ -525,19 +525,6 @@ package enum AutomationsPage {
         }
     }
 
-    /// The muted line of the yellow block: which files differ from the version last allowed.
-    static func allowChanges(_ request: AutomationAllowRequest) -> String? {
-        guard !request.isNewAutomation, !request.changes.isEmpty else { return nil }
-        let words = request.changes.map { change -> String in
-            switch change.kind {
-            case .added: "\(change.path) (new)"
-            case .changed: change.path
-            case .removed: "\(change.path) (removed)"
-            }
-        }
-        return "Changed: \(words.joined(separator: ", "))"
-    }
-
     // MARK: - Names
 
     /// True when `left` goes before `right`, numbers by their value and without case, as a person sorts names.
