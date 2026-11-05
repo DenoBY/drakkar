@@ -165,5 +165,42 @@ struct ClaudeHeadlessStreamTests {
         #expect(AgentHeadlessTool(name: "logs") == nil)
         #expect(AgentHeadlessTool(name: ".x") == nil)
         #expect(AgentHeadlessTool(name: "x.") == nil)
+        #expect(AgentHeadlessTool(name: "bash(git log)") == .command("git log"))
+        #expect(AgentHeadlessTool(name: "bash(git.log)") == .command("git.log"))
+        #expect(AgentHeadlessTool(name: "web-search") == .webSearch)
+        #expect(AgentHeadlessTool(name: "web-fetch") == .webFetch)
+        #expect(AgentHeadlessTool(name: "subagents") == .subagents)
+        #expect(AgentHeadlessTool(name: "web.search") == .mcp(server: "web", tool: "search"))
+        for name in ["bash()", "bash( git log)", "bash(git log; rm x)", "bash(git log\ntouch x)", "bash(git *)"] {
+            #expect(AgentHeadlessTool(name: name) == nil, "\(name)")
+        }
+        #expect(AgentHeadlessTool(name: "websearch") == nil)
+        let tools: [AgentHeadlessTool] = [
+            .shell, .command("git log"), .webSearch, .webFetch, .subagents, .mcp(server: "a", tool: "b.c"),
+        ]
+        for tool in tools {
+            #expect(AgentHeadlessTool(name: tool.name) == tool)
+        }
+    }
+
+    @Test("Claude's own tools come back by an automation's names: a refused command is bash, Agent is subagents")
+    func neutralNames() {
+        let calls =
+            #"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Agent","input":{}},"#
+            + #"{"type":"tool_use","name":"WebSearch","input":{}},{"type":"tool_use","name":"WebFetch","input":{}}]}}"#
+        var parser = ClaudeStreamParser()
+        #expect(
+            parser.consume(Data((calls + "\n").utf8)) == [
+                .toolUse(name: "subagents", detail: nil),
+                .toolUse(name: "web-search", detail: nil),
+                .toolUse(name: "web-fetch", detail: nil),
+            ]
+        )
+        let denials = ["Bash", "WebFetch", "WebSearch", "Agent"].map { #"{"tool_name":"\#($0)"}"# }
+        let result = parse([
+            #"{"type":"result","subtype":"success","is_error":false,"result":"","permission_denials":["#
+                + denials.joined(separator: ",") + "]}"
+        ])
+        #expect(result.permissionDenials == ["bash", "web-fetch", "web-search", "subagents"])
     }
 }

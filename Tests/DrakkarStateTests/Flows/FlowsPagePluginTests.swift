@@ -185,19 +185,24 @@ struct FlowsPagePluginTests {
         #expect(entries.map(\.detail) == ["Writing commits", "", "Linting", "after Edit, Write: ./lint.sh"])
     }
 
-    @Test("The Allow box of an update shows only what the copy before did not run; else all it runs")
+    @Test("The Allow box of an update shows in Added only what the copy before did not run; else all it runs")
     func pluginRuns() {
         let lint = FlowPluginHook(event: "PostToolUse", matcher: "Edit|Write", handler: "./lint.sh")
         let start = FlowPluginHook(event: "SessionStart", matcher: "", handler: "./hello.sh")
         let before = FlowPluginContents(name: "team", hooks: [start])
         let after = FlowPluginContents(name: "team", hooks: [start, lint], programs: ["bin/tool"])
-        let update = FlowsPage.pluginRuns(after, before: before)
-        #expect(update.runs == "PostToolUse · Edit|Write → ./lint.sh\nbin/tool")
-        #expect(update.isNew)
-        let first = FlowsPage.pluginRuns(after, before: nil)
-        #expect(first.runs == "SessionStart → ./hello.sh\nPostToolUse · Edit|Write → ./lint.sh\nbin/tool")
-        #expect(!first.isNew)
-        // A script changed in place adds no line: all of it shows.
-        #expect(FlowsPage.pluginRuns(before, before: before) == ("SessionStart → ./hello.sh", false))
+        #expect(
+            FlowsPage.pluginRuns(after, before: before, isUpdate: true)
+                == [AllowRow("PostToolUse · Edit|Write → ./lint.sh", in: .added), AllowRow("bin/tool", in: .added)]
+        )
+        let all = ["SessionStart → ./hello.sh", "PostToolUse · Edit|Write → ./lint.sh", "bin/tool"]
+        // Loaded for the first time: all it runs is new.
+        #expect(FlowsPage.pluginRuns(after, before: nil, isUpdate: false) == all.map { AllowRow($0, in: .added) })
+        // An update whose copy before is not read yet can't name the difference.
+        #expect(FlowsPage.pluginRuns(after, before: nil, isUpdate: true) == all.map { AllowRow($0) })
+        // A script changed in place adds no line: all of it shows, without groups.
+        #expect(
+            FlowsPage.pluginRuns(before, before: before, isUpdate: true) == [AllowRow("SessionStart → ./hello.sh")]
+        )
     }
 }

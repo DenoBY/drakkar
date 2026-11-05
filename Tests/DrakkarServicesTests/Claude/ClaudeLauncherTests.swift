@@ -104,6 +104,32 @@ struct ClaudeLauncherTests {
         #expect(launch.environment["GITHUB_TOKEN"] == nil)
     }
 
+    @Test("A session of an automation has the run's own tools: Bash once for its commands, and no rule for them")
+    func automationSessionTools() throws {
+        let files = AgentSessionFiles(mcpConfig: URL(filePath: "/Users/dev/session/mcp.json"), plugin: nil)
+        let place = AgentLaunchPlace(
+            directory: directory,
+            profile: .automationSession(
+                tools: [.command("git log"), .command("git show"), .webSearch, .webFetch, .subagents],
+                files: files,
+                model: nil
+            )
+        )
+        let url = try #require(URL(string: "http://127.0.0.1:50000/hook"))
+        let launcher = ClaudeLauncher(
+            endpoint: HookEndpoint(url: url, token: "t0k"),
+            settingsFile: settingsFile,
+            cleanSettingsFile: URL(filePath: "/Users/dev/claude-hooks-clean.json"),
+            environment: [:]
+        )
+        let arguments = try launcher.launch(.resume(sessionID: "abc"), program: claude, agentID: "p", in: place)
+            .arguments
+        let tools = try #require(arguments.firstIndex(of: "--tools")).advanced(by: 1)
+        #expect(arguments[tools] == "Read,Edit,Write,Skill,Bash,WebSearch,WebFetch,Agent")
+        #expect(!arguments.contains("--allowedTools"))
+        #expect(!arguments.contains { $0.contains("git log") })
+    }
+
     @Test("Manual goes to claude as default, each other mode under its own name")
     func permissionModes() throws {
         let url = try #require(URL(string: "http://127.0.0.1:50000/hook"))

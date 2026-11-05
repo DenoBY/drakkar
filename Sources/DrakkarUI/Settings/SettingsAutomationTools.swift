@@ -39,7 +39,49 @@ private struct AutomationToolBox: View {
     }
 }
 
-/// The Tools tab: everything is off until turned on; `drakkar.start_task` over the connections' tools.
+/// A command of the Commands list, with the × that takes it out.
+private struct AutomationCommandChip: View {
+    var command: String
+    var remove: () -> Void
+    @Environment(\.settingsFonts) private var fonts
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: AutomationsMetrics.commandChipGap) {
+            Text(command)
+                .font(fonts.monoSmall)
+                .foregroundStyle(Theme.Color.textBody.color)
+                .lineLimit(1)
+            Button(action: remove) {
+                SettingsIcon(data: Icon.close.pathData)
+                    .icon(
+                        size: AutomationsMetrics.commandRemoveIcon,
+                        color: (isHovered ? Theme.Color.textPrimary : Theme.Color.textMuted).color,
+                        lineWidth: Icon.close.strokeWidth
+                    )
+                    .frame(width: AutomationsMetrics.commandRemove, height: AutomationsMetrics.commandRemove)
+                    .background(
+                        RoundedRectangle(cornerRadius: AutomationsMetrics.commandRemoveRadius)
+                            .fill(isHovered ? Theme.Color.surfaceSelected.color : .clear)
+                    )
+                    .contentShape(Rectangle())
+            }
+            .settingsButtonStyle()
+            .onHover { isHovered = $0 }
+            .accessibilityLabel("Remove \(command)")
+        }
+        .padding(.leading, AutomationsMetrics.commandChipLeading)
+        .padding(.trailing, AutomationsMetrics.commandChipTrailing)
+        .frame(height: AutomationsMetrics.commandChipHeight)
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.xs)
+                .strokeBorder(Theme.Color.borderControl.color)
+        )
+    }
+}
+
+/// The Tools tab: everything is off until turned on; the agent's own tools, then `drakkar.start_task`, then the
+/// connections' tools.
 struct AutomationToolsTab: View {
     var model: SettingsModel
     var ui: AutomationsPageUI
@@ -67,7 +109,11 @@ struct AutomationToolsTab: View {
         let groups = groups
         if connections.snapshot.entries.isEmpty, groups.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                drakkarGroup.padding(AutomationsMetrics.toolsInsets)
+                VStack(alignment: .leading, spacing: DesignTokens.Space.s10) {
+                    builtInGroup
+                    drakkarGroup
+                }
+                .padding(AutomationsMetrics.toolsInsets)
                 noConnections
             }
         } else {
@@ -79,6 +125,7 @@ struct AutomationToolsTab: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     SettingsButton(title: "Add connection…") { model.openAddConnection() }
                 }
+                builtInGroup
                 drakkarGroup
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(groups, id: \.name) { group($0) }
@@ -86,6 +133,110 @@ struct AutomationToolsTab: View {
             }
             .padding(AutomationsMetrics.toolsInsets)
         }
+    }
+
+    // MARK: - Built-in
+
+    private struct BuiltInTool {
+        var name: String
+        var about: String
+        var hint: String?
+
+        var title: String { AutomationsPage.builtInTitle(name) ?? name }
+    }
+
+    private static let builtInTools = [
+        BuiltInTool(name: AutomationToolName.webSearchName, about: "Search the web"),
+        BuiltInTool(name: AutomationToolName.webFetchName, about: "Read a page by its address"),
+        BuiltInTool(
+            name: AutomationToolName.subagentsName,
+            about: "Hand parts of the work to helper agents",
+            hint: "They get the same tools as this automation."
+        ),
+    ]
+
+    private var builtInGroup: some View {
+        let count = AutomationsPage.builtInCount(in: automation.tools)
+        let total = AutomationsPage.builtInRowCount
+        let mark: AutomationToolBox.Mark = count == 0 ? .off : count == total ? .on : .mixed
+        return VStack(alignment: .leading, spacing: 0) {
+            groupRow(name: "Built-in", mark: mark, count: "\(count) of \(total)", failed: false) {
+                change { AutomationsPage.togglingBuiltIn(in: $0) }
+            }
+            commandsRow(AutomationsPage.commands(in: automation.tools))
+            ForEach(Self.builtInTools, id: \.name) { tool in
+                toolRow(
+                    name: tool.name,
+                    title: tool.title,
+                    about: tool.about,
+                    isOn: automation.tools.contains(tool.name),
+                    isWord: true
+                )
+                if let hint = tool.hint { self.hint(hint) }
+            }
+        }
+    }
+
+    /// Commands: its box is on or off, and the words beside it say how much is on.
+    @ViewBuilder private func commandsRow(_ commands: AutomationCommands) -> some View {
+        HStack(alignment: .top, spacing: DesignTokens.Space.s8) {
+            Button {
+                change { AutomationsPage.togglingCommands(in: $0) }
+            } label: {
+                HStack(spacing: DesignTokens.Space.s8) {
+                    AutomationToolBox(mark: commands == .off ? .off : .on)
+                    Text("Commands")
+                        .font(fonts.field)
+                        .foregroundStyle(Theme.Color.textBody.color)
+                        .frame(width: AutomationsMetrics.toolNameWidth, alignment: .leading)
+                }
+                .frame(height: AutomationsMetrics.toolRowHeight)
+                .contentShape(Rectangle())
+            }
+            .settingsButtonStyle()
+            .accessibilityLabel("Commands")
+            .accessibilityAddTraits(.isToggle)
+            .accessibilityValue(commands == .off ? "off" : "on")
+            switch commands {
+            case .off:
+                commandsWords("Run commands on this Mac", color: Theme.Color.textMuted)
+            case .any:
+                commandsWords("Any command on this Mac", color: Theme.Color.textBody)
+            case .only(let list):
+                WrappingStack(spacing: DesignTokens.Space.s4, rowSpacing: AutomationsMetrics.commandChipsRowGap) {
+                    Text("Only:")
+                        .font(fonts.small)
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .padding(.trailing, AutomationsMetrics.commandOnlyGap)
+                    ForEach(list, id: \.self) { command in
+                        AutomationCommandChip(command: command) {
+                            change { AutomationsPage.removing(command: command, from: $0) }
+                        }
+                    }
+                }
+                .padding(.vertical, AutomationsMetrics.commandChipsTop)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.leading, AutomationsMetrics.toolIndent)
+        switch commands {
+        case .off: EmptyView()
+        case .any: hint("Runs anything you can run on this Mac, outside its folders too.")
+        case .only:
+            hint(
+                "Read-only commands like ls, cat and grep also run, only inside this automation’s folders and its "
+                    + "project."
+            )
+        }
+    }
+
+    private func commandsWords(_ words: String, color: RGBA) -> some View {
+        Text(words)
+            .font(fonts.small)
+            .foregroundStyle(color.color)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(maxWidth: .infinity, minHeight: AutomationsMetrics.toolRowHeight, alignment: .leading)
     }
 
     // MARK: - Drakkar
@@ -96,19 +247,21 @@ struct AutomationToolsTab: View {
             groupRow(name: "Drakkar", mark: isOn ? .on : .off, count: "\(isOn ? 1 : 0) of 1", failed: false) {
                 toggle([Self.startTask])
             }
-            toolRow(
-                AutomationToolGroup.Tool(name: Self.startTask, about: "Start a task in its own workspace"),
-                isOn: isOn
-            )
-            Text(startTaskHint)
-                .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
-                .foregroundStyle(Theme.Color.textMuted.color)
-                .lineSpacing(AutomationsMetrics.hintLineGap)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, AutomationsMetrics.toolHintIndent)
-                .padding(.top, DesignTokens.Space.s2)
-                .padding(.bottom, DesignTokens.Space.s4)
+            toolRow(name: Self.startTask, about: "Start a task in its own workspace", isOn: isOn)
+            hint(startTaskHint)
         }
+    }
+
+    /// A muted line under a tool's row.
+    private func hint(_ text: String) -> some View {
+        Text(text)
+            .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .lineSpacing(AutomationsMetrics.hintLineGap)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, AutomationsMetrics.toolHintIndent)
+            .padding(.top, DesignTokens.Space.s2)
+            .padding(.bottom, DesignTokens.Space.s4)
     }
 
     private var startTaskHint: String {
@@ -130,7 +283,7 @@ struct AutomationToolsTab: View {
             toggle(names)
         }
         ForEach(group.tools, id: \.name) { tool in
-            toolRow(tool, isOn: automation.tools.contains(tool.name))
+            toolRow(name: tool.name, about: tool.about, isOn: automation.tools.contains(tool.name))
         }
     }
 
@@ -144,6 +297,11 @@ struct AutomationToolsTab: View {
                 automation.tools += names.filter { !automation.tools.contains($0) }
             }
         }
+    }
+
+    /// Changes the tools as they are when the change runs.
+    private func change(_ tools: @escaping ([String]) -> [String]) {
+        ui.change(entry.slug) { $0.tools = tools($0.tools) }
     }
 
     private func groupRow(
@@ -175,25 +333,32 @@ struct AutomationToolsTab: View {
         .accessibilityValue(mark == .on ? "on" : mark == .off ? "off" : "mixed")
     }
 
-    private func toolRow(_ tool: AutomationToolGroup.Tool, isOn: Bool) -> some View {
+    /// The row of the tool named `name`, shown as `title` when it has one: a word in the body font, not a name.
+    private func toolRow(
+        name: String,
+        title: String? = nil,
+        about: String,
+        isOn: Bool,
+        isWord: Bool = false
+    ) -> some View {
         Button {
-            toggle([tool.name])
+            toggle([name])
         } label: {
             HStack(spacing: DesignTokens.Space.s8) {
                 AutomationToolBox(mark: isOn ? .on : .off)
-                Text(tool.name)
-                    .font(fonts.mono)
+                Text(title ?? name)
+                    .font(isWord ? fonts.field : fonts.mono)
                     .foregroundStyle(Theme.Color.textBody.color)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .frame(width: AutomationsMetrics.toolNameWidth, alignment: .leading)
-                    .help(tool.name)
-                Text(tool.about)
+                    .help(title ?? name)
+                Text(about)
                     .font(fonts.small)
                     .foregroundStyle(Theme.Color.textMuted.color)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .help(tool.about)
+                    .help(about)
                 Spacer(minLength: 0)
             }
             .padding(.leading, AutomationsMetrics.toolIndent)
@@ -201,7 +366,7 @@ struct AutomationToolsTab: View {
             .contentShape(Rectangle())
         }
         .settingsButtonStyle()
-        .accessibilityLabel(tool.name)
+        .accessibilityLabel(title ?? name)
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(isOn ? "on" : "off")
     }

@@ -62,6 +62,7 @@ enum FlowSetsScenario {
             "Sources/DrakkarUI/Settings/SettingsFlowSets.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowLine.swift",
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
+            "Sources/DrakkarState/App/AllowRow.swift",
             "Sources/DrakkarUI/Settings/FlowsDialogs.swift",
             "Sources/DrakkarUI/Settings/SettingsPages.swift",
             "Sources/DrakkarUI/Settings/SettingsControls.swift",
@@ -111,6 +112,14 @@ enum FlowSetsScenario {
             try s.user.press(try s.ui.accessibleButton(checkTitle, in: settings))
         } expect: {
             _ = try s.ui.accessibleButton("Allow", in: settings)
+            // The command under Added, and when it runs under the group.
+            let box = s.ui.texts(after: "Added", count: 2, in: settings)
+            try ScenarioCheckFailure.requireEqual(box.first, "swift test", "the command under Added")
+            try s.check(
+                box.last?.hasPrefix("Runs ") == true,
+                "when it runs under it",
+                got: box.joined(separator: " | ")
+            )
         }
         await s.shot("waiting", of: settings)
 

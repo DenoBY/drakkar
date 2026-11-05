@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarState
 import SwiftUI
 
 /// Sizes of the Allow box: `padding: 9px 10px 9px 12px`, 3 between its lines, Allow `padding: 0 14px`.
@@ -10,6 +11,8 @@ enum AllowBoxMetrics {
         trailing: Scale.length(10)
     )
     static let gap = Scale.length(3)
+    /// More above a group's name that follows a row of the group before, 5 over ``gap``.
+    static let groupTop = Scale.length(5)
     static let buttonPadding = Scale.length(14)
     /// The muted lines under the head: a command's label, when it runs, whose edit it is.
     static let captionSize = Scale.font(11.5)
@@ -105,5 +108,27 @@ struct AllowBoxCaption: View {
             .font(fonts.font(DesignTokens.Text.caption, size: AllowBoxMetrics.captionSize))
             .foregroundStyle(Theme.Color.textMuted.color)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// What an Allow box lists: its rows under the names of their groups, Added, Removed and Changed, an empty group
+/// left out; rows of no group, when no difference can be named, plain.
+struct AllowBoxRows: View {
+    var rows: [AllowRow]
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        let ordered = AllowRow.ordered(rows)
+        ForEach(Array(ordered.enumerated()), id: \.offset) { index, row in
+            if let group = row.group, index == 0 || ordered[index - 1].group != group {
+                AllowBoxCaption(text: group.rawValue)
+                    .padding(.top, index == 0 ? 0 : AllowBoxMetrics.groupTop)
+            }
+            Text(row.text)
+                .font(fonts.mono)
+                .foregroundStyle(Theme.Color.textPrimary.color)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
     }
 }

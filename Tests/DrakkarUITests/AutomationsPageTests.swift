@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarState
 import Foundation
 import Testing
 
@@ -41,7 +42,7 @@ struct AutomationsPageTests {
         .init(item: .init(kind: kind, value: value), isNew: true)
     }
 
-    @Test("A changed version shows the files that differ and nothing already allowed")
+    @Test("A changed version shows the files that differ in their groups and nothing already allowed")
     func allowRowsOnlyChangedFiles() {
         let rows = AutomationsPage.allowRows(
             request(
@@ -53,11 +54,12 @@ struct AutomationsPageTests {
                 runs: [allowed(.tool, "logs.search"), allowed(.runFirst, "scripts/first.py")]
             )
         )
-        #expect(rows.map(\.text) == ["PROMPT.md", "notes.txt (new)", "old.txt (removed)"])
-        #expect(rows.allSatisfy { !$0.isNew })
+        #expect(
+            rows == [.init("notes.txt", in: .added), .init("old.txt", in: .removed), .init("PROMPT.md", in: .changed)]
+        )
     }
 
-    @Test("A new permission is shown with its mark, and the one taken away by its name")
+    @Test("A new permission is in Added, the one taken away in Removed, a changed file in Changed")
     func allowRowsNewAndRemovedPermissions() {
         let rows = AutomationsPage.allowRows(
             request(
@@ -68,38 +70,120 @@ struct AutomationsPageTests {
         )
         #expect(
             rows == [
-                .init(text: "tool prod.exec", isNew: true),
-                .init(text: "secret from ZABBIX (removed)"),
-                .init(text: "automation.json"),
+                .init("tool prod.exec", in: .added),
+                .init("secret from ZABBIX", in: .removed),
+                .init("automation.json", in: .changed),
             ]
         )
     }
 
-    @Test("A new automation has nothing to compare with and shows all that runs")
+    @Test(
+        "New commands are one Commands row in Added, the agent's own tools by their names; an empty group is left out"
+    )
+    func allowRowsBuiltInTools() {
+        let rows = AutomationsPage.allowRows(
+            request(
+                changes: [.init(path: "automation.json", kind: .changed)],
+                runs: [
+                    allowed(.tool, "logs.search"),
+                    added(.tool, "bash(git log)"),
+                    added(.tool, "bash(git show)"),
+                    added(.tool, "web-search"),
+                    added(.tool, "prod.exec"),
+                ]
+            )
+        )
+        #expect(
+            rows == [
+                .init("Commands: only git log, git show", in: .added),
+                .init("Web search", in: .added),
+                .init("tool prod.exec", in: .added),
+                .init("automation.json", in: .changed),
+            ]
+        )
+        #expect(!rows.contains { $0.group == .removed })
+    }
+
+    @Test("A change of the commands is one row in Added with all they are now; with none left, Removed has what was")
+    func allowRowsCommandsChange() {
+        let json = AutomationFileChange(path: "automation.json", kind: .changed)
+        let more = AutomationsPage.allowRows(
+            request(
+                changes: [json],
+                runs: [
+                    allowed(.tool, "bash(git log)"), allowed(.tool, "bash(git show)"), added(.tool, "bash(git diff)"),
+                ]
+            )
+        )
+        #expect(more.first == .init("Commands: only git log, git show, git diff", in: .added))
+        let fewer = AutomationsPage.allowRows(
+            request(
+                changes: [json],
+                runs: [allowed(.tool, "bash(git log)")],
+                removed: [.init(kind: .tool, value: "bash(git show)")]
+            )
+        )
+        #expect(fewer == [.init("Commands: only git log", in: .added), .init("automation.json", in: .changed)])
+        let any = AutomationsPage.allowRows(
+            request(
+                changes: [json],
+                runs: [added(.tool, "bash")],
+                removed: [.init(kind: .tool, value: "bash(git log)")]
+            )
+        )
+        #expect(
+            any == [.init("Commands: any command on this Mac", in: .added), .init("automation.json", in: .changed)]
+        )
+        let off = AutomationsPage.allowRows(
+            request(
+                changes: [json],
+                runs: [allowed(.tool, "logs.search")],
+                removed: [.init(kind: .tool, value: "bash(git log)"), .init(kind: .tool, value: "web-fetch")]
+            )
+        )
+        #expect(
+            off == [
+                .init("Commands: only git log", in: .removed),
+                .init("Web fetch", in: .removed),
+                .init("automation.json", in: .changed),
+            ]
+        )
+    }
+
+    @Test("A new automation has nothing to compare with and shows all that runs in Added")
     func allowRowsNewAutomation() {
         let rows = AutomationsPage.allowRows(
             request(
                 isNew: true,
                 changes: [.init(path: "PROMPT.md", kind: .added)],
-                runs: [added(.tool, "logs.search"), added(.script, "scripts/a.py")]
+                runs: [
+                    added(.tool, "logs.search"), added(.tool, "bash(git log)"), added(.tool, "subagents"),
+                    added(.script, "scripts/a.py"),
+                ]
             )
         )
         #expect(
-            rows == [.init(text: "tool logs.search", isNew: true), .init(text: "script scripts/a.py", isNew: true)]
+            rows == [
+                .init("tool logs.search", in: .added), .init("Commands: only git log", in: .added),
+                .init("Subagents", in: .added), .init("script scripts/a.py", in: .added),
+            ]
         )
     }
 
-    @Test("Only automation.json changed: the block names it; with nothing to name it shows all that runs")
+    @Test("Only automation.json changed: Changed names it; with nothing to name, all that runs without groups")
     func allowRowsNeverEmpty() {
-        let runs = [allowed(.tool, "logs.search")]
+        let runs = [allowed(.tool, "logs.search"), allowed(.tool, "bash")]
         #expect(
             AutomationsPage.allowRows(request(changes: [.init(path: "automation.json", kind: .changed)], runs: runs))
-                == [.init(text: "automation.json")]
+                == [.init("automation.json", in: .changed)]
         )
-        #expect(AutomationsPage.allowRows(request(runs: runs)) == [.init(text: "tool logs.search")])
+        #expect(
+            AutomationsPage.allowRows(request(runs: runs))
+                == [.init("tool logs.search"), .init("Commands: any command on this Mac")]
+        )
     }
 
-    @Test("A script with a line of what runs is shown once, by that line")
+    @Test("A script with a line of what runs is shown once, by that line, in the group of how it differs")
     func allowRowsOneLineForAScript() {
         let rows = AutomationsPage.allowRows(
             request(
@@ -122,11 +206,11 @@ struct AutomationsPageTests {
         )
         #expect(
             rows == [
-                .init(text: "run first scripts/collect.py"),
-                .init(text: "script scripts/remote.py"),
-                .init(text: "script scripts/new.py", isNew: true),
-                .init(text: "script scripts/gone.py (removed)"),
-                .init(text: "PROMPT.md"),
+                .init("script scripts/new.py", in: .added),
+                .init("script scripts/gone.py", in: .removed),
+                .init("run first scripts/collect.py", in: .changed),
+                .init("script scripts/remote.py", in: .changed),
+                .init("PROMPT.md", in: .changed),
             ]
         )
     }
@@ -406,9 +490,9 @@ struct AutomationsPageTests {
         let groups = AutomationsPage.toolGroups(
             connections: [logs, host, secret],
             statuses: ["logs": .connected(tools: [search])],
-            turnedOn: ["logs.old", "bash", "gone.tool"]
+            turnedOn: ["logs.old", "bash", "bash(git log)", "web-search", "web-fetch", "subagents", "gone.tool"]
         )
-        #expect(groups.map(\.name) == ["logs", "prod", "bash", "gone"])
+        #expect(groups.map(\.name) == ["logs", "prod", "gone"])
         #expect(groups[0].tools.map(\.name) == ["logs.search", "logs.old"])
         #expect(groups[0].tools[0].about == "Finds")
         #expect(groups[1].tools.map(\.name) == ["prod.exec"])
@@ -418,6 +502,58 @@ struct AutomationsPageTests {
             turnedOn: ["logs.search"]
         )
         #expect(failed.first?.failed == true)
+    }
+
+    @Test("Commands reads off, any command, or only a list, in the order the automation names them")
+    func commandsState() {
+        #expect(AutomationsPage.commands(in: ["logs.search"]) == .off)
+        #expect(AutomationsPage.commands(in: ["bash", "logs.search"]) == .any)
+        let list = ["bash(git show)", "web-search", "bash(git log)"]
+        #expect(AutomationsPage.commands(in: list) == .only(["git show", "git log"]))
+        #expect(AutomationsPage.commands(in: ["bash(git log; rm x)"]) == .off)
+    }
+
+    @Test("A click on Commands turns off any command or a list, and turns on any command only from off")
+    func commandsClick() {
+        #expect(AutomationsPage.togglingCommands(in: ["logs.search"]) == ["logs.search", "bash"])
+        #expect(AutomationsPage.togglingCommands(in: ["bash", "logs.search"]) == ["logs.search"])
+        #expect(
+            AutomationsPage.togglingCommands(in: ["bash(git log)", "web-search", "bash(git show)"]) == ["web-search"]
+        )
+    }
+
+    @Test("× takes one command out of the list; the last one gone turns Commands off")
+    func commandsRemove() {
+        let two = ["bash(git log)", "web-search", "bash(git show)"]
+        let one = AutomationsPage.removing(command: "git log", from: two)
+        #expect(one == ["web-search", "bash(git show)"])
+        #expect(AutomationsPage.commands(in: one) == .only(["git show"]))
+        let none = AutomationsPage.removing(command: "git show", from: one)
+        #expect(none == ["web-search"])
+        #expect(AutomationsPage.commands(in: none) == .off)
+    }
+
+    @Test("Built-in counts its four rows; its box turns all on, a list staying a list, or all off when all are on")
+    func builtInClick() {
+        #expect(AutomationsPage.builtInCount(in: []) == 0)
+        #expect(AutomationsPage.builtInCount(in: ["bash(git log)", "bash(git show)", "web-fetch"]) == 2)
+
+        let fromOff = AutomationsPage.togglingBuiltIn(in: ["logs.search"])
+        #expect(fromOff == ["logs.search", "bash", "web-search", "web-fetch", "subagents"])
+        #expect(AutomationsPage.builtInCount(in: fromOff) == 4)
+
+        let fromList = AutomationsPage.togglingBuiltIn(in: ["bash(git log)", "web-fetch"])
+        #expect(fromList == ["bash(git log)", "web-fetch", "web-search", "subagents"])
+        #expect(AutomationsPage.commands(in: fromList) == .only(["git log"]))
+
+        #expect(AutomationsPage.togglingBuiltIn(in: fromList + ["logs.search"]) == ["logs.search"])
+    }
+
+    @Test("Tools counts the rows turned on: a list of commands is the one row Commands")
+    func toolRowsOn() {
+        #expect(AutomationsPage.toolRowsOn(in: []) == 0)
+        #expect(AutomationsPage.toolRowsOn(in: ["bash(git log)", "bash(git show)", "logs.search"]) == 2)
+        #expect(AutomationsPage.toolRowsOn(in: ["bash", "web-search", "drakkar.start_task"]) == 3)
     }
 
     @Test("A row that is gone gives the selection to the first one, showing its files")

@@ -44,6 +44,7 @@ enum ConnectionsSettingsScenario {
             "Sources/DrakkarUI/Settings/SettingsConnectionsPage.swift",
             "Sources/DrakkarUI/Settings/SettingsConnectionPane.swift",
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
+            "Sources/DrakkarState/App/AllowRow.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowEditor.swift",
             "Sources/DrakkarState/Automations/ConnectionsStore.swift",
             "Sources/DrakkarServices/Connections/",
@@ -273,7 +274,16 @@ enum ConnectionsSettingsScenario {
             _ = try s.ui.accessibleButton("Allow", in: settings)
             try s.check(s.ui.showsText("waits for Allow", in: settings), "waits for Allow", got: "not shown")
             try s.check(s.ui.showsText(readOnlyHint, in: settings), "the editor said read-only", got: "not shown")
-            try s.check(s.ui.showsText("url \(otherURL)", in: settings), "the new URL in the box", got: "not shown")
+            // Only what changed, under its group: the secret, which did not, stays out.
+            let head = "This config changed outside Drakkar. It runs only after you allow it:"
+            let box = s.ui.texts(after: head, count: 3, in: settings)
+            try ScenarioCheckFailure.requireEqual(Array(box.prefix(2)), ["Added", "url \(otherURL)"], "the box")
+            try s.check(
+                box.last?.hasPrefix("Changed on disk · ") == true,
+                "when it changed on disk under the rows",
+                got: box.joined(separator: " | ")
+            )
+            try s.check(!s.ui.showsText("secret TRACKER_KEY", in: settings), "no row of the secret", got: "shown")
             let editor = try configEditor(s, in: settings)
             try s.check(!editor.isEditable, "the editor read-only", got: "editable")
             let file = try String(contentsOf: allowed, encoding: .utf8)

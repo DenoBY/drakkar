@@ -161,10 +161,10 @@ struct AutomationRecordsTests {
     @Test("Reason rows name each refused tool once")
     func reasonRows() {
         var item = Self.item(.digest)
-        item.deniedTools = ["Edit", "chats.post", "Edit"]
-        #expect(item.reasonRows.map(\.tool) == ["Edit", "chats.post"])
+        item.deniedTools = ["Edit", "chats.post", "Edit", "bash"]
+        #expect(item.reasonRows.map(\.tool) == ["Edit", "chats.post", "bash"])
         #expect(item.reasonRows.first?.text == "Agent wasn't allowed to use Edit")
-        #expect(item.reasonRows.map(\.isConnectionTool) == [false, true])
+        #expect(item.reasonRows.map(\.hasToolsRow) == [false, true, true])
         item.deniedTools = []
         #expect(item.reasonRows.isEmpty)
     }

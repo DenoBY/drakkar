@@ -88,7 +88,7 @@ extension FlowCodePreview {
     ///   - cycleKeys: The shortcut that cycles the modes.
     ///   - openFile: Opens a file of the folder by its path in it.
     /// - Returns: The preview.
-    static func skillFile(
+    static func skillFile(  // swiftlint:disable:this function_parameter_count
         _ path: String,
         of skill: FlowSkill,
         at address: FlowEditorAddress,
@@ -150,7 +150,7 @@ extension FlowCodePreview {
     ///   - read: Reads a file by its plain path from the same root.
     ///   - openFile: Opens a listed file.
     /// - Returns: The preview.
-    static func automationFile(
+    static func automationFile(  // swiftlint:disable:this function_parameter_count
         _ path: String,
         key: String,
         files: [String],

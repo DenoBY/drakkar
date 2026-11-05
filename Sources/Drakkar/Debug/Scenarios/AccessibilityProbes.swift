@@ -168,6 +168,14 @@ extension UIProbe {
         accessibleElements(in: window).contains { $0.name == text }
     }
 
+    /// The texts read after the first element of `window` that reads `anchor`, in reading order, up to `count`
+    /// of them: the lines under a head or a button, such as the groups and rows of a yellow Allow box.
+    func texts(after anchor: String, count: Int, in window: NSWindow) -> [String] {
+        let elements = accessibleElements(in: window)
+        guard let start = elements.firstIndex(where: { $0.name == anchor }) else { return [] }
+        return Array(elements[(start + 1)...].filter { $0.role == .staticText }.map(\.name).prefix(count))
+    }
+
     /// The names of the buttons of `window`, cut short, for a failure message.
     func buttonSummary(in window: NSWindow) -> String {
         let names = accessibleElements(in: window).filter { $0.role == .button }.map(\.name).filter { !$0.isEmpty }

@@ -111,16 +111,7 @@ struct ConnectionPane: View {
     private var allowBox: some View {
         let author = store.author(of: entry)
         return SettingsAllowBox(head: ConnectionsPage.allowHead(of: entry, author: author), allow: allow) {
-            ForEach(ConnectionsPage.allowRows(of: entry)) { row in
-                HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s6) {
-                    Text(row.text)
-                        .font(fonts.mono)
-                        .foregroundStyle(Theme.Color.textPrimary.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                    if row.isNew { ConnectionNewChip() }
-                }
-            }
+            AllowBoxRows(rows: ConnectionsPage.allowRows(of: entry))
             if let author {
                 AllowBoxCaption(text: AutomationsPage.authorLine(author, now: .now))
             } else if let changed = store.snapshot.fileChanged {
@@ -184,22 +175,6 @@ struct ConnectionPane: View {
                 )
             }
         }
-    }
-}
-
-/// The `new` mark of what the allowed version did not have.
-struct ConnectionNewChip: View {
-    @Environment(\.settingsFonts) private var fonts
-
-    var body: some View {
-        Text("new")
-            .font(fonts.font(DesignTokens.Text.monoTiny))
-            .foregroundStyle(Theme.Color.textMuted.color)
-            .padding(FlowsSettingsMetrics.tagInsets)
-            .overlay(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.xs)
-                    .strokeBorder(Theme.Color.borderControl.color)
-            )
     }
 }
 

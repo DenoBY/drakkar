@@ -173,15 +173,25 @@ package enum ConnectionsPage {
         connection.secretNames.map { ConnectionRunRow(label: "secret", value: $0) }
     }
 
-    /// The rows of the Allow box, each marked `new` when what was allowed did not have it.
-    static func allowRows(of entry: ConnectionEntry) -> [ConnectionRunRow] {
-        guard let shown = version(of: entry) else { return [] }
-        let before = entry.allowed.map { Set(runs(of: $0).map(\.value)) } ?? []
-        return runs(of: shown).map { row in
-            var row = row
-            row.isNew = !before.contains(row.value)
-            return row
+    /// The rows of the Allow box: what differs from what was allowed, in its groups, as what was allowed needs no
+    /// second look; all a connection removed outside Drakkar ran, as Removed; all it runs without groups when the
+    /// difference is not in what it runs, such as its env.
+    ///
+    /// A value it has one of, such as its command, is its new row alone in Added when it changed.
+    static func allowRows(of entry: ConnectionEntry) -> [AllowRow] {
+        guard let current = entry.current else {
+            return (entry.allowed.map(runs(of:)) ?? []).map { AllowRow($0.text, in: .removed) }
         }
+        let now = runs(of: current)
+        guard let allowed = entry.allowed else { return now.map { AllowRow($0.text, in: .added) } }
+        let was = runs(of: allowed)
+        let added = now.filter { !was.contains($0) }
+        let replaced = Set(added.map(\.label)).filter { label in
+            now.count { $0.label == label } == 1 && was.count { $0.label == label } == 1
+        }
+        let removed = was.filter { !now.contains($0) && !replaced.contains($0.label) }
+        let rows = added.map { AllowRow($0.text, in: .added) } + removed.map { AllowRow($0.text, in: .removed) }
+        return rows.isEmpty ? now.map { AllowRow($0.text) } : rows
     }
 
     /// The head of the Allow box.
@@ -213,7 +223,6 @@ package enum ConnectionsPage {
 struct ConnectionRunRow: Equatable, Identifiable {
     var label: String
     var value: String
-    var isNew = false
 
     var id: String { "\(label) \(value)" }
     var text: String { id }

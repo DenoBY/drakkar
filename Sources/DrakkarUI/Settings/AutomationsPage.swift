@@ -50,10 +50,13 @@ struct AutomationToolGroup: Equatable {
     var failed = false
 }
 
-/// A line of the yellow block under its head.
-struct AutomationAllowRow: Hashable {
-    var text: String
-    var isNew = false
+/// What the Commands row of the Tools tab turns on.
+enum AutomationCommands: Equatable {
+    case off
+    /// Any command on this Mac, `bash`.
+    case any
+    /// Only these commands, such as `git log`, in the order the automation names them.
+    case only([String])
 }
 
 /// What Settings › Automations shows, worked out from what the stores hold; no state of its own.
@@ -388,20 +391,87 @@ package enum AutomationsPage {
 
     // MARK: - Tools
 
+    /// The rows of the Built-in group after Commands, by their names in `tools`.
+    static let builtInTools = [
+        AutomationToolName.webSearchName, AutomationToolName.webFetchName, AutomationToolName.subagentsName,
+    ]
+    /// The rows of the Built-in group: Commands and ``builtInTools``.
+    static let builtInRowCount = builtInTools.count + 1
+
+    /// Whether `name` is one of the agent's own tools, which the Built-in group shows.
+    static func isBuiltIn(_ name: String) -> Bool {
+        switch AutomationToolName(name) {
+        case .server?, nil: false
+        case .anyCommand?, .command?, .webSearch?, .webFetch?, .subagents?: true
+        }
+    }
+
+    private static func isCommand(_ name: String) -> Bool {
+        switch AutomationToolName(name) {
+        case .anyCommand?, .command?: true
+        default: false
+        }
+    }
+
+    /// What of the commands `tools` turn on.
+    static func commands(in tools: [String]) -> AutomationCommands {
+        let names = tools.compactMap(AutomationToolName.init)
+        if names.contains(.anyCommand) { return .any }
+        let commands = names.compactMap { name -> String? in
+            if case .command(let command) = name { command } else { nil }
+        }
+        return commands.isEmpty ? .off : .only(commands)
+    }
+
+    /// `tools` after a click on the Commands box: off turns on any command, anything else turns off.
+    ///
+    /// A click never widens a list of commands to any command.
+    static func togglingCommands(in tools: [String]) -> [String] {
+        guard commands(in: tools) == .off else { return tools.filter { !isCommand($0) } }
+        return tools + [AutomationToolName.anyCommandName]
+    }
+
+    /// `tools` without `command` in the list; with the last one gone, Commands is off.
+    static func removing(command: String, from tools: [String]) -> [String] {
+        let name = AutomationToolName.command(command).name
+        return tools.filter { $0 != name }
+    }
+
+    /// How many rows of the Built-in group `tools` turn on.
+    static func builtInCount(in tools: [String]) -> Int {
+        (commands(in: tools) == .off ? 0 : 1) + builtInTools.count(where: tools.contains)
+    }
+
+    /// `tools` after a click on the Built-in box: all on turns all off, otherwise the rest turns on.
+    ///
+    /// Commands off turns on any command; a list of commands stays as it is.
+    static func togglingBuiltIn(in tools: [String]) -> [String] {
+        guard builtInCount(in: tools) < builtInRowCount else { return tools.filter { !isBuiltIn($0) } }
+        var result = commands(in: tools) == .off ? tools + [AutomationToolName.anyCommandName] : tools
+        result += builtInTools.filter { !result.contains($0) }
+        return result
+    }
+
+    /// The count beside Tools: the rows `tools` turn on, a list of commands being the one row Commands.
+    static func toolRowsOn(in tools: [String]) -> Int {
+        tools.count { !isCommand($0) } + (commands(in: tools) == .off ? 0 : 1)
+    }
+
     /// The groups of the Tools tab: each connection with what it offers, and what stays on without a connection
     /// to show it, so that nothing the agent gets is out of sight.
     ///
     /// - Parameters:
     ///   - connections: The connections by name.
     ///   - statuses: How talking to their servers went.
-    ///   - turnedOn: The tools turned on, except Drakkar's own.
+    ///   - turnedOn: The tools turned on, except Drakkar's own; the agent's own, which Built-in shows, are left
+    ///     out.
     /// - Returns: The groups, those with no tools left out.
     static func toolGroups(
         connections: [Connection],
         statuses: [String: MCPServerStatus],
         turnedOn: [String]
     ) -> [AutomationToolGroup] {
-        var left = turnedOn
+        var left = turnedOn.filter { !isBuiltIn($0) }
         var groups: [AutomationToolGroup] = []
         for connection in connections {
             let prefix = "\(connection.name)."
@@ -489,39 +559,89 @@ package enum AutomationsPage {
         "From the agent in \(author.place) · \(runDate(author.savedAt, now: now, calendar: calendar))"
     }
 
-    /// The lines of the yellow block: what differs from the version last allowed, as what was allowed needs no second
-    /// look; all that runs for a new automation, or when no difference can be named, so the block is not left empty.
+    /// The lines of the yellow block: what differs from the version last allowed, in its groups, as what was allowed
+    /// needs no second look; all that runs, as Added for a new automation and without groups when no difference can
+    /// be named, so the block is not left empty.
     ///
-    /// A file that has a line of what runs is shown by that line alone.
-    static func allowRows(_ request: AutomationAllowRequest) -> [AutomationAllowRow] {
-        let all = request.runs.map { AutomationAllowRow(text: runText($0.item), isNew: $0.isNew) }
-        if request.isNewAutomation { return all }
+    /// A file that has a line of what runs is shown by that line alone; the commands are one line, Commands.
+    static func allowRows(_ request: AutomationAllowRequest) -> [AllowRow] {
+        let items = request.runs.map(\.item)
+        if request.isNewAutomation { return runRows(items, commands: commands(of: items), in: .added) }
         let changed = Set(request.changes.map(\.path))
-        let runs = request.runs.filter { $0.isNew || (namesFile($0.item) && changed.contains($0.item.value)) }
-        let named = Set((runs.map(\.item) + request.removedRuns).filter(namesFile).map(\.value))
+        let kept = request.runs.filter { !$0.isNew && namesFile($0.item) && changed.contains($0.item.value) }
+        let added = request.runs.filter(\.isNew).map(\.item)
+        let named = Set((kept.map(\.item) + added + request.removedRuns).filter(namesFile).map(\.value))
+        let files = request.changes.filter { !named.contains($0.path) }
+        let now = commands(of: items)
+        let before = commands(of: items.filter { item in !added.contains(item) } + request.removedRuns)
+        let commandsChanged = !same(now, before)
         let rows =
-            runs.map { AutomationAllowRow(text: runText($0.item), isNew: $0.isNew) }
-            + request.removedRuns.map { AutomationAllowRow(text: "\(runText($0)) (removed)") }
-            + request.changes.filter { !named.contains($0.path) }.map { AutomationAllowRow(text: fileText($0)) }
-        return rows.isEmpty ? all : rows
+            runRows(added, commands: commandsChanged && now != .off ? now : nil, in: .added)
+            + files.filter { $0.kind == .added }.map { AllowRow($0.path, in: .added) }
+            + runRows(request.removedRuns, commands: commandsChanged && now == .off ? before : nil, in: .removed)
+            + files.filter { $0.kind == .removed }.map { AllowRow($0.path, in: .removed) }
+            + runRows(kept.map(\.item), commands: nil, in: .changed)
+            + files.filter { $0.kind == .changed }.map { AllowRow($0.path, in: .changed) }
+        return rows.isEmpty ? runRows(items, commands: now, in: nil) : rows
+    }
+
+    /// The rows of `items` in `group`, every command left out but for one row of `commands`, which goes where the
+    /// first command stood, or first.
+    private static func runRows(
+        _ items: [AutomationRunItem],
+        commands: AutomationCommands?,
+        in group: AllowRow.Group?
+    ) -> [AllowRow] {
+        var rows = items.filter { !isCommandRun($0) }.map { AllowRow(runText($0), in: group) }
+        guard let commands, let text = commandsText(commands) else { return rows }
+        let place = items.firstIndex(where: isCommandRun).map { at in items[..<at].count { !isCommandRun($0) } } ?? 0
+        rows.insert(AllowRow(text, in: group), at: place)
+        return rows
+    }
+
+    /// What of the commands the tools among `items` turn on.
+    private static func commands(of items: [AutomationRunItem]) -> AutomationCommands {
+        commands(in: items.filter { $0.kind == .tool }.map(\.value))
+    }
+
+    /// Whether `left` and `right` turn on the same commands, in whatever order they are named.
+    private static func same(_ left: AutomationCommands, _ right: AutomationCommands) -> Bool {
+        if case .only(let one) = left, case .only(let other) = right { return Set(one) == Set(other) }
+        return left == right
+    }
+
+    /// `Commands: only git log, git show`; `nil` for commands off.
+    private static func commandsText(_ commands: AutomationCommands) -> String? {
+        switch commands {
+        case .off: nil
+        case .any: "Commands: any command on this Mac"
+        case .only(let list): "Commands: only \(list.joined(separator: ", "))"
+        }
+    }
+
+    private static func isCommandRun(_ item: AutomationRunItem) -> Bool {
+        item.kind == .tool && isCommand(item.value)
     }
 
     private static func runText(_ item: AutomationRunItem) -> String {
-        "\(runLabel(item.kind)) \(runValue(item))"
+        if item.kind == .tool, let title = builtInTitle(item.value) { return title }
+        return "\(runLabel(item.kind)) \(runValue(item))"
+    }
+
+    /// The name the Built-in group and Allow give a tool of the agent's own other than a command: `Web search`.
+    static func builtInTitle(_ name: String) -> String? {
+        switch AutomationToolName(name) {
+        case .webSearch?: "Web search"
+        case .webFetch?: "Web fetch"
+        case .subagents?: "Subagents"
+        case .anyCommand?, .command?, .server?, nil: nil
+        }
     }
 
     private static func namesFile(_ item: AutomationRunItem) -> Bool {
         switch item.kind {
         case .runFirst, .runAfter, .script: true
         case .project, .tool, .secretFrom, .command: false
-        }
-    }
-
-    private static func fileText(_ change: AutomationFileChange) -> String {
-        switch change.kind {
-        case .added: "\(change.path) (new)"
-        case .changed: change.path
-        case .removed: "\(change.path) (removed)"
         }
     }
 

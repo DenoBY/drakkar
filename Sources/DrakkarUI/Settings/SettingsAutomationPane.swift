@@ -56,14 +56,13 @@ struct AutomationPane: View {
     }
 }
 
-/// The yellow block: what differs from the version last allowed, under `Allow` rather than beside it, where long paths
-/// would wrap; what is new has its mark.
+/// The yellow block: what differs from the version last allowed, in its groups, under `Allow` rather than beside it,
+/// where long paths would wrap.
 struct AutomationAllowBox: View {
     var request: AutomationAllowRequest
     /// The agent that saved what waits; `nil` when anything else changed it.
     var author: AgentChangeAuthor?
     var allow: () -> Void
-    @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
         VStack(alignment: .leading, spacing: AllowBoxMetrics.gap) {
@@ -73,16 +72,7 @@ struct AutomationAllowBox: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 AllowButton(title: "Allow", action: allow)
             }
-            ForEach(AutomationsPage.allowRows(request), id: \.self) { row in
-                HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s6) {
-                    Text(row.text)
-                        .font(fonts.mono)
-                        .foregroundStyle(Theme.Color.textPrimary.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                    if row.isNew { chip }
-                }
-            }
+            AllowBoxRows(rows: AutomationsPage.allowRows(request))
             if let author {
                 AllowBoxCaption(text: AutomationsPage.authorLine(author, now: .now))
             }
@@ -90,17 +80,6 @@ struct AutomationAllowBox: View {
         .padding(AllowBoxMetrics.insets)
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.promptFill.color))
         .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.promptBorder.color))
-    }
-
-    private var chip: some View {
-        Text("new")
-            .font(fonts.font(DesignTokens.Text.monoTiny))
-            .foregroundStyle(Theme.Color.textMuted.color)
-            .padding(AutomationsMetrics.chipInsets)
-            .overlay(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.xs).strokeBorder(Theme.Color.borderControl.color)
-            )
-            .fixedSize()
     }
 }
 
@@ -300,7 +279,7 @@ private struct AutomationEntryPane: View {
                 SettingsSegment(
                     id: section.rawValue,
                     label: section.title,
-                    count: section == .tools ? "\(tools.count)" : nil
+                    count: section == .tools ? "\(AutomationsPage.toolRowsOn(in: tools))" : nil
                 )
             },
             selected: state.section.rawValue,

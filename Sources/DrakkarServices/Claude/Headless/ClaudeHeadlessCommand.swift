@@ -45,11 +45,17 @@ struct ClaudeHeadlessPlace: Sendable, Hashable {
 enum ClaudeHeadlessCommand {
     /// The tools of every run; only making them exist, what they may do is apart.
     ///
-    /// `Bash` is not one of them: when it exists, read-only commands run without any permission.
+    /// The rest exist only when the automation turns them on: once `Bash` exists, read-only commands run without
+    /// any permission, even when only one command is turned on; `WebSearch` and `WebFetch` reach outside this Mac;
+    /// `Agent` starts subagents, which get these same tools and rules.
     static let baseTools = ["Read", "Edit", "Write", "Skill"]
 
     /// The `claude` name of the agent's own way to run commands.
     static let shellTool = "Bash"
+    static let webSearchTool = "WebSearch"
+    static let webFetchTool = "WebFetch"
+    /// The `claude` name of the tool that starts subagents.
+    static let subagentsTool = "Agent"
 
     /// Settings of every run, which `ClaudeHeadlessRun.minimumVersion` is the first version to know.
     private static let blockOutsideFolders =
@@ -89,7 +95,22 @@ enum ClaudeHeadlessCommand {
     }
 
     private static func tools(from tools: [AgentHeadlessTool]) -> [String] {
-        baseTools + (tools.contains(.shell) ? [shellTool] : [])
+        var names = baseTools
+        for name in tools.compactMap(ownTool(of:)) where !names.contains(name) {
+            names.append(name)
+        }
+        return names
+    }
+
+    /// The `claude` tool `tool` needs to exist, `nil` for a server's tool, which its server brings.
+    private static func ownTool(of tool: AgentHeadlessTool) -> String? {
+        switch tool {
+        case .shell, .command: shellTool
+        case .webSearch: webSearchTool
+        case .webFetch: webFetchTool
+        case .subagents: subagentsTool
+        case .mcp: nil
+        }
     }
 
     /// Returns what a session in a terminal has of a run's arguments: nothing of the user's own settings, only the
@@ -120,10 +141,18 @@ enum ClaudeHeadlessCommand {
         return request.tools.map(permissionName(of:)) + ["Skill", dataRule]
     }
 
-    /// The `claude` name of `tool`.
+    /// The `claude` rule that allows `tool`.
     private static func permissionName(of tool: AgentHeadlessTool) -> String {
         switch tool {
         case .shell: shellTool
+        case .webSearch: webSearchTool
+        // The bare name lets it fetch any address without asking.
+        case .webFetch: webFetchTool
+        case .subagents: subagentsTool
+        // `<command> *` allows the bare command too. One glued on by `;`, `&&`, `|`, a redirect, `$( )` or a new
+        // line is refused, as is reading outside the folders; the command's own options are not, such as
+        // `git log --output=<any path>`.
+        case .command(let command): "\(shellTool)(\(command) *)"
         case .mcp(let server, let tool): "mcp__\(mcpNamePart(server))__\(mcpNamePart(tool))"
         }
     }
@@ -134,9 +163,18 @@ enum ClaudeHeadlessCommand {
         return String(String.UnicodeScalarView(name.unicodeScalars.map { allowed.contains($0) ? $0 : "_" }))
     }
 
-    /// Returns the name general code knows `name` by: `Bash` as `bash`, `mcp__logs__search` as `logs.search`.
+    /// Returns the name general code knows `name` by: `Bash` as `bash`, `Agent` as `subagents`,
+    /// `mcp__logs__search` as `logs.search`.
+    ///
+    /// A refused command is `bash` whatever commands are turned on: the rule it missed can't be told.
     static func neutralToolName(_ name: String) -> String {
-        if name == shellTool { return AgentHeadlessTool.shellName }
+        switch name {
+        case shellTool: return AgentHeadlessTool.shell.name
+        case webSearchTool: return AgentHeadlessTool.webSearch.name
+        case webFetchTool: return AgentHeadlessTool.webFetch.name
+        case subagentsTool: return AgentHeadlessTool.subagents.name
+        default: break
+        }
         let prefix = "mcp__"
         guard name.hasPrefix(prefix) else { return name }
         let rest = name.dropFirst(prefix.count)

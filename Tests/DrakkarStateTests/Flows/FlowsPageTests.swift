@@ -35,7 +35,7 @@ struct FlowsPageTests {
         #expect(tree[2].children[0].name == "When it finishes")
     }
 
-    @Test("The Allow box shows all a waiting line runs and when; History says who wrote each version")
+    @Test("The Allow box shows all a waiting line runs, in Added, and when; History says who wrote each version")
     func allowAndHistoryWords() {
         let flow = Flow(slug: "f", name: "F", lines: [Self.role("worker", "Worker")])
         let check = FlowLine(
@@ -49,7 +49,7 @@ struct FlowsPageTests {
                 )
             )
         )
-        #expect(FlowsPage.allowText(of: check, loading: flowDialect) == "swift test\nmore")
+        #expect(FlowsPage.allowRows(of: check, loading: flowDialect) == [AllowRow("swift test\nmore", in: .added)])
         #expect(
             FlowsPage.allowWhen(of: check, in: flow, dialect: flowDialect)
                 == "Runs before finishing a reply · up to 600 s"

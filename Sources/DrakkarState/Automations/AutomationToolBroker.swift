@@ -243,6 +243,7 @@ final class AutomationToolBroker {
         for key in Self.settingsKeys {
             if let value = arguments[key] { object[key] = value }
         }
+        try checkTools(arguments["tools"])
         if let project = arguments[AutomationMCPTools.projectKey] {
             object[AutomationMCPTools.projectKey] = try projectValue(project)
         }
@@ -253,6 +254,15 @@ final class AutomationToolBroker {
         } catch {
             throw Refusal("The settings can't be read: \(error.localizedDescription)")
         }
+    }
+
+    /// Refuses tools the call names that would turn nothing on, or `bash` together with a command of its own.
+    ///
+    /// Only these: the file's own reading lets an automation saved earlier keep running with what it names, and a
+    /// call that leaves `tools` out keeps them.
+    private func checkTools(_ value: JSONValue?) throws(Refusal) {
+        let names = value?.arrayValue?.compactMap(\.stringValue) ?? []
+        if let problem = AutomationToolName.problem(in: names) { throw Refusal(problem) }
     }
 
     /// The fields of `automation_save` that go to `automation.json` as they are.

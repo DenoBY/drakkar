@@ -108,11 +108,15 @@ struct BranchTypesField: View {
 /// Lays out its views in rows, wrapping to the next row when one is full.
 struct WrappingStack: Layout {
     var spacing: CGFloat
+    /// The gap between rows; `spacing` when `nil`.
+    var rowSpacing: CGFloat?
+
+    private var rowGap: CGFloat { rowSpacing ?? spacing }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
         let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
         let width = rows.map(\.width).max() ?? 0
-        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1))
+        let height = rows.map(\.height).reduce(0, +) + rowGap * CGFloat(max(0, rows.count - 1))
         return CGSize(width: width, height: height)
     }
 
@@ -128,7 +132,7 @@ struct WrappingStack: Layout {
                 )
                 x += size.width + spacing
             }
-            y += row.height + spacing
+            y += row.height + rowGap
         }
     }
 

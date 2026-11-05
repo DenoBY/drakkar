@@ -601,7 +601,7 @@ package final class InboxStore {
 
     /// Returns true when the automation's Tools have something to turn on for `reason`.
     package func canTurnOn(_ reason: InboxReasonRow) -> Bool {
-        reason.isConnectionTool || app?.connections.entry(named: reason.tool) != nil
+        reason.hasToolsRow || app?.connections.entry(named: reason.tool) != nil
     }
 
     /// Marks an item as looked at.
