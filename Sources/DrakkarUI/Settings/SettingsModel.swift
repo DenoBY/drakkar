@@ -12,7 +12,7 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
     package var id: String { rawValue }
 
     /// Title in the list and over the page.
-    var title: String {
+    package var title: String {
         switch self {
         case .general: "General"
         case .appearance: "Appearance"

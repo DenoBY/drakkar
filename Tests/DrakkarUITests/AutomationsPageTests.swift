@@ -530,7 +530,7 @@ struct AutomationsPageTests {
         let labels = { (target: AutomationContextMenu.Target) in
             SettingsAutomationsPage.items(of: target).map(\.label)
         }
-        #expect(labels(.automation) == ["New file", "New skill", "Rename", "Reveal in Finder", "Delete"])
+        #expect(labels(.automation) == ["Run now", "New file", "New skill", "Rename", "Reveal in Finder", "Delete"])
         #expect(labels(.skill("s")) == ["New file", "Rename", "Duplicate", "Reveal in Finder", "Delete"])
         #expect(labels(.folder("data")) == ["New file", "Reveal in Finder"])
         #expect(labels(.file("notes.md")) == ["New file", "Rename", "Reveal in Finder", "Delete"])
@@ -540,5 +540,15 @@ struct AutomationsPageTests {
         let skillFile = SettingsAutomationsPage.items(of: .file("skills/s/SKILL.md"))
         #expect(skillFile.first { $0.id == "delete" }?.note == "the skill itself")
         #expect(SettingsAutomationsPage.items(of: .file("notes.md")).allSatisfy { $0.isEnabled })
+    }
+
+    @Test("Run now in an automation's menu goes inactive when its button does, and only there")
+    func runNowInMenu() {
+        let runNow = { (canRun: Bool) in
+            SettingsAutomationsPage.items(of: .automation, canRunNow: canRun).first { $0.id == "runNow" }
+        }
+        #expect(runNow(true)?.isEnabled == true)
+        #expect(runNow(false)?.isEnabled == false)
+        #expect(SettingsAutomationsPage.items(of: .skill("s"), canRunNow: true).allSatisfy { $0.id != "runNow" })
     }
 }

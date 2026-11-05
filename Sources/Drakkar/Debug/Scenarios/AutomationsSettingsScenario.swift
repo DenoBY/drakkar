@@ -7,8 +7,8 @@ import Foundation
 
 /// Settings › Automations on the real background program with the fake agent: + Add, a name that can't be saved and
 /// one that can, the tick, Run now with its live output and Stop all, a finished run in Runs; the tree: New file with
-/// a taken name, a file in a folder shown alone, a folder that collapses with the file still shown, a skill's form and
-/// its file; a field of General; a file changed from outside waits for Allow with its tick inactive; the prompt in
+/// a taken name, a file in a folder shown alone, a folder that collapses with the file still shown,
+/// Run now from a row's menu with the file still shown, a skill's form and its file; a field of General; a file changed from outside waits for Allow with its tick inactive; the prompt in
 /// Split, Preview and Editor; a long prompt of wrapped lines keeps still as it scrolls; the mode; the servers asked
 /// only on entering Tools; Delete and its Undo; with a project open, a run's report opens in the Inbox or Archive, a
 /// run with none shows its page, and Show output shows the page of any.
@@ -100,6 +100,7 @@ enum AutomationsSettingsScenario {
         try await runToTheEnd(s, settings: settings)
         try await nameFile(s, settings: settings, folder: folder)
         try await walkTree(s, settings: settings)
+        try await runNowFromMenu(s, settings: settings)
         try await skillFormAndFile(s, settings: settings)
         try await clickAutomation(s, settings: settings)
 
@@ -405,6 +406,35 @@ enum AutomationsSettingsScenario {
         }
     }
 
+    /// `Run now` of an automation's menu runs it and leaves the file on the screen.
+    private static func runNowFromMenu(_ s: ScenarioContext, settings: NSWindow) async throws {
+        let automations = s.app.store.automations
+        let id = try s.found(automations.entry(slug: slug)?.automation?.id, "its id")
+        try await s.step("Click \(dataFile) in the tree") {
+            try s.user.press(try s.ui.accessibleButton(dataFile, in: settings))
+        } expect: {
+            try s.requireRow(dataFile, isLit: true, in: settings)
+        }
+
+        try await s.step("Right-click \(name) in the tree") {
+            try s.user.showMenu(of: try rowMenu(name, in: settings, s: s))
+        } expect: {
+            try s.check(try s.ui.accessibleButton("Run now", in: settings).isEnabled, "Run now works", got: "inactive")
+            _ = try s.ui.editorText(in: settings)
+        }
+
+        let before = await automations.runs(of: id).count
+        try await s.step("Choose Run now", within: .seconds(60)) {
+            try s.user.press(try s.ui.accessibleButton("Run now", in: settings))
+        } expect: {
+            let runs = await automations.runs(of: id)
+            try ScenarioCheckFailure.requireEqual(runs.count, before + 1, "the runs")
+            try ScenarioCheckFailure.requireEqual(runs.first?.status, .done, "the last run’s status")
+            try s.requireRow(dataFile, isLit: true, in: settings)
+            _ = try s.ui.editorText(in: settings)
+        }
+    }
+
     /// A skill's row shows its form alone, and its `SKILL.md` a row of its own under it.
     private static func skillFormAndFile(_ s: ScenarioContext, settings: NSWindow) async throws {
         try await s.step("Right-click \(name) in the tree") {
@@ -482,6 +512,21 @@ enum AutomationsSettingsScenario {
             _ = try s.ui.accessibleButton("Allow", in: settings)
         }
         await s.shot("waiting", of: settings)
+
+        try await s.step("Right-click \(name) while it waits") {
+            try s.user.showMenu(of: try rowMenu(name, in: settings, s: s))
+        } expect: {
+            _ = try s.ui.accessibleButton("New skill", in: settings)
+            let runs = s.ui.accessibleButtons("Run now", in: settings)
+            try s.check(runs.count == 2, "Run now on the panel and in the menu", got: "\(runs.count)")
+            try s.check(runs.allSatisfy { !$0.isEnabled }, "both inactive", got: "\(runs.map(\.isEnabled))")
+        }
+
+        try await s.step("Click Automations in the page list") {
+            try s.user.press(try s.ui.accessibleButton(SettingsPage.automations.title, in: settings))
+        } expect: {
+            try s.check(s.ui.accessibleButtons("New skill", in: settings).isEmpty, "the menu closed", got: "open")
+        }
 
         try await s.step("Click Allow") {
             try s.user.press(try s.ui.accessibleButton("Allow", in: settings))
