@@ -308,13 +308,17 @@ package final class AutomationsPageState {
         return !isFileRowLit || !expanded.contains(Self.skillKey(slug, name))
     }
 
-    /// The row ⌫ deletes: the skill whose settings show, or the open file while its own row holds the light.
+    /// The row ⌫ deletes: the skill whose settings show while its row is in the tree, or the open file while its own
+    /// row holds the light.
     ///
     /// A collapsed row lit in the file's place deletes nothing: a folder has no Delete, an automation none under ⌫, and
     /// a skill would take all its files for the one shown; `Delete` in its menu does it.
     var rowToDelete: AutomationContextMenu.Target? {
         guard let selection else { return nil }
-        guard let openFile else { return selection.skill.map { .skill($0) } }
+        guard let openFile else {
+            // Under a collapsed automation the skill's row is out of sight: ⌫ would take what no row shows.
+            return expanded.contains(selection.slug) ? selection.skill.map { .skill($0) } : nil
+        }
         let path = AutomationsPage.pathInFolder(openFile, skill: selection.skill)
         return isOpenFileRowShown && !AutomationsPage.isFixedFile(path) ? .file(path) : nil
     }

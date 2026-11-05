@@ -187,6 +187,10 @@ struct AutomationsPageTests {
         // A click selects the skill: then the row lit is the row that goes.
         state.select(skill: "s", in: "a")
         #expect(state.rowToDelete == .skill("s"))
+        // Its automation collapsed, no row shows the skill: nothing goes.
+        state.expanded.remove("a")
+        #expect(state.rowToDelete == nil)
+        state.expanded.insert("a")
         state.expanded.insert(key)
         state.open(file: AutomationSkillFile.fileName, ofSkill: "s", in: "a")
         #expect(state.rowToDelete == nil)
