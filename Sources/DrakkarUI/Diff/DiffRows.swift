@@ -163,7 +163,9 @@ package nonisolated enum DiffRowBuilder {
     ///   - mode: Whole file, Changes or Final.
     ///   - revealed: Lines revealed per gap index.
     /// - Returns: Rows from the top of the file down.
-    package static func rows(for document: DiffDocument, mode: DiffMode, revealed: [Int: DiffGapReveal] = [:]) -> [DiffRow] {
+    package static func rows(for document: DiffDocument, mode: DiffMode, revealed: [Int: DiffGapReveal] = [:])
+        -> [DiffRow]
+    {
         let gaps = DiffGaps(document: document)
         var rows: [DiffRow] = []
         let hunks = document.diff.hunks

@@ -1,7 +1,8 @@
 import AppKit
 import DrakkarCore
-@testable import DrakkarUI
 import Testing
+
+@testable import DrakkarUI
 
 private let text = [
     "diff --git a/app.py b/app.py",
