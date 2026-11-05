@@ -41,8 +41,11 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
             // The notices sit above the footer of a page that shows one: Delete and History stay in reach.
             let hasFooter =
                 switch self.model.page {
-                case .flows: true
-                case .automations: self.model.automationsPage.selection != nil
+                // An open file fills its pane: nothing stands under it.
+                case .flows:
+                    if case .file = self.model.flowsPage.selection { false } else { true }
+                case .automations:
+                    self.model.automationsPage.selection != nil && self.model.automationsPage.openFile == nil
                 case .connections: !self.model.app.connections.snapshot.entries.isEmpty
                 default: false
                 }
