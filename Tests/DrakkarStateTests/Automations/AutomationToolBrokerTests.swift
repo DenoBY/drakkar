@@ -289,6 +289,38 @@ struct AutomationToolBrokerTests {
         #expect(again.isError && again.text.contains("already an automation named Taken"))
     }
 
+    @Test("Tools that would turn nothing on are refused by name; ones saved before don't stop saving other fields")
+    func badTools() async throws {
+        let setup = try await setup()
+        let refused: [(tools: JSONValue, says: String)] = [
+            (["bash(git log; rm x)"], "bash(git log; rm x): the command must not hold"),
+            (["bash()"], "bash(): the command names no command"),
+            (["bash(git log\ntouch x)"], "the command must be one line"),
+            (["bash( git log)"], "must not start or end with a space"),
+            (["bash", "bash(git log)"], "either bash or bash(<command>)"),
+            (["logs.search", "websearch"], "websearch is not a tool"),
+        ]
+        for (tools, says) in refused {
+            let result = await setup.save("Bad", agent: setup.mainAgent, ["tools": tools])
+            #expect(result.isError && result.text.contains(says), "\(tools): \(result.text)")
+        }
+        #expect(setup.fixture.automations.entries.isEmpty)
+
+        let tools: JSONValue = ["bash(git log)", "bash(git show)", "web-search", "web-fetch", "subagents", "logs.x"]
+        let good = await setup.save("Good", agent: setup.mainAgent, ["tools": tools])
+        #expect(!good.isError, "\(good.text)")
+        #expect(try setup.entry(named: "Good").automation?.tools.count == 6)
+
+        let old = try await setup.fixture.create("Old", projectPath: setup.root, tools: ["websearch", "bash"])
+        let renamed = await setup.call(
+            AutomationMCPTools.automationSave,
+            ["automation": .string(old.slug), "name": "Older"],
+            agent: setup.mainAgent
+        )
+        #expect(!renamed.isError, "\(renamed.text)")
+        #expect(try setup.entry(named: "Older").automation?.tools == ["websearch", "bash"])
+    }
+
     @Test("automation_run refuses before Allow and asks for nothing; after Allow it asks for the run")
     func runBeforeAllow() async throws {
         let setup = try await setup()

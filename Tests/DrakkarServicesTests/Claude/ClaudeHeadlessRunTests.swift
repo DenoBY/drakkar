@@ -155,6 +155,24 @@ struct ClaudeHeadlessRunTests {
         #expect(try fixture.values(after: "--allowedTools").contains("Bash"))
     }
 
+    @Test("Each command brings Bash once and allows only itself; web search, web fetch and subagents bring their own")
+    func builtInTools() async throws {
+        let fixture = try Fixture()
+        var request = fixture.request()
+        request.tools = [.command("git log"), .command("git show")]
+        _ = try await run(request)
+        #expect(try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill,Bash"])
+        #expect(
+            try fixture.values(after: "--allowedTools").prefix(2) == ["Bash(git log *)", "Bash(git show *)"]
+        )
+        #expect(try !fixture.values(after: "--allowedTools").contains("Bash"))
+
+        request.tools = [.subagents, .webFetch, .webSearch]
+        _ = try await run(request)
+        #expect(try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill,Agent,WebFetch,WebSearch"])
+        #expect(try fixture.values(after: "--allowedTools").prefix(3) == ["Agent", "WebFetch", "WebSearch"])
+    }
+
     @Test("A resume repeats every flag, with the project and model of a new run")
     func resume() async throws {
         let fixture = try Fixture()

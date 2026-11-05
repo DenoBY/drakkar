@@ -29,7 +29,7 @@ package struct Automation: Sendable, Hashable {
     package var agent: AgentKind
     /// The model's name for the agent, `nil` for the agent's default.
     package var model: String?
-    /// The tools turned on, such as `logs.search` or `drakkar.start_task`.
+    /// The tools turned on, as ``AutomationToolName`` reads them, such as `bash(git log)` or `logs.search`.
     package var tools: [String]
 
     package init(

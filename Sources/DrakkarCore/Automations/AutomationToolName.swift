@@ -1,0 +1,99 @@
+import Foundation
+
+/// A tool an automation turns on, read from its name in `tools`, such as `bash(git log)` or `logs.search`.
+///
+/// The agent's own tools have names without a dot, so that none of them can be taken for a connection's tool,
+/// whatever the connection is called.
+package enum AutomationToolName: Sendable, Hashable {
+    /// Any command on this Mac, `bash`.
+    case anyCommand
+    /// One command with whatever arguments it is given, such as `bash(git log)`.
+    case command(String)
+    case webSearch
+    case webFetch
+    case subagents
+    /// One tool of one server, `<connection>.<tool>`; Drakkar's own server is named like a connection.
+    case server(name: String, tool: String)
+
+    /// The name of ``anyCommand``.
+    package static let anyCommandName = "bash"
+    package static let webSearchName = "web-search"
+    package static let webFetchName = "web-fetch"
+    package static let subagentsName = "subagents"
+
+    /// Characters a command may not hold: they would end it, start another one, or read as part of a rule.
+    private static let commandStoppers = CharacterSet(charactersIn: "()*;&|`$,<>")
+
+    /// Reads `name`; `nil` for a name of nothing, and for a command ``commandProblem(_:)`` refuses.
+    package init?(_ name: String) {
+        switch name {
+        case Self.anyCommandName: self = .anyCommand
+        case Self.webSearchName: self = .webSearch
+        case Self.webFetchName: self = .webFetch
+        case Self.subagentsName: self = .subagents
+        default:
+            if let command = Self.command(in: name) {
+                guard Self.commandProblem(command) == nil else { return nil }
+                self = .command(command)
+                return
+            }
+            guard let dot = name.firstIndex(of: "."), dot != name.startIndex else { return nil }
+            let tool = name[name.index(after: dot)...]
+            guard !tool.isEmpty else { return nil }
+            self = .server(name: String(name[..<dot]), tool: String(tool))
+        }
+    }
+
+    /// The tool's name among an automation's tools.
+    package var name: String {
+        switch self {
+        case .anyCommand: Self.anyCommandName
+        case .command(let command): "\(Self.anyCommandName)(\(command))"
+        case .webSearch: Self.webSearchName
+        case .webFetch: Self.webFetchName
+        case .subagents: Self.subagentsName
+        case .server(let name, let tool): "\(name).\(tool)"
+        }
+    }
+
+    /// Returns why `command` can't be the one command a tool allows, `nil` when it can.
+    ///
+    /// The agent's own rule takes the command as a prefix, so anything that could reach past it is refused.
+    package static func commandProblem(_ command: String) -> String? {
+        if command.isEmpty { return "names no command" }
+        if command.contains(where: \.isNewline) { return "must be one line" }
+        if command.first?.isWhitespace == true || command.last?.isWhitespace == true {
+            return "must not start or end with a space"
+        }
+        if command.rangeOfCharacter(from: commandStoppers) != nil {
+            return "must not hold any of ( ) * ; & | ` $ , < >"
+        }
+        return nil
+    }
+
+    /// Returns why `names`, the tools an automation is given, can't be saved; `nil` when they can.
+    ///
+    /// An automation already saved is read without this: a name it can't use turns nothing on.
+    package static func problem(in names: [String]) -> String? {
+        for name in names where Self(name) == nil {
+            if let command = Self.command(in: name), let problem = commandProblem(command) {
+                return "\(name): the command \(problem)."
+            }
+            return "\(name) is not a tool: use \(anyCommandName), \(anyCommandName)(<command>), \(webSearchName), "
+                + "\(webFetchName), \(subagentsName) or <connection>.<tool>."
+        }
+        let commands = names.filter { if case .command? = Self($0) { true } else { false } }
+        if names.contains(anyCommandName), let command = commands.first {
+            return "Use either \(anyCommandName) or \(anyCommandName)(<command>), not both: \(anyCommandName) already "
+                + "runs any command, \(command) too."
+        }
+        return nil
+    }
+
+    /// The command of a name such as `bash(git log)`, `nil` for a name of another form.
+    private static func command(in name: String) -> String? {
+        let start = "\(anyCommandName)("
+        guard name.hasPrefix(start), name.hasSuffix(")"), name.count > start.count else { return nil }
+        return String(name.dropFirst(start.count).dropLast())
+    }
+}

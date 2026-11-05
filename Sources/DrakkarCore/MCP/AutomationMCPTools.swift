@@ -223,8 +223,11 @@ package enum AutomationMCPTools {
                 "type": "array",
                 "items": ["type": "string"],
                 "description": .string(
-                    "The whole list of tools it gets, such as logs.search; connection_list shows what connections "
-                        + "offer, once they were checked."
+                    "The whole list of tools it gets besides reading files and writing its data folder: bash for "
+                        + "any command on this Mac, bash(<command>) for one command with any arguments, such as "
+                        + "bash(git log), each one a name of its own and never with bash; web-search; web-fetch; "
+                        + "subagents, which get the same tools; <connection>.<tool>, such as logs.search. "
+                        + "connection_list shows what connections offer, once they were checked."
                 ),
             ],
             "files": [

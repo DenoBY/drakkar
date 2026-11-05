@@ -25,24 +25,45 @@ package struct AgentMCPServer: Sendable, Hashable {
 package enum AgentHeadlessTool: Sendable, Hashable {
     /// The agent's own way to run commands, the user's tool `bash`.
     case shell
+    /// The agent's own way to run commands, for one command with any arguments, such as `git log`.
+    case command(String)
+    case webSearch
+    case webFetch
+    /// Agents the agent starts for parts of its work, which get its tools and nothing more.
+    case subagents
     /// One tool of one MCP server.
     case mcp(server: String, tool: String)
 
     /// The name of the agent's own way to run commands among an automation's tools.
-    package static let shellName = "bash"
+    package static let shellName = AutomationToolName.anyCommandName
 
-    /// Reads a tool's name from an automation's settings, such as `bash` or `logs.search`.
+    /// Reads a tool's name from an automation's settings, such as `bash`, `bash(git log)` or `logs.search`.
     ///
-    /// - Parameter name: The name; a name without a server and a tool gives `nil`.
+    /// - Parameter name: The name; one ``AutomationToolName`` can't read gives `nil`.
     package init?(name: String) {
-        if name == Self.shellName {
-            self = .shell
-            return
+        switch AutomationToolName(name) {
+        case .anyCommand: self = .shell
+        case .command(let command): self = .command(command)
+        case .webSearch: self = .webSearch
+        case .webFetch: self = .webFetch
+        case .subagents: self = .subagents
+        case .server(let server, let tool): self = .mcp(server: server, tool: tool)
+        case nil: return nil
         }
-        guard let dot = name.firstIndex(of: "."), dot != name.startIndex else { return nil }
-        let tool = name[name.index(after: dot)...]
-        guard !tool.isEmpty else { return nil }
-        self = .mcp(server: String(name[..<dot]), tool: String(tool))
+    }
+
+    /// The tool's name among an automation's tools.
+    package var name: String {
+        let name: AutomationToolName =
+            switch self {
+            case .shell: .anyCommand
+            case .command(let command): .command(command)
+            case .webSearch: .webSearch
+            case .webFetch: .webFetch
+            case .subagents: .subagents
+            case .mcp(let server, let tool): .server(name: server, tool: tool)
+            }
+        return name.name
     }
 }
 
@@ -188,8 +209,8 @@ package struct AgentHeadlessResult: Sendable, Hashable {
 
 /// What a run without a terminal does, as it happens.
 ///
-/// A tool is named as an automation names it: ``AgentHeadlessTool/shellName``, `<server>.<tool>`, or the agent's
-/// own name for a tool of its own.
+/// A tool is named as an automation names it, ``AgentHeadlessTool/name`` (a command's tool as
+/// ``AgentHeadlessTool/shellName``), or by the agent's own name for a tool of its own that automations don't name.
 package enum AgentHeadlessEvent: Sendable, Hashable {
     /// The agent named its session.
     case started(sessionID: String)
