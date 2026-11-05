@@ -29,10 +29,6 @@ struct ConnectionsStoreCheckTests {
         name: "prod-logs",
         kind: .ssh(SSHServer(host: "example.com", user: "deploy", key: .file("~/.ssh/id_ed25519")))
     )
-    private static let server = Connection(
-        name: "tracker",
-        kind: .mcpHTTP(MCPHTTPServer(url: "http://127.0.0.1:1/mcp"))
-    )
     private static let notTrusted = MCPServerStatus.failed(reason: ConnectionsStore.notTrusted)
 
     /// A store over a host nobody trusted yet; a scan waits for `gate`, when there is one.
@@ -57,6 +53,26 @@ struct ConnectionsStoreCheckTests {
 
     private func scans(_ fixture: AutomationsFixture) -> Int {
         fixture.processes.requests.filter { $0.executable.hasSuffix("ssh-keyscan") }.count
+    }
+
+    /// A stdio server that notes each start in a file named after it and ends, which fails its check.
+    private func server(_ name: String, in fixture: AutomationsFixture) -> Connection {
+        let script = #"echo started >> "$0""#
+        let starts = startsFile(of: name, in: fixture).path(percentEncoded: false)
+        return Connection(name: name, kind: .mcpStdio(MCPStdioServer(command: "/bin/sh", args: ["-c", script, starts])))
+    }
+
+    private func startsFile(of name: String, in fixture: AutomationsFixture) -> URL {
+        fixture.base.appending(path: "\(name)-starts")
+    }
+
+    private func starts(of name: String, in fixture: AutomationsFixture) -> Int {
+        let noted = (try? String(contentsOf: startsFile(of: name, in: fixture), encoding: .utf8)) ?? ""
+        return noted.split(separator: "\n").count
+    }
+
+    private func hasFailed(_ name: String, in store: ConnectionsStore) -> Bool {
+        if case .failed = store.statuses[name] { true } else { false }
     }
 
     @Test("checkOnce checks one time only and asks nobody to trust the host")
@@ -201,6 +217,7 @@ struct ConnectionsStoreCheckTests {
         #expect(await eventually { store.statuses["prod-logs"] == Self.notTrusted })
         #expect(scans(fixture) == 2)
         store.checkOnce("prod-logs")
+        #expect(store.statuses["prod-logs"] == Self.notTrusted)
         #expect(scans(fixture) == 2)
 
         try await store.delete("prod-logs")
@@ -218,19 +235,25 @@ struct ConnectionsStoreCheckTests {
         let fixture = try fixture()
         let store = fixture.connections
         let secret = Connection(name: "TELEGRAM_TOKEN", kind: .secret)
-        try await seed([Self.server, Self.host, secret], in: fixture)
+        try await seed([server("tracker", in: fixture), Self.host, secret], in: fixture)
 
         store.checkServersOnce()
 
-        #expect(await eventually { if case .failed = store.statuses["tracker"] { true } else { false } })
+        #expect(await eventually { hasFailed("tracker", in: store) })
         #expect(store.statuses["prod-logs"] == nil)
         #expect(store.statuses["TELEGRAM_TOKEN"] == nil)
         #expect(scans(fixture) == 0)
+        #expect(starts(of: "tracker", in: fixture) == 1)
 
+        // A server added since gets its check from the same call, after `tracker`'s: its end says that call is over.
+        try await seed([server("vault", in: fixture)], in: fixture)
         // A second check would replace this with its own `connecting`.
         store.show(.needsSignIn, of: "tracker")
         store.checkServersOnce()
-        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(await eventually { hasFailed("vault", in: store) })
+        #expect(starts(of: "vault", in: fixture) == 1)
+        #expect(starts(of: "tracker", in: fixture) == 1)
         #expect(store.statuses["tracker"] == .needsSignIn)
         store.stop()
     }
