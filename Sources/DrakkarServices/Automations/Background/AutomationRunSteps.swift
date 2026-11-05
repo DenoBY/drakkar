@@ -498,7 +498,8 @@ struct AutomationRunSteps: Sendable {
                 run: run.id,
                 folder: places.folder,
                 connections: services.connections,
-                program: services.program
+                program: services.program,
+                runLabel: run.id.uuidString.lowercased()
             )
         } catch {
             throw StepEnd.failed(error.description)

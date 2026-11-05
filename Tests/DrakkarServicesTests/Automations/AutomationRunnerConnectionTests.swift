@@ -135,6 +135,7 @@ struct AutomationRunnerConnectionTests {
             var inherits: Bool
             var key: String?
             var mode: Int?
+            var timeout: Duration?
         }
 
         let seen = Mutex<[Seen]>([])
@@ -155,7 +156,8 @@ struct AutomationRunnerConnectionTests {
                             environment: request.environment,
                             inherits: request.inheritsEnvironment,
                             key: key,
-                            mode: mode
+                            mode: mode,
+                            timeout: request.timeout
                         )
                     )
                 }
@@ -418,6 +420,117 @@ struct AutomationRunnerConnectionTests {
         } catch {
             #expect(error == .refused(.waitsForAllow("new")))
         }
+    }
+
+    @Test("exec gives a command the time the agent asks for, and 600 seconds when it asks for none")
+    func sshTimeout() async throws {
+        let probe = SSHProbe()
+        let (fixture, runner) = try await sshFixture(probe: probe)
+        let responder = runner.responder(connection: "prod", serverVersion: "1")
+
+        #expect(!(await responder.call("exec", ["command": "uptime", "timeout_seconds": 1200])).isError)
+        #expect(!(await responder.call("exec", ["command": "uptime"])).isError)
+
+        #expect(probe.seen.withLock { $0.map(\.timeout) } == [.seconds(1200), .seconds(600)])
+        #expect(try leftovers(of: fixture).isEmpty)
+    }
+
+    @Test(
+        "exec refuses a time that isn't a whole number of seconds from 1 to 1740, and runs nothing",
+        arguments: [0, 1741, "1200", 12.5] as [JSONValue]
+    )
+    func sshTimeoutRefused(_ timeout: JSONValue) async throws {
+        let probe = SSHProbe()
+        let (fixture, runner) = try await sshFixture(probe: probe)
+        let responder = runner.responder(connection: "prod", serverVersion: "1")
+
+        let result = await responder.call("exec", ["command": "uptime", "timeout_seconds": timeout])
+
+        #expect(result.isError)
+        #expect(result.text.contains("1740"))
+        #expect(probe.seen.withLock { $0.isEmpty })
+        #expect(!FileManager.default.fileExists(atPath: keysFolder(of: fixture).path(percentEncoded: false)))
+    }
+
+    @Test("A command over its time tells the agent the time it was given")
+    func sshTimeoutMessage() async throws {
+        let fixture = try Fixture()
+        try await fixture.keychain.store("KEY", for: "prod/\(ConnectionSecrets.sshKeyName)")
+        _ = try await fixture.config.saveFromForm(Connection(name: "prod", kind: .ssh(stored)), replacing: nil)
+        let hosts = SSHKnownHosts(folder: fixture.support, processes: FakeProcessRunner())
+        try hosts.confirm([SSHHostKey(line: "[prod.example]:2222 ssh-ed25519 AAAA", fingerprint: "SHA256:x")])
+        let processes = FakeProcessRunner { request in throw ProcessError.timedOut(executable: request.executable) }
+        let runner = SSHConnectionRunner(folder: fixture.support, connections: fixture.config, processes: processes)
+
+        let result = await runner.responder(connection: "prod", serverVersion: "1")
+            .call("exec", ["command": "uptime", "timeout_seconds": 1200])
+
+        #expect(result.isError)
+        #expect(result.text.contains("1200 seconds"))
+    }
+
+    @Test("ssh carries the run's label when its process has one, and nothing else from that environment")
+    func sshRunLabel() async throws {
+        let server = SSHServer(host: "prod.example", port: 22, user: "deploy", key: .stored)
+        let key = URL(filePath: "/tmp/key")
+        let labeled = SSHConnectionRunner.request(
+            server: server,
+            keyFile: key,
+            knownHosts: key,
+            command: "true",
+            runLabel: "run-1"
+        )
+        #expect(labeled.environment[DrakkarEnvironment.automationRun] == "run-1")
+        #expect(!labeled.inheritsEnvironment)
+        let plain = SSHConnectionRunner.request(server: server, keyFile: key, knownHosts: key, command: "true")
+        #expect(plain.environment[DrakkarEnvironment.automationRun] == nil)
+
+        let probe = SSHProbe()
+        let (fixture, _) = try await sshFixture(probe: probe)
+        let runner = SSHConnectionRunner(
+            folder: fixture.support,
+            connections: fixture.config,
+            processes: probe.runner,
+            runLabel: "run-1"
+        )
+        _ = try await runner.exec(connection: "prod", command: "uptime")
+        let seen = try #require(probe.seen.withLock { $0.first })
+        #expect(seen.environment[DrakkarEnvironment.automationRun] == "run-1")
+    }
+
+    private func agentServers(runLabel: String?) async throws -> [String: [String: String]] {
+        let fixture = try Fixture()
+        try await fixture.keychain.store("KEY", for: "prod/\(ConnectionSecrets.sshKeyName)")
+        try await fixture.keychain.store("value", for: "logs/LOGS_TOKEN")
+        _ = try await fixture.config.saveFromForm(Connection(name: "prod", kind: .ssh(stored)), replacing: nil)
+        _ = try await fixture.config.saveFromForm(stdio("logs", secret: "LOGS_TOKEN"), replacing: nil)
+        let automation = Automation(id: UUID(), name: "Logs", tools: ["prod.exec", "logs.search"])
+        let servers = try await AutomationAgentServers.servers(
+            of: automation,
+            run: UUID(),
+            folder: fixture.support,
+            connections: fixture.config,
+            program: "/App/Drakkar",
+            runLabel: runLabel
+        )
+        var environments: [String: [String: String]] = [:]
+        for server in servers {
+            if case .stdio(let started) = server.transport { environments[server.name] = started.env }
+        }
+        return environments
+    }
+
+    @Test("A run's SSH servers carry its label; another connection's server and a session after the run do not")
+    func serversRunLabel() async throws {
+        let run = try await agentServers(runLabel: "run-1")
+        #expect(run["prod"]?[DrakkarEnvironment.automationRun] == "run-1")
+        #expect(run["logs"]?[DrakkarEnvironment.automationRun] == nil)
+        #expect(run[AutomationInboxTools.serverName]?[DrakkarEnvironment.automationRun] == nil)
+        #expect(run["logs"]?[DrakkarEnvironment.supportFolder] != nil)
+
+        let continued = try await agentServers(runLabel: nil)
+        #expect(continued["prod"] != nil)
+        #expect(continued.values.allSatisfy { $0[DrakkarEnvironment.automationRun] == nil })
     }
 
     @Test("A failed command gives the agent its output and status")

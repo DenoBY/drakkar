@@ -158,7 +158,8 @@ package final class InboxPanes: InboxSessions {
             run: run,
             folder: services.folder,
             connections: services.connections,
-            program: services.background.program
+            program: services.background.program,
+            runLabel: nil
         )
         return try await adapter.writeSessionFiles(
             AgentSessionRequest(
