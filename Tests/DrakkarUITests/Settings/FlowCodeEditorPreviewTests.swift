@@ -199,19 +199,22 @@ struct FlowCodeEditorPreviewTests {
         #expect(keylessAgain.modeSwitch?.mode == .editor)
     }
 
-    @Test("Going through the modes loses no edit, and the page shows what is not saved yet")
+    @Test("Going through the modes loses no edit: Split shows it unsaved, Preview takes the focus and saves it")
     func modesKeepTheEdit() async throws {
         let rig = try FlowCodeEditorRig(text: "# Title\n", preview: description())
         defer { rig.window.close() }
+        rig.window.makeFirstResponder(rig.text)
         let end = (rig.text.string as NSString).length
         rig.text.insertText("Typed word.\n", replacementRange: NSRange(location: end, length: 0))
         let typed = rig.text.string
         try rig.pick(.split)
         #expect(await rig.eventually { (try? await rig.pageText())?.contains("Typed word.") == true })
+        #expect(rig.saved.isEmpty)
         try rig.pick(.preview)
+        #expect(rig.saved == [typed])
         try rig.pick(.editor)
         #expect(rig.text.string == typed)
-        #expect(rig.saved.isEmpty)
+        #expect(rig.saved == [typed])
 
         try rig.pick(.split)
         let more = (rig.text.string as NSString).length
@@ -284,23 +287,31 @@ struct FlowCodeEditorPreviewTests {
         #expect(try rig.topLogicalLine == 100)
     }
 
-    @Test("In Preview ⌘S saves what was typed; Esc and find do nothing")
-    func keysInPreview() async throws {
+    @Test("The page's ⌘S saves what is not saved yet; Esc and find do nothing, in Preview too")
+    func keysOfThePage() async throws {
         let rig = try FlowCodeEditorRig(text: "# Title\n", preview: description(), revertsTo: "reverted")
         defer { rig.window.close() }
+        // With the focus: a text view without it ends the editing, and so saves, at each change.
+        rig.window.makeFirstResponder(rig.text)
+        try rig.pick(.split)
         rig.text.insertText("Typed", replacementRange: NSRange(location: 0, length: 0))
         let typed = rig.text.string
-        try rig.pick(.preview)
         let page = try #require(rig.page)
-        page.owner?.previewCancelled()
-        page.owner?.previewWantsFind()
-        page.owner?.previewWantsFindNext(backwards: false)
-        #expect(rig.text.string == typed)
-        #expect(rig.reverts == 0)
+        func pressEscAndFind() {
+            page.owner?.previewCancelled()
+            page.owner?.previewWantsFind()
+            page.owner?.previewWantsFindNext(backwards: false)
+            #expect(rig.text.string == typed)
+            #expect(rig.reverts == 0)
+        }
+        pressEscAndFind()
         #expect(rig.saved.isEmpty)
         page.saveFile(nil)
         #expect(rig.saved == [typed])
         page.saveFile(nil)
+        #expect(rig.saved == [typed])
+        try rig.pick(.preview)
+        pressEscAndFind()
         #expect(rig.saved == [typed])
     }
 
