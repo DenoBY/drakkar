@@ -157,6 +157,8 @@ struct FlowCodeEditorPreviewTests {
         #expect(rig.page == nil)
         #expect(rig.scroll.frame == rig.editor.bounds)
         #expect(control.mode == .editor)
+        let lit = control.subviews.filter { $0.accessibilityValue() as? Bool == true }
+        #expect(lit.map { $0.accessibilityLabel() } == ["Editor"])
         #expect(control.frame.maxY == rig.editor.bounds.height - FilesMetrics.markdownSwitchTop)
         #expect(control.frame.maxX < rig.editor.bounds.width - ScrollerMetrics.strip)
     }

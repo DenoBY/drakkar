@@ -193,6 +193,8 @@ final class FlowCodeMarkdown {
     init(editor: FlowCodeView, description: FlowCodePreview) {
         self.editor = editor
         self.description = description
+        // A switch made in Editor lights nothing until its mode is set, and opening in Editor changes no mode.
+        modeSwitch.mode = mode
         modeSwitch.cycleKeys = description.cycleKeys
         modeSwitch.onPick = { [weak self] in self?.pick($0) }
         editor.addSubview(modeSwitch)

@@ -7,8 +7,8 @@ import Foundation
 
 /// Settings › Automations on the real background program with the fake agent: + Add, a name that can't be saved and
 /// one that can, the tick, Run now with its live output and Stop all, a finished run in Runs, a taken file name in a
-/// tab, a field of General; a file changed from outside waits for Allow with its tick inactive; a long prompt of
-/// wrapped lines keeps still as it scrolls; the mode; Delete and its Undo.
+/// tab, a field of General; a file changed from outside waits for Allow with its tick inactive; the prompt in Split,
+/// Preview and Editor; a long prompt of wrapped lines keeps still as it scrolls; the mode; Delete and its Undo.
 ///
 /// The launch's data folder is not the user's, so nothing reaches launchd: the program is started by hand.
 enum AutomationsSettingsScenario {
@@ -19,6 +19,8 @@ enum AutomationsSettingsScenario {
     static let takenFile = "the automation already has PROMPT.md"
     static let newFile = "notes.md"
     static let waits = "waits for Allow"
+    static let changedTitle = "Changed from outside"
+    static let changedPrompt = "# \(changedTitle)\n\nRead the logs.\n"
 
     static let scenario = Scenario(
         block: .settings,
@@ -32,6 +34,8 @@ enum AutomationsSettingsScenario {
             "Sources/DrakkarUI/Settings/SettingsAutomationGeneral.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationFiles.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowEditor.swift",
+            "Sources/DrakkarUI/Settings/SettingsFlowPreview.swift",
+            "Sources/Drakkar/Debug/Scenarios/SettingsEditorProbes.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationTools.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationRuns.swift",
             "Sources/DrakkarUI/Settings/SettingsWindowController.swift",
@@ -43,8 +47,8 @@ enum AutomationsSettingsScenario {
             "Sources/DrakkarServices/Claude/Headless/",
         ),
         summary: "Settings › Automations: + Add, rename in place, the tick, Run now with the fake agent, Runs, a file "
-            + "changed from outside waits for Allow with the tick inactive, a long wrapped prompt keeps still as it "
-            + "scrolls, the mode, Delete and Undo"
+            + "changed from outside waits for Allow with the tick inactive, the prompt in Split, Preview and Editor, "
+            + "a long wrapped prompt keeps still as it scrolls, the mode, Delete and Undo"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let folder = support.appending(path: "automations/\(slug)", directoryHint: .isDirectory)
@@ -105,6 +109,7 @@ enum AutomationsSettingsScenario {
         await s.shot("general", of: settings)
 
         try await waitForAllow(s, settings: settings, folder: folder)
+        try await previewPrompt(s, settings: settings)
         try await scrollLongPrompt(s, settings: settings, folder: folder)
         try await changeMode(s, settings: settings)
         try await deleteAndUndo(s, settings: settings, folder: folder)
@@ -323,7 +328,7 @@ enum AutomationsSettingsScenario {
     private static func waitForAllow(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
         let automations = s.app.store.automations
         try await s.step("Another program changes PROMPT.md", within: .seconds(30)) {
-            try "Changed from outside.\n".write(
+            try changedPrompt.write(
                 to: folder.appending(path: "PROMPT.md"),
                 atomically: true,
                 encoding: .utf8
@@ -349,6 +354,40 @@ enum AutomationsSettingsScenario {
             try s.check(try tick(in: settings, s: s).isEnabled, "the tick active", got: "inactive")
             _ = try s.notice("\(name) allowed", in: settings)
         }
+    }
+
+    /// The switch takes PROMPT.md to Split and Preview, whose page draws its Markdown, and Editor gives the code
+    /// its text and its whole width back.
+    private static func previewPrompt(_ s: ScenarioContext, settings: NSWindow) async throws {
+        var width: CGFloat = 0
+        try await s.step("Click PROMPT.md") {
+            try s.user.press(try s.ui.accessibleButton("PROMPT.md", in: settings))
+        } expect: {
+            let editor = try s.ui.editorText(in: settings)
+            try ScenarioCheckFailure.requireEqual(editor.string, changedPrompt, "the prompt")
+            try s.requireMarkdownMode(.editor, in: settings)
+            width = editor.frame.width
+        }
+
+        for mode in [MarkdownViewMode.split, .preview] {
+            try await s.step("Click \(mode.rawValue.capitalized) on the switch", within: .seconds(30)) {
+                try s.clickMarkdownMode(mode, in: settings)
+            } expect: {
+                try s.requireMarkdownMode(mode, in: settings)
+                try await s.requireMarkdownPage("#md-root h1", holds: changedTitle, in: settings)
+            }
+            await s.shot("prompt-\(mode.rawValue)", of: settings)
+        }
+
+        try await s.step("Click Editor on the switch") {
+            try s.clickMarkdownMode(.editor, in: settings)
+        } expect: {
+            try s.requireMarkdownMode(.editor, in: settings)
+            let editor = try s.ui.editorText(in: settings)
+            try ScenarioCheckFailure.requireEqual(editor.string, changedPrompt, "the prompt")
+            try ScenarioCheckFailure.requireEqual(editor.frame.width, width, "the code's width")
+        }
+        await s.shot("prompt-editor", of: settings)
     }
 
     /// About a hundred lines of Russian prose, most of them wrapping many times at the editor's width.
