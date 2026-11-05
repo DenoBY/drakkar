@@ -146,6 +146,7 @@ enum ClaudeHeadlessCommand {
         switch tool {
         case .shell: shellTool
         case .webSearch: webSearchTool
+        // The bare name lets it fetch any address without asking.
         case .webFetch: webFetchTool
         case .subagents: subagentsTool
         // `<command> *` allows the bare command too. One glued on by `;`, `&&`, `|`, a redirect, `$( )` or a new
