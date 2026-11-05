@@ -61,6 +61,16 @@ struct FolderTreeTests {
         #expect(outer.map(\.node.path) == ["a", "e.md"])
     }
 
+    @Test("A path knows the folders above it, the nearest first, and joins its folder without a slash at the root")
+    func foldersAbove() {
+        #expect(FolderTreeNode.folders(above: "a/b/c.md") == ["a/b", "a"])
+        #expect(FolderTreeNode.folders(above: "c.md").isEmpty)
+        #expect(FolderTreeNode.folder(of: "a/b/c.md") == "a/b")
+        #expect(FolderTreeNode.folder(of: "c.md").isEmpty)
+        #expect(FolderTreeNode.join("a/b", "c.md") == "a/b/c.md")
+        #expect(FolderTreeNode.join("", "c.md") == "c.md")
+    }
+
     @Test("A path with nothing in it gives no row")
     func emptyPath() {
         #expect(FolderTreeNode.tree(of: ["", "/"]).isEmpty)

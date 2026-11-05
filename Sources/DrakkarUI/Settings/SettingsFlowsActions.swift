@@ -4,11 +4,13 @@ import DrakkarState
 import Observation
 import os
 
-/// A menu opened at the pointer by a right click on the tree or a tab.
+/// A menu opened at the pointer by a right click on the tree.
 struct FlowContextMenu: Equatable {
     enum Target: Equatable {
         case line(String)
         case set(String)
+        /// A folder of a skill folder.
+        case folder(line: String, path: String)
         /// A file of a skill folder, `SKILL.md` among them.
         case file(line: String, path: String)
     }
@@ -27,8 +29,6 @@ final class FlowsPageUI {
     var renaming: FlowSelection?
     /// The set + Add puts a new line in when opened from the set's menu.
     var addTarget: String?
-    /// Earlier versions of the open file of a skill, for History.
-    var fileHistory: [FlowFileHistoryEntry] = []
 
     @ObservationIgnored let model: SettingsModel
     @ObservationIgnored private let saves = FlowSaveQueue()
@@ -129,31 +129,14 @@ final class FlowsPageUI {
         }
     }
 
-    /// Brings back an earlier text of the file `path` of skill `line`, as ``restore(_:of:in:)`` does.
-    func restore(_ text: String, file path: String, of line: String, in slug: String) {
-        saves.run { [self] in
-            guard let shown = flows.flow(slug)?.line(line) else { return }
-            await perform("save", line: line) { [flows] in
-                try await flows.saveSkillFile(path, data: Data(text.utf8), of: shown, in: slug, approvedByUser: false)
-            }
-        }
-    }
-
-    /// Loads History of the open file of line `line`.
-    func loadHistory(of line: String, file: String?, in slug: String) {
+    /// Loads History of line `line`.
+    func loadHistory(of line: String, in slug: String) {
         state.history = []
-        fileHistory = []
         Task { [state, flows] in
-            if let file {
-                let entries = await flows.history(ofFile: file, line: line, in: slug)
-                // Re-check after await: another line or file may be open by now.
-                guard state.openLine == line, state.tab == file else { return }
-                fileHistory = entries
-            } else {
-                let entries = await flows.history(of: line, in: slug)
-                guard state.openLine == line else { return }
-                state.history = entries
-            }
+            let entries = await flows.history(of: line, in: slug)
+            // Re-check after await: another line may be open by now.
+            guard state.openLine == line else { return }
+            state.history = entries
         }
     }
 

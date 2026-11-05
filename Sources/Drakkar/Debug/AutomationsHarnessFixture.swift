@@ -513,9 +513,10 @@ enum AutomationsHarnessFixture {
         },
         "settings-automations-folder": { $0.select(slug: prices) },
         "settings-automations-rename": { $0.focusesName = true },
-        "settings-automations-new-file": { $0.startNaming(skill: nil) },
+        "settings-automations-new-file": { $0.startNaming(in: morning, skill: nil) },
         "settings-automations-new-file-error": {
             $0.naming = AutomationFileNaming(
+                slug: morning,
                 skill: nil,
                 path: nil,
                 name: AutomationsPage.promptFile,

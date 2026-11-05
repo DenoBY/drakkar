@@ -6,7 +6,7 @@ import SwiftUI
 /// long lines wrapped, greyed `placeholder` while empty; with a `preview`, the switch between the code and its
 /// rendered Markdown.
 ///
-/// It saves its text through `save` as it loses focus and as it goes (another selection or tab, the
+/// It saves its text through `save` as it loses focus and as it goes (another selection, the
 /// page closing), never while typing; the caller gives it an `.id` per file, so a save always
 /// reaches the file it was opened for.
 struct FlowCodeEditor: View {

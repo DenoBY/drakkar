@@ -105,8 +105,13 @@ package struct FlowTreeNode: Sendable, Hashable, Identifiable {
     package var children: [FlowTreeNode] = []
 
     package var id: String {
-        if case .folder(let line, let path) = item { return "folder/\(line.id)/\(path)" }
+        if case .folder(let line, let path) = item { return Self.folderID(line: line.id, path: path) }
         return selection?.key ?? ""
+    }
+
+    /// The ``id`` of the row of the folder `path` of skill `line`.
+    static func folderID(line: String, path: String) -> String {
+        "folder/\(line)/\(path)"
     }
 
     /// True for a folder in a skill folder.

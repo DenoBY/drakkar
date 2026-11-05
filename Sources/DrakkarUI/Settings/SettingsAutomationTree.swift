@@ -74,11 +74,11 @@ struct AutomationTreeView: View {
         AutomationRow(model: model, ui: ui, entry: entry)
         if state.expanded.contains(entry.slug) {
             let files = state.files[entry.slug] ?? []
-            AutomationFileRows(model: model, entry: entry, skill: nil, files: files)
+            AutomationFileRows(model: model, ui: ui, entry: entry, skill: nil, files: files)
             ForEach(AutomationsPage.skills(in: files), id: \.self) { skill in
                 AutomationSkillRow(model: model, entry: entry, skill: skill)
                 if state.expanded.contains(AutomationsPageState.skillKey(entry.slug, skill)) {
-                    AutomationFileRows(model: model, entry: entry, skill: skill, files: files)
+                    AutomationFileRows(model: model, ui: ui, entry: entry, skill: skill, files: files)
                 }
             }
         }
@@ -107,12 +107,14 @@ struct AutomationTreeView: View {
 /// opens the menu at the pointer.
 private struct AutomationTreeRowFrame<Content: View>: View {
     var model: SettingsModel
+    var slug: String
     var name: String
     var height: CGFloat
     var leading: CGFloat
     var isSelected: Bool
-    /// What its right click opens a menu for, `nil` for no menu.
-    var menuTarget: AutomationContextMenu.Target?
+    var menuTarget: AutomationContextMenu.Target
+    /// Whether a click on the row also takes place as its menu opens; a folder's click would collapse it.
+    var selectsWithMenu = true
     var select: () -> Void
     @ViewBuilder var content: Content
 
@@ -132,17 +134,16 @@ private struct AutomationTreeRowFrame<Content: View>: View {
                 select()
             }
             .overlay {
-                if let menuTarget {
-                    GeometryReader { geometry in
-                        FlowRowMenuArea(label: "Menu for \(name)") { point in
-                            let origin = geometry.frame(in: .named(SettingsAutomationsPage.space)).origin
-                            select()
-                            model.automationsPage.contextMenu = AutomationContextMenu(
-                                target: menuTarget,
-                                point: CGPoint(x: origin.x + point.x, y: origin.y + point.y)
-                            )
-                            model.openMenu = AutomationsPageState.contextMenuID
-                        }
+                GeometryReader { geometry in
+                    FlowRowMenuArea(label: "Menu for \(name)") { point in
+                        let origin = geometry.frame(in: .named(SettingsAutomationsPage.space)).origin
+                        if selectsWithMenu { select() }
+                        model.automationsPage.contextMenu = AutomationContextMenu(
+                            slug: slug,
+                            target: menuTarget,
+                            point: CGPoint(x: origin.x + point.x, y: origin.y + point.y)
+                        )
+                        model.openMenu = AutomationsPageState.contextMenuID
                     }
                 }
             }
@@ -195,6 +196,7 @@ private struct AutomationRow: View {
     var body: some View {
         AutomationTreeRowFrame(
             model: model,
+            slug: entry.slug,
             name: entry.displayName,
             height: FlowsSettingsMetrics.lineRowHeight,
             leading: FlowsSettingsMetrics.rowLeading,
@@ -274,6 +276,7 @@ private struct AutomationSkillRow: View {
     var body: some View {
         AutomationTreeRowFrame(
             model: model,
+            slug: entry.slug,
             name: skill,
             height: FlowsSettingsMetrics.lineRowHeight,
             leading: AutomationsMetrics.skillRowLeading,
@@ -303,9 +306,11 @@ private struct AutomationSkillRow: View {
     }
 }
 
-/// The files of an automation or of one of its skills, folders first, as the rows of the Files tree.
+/// The files of an automation or of one of its skills, folders first, as the rows of the Files tree; the name of a new
+/// or renamed file is typed among them.
 private struct AutomationFileRows: View {
     var model: SettingsModel
+    var ui: AutomationsPageUI
     var entry: AutomationEntry
     /// The skill they lie in, `nil` for the automation's own.
     var skill: String?
@@ -314,66 +319,102 @@ private struct AutomationFileRows: View {
 
     private var state: AutomationsPageState { model.automationsPage }
     private var tree: [FolderTreeNode] {
-        skill.map { AutomationsPage.skillTree($0, in: files) }
-            ?? AutomationsPage.ownTree(of: entry.automation, in: files)
+        skill.map { AutomationsPage.skillTree($0, in: files) } ?? AutomationsPage.ownTree(in: files)
+    }
+    /// The name being typed here.
+    private var naming: AutomationFileNaming? {
+        state.naming.flatMap { $0.slug == entry.slug && $0.skill == skill ? $0 : nil }
     }
 
     var body: some View {
-        let lit = state.litFile(in: entry.slug, automation: entry.automation, rows: files)
-        ForEach(state.shownRows(of: tree, skill: skill, in: entry.slug), id: \.node.path) { row in
-            let path = AutomationsPage.pathInFolder(row.node.path, skill: skill)
-            if row.node.isFolder {
-                AutomationFolderTreeRow(
-                    model: model,
-                    node: row.node,
-                    leading: leading(of: row),
-                    isExpanded: !state.isCollapsed(folder: path, in: entry.slug),
-                    isSelected: state.isFolderLit(path, in: entry.slug, lit: lit)
-                ) { state.toggle(folder: path, in: entry.slug) }
+        let lit = state.litFile(in: entry.slug)
+        let rows = state.shownRows(of: tree, skill: skill, in: entry.slug)
+        let new = naming.flatMap { $0.path == nil ? $0 : nil }
+        let place = new.map { AutomationsPage.placeOfNewName(in: $0.folder, among: rows) }
+        ForEach(Array(rows.enumerated()), id: \.element.node.path) { index, row in
+            if index == place, let new { nameRow(new) }
+            if let naming, naming.path == row.node.path {
+                nameRow(naming)
             } else {
-                AutomationFileTreeRow(
-                    model: model,
-                    node: row.node,
-                    isScript: files.contains { $0.path == path && AutomationsPage.isScript($0) },
-                    note: AutomationsPage.runNote(of: path, automation: entry.automation),
-                    leading: leading(of: row),
-                    isSelected: lit == path,
-                    menuTarget: .file(path)
-                ) {
-                    if let skill {
-                        state.open(file: row.node.path, ofSkill: skill, in: entry.slug)
-                    } else {
-                        state.open(file: row.node.path, in: entry.slug)
-                    }
+                treeRow(row, lit: lit)
+            }
+        }
+        if place == rows.count, let new { nameRow(new) }
+    }
+
+    @ViewBuilder private func treeRow(_ row: FolderTreeRow, lit: String?) -> some View {
+        let path = AutomationsPage.pathInFolder(row.node.path, skill: skill)
+        if row.node.isFolder {
+            AutomationFolderTreeRow(
+                model: model,
+                slug: entry.slug,
+                node: row.node,
+                leading: leading(depth: row.depth),
+                isExpanded: !state.isCollapsed(folder: path, in: entry.slug),
+                isSelected: state.isFolderLit(path, in: entry.slug, lit: lit),
+                menuTarget: .folder(path)
+            ) { state.toggle(folder: path, in: entry.slug) }
+        } else {
+            AutomationFileTreeRow(
+                model: model,
+                slug: entry.slug,
+                node: row.node,
+                isScript: files.contains { $0.path == path && AutomationsPage.isScript($0) },
+                note: AutomationsPage.runNote(of: path, automation: entry.automation),
+                leading: leading(depth: row.depth),
+                isSelected: lit == path,
+                menuTarget: .file(path)
+            ) {
+                if let skill {
+                    state.open(file: row.node.path, ofSkill: skill, in: entry.slug)
+                } else {
+                    state.open(file: row.node.path, in: entry.slug)
                 }
             }
         }
     }
 
-    private func leading(of row: FolderTreeRow) -> CGFloat {
+    private func nameRow(_ naming: AutomationFileNaming) -> some View {
+        SettingsTreeNameRow(
+            name: Binding(get: { state.naming?.name ?? "" }, set: { state.typeName($0) }),
+            isNew: naming.path == nil,
+            problem: naming.problem,
+            leading: leading(depth: naming.folder.split(separator: "/").count),
+            give: { ui.applyNaming(naming.id) },
+            cancel: { state.naming = nil }
+        )
+        // Opened again, the field takes the focus again.
+        .id(naming.id)
+    }
+
+    private func leading(depth: Int) -> CGFloat {
         let base = skill == nil ? AutomationsMetrics.fileRowLeading : AutomationsMetrics.skillFileRowLeading
-        return base + FilesMetrics.treeIndent * CGFloat(row.depth)
+        return base + FilesMetrics.treeIndent * CGFloat(depth)
     }
 }
 
 /// A folder's row: chevron, its outline and its name; a click only shows or hides what it holds.
 private struct AutomationFolderTreeRow: View {
     var model: SettingsModel
+    var slug: String
     var node: FolderTreeNode
     var leading: CGFloat
     var isExpanded: Bool
     var isSelected: Bool
+    var menuTarget: AutomationContextMenu.Target
     var toggle: () -> Void
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
         AutomationTreeRowFrame(
             model: model,
+            slug: slug,
             name: node.path,
             height: FlowsSettingsMetrics.rowHeight,
             leading: leading,
             isSelected: isSelected,
-            menuTarget: nil,
+            menuTarget: menuTarget,
+            selectsWithMenu: false,
             select: toggle
         ) {
             AutomationTreeChevron(isExpanded: isExpanded, height: FlowsSettingsMetrics.rowHeight, toggle: toggle)
@@ -394,6 +435,7 @@ private struct AutomationFolderTreeRow: View {
 /// A file's row: its icon, its name, and what the script is for at the right; the name gives way to that.
 private struct AutomationFileTreeRow: View {
     var model: SettingsModel
+    var slug: String
     var node: FolderTreeNode
     var isScript: Bool
     var note: String?
@@ -406,6 +448,7 @@ private struct AutomationFileTreeRow: View {
     var body: some View {
         AutomationTreeRowFrame(
             model: model,
+            slug: slug,
             name: node.path,
             height: FlowsSettingsMetrics.rowHeight,
             leading: leading,

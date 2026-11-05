@@ -86,7 +86,8 @@ struct FlowRowMenuTests {
 
     @Test("An action reads the same in every menu; … only where it asks for more")
     func menuLabels() {
-        #expect(labels(.file(line: "folder", path: "a.md")) == ["Rename", "Reveal in Finder", "Delete"])
+        #expect(labels(.file(line: "folder", path: "a.md")) == ["New file", "Rename", "Reveal in Finder", "Delete"])
+        #expect(labels(.folder(line: "folder", path: "docs")) == ["New file", "Reveal in Finder"])
         let plugin = ClaudeFlowDialect().pluginKind
         #expect(
             labels(.set("swift")) == [

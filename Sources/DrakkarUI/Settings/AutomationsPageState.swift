@@ -35,40 +35,57 @@ package enum AutomationSection: String, CaseIterable, Sendable {
     }
 }
 
-/// A file being named in its tab: a new one, or one renamed.
+/// A file being named in its row of the tree: a new one, or one renamed.
 package struct AutomationFileNaming: Equatable, Identifiable {
     package let id = UUID()
+    /// The automation's folder.
+    package var slug: String
     /// The skill it goes in, `nil` for the automation itself.
     package var skill: String?
-    /// The file renamed, by its path in the skill or folder; `nil` for a new one.
+    /// The folder the name is typed from, by its path in the skill or the automation; empty for the root.
+    package var folder: String
+    /// The file renamed, by its path in the skill or the automation; `nil` for a new one.
     package var path: String?
-    /// The name as typed.
+    /// The name as typed; a `/` in it makes folders.
     package var name: String
     /// Why the place can't take the name given last; it goes as the name changes.
     package var problem: String?
 
-    package init(skill: String?, path: String?, name: String, problem: String? = nil) {
+    package init(
+        slug: String,
+        skill: String?,
+        folder: String = "",
+        path: String?,
+        name: String,
+        problem: String? = nil
+    ) {
+        self.slug = slug
         self.skill = skill
+        self.folder = folder
         self.path = path
         self.name = name
         self.problem = problem
     }
 }
 
-/// A menu opened at the pointer over a row or a tab.
+/// A menu opened at the pointer over a row.
 struct AutomationContextMenu: Equatable {
     enum Target: Equatable {
         case automation
         case skill(String)
-        /// A file by its path in the folder.
+        /// A folder of files by its path in the automation's folder.
+        case folder(String)
+        /// A file by its path in the automation's folder.
         case file(String)
     }
 
+    /// The automation the row belongs to: a right click on a folder selects nothing.
+    var slug: String
     var target: Target
     var point: CGPoint
 }
 
-/// What Settings › Automations keeps while the window lives: the selection, the open tabs, the sizes, and what it
+/// What Settings › Automations keeps while the window lives: the selection, the file open, the sizes, and what it
 /// read of the folders.
 @Observable
 package final class AutomationsPageState {
@@ -79,22 +96,13 @@ package final class AutomationsPageState {
 
     package var selection: AutomationSelection?
     package var section = AutomationSection.general
-    /// True when a file's row is what is lit in the tree, rather than the automation's or the skill's.
-    package var isFileRowLit = false
+    /// The file shown instead of the settings of what is selected, by its path in the skill or the automation.
+    package private(set) var openFile: String?
     /// The rows that show what they hold: an automation by its folder, a skill by `folder/skill`.
     package var expanded: Set<String> = []
     /// The folders of files that don't show what they hold, by ``textKey(_:_:)``; a folder not here does.
     package var collapsedFolders: Set<String> = []
-    /// The open tab of each automation, by its folder.
-    package var ownTabs: [String: String] = [:]
-    /// The open tab of each skill, by `folder/skill`.
-    package var skillTabs: [String: String] = [:]
     package var treeWidth = AutomationsPageState.defaultTreeWidth
-    /// The height of an automation's fields as the border above its tabs was dragged, for the window; `nil` for the
-    /// default.
-    package var fieldsHeight: Double?
-    /// The same of a skill, which has fewer fields.
-    package var skillFieldsHeight: Double?
     package var naming: AutomationFileNaming?
     /// True once: the shown name takes the focus, as Rename and `+ Add` ask.
     package var focusesName = false
@@ -114,33 +122,36 @@ package final class AutomationsPageState {
     /// Each automation's records, newest first.
     package private(set) var runs: [UUID: [AutomationRun]] = [:]
 
+    /// True while a file is shown instead of the settings of what is selected.
+    package var isFileRowLit: Bool { openFile != nil }
+
     package init() {}
 
     // MARK: - Selecting
 
-    /// Selects an automation; the section stays as it was.
+    /// Selects an automation: its settings show, from `General`.
     package func select(slug: String) {
         selection = .automation(slug: slug)
-        isFileRowLit = false
+        section = .general
+        openFile = nil
         naming = nil
         openRun = nil
         problem = nil
     }
 
-    /// Selects a skill.
+    /// Selects a skill: its settings show.
     package func select(skill name: String, in slug: String) {
         selection = .skill(slug: slug, name: name)
-        isFileRowLit = false
+        openFile = nil
         naming = nil
+        openRun = nil
         problem = nil
     }
 
-    /// Opens a file of the automation: a row and its tab are one selection.
+    /// Opens a file of the automation in place of its settings; `section` waits for them.
     package func open(file path: String, in slug: String) {
         selection = .automation(slug: slug)
-        section = .general
-        ownTabs[slug] = path
-        isFileRowLit = true
+        openFile = path
         naming = nil
         openRun = nil
         problem = nil
@@ -149,48 +160,33 @@ package final class AutomationsPageState {
     /// Opens a file of a skill by its path in the skill.
     package func open(file path: String, ofSkill name: String, in slug: String) {
         selection = .skill(slug: slug, name: name)
-        skillTabs[Self.skillKey(slug, name)] = path
-        isFileRowLit = true
+        openFile = path
         naming = nil
+        openRun = nil
         problem = nil
     }
 
-    /// Opens a tab of what is selected; the row lights while its parent is expanded.
-    package func selectTab(_ path: String) {
-        guard let selection else { return }
-        switch selection {
-        case .automation(let slug):
-            ownTabs[slug] = path
-            isFileRowLit = expanded.contains(slug) && !path.hasPrefix(AutomationsPage.skillsPrefix)
-        case .skill(let slug, let name):
-            let key = Self.skillKey(slug, name)
-            skillTabs[key] = path
-            isFileRowLit = expanded.contains(key)
-        }
-    }
-
-    /// Opens the file a link in a preview names, as a click on its tab or row does.
+    /// Opens the file a link in a preview names, as a click on its row does.
     ///
     /// A link in an automation's file goes by the file's path in the folder, and to a file of a skill by selecting
     /// the skill; a link in a skill's file goes by the path in the skill and stays in it. While a name is being
-    /// typed the tabs wait for it.
+    /// typed the links wait for it.
     ///
     /// - Parameters:
     ///   - path: The target, from the root of the file the link is in.
     ///   - skill: The skill of that file, `nil` for the automation's.
     ///   - slug: The automation's folder.
-    ///   - automation: Its settings, which order its tabs.
     /// - Returns: False when nothing opened: no such file there, or a name being typed.
     @discardableResult
-    func openLinkedFile(_ path: String, fromSkill skill: String?, in slug: String, automation: Automation?) -> Bool {
+    func openLinkedFile(_ path: String, fromSkill skill: String?, in slug: String) -> Bool {
         guard naming == nil, let rows = files[slug] else { return false }
         if let skill {
             guard AutomationsPage.skillFiles(skill, in: rows).contains(where: { $0.path == path }) else { return false }
-            selectTab(path)
+            open(file: path, ofSkill: skill, in: slug)
             return true
         }
-        if AutomationsPage.ownTabs(of: automation, in: rows).contains(where: { $0.path == path }) {
-            selectTab(path)
+        if AutomationsPage.ownRows(in: rows).contains(where: { $0.path == path }) {
+            open(file: path, in: slug)
             return true
         }
         guard rows.contains(where: { $0.path == path }), let target = AutomationsPage.skillFile(at: path) else {
@@ -224,7 +220,7 @@ package final class AutomationsPageState {
     package func settle(on entries: [AutomationEntry]) {
         if let selection, entries.contains(where: { $0.slug == selection.slug }) { return }
         selection = entries.first.map { .automation(slug: $0.slug) }
-        isFileRowLit = false
+        openFile = nil
         naming = nil
         openRun = nil
         if let slug = selection?.slug { expanded.insert(slug) }
@@ -245,6 +241,21 @@ package final class AutomationsPageState {
         collapsedFolders.formSymmetricDifference([Self.textKey(slug, path)])
     }
 
+    /// Shows the rows down to `folder`: the automation's, the skill's and each folder on the way.
+    ///
+    /// - Parameters:
+    ///   - folder: The folder by its path in the skill or the automation; empty for the root.
+    ///   - skill: The skill it lies in, `nil` for the automation's own.
+    ///   - slug: The automation's folder.
+    func showRows(downTo folder: String, skill: String?, in slug: String) {
+        expanded.insert(slug)
+        if let skill { expanded.insert(Self.skillKey(slug, skill)) }
+        let way = folder.isEmpty ? [] : [folder] + FolderTreeNode.folders(above: folder)
+        for path in way {
+            collapsedFolders.remove(Self.textKey(slug, AutomationsPage.pathInFolder(path, skill: skill)))
+        }
+    }
+
     /// The rows of `tree` that show, a tree of the automation's own files or of `skill`'s.
     func shownRows(of tree: [FolderTreeNode], skill: String?, in slug: String) -> [FolderTreeRow] {
         FolderTreeNode.rows(of: tree) { isCollapsed(folder: AutomationsPage.pathInFolder($0, skill: skill), in: slug) }
@@ -253,16 +264,9 @@ package final class AutomationsPageState {
     // MARK: - What is lit
 
     /// The file the tree lights, by its path in the automation's folder; `nil` while no file of `slug` is open.
-    func litFile(in slug: String, automation: Automation?, rows: [AutomationFileRow]) -> String? {
-        guard isFileRowLit, let selection, selection.slug == slug else { return nil }
-        switch selection {
-        case .automation:
-            guard section == .general else { return nil }
-            return ownTab(in: slug, among: AutomationsPage.ownTabs(of: automation, in: rows))
-        case .skill(_, let name):
-            let tab = skillTab(name, in: slug, among: AutomationsPage.skillFiles(name, in: rows))
-            return AutomationsPage.pathInFolder(tab, skill: name)
-        }
+    func litFile(in slug: String) -> String? {
+        guard let openFile, let selection, selection.slug == slug else { return nil }
+        return AutomationsPage.pathInFolder(openFile, skill: selection.skill)
     }
 
     /// Whether the folder at `path` stands in for the file `lit`: collapsed, with that file in it.
@@ -283,7 +287,7 @@ package final class AutomationsPageState {
         return !isFileRowLit || !expanded.contains(Self.skillKey(slug, name))
     }
 
-    /// The key of a skill among ``expanded`` and ``skillTabs``.
+    /// The key of a skill among ``expanded``.
     package static func skillKey(_ slug: String, _ name: String) -> String {
         "\(slug)/\(name)"
     }
@@ -293,27 +297,25 @@ package final class AutomationsPageState {
         treeWidth = min(max(width, FlowsPageState.treeWidths.lowerBound), FlowsPageState.treeWidths.upperBound)
     }
 
-    // MARK: - Tabs
-
-    /// The tab open for the automation, by its path in the folder.
-    package func ownTab(in slug: String, among tabs: [AutomationFileRow]) -> String {
-        let open = ownTabs[slug]
-        return tabs.contains { $0.path == open } ? (open ?? "") : AutomationsPage.promptFile
-    }
-
-    /// The tab open for the skill, by its path in the skill.
-    package func skillTab(_ name: String, in slug: String, among tabs: [AutomationFileRow]) -> String {
-        let open = skillTabs[Self.skillKey(slug, name)]
-        return tabs.contains { $0.path == open } ? (open ?? "") : AutomationSkillFile.fileName
-    }
-
     // MARK: - Naming
 
-    /// Starts naming a new file, or a file renamed, in its tab.
-    package func startNaming(skill: String?, path: String? = nil) {
-        section = .general
-        openRun = nil
-        naming = AutomationFileNaming(skill: skill, path: path, name: path ?? "")
+    /// Starts naming a file in its row of the tree, which comes into sight.
+    ///
+    /// - Parameters:
+    ///   - slug: The automation's folder.
+    ///   - skill: The skill it goes in, `nil` for the automation's own.
+    ///   - folder: Where a new file goes, by its path in the skill or the automation.
+    ///   - path: The file renamed, by its path in the skill or the automation; `nil` for a new one.
+    package func startNaming(in slug: String, skill: String?, folder: String = "", path: String? = nil) {
+        let place = path.map(FolderTreeNode.folder(of:)) ?? folder
+        showRows(downTo: place, skill: skill, in: slug)
+        naming = AutomationFileNaming(
+            slug: slug,
+            skill: skill,
+            folder: place,
+            path: path,
+            name: path.flatMap { $0.split(separator: "/").last.map(String.init) } ?? ""
+        )
     }
 
     /// The name changes as it is typed; the reason of the last refusal goes.
@@ -327,9 +329,19 @@ package final class AutomationsPageState {
 
     // MARK: - What was read
 
-    /// Keeps the files of an automation.
+    /// Keeps the files of an automation; what is shown of them and is gone gives way to the settings of its parent.
+    ///
+    /// The rule stands here and not in Delete, as a file may go from outside the page too.
     package func keep(files rows: [AutomationFileRow], of slug: String) {
         if files[slug] != rows { files[slug] = rows }
+        guard let selection, selection.slug == slug else { return }
+        if let skill = selection.skill, !AutomationsPage.skills(in: rows).contains(skill) {
+            select(slug: slug)
+            return
+        }
+        guard let openFile else { return }
+        let path = AutomationsPage.pathInFolder(openFile, skill: selection.skill)
+        if !rows.contains(where: { $0.path == path }) { self.openFile = nil }
     }
 
     /// Keeps what a file holds.

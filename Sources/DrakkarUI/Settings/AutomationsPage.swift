@@ -91,19 +91,6 @@ package enum AutomationsPage {
             }
     }
 
-    /// The tabs of an automation: the prompt, `Run first` and `Run after` by their path, other scripts, the rest.
-    static func ownTabs(of automation: Automation?, in rows: [AutomationFileRow]) -> [AutomationFileRow] {
-        let own = rows.filter { !$0.path.hasPrefix(skillsPrefix) }
-        let chosen = [automation?.runFirst, automation?.runAfter].compactMap(\.self)
-        let first =
-            own.filter { $0.path == promptFile }
-            + chosen.compactMap { path in rows.first { $0.path == path } }
-        let scripts = own.filter(isScript).sorted { natural($0.path, $1.path) }
-        let others = own.sorted { natural($0.path, $1.path) }
-        var seen = Set<String>()
-        return (first + scripts + others).filter { seen.insert($0.path).inserted }
-    }
-
     /// The skill a path in the folder lies in and its path in the skill; `nil` for a path outside the skills.
     static func skillFile(at path: String) -> (skill: String, path: String)? {
         guard path.hasPrefix(skillsPrefix) else { return nil }
@@ -112,20 +99,20 @@ package enum AutomationsPage {
         return (String(parts[0]), String(parts[1]))
     }
 
-    /// The files a link in an automation's own file may open, by their path in the folder: its tabs and the files
-    /// of its skills.
-    static func linkableFiles(of automation: Automation?, in rows: [AutomationFileRow]) -> [String] {
-        ownTabs(of: automation, in: rows).map(\.path) + rows.map(\.path).filter { skillFile(at: $0) != nil }
+    /// The files a link in an automation's own file may open, by their path in the folder: its own and those of its
+    /// skills.
+    static func linkableFiles(in rows: [AutomationFileRow]) -> [String] {
+        ownRows(in: rows).map(\.path) + rows.map(\.path).filter { skillFile(at: $0) != nil }
     }
 
-    /// The rows of an automation's own files in the tree: its tabs, without what lies in a skill.
-    static func ownRows(of automation: Automation?, in rows: [AutomationFileRow]) -> [AutomationFileRow] {
-        ownTabs(of: automation, in: rows).filter { !$0.path.hasPrefix(skillsPrefix) }
+    /// The rows of an automation's own files in the tree, without what lies in a skill.
+    static func ownRows(in rows: [AutomationFileRow]) -> [AutomationFileRow] {
+        rows.filter { !$0.path.hasPrefix(skillsPrefix) }
     }
 
     /// The own files of an automation as folders and files, the prompt first.
-    static func ownTree(of automation: Automation?, in rows: [AutomationFileRow]) -> [FolderTreeNode] {
-        FolderTreeNode.tree(of: ownRows(of: automation, in: rows).map(\.path), main: promptFile)
+    static func ownTree(in rows: [AutomationFileRow]) -> [FolderTreeNode] {
+        FolderTreeNode.tree(of: ownRows(in: rows).map(\.path), main: promptFile)
     }
 
     /// The files of a skill as folders and files by their path in it, `SKILL.md` first.
@@ -136,6 +123,21 @@ package enum AutomationsPage {
     /// The path in the automation's folder of a path in `skill`, or of the automation's own for `nil`.
     static func pathInFolder(_ path: String, skill: String?) -> String {
         skill.map { "\(skillsPrefix)\($0)/\(path)" } ?? path
+    }
+
+    /// Where the name of a new file goes among the rows of a tree: first in its folder, after the main file at the
+    /// root.
+    ///
+    /// - Parameters:
+    ///   - folder: The folder by its path in the tree; empty for the root.
+    ///   - rows: The rows that show.
+    /// - Returns: The index of the row it goes before; the end for none.
+    static func placeOfNewName(in folder: String, among rows: [FolderTreeRow]) -> Int {
+        if folder.isEmpty {
+            let hasMain = rows.first.map { [promptFile, AutomationSkillFile.fileName].contains($0.node.path) } == true
+            return hasMain ? 1 : 0
+        }
+        return rows.firstIndex { $0.node.path == folder }.map { $0 + 1 } ?? 0
     }
 
     /// The words at the right of the row of a script `Run first` or `Run after` picks, by its path in the folder.
@@ -150,42 +152,24 @@ package enum AutomationsPage {
         rows.filter { isScript($0) && !$0.isData }.map(\.path)
     }
 
-    /// The words beside a file's path over the editor.
-    static func fileHint(_ path: String, of automation: Automation?) -> String {
-        if path == promptFile { return "what to do on a run; it may name a skill" }
-        if path.hasPrefix(dataPrefix) { return "your automation’s own data; runs may write here" }
-        if path == automation?.runFirst {
-            return "run first: before the agent, no tokens; if it prints nothing, the agent does not start; "
-                + "changes to it wait for Allow"
-        }
-        if path == automation?.runAfter {
-            return "run after: gets the result as a file, no tokens; changes to it wait for Allow"
-        }
-        if path.hasSuffix(AutomationSkillFile.fileName) { return "what the agent reads when it loads this skill" }
-        if scriptSuffixes.contains(where: { path.lowercased().hasSuffix($0) }) {
-            return "runs as a command; changes to it wait for Allow"
-        }
-        return "a file the agent can read"
-    }
-
-    /// Why a typed name can't be a file here, `nil` when it can.
+    /// Why a path typed can't be a file here, `nil` when it can.
     ///
     /// - Parameters:
-    ///   - name: The name typed.
+    ///   - path: The path from the root of the skill or the automation, the folder it was typed from included.
     ///   - renaming: The file renamed, `nil` for a new one.
     ///   - taken: The paths the place already has.
     ///   - skill: Whether it is a file of a skill rather than of the automation.
-    /// - Returns: The reason, in words for the tab's hint.
-    static func fileNameProblem(_ name: String, renaming: String?, taken: [String], skill: Bool) -> String? {
+    /// - Returns: The reason, in words for the line under the name.
+    static func fileNameProblem(_ path: String, renaming: String?, taken: [String], skill: Bool) -> String? {
         let owner = skill ? "skill" : "automation"
-        let parts = name.split(separator: "/", omittingEmptySubsequences: false)
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
         let isOdd =
-            name.hasPrefix("/") || name.hasSuffix("/") || name.contains("\\")
+            path.hasPrefix("/") || path.hasSuffix("/") || path.contains("\\")
             || parts.contains { [".", "..", ""].contains($0) }
-        let isReserved = !skill && (name == Automation.fileName || name.hasPrefix(skillsPrefix))
-        if isOdd || isReserved { return "“\(name)” cannot be a file of the \(owner)" }
-        let isTaken = taken.contains { $0 != renaming && $0.caseInsensitiveCompare(name) == .orderedSame }
-        return isTaken ? "the \(owner) already has \(name)" : nil
+        let isReserved = !skill && (path == Automation.fileName || path.hasPrefix(skillsPrefix))
+        if isOdd || isReserved { return "“\(path)” cannot be a file of the \(owner)" }
+        let isTaken = taken.contains { $0 != renaming && $0.caseInsensitiveCompare(path) == .orderedSame }
+        return isTaken ? "the \(owner) already has \(path)" : nil
     }
 
     // MARK: - The tree

@@ -2,8 +2,8 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
-/// The file an editor of Settings › Flows writes, fixed when the editor opens: a later selection or
-/// tab never redirects its save.
+/// The file an editor of Settings › Flows writes, fixed when the editor opens: a later selection never redirects its
+/// save.
 package struct FlowEditorAddress: Sendable, Hashable {
     package var flow: String
     /// The line, ``FlowsPage/draftID`` for a new one not saved yet.
@@ -56,19 +56,17 @@ extension FlowsPageState {
         )
     }
 
-    /// Whether `node` of the tree of `flow` shows its rows: collapsed until the user expands it;
-    /// always while the selected row, or a row selected without the tree, is under it.
+    /// Whether `node` of the tree of `flow` shows its rows: collapsed until the user expands it, or while a row
+    /// selected without the tree is under it. What is selected in the tree does not hold it open: the user may
+    /// collapse a row with its file open.
     ///
-    /// A folder of a skill is the other way round: it shows its rows until the user collapses it, whatever is
-    /// selected.
+    /// A folder of a skill is the other way round: it shows its rows until the user collapses it.
     package func isExpanded(_ node: FlowTreeNode, in flow: String) -> Bool {
         if node.isFolder { return !collapsedFolders.contains(Self.rowKey(node.id, in: flow)) }
-        return isExpandedByUser(node, in: flow) || selection.map { node.holds($0.key) } == true
-            || revealed.contains { $0.flow == flow && node.holds($0.key) }
+        return isExpandedByUser(node, in: flow) || revealed.contains { $0.flow == flow && node.holds($0.key) }
     }
 
-    /// Shows or hides the rows of `node`; hiding the selected row selects `node` instead, except under a folder of a
-    /// skill, which has nothing to show: the selection stays.
+    /// Shows or hides the rows of `node`; what is selected and shown stays, and ``isLit(_:in:)`` moves to `node`.
     package func toggle(_ node: FlowTreeNode, in flow: String) {
         let key = Self.rowKey(node.id, in: flow)
         if node.isFolder {
@@ -85,16 +83,33 @@ extension FlowsPageState {
             revealed.subtract(under)
             revealed.insert(ShownRow(flow: flow, key: node.id))
         }
-        if isExpandedByUser(node, in: flow) { toggledRows.formSymmetricDifference([key]) }
-        if let selection, node.holds(selection.key) { select(node.selection) }
+        toggledRows.remove(key)
     }
 
-    /// Whether `node` is lit in the tree of `flow`: the selected row, or a collapsed folder with the selected file
-    /// in it.
+    /// Whether `node` is lit in the tree of `flow`: the selected row, or a collapsed row with the selected one under
+    /// it.
     package func isLit(_ node: FlowTreeNode, in flow: String) -> Bool {
         guard let selection else { return false }
-        if node.isFolder { return !isExpanded(node, in: flow) && node.holds(selection.key) }
-        return node.selection == selection
+        return node.selection == selection || (node.holds(selection.key) && !isExpanded(node, in: flow))
+    }
+
+    /// Keeps the selected row in sight wherever it goes in `flow`, as when the Set field moves it into a collapsed set.
+    package func keepSelectionInSight(in flow: String) {
+        if let selection { revealed.insert(ShownRow(flow: flow, key: selection.key)) }
+    }
+
+    /// Shows the rows down to `folder` of skill `line`: the skill's own and each folder on the way.
+    ///
+    /// - Parameters:
+    ///   - folder: The folder's path in the skill; empty for its root.
+    ///   - line: The skill.
+    ///   - flow: The flow.
+    private func showRows(downTo folder: String, of line: String, in flow: String) {
+        toggledRows.insert(Self.rowKey(FlowSelection.line(line).key, in: flow))
+        let way = folder.isEmpty ? [] : [folder] + FolderTreeNode.folders(above: folder)
+        for path in way {
+            collapsedFolders.remove(Self.rowKey(FlowTreeNode.folderID(line: line, path: path), in: flow))
+        }
     }
 
     private func isExpandedByUser(_ node: FlowTreeNode, in flow: String) -> Bool {
@@ -130,8 +145,8 @@ extension FlowsPageState {
 
     // MARK: - Editor
 
-    /// Where the editor of the selection writes in `flow`: the selected line's own text, or the
-    /// skill's file open in its tab; `nil` when nothing editable is selected.
+    /// Where the editor of the selection writes in `flow`: the selected line's own text, or the skill's file
+    /// selected; `nil` when nothing editable is selected.
     package func editorAddress(in flow: Flow) -> FlowEditorAddress? {
         guard let id = selection?.line else { return nil }
         let line = draft.flatMap { $0.flow == flow.slug && $0.line.id == id ? $0.line : nil } ?? flow.line(id)
@@ -160,9 +175,9 @@ extension FlowsPageState {
         return FlowEditorAddress(flow: address.flow, line: FlowsPage.draftID, file: address.file)
     }
 
-    /// Whether a link in the preview of `line` may open the file `path` of it, as a click on its tab would.
+    /// Whether a link in the preview of `line` may open the file `path` of it, as a click on its row would.
     ///
-    /// Only a file of the same skill's folder, and not while a name is being typed in a tab of it.
+    /// Only a file of the same skill's folder, and not while a name is being typed for it.
     package func mayOpenLink(to path: String, in line: FlowLine) -> Bool {
         guard fileNaming?.line != line.id, case .skill(let skill) = line.kind, skill.isFolder else { return false }
         return path == FlowFile.skillFileName || skill.files.contains { $0.path == path }
@@ -176,7 +191,7 @@ extension FlowsPageState {
     }
 
     /// Writes the editor's `text` to `address`, the user's save as the editor loses focus, the
-    /// selection or tab changes, or the page goes; nothing when the text is as it was.
+    /// selection changes, or the page goes; nothing when the text is as it was.
     ///
     /// A save to a line or file deleted since is dropped, and so is one to a line gone from the
     /// flow, so a late save never brings it back. A line's own text replaces that of the line as it
@@ -227,21 +242,34 @@ extension FlowsPageState {
 
     // MARK: - Files
 
-    /// Adds the empty file `path` to skill `line` of flow `slug` and opens it when the skill is
-    /// selected.
+    /// Adds the empty file `path` to skill `line` of flow `slug`, its folders showing, and opens it as a click on its
+    /// row does, unless something else was picked meanwhile.
     ///
+    /// - Parameters:
+    ///   - path: The file's path in the skill.
+    ///   - line: The skill.
+    ///   - slug: The flow.
+    ///   - opens: Whether it opens at all.
+    ///   - flows: The flows.
     /// - Throws: `FlowStoreError`; `invalidFilePath`, `fileTaken`.
-    package func createFile(_ path: String, of line: String, in slug: String, flows: FlowsStore)
-        async throws(FlowStoreError)
-    {
+    package func createFile(
+        _ path: String,
+        of line: String,
+        in slug: String,
+        opens: Bool = true,
+        flows: FlowsStore
+    ) async throws(FlowStoreError) {
         guard let shown = flows.flow(slug)?.line(line) else { throw .noSuchLine(flow: slug, line: line) }
+        let before = selection
         try await flows.createSkillFile(path, of: shown, in: slug)
         removedFiles.remove(FlowEditorAddress(flow: slug, line: line, file: path))
-        if selection?.line == line { selectTab(path) }
+        showRows(downTo: FolderTreeNode.folder(of: path), of: line, in: slug)
+        // Re-check after await: another row may have been picked.
+        if opens, selection == before { select(.file(line: line, path: path)) }
     }
 
-    /// Renames the file `path` of skill `line` of flow `slug`; saves to the old name are dropped, and
-    /// the file stays open under the new one.
+    /// Renames the file `path` of skill `line` of flow `slug`, its folders showing; saves to the old name are dropped,
+    /// and an open file stays open under the new one.
     ///
     /// - Throws: `FlowStoreError`; `invalidFilePath`, `fileTaken`.
     package func renameFile(_ path: String, to newPath: String, of line: String, in slug: String, flows: FlowsStore)
@@ -249,6 +277,7 @@ extension FlowsPageState {
     {
         guard let shown = flows.flow(slug)?.line(line) else { throw .noSuchLine(flow: slug, line: line) }
         let old = FlowEditorAddress(flow: slug, line: line, file: path)
+        let wasOpen = selection == .file(line: line, path: path)
         removedFiles.insert(old)
         do throws(FlowStoreError) {
             try await flows.renameSkillFile(path, to: newPath, of: shown, in: slug)
@@ -257,50 +286,87 @@ extension FlowsPageState {
             throw error
         }
         removedFiles.remove(FlowEditorAddress(flow: slug, line: line, file: newPath))
-        if selection?.line == line, tab == path { selectTab(newPath) }
+        showRows(downTo: FolderTreeNode.folder(of: newPath), of: line, in: slug)
+        // Re-check after await: the old name may have gone from the flow already, which shows the skill's settings.
+        if wasOpen, selection?.line == line { select(.file(line: line, path: newPath)) }
+    }
+
+    /// Whether the file selected is gone from `flow`, by the page or from outside it.
+    package func isOpenFileGone(in flow: Flow) -> Bool {
+        guard case .file(let id, let path) = selection, path != FlowFile.skillFileName,
+            case .skill(let skill) = flow.line(id)?.kind
+        else { return false }
+        return !skill.files.contains { $0.path == path }
+    }
+
+    /// Shows the settings of the skill when the file selected is gone from `flow`.
+    package func closeOpenFileIfGone(in flow: Flow) {
+        guard isOpenFileGone(in: flow), let line = selection?.line else { return }
+        select(.line(line))
     }
 
     // MARK: - Naming a file
 
-    /// Opens the name of a new file of skill `line`, or of its file `path`, in its tab.
-    package func startFileNaming(line: String, path: String? = nil) {
-        fileNaming = FlowFileNaming(line: line, path: path, name: path ?? "")
+    /// Opens the name of a file in its row of the tree, which comes into sight.
+    ///
+    /// - Parameters:
+    ///   - line: The skill.
+    ///   - flow: The flow.
+    ///   - folder: Where a new file goes, by its path in the skill.
+    ///   - path: The file renamed, by its path in the skill; `nil` for a new one.
+    package func startFileNaming(line: String, in flow: String, folder: String = "", path: String? = nil) {
+        let place = path.map(FolderTreeNode.folder(of:)) ?? folder
+        showRows(downTo: place, of: line, in: flow)
+        fileNaming = FlowFileNaming(
+            flow: flow,
+            line: line,
+            folder: place,
+            path: path,
+            startedOn: selection,
+            name: path.flatMap { $0.split(separator: "/").last.map(String.init) } ?? ""
+        )
     }
 
     /// Takes the name as typed so far; what was wrong with the name before goes.
+    ///
+    /// The field passes its text again as it ends editing: the same text keeps the reason.
     package func typeFileName(_ name: String) {
+        guard fileNaming?.name != name else { return }
         fileNaming?.name = name
         fileNaming?.problem = nil
     }
 
-    /// Closes the tab of the name without a change.
+    /// Closes the name without a change.
     package func cancelFileNaming() {
         fileNaming = nil
     }
 
-    /// Gives the file of naming `id` the name typed, in flow `slug`, and closes its tab.
+    /// Gives the file of naming `id` the name typed, from the folder it was typed in, in flow `slug`, and closes the
+    /// name.
     ///
     /// An empty or unchanged name just closes it. A name the skill can't take keeps it open with the
-    /// reason, so it needn't be typed again, unless the skill is no longer selected.
+    /// reason, so it needn't be typed again, unless something else was picked since. A new file opens unless something
+    /// else was picked since.
     ///
-    /// - Throws: `FlowStoreError`, the tab closed, for what the name is not to blame for.
+    /// - Throws: `FlowStoreError`, the name closed, for what the name is not to blame for.
     package func applyFileName(_ id: UUID, in slug: String, flows: FlowsStore) async throws(FlowStoreError) {
         guard let naming = fileNaming, naming.id == id else { return }
-        let name = naming.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, name != naming.path else {
+        let typed = naming.typedPath
+        guard !naming.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, typed != naming.path else {
             fileNaming = nil
             return
         }
+        let isStillThere = selection == naming.startedOn
         do throws(FlowStoreError) {
             if let path = naming.path {
-                try await renameFile(path, to: name, of: naming.line, in: slug, flows: flows)
+                try await renameFile(path, to: typed, of: naming.line, in: slug, flows: flows)
             } else {
-                try await createFile(name, of: naming.line, in: slug, flows: flows)
+                try await createFile(typed, of: naming.line, in: slug, opens: isStillThere, flows: flows)
             }
         } catch {
-            // Re-check after await: the tab may have been cancelled, or another name opened.
+            // Re-check after await: the name may have been cancelled, or another opened.
             guard fileNaming?.id == id else { throw error }
-            if selection?.line == naming.line, let problem = FlowsPage.fileNameProblem(error) {
+            if selection == naming.startedOn, let problem = FlowsPage.fileNameProblem(error) {
                 fileNaming?.problem = problem
                 return
             }
@@ -317,7 +383,7 @@ extension FlowsPageState {
     /// a plugin's entry.
     ///
     /// Saves its fields and editors make as they close are dropped. Then the flow's first skill is
-    /// selected, else its first line; after a file, the skill's `SKILL.md`. Its Undo is kept by
+    /// selected, else its first line; after the file open, the skill's settings show. Its Undo is kept by
     /// ``FlowsStore/deletions``.
     ///
     /// - Throws: `FlowStoreError`; the selection then comes back.
@@ -405,10 +471,9 @@ extension FlowsPageState {
         guard let shown = flows.flow(slug)?.line(line) else { throw .noSuchLine(flow: slug, line: line) }
         let address = FlowEditorAddress(flow: slug, line: line, file: path)
         let before = selection
-        let beforeTab = tab
-        let main = FlowSelection.file(line: line, path: FlowFile.skillFileName)
+        let isOpen = selection == .file(line: line, path: path)
         removedFiles.insert(address)
-        if selection?.line == line { select(main) }
+        if isOpen { select(.line(line)) }
         do throws(FlowStoreError) {
             let trashed = try await flows.deleteSkillFile(path, of: shown, in: slug)
             let name = path.split(separator: "/").last.map(String.init) ?? path
@@ -421,10 +486,7 @@ extension FlowsPageState {
             {
                 removedFiles.remove(address)
             }
-            if self.selection == main {
-                select(before)
-                selectTab(beforeTab)
-            }
+            if isOpen, selection == .line(line) { select(before) }
             throw error
         }
     }

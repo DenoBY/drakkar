@@ -79,6 +79,9 @@ struct SettingsFlowsPage: View {
         }
         .onAppear(perform: selectFirstIfNone)
         .onChange(of: ui.shownFlow?.slug) { _, _ in selectFirstIfNone() }
+        .onChange(of: ui.shownFlow.map(state.isOpenFileGone) == true, initial: true) { _, isGone in
+            if isGone, let flow = ui.shownFlow { state.closeOpenFileIfGone(in: flow) }
+        }
     }
 
     private var isHeadMenuOpen: Bool {
@@ -150,6 +153,7 @@ struct SettingsFlowsPage: View {
         switch target {
         case .line: FlowMenu.lineContext
         case .set: FlowMenu.setContext
+        case .folder: FlowMenu.folderContext
         case .file: FlowMenu.fileContext
         }
     }
@@ -158,7 +162,7 @@ struct SettingsFlowsPage: View {
         switch target {
         case .line: FlowsSettingsMetrics.lineMenuWidth
         case .set: FlowsSettingsMetrics.setMenuWidth
-        case .file: FlowsSettingsMetrics.fileMenuWidth
+        case .folder, .file: FlowsSettingsMetrics.fileMenuWidth
         }
     }
 
@@ -218,15 +222,19 @@ struct SettingsFlowsPage: View {
                     icon: Icon.trash.pathData
                 ),
             ]
+        case .folder:
+            return [newFileItem, SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: FlowIcon.reveal)]
         case .file(_, let path):
             let isMain = path == FlowFile.skillFileName
             let note = isMain ? "the skill itself" : nil
             return [
+                newFileItem,
                 SettingsMenuItem(
                     id: "rename",
                     label: "Rename",
                     note: note,
                     isEnabled: !isMain,
+                    startsSection: true,
                     icon: Icon.pencil.pathData
                 ),
                 SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: FlowIcon.reveal),
@@ -243,10 +251,11 @@ struct SettingsFlowsPage: View {
         }
     }
 
+    private static let newFileItem = SettingsMenuItem(id: "newFile", label: "New file", icon: Icon.newFile.pathData)
+
     /// `New file` for a skill folder, the only line with files of its own.
     private static func newFileItems(of line: FlowLine?) -> [SettingsMenuItem] {
-        guard line?.isSkillFolder == true else { return [] }
-        return [SettingsMenuItem(id: "newFile", label: "New file", icon: Icon.newFile.pathData)]
+        line?.isSkillFolder == true ? [newFileItem] : []
     }
 
     private func pickContext(_ id: String, _ target: FlowContextMenu.Target, in flow: Flow) {
@@ -255,13 +264,14 @@ struct SettingsFlowsPage: View {
         switch target {
         case .line(let line): pickLine(id, line, in: flow)
         case .set(let set): pickSet(id, set, in: flow)
+        case .folder(let line, let path): pickFolder(id, path, of: line, in: flow)
         case .file(let line, let path): pickFile(id, path, of: line, in: flow)
         }
     }
 
     private func pickLine(_ id: String, _ line: String, in flow: Flow) {
         switch id {
-        case "newFile": state.startFileNaming(line: line)
+        case "newFile": state.startFileNaming(line: line, in: flow.slug)
         case "rename": ui.renaming = .line(line)
         case "duplicate": ui.duplicate(line, in: flow.slug)
         case "reveal": ui.reveal(.line(line), in: flow)
@@ -283,9 +293,18 @@ struct SettingsFlowsPage: View {
         }
     }
 
+    private func pickFolder(_ id: String, _ path: String, of line: String, in flow: Flow) {
+        switch id {
+        case "newFile": state.startFileNaming(line: line, in: flow.slug, folder: path)
+        case "reveal": ui.reveal(.file(line: line, path: path), in: flow)
+        default: break
+        }
+    }
+
     private func pickFile(_ id: String, _ path: String, of line: String, in flow: Flow) {
         switch id {
-        case "rename": state.startFileNaming(line: line, path: path)
+        case "newFile": state.startFileNaming(line: line, in: flow.slug, folder: FolderTreeNode.folder(of: path))
+        case "rename": state.startFileNaming(line: line, in: flow.slug, path: path)
         case "reveal": ui.reveal(.file(line: line, path: path), in: flow)
         case "delete": ui.delete(.file(line: line, path: path), in: flow.slug)
         default: break

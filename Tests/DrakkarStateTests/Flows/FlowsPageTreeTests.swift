@@ -440,26 +440,26 @@ extension FlowsPageTests {
 
     // MARK: - Selection
 
-    @Test(
-        "A skill's file row opens its tab and follows it; another line opens its own text; the editor's address follows"
-    )
-    func selectionAndTabs() throws {
+    @Test("A skill's file row opens the file, its own row shows the form with no file open; the editor's address follows")
+    func selectionAndFiles() throws {
         let flow = Self.strictFlow
         let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.select(.line("release-notes"))
         #expect(page.tab == "SKILL.md")
         #expect(page.editorAddress(in: flow) == FlowEditorAddress(flow: "strict-review", line: "release-notes"))
-        page.selectTab("template.md")
-        #expect(page.selection == .line("release-notes"))
-        #expect(page.editorAddress(in: flow)?.file == "template.md")
         page.select(.file(line: "release-notes", path: "scripts/collect.sh"))
         #expect(page.tab == "scripts/collect.sh")
-        page.selectTab("template.md")
-        #expect(page.selection == .file(line: "release-notes", path: "template.md"))
-        // The skill's own row keeps the open file, as a tree does.
+        #expect(page.editorAddress(in: flow)?.file == "scripts/collect.sh")
+        page.select(.file(line: "release-notes", path: "template.md"))
+        #expect(page.editorAddress(in: flow)?.file == "template.md")
+        // The skill's own row shows its form: the editor's address no longer points at the file.
         page.select(.line("release-notes"))
-        #expect(page.tab == "template.md")
+        #expect(page.tab == "SKILL.md")
         #expect(page.openLine == "release-notes")
+        #expect(page.editorAddress(in: flow) == FlowEditorAddress(flow: "strict-review", line: "release-notes"))
+        // SKILL.md's row is the skill's own text.
+        page.select(.file(line: "release-notes", path: "SKILL.md"))
+        #expect(page.editorAddress(in: flow) == FlowEditorAddress(flow: "strict-review", line: "release-notes"))
         page.select(.line("worker"))
         #expect(page.tab == "SKILL.md")
         #expect(page.editorAddress(in: flow) == FlowEditorAddress(flow: "strict-review", line: "worker"))
@@ -562,20 +562,18 @@ extension FlowsPageTests {
         #expect(page.isExpanded(scripts, in: "other"))
     }
 
-    @Test(
-        "Show selects the line and expands the rows above it until the user collapses one; collapsing selects the row"
-    )
+    @Test("Show selects the line and expands the rows above it until the user collapses one")
     func showAndCollapse() throws {
         let flow = Self.defaultFlow
         let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
-        var tree = FlowsPage.tree(of: flow, dialect: flowDialect)
+        let tree = FlowsPage.tree(of: flow, dialect: flowDialect)
         let planning = tree[0]
         let plan = try #require(Self.node("line/plan", in: tree))
-        // Collapsed until the user expands them, or a row under them is selected, as a line the Set
-        // field just moved into one.
+        // Collapsed until the user expands them; what is selected does not hold them open.
         #expect(!page.isExpanded(planning, in: "default"))
         page.select(.line("plan-gate"))
-        #expect(page.isExpanded(planning, in: "default"))
+        #expect(!page.isExpanded(planning, in: "default"))
+        #expect(page.isLit(planning, in: "default"))
         page.select(nil)
         #expect(!page.isExpanded(planning, in: "default"))
         #expect(!page.isExpanded(plan, in: "default"))
@@ -588,22 +586,100 @@ extension FlowsPageTests {
         // Show again elsewhere: what was shown stays in sight, nothing jumps.
         page.show(flow: "default", line: "keep-clean")
         #expect(page.isExpanded(planning, in: "default"))
-        page.select(.file(line: "plan", path: "critic-code.md"))
-        tree = FlowsPage.tree(of: flow, dialect: flowDialect)
-        page.toggle(tree[0], in: "default")
-        #expect(!page.isExpanded(tree[0], in: "default"))
-        #expect(page.selection == .set("planning"))
-        page.toggle(tree[0], in: "default")
-        #expect(page.isExpanded(tree[0], in: "default"))
+
+        // A line the Set field moves into a collapsed set stays in sight.
+        let other = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        other.select(.line("plan-gate"))
+        other.keepSelectionInSight(in: "default")
+        #expect(other.isExpanded(planning, in: "default"))
 
         // Collapsing a row below a shown one keeps the rows above it expanded.
-        page.toggle(tree[0], in: "default")
         page.show(.file(line: "plan", path: "critic-code.md"), in: "default")
-        #expect(page.isExpanded(tree[0], in: "default") && page.isExpanded(plan, in: "default"))
+        #expect(page.isExpanded(planning, in: "default") && page.isExpanded(plan, in: "default"))
         page.toggle(plan, in: "default")
         #expect(!page.isExpanded(plan, in: "default"))
-        #expect(page.isExpanded(tree[0], in: "default"))
+        #expect(page.isExpanded(planning, in: "default"))
+    }
+
+    @Test("Collapsing a skill with its file open keeps the file shown and moves the light to its row, and back")
+    func collapseSkillWithFile() throws {
+        let flow = Self.defaultFlow
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let tree = FlowsPage.tree(of: flow, dialect: flowDialect)
+        let plan = try #require(Self.node("line/plan", in: tree))
+        let file = try #require(Self.node("file/plan/critic-code.md", in: tree))
+        let selected = FlowSelection.file(line: "plan", path: "critic-code.md")
+        page.toggle(tree[0], in: "default")
+        page.toggle(plan, in: "default")
+        page.select(selected)
+        #expect(page.isLit(file, in: "default"))
+        #expect(!page.isLit(plan, in: "default"))
+        #expect(!page.isLit(tree[0], in: "default"))
+
+        page.toggle(plan, in: "default")
+        #expect(!page.isExpanded(plan, in: "default"))
+        #expect(page.selection == selected)
+        #expect(page.editorAddress(in: flow)?.file == "critic-code.md")
+        #expect(page.isLit(plan, in: "default"))
+
+        page.toggle(plan, in: "default")
+        #expect(page.isExpanded(plan, in: "default"))
+        #expect(page.selection == selected)
+        #expect(!page.isLit(plan, in: "default"))
+        #expect(page.isLit(file, in: "default"))
+
+        // A click on the skill's row shows its form, always; the row stays as it was.
+        page.select(.line("plan"))
+        #expect(page.tab == "SKILL.md")
+        #expect(page.isExpanded(plan, in: "default"))
+        #expect(page.isLit(plan, in: "default"))
+        #expect(!page.isLit(file, in: "default"))
+
+        // So does collapsing a set: what shows stays, the set takes the light.
+        page.select(selected)
+        page.toggle(tree[0], in: "default")
+        #expect(page.selection == selected)
+        #expect(page.isLit(tree[0], in: "default"))
+    }
+
+    @Test("An open file gone from the flow shows the skill's settings; one still there and SKILL.md stay")
+    func openFileGone() throws {
+        var flow = Self.defaultFlow
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        page.select(.file(line: "plan", path: "critic-code.md"))
+        #expect(!page.isOpenFileGone(in: flow))
+        page.closeOpenFileIfGone(in: flow)
+        #expect(page.selection == .file(line: "plan", path: "critic-code.md"))
+
+        let index = try #require(flow.lines.firstIndex { $0.id == "plan" })
+        guard case .skill(var skill) = flow.lines[index].kind else {
+            Issue.record("not a skill")
+            return
+        }
+        skill.files.removeAll { $0.path == "critic-code.md" }
+        flow.lines[index].kind = .skill(skill)
+        #expect(page.isOpenFileGone(in: flow))
+        page.closeOpenFileIfGone(in: flow)
         #expect(page.selection == .line("plan"))
+        #expect(page.tab == "SKILL.md")
+        #expect(page.editorAddress(in: flow) == FlowEditorAddress(flow: "default", line: "plan"))
+
+        page.select(.file(line: "plan", path: "SKILL.md"))
+        #expect(!page.isOpenFileGone(in: flow))
+    }
+
+    @Test("A click on a folder only collapses it: no selection, the file open stays")
+    func folderHasNoScreen() throws {
+        let flow = Self.nestedSkill
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let tree = FlowsPage.tree(of: flow, dialect: flowDialect)
+        let scripts = try #require(Self.node("folder/triage/scripts", in: tree))
+        #expect(scripts.selection == nil)
+        page.select(.line("triage"))
+        page.toggle(scripts, in: "f")
+        #expect(!page.isExpanded(scripts, in: "f"))
+        #expect(page.selection == .line("triage"))
+        #expect(!page.isLit(scripts, in: "f"))
     }
 
     @Test("A new line shows in the tree where it goes and keeps its row selected once its first save names it")
@@ -647,9 +723,7 @@ extension FlowsPageTests {
         let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.select(.line("only-plan"))
         let planning = FlowsPage.tree(of: Self.defaultFlow, dialect: flowDialect)[0]
-        page.toggle(planning, in: "default")
-        #expect(page.selection == .set("planning"))
-        page.select(.line("only-plan"))
+        #expect(!page.isExpanded(planning, in: "default"))
 
         try await page.delete(.line("only-plan"), in: "default", flows: flows)
         #expect(flows.flow("default")?.line("only-plan") == nil)
@@ -709,14 +783,13 @@ extension FlowsPageTests {
     }
 
     @Test(
-        "Delete file selects SKILL.md and drops the file's late saves; Undo brings it back from the Trash and opens it"
+        "Delete of the open file shows the skill's settings and drops its late saves; Undo brings it back and opens it"
     )
     func deleteAndUndoFile() async throws {
         let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
         await flows.start()
         let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
-        page.select(.line("plan"))
-        page.selectTab("critic-code.md")
+        page.select(.file(line: "plan", path: "critic-code.md"))
         let flow = try #require(flows.flow("default"))
         let address = try #require(page.editorAddress(in: flow))
         let shown = try #require(flow.line("plan"))
@@ -724,7 +797,7 @@ extension FlowsPageTests {
         try await page.delete(.file(line: "plan", path: "SKILL.md"), in: "default", flows: flows)
         #expect(flows.deletions.pending.isEmpty)
         try await page.delete(.file(line: "plan", path: "critic-code.md"), in: "default", flows: flows)
-        #expect(page.selection == .file(line: "plan", path: "SKILL.md"))
+        #expect(page.selection == .line("plan"))
         #expect(page.tab == "SKILL.md")
         #expect(flows.deletions.pending.last?.deletion.title == "Deleted critic-code.md")
         #expect(flows.deletions.pending.last?.deletion.detail == "Moved to the Trash.")
@@ -854,6 +927,7 @@ extension FlowsPageTests {
         )
         #expect(Self.files(of: "plan", in: flows) == ["critic-code.md", "intent.md"])
         try await page.createFile("notes.md", of: "plan", in: "default", flows: flows)
+        #expect(page.selection == .file(line: "plan", path: "notes.md"))
         #expect(page.tab == "notes.md")
         #expect(Self.files(of: "plan", in: flows) == ["critic-code.md", "intent.md", "notes.md"])
 

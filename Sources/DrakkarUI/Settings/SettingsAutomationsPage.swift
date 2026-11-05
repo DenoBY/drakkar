@@ -18,10 +18,6 @@ enum AutomationsMetrics {
     static let skillFileRowLeading = Scale.length(38)
     static let groupHeight = Scale.length(26)
     static let groupInset = Scale.length(6)
-    /// The fields over the tabs before the border is dragged, with `Run after` and while the yellow block takes room.
-    static let fieldsHeight = Scale.length(256)
-    static let fieldsWithRunAfter = Scale.length(292)
-    static let fieldsWhileWaiting = Scale.length(116)
     static let projectWidth = Scale.length(190)
     static let whenWidth = Scale.length(170)
     static let timeWidth = Scale.length(60)
@@ -155,18 +151,11 @@ struct SettingsAutomationsPage: View {
                 ui.deleteSkill(name, in: slug)
                 return
             }
-            let rows = AutomationsPage.skillFiles(name, in: state.files[slug] ?? [])
-            let tab = state.skillTab(name, in: slug, among: rows)
-            if tab != AutomationSkillFile.fileName {
-                ui.deleteFile("\(AutomationsPage.skillsPrefix)\(name)/\(tab)", in: slug)
+            if let file = state.openFile, file != AutomationSkillFile.fileName {
+                ui.deleteFile(AutomationsPage.pathInFolder(file, skill: name), in: slug)
             }
         case .automation(let slug):
-            let tabs = AutomationsPage.ownTabs(
-                of: automations.entry(slug: slug)?.automation,
-                in: state.files[slug] ?? []
-            )
-            let tab = state.ownTab(in: slug, among: tabs)
-            if state.isFileRowLit, tab != AutomationsPage.promptFile { ui.deleteFile(tab, in: slug) }
+            if let file = state.openFile, file != AutomationsPage.promptFile { ui.deleteFile(file, in: slug) }
         case nil:
             break
         }
@@ -175,7 +164,9 @@ struct SettingsAutomationsPage: View {
     // MARK: - Menu at the pointer
 
     @ViewBuilder private var contextMenu: some View {
-        if let menu = state.contextMenu, model.openMenu == AutomationsPageState.contextMenuID, let entry = ui.selected {
+        if let menu = state.contextMenu, model.openMenu == AutomationsPageState.contextMenuID,
+            let entry = automations.entry(slug: menu.slug)
+        {
             GeometryReader { page in
                 let width = Self.width(of: menu.target)
                 SettingsMenu(items: Self.items(of: menu.target), width: width, leadingSlot: true) { id in
@@ -202,7 +193,7 @@ struct SettingsAutomationsPage: View {
     private static func width(of target: AutomationContextMenu.Target) -> CGFloat {
         switch target {
         case .automation, .skill: FlowsSettingsMetrics.lineMenuWidth
-        case .file: FlowsSettingsMetrics.fileMenuWidth
+        case .folder, .file: FlowsSettingsMetrics.fileMenuWidth
         }
     }
 
@@ -240,16 +231,20 @@ struct SettingsAutomationsPage: View {
                     icon: Icon.trash.pathData
                 ),
             ]
+        case .folder:
+            return [newFile, reveal]
         case .file(let path):
             let isSkillFile = path.hasSuffix("/\(AutomationSkillFile.fileName)")
             let isFixed = path == AutomationsPage.promptFile || isSkillFile
             let note = isFixed ? (isSkillFile ? "the skill itself" : "always here") : nil
             return [
+                newFile,
                 SettingsMenuItem(
                     id: "rename",
                     label: "Rename",
                     note: note,
                     isEnabled: !isFixed,
+                    startsSection: true,
                     icon: Icon.pencil.pathData
                 ),
                 reveal,
@@ -272,13 +267,14 @@ struct SettingsAutomationsPage: View {
         switch target {
         case .automation: pickAutomation(id, entry)
         case .skill(let name): pickSkill(id, name, entry)
+        case .folder(let path): pickFolder(id, path, entry)
         case .file(let path): pickFile(id, path, entry)
         }
     }
 
     private func pickAutomation(_ id: String, _ entry: AutomationEntry) {
         switch id {
-        case "newFile": state.startNaming(skill: nil)
+        case "newFile": state.startNaming(in: entry.slug, skill: nil)
         case "newSkill": ui.newSkill(in: entry.slug)
         case "rename":
             state.section = .general
@@ -291,7 +287,7 @@ struct SettingsAutomationsPage: View {
 
     private func pickSkill(_ id: String, _ name: String, _ entry: AutomationEntry) {
         switch id {
-        case "newFile": state.startNaming(skill: name)
+        case "newFile": state.startNaming(in: entry.slug, skill: name)
         case "rename": state.focusesName = true
         case "duplicate": ui.duplicateSkill(name, in: entry.slug)
         case "reveal": ui.reveal("\(AutomationsPage.skillsPrefix)\(name)", in: entry)
@@ -300,12 +296,22 @@ struct SettingsAutomationsPage: View {
         }
     }
 
-    private func pickFile(_ id: String, _ path: String, _ entry: AutomationEntry) {
+    private func pickFolder(_ id: String, _ path: String, _ entry: AutomationEntry) {
+        let place = AutomationsPage.skillFile(at: path)
         switch id {
-        case "rename":
-            let skill = state.selection?.skill
-            let prefix = skill.map { "\(AutomationsPage.skillsPrefix)\($0)/" } ?? ""
-            state.startNaming(skill: skill, path: String(path.dropFirst(prefix.count)))
+        case "newFile": state.startNaming(in: entry.slug, skill: place?.skill, folder: place?.path ?? path)
+        case "reveal": ui.reveal(path, in: entry)
+        default: break
+        }
+    }
+
+    private func pickFile(_ id: String, _ path: String, _ entry: AutomationEntry) {
+        let place = AutomationsPage.skillFile(at: path)
+        let inPlace = place?.path ?? path
+        switch id {
+        case "newFile":
+            state.startNaming(in: entry.slug, skill: place?.skill, folder: FolderTreeNode.folder(of: inPlace))
+        case "rename": state.startNaming(in: entry.slug, skill: place?.skill, path: inPlace)
         case "reveal": ui.reveal(path, in: entry)
         case "delete": ui.deleteFile(path, in: entry.slug)
         default: break

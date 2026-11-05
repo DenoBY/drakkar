@@ -2,7 +2,8 @@ import DrakkarCore
 import DrakkarState
 import SwiftUI
 
-/// The right of Settings › Automations: the automation or skill selected, or the empty text of an empty page.
+/// The right of Settings › Automations: the settings of the automation or skill selected or the file open, or the
+/// empty text of an empty page.
 struct AutomationPane: View {
     var model: SettingsModel
     var ui: AutomationsPageUI
@@ -13,12 +14,17 @@ struct AutomationPane: View {
     var body: some View {
         Group {
             if let entry = ui.selected, let selection = state.selection {
-                switch selection {
-                case .automation:
-                    AutomationEntryPane(model: model, ui: ui, entry: entry).id(entry.slug)
-                case .skill(_, let name):
-                    AutomationSkillPane(model: model, ui: ui, entry: entry, skill: name)
-                        .id(AutomationsPageState.skillKey(entry.slug, name))
+                if let file = state.openFile {
+                    AutomationFilePane(model: model, ui: ui, entry: entry, skill: selection.skill, path: file)
+                        .id(selection)
+                } else {
+                    switch selection {
+                    case .automation:
+                        AutomationEntryPane(model: model, ui: ui, entry: entry).id(entry.slug)
+                    case .skill(_, let name):
+                        AutomationSkillPane(model: model, ui: ui, entry: entry, skill: name)
+                            .id(AutomationsPageState.skillKey(entry.slug, name))
+                    }
                 }
             } else if model.app.automations.isLoaded {
                 empty
@@ -101,9 +107,8 @@ struct AutomationAllowBox: View {
     }
 }
 
-/// A selected automation: its name and `Run now`, its status and sections, the yellow block while it waits, what the
-/// section shows, Delete.
-private struct AutomationEntryPane: View {
+/// The first line over an automation's settings and its files: its icon, its name edited in place, `Run now`.
+private struct AutomationNameLine: View {
     var model: SettingsModel
     var ui: AutomationsPageUI
     var entry: AutomationEntry
@@ -111,42 +116,15 @@ private struct AutomationEntryPane: View {
 
     private var state: AutomationsPageState { model.automationsPage }
     private var automations: AutomationsStore { model.app.automations }
-    private var id: UUID? { entry.automation?.id }
-    private var run: AutomationRun? { id.flatMap { automations.runningRuns(of: $0).first } }
+    private var run: AutomationRun? { entry.automation.flatMap { automations.runningRuns(of: $0.id).first } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            head
-            // A tall Allow box pushes the footer off the bottom, not the name off the top.
-            section.zIndex(1)
-            FlowFooter {
-                Spacer(minLength: 0)
-                FlowDeleteButton(title: "Delete") { ui.delete(entry) }
-            }
+        HStack(alignment: .fieldCenter, spacing: DesignTokens.Space.s8) {
+            SettingsPage.automationIcon
+                .icon(size: FlowsSettingsMetrics.kindIcon, color: Theme.Color.textMuted.color)
+            nameField
+            runButton
         }
-    }
-
-    private var head: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
-            HStack(alignment: .fieldCenter, spacing: DesignTokens.Space.s8) {
-                SettingsPage.automationIcon
-                    .icon(size: FlowsSettingsMetrics.kindIcon, color: Theme.Color.textMuted.color)
-                nameField
-                runButton
-            }
-            HStack(spacing: DesignTokens.Space.s8) {
-                status
-                Spacer(minLength: 0)
-                if entry.automation != nil { sections }
-            }
-            if let request = entry.allowRequest {
-                AutomationAllowBox(request: request, author: automations.author(of: entry)) {
-                    ui.allow(entry, shown: request)
-                }
-            }
-            if let problem = state.problem { AutomationProblemLine(text: problem) }
-        }
-        .padding(FlowsSettingsMetrics.paneHeadInsets)
     }
 
     private var nameField: some View {
@@ -194,6 +172,85 @@ private struct AutomationEntryPane: View {
         Text(title)
             .font(fonts.field)
             .foregroundStyle((isEnabled ? Theme.Color.textBody : Theme.Color.textDisabled).color)
+    }
+}
+
+/// A file open in the place of the settings: over its editor only what it belongs to, and the yellow block while that
+/// waits; no status, no sections, no footer, as Delete there would take the automation or skill, not the file.
+private struct AutomationFilePane: View {
+    var model: SettingsModel
+    var ui: AutomationsPageUI
+    var entry: AutomationEntry
+    /// The skill whose file it is, `nil` for the automation's.
+    var skill: String?
+    /// Its path in the skill or the automation.
+    var path: String
+
+    private var state: AutomationsPageState { model.automationsPage }
+    private var automations: AutomationsStore { model.app.automations }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let skill {
+                AutomationSkillHead(model: model, ui: ui, entry: entry, skill: skill, about: nil)
+            } else {
+                VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
+                    AutomationNameLine(model: model, ui: ui, entry: entry)
+                    if let request = entry.allowRequest {
+                        AutomationAllowBox(request: request, author: automations.author(of: entry)) {
+                            ui.allow(entry, shown: request)
+                        }
+                    }
+                    if let problem = state.problem { AutomationProblemLine(text: problem) }
+                }
+                .padding(FlowsSettingsMetrics.paneHeadInsets)
+            }
+            AutomationFileEditor(model: model, ui: ui, entry: entry, skill: skill, path: path)
+        }
+    }
+}
+
+/// A selected automation: its name and `Run now`, its status and sections, the yellow block while it waits, what the
+/// section shows, Delete.
+private struct AutomationEntryPane: View {
+    var model: SettingsModel
+    var ui: AutomationsPageUI
+    var entry: AutomationEntry
+    @Environment(\.settingsFonts) private var fonts
+
+    private var state: AutomationsPageState { model.automationsPage }
+    private var automations: AutomationsStore { model.app.automations }
+    private var id: UUID? { entry.automation?.id }
+    private var run: AutomationRun? { id.flatMap { automations.runningRuns(of: $0).first } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            head
+            // A tall Allow box pushes the footer off the bottom, not the name off the top.
+            section.zIndex(1)
+            FlowFooter {
+                Spacer(minLength: 0)
+                FlowDeleteButton(title: "Delete") { ui.delete(entry) }
+            }
+        }
+    }
+
+    private var head: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
+            AutomationNameLine(model: model, ui: ui, entry: entry)
+            HStack(spacing: DesignTokens.Space.s8) {
+                status
+                Spacer(minLength: 0)
+                if entry.automation != nil { sections }
+            }
+            if let request = entry.allowRequest {
+                AutomationAllowBox(request: request, author: automations.author(of: entry)) {
+                    ui.allow(entry, shown: request)
+                }
+            }
+            if let problem = state.problem { AutomationProblemLine(text: problem) }
+        }
+        .padding(FlowsSettingsMetrics.paneHeadInsets)
     }
 
     private var rowState: AutomationRowState {
@@ -263,12 +320,10 @@ private struct AutomationEntryPane: View {
         if let automation = entry.automation {
             switch state.section {
             case .general:
-                FlowFieldsSplit(height: Bindable(state).fieldsHeight, defaultHeight: fieldsHeight(of: automation)) {
+                FlowFieldsPane {
                     AutomationGeneralFields(model: model, ui: ui, entry: entry, automation: automation)
                 } note: {
                     EmptyView()
-                } part: {
-                    AutomationOwnFiles(model: model, ui: ui, entry: entry, automation: automation)
                 }
             case .tools:
                 ScrollView {
@@ -284,14 +339,55 @@ private struct AutomationEntryPane: View {
             Theme.Color.surfaceTerminal.color
         }
     }
+}
 
-    private func fieldsHeight(of automation: Automation) -> CGFloat {
-        if entry.allowRequest != nil { return AutomationsMetrics.fieldsWhileWaiting }
-        return automation.runAfter == nil ? AutomationsMetrics.fieldsHeight : AutomationsMetrics.fieldsWithRunAfter
+/// The head of a skill's settings and of its open file: its icon and name, the line about it unless `about` is `nil`,
+/// the yellow block while it waits, why the last change failed.
+private struct AutomationSkillHead: View {
+    var model: SettingsModel
+    var ui: AutomationsPageUI
+    var entry: AutomationEntry
+    var skill: String
+    var about: String?
+
+    private var state: AutomationsPageState { model.automationsPage }
+
+    var body: some View {
+        FlowPaneHead(
+            icon: FlowIcon.skill,
+            name: skill,
+            namePlaceholder: "Name",
+            about: about ?? "",
+            aboutPlaceholder: "What it does, in one line",
+            showsAbout: about != nil,
+            focusesName: state.focusesName,
+            nameProblem: { ui.skillNameProblem($0, of: skill, in: entry.slug) },
+            rename: { ui.renameSkill(skill, to: $0, in: entry.slug) },
+            describe: { about in ui.changeSkillFile(skill, in: entry.slug) { $0["about"] = about } }
+        )
+        .onAppear(perform: takeFocusRequest)
+        .onChange(of: state.focusesName) { _, _ in takeFocusRequest() }
+        if let request = entry.allowRequest {
+            AutomationAllowBox(request: request, author: model.app.automations.author(of: entry)) {
+                ui.allow(entry, shown: request)
+            }
+            .padding(FlowsSettingsMetrics.allowMargins)
+        }
+        if let problem = state.problem {
+            AutomationProblemLine(text: problem)
+                .padding(.horizontal, FlowsSettingsMetrics.propsInsets.leading)
+                .padding(.bottom, DesignTokens.Space.s8)
+        }
+    }
+
+    private func takeFocusRequest() {
+        guard state.focusesName else { return }
+        Task { state.focusesName = false }
     }
 }
 
-/// A selected skill, as a skill's panel on Flows: icon and name, the line about it, Kind, Loads when, its files.
+/// A selected skill, as a skill's panel on Flows: icon and name, the line about it, Kind, Loads when; its text is the
+/// file `SKILL.md` in the tree.
 private struct AutomationSkillPane: View {
     var model: SettingsModel
     var ui: AutomationsPageUI
@@ -300,7 +396,7 @@ private struct AutomationSkillPane: View {
     @Environment(\.settingsFonts) private var fonts
 
     private var state: AutomationsPageState { model.automationsPage }
-    private var path: String { "\(AutomationsPage.skillsPrefix)\(skill)/\(AutomationSkillFile.fileName)" }
+    private var path: String { AutomationsPage.pathInFolder(AutomationSkillFile.fileName, skill: skill) }
     private var file: AutomationSkillFile {
         let key = AutomationsPageState.textKey(entry.slug, path)
         return AutomationSkillFile(text: state.texts[key].flatMap { String(bytes: $0, encoding: .utf8) } ?? "")
@@ -310,31 +406,8 @@ private struct AutomationSkillPane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            FlowPaneHead(
-                icon: FlowIcon.skill,
-                name: skill,
-                namePlaceholder: "Name",
-                about: file["about"],
-                aboutPlaceholder: "What it does, in one line",
-                focusesName: state.focusesName,
-                nameProblem: { ui.skillNameProblem($0, of: skill, in: entry.slug) },
-                rename: { ui.renameSkill(skill, to: $0, in: entry.slug) },
-                describe: { about in ui.changeSkillFile(skill, in: entry.slug) { $0["about"] = about } }
-            )
-            .onAppear(perform: takeFocusRequest)
-            .onChange(of: state.focusesName) { _, _ in takeFocusRequest() }
-            if let request = entry.allowRequest {
-                AutomationAllowBox(request: request, author: model.app.automations.author(of: entry)) {
-                    ui.allow(entry, shown: request)
-                }
-                .padding(FlowsSettingsMetrics.allowMargins)
-            }
-            if let problem = state.problem {
-                AutomationProblemLine(text: problem)
-                    .padding(.horizontal, FlowsSettingsMetrics.propsInsets.leading)
-                    .padding(.bottom, DesignTokens.Space.s8)
-            }
-            FlowFieldsSplit(height: Bindable(state).skillFieldsHeight) {
+            AutomationSkillHead(model: model, ui: ui, entry: entry, skill: skill, about: file["about"])
+            FlowFieldsPane {
                 VStack(alignment: .leading, spacing: FlowsSettingsMetrics.propRowGap) {
                     FlowPropertyRow(label: "Kind") {
                         Text("Skill").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
@@ -352,8 +425,6 @@ private struct AutomationSkillPane: View {
                 .padding(FlowsSettingsMetrics.propsInsets)
             } note: {
                 EmptyView()
-            } part: {
-                AutomationSkillFiles(model: model, ui: ui, entry: entry, skill: skill)
             }
             .zIndex(1)
             FlowFooter {
@@ -362,11 +433,6 @@ private struct AutomationSkillPane: View {
             }
         }
         .task(id: loadKey) { await ui.loadText(path, in: entry.slug) }
-    }
-
-    private func takeFocusRequest() {
-        guard state.focusesName else { return }
-        Task { state.focusesName = false }
     }
 }
 

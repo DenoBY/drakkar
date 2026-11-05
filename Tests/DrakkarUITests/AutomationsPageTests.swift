@@ -55,19 +55,6 @@ struct AutomationsPageTests {
         )
     }
 
-    @Test("The tabs go prompt, the chosen scripts, other scripts, the rest; what lies in a skill only when chosen")
-    func tabs() {
-        let automation = Automation(id: UUID(), name: "A", runFirst: "skills/read-logs/scripts/count.sh")
-        let paths = AutomationsPage.ownTabs(of: automation, in: rows).map(\.path)
-        #expect(
-            paths == [
-                "PROMPT.md", "skills/read-logs/scripts/count.sh", "data/run.sh", "scripts/a.py", "scripts/z.sh",
-                "data/seen.txt", "notes2.txt", "notes10.txt",
-            ]
-        )
-        #expect(!AutomationsPage.ownRows(of: automation, in: rows).contains { $0.path.hasPrefix("skills/") })
-    }
-
     @Test("A skill's own file goes first, and nothing of data/ can run first or after")
     func skillsAndScripts() {
         #expect(AutomationsPage.skills(in: rows) == ["read-logs", "write-report"])
@@ -80,7 +67,7 @@ struct AutomationsPageTests {
 
     @Test("The tree goes prompt, folders, files under short names, nothing of a skill; a skill's files read the same")
     func fileTrees() {
-        let own = AutomationsPage.ownTree(of: nil, in: rows)
+        let own = AutomationsPage.ownTree(in: rows)
         #expect(own.map(\.path) == ["PROMPT.md", "data", "scripts", "notes2.txt", "notes10.txt"])
         #expect(own[1].children.map(\.name) == ["run.sh", "seen.txt"])
         #expect(own[2].children.map(\.path) == ["scripts/a.py", "scripts/z.sh"])
@@ -97,16 +84,16 @@ struct AutomationsPageTests {
         #expect(AutomationsPage.runNote(of: "scripts/z.sh", automation: automation) == "run after")
         #expect(AutomationsPage.runNote(of: "scripts/a.py", automation: automation) == nil)
         #expect(AutomationsPage.runNote(of: "scripts/z.sh", automation: nil) == nil)
-        let own = AutomationsPage.ownTree(of: automation, in: rows)
+        let own = AutomationsPage.ownTree(in: rows)
         #expect(own.map(\.path) == ["PROMPT.md", "data", "scripts", "notes2.txt", "notes10.txt"])
     }
 
     @Test("A folder is expanded until collapsed; collapsing keeps the open file and moves the light onto the folder")
     func folderCollapses() {
         let state = AutomationsPageState()
-        let own = AutomationsPage.ownTree(of: nil, in: rows)
+        let own = AutomationsPage.ownTree(in: rows)
         func shown() -> [String] { state.shownRows(of: own, skill: nil, in: "a").map(\.node.path) }
-        func lit() -> String? { state.litFile(in: "a", automation: nil, rows: rows) }
+        func lit() -> String? { state.litFile(in: "a") }
         state.expanded.insert("a")
         #expect(!state.isCollapsed(folder: "data", in: "a"))
         #expect(shown().contains("data/seen.txt"))
@@ -143,7 +130,7 @@ struct AutomationsPageTests {
         let state = AutomationsPageState()
         let skill = AutomationsPage.skillTree("read-logs", in: rows)
         func shown() -> [String] { state.shownRows(of: skill, skill: "read-logs", in: "a").map(\.node.path) }
-        func lit() -> String? { state.litFile(in: "a", automation: nil, rows: rows) }
+        func lit() -> String? { state.litFile(in: "a") }
         let key = AutomationsPageState.skillKey("a", "read-logs")
         let folder = "skills/read-logs/scripts"
         state.expanded.formUnion(["a", key])
@@ -164,13 +151,14 @@ struct AutomationsPageTests {
     }
 
     @Test(
-        "A file's name is refused for what the tab says, with the owner's word",
+        "A file's path is refused for what the line under it says, with the owner's word",
         arguments: [
             ("PROMPT.md", false, "the automation already has PROMPT.md"),
             ("prompt.md", false, "the automation already has prompt.md"),
             ("automation.json", false, "“automation.json” cannot be a file of the automation"),
             ("skills/x.md", false, "“skills/x.md” cannot be a file of the automation"),
             ("../x", false, "“../x” cannot be a file of the automation"),
+            ("data/../x", false, "“data/../x” cannot be a file of the automation"),
             ("/x", true, "“/x” cannot be a file of the skill"),
             ("a//b", true, "“a//b” cannot be a file of the skill"),
         ]
@@ -290,22 +278,136 @@ struct AutomationsPageTests {
         #expect(state.selection == nil)
     }
 
-    @Test("A tab and its row are one selection while the parent is expanded")
-    func tabLightsRow() {
+    @Test("A row shows its settings, General for an automation; a file shows alone and keeps the section for them")
+    func rowAndFile() {
+        let state = AutomationsPageState()
+        state.expanded.insert("a")
+        state.select(slug: "a")
+        state.section = .runs
+        state.openRun = UUID()
+
+        state.open(file: "data/seen.txt", in: "a")
+        #expect(state.isFileRowLit)
+        #expect(state.openRun == nil)
+        #expect(state.section == .runs)
+        #expect(state.litFile(in: "a") == "data/seen.txt")
+        #expect(!state.isAutomationLit("a"))
+
+        state.select(slug: "a")
+        #expect(!state.isFileRowLit)
+        #expect(state.section == .general)
+        #expect(state.litFile(in: "a") == nil)
+        #expect(state.isAutomationLit("a"))
+
+        state.open(file: "scripts/count.sh", ofSkill: "read-logs", in: "a")
+        #expect(state.selection == .skill(slug: "a", name: "read-logs"))
+        #expect(state.litFile(in: "a") == "skills/read-logs/scripts/count.sh")
+        state.openRun = UUID()
+        state.select(skill: "read-logs", in: "a")
+        #expect(!state.isFileRowLit)
+        #expect(state.openRun == nil)
+        #expect(state.isSkillLit("read-logs", in: "a"))
+    }
+
+    private static func rowsOf(_ paths: [String]) -> [AutomationFileRow] {
+        paths.map { AutomationFileRow(path: $0, isExecutable: false) }
+    }
+
+    @Test("An open file gone from the new list gives way to its parent's settings, however it went")
+    func openFileGone() {
         let state = AutomationsPageState()
         state.select(slug: "a")
-        state.selectTab("notes.md")
-        #expect(!state.isFileRowLit)
-        state.expanded.insert("a")
-        state.selectTab("notes.md")
-        #expect(state.isFileRowLit)
-        state.select(skill: "s", in: "a")
-        #expect(!state.isFileRowLit)
-        state.selectTab("SKILL.md")
-        #expect(!state.isFileRowLit)
-        state.expanded.insert(AutomationsPageState.skillKey("a", "s"))
-        state.selectTab("SKILL.md")
-        #expect(state.isFileRowLit)
+        state.section = .runs
+        state.open(file: "data/seen.txt", in: "a")
+
+        // Another automation's list changes nothing here, nor does a list that still holds the file.
+        state.keep(files: Self.rowsOf(["PROMPT.md"]), of: "b")
+        #expect(state.openFile == "data/seen.txt")
+        state.keep(files: Self.rowsOf(["PROMPT.md", "data/seen.txt"]), of: "a")
+        #expect(state.openFile == "data/seen.txt")
+
+        state.keep(files: Self.rowsOf(["PROMPT.md"]), of: "a")
+        #expect(state.openFile == nil)
+        #expect(state.selection == .automation(slug: "a"))
+        #expect(state.isAutomationLit("a"))
+
+        let skill = Self.rowsOf(["PROMPT.md", "skills/s/SKILL.md", "skills/s/notes.md"])
+        state.keep(files: skill, of: "a")
+        state.open(file: "notes.md", ofSkill: "s", in: "a")
+        state.keep(files: skill, of: "a")
+        #expect(state.openFile == "notes.md")
+        state.keep(files: Self.rowsOf(["PROMPT.md", "skills/s/SKILL.md"]), of: "a")
+        #expect(state.openFile == nil)
+        #expect(state.selection == .skill(slug: "a", name: "s"))
+
+        // The skill itself gone: the automation's settings.
+        state.open(file: "SKILL.md", ofSkill: "s", in: "a")
+        state.keep(files: Self.rowsOf(["PROMPT.md"]), of: "a")
+        #expect(state.selection == .automation(slug: "a"))
+        #expect(state.openFile == nil)
+    }
+
+    @Test("A name opens in sight: its rows and folders show, it types from the folder, a rename from the file's")
+    func namingShowsRows() {
+        let state = AutomationsPageState()
+        state.toggle(folder: "data", in: "a")
+        state.toggle(folder: "data/old", in: "a")
+        state.toggle(folder: "scripts", in: "a")
+
+        state.startNaming(in: "a", skill: nil, folder: "data/old")
+        #expect(state.naming?.slug == "a")
+        #expect(state.naming?.folder == "data/old")
+        #expect(state.naming?.path == nil)
+        #expect(state.naming?.name == "")
+        #expect(state.expanded.contains("a"))
+        #expect(!state.isCollapsed(folder: "data/old", in: "a"))
+        #expect(!state.isCollapsed(folder: "data", in: "a"))
+        #expect(state.isCollapsed(folder: "scripts", in: "a"))
+
+        state.toggle(folder: "skills/s/docs", in: "a")
+        state.startNaming(in: "a", skill: "s", path: "docs/a.md")
+        #expect(state.naming?.folder == "docs")
+        #expect(state.naming?.path == "docs/a.md")
+        #expect(state.naming?.name == "a.md")
+        #expect(state.expanded.contains(AutomationsPageState.skillKey("a", "s")))
+        #expect(!state.isCollapsed(folder: "skills/s/docs", in: "a"))
+
+        // What is shown does not change while a name is typed.
+        state.select(slug: "a")
+        state.section = .tools
+        state.startNaming(in: "a", skill: nil)
+        #expect(state.section == .tools)
+        #expect(state.selection == .automation(slug: "a"))
+    }
+
+    @Test("The name of a new file goes first in its folder, and after the main file at the root")
+    func placeOfNewName() {
+        let tree = AutomationsPage.ownTree(in: rows)
+        let shown = FolderTreeNode.rows(of: tree) { _ in false }
+        #expect(AutomationsPage.placeOfNewName(in: "", among: shown) == 1)
+        let data = AutomationsPage.placeOfNewName(in: "data", among: shown)
+        #expect(shown[data - 1].node.path == "data")
+        let bare = FolderTreeNode.rows(of: FolderTreeNode.tree(of: ["notes.md"])) { _ in false }
+        #expect(AutomationsPage.placeOfNewName(in: "", among: bare) == 0)
+    }
+
+    @Test("A path typed in a folder is checked whole: a free one passes, one taken and one that climbs do not")
+    func typedPath() {
+        let taken = ["PROMPT.md", "data/seen.txt"]
+        func problem(_ typed: String, in folder: String) -> String? {
+            AutomationsPage.fileNameProblem(
+                FolderTreeNode.join(folder, typed),
+                renaming: nil,
+                taken: taken,
+                skill: false
+            )
+        }
+        #expect(problem("new.md", in: "data") == nil)
+        #expect(problem("deep/new.md", in: "data") == nil)
+        #expect(problem("seen.txt", in: "data") == "the automation already has data/seen.txt")
+        #expect(problem("../x", in: "") == "“../x” cannot be a file of the automation")
+        #expect(problem("../../x", in: "data") == "“data/../../x” cannot be a file of the automation")
+        #expect(problem("/x", in: "data") == "“data//x” cannot be a file of the automation")
     }
 
     @Test("The menus name what the row can do; a file that must stay can't go")
@@ -315,6 +417,8 @@ struct AutomationsPageTests {
         }
         #expect(labels(.automation) == ["New file", "New skill", "Rename", "Reveal in Finder", "Delete"])
         #expect(labels(.skill("s")) == ["New file", "Rename", "Duplicate", "Reveal in Finder", "Delete"])
+        #expect(labels(.folder("data")) == ["New file", "Reveal in Finder"])
+        #expect(labels(.file("notes.md")) == ["New file", "Rename", "Reveal in Finder", "Delete"])
         let prompt = SettingsAutomationsPage.items(of: .file("PROMPT.md"))
         #expect(prompt.first { $0.id == "rename" }?.isEnabled == false)
         #expect(prompt.first { $0.id == "delete" }?.note == "always here")

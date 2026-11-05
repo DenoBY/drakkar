@@ -229,6 +229,7 @@ final class FakeFlowStore: FlowStore, Sendable {
     }
 
     func createSkillFile(_ path: String, data: Data, of shown: FlowLine, in flow: String) async throws(FlowStoreError) {
+        guard FlowSkillFolder.isSafe(path) else { throw .invalidFilePath(path) }
         try changeFiles(of: shown, in: flow, approving: true) { (files: inout [FlowSkillFile]) throws(FlowStoreError) in
             guard !files.contains(where: { $0.path.lowercased() == path.lowercased() }) else { throw .fileTaken(path) }
             files.append(FlowSkillFolder.file(path: path, data: data))

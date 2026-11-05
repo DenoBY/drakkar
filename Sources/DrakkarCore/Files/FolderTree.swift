@@ -52,8 +52,25 @@ extension FolderTreeNode {
         return folders.sorted(by: goesFirst) + files.sorted(by: goesFirst)
     }
 
-    private static func join(_ folder: String, _ name: String) -> String {
+    /// The path of `name` in `folder`; just the name for the root, whose path is empty.
+    package static func join(_ folder: String, _ name: String) -> String {
         folder.isEmpty ? name : "\(folder)/\(name)"
+    }
+
+    /// The folders a path lies in, the nearest first; none for a path at the root.
+    package static func folders(above path: String) -> [String] {
+        var parts = path.split(separator: "/").map(String.init).dropLast()
+        var folders: [String] = []
+        while !parts.isEmpty {
+            folders.append(parts.joined(separator: "/"))
+            parts = parts.dropLast()
+        }
+        return folders
+    }
+
+    /// The folder a path lies in; empty for a path at the root.
+    package static func folder(of path: String) -> String {
+        folders(above: path).first ?? ""
     }
 
     private static func goesFirst(_ left: FolderTreeNode, _ right: FolderTreeNode) -> Bool {

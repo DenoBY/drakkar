@@ -463,6 +463,7 @@ struct FlowLineProperties: View {
             selected: line.set.flatMap { flow.set($0)?.id } ?? Self.noSet,
             width: FlowsSettingsMetrics.setWidth
         ) { id in
+            model.flowsPage.keepSelectionInSight(in: flow.slug)
             change { $0.set = id == Self.noSet ? nil : id }
         }
     }

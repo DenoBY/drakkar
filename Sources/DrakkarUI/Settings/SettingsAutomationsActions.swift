@@ -188,8 +188,9 @@ final class AutomationsPageUI {
         skill.map { "\(AutomationsPage.skillsPrefix)\($0)/" } ?? ""
     }
 
-    /// Saves the text of a file typed in its editor.
+    /// Saves the text of a file typed in its editor; an editor saves as it closes, and a file gone by then stays gone.
     func saveText(_ text: String, path: String, in slug: String) {
+        guard state.files[slug]?.contains(where: { $0.path == path }) != false else { return }
         let data = Data(text.utf8)
         state.keep(text: data, at: AutomationsPageState.textKey(slug, path))
         perform { [automations] in try await automations.apply([.write(path: path, data: data)], in: slug) }
@@ -208,18 +209,21 @@ final class AutomationsPageUI {
         }
     }
 
-    /// Gives the name typed in a tab: a name that can't be taken stays there with the reason.
-    func applyNaming(in slug: String) {
-        guard let naming = state.naming else { return }
+    /// Gives the name typed in the tree, from the folder it was typed in: a name that can't be taken stays there with
+    /// the reason. The file then opens as a click on its row does, its folders showing.
+    func applyNaming(_ id: UUID) {
+        guard let naming = state.naming, naming.id == id else { return }
         let typed = naming.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if typed.isEmpty || typed == naming.path {
+        let path = FolderTreeNode.join(naming.folder, typed)
+        if typed.isEmpty || path == naming.path {
             state.naming = nil
             return
         }
+        let slug = naming.slug
         let rows = state.files[slug] ?? []
         let taken = naming.skill.map { AutomationsPage.skillFiles($0, in: rows).map(\.path) } ?? rows.map(\.path)
         if let problem = AutomationsPage.fileNameProblem(
-            typed,
+            path,
             renaming: naming.path,
             taken: taken,
             skill: naming.skill != nil
@@ -229,7 +233,7 @@ final class AutomationsPageUI {
         }
         state.naming = nil
         let prefix = Self.prefix(ofSkill: naming.skill)
-        let target = prefix + typed
+        let target = prefix + path
         perform { [self] in
             if let old = naming.path {
                 try await move(prefix + old, to: target, in: slug)
@@ -237,15 +241,16 @@ final class AutomationsPageUI {
                 try await automations.apply([.write(path: target, data: Data())], in: slug)
             }
             await refreshFiles(of: slug)
-            openAfterNaming(typed, skill: naming.skill, in: slug)
+            openAfterNaming(path, skill: naming.skill, in: slug)
         }
     }
 
     private func openAfterNaming(_ path: String, skill: String?, in slug: String) {
+        state.showRows(downTo: FolderTreeNode.folder(of: path), skill: skill, in: slug)
         if let skill {
-            state.skillTabs[AutomationsPageState.skillKey(slug, skill)] = path
+            state.open(file: path, ofSkill: skill, in: slug)
         } else {
-            state.ownTabs[slug] = path
+            state.open(file: path, in: slug)
         }
     }
 
@@ -389,6 +394,7 @@ final class AutomationsPageUI {
         let target = AutomationsPage.skillSlug(typed)
         guard !target.isEmpty, target != name else { return }
         perform { [self] in
+            let open = state.selection == .skill(slug: slug, name: name) ? state.openFile : nil
             let prefix = Self.prefix(ofSkill: name)
             var edits = try await copies(ofSkill: name, to: target, in: slug)
             edits.append(.delete(path: String(prefix.dropLast())))
@@ -406,9 +412,12 @@ final class AutomationsPageUI {
             await refreshFiles(of: slug)
             let oldKey = AutomationsPageState.skillKey(slug, name)
             let newKey = AutomationsPageState.skillKey(slug, target)
-            state.skillTabs[newKey] = state.skillTabs[oldKey]
             if state.expanded.remove(oldKey) != nil { state.expanded.insert(newKey) }
-            state.select(skill: target, in: slug)
+            if let open {
+                state.open(file: open, ofSkill: target, in: slug)
+            } else {
+                state.select(skill: target, in: slug)
+            }
         }
     }
 
