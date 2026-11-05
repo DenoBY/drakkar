@@ -21,7 +21,11 @@ struct AutomationFileEditor: View {
     private var isSkillFile: Bool { skill != nil && path == AutomationSkillFile.fileName }
 
     var body: some View {
-        VStack(spacing: 0) { editor }
+        VStack(spacing: 0) {
+            // The caret line's band has the header's colour: on the first line they would run together.
+            Theme.Color.borderDivider.color.frame(height: 1)
+            editor
+        }
             // The key holds the version: a change from outside reads the file again.
             .task(id: "\(key)#\(entry.hash ?? "")") { await ui.loadText(fullPath, in: slug) }
     }

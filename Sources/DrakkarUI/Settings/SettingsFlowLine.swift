@@ -365,6 +365,8 @@ private struct FlowFilePane: View {
                 FlowLineAllowBox(ui: ui, flows: flows, flow: flow, line: line)
             }
             FlowProblemLine(model: model, id: line.id)
+            // The caret line's band has the header's colour: on the first line they would run together.
+            Theme.Color.borderDivider.color.frame(height: 1)
             FlowLineEditor(model: model, ui: ui, flow: flow, line: line)
         }
     }
