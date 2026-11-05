@@ -14,10 +14,10 @@ struct FlowCodePreview {
     var ignoresPickedMode = false
     /// The shortcut that cycles the modes, which the switch's tooltips name.
     var cycleKeys: String?
-    /// The file from the root its links and pictures are read from, and the files a link may open; no list
-    /// keeps every relative link plain text.
+    /// The file's path from its root and the files a link may open from there; without a list every relative
+    /// link is plain text.
     var location = MarkdownLocation(path: "")
-    /// Leaves the file's header off the page, as a file with one in its text.
+    /// Leaves the `---` header off the page, for a text that holds one; the code keeps it.
     var hidesHeader = false
     /// Reads a file for the page, by its path from the root as a URL writes it; `nil` shows no picture.
     var read: (@MainActor (String) async -> Data?)?
@@ -46,6 +46,128 @@ struct FlowCodePreview {
             guard case .file(let plain, _) = MarkdownLinkTarget.resolve("/" + path, from: "") else { return nil }
             return await file(plain)
         }
+    }
+}
+
+// MARK: - What each page's file gets
+
+extension FlowCodePreview {
+    /// The preview of a line's own text; `nil` for a line that has none.
+    ///
+    /// A rule's and a role's text has no folder: no file or picture is reached from it.
+    ///
+    /// - Parameters:
+    ///   - line: The line.
+    ///   - address: Where its editor writes, which keeps its mode.
+    ///   - modes: The page's modes.
+    ///   - cycleKeys: The shortcut that cycles the modes.
+    ///   - openFile: Opens a file of a skill's folder by its path in the folder.
+    /// - Returns: The preview.
+    static func line(
+        _ line: FlowLine,
+        at address: FlowEditorAddress,
+        modes: SettingsEditorModes,
+        cycleKeys: String?,
+        openFile: @escaping (String) -> Void
+    ) -> FlowCodePreview? {
+        guard FlowsPage.hasMarkdownPreview(line) else { return nil }
+        var preview = FlowCodePreview(modes: modes, key: FlowsPageState.editorModeKey(address), cycleKeys: cycleKeys)
+        if case .skill(let skill) = line.kind, skill.isFolder {
+            preview.openIn(skill, at: FlowFile.skillFileName, openFile: openFile)
+        }
+        return preview
+    }
+
+    /// The preview of a file of a skill's folder; `nil` for one that is not Markdown.
+    ///
+    /// - Parameters:
+    ///   - path: The file's path in the folder.
+    ///   - skill: The skill.
+    ///   - address: Where its editor writes, which keeps its mode.
+    ///   - modes: The page's modes.
+    ///   - cycleKeys: The shortcut that cycles the modes.
+    ///   - openFile: Opens a file of the folder by its path in it.
+    /// - Returns: The preview.
+    static func skillFile(
+        _ path: String,
+        of skill: FlowSkill,
+        at address: FlowEditorAddress,
+        modes: SettingsEditorModes,
+        cycleKeys: String?,
+        openFile: @escaping (String) -> Void
+    ) -> FlowCodePreview? {
+        guard MarkdownFile.isMarkdown(path) else { return nil }
+        var preview = FlowCodePreview(modes: modes, key: FlowsPageState.editorModeKey(address), cycleKeys: cycleKeys)
+        preview.openIn(skill, at: path, openFile: openFile)
+        return preview
+    }
+
+    private mutating func openIn(_ skill: FlowSkill, at path: String, openFile: @escaping (String) -> Void) {
+        location = MarkdownLocation(path: path, files: [FlowFile.skillFileName] + skill.files.map(\.path))
+        read = Self.reading { file in skill.files.first { $0.path == file }?.data }
+        self.openFile = openFile
+    }
+
+    /// The preview of a file of an imported plugin; `nil` for one that is not Markdown.
+    ///
+    /// The file is someone else's: its folder is not read and no link leads into it. It opens in Preview, its
+    /// header left off; while an update of the plugin waits for Allow it opens as text, whatever was picked: the
+    /// page shows neither hidden comments nor the header.
+    ///
+    /// - Parameters:
+    ///   - path: The file's path in the plugin's copy.
+    ///   - plugin: The plugin's line.
+    ///   - isWaitingForAllow: Whether an update of it waits.
+    ///   - modes: The page's modes.
+    ///   - cycleKeys: The shortcut that cycles the modes.
+    /// - Returns: The preview.
+    static func pluginFile(
+        _ path: String,
+        plugin: String,
+        isWaitingForAllow: Bool,
+        modes: SettingsEditorModes,
+        cycleKeys: String?
+    ) -> FlowCodePreview? {
+        guard MarkdownFile.isMarkdown(path) else { return nil }
+        return FlowCodePreview(
+            modes: modes,
+            key: FlowsPageState.editorModeKey(plugin: plugin, path: path),
+            defaultMode: isWaitingForAllow ? .editor : .preview,
+            ignoresPickedMode: isWaitingForAllow,
+            cycleKeys: cycleKeys,
+            hidesHeader: true
+        )
+    }
+
+    /// The preview of a file of an automation or of its skill; `nil` for one that is not Markdown.
+    ///
+    /// - Parameters:
+    ///   - path: The file's path from its root: the automation's folder, or the skill's for a skill's file.
+    ///   - key: The key of its mode.
+    ///   - files: What links may open, by their path from the same root.
+    ///   - modes: The page's modes.
+    ///   - cycleKeys: The shortcut that cycles the modes.
+    ///   - read: Reads a file by its plain path from the same root.
+    ///   - openFile: Opens a listed file.
+    /// - Returns: The preview.
+    static func automationFile(
+        _ path: String,
+        key: String,
+        files: [String],
+        modes: SettingsEditorModes,
+        cycleKeys: String?,
+        read: @escaping @MainActor (String) async -> Data?,
+        openFile: @escaping (String) -> Void
+    ) -> FlowCodePreview? {
+        guard MarkdownFile.isMarkdown(path) else { return nil }
+        return FlowCodePreview(
+            modes: modes,
+            key: key,
+            cycleKeys: cycleKeys,
+            location: MarkdownLocation(path: path, files: files),
+            read: reading(read),
+            openFile: openFile
+        )
     }
 }
 

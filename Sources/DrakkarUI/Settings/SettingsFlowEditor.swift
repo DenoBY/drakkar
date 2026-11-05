@@ -275,8 +275,9 @@ final class FlowCodeView: NSView, NSTextViewDelegate {
     /// Takes what the page says of the preview: the switch and the page come and go with it.
     func setPreview(_ preview: FlowCodePreview?) {
         guard let preview else {
-            markdown?.remove()
-            markdown = nil
+            guard let markdown else { return }
+            markdown.remove()
+            self.markdown = nil
             modeChanged()
             return
         }

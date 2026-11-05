@@ -268,6 +268,16 @@ extension FlowsPage {
         }
     }
 
+    /// Whether the line's own text reads as prose, with the Markdown preview in its editor.
+    ///
+    /// A reminder of a check is Markdown too, but a phrase: there is nothing to read in a preview.
+    package static func hasMarkdownPreview(_ line: FlowLine) -> Bool {
+        switch line.kind {
+        case .rule, .ruleWhenFits, .skill, .role: true
+        case .roleDone, .messageCommand, .toolCheck, .finishCheck, .rawHook, .plugin: false
+        }
+    }
+
     /// `line` with ``editorText(of:)`` replaced by `text`; a plugin line as it is.
     package static func replacingEditorText(of line: FlowLine, with text: String) -> FlowLine {
         var line = line

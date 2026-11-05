@@ -302,24 +302,57 @@ private struct FlowLinePane: View {
                         text: text,
                         language: SyntaxLanguage.forPath(file.path),
                         isEditable: true,
-                        placeholder: ""
+                        placeholder: "",
+                        preview: filePreview(file, at: address)
                     ) { [ui, line] text in ui.saveText(text, at: address, shown: line) }
                     .id(address)
                 } else {
                     unreadable(file)
                 }
             } else {
+                let preview = FlowCodePreview.line(
+                    line,
+                    at: address,
+                    modes: state.editorModes,
+                    cycleKeys: cycleKeys,
+                    openFile: openLinkedFile
+                )
                 FlowCodeEditor(
                     text: FlowsPage.editorText(of: line),
                     language: language,
                     isEditable: true,
-                    placeholder: FlowsPage.placeholder(of: line)
+                    placeholder: FlowsPage.placeholder(of: line),
+                    preview: preview
                 ) { [ui, line] text in ui.saveText(text, at: address, shown: line) }
-                .id(address)
+                .id(preview == nil ? address : state.editorID(of: address))
             }
         } else {
             Theme.Color.surfaceTerminal.color
         }
+    }
+
+    private var cycleKeys: String? {
+        Keymap.keys(ofCommand: "markdownPreview", in: model.app.settings.keymap)
+    }
+
+    private func filePreview(_ file: FlowSkillFile, at address: FlowEditorAddress) -> FlowCodePreview? {
+        guard case .skill(let skill) = line.kind else { return nil }
+        return FlowCodePreview.skillFile(
+            file.path,
+            of: skill,
+            at: address,
+            modes: state.editorModes,
+            cycleKeys: cycleKeys,
+            openFile: openLinkedFile
+        )
+    }
+
+    /// Opens the file a link in the preview names, as a click on its tab does.
+    private func openLinkedFile(_ path: String) {
+        guard state.mayOpenLink(to: path, in: line) else { return }
+        ui.endEditing()
+        model.openMenu = nil
+        state.selectTab(path)
     }
 
     /// A file the editor can't show: read only, in the words of the Files editor.

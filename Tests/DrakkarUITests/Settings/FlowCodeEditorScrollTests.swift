@@ -151,7 +151,10 @@ struct FlowCodeEditorScrollTests {
         #expect(rig.top == rig.travel)
     }
 
-    @Test("A tile of the scroll view, as the scroller's showing brings, leaves the laid-out text alone", arguments: [false, true])
+    @Test(
+        "A tile of the scroll view, as the scroller's showing brings, leaves the laid-out text alone",
+        arguments: [false, true]
+    )
     func tileKeepsLayout(split: Bool) throws {
         let rig = try Rig(split: split)
         defer { rig.window.close() }

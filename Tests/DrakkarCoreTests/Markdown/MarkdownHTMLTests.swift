@@ -305,7 +305,9 @@ struct MarkdownHTMLTests {
             ).html
         }
         let files = ["docs/guide.md", "docs/a.md", "my pic.md"]
-        #expect(render("[a](a.md)", files: files).contains("<a href=\"a.md\" title=\"Opens docs/a.md in the editor\">a</a>"))
+        #expect(
+            render("[a](a.md)", files: files).contains("<a href=\"a.md\" title=\"Opens docs/a.md in the editor\">a</a>")
+        )
         #expect(render("[a](a.md#part)", files: files).contains("<a href=\"a.md#part\""))
         #expect(render("[own](guide.md)", files: files).contains("<a href=\"guide.md\""))
         #expect(render("[pic](/my%20pic.md)", files: files).contains("<a href=\"/my%20pic.md\""))
@@ -326,7 +328,11 @@ struct MarkdownHTMLTests {
         #expect(render("[part](#part)", files: nil).contains("<a href=\"#part\""))
 
         // Without the option nothing changes.
-        #expect(MarkdownHTML.render("[a](b.md)", at: MarkdownLocation(path: "c.md", files: [])).html.contains("<a href=\"b.md\""))
+        #expect(
+            MarkdownHTML.render("[a](b.md)", at: MarkdownLocation(path: "c.md", files: [])).html.contains(
+                "<a href=\"b.md\""
+            )
+        )
     }
 
     @Test("A header left empty stays off the page, and the text under it keeps its line numbers")
