@@ -257,7 +257,7 @@ private struct AutomationRow: View {
     }
 
     private func selectForMenu() {
-        state.selectForMenu(slug: entry.slug)
+        state.menuOpens()
     }
 
     private var check: FlowTreeCheck {
@@ -347,7 +347,7 @@ private struct AutomationSkillRow: View {
     }
 
     private func selectForMenu() {
-        state.selectForMenu(skill: skill, in: entry.slug)
+        state.menuOpens()
     }
 }
 

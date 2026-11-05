@@ -161,7 +161,11 @@ struct SettingsAutomationsPage: View {
         {
             GeometryReader { page in
                 let width = Self.width(of: menu.target)
-                let items = Self.items(of: menu.target, canRunNow: automations.canRunNow(entry))
+                let items = Self.items(
+                    of: menu.target,
+                    canRunNow: automations.canRunNow(entry),
+                    isRunning: entry.automation.map { !automations.runningRuns(of: $0.id).isEmpty } ?? false
+                )
                 SettingsMenu(items: items, width: width, leadingSlot: true) { id in
                     pick(id, menu.target, entry)
                 }
@@ -195,14 +199,21 @@ struct SettingsAutomationsPage: View {
     /// - Parameters:
     ///   - target: What the menu is about.
     ///   - canRunNow: Whether `Run now` of an automation's menu works, as the button of its settings does.
+    ///   - isRunning: The automation runs: `Stop` stands in the place of `Run now`, as on that button.
     /// - Returns: The items, top to bottom.
-    static func items(of target: AutomationContextMenu.Target, canRunNow: Bool = true) -> [SettingsMenuItem] {
+    static func items(
+        of target: AutomationContextMenu.Target,
+        canRunNow: Bool = true,
+        isRunning: Bool = false
+    ) -> [SettingsMenuItem] {
         let reveal = SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: FlowIcon.reveal)
         let newFile = SettingsMenuItem(id: "newFile", label: "New file", icon: Icon.newFile.pathData)
         switch target {
         case .automation:
             return [
-                SettingsMenuItem(id: "runNow", label: "Run now", isEnabled: canRunNow, icon: FlowIcon.runNow),
+                isRunning
+                    ? SettingsMenuItem(id: "stop", label: "Stop", icon: FlowIcon.stop)
+                    : SettingsMenuItem(id: "runNow", label: "Run now", isEnabled: canRunNow, icon: FlowIcon.runNow),
                 SettingsMenuItem(id: "newFile", label: "New file", startsSection: true, icon: Icon.newFile.pathData),
                 SettingsMenuItem(id: "newSkill", label: "New skill", icon: FlowIcon.skill),
                 SettingsMenuItem(id: "rename", label: "Rename", startsSection: true, icon: Icon.pencil.pathData),
@@ -277,6 +288,8 @@ struct SettingsAutomationsPage: View {
     private func pickAutomation(_ id: String, _ entry: AutomationEntry) {
         switch id {
         case "runNow": ui.runNow(entry)
+        case "stop":
+            if let run = entry.automation.flatMap({ automations.runningRuns(of: $0.id).first }) { ui.stop(run) }
         case "newFile": state.startNaming(in: entry.slug, skill: nil)
         case "newSkill": ui.newSkill(in: entry.slug)
         case "rename":

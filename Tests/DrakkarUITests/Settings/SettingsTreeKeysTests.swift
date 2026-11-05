@@ -178,7 +178,7 @@ struct SettingsTreeKeysTests {
         let state = automationState()
         state.open(file: "notes.md", in: "a")
         state.folderCursor = "file/a/data"
-        state.selectForMenu(slug: "a")
+        state.menuOpens()
         #expect(state.folderCursor == nil)
         #expect(state.openFile == "notes.md")
 

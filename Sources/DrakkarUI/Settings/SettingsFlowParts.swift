@@ -151,6 +151,8 @@ enum FlowIcon {
     static let exporting = "M12 15V3M7 8l5-5 5 5M5 21h14"
     static let history = "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3"
     static let runNow = "M7 4.5v15l12-7.5z"
+    /// A square: Stop.
+    static let stop = "M6 6h12v12H6z"
     /// A folder with an arrow into it: Reveal in Finder.
     static let reveal = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v6M9 13l3 3 3-3"
 

@@ -231,17 +231,10 @@ package final class AutomationsPageState {
         problem = nil
     }
 
-    /// Selects an automation's row as its menu opens: already selected, it keeps what it shows, a section, a run or a
-    /// file of it; only a click goes back to `General`.
-    func selectForMenu(slug: String) {
+    /// A row's menu opens: what shows stays, a section, a run or a file of any automation. Only a click moves it, and the
+    /// items that show their row do so themselves.
+    func menuOpens() {
         folderCursor = nil
-        if selection != .automation(slug: slug) { select(slug: slug) }
-    }
-
-    /// Selects a skill's row as its menu opens: already selected, it keeps what it shows, a file of it too.
-    func selectForMenu(skill name: String, in slug: String) {
-        folderCursor = nil
-        if selection != .skill(slug: slug, name: name) { select(skill: name, in: slug) }
     }
 
     /// Opens the file a link in a preview names, as a click on its row does.

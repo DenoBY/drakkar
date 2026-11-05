@@ -501,48 +501,26 @@ struct AutomationsPageTests {
         #expect(state.openFile == nil)
     }
 
-    @Test("A right click on the selected row keeps what it shows; on another row it selects that row")
+    @Test("A right click keeps what shows, on any row: only a click moves it")
     func menuKeepsWhatShows() {
         let state = AutomationsPageState()
         state.select(slug: "a")
 
-        state.section = .tools
-        state.selectForMenu(slug: "a")
-        #expect(state.section == .tools)
-
+        // Whatever shows stays, on this automation or any other row.
         let run = UUID()
         state.section = .runs
         state.openRun = run
         state.problem = "Couldn’t save"
-        state.selectForMenu(slug: "a")
+        state.menuOpens()
+        #expect(state.selection == .automation(slug: "a"))
         #expect(state.section == .runs)
         #expect(state.openRun == run)
         #expect(state.problem == "Couldn’t save")
 
-        state.open(file: "notes.md", in: "a")
-        state.selectForMenu(slug: "a")
-        #expect(state.openFile == "notes.md")
-        #expect(state.selection == .automation(slug: "a"))
-
-        state.section = .tools
-        state.selectForMenu(slug: "b")
-        #expect(state.selection == .automation(slug: "b"))
-        #expect(state.section == .general)
-        #expect(state.openFile == nil)
-
         state.open(file: "notes.md", ofSkill: "s", in: "a")
-        state.selectForMenu(skill: "s", in: "a")
+        state.menuOpens()
+        #expect(state.selection == .skill(slug: "a", name: "s"))
         #expect(state.openFile == "notes.md")
-        #expect(state.selection == .skill(slug: "a", name: "s"))
-
-        state.selectForMenu(slug: "a")
-        #expect(state.selection == .automation(slug: "a"))
-        #expect(state.openFile == nil)
-
-        state.open(file: "notes.md", in: "a")
-        state.selectForMenu(skill: "s", in: "a")
-        #expect(state.selection == .skill(slug: "a", name: "s"))
-        #expect(state.openFile == nil)
     }
 
     @Test("⌫ under an open menu deletes only the menu's own row, when it is also the row lit")
@@ -655,6 +633,9 @@ struct AutomationsPageTests {
             SettingsAutomationsPage.items(of: .automation, canRunNow: canRun).first { $0.id == "runNow" }
         }
         #expect(runNow(true)?.isEnabled == true)
+        let running = SettingsAutomationsPage.items(of: .automation, canRunNow: false, isRunning: true)
+        #expect(running.first?.id == "stop" && running.first?.isEnabled == true)
+        #expect(!running.contains { $0.id == "runNow" })
         #expect(runNow(false)?.isEnabled == false)
         #expect(SettingsAutomationsPage.items(of: .skill("s"), canRunNow: true).allSatisfy { $0.id != "runNow" })
     }
