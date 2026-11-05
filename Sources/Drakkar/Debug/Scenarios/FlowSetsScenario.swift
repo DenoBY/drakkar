@@ -8,7 +8,8 @@ import Foundation
 /// Settings › Flows on the tree: Allow a check that runs a command, move it into a set, delete the set
 /// from its right-click menu and Undo; edit a file of a skill and delete it with Undo; New file from a
 /// skill's menu, whose tab stays open with the reason on a taken name; the border above the tabs, its
-/// height the same for every line until a double click; New flow, with no dialog.
+/// height the same for every line until a double click; ⌥⌘P through a rule's Markdown modes, no switch on a
+/// check; New flow, with no dialog.
 ///
 /// A set's lines live in `flows/<flow>/<set>/`, the others at the root of the flow's folder; the
 /// approval is kept in `flow-approvals.json`, apart from the files, so moving a line between
@@ -22,6 +23,8 @@ enum FlowSetsScenario {
     static let check = "run-tests"
     static let checkTitle = "Run tests"
     static let rule = "keep-tidy"
+    static let ruleTitle = "Keep tidy"
+    static let ruleText = "Remove what you no longer use."
     static let skill = "notes"
     static let skillFile = "template.md"
     static let typed = "Shipped:"
@@ -44,6 +47,8 @@ enum FlowSetsScenario {
             "Sources/DrakkarUI/Settings/SettingsFlowParts.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowProperties.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowEditor.swift",
+            "Sources/DrakkarUI/Settings/SettingsFlowPreview.swift",
+            "Sources/Drakkar/Debug/Scenarios/SettingsEditorProbes.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowSplit.swift",
             "Sources/DrakkarUI/Components/DividerHandle.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowSets.swift",
@@ -59,7 +64,7 @@ enum FlowSetsScenario {
         ).adding(Scenarios.notices),
         summary: "Settings › Flows: Allow a check, move it into the set Review, delete the set and Undo; "
             + "edit a skill's file, delete it and Undo; files move, the Allow stays; New file with a taken name; "
-            + "the border above the tabs; New flow"
+            + "the border above the tabs; ⌥⌘P through a rule's Markdown modes, no switch on a check; New flow"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let folder = support.appending(path: "flows/\(slug)", directoryHint: .isDirectory)
@@ -197,6 +202,7 @@ enum FlowSetsScenario {
         try await editAndDeleteFile(s, settings: settings, folder: folder)
         try await nameNewFile(s, settings: settings, folder: folder)
         try await dragBorder(s, settings: settings)
+        try await previewRule(s, settings: settings)
         try await newFlow(s, settings: settings)
     }
 
@@ -440,6 +446,46 @@ enum FlowSetsScenario {
             let field = try s.ui.accessibleButton("Set", in: settings)
             try s.check(field.value == "None", "Set: None", got: field.value ?? "")
         }
+    }
+
+    /// ⌥⌘P takes a rule through its modes with the keyboard out of the editor; the check next to it shows no switch.
+    private static func previewRule(_ s: ScenarioContext, settings: NSWindow) async throws {
+        try await s.step("Click \(ruleTitle) in the tree") {
+            try s.user.press(try s.ui.accessibleButton(ruleTitle, in: settings))
+        } expect: {
+            let editor = try codeEditor(in: settings, s: s)
+            try s.check(editor.string.contains(ruleText), "the rule's text", got: editor.string)
+            try s.requireMarkdownMode(.editor, in: settings)
+            try s.check(settings.firstResponder !== editor, "the keyboard not in the editor", got: "in the editor")
+        }
+
+        for mode in [MarkdownViewMode.split, .preview] {
+            try await s.step("Press ⌥⌘P for \(mode.rawValue.capitalized)", within: .seconds(30)) {
+                try s.user.press("p", [.command, .option], in: settings)
+            } expect: {
+                try s.requireMarkdownMode(mode, in: settings)
+                try await s.requireMarkdownPage("#md-root p", holds: ruleText, in: settings)
+            }
+            await s.shot("rule-\(mode.rawValue)", of: settings)
+        }
+
+        try await s.step("Press ⌥⌘P for Editor") {
+            try s.user.press("p", [.command, .option], in: settings)
+        } expect: {
+            try s.requireMarkdownMode(.editor, in: settings)
+            let editor = try codeEditor(in: settings, s: s)
+            try s.check(editor.string.contains(ruleText), "the rule's text kept", got: editor.string)
+        }
+        await s.shot("rule-editor", of: settings)
+
+        try await s.step("Click \(checkTitle) in the tree") {
+            try s.user.press(try s.ui.accessibleButton(checkTitle, in: settings))
+        } expect: {
+            let editor = try codeEditor(in: settings, s: s)
+            try s.check(editor.string.contains("swift test"), "the check's command", got: editor.string)
+            try s.requireNoMarkdownSwitch(in: settings)
+        }
+        await s.shot("check-no-switch", of: settings)
     }
 
     /// New flow in the flow menu: no dialog, the flow is there and shown.

@@ -99,6 +99,11 @@ package struct MarkdownLinkOptions: OptionSet, Sendable, Hashable {
     ///
     /// For text whose paths are not relative to a file, such as a backlog task; Files renders without it.
     package static let fileLines = MarkdownLinkOptions(rawValue: 1 << 0)
+    /// Links only to files of ``MarkdownLocation/files``, by their exact path: a relative link to any other, or
+    /// one not to be followed, is its text alone; so is every relative link while there is no list.
+    ///
+    /// For a file whose link can only open what its owner lists, such as a Settings editor's.
+    package static let listedFilesOnly = MarkdownLinkOptions(rawValue: 1 << 1)
 }
 
 /// A file of a copy named by its path from the copy's root, at a line when one is written:

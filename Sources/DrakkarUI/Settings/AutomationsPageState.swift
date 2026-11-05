@@ -101,6 +101,8 @@ package final class AutomationsPageState {
     /// Why the last change failed, in the panel's head.
     package var problem: String?
     var contextMenu: AutomationContextMenu?
+    /// The modes picked in the file editor, by ``textKey(_:_:)``.
+    package let editorModes = SettingsEditorModes()
     /// The files of each automation, by its folder.
     package private(set) var files: [String: [AutomationFileRow]] = [:]
     /// The bytes of the files read, by `folder/path`.
@@ -163,6 +165,40 @@ package final class AutomationsPageState {
             skillTabs[key] = path
             isFileRowLit = expanded.contains(key)
         }
+    }
+
+    /// Opens the file a link in a preview names, as a click on its tab or row does.
+    ///
+    /// A link in an automation's file goes by the file's path in the folder, and to a file of a skill by selecting
+    /// the skill; a link in a skill's file goes by the path in the skill and stays in it. While a name is being
+    /// typed the tabs wait for it.
+    ///
+    /// - Parameters:
+    ///   - path: The target, from the root of the file the link is in.
+    ///   - skill: The skill of that file, `nil` for the automation's.
+    ///   - slug: The automation's folder.
+    ///   - automation: Its settings, which order its tabs.
+    /// - Returns: False when nothing opened: no such file there, or a name being typed.
+    @discardableResult
+    func openLinkedFile(_ path: String, fromSkill skill: String?, in slug: String, automation: Automation?) -> Bool {
+        guard naming == nil, let rows = files[slug] else { return false }
+        if let skill {
+            guard AutomationsPage.skillFiles(skill, in: rows).contains(where: { $0.path == path }) else { return false }
+            selectTab(path)
+            return true
+        }
+        if AutomationsPage.ownTabs(of: automation, in: rows).contains(where: { $0.path == path }) {
+            selectTab(path)
+            return true
+        }
+        guard rows.contains(where: { $0.path == path }), let target = AutomationsPage.skillFile(at: path) else {
+            return false
+        }
+        // Its row stays in sight in the tree.
+        expanded.insert(slug)
+        expanded.insert(Self.skillKey(slug, target.skill))
+        open(file: target.path, ofSkill: target.skill, in: slug)
+        return true
     }
 
     /// Shows what another part of the app asks to show.

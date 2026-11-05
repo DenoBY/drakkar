@@ -286,6 +286,11 @@ struct FlowPluginItemPane: View {
 
     private var folder: URL? { plugin?.currentFolder ?? plugin?.loadedFolder }
 
+    private var isWaitingForAllow: Bool {
+        if case .waitingForAllow = model.app.flows.pluginStatuses(of: flow)[line.id] { return true }
+        return false
+    }
+
     private var kindLabel: String {
         switch entry.kind {
         case .skill: "Skill"
@@ -296,9 +301,22 @@ struct FlowPluginItemPane: View {
 
     @ViewBuilder private var content: some View {
         if let file, let text = file.text {
-            FlowCodeEditor(text: text, language: SyntaxLanguage.forPath(file.path), isEditable: false, placeholder: "")
-            { _ in }
-            .id(file.path)
+            let preview = FlowCodePreview.pluginFile(
+                file.path,
+                plugin: line.id,
+                isWaitingForAllow: isWaitingForAllow,
+                modes: model.flowsPage.editorModes,
+                cycleKeys: Keymap.keys(ofCommand: "markdownPreview", in: model.app.settings.keymap)
+            )
+            FlowCodeEditor(
+                text: text,
+                language: SyntaxLanguage.forPath(file.path),
+                isEditable: false,
+                placeholder: "",
+                preview: preview
+            ) { _ in }
+            // An update starting to wait for Allow opens the file anew, as its text.
+            .id(preview != nil && isWaitingForAllow ? "\(file.path)#waiting" : file.path)
         } else {
             let name = file?.path.split(separator: "/").last.map(String.init) ?? entry.name
             Text(file?.unreadable?.sentence(name: name, use: "show") ?? "\(name) is not in the plugin’s copy")

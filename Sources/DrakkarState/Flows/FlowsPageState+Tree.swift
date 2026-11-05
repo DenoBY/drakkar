@@ -125,6 +125,32 @@ extension FlowsPageState {
         return FlowEditorAddress(flow: flow.slug, line: id)
     }
 
+    /// The key of the mode picked in the editor at `address`; `nil` for a new line, as all of them share its id.
+    package static func editorModeKey(_ address: FlowEditorAddress) -> String? {
+        guard address.line != FlowsPage.draftID else { return nil }
+        return "line/\(address.flow)/\(address.line)/\(address.file ?? "")"
+    }
+
+    /// The key of the mode picked for the file `path` of an imported plugin, by its line.
+    package static func editorModeKey(plugin line: String, path: String) -> String {
+        "plugin/\(line)/\(path)"
+    }
+
+    /// The identity of the editor at `address` when it has a preview: a new line keeps its editor once saved, and
+    /// so the mode picked in it, though its address gets the line's name.
+    package func editorID(of address: FlowEditorAddress) -> FlowEditorAddress {
+        guard let draft, draft.flow == address.flow, draft.line.id == address.line else { return address }
+        return FlowEditorAddress(flow: address.flow, line: FlowsPage.draftID, file: address.file)
+    }
+
+    /// Whether a link in the preview of `line` may open the file `path` of it, as a click on its tab would.
+    ///
+    /// Only a file of the same skill's folder, and not while a name is being typed in a tab of it.
+    package func mayOpenLink(to path: String, in line: FlowLine) -> Bool {
+        guard fileNaming?.line != line.id, case .skill(let skill) = line.kind, skill.isFolder else { return false }
+        return path == FlowFile.skillFileName || skill.files.contains { $0.path == path }
+    }
+
     /// Whether a save to `address` may be written: not when its line or file was deleted, or the
     /// file renamed, from the page.
     package func mayWrite(_ address: FlowEditorAddress) -> Bool {

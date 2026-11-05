@@ -488,6 +488,8 @@ package actor AutomationRunner {
         var run = AutomationRun(id: UUID(), automationID: automation.id, status: .running, startedAt: now)
         if case .resume(let session, _) = trigger { run.sessionID = session }
         do throws(PersistenceError) {
+            // Before the record: whoever sees the run follows this file at once, and it may print nothing for long.
+            try runs.createOutput(of: run)
             try runs.write(run)
         } catch {
             runnerLog.error("A run's record was not written: \(ErrorKind.of(error), privacy: .public)")

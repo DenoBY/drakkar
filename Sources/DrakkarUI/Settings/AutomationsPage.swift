@@ -104,6 +104,20 @@ package enum AutomationsPage {
         return (first + scripts + others).filter { seen.insert($0.path).inserted }
     }
 
+    /// The skill a path in the folder lies in and its path in the skill; `nil` for a path outside the skills.
+    static func skillFile(at path: String) -> (skill: String, path: String)? {
+        guard path.hasPrefix(skillsPrefix) else { return nil }
+        let parts = path.dropFirst(skillsPrefix.count).split(separator: "/", maxSplits: 1)
+        guard parts.count == 2 else { return nil }
+        return (String(parts[0]), String(parts[1]))
+    }
+
+    /// The files a link in an automation's own file may open, by their path in the folder: its tabs and the files
+    /// of its skills.
+    static func linkableFiles(of automation: Automation?, in rows: [AutomationFileRow]) -> [String] {
+        ownTabs(of: automation, in: rows).map(\.path) + rows.map(\.path).filter { skillFile(at: $0) != nil }
+    }
+
     /// The rows of an automation's own files in the tree: its tabs, without what lies in a skill.
     static func ownRows(of automation: Automation?, in rows: [AutomationFileRow]) -> [AutomationFileRow] {
         ownTabs(of: automation, in: rows).filter { !$0.path.hasPrefix(skillsPrefix) }

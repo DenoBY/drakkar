@@ -3,7 +3,8 @@ import DrakkarCore
 import SwiftUI
 
 /// The editor of Settings › Flows: a file of a line or skill with line numbers and syntax colours,
-/// long lines wrapped, greyed `placeholder` while empty.
+/// long lines wrapped, greyed `placeholder` while empty; with a `preview`, the switch between the code and its
+/// rendered Markdown.
 ///
 /// It saves its text through `save` as it loses focus and as it goes (another selection or tab, the
 /// page closing), never while typing; the caller gives it an `.id` per file, so a save always
@@ -13,18 +14,27 @@ struct FlowCodeEditor: View {
     var language: SyntaxLanguage?
     var isEditable: Bool
     var placeholder: String
+    var preview: FlowCodePreview?
     var save: (String) -> Void
     /// Esc gives up what was typed and shows the text this returns; `nil` leaves Esc alone.
     var revert: (() -> String)?
     @State private var isEmpty = false
+    @State private var isPreviewOnly = false
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
-        FlowCodeArea(text: text, language: language, isEditable: isEditable, save: save, revert: revert) {
-            isEmpty = $0
-        }
+        FlowCodeArea(
+            text: text,
+            language: language,
+            isEditable: isEditable,
+            preview: preview,
+            save: save,
+            revert: revert,
+            emptied: { isEmpty = $0 },
+            previewOnly: { isPreviewOnly = $0 }
+        )
         .overlay(alignment: .topLeading) {
-            if isEmpty, !placeholder.isEmpty {
+            if isEmpty, !isPreviewOnly, !placeholder.isEmpty {
                 Text(placeholder)
                     .font(fonts.field)
                     .foregroundStyle(Theme.Color.textFaint.color)
@@ -42,9 +52,11 @@ private struct FlowCodeArea: NSViewRepresentable {
     var text: String
     var language: SyntaxLanguage?
     var isEditable: Bool
+    var preview: FlowCodePreview?
     var save: (String) -> Void
     var revert: (() -> String)?
     var emptied: (Bool) -> Void
+    var previewOnly: (Bool) -> Void
 
     func makeNSView(context: Context) -> FlowCodeView {
         let view = FlowCodeView()
@@ -63,11 +75,13 @@ private struct FlowCodeArea: NSViewRepresentable {
         view.save = save
         view.revert = revert
         view.emptied = emptied
+        view.previewOnly = previewOnly
         view.textView.isEditable = isEditable
         if view.language != language {
             view.language = language
             view.recolor()
         }
+        view.setPreview(preview)
     }
 
     static func dismantleNSView(_ view: FlowCodeView, coordinator: ()) {
@@ -76,12 +90,15 @@ private struct FlowCodeArea: NSViewRepresentable {
 }
 
 /// A code view in a scroll view with the gutter, as the Files editor lays them out.
-private final class FlowCodeView: NSView, NSTextViewDelegate {
+final class FlowCodeView: NSView, NSTextViewDelegate {
     let textView = CodeTextView.make()
     var language: SyntaxLanguage?
     var save: ((String) -> Void)?
     var revert: (() -> String)?
     var emptied: ((Bool) -> Void)?
+    /// Runs as the code goes out of sight behind the page or comes back.
+    var previewOnly: ((Bool) -> Void)?
+    private(set) var markdown: FlowCodeMarkdown?
     private let scroll = ChromeScrollView()
     private let gutter: CodeGutter
     private var coloring = SyntaxColoring()
@@ -93,6 +110,7 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
     /// The text before the last save, which the page may still pass until the store reloads.
     private var replaced: String?
     private var wasEmpty: Bool?
+    private var wasPreviewOnly = false
     /// What the top of the view showed when the width last changed, until the text scrolls or changes.
     private var wrapAnchor: WrapAnchor?
 
@@ -132,6 +150,12 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
                 object: undo
             )
         }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(scrolled),
+            name: NSView.boundsDidChangeNotification,
+            object: scroll.contentView
+        )
     }
 
     @available(*, unavailable)
@@ -141,7 +165,9 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
 
     override func layout() {
         super.layout()
-        scroll.frame = bounds
+        let width = markdown?.layout(in: bounds) ?? bounds.width
+        scroll.isHidden = markdown?.mode == .preview
+        scroll.frame = NSRect(x: 0, y: 0, width: width, height: bounds.height)
         fitCodeView()
     }
 
@@ -153,6 +179,7 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
         undo.removeAllActions()
         recolor()
         textChanged()
+        markdown?.renderPreview(after: nil)
     }
 
     /// Takes the file's text as the page passes it: a change saved elsewhere or on disk replaces what
@@ -243,6 +270,85 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
         needsLayout = true
     }
 
+    // MARK: - Preview
+
+    /// Takes what the page says of the preview: the switch and the page come and go with it.
+    func setPreview(_ preview: FlowCodePreview?) {
+        guard let preview else {
+            guard let markdown else { return }
+            markdown.remove()
+            self.markdown = nil
+            modeChanged()
+            return
+        }
+        if let markdown {
+            markdown.update(preview)
+            return
+        }
+        scroll.contentView.postsBoundsChangedNotifications = true
+        let part = FlowCodeMarkdown(editor: self, description: preview)
+        markdown = part
+        part.open()
+        modeChanged()
+    }
+
+    /// Lays the views out anew for the mode.
+    func modeChanged() {
+        needsLayout = true
+        let isPreviewOnly = markdown?.mode == .preview
+        guard isPreviewOnly != wasPreviewOnly, let previewOnly else { return }
+        wasPreviewOnly = isPreviewOnly
+        // Not during SwiftUI's update of the view, which opens it in its mode.
+        Task { previewOnly(isPreviewOnly) }
+    }
+
+    /// The source line at the top of the view, one-based and fractional: a wrapped line takes many rows.
+    var codeTopLine: Double {
+        let top = scroll.contentView.bounds.minY
+        guard let offset = textView.rowStart(at: top) else { return 1 }
+        let line = lines.line(of: offset)
+        let start = lineTop(line)
+        let end = lineTop(line + 1)
+        guard end > start else { return Double(line + 1) }
+        return Double(line + 1) + min(1, max(0, (top - start) / (end - start)))
+    }
+
+    /// Scrolls so that the source line `line`, fractional, is at the top.
+    func scrollCode(toLine line: Double) {
+        let whole = max(0, Int(line) - 1)
+        let start = lineTop(whole)
+        let y = start + (line - Double(whole + 1)) * (lineTop(whole + 1) - start)
+        let clip = scroll.contentView
+        let wanted = NSRect(origin: NSPoint(x: clip.bounds.minX, y: y), size: clip.bounds.size)
+        clip.scroll(to: clip.constrainBoundsRect(wanted).origin)
+        scroll.reflectScrolledClipView(clip)
+    }
+
+    /// Where a zero-based source line starts in the view; past the last line, the view's end.
+    ///
+    /// Every line is one paragraph: its layout fragment holds all of its rows, the empty line's too.
+    private func lineTop(_ line: Int) -> CGFloat {
+        guard line < lines.lineCount, let layout = textView.textLayoutManager, let content = layout.textContentManager,
+            let location = content.location(content.documentRange.location, offsetBy: lines.starts[line]),
+            let fragment = layout.textLayoutFragment(for: location)
+        else { return textView.frame.height }
+        return fragment.layoutFragmentFrame.minY + textView.textContainerOrigin.y
+    }
+
+    @objc private func scrolled() {
+        markdown?.codeScrolled()
+    }
+
+    /// The shown editor with a preview under `view`, the one ⌥⌘P cycles.
+    static func withPreview(under view: NSView?) -> FlowCodeView? {
+        guard let view, !view.isHidden else { return nil }
+        if let editor = view as? FlowCodeView, editor.markdown != nil { return editor }
+        for child in view.subviews {
+            if let editor = withPreview(under: child) { return editor }
+        }
+        return nil
+    }
+
     // MARK: - Text delegate
 
     func undoManager(for view: NSTextView) -> UndoManager? {
@@ -266,6 +372,7 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
         textChanged()
         // Now, not on the next layout: the text view scrolls to the caret as soon as this returns.
         fitCodeView()
+        markdown?.renderPreview(after: FilesMetrics.markdownRenderDelay)
     }
 
     func textDidEndEditing(_ notification: Notification) {

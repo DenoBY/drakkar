@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 import SwiftUI
 import Testing
 
@@ -31,13 +32,14 @@ struct FlowCodeEditorScrollTests {
         let text: CodeTextView
         let scroller: ChromeScroller
 
-        init(size: NSSize = NSSize(width: 520, height: 400)) throws {
+        init(split: Bool, size: NSSize = NSSize(width: 520, height: 400)) throws {
             let host = NSHostingView(
                 rootView: FlowCodeEditor(
                     text: FlowCodeEditorScrollTests.text,
                     language: SyntaxLanguage.forPath("PROMPT.md"),
                     isEditable: true,
                     placeholder: "",
+                    preview: split ? FlowCodePreview(modes: SettingsEditorModes(), defaultMode: .split) : nil,
                     save: { _ in },
                     revert: nil
                 )
@@ -137,9 +139,9 @@ struct FlowCodeEditorScrollTests {
         }
     }
 
-    @Test("From the first layout the view is as tall as its wrapped lines")
-    func realHeightAtOnce() throws {
-        let rig = try Rig()
+    @Test("From the first layout the view is as tall as its wrapped lines", arguments: [false, true])
+    func realHeightAtOnce(split: Bool) throws {
+        let rig = try Rig(split: split)
         defer { rig.window.close() }
         let height = rig.text.frame.height
         #expect(height == rig.laidOutHeight)
@@ -149,9 +151,12 @@ struct FlowCodeEditorScrollTests {
         #expect(rig.top == rig.travel)
     }
 
-    @Test("A tile of the scroll view, as the scroller's showing brings, leaves the laid-out text alone")
-    func tileKeepsLayout() throws {
-        let rig = try Rig()
+    @Test(
+        "A tile of the scroll view, as the scroller's showing brings, leaves the laid-out text alone",
+        arguments: [false, true]
+    )
+    func tileKeepsLayout(split: Bool) throws {
+        let rig = try Rig(split: split)
         defer { rig.window.close() }
         rig.scroll(by: 2000)
         let size = rig.text.frame.size
@@ -166,9 +171,9 @@ struct FlowCodeEditorScrollTests {
         rig.expectStillText(scrolling: 40, times: 40)
     }
 
-    @Test("A new line at the end stays in sight as the text grows past the view")
-    func typingAtTheEnd() throws {
-        let rig = try Rig()
+    @Test("A new line at the end stays in sight as the text grows past the view", arguments: [false, true])
+    func typingAtTheEnd(split: Bool) throws {
+        let rig = try Rig(split: split)
         defer { rig.window.close() }
         rig.scroller.move(to: 1)
         rig.settle()
@@ -185,9 +190,9 @@ struct FlowCodeEditorScrollTests {
         }
     }
 
-    @Test("Dragging the scroller moves the text steadily to its end")
-    func scrollerDrag() throws {
-        let rig = try Rig()
+    @Test("Dragging the scroller moves the text steadily to its end", arguments: [false, true])
+    func scrollerDrag(split: Bool) throws {
+        let rig = try Rig(split: split)
         defer { rig.window.close() }
         let steps = 200
         let share = rig.travel / CGFloat(steps)
@@ -202,18 +207,18 @@ struct FlowCodeEditorScrollTests {
         #expect(last == rig.travel)
     }
 
-    @Test("After a far move each small scroll moves the text by just that")
-    func smallScrollsAfterFarMove() throws {
-        let rig = try Rig()
+    @Test("After a far move each small scroll moves the text by just that", arguments: [false, true])
+    func smallScrollsAfterFarMove(split: Bool) throws {
+        let rig = try Rig(split: split)
         defer { rig.window.close() }
         rig.scroller.move(to: 0.5)
         rig.settle()
         rig.expectStillText(scrolling: -30, times: 120)
     }
 
-    @Test("A new width lays the text out again, and it keeps still after that")
-    func newWidth() throws {
-        let rig = try Rig()
+    @Test("A new width lays the text out again, and it keeps still after that", arguments: [false, true])
+    func newWidth(split: Bool) throws {
+        let rig = try Rig(split: split)
         defer { rig.window.close() }
         rig.scroll(by: 4000)
         let host = try #require(rig.window.contentView)
@@ -223,9 +228,9 @@ struct FlowCodeEditorScrollTests {
         rig.expectStillText(scrolling: -30, times: 60)
     }
 
-    @Test("A new width keeps the text at the top of the view in place")
-    func newWidthKeepsTopText() throws {
-        let rig = try Rig()
+    @Test("A new width keeps the text at the top of the view in place", arguments: [false, true])
+    func newWidthKeepsTopText(split: Bool) throws {
+        let rig = try Rig(split: split)
         defer { rig.window.close() }
         rig.scroll(by: 4010)
         let top = try rig.topCharacter
@@ -235,9 +240,9 @@ struct FlowCodeEditorScrollTests {
         #expect(abs(try rig.depth(of: top) - depth) < 0.5)
     }
 
-    @Test("A resize in small steps and back brings the same text to the same place")
-    func resizeAndBack() throws {
-        let rig = try Rig()
+    @Test("A resize in small steps and back brings the same text to the same place", arguments: [false, true])
+    func resizeAndBack(split: Bool) throws {
+        let rig = try Rig(split: split)
         defer { rig.window.close() }
         rig.scroll(by: 4000)
         let top = try rig.topCharacter
@@ -251,9 +256,9 @@ struct FlowCodeEditorScrollTests {
         #expect(try rig.topCharacter == top)
     }
 
-    @Test("A new width leaves the text at its start, and at its end when it gets shorter")
-    func newWidthAtTheEnds() throws {
-        let rig = try Rig()
+    @Test("A new width leaves the text at its start, and at its end when it gets shorter", arguments: [false, true])
+    func newWidthAtTheEnds(split: Bool) throws {
+        let rig = try Rig(split: split)
         defer { rig.window.close() }
         try rig.resize(by: -40)
         #expect(rig.top == 0)
@@ -263,9 +268,9 @@ struct FlowCodeEditorScrollTests {
         #expect(rig.top == rig.travel)
     }
 
-    @Test("Typing and Undo keep the view at the text's height, and the text still")
-    func typingAndUndo() throws {
-        let rig = try Rig()
+    @Test("Typing and Undo keep the view at the text's height, and the text still", arguments: [false, true])
+    func typingAndUndo(split: Bool) throws {
+        let rig = try Rig(split: split)
         defer { rig.window.close() }
         let paste = String(repeating: "новая строка ", count: 60)
         rig.scroll(by: 2000)

@@ -134,6 +134,8 @@ package final class FlowsPageState {
     /// Height of a line's fields in points as the border above its tabs was dragged, the same for every
     /// line for as long as the window's page state lives; `nil` for as tall as the fields are.
     package var fieldsHeight: Double?
+    /// The modes picked in the file editor, by ``editorModeKey(_:)`` and ``editorModeKey(plugin:path:)``.
+    package let editorModes = SettingsEditorModes()
 
     /// A line under the flow's head about an import, an update, an export, or why a change of the
     /// flow (create, rename, duplicate, delete) failed.

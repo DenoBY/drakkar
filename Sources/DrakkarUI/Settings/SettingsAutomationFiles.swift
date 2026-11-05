@@ -276,7 +276,8 @@ private struct AutomationFilePart: View {
                     text: isSkillFile ? AutomationSkillFile(text: text).body : text,
                     language: SyntaxLanguage.forPath(current),
                     isEditable: true,
-                    placeholder: ""
+                    placeholder: "",
+                    preview: preview
                 ) { [ui, slug, fullPath, skill, isSkillFile] saved in
                     if isSkillFile, let skill {
                         ui.changeSkillFile(skill, in: slug) { $0.body = saved }
@@ -293,6 +294,25 @@ private struct AutomationFilePart: View {
         } else {
             Theme.Color.surfaceTerminal.color
         }
+    }
+
+    /// A skill's file finds its files in its own folder and goes no further; an automation's reads all of its folder.
+    private var preview: FlowCodePreview? {
+        let rows = state.files[slug] ?? []
+        return FlowCodePreview.automationFile(
+            current,
+            key: key,
+            files: skill == nil ? AutomationsPage.linkableFiles(of: automation, in: rows) : tabs.map(\.path),
+            modes: state.editorModes,
+            cycleKeys: Keymap.keys(ofCommand: "markdownPreview", in: model.app.settings.keymap),
+            read: { [automations = model.app.automations, prefix, slug] path in
+                try? await automations.read(prefix + path, in: slug)
+            },
+            openFile: { [model, state, slug, skill, automation] path in
+                guard state.openLinkedFile(path, fromSkill: skill, in: slug, automation: automation) else { return }
+                model.openMenu = nil
+            }
+        )
     }
 
     private func note(_ text: String) -> some View {
