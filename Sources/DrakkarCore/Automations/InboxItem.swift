@@ -263,8 +263,8 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
             // Taken again meanwhile: the new owner stays.
             if taken == nil {
                 taken = released?.taken
-                // Its Delete stopped the agent, and it is back only as a stopped one.
-                taken?.status = .needsYou
+                // Its Delete stopped the agent, and it is back only as a stopped one; one that had finished stays so.
+                if let status = taken?.status { taken?.status = status.stopped }
             }
             released = nil
         case .batchPurged(let batch) where released?.batch == batch:

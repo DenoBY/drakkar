@@ -952,7 +952,7 @@ extension InboxStoreTests {
         #expect(agent.taken?.paneID == agent.pane.id)
     }
 
-    @Test("Undo of a Delete brings a point back as Needs you even when its agent had finished")
+    @Test("Undo of a Delete leaves Agent finished as it was, and its link goes on to the session")
     func undoAfterFinished() async throws {
         let disk = try await DiskWorkspaces(hasInbox: true)
         await disk.app.start(launchDirectory: nil)
@@ -966,9 +966,9 @@ extension InboxStoreTests {
         let undo = try await delete(try #require(project.workspaces.first), in: review)
         #expect(agent.taken == nil)
         await review.undoDelete(undo)
-        #expect(agent.taken?.status == .needsYou)
+        #expect(agent.taken?.status == .finished)
         await agent.inbox.tick()
-        #expect(agent.taken?.status == .needsYou)
+        #expect(agent.taken?.status == .finished)
     }
 
     @Test("While Undo of a Delete is on offer a point of that folder is left alone; once it ended, it is free")
