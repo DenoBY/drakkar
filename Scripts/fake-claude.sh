@@ -44,6 +44,10 @@
 # - FAKE_CLAUDE_OUTPUT=<file> is printed in place of the usual init, text and successful result;
 # - FAKE_CLAUDE_STATUS=<n> is its exit status, FAKE_CLAUDE_STDERR=<text> goes to stderr;
 # - FAKE_CLAUDE_HANG=1 keeps it running after the output, until it is stopped.
+# - FAKE_CLAUDE_COMMANDS=<file> runs each line of <file> as claude's Bash tool, one by one, before the usual
+#   text: in a Seatbelt sandbox built from `sandbox.filesystem` of --settings when its `sandbox.enabled` is true
+#   (each allowWrite, then each denyWrite, so a deny wins, as in claude), plainly otherwise; each line is
+#   reported as text `Command ok: <line>` or `Command refused: <line>`.
 session=fake
 settings=
 previous=
@@ -66,6 +70,10 @@ for argument in "$@"; do
     fi
     previous=$argument
 done
+# The value at <key path> of the --settings JSON: a count for an array.
+json() {
+    printf '%s' "$settings" | /usr/bin/plutil -extract "$1" raw -o - - 2>/dev/null
+}
 if [ -n "$headless" ]; then
     if [ -n "${FAKE_CLAUDE_RECORD:-}" ]; then
         /bin/cat >"$FAKE_CLAUDE_RECORD/stdin"
@@ -88,6 +96,31 @@ if [ -n "$headless" ]; then
     else
         [ "$session" != fake ] || session=${resume:-$(/usr/bin/uuidgen | /usr/bin/tr '[:upper:]' '[:lower:]')}
         printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$session"
+        if [ -n "${FAKE_CLAUDE_COMMANDS:-}" ]; then
+            profile=
+            if [ "$(json sandbox.enabled)" = true ]; then
+                profile='(version 1)(allow default)'
+                for rule in allow:allowWrite deny:denyWrite; do
+                    index=0
+                    count=$(json "sandbox.filesystem.${rule#*:}")
+                    while [ "$index" -lt "${count:-0}" ]; do
+                        path=$(json "sandbox.filesystem.${rule#*:}.$index")
+                        profile="$profile(${rule%%:*} file-write* (subpath \"$path\"))"
+                        index=$((index + 1))
+                    done
+                done
+            fi
+            while IFS= read -r command || [ -n "$command" ]; do
+                if [ -n "$profile" ]; then
+                    /usr/bin/sandbox-exec -p "$profile" /bin/sh -c "$command" </dev/null >/dev/null 2>&1
+                else
+                    /bin/sh -c "$command" </dev/null >/dev/null 2>&1
+                fi
+                if [ $? -eq 0 ]; then outcome=ok; else outcome=refused; fi
+                text=$(printf 'Command %s: %s' "$outcome" "$command" | /usr/bin/sed 's/[\\"]/\\&/g')
+                printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]},"session_id":"%s"}\n' "$text" "$session"
+            done <"$FAKE_CLAUDE_COMMANDS"
+        fi
         printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Fake claude: done."}]},"session_id":"%s"}\n' "$session"
         printf '{"type":"result","subtype":"success","is_error":false,"result":"Fake claude: done.","session_id":"%s","usage":{"input_tokens":1,"output_tokens":1},"permission_denials":[]}\n' "$session"
     fi

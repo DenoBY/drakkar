@@ -33,6 +33,7 @@ enum Scenarios {
         ("inbox", InboxScenario.scenario),
         ("connections-settings", ConnectionsSettingsScenario.scenario),
         ("automations-settings", AutomationsSettingsScenario.scenario),
+        ("automation-command-sandbox", AutomationCommandSandboxScenario.scenario),
         ("second-launch", SecondLaunchScenario.scenario),
         ("welcome-recent", WelcomeRecentScenario.scenario),
         ("files-editor", FilesEditorScenario.scenario),
@@ -307,6 +308,10 @@ enum FakeClaude {
     static let escReceived = "Esc received."
     /// What `fail <status>` prints before it ends with that status.
     static let failed = "Fake claude failed."
+    /// What `-p` with `FAKE_CLAUDE_COMMANDS` reports before a command that ended well.
+    static let commandOK = "Command ok: "
+    /// What `-p` with `FAKE_CLAUDE_COMMANDS` reports before a command that failed, as one its sandbox refused does.
+    static let commandRefused = "Command refused: "
 }
 
 extension ScenarioContext {
