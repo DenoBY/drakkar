@@ -67,6 +67,13 @@ package struct AutomationRunStore: Sendable {
         try JSONFile.write(data, to: file, permissions: 0o600)
     }
 
+    /// Creates a run's empty output file, which a reader can follow before the run prints anything.
+    ///
+    /// - Throws: `PersistenceError.writeFailed`.
+    func createOutput(of run: AutomationRun) throws(PersistenceError) {
+        try JSONFile.write(Data(), to: outputFile(of: run), permissions: 0o600)
+    }
+
     /// Appends a piece of a run's output.
     func appendOutput(_ data: Data, of run: AutomationRun) {
         let path = outputFile(of: run).path(percentEncoded: false)

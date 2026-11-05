@@ -582,6 +582,42 @@ struct AutomationRunnerTests {
         #expect(try String(contentsOf: data, encoding: .utf8) == first.startedAt.formatted(.iso8601))
     }
 
+    @Test("A run shown as running can be followed before it prints anything, and what it prints later comes")
+    func outputFollowedBeforeItsFirstWords() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make(ticked: false)
+        let speak = AsyncStream<Void>.makeStream()
+        fixture.agent.plan { _, events in
+            for await _ in speak.stream {}
+            events.yield(.output(Data("first words\n".utf8)))
+            try await Task.sleep(for: .seconds(3600))
+        }
+        let runner = fixture.runner()
+        try fixture.requests.submit(.runNow(automationID: fixture.id(of: entry)), now: fixture.clock.now)
+        await runner.tick()
+        let run = try #require(try fixture.records(of: entry).first)
+        #expect(run.status == .running)
+
+        let output = fixture.runs.outputFile(of: run)
+        var chunks = SystemFileWatcher().appends(to: output, from: 0).makeAsyncIterator()
+        #expect(fixture.runs.output(of: run).isEmpty)
+        speak.continuation.finish()
+        #expect(try await chunks.next() == .appended(Data("first words\n".utf8), offset: 0))
+
+        // Older than the record: the app learns of a run from its record, so it never finds the file missing.
+        let record = fixture.runs.folder(of: run).appending(path: AutomationRun.fileName)
+        #expect(try Self.creationDate(of: output) <= Self.creationDate(of: record))
+
+        try fixture.requests.submit(.stop(runID: run.id), now: fixture.clock.now)
+        await runner.tick()
+        await runner.waitForRuns()
+    }
+
+    private static func creationDate(of file: URL) throws -> Date {
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))
+        return try #require(attributes[.creationDate] as? Date)
+    }
+
     // MARK: - Through the real adapter
 
     private static let fakeClaude = URL(filePath: #filePath)
