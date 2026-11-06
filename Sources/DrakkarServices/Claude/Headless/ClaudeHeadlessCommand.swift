@@ -214,8 +214,15 @@ enum ClaudeHeadlessEnvironment {
     ///
     /// Drakkar's own variables, those of a session around it and what the user's shell exports as secrets stay
     /// out. Loopback skips the proxy, as it does in panes: servers often listen there.
-    static func variables(of request: AgentHeadlessRequest) -> [String: String] {
+    ///
+    /// - Parameters:
+    ///   - request: The run.
+    ///   - settings: What ``ClaudeSettingsEnvironment`` read from the user's settings; it wins over the shell's
+    ///     values, as it does in `claude`.
+    /// - Returns: The variables.
+    static func variables(of request: AgentHeadlessRequest, settings: [String: String] = [:]) -> [String: String] {
         var variables = SessionEnvironment.cleaned(request.environment).filter { !isLeftOut($0.key) }
+        variables.merge(settings) { _, fromSettings in fromSettings }
         let noProxy = ClaudeLauncher.noProxy(
             adding: ClaudeLauncher.loopbackHosts,
             to: [variables["NO_PROXY"], variables["no_proxy"]]
@@ -234,7 +241,11 @@ enum ClaudeHeadlessEnvironment {
     }
 
     static func holdsSecret(_ name: String) -> Bool {
-        if signInNames.contains(name) || signInPrefixes.contains(where: { name.hasPrefix($0) }) { return false }
-        return SecretVariableName.matches(name)
+        !isSignIn(name) && SecretVariableName.matches(name)
+    }
+
+    /// Whether `name` is one of the variables `claude` signs in with.
+    static func isSignIn(_ name: String) -> Bool {
+        signInNames.contains(name) || signInPrefixes.contains { name.hasPrefix($0) }
     }
 }

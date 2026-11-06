@@ -5,9 +5,11 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// An automation with the tool `bash` and a project, run with Run now in Settings › Automations: its commands run in
-/// the agent's sandbox, so a write to the project or over the automation's own files is refused and one to `data/`
-/// goes through; the prompt stays as it was, so the automation stays allowed.
+/// An automation with the tool `bash` and a project, run with Run now in Settings › Automations.
+///
+/// Its commands run in the agent's sandbox, so a write to the project or over the automation's own files is refused
+/// and one to `data/` goes through; the prompt stays as it was, so the automation stays allowed. The proxy in `env`
+/// of the user's Claude Code settings reaches the run, which starts without those settings.
 ///
 /// The fake agent runs the commands under `sandbox-exec` with a profile made from the sandbox of its `--settings`.
 enum AutomationCommandSandboxScenario {
@@ -15,11 +17,14 @@ enum AutomationCommandSandboxScenario {
     static let prompt = "Build the project."
     static let projectFile = "from-agent.txt"
     static let dataFile = "data/from-agent.txt"
+    /// A proxy nothing listens on: the fake agent makes no request.
+    static let proxy = "http://127.0.0.1:9"
 
     static let scenario = Scenario(
         block: .settings,
         covers: ScenarioPaths(
             "Sources/DrakkarServices/Claude/Headless/",
+            "Sources/DrakkarServices/Claude/ClaudeSettingsEnvironment.swift",
             "Sources/DrakkarServices/AgentHeadless.swift",
             "Sources/DrakkarServices/Automations/Background/AutomationRunSteps.swift",
         ),
@@ -60,6 +65,14 @@ enum AutomationCommandSandboxScenario {
             setenv("FAKE_CLAUDE_COMMANDS", FilePaths.plainPath(of: file), 1)
             setenv("FAKE_CLAUDE_RECORD", FilePaths.plainPath(of: record), 1)
         }
+        try await s.prepare("The user's Claude Code settings name a proxy in env") {
+            let file = s.root.url.appending(path: "home/.claude/settings.json")
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try Data(#"{"env":{"HTTPS_PROXY":"\#(proxy)"}}"#.utf8).write(to: file)
+        }
         let settings = try await openPage(s)
 
         try await s.step("Click \(name) in the tree") {
@@ -95,6 +108,12 @@ enum AutomationCommandSandboxScenario {
                 args.contains(#""denyWrite":["#) && args.contains(FilePaths.plainPath(of: repo)),
                 "the project among what commands can't write",
                 got: args
+            )
+            let env = try String(contentsOf: record.appending(path: "env"), encoding: .utf8)
+            try s.check(
+                env.split(separator: "\n").contains("HTTPS_PROXY=\(proxy)"),
+                "the settings' proxy in the run",
+                got: env
             )
             try s.check(!s.disk.exists(repo.appending(path: projectFile)), "nothing written to shop", got: "a file")
             let promptAfter = try String(contentsOf: promptFile, encoding: .utf8)

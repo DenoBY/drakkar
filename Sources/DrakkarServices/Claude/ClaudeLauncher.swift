@@ -126,7 +126,14 @@ package struct ClaudeLauncher: AgentLauncher {
             [Self.addDirOption, $0.path(percentEncoded: false)]
         }
         let toolArguments = toolArguments(for: place)
-        var environment = [
+        var settingsVariables: [String: String] = [:]
+        if case .automationSession(_, let files, _) = place.profile { settingsVariables = files.environment }
+        // `claude` puts its settings' `env` over its own, so a list there replaces the pane's.
+        let settingsNoProxy = [settingsVariables["NO_PROXY"], settingsVariables["no_proxy"]]
+        let noProxy =
+            settingsNoProxy.contains { $0 != nil }
+            ? Self.noProxy(adding: Self.loopbackHosts, to: settingsNoProxy) : self.noProxy
+        var environment = settingsVariables.merging([
             DrakkarEnvironment.agentID: agentID,
             DrakkarEnvironment.token: endpoint.token,
             DrakkarEnvironment.hookURL: endpoint.url.absoluteString,
@@ -134,7 +141,7 @@ package struct ClaudeLauncher: AgentLauncher {
             // the proxy refuses 127.0.0.1 and every hook fails (seen with Claude Code 2.1.296).
             "NO_PROXY": noProxy,
             "no_proxy": noProxy,
-        ]
+        ]) { _, own in own }
         var isSessionOfAutomation = false
         if case .automationSession = place.profile { isSessionOfAutomation = true }
         // The folder a session of an automation reads is not one whose instructions it follows.

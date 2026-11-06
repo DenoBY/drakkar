@@ -28,7 +28,8 @@ struct ClaudeHeadlessRun: Sendable {
     }
 
     private func run(_ request: AgentHeadlessRequest, emit: @Sendable (AgentHeadlessEvent) -> Void) async throws {
-        let variables = ClaudeHeadlessEnvironment.variables(of: request)
+        let settings = ClaudeSettingsEnvironment.variables(environment: request.environment)
+        let variables = ClaudeHeadlessEnvironment.variables(of: request, settings: settings)
         let program = try await findProgram(for: request, variables: variables)
         try await checkVersion(of: program, variables: variables)
         let place = try ClaudeHeadlessPlace(request)
