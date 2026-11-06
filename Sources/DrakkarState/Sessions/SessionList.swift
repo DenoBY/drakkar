@@ -333,15 +333,19 @@ package nonisolated enum SessionDates {
         return date.addingTimeInterval(TimeInterval((seconds / step + 1) * step))
     }
 
-    /// How long ago, short, for the row menu: `now`, `5m`, `2h`, `3d`, then the date.
-    package static func shortAgo(_ date: Date, now: Date, calendar: Calendar) -> String {
+    /// When a session was last written, short, for a menu note: `now`, `5m`, `2h` today, `Yesterday`, then
+    /// ``date(_:now:calendar:)``; `now` for a session without a transcript yet.
+    package static func short(_ date: Date?, now: Date, calendar: Calendar) -> String {
+        guard let date else { return "now" }
         let seconds = Int(now.timeIntervalSince(date))
-        switch seconds {
-        case ..<60: return "now"
-        case ..<3600: return "\(seconds / 60)m"
-        case ..<86_400: return "\(seconds / 3600)h"
-        case ..<(86_400 * 7): return "\(seconds / 86_400)d"
-        default: return self.date(date, now: now, calendar: calendar)
+        switch day(of: date, now: now, calendar: calendar) {
+        case .today:
+            if seconds < 60 { return "now" }
+            return seconds < 3600 ? "\(seconds / 60)m" : "\(seconds / 3600)h"
+        case .yesterday:
+            return "Yesterday"
+        case .thisWeek, .earlier:
+            return self.date(date, now: now, calendar: calendar)
         }
     }
 

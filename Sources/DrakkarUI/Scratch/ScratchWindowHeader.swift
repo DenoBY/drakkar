@@ -205,14 +205,14 @@ enum ScratchHistoryMenu {
             var item = MenuItem(row.isCurrent ? currentTitle : row.title) { pick(row) }
             item.tick = row.isCurrent
             item.isCurrent = row.isCurrent
-            item.note = ScratchHistoryTime.when(row.date, now: now, calendar: calendar)
+            item.note = SessionDates.short(row.date, now: now, calendar: calendar)
             item.titleColor = Theme.Color.textBody
             return item
         }.map(MenuEntry.item)
         if rows.isEmpty {
             var item = MenuItem(currentTitle)
             item.tick = true
-            item.note = ScratchHistoryTime.when(nil, now: now, calendar: calendar)
+            item.note = SessionDates.short(nil, now: now, calendar: calendar)
             item.isCurrent = true
             item.titleColor = Theme.Color.textBody
             entries.append(.item(item))
@@ -225,24 +225,5 @@ enum ScratchHistoryMenu {
             entries.append(.item(none))
         }
         return PopupMenu(entries, width: ScratchWindowMetrics.menuWidth)
-    }
-}
-
-/// When a session of the Scratch history was last written, as its menu row shows it.
-enum ScratchHistoryTime {
-    /// `now`, `5m`, `2h` today, `Yesterday`, then the date as Sessions writes it: `28 Oct`, `28 Oct 2025`; `now` for a
-    /// session without a transcript yet.
-    static func when(_ date: Date?, now: Date, calendar: Calendar) -> String {
-        guard let date else { return "now" }
-        let seconds = Int(now.timeIntervalSince(date))
-        switch SessionDates.day(of: date, now: now, calendar: calendar) {
-        case .today:
-            if seconds < 60 { return "now" }
-            return seconds < 3600 ? "\(seconds / 60)m" : "\(seconds / 3600)h"
-        case .yesterday:
-            return "Yesterday"
-        case .thisWeek, .earlier:
-            return SessionDates.date(date, now: now, calendar: calendar)
-        }
     }
 }

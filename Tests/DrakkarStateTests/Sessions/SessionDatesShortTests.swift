@@ -1,10 +1,10 @@
 import Foundation
 import Testing
 
-@testable import DrakkarUI
+@testable import DrakkarState
 
-@Suite("When a Scratch history row was last written")
-struct ScratchHistoryTimeTests {
+@Suite("When a session was last written, short, as the Scratch history and the row menu show it")
+struct SessionDatesShortTests {
     private let calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
@@ -19,7 +19,7 @@ struct ScratchHistoryTimeTests {
     }
 
     private func when(_ date: Date?) -> String {
-        ScratchHistoryTime.when(date, now: now, calendar: calendar)
+        SessionDates.short(date, now: now, calendar: calendar)
     }
 
     @Test("Today it counts minutes and hours")
