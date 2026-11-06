@@ -429,15 +429,10 @@ struct TextQueryTests {
         let query = TextQuery("(a+)+$", isRegex: true)
         let search = Task {
             withUnsafeCurrentTask { $0?.cancel() }
-            // Timed inside the task: a busy test run may start it late.
-            let started = ContinuousClock.now
-            let outcome = query.search(in: text, until: .now + .seconds(60))
-            return (outcome, ContinuousClock.now - started)
+            // A limit past the hang guard: a search that ignores the cancel fails the test as hung.
+            return query.search(in: text, until: .now + .seconds(600))
         }
-        let (outcome, elapsed) = await search.value
-        #expect(outcome == .tooSlow)
-        // Without the cancel the expression would run for the whole minute.
-        #expect(elapsed < .seconds(30))
+        #expect(await search.value == .tooSlow)
     }
 
     @Test("Every match of a git grep line is its own hit")

@@ -48,7 +48,7 @@ struct GroupCopiesTests {
         let review = fixture.disk.center.store(for: fixture.root)
         review.review(row)
         #expect(
-            await eventuallyOnDisk { !review.isLoading && review.files.map(\.path) == ["web/feature.txt"] },
+            await eventually { !review.isLoading && review.files.map(\.path) == ["web/feature.txt"] },
             "\(review.files.map(\.path)) \(String(describing: review.loadError))"
         )
         #expect(review.target === row)

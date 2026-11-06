@@ -6,7 +6,7 @@ import Testing
 @testable import DrakkarState
 
 @MainActor
-@Suite("Renaming a local branch here and on origin", .serialized, .timeLimit(.minutes(2)))
+@Suite("Renaming a local branch here and on origin", .serialized, .hangGuard)
 struct GitBranchRenameTests {
     /// A repository on `main` with an `origin` in a bare repository the test made next to it.
     ///

@@ -11,6 +11,7 @@ package struct ClaudeAdapter: AgentAdapter {
     private let writeHookFiles: @Sendable (HookEndpoint) throws -> HookFiles
     private let statusLineCommand: @Sendable () async -> String?
     private let runner: any ProcessRunner
+    private let versionTimeout: Duration
 
     /// Creates the adapter.
     ///
@@ -22,16 +23,19 @@ package struct ClaudeAdapter: AgentAdapter {
     ///   - statusLineCommand: Reads the command of the user's own `statusLine` from Claude Code's
     ///     settings; `nil` when none.
     ///   - runner: Runs `claude` without a terminal.
+    ///   - versionTimeout: How long `claude --version` may take before a run without a terminal is refused.
     package init(
         locator: any AgentLocator,
         writeHookFiles: @escaping @Sendable (HookEndpoint) throws -> HookFiles,
         statusLineCommand: @escaping @Sendable () async -> String? = { await ClaudeHome().statusLineCommand() },
-        runner: any ProcessRunner = SystemProcessRunner()
+        runner: any ProcessRunner = SystemProcessRunner(),
+        versionTimeout: Duration = .seconds(5)
     ) {
         self.locator = locator
         self.writeHookFiles = writeHookFiles
         self.statusLineCommand = statusLineCommand
         self.runner = runner
+        self.versionTimeout = versionTimeout
     }
 
     package func launcher(for endpoint: HookEndpoint, environment: [String: String]) throws -> any AgentLauncher {
@@ -50,7 +54,7 @@ package struct ClaudeAdapter: AgentAdapter {
     }
 
     package func runHeadless(_ request: AgentHeadlessRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error> {
-        ClaudeHeadlessRun(locator: locator, runner: runner).stream(request)
+        ClaudeHeadlessRun(locator: locator, runner: runner, versionTimeout: versionTimeout).stream(request)
     }
 
     package func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal)

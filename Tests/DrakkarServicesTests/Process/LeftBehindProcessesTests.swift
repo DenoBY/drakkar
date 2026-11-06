@@ -29,22 +29,19 @@ enum ResignedSleep {
 
 /// `SystemLeftBehindProcesses` on real processes left behind by a shell that exited, as an agent's
 /// background command is once its shell ends.
-@Suite("SystemLeftBehindProcesses", .serialized, .timeLimit(.minutes(1)))
+@Suite("SystemLeftBehindProcesses", .serialized, .hangGuard)
 struct LeftBehindProcessesTests {
     private let token = "token-\(UUID().uuidString)"
     private let sleep = ResignedSleep.path
 
     /// Runs `script` in `/bin/sh`, which exits at once, and returns the pids it prints: its background
     /// commands, which launchd then holds.
-    private func leftBehind(_ script: String) throws -> [Int32] {
+    private func leftBehind(_ script: String) async throws -> [Int32] {
         let shell = Process()
         shell.executableURL = URL(filePath: "/bin/sh")
         shell.arguments = ["-c", script]
-        let output = Pipe()
-        shell.standardOutput = output
-        try shell.run()
-        shell.waitUntilExit()
-        let text = String(bytes: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        shell.standardOutput = Pipe()
+        let text = String(bytes: try await runToEnd(shell), encoding: .utf8) ?? ""
         return text.split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }
     }
 
@@ -87,7 +84,7 @@ struct LeftBehindProcessesTests {
     @Test("A process carrying the token is stopped and gone; one without it, or with another, runs on")
     func stopsOnlyMarked() async throws {
         // Each in a group of its own: a process of the same group was started by the same shell.
-        let pids = try leftBehind(
+        let pids = try await leftBehind(
             """
             set -m
             (DRAKKAR_TOKEN=\(token) exec \(sleep) 300 </dev/null >/dev/null 2>&1) & echo $!
@@ -109,7 +106,7 @@ struct LeftBehindProcessesTests {
 
     @Test("A process that ignores SIGTERM and SIGHUP gets SIGKILL after the grace period")
     func killsStubborn() async throws {
-        let pids = try leftBehind(
+        let pids = try await leftBehind(
             "(trap '' TERM HUP; DRAKKAR_TOKEN=\(token) exec \(sleep) 300 </dev/null >/dev/null 2>&1) & echo $!"
         )
         try #require(pids.count == 1)
@@ -125,7 +122,7 @@ struct LeftBehindProcessesTests {
     func markedThroughGroup() async throws {
         // Job control gives each background job a group of its own; `$!` is the pipeline's last process,
         // `jobs -p` its group leader, the first.
-        let pids = try leftBehind(
+        let pids = try await leftBehind(
             """
             set -m
             export DRAKKAR_TOKEN=\(token)
@@ -159,7 +156,7 @@ struct LeftBehindProcessesTests {
 
     @Test("A process whose environment reads without the token is someone else's, whatever its group")
     func readableWithoutTokenIsForeign() async throws {
-        let pids = try leftBehind(
+        let pids = try await leftBehind(
             """
             set -m
             export DRAKKAR_TOKEN=\(token)
@@ -177,7 +174,7 @@ struct LeftBehindProcessesTests {
     func groupMateSurvives() async throws {
         // `$!` is the token-carrying copy, standing for the claude that started the command; `jobs -p` the
         // first, /bin/sleep, whose environment is hidden.
-        let pids = try leftBehind(
+        let pids = try await leftBehind(
             """
             set -m
             export DRAKKAR_TOKEN=\(token)
@@ -197,7 +194,7 @@ struct LeftBehindProcessesTests {
 
     @Test("Group members that cannot be read send no signal to the group: only the process gets it")
     func unreadGroupSignalsOnlyTheProcess() async throws {
-        let pids = try leftBehind(
+        let pids = try await leftBehind(
             """
             set -m
             export DRAKKAR_TOKEN=\(token)

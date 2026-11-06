@@ -103,33 +103,43 @@ struct FlowCodeEditorScrollTests {
             top - (try #require(text.rects(for: NSRange(location: offset, length: 1)).first)).minY
         }
 
-        func resize(by delta: CGFloat) throws {
+        func resize(by delta: CGFloat) async throws {
             let host = try #require(window.contentView)
             host.setFrameSize(NSSize(width: host.frame.width + delta, height: host.frame.height))
-            settle()
+            await settle()
         }
 
-        func settle() {
+        /// Lays out and draws what changed, after letting other work waiting for the main actor run.
+        ///
+        /// The tests take hundreds of steps; without a suspension between them they hold the main
+        /// actor throughout, and other tests of a parallel run wait for it all that time.
+        func settle() async {
+            await Task.yield()
+            settleNow()
+        }
+
+        // Synchronous: a run loop cannot be run from an async context.
+        private func settleNow() {
             Bench.settle(window)
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.01))
             Bench.settle(window)
         }
 
         /// Moves the text by `delta` as a wheel does, as far as it goes.
-        func scroll(by delta: CGFloat) {
+        func scroll(by delta: CGFloat) async {
             let clip = scroll.contentView
             let moved = NSRect(origin: NSPoint(x: clip.bounds.minX, y: top + delta), size: clip.bounds.size)
             clip.scroll(to: clip.constrainBoundsRect(moved).origin)
             scroll.reflectScrolledClipView(clip)
-            settle()
+            await settle()
         }
 
         /// Scrolls by `delta` a number of times and expects the text in sight to follow by exactly that.
-        func expectStillText(scrolling delta: CGFloat, times: Int) {
+        func expectStillText(scrolling delta: CGFloat, times: Int) async {
             for _ in 0..<times {
                 let before = inSight
                 let wasAt = top
-                scroll(by: delta)
+                await scroll(by: delta)
                 #expect(abs(top - wasAt - delta) < 0.5, "the view scrolled by \(top - wasAt), not \(delta)")
                 for (offset, y) in inSight {
                     guard let was = before[offset] else { continue }
@@ -140,13 +150,13 @@ struct FlowCodeEditorScrollTests {
     }
 
     @Test("From the first layout the view is as tall as its wrapped lines", arguments: [false, true])
-    func realHeightAtOnce(split: Bool) throws {
+    func realHeightAtOnce(split: Bool) async throws {
         let rig = try Rig(split: split)
         defer { rig.window.close() }
         let height = rig.text.frame.height
         #expect(height == rig.laidOutHeight)
         rig.scroller.move(to: 1)
-        rig.settle()
+        await rig.settle()
         #expect(rig.text.frame.height == height)
         #expect(rig.top == rig.travel)
     }
@@ -155,34 +165,34 @@ struct FlowCodeEditorScrollTests {
         "A tile of the scroll view, as the scroller's showing brings, leaves the laid-out text alone",
         arguments: [false, true]
     )
-    func tileKeepsLayout(split: Bool) throws {
+    func tileKeepsLayout(split: Bool) async throws {
         let rig = try Rig(split: split)
         defer { rig.window.close() }
-        rig.scroll(by: 2000)
+        await rig.scroll(by: 2000)
         let size = rig.text.frame.size
         let inSight = rig.inSight
         rig.scroll.needsLayout = true
         rig.scroll.tile()
-        rig.settle()
+        await rig.settle()
         #expect(rig.text.frame.size == size)
         #expect(rig.top == 2000)
         #expect(rig.inSight == inSight)
         #expect(rig.text.textLayoutManager?.usageBoundsForTextContainer.maxY == size.height)
-        rig.expectStillText(scrolling: 40, times: 40)
+        await rig.expectStillText(scrolling: 40, times: 40)
     }
 
     @Test("A new line at the end stays in sight as the text grows past the view", arguments: [false, true])
-    func typingAtTheEnd(split: Bool) throws {
+    func typingAtTheEnd(split: Bool) async throws {
         let rig = try Rig(split: split)
         defer { rig.window.close() }
         rig.scroller.move(to: 1)
-        rig.settle()
+        await rig.settle()
         for line in 0..<30 {
             let end = (rig.text.string as NSString).length
             rig.text.setSelectedRange(NSRange(location: end, length: 0))
             let typed = line % 3 == 0 ? "\n" : "\nновая строка \(line)"
             rig.text.insertText(typed, replacementRange: NSRange(location: end, length: 0))
-            rig.settle()
+            await rig.settle()
             #expect(rig.text.frame.height == rig.laidOutHeight)
             let caret = try #require(rig.text.caretRect)
             let visible = rig.scroll.contentView.documentVisibleRect
@@ -191,7 +201,7 @@ struct FlowCodeEditorScrollTests {
     }
 
     @Test("Dragging the scroller moves the text steadily to its end", arguments: [false, true])
-    func scrollerDrag(split: Bool) throws {
+    func scrollerDrag(split: Bool) async throws {
         let rig = try Rig(split: split)
         defer { rig.window.close() }
         let steps = 200
@@ -199,7 +209,7 @@ struct FlowCodeEditorScrollTests {
         var last = rig.top
         for step in 1...steps {
             rig.scroller.move(to: Double(step) / Double(steps))
-            rig.settle()
+            await rig.settle()
             #expect(rig.top >= last, "at step \(step) the text went back from \(last) to \(rig.top)")
             #expect(rig.top - last < share * 2, "at step \(step) the text leapt from \(last) to \(rig.top)")
             last = rig.top
@@ -208,82 +218,82 @@ struct FlowCodeEditorScrollTests {
     }
 
     @Test("After a far move each small scroll moves the text by just that", arguments: [false, true])
-    func smallScrollsAfterFarMove(split: Bool) throws {
+    func smallScrollsAfterFarMove(split: Bool) async throws {
         let rig = try Rig(split: split)
         defer { rig.window.close() }
         rig.scroller.move(to: 0.5)
-        rig.settle()
-        rig.expectStillText(scrolling: -30, times: 120)
+        await rig.settle()
+        await rig.expectStillText(scrolling: -30, times: 120)
     }
 
     @Test("A new width lays the text out again, and it keeps still after that", arguments: [false, true])
-    func newWidth(split: Bool) throws {
+    func newWidth(split: Bool) async throws {
         let rig = try Rig(split: split)
         defer { rig.window.close() }
-        rig.scroll(by: 4000)
+        await rig.scroll(by: 4000)
         let host = try #require(rig.window.contentView)
         host.setFrameSize(NSSize(width: host.frame.width - 40, height: host.frame.height))
-        rig.settle()
+        await rig.settle()
         #expect(rig.text.frame.height == rig.laidOutHeight)
-        rig.expectStillText(scrolling: -30, times: 60)
+        await rig.expectStillText(scrolling: -30, times: 60)
     }
 
     @Test("A new width keeps the text at the top of the view in place", arguments: [false, true])
-    func newWidthKeepsTopText(split: Bool) throws {
+    func newWidthKeepsTopText(split: Bool) async throws {
         let rig = try Rig(split: split)
         defer { rig.window.close() }
-        rig.scroll(by: 4010)
+        await rig.scroll(by: 4010)
         let top = try rig.topCharacter
         let depth = try rig.depth(of: top)
         #expect((0..<FilesMetrics.codeLineHeight).contains(depth))
-        try rig.resize(by: -40)
+        try await rig.resize(by: -40)
         #expect(abs(try rig.depth(of: top) - depth) < 0.5)
     }
 
     @Test("A resize in small steps and back brings the same text to the same place", arguments: [false, true])
-    func resizeAndBack(split: Bool) throws {
+    func resizeAndBack(split: Bool) async throws {
         let rig = try Rig(split: split)
         defer { rig.window.close() }
-        rig.scroll(by: 4000)
+        await rig.scroll(by: 4000)
         let top = try rig.topCharacter
         let depth = try rig.depth(of: top)
         for _ in 0..<10 {
-            try rig.resize(by: -4)
+            try await rig.resize(by: -4)
             #expect(abs(try rig.depth(of: top) - depth) < 0.5)
         }
-        for _ in 0..<10 { try rig.resize(by: 4) }
+        for _ in 0..<10 { try await rig.resize(by: 4) }
         #expect(rig.top == 4000)
         #expect(try rig.topCharacter == top)
     }
 
     @Test("A new width leaves the text at its start, and at its end when it gets shorter", arguments: [false, true])
-    func newWidthAtTheEnds(split: Bool) throws {
+    func newWidthAtTheEnds(split: Bool) async throws {
         let rig = try Rig(split: split)
         defer { rig.window.close() }
-        try rig.resize(by: -40)
+        try await rig.resize(by: -40)
         #expect(rig.top == 0)
         rig.scroller.move(to: 1)
-        rig.settle()
-        try rig.resize(by: 40)
+        await rig.settle()
+        try await rig.resize(by: 40)
         #expect(rig.top == rig.travel)
     }
 
     @Test("Typing and Undo keep the view at the text's height, and the text still", arguments: [false, true])
-    func typingAndUndo(split: Bool) throws {
+    func typingAndUndo(split: Bool) async throws {
         let rig = try Rig(split: split)
         defer { rig.window.close() }
         let paste = String(repeating: "новая строка ", count: 60)
-        rig.scroll(by: 2000)
+        await rig.scroll(by: 2000)
         rig.text.insertText(paste, replacementRange: NSRange(location: 3000, length: 0))
-        rig.settle()
+        await rig.settle()
         #expect(rig.text.frame.height == rig.laidOutHeight)
-        rig.expectStillText(scrolling: 40, times: 60)
+        await rig.expectStillText(scrolling: 40, times: 60)
         let undo = try #require(rig.text.undoManager)
         rig.text.breakUndoCoalescing()
         undo.undo()
-        rig.settle()
+        await rig.settle()
         #expect((rig.text.string as NSString).length == (Self.text as NSString).length)
         #expect(rig.text.frame.height == rig.laidOutHeight)
-        rig.expectStillText(scrolling: -30, times: 30)
+        await rig.expectStillText(scrolling: -30, times: 30)
     }
 }

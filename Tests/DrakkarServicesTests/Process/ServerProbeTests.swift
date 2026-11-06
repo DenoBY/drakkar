@@ -59,10 +59,12 @@ struct ServerProbeTests {
         let probe = SystemServerProbe()
         var found: Set<String> = []
         // python takes a moment to start and bind.
-        for _ in 0..<100 where found.isEmpty {
-            found = await Self.listening(probe, commands, under: getpid())
-            if found.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
-        }
+        #expect(
+            await eventually {
+                found = await Self.listening(probe, commands, under: getpid())
+                return !found.isEmpty
+            }
+        )
         #expect(found == ["srv"])
         // Not under another process: the server's shell is not under the quiet one's.
         #expect(await Self.listening(probe, commands, under: shells[1].processIdentifier).isEmpty)
@@ -78,10 +80,12 @@ struct ServerProbeTests {
 
         let probe = SystemServerProbe()
         var found: Set<String> = []
-        for _ in 0..<100 where found.isEmpty {
-            found = await Self.listening(probe, ["tests": tests, "both": both], under: getpid())
-            if found.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
-        }
+        #expect(
+            await eventually {
+                found = await Self.listening(probe, ["tests": tests, "both": both], under: getpid())
+                return !found.isEmpty
+            }
+        )
         #expect(found == ["both"])
         // Alone, it still takes its own shell, the one with the fewest other words.
         #expect(await Self.listening(probe, ["tests": tests], under: getpid()).isEmpty)
@@ -97,10 +101,12 @@ struct ServerProbeTests {
 
         let probe = SystemServerProbe()
         var found: Set<String> = []
-        for _ in 0..<100 where found.isEmpty {
-            found = await Self.listening(probe, ["tests": tests, "both": both], under: getpid())
-            if found.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
-        }
+        #expect(
+            await eventually {
+                found = await Self.listening(probe, ["tests": tests, "both": both], under: getpid())
+                return !found.isEmpty
+            }
+        )
         #expect(found == ["both"])
         // Its socket listens by now, on a port of the system's range.
         for _ in 0..<5 {

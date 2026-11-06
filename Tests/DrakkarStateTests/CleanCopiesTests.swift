@@ -60,7 +60,7 @@ struct CleanCopiesTests {
         let dirty = try await disk.addClaudeCopy("editor-fixes-test", base: base, in: repo)
         try disk.write("README.md", "changed\n", in: dirty)
         let busy = try await disk.addClaudeCopy("agent-busy", base: base, in: repo)
-        let pid = try disk.startProcess(in: busy)
+        let pid = try await disk.startProcess(in: busy)
         defer { disk.stopProcess(pid) }
         // A copy merged into main loses nothing either.
         let merged = try await disk.addClaudeCopy("wf_merged-2", base: base, in: repo)
@@ -175,7 +175,7 @@ struct CleanCopiesTests {
         try await disk.git("checkout", "--quiet", "-b", "mine", in: copy)
         send(.subagentStop, subagent: "a7")
         await project.refreshGit()
-        #expect(await eventuallyOnDisk { project.subagentCheckTask == nil && project.refreshTask == nil })
+        #expect(await eventually { project.subagentCheckTask == nil && project.refreshTask == nil })
         #expect(disk.exists(copy))
         await project.refreshBusy()
         let stopped = try #require(project.agentWorktrees(of: project.main).first)
@@ -238,12 +238,12 @@ struct CleanCopiesTests {
         let project = await disk.open(repo)
         let base = try await head(of: repo, disk: disk)
         let stale = try await disk.addClaudeCopy("wf_stale-1", base: base, in: repo)
-        let dead = try disk.startProcess(in: disk.base)
+        let dead = try await disk.startProcess(in: disk.base)
         let deadStart = try await disk.startTime(of: dead)
         disk.stopProcess(dead)
         try await disk.lockAsClaude(stale, pid: dead, start: deadStart, in: repo)
         let live = try await disk.addClaudeCopy("agent-live", base: base, in: repo)
-        let claude = try disk.startProcess(in: disk.base)
+        let claude = try await disk.startProcess(in: disk.base)
         defer { disk.stopProcess(claude) }
         let start = try await disk.startTime(of: claude)
         try await disk.lockAsClaude(live, pid: claude, start: start, in: repo)

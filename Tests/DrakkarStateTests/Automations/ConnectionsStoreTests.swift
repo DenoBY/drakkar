@@ -6,7 +6,7 @@ import Testing
 @testable import DrakkarState
 
 @MainActor
-@Suite("The connections the page changes", .timeLimit(.minutes(2)))
+@Suite("The connections the page changes", .hangGuard)
 struct ConnectionsStoreTests {
     private static let tracker = Connection(
         name: "tracker",

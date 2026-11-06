@@ -19,12 +19,12 @@ struct BranchActionsMenuTests {
 
         init() async throws {
             bench = try BenchProject(name: "menu")
-            try bench.run(["init", "-q", "-b", "main"])
-            try bench.run(["commit", "-q", "--allow-empty", "-m", "initial"])
-            try bench.run(["branch", "feature/a"])
-            try bench.run(["branch", "feature/b"])
+            try await bench.run(["init", "-q", "-b", "main"])
+            try await bench.run(["commit", "-q", "--allow-empty", "-m", "initial"])
+            try await bench.run(["branch", "feature/a"])
+            try await bench.run(["branch", "feature/b"])
             let held = bench.base.appending(path: "held", directoryHint: .isDirectory)
-            try bench.run(["worktree", "add", "-q", "-b", "feature/held", held.path])
+            try await bench.run(["worktree", "add", "-q", "-b", "feature/held", held.path])
             feature = GitFeature(services: GitScreenServices(details: bench.git, files: SystemFileReader()))
             await bench.store.refreshRepository()
             await bench.store.refreshGit()

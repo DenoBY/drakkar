@@ -151,7 +151,7 @@ struct AgentFilesEndToEndTests {
         try disk.write(Self.skill, "one\nworkspace's\nthree\nfour\n", in: path)
         try await commitWork(fixture)
         let agent = try #require(project.addTab(in: path, kind: .claude, start: .new(sessionID: UUID())).agentPane)
-        #expect(await eventuallyOnDisk { agent.command != nil })
+        #expect(await eventually { agent.command != nil })
         let review = disk.center.store(for: project)
         await review.beginMerge(workspace)
         await review.runMerge(.mergeCommit, deleteAfter: false)
@@ -182,7 +182,7 @@ struct AgentFilesEndToEndTests {
     private func review(_ workspace: WorkspaceModel, in fixture: Fixture) async -> ReviewStore {
         let review = fixture.disk.center.store(for: fixture.project)
         review.pick(workspace)
-        _ = await eventuallyOnDisk { review.target === workspace && !review.isLoading }
+        _ = await eventually { review.target === workspace && !review.isLoading }
         return review
     }
 
@@ -203,7 +203,7 @@ struct AgentFilesEndToEndTests {
         #expect(review.selectedAgentConflict == nil)
 
         review.pick(fixture.project.main)
-        _ = await eventuallyOnDisk { review.target === fixture.project.main && !review.isLoading }
+        _ = await eventually { review.target === fixture.project.main && !review.isLoading }
         #expect(review.agentFiles.files.isEmpty)
     }
 
@@ -217,7 +217,7 @@ struct AgentFilesEndToEndTests {
         #expect(review.agentFiles.files.map(\.path) == [Self.skill])
         #expect(!review.isAgentFilesOpen)
         // The first file's diff loads after the list.
-        _ = await eventuallyOnDisk { review.selection != nil }
+        _ = await eventually { review.selection != nil }
         #expect(review.selection?.file.path == "work.txt")
 
         review.select(Self.skill)
@@ -227,15 +227,15 @@ struct AgentFilesEndToEndTests {
         // Closed over the shown agent file: a reload shows the code file and keeps it closed.
         review.setAgentFilesOpen(false)
         review.reload()
-        _ = await eventuallyOnDisk { !review.isLoading && review.selection?.file.path == "work.txt" }
+        _ = await eventually { !review.isLoading && review.selection?.file.path == "work.txt" }
         #expect(review.selection?.file.path == "work.txt")
         #expect(!review.isAgentFilesOpen)
 
         review.setAgentFilesOpen(true)
         review.pick(project.main)
-        _ = await eventuallyOnDisk { review.target === project.main && !review.isLoading }
+        _ = await eventually { review.target === project.main && !review.isLoading }
         review.pick(workspace)
-        _ = await eventuallyOnDisk { review.target === workspace && !review.isLoading }
+        _ = await eventually { review.target === workspace && !review.isLoading }
         #expect(review.isAgentFilesOpen)
     }
 
@@ -275,7 +275,7 @@ struct AgentFilesEndToEndTests {
         #expect(review.agentFiles.failure != nil)
 
         review.pick(fixture.project.main)
-        _ = await eventuallyOnDisk { review.target === fixture.project.main && !review.isLoading }
+        _ = await eventually { review.target === fixture.project.main && !review.isLoading }
         #expect(review.agentFiles == ReviewAgentFiles())
     }
 
@@ -287,7 +287,7 @@ struct AgentFilesEndToEndTests {
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)
         review.pick(workspace)
-        _ = await eventuallyOnDisk { review.target === workspace && !review.isLoading }
+        _ = await eventually { review.target === workspace && !review.isLoading }
         #expect(review.agentFiles == ReviewAgentFiles())
         #expect(await review.readAgentFiles(of: workspace) == nil)
     }
@@ -614,7 +614,7 @@ struct AgentFilesEndToEndTests {
         await refresh(fixture.project)
         let review = await review(workspace, in: fixture)
         review.select("notes.txt")
-        _ = await eventuallyOnDisk { review.selection?.file.path == "notes.txt" }
+        _ = await eventually { review.selection?.file.path == "notes.txt" }
         #expect(review.selection?.file.path == "notes.txt")
 
         review.review(workspace, file: Self.skill)

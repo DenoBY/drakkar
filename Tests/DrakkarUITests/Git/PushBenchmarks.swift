@@ -26,7 +26,7 @@ struct PushBenchmarks {
         let existing = ProcessInfo.processInfo.environment["DRAKKAR_BENCH_REPO"].map { URL(filePath: $0) }
         let project = try BenchProject(name: "shop", existing: existing, runner: runner)
         defer { project.remove() }
-        if existing == nil { try Self.fill(project) }
+        if existing == nil { try await Self.fill(project) }
         project.store.repository = .git(hasCommits: true)
 
         let store = PushStore(project: project.store, details: project.git)
@@ -57,7 +57,9 @@ struct PushBenchmarks {
             store.step(by: 1)
             await Bench.drain()
             Bench.settle(window)
-            _ = await Self.eventually { store.selectedCommits.allSatisfy { store.files[$0.hash] != nil } }
+            _ = await eventually(looks: 30_000, every: .milliseconds(1)) {
+                store.selectedCommits.allSatisfy { store.files[$0.hash] != nil }
+            }
             await Bench.drain()
             Bench.settle(window)
         }
@@ -98,8 +100,8 @@ struct PushBenchmarks {
     }
 
     /// A pushed commit on main and `commits` commits after it that change `files` files in nested folders.
-    private static func fill(_ project: BenchProject) throws {
-        try project.run(["init", "-q", "-b", "main"])
+    private static func fill(_ project: BenchProject) async throws {
+        try await project.run(["init", "-q", "-b", "main"])
         var stream = ""
         let start = 1_700_000_000
         func commit(_ mark: Int, ref: String, message: String, changes: [String]) {
@@ -123,20 +125,11 @@ struct PushBenchmarks {
             let again = index > 10 ? [paths[index * 7 % files], paths[index * 13 % files]] : []
             commit(index + 2, ref: "refs/heads/main", message: "Change \(index)\n", changes: own + again)
         }
-        try project.run(["fast-import", "--quiet"], input: Data(stream.utf8))
-        try project.run(["reset", "-q", "--hard", "main"])
-        try project.run(["remote", "add", "origin", "https://example.invalid/shop.git"])
-        try project.run(["config", "branch.main.remote", "origin"])
-        try project.run(["config", "branch.main.merge", "refs/heads/main"])
-    }
-
-    private static func eventually(_ condition: () -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !condition() {
-            if ContinuousClock.now > deadline { return false }
-            try? await Task.sleep(for: .milliseconds(1))
-        }
-        return true
+        try await project.run(["fast-import", "--quiet"], input: Data(stream.utf8))
+        try await project.run(["reset", "-q", "--hard", "main"])
+        try await project.run(["remote", "add", "origin", "https://example.invalid/shop.git"])
+        try await project.run(["config", "branch.main.remote", "origin"])
+        try await project.run(["config", "branch.main.merge", "refs/heads/main"])
     }
 
     private static func count(_ view: NSView) -> Int {

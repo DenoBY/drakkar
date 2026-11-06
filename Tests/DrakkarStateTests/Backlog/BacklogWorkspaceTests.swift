@@ -7,7 +7,7 @@ import Testing
 
 /// The tasks of workspaces that are merged, deleted and brought back, on real repositories.
 @MainActor
-@Suite("Backlog tasks of workspaces end to end", .serialized, .timeLimit(.minutes(2)))
+@Suite("Backlog tasks of workspaces end to end", .serialized, .hangGuard)
 struct BacklogWorkspaceTests {
     /// The project's backlog, read, with one task in progress in `workspace`.
     private func backlog(

@@ -6,7 +6,7 @@ import Testing
 @testable import DrakkarState
 
 @MainActor
-@Suite("Members the project does not use", .timeLimit(.minutes(2)))
+@Suite("Members the project does not use", .hangGuard)
 struct UnusedMembersTests {
     let harness = Harness()
     let files = FakeProjectFiles()

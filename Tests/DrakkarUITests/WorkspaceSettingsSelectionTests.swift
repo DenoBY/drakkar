@@ -94,7 +94,7 @@ struct WorkspaceSettingsSelectionTests {
         let fixture = try fixture()
         defer { fixture.remove() }
         let root = fixture.backend.project.root
-        try fixture.benches[1].run(["init", "-q", "-b", "main"])
+        try await fixture.benches[1].run(["init", "-q", "-b", "main"])
         try Data("CLAUDE.local.md\n".utf8).write(to: root.appending(path: ".gitignore"))
         try Data().write(to: root.appending(path: "CLAUDE.local.md"))
         let form = WorkspaceSettingsForm(project: fixture.backend)
@@ -115,14 +115,6 @@ struct WorkspaceSettingsSelectionTests {
         #expect(selection.form.project === fixture.admin)
         for form in selection.shownForms { await form.firstRead() }
         #expect(selection.selected == 2)
-    }
-
-    private func eventually(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<1000 {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
     }
 
     @Test("Outside a folder of several repositories the card has no list and Ask claude names no project")
@@ -246,7 +238,7 @@ struct WorkspaceSettingsSelectionTests {
         let app = AppStore(services: fixture.folder.services)
         for bench in fixture.benches { bench.store.app = app }
         let bench = fixture.benches[1]
-        try bench.run(["init", "-q", "-b", "main"])
+        try await bench.run(["init", "-q", "-b", "main"])
         for name in [".env.testing", ".env.local"] {
             FileManager.default.createFile(
                 atPath: bench.root.appending(path: name).path(percentEncoded: false),

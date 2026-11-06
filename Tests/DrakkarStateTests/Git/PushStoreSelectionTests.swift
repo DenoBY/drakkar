@@ -53,7 +53,7 @@ private final class CountedDetails: GitDetails {
     }
 }
 
-@Suite("Push selection", .serialized, .timeLimit(.minutes(2)))
+@Suite("Push selection", .serialized, .hangGuard)
 @MainActor
 struct PushStoreSelectionTests {
     /// Commits a change to `path` in the repository and returns the commit.

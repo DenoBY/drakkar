@@ -65,7 +65,7 @@ private actor ReadGate {
     }
 }
 
-@Suite("Claude session store", .timeLimit(.minutes(1)))
+@Suite("Claude session store", .hangGuard)
 struct SessionStoreTests {
     @Test("ClaudeHome honours CLAUDE_CONFIG_DIR and falls back to ~/.claude")
     func claudeHome() {
@@ -426,7 +426,7 @@ struct SessionStoreTests {
 }
 
 /// The index of transcripts a store keeps on disk between launches.
-@Suite("Session index on disk", .timeLimit(.minutes(1)))
+@Suite("Session index on disk", .hangGuard)
 struct SessionIndexTests {
     private struct Indexed {
         let fixture: Fixture

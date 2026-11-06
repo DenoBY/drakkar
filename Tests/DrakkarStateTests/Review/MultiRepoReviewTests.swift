@@ -40,7 +40,7 @@ struct MultiRepoReviewTests {
     }
 
     private func loaded(_ review: ReviewStore, files count: Int) async -> Bool {
-        await eventuallyOnDisk { !review.isLoading && review.files.count == count && !review.projects.isEmpty }
+        await eventually { !review.isLoading && review.files.count == count && !review.projects.isEmpty }
     }
 
     @Test("The same path in two projects is two files: each with its own diff, notes and project")
@@ -59,7 +59,7 @@ struct MultiRepoReviewTests {
         #expect(review.showsProjects)
         #expect(review.treeProjects.map(\.name) == ["api", "web"])
         review.select("web/shared.txt")
-        #expect(await eventuallyOnDisk { review.selection?.file.path == "web/shared.txt" })
+        #expect(await eventually { review.selection?.file.path == "web/shared.txt" })
         let added = review.selection?.diff.hunks.flatMap(\.lines).filter { $0.kind == .added }.map(\.text)
         #expect(added == ["web"])
         review.addNote(path: "api/shared.txt", line: 1, onRemovedLine: false, code: "api", text: "Why api?")
@@ -84,7 +84,7 @@ struct MultiRepoReviewTests {
         let model = try await workspace(disk, root, ["api", "web", "docs"])
         let review = disk.center.store(for: root)
         review.review(model)
-        #expect(await eventuallyOnDisk { !review.isLoading && review.projects.count == 3 })
+        #expect(await eventually { !review.isLoading && review.projects.count == 3 })
         #expect(review.groupFinishCount == 3)
         #expect(root.groupRow(of: model)?.finishCount == 3)
 
@@ -99,7 +99,7 @@ struct MultiRepoReviewTests {
         _ = try await disk.commitAll("Change api", in: model.path.appending(path: "api"))
         for member in root.members { await member.refreshGit() }
         review.review(model)
-        #expect(await eventuallyOnDisk { !review.isLoading && review.projectsWithCommits.count == 1 })
+        #expect(await eventually { !review.isLoading && review.projectsWithCommits.count == 1 })
         #expect(review.groupFinishCount == 1)
         #expect(root.groupRow(of: model)?.finishCount == 1)
     }
@@ -164,7 +164,7 @@ struct MultiRepoReviewTests {
         #expect(await loaded(review, files: 1))
         #expect(review.files.map(\.path) == ["docs/shared.txt"])
         #expect(review.comparison == .uncommitted)
-        #expect(await eventuallyOnDisk { review.selection?.file.path == "docs/shared.txt" })
+        #expect(await eventually { review.selection?.file.path == "docs/shared.txt" })
     }
 
     @Test("Each project is compared with its own base, picked for its branch alone")
@@ -201,7 +201,7 @@ struct MultiRepoReviewTests {
 
         review.pickBase("release", inProject: "api/")
 
-        #expect(await eventuallyOnDisk { !review.isLoading && review.slice(of: "api/")?.compareBase == "release" })
+        #expect(await eventually { !review.isLoading && review.slice(of: "api/")?.compareBase == "release" })
         #expect(review.slice(of: "web/")?.compareBase == "develop")
         #expect(review.treeProjects.map(\.base) == ["release", "develop"])
     }

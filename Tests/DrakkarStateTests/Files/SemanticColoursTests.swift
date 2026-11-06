@@ -6,7 +6,7 @@ import Testing
 @testable import DrakkarState
 
 @MainActor
-@Suite("Semantic colours", .timeLimit(.minutes(2)))
+@Suite("Semantic colours", .hangGuard)
 struct SemanticColoursTests {
     let harness = Harness()
     let files = FakeProjectFiles()

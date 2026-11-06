@@ -513,19 +513,10 @@ struct BacklogToolbarTests {
     /// Makes `names` repositories in `folder` and reads it as a folder of several repositories.
     private func makeRepositories(_ names: [String], in folder: BenchProject) async throws {
         for name in names {
-            try folder.run(["init", "-q", "-b", "main", name])
-            try folder.run(["-C", name, "commit", "-q", "--allow-empty", "-m", "initial"])
+            try await folder.run(["init", "-q", "-b", "main", name])
+            try await folder.run(["-C", name, "commit", "-q", "--allow-empty", "-m", "initial"])
         }
         await folder.store.refreshRepository()
-    }
-
-    /// Waits until `condition` holds: an observation loop renders again on a later turn.
-    private func eventually(_ condition: () throws -> Bool) async -> Bool {
-        for _ in 0..<500 {
-            if (try? condition()) == true { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return (try? condition()) == true
     }
 }
 

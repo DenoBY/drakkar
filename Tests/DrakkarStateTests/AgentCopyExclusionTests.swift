@@ -29,7 +29,7 @@ struct AgentCopyExclusionTests {
             )
         )
         store.start()
-        #expect(await eventuallyOnDisk { store.listings[store.copyPath]?.isLoaded == true })
+        #expect(await eventually { store.listings[store.copyPath]?.isLoaded == true })
         return store
     }
 
@@ -140,14 +140,14 @@ struct AgentCopyExclusionTests {
         let listing = try #require(store.listings[store.copyPath])
         #expect(!listing.files.contains { $0.hasPrefix(".claude/worktrees") })
         store.expandAll()
-        #expect(await eventuallyOnDisk { store.rows.contains { $0.path == ".claude/settings.json" } })
+        #expect(await eventually { store.rows.contains { $0.path == ".claude/settings.json" } })
         #expect(!store.rows.contains { $0.path.hasPrefix(".claude/worktrees") })
         store.filter = .changes
         #expect(store.rows.isEmpty)
         store.filter = .project
 
         // Read once the copy is listed, without and with Include excluded.
-        #expect(await eventuallyOnDisk { store.ignoredFiles[store.copyPath] != nil })
+        #expect(await eventually { store.ignoredFiles[store.copyPath] != nil })
         #expect(!(store.ignoredFiles[store.copyPath] ?? []).contains { $0.hasPrefix(".claude/worktrees") })
         store.setQuickOpenIncludesExcluded(true, in: store.copyPath)
         await store.ignoredFilesTasks[store.copyPath]?.value

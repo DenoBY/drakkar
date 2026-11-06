@@ -7,7 +7,7 @@ import Testing
 
 /// `try_workspace_setup` on temporary repositories: a trial workspace made without an agent, its setup run and
 /// the workspace deleted as Delete does; a second call while one runs waits for it.
-@Suite("try_workspace_setup", .serialized, .timeLimit(.minutes(2)))
+@Suite("try_workspace_setup", .serialized, .hangGuard)
 @MainActor
 struct TrySetupToolTests {
     private struct Fixture {

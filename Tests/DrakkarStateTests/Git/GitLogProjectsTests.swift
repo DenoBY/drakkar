@@ -6,7 +6,7 @@ import Testing
 @testable import DrakkarState
 
 @MainActor
-@Suite("Git log of a folder of several repositories", .timeLimit(.minutes(2)))
+@Suite("Git log of a folder of several repositories", .hangGuard)
 struct GitLogProjectsTests {
     /// A folder without git holding `api` and `web`, each with two commits on days that alternate:
     /// `api 1`, `web 1`, `api 2`, `web 2` from the oldest.

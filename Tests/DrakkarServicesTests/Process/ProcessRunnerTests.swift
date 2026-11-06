@@ -41,13 +41,11 @@ struct ProcessRunnerTests {
 
     @Test("A grandchild holding stdout open and quiet does not keep the run open")
     func cutsQuietGrandchild() async throws {
-        let start = ContinuousClock.now
-        // Far from the grandchild's 60 s: a loaded machine takes many seconds over the cut itself.
-        let result = try await runner.run(shell("sleep 60 & echo $!", timeout: .seconds(90)))
+        // The grandchild outlasts the hang guard: only a run that stops waiting for it ends the test.
+        let result = try await runner.run(shell("sleep 3600 & echo $!"))
         let pid = try #require(Int32(result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)))
         kill(pid, SIGKILL)
         #expect(result.succeeded)
-        #expect(ContinuousClock.now - start < .seconds(30))
     }
 
     @Test("Writes input to stdin and closes it")
@@ -60,22 +58,20 @@ struct ProcessRunnerTests {
 
     @Test("Input reaches stdin while the global pool is busy above the default QoS")
     func writesInputUnderLoad() async throws {
-        // Four times the cores of busy blocks hold every thread of the global pool until the run ends;
-        // the 30 s cap only bounds a regression, where the write waits for the pool past the run's timeout.
+        // Four times the cores of busy blocks hold every thread of the global dispatch pool until the run
+        // ends. A write that waits for that pool waits past the hang guard, which runs on the concurrency
+        // pool the blocks leave free. The cap, far past the guard, only releases the pool so a failed run
+        // can end at all: its end comes through the pool too. Ending the blocks early cannot fail the test.
         let stop = Atomic(false)
-        let cap = ContinuousClock.now + .seconds(30)
+        let cap = ContinuousClock.now + .seconds(600)
         for _ in 0..<(4 * ProcessInfo.processInfo.activeProcessorCount) {
             DispatchQueue.global(qos: .userInitiated).async {
                 while !stop.load(ordering: .relaxed), ContinuousClock.now < cap {}
             }
         }
         defer { stop.store(true, ordering: .relaxed) }
-        let start = ContinuousClock.now
-        let result = try await runner.run(
-            ProcessRequest(executable: "/bin/cat", input: Data("hello".utf8), timeout: .seconds(20))
-        )
+        let result = try await runner.run(ProcessRequest(executable: "/bin/cat", input: Data("hello".utf8)))
         #expect(result.stdoutText == "hello")
-        #expect(ContinuousClock.now - start < .seconds(15))
     }
 
     @Test("A script reaches the shell byte for byte: composed letters in it match composed input")
@@ -120,14 +116,10 @@ struct ProcessRunnerTests {
         #expect(await gone(path))
     }
 
-    /// True once nothing is at `path`, a non-empty path, within a few seconds.
+    /// True once nothing is at `path`, a non-empty path.
     private func gone(_ path: String) async -> Bool {
         guard !path.isEmpty else { return false }
-        for _ in 0..<100 {
-            if !FileManager.default.fileExists(atPath: path) { return true }
-            try? await Task.sleep(for: .milliseconds(50))
-        }
-        return false
+        return await eventually { !FileManager.default.fileExists(atPath: path) }
     }
 
     @Test("Stdin is /dev/null when there is no input")
@@ -176,7 +168,7 @@ struct ProcessRunnerTests {
             encoding: .utf8
         )
         let child = try #require(text.flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) })
-        let gone = await exits(child, within: .seconds(20))
+        let gone = await exits(child)
         if !gone { kill(child, SIGKILL) }
         #expect(gone)
     }
@@ -190,26 +182,23 @@ struct ProcessRunnerTests {
 
     @Test("A process that outlives its timeout is stopped")
     func timeout() async {
-        let started = ContinuousClock.now
+        // The sleep outlasts the hang guard: only a run that stops it at its timeout ends the test.
         await #expect(throws: ProcessError.timedOut(executable: "/bin/sh")) {
-            try await runner.run(shell("sleep 60", timeout: .milliseconds(200)))
+            try await runner.run(shell("sleep 3600", timeout: .milliseconds(200)))
         }
-        // Well before the sleep ends; the margin allows for a loaded machine.
-        #expect(ContinuousClock.now - started < .seconds(30))
     }
 
-    // The shells never end by themselves, so an exit before the deadline is the runner's doing; the
-    // long deadline only covers a machine loaded by the parallel suite.
+    // The shells never end by themselves, so an exit is the runner's doing.
     @Test("Cancelling the task terminates the process")
     func cancellation() async throws {
         let pid = try await cancelRun(grace: .seconds(2))
-        #expect(await exits(pid, within: .seconds(20)))
+        #expect(await exits(pid))
     }
 
     @Test("A process that ignores SIGTERM is killed after the grace period")
     func killsAfterGrace() async throws {
         let pid = try await cancelRun(ignoringTerm: true, grace: .milliseconds(300))
-        #expect(await exits(pid, within: .seconds(20)))
+        #expect(await exits(pid))
     }
 
     /// Starts a shell that loops forever, cancels its run once it is going, and returns its pid.
@@ -223,11 +212,11 @@ struct ProcessRunnerTests {
         let request = shell(script, grace: grace)
         let task = Task { try await runner.run(request) }
         var pid: Int32?
-        for _ in 0..<200 where pid == nil {
-            try await Task.sleep(for: .milliseconds(50))
+        _ = await eventually {
             pid = (try? String(contentsOf: pidFile, encoding: .utf8)).flatMap {
                 Int32($0.trimmingCharacters(in: .whitespacesAndNewlines))
             }
+            return pid != nil
         }
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
@@ -235,15 +224,12 @@ struct ProcessRunnerTests {
     }
 
     /// True once `pid`, a child of this process, has ended: gone, or a zombie Foundation has not reaped yet.
-    private func exits(_ pid: Int32, within limit: Duration) async -> Bool {
-        let deadline = ContinuousClock.now + limit
-        while ContinuousClock.now < deadline {
+    private func exits(_ pid: Int32) async -> Bool {
+        await eventually {
             var info = siginfo_t()
             if kill(pid, 0) != 0 { return true }
-            if waitid(P_PID, id_t(pid), &info, WEXITED | WNOHANG | WNOWAIT) == 0, info.si_pid == pid { return true }
-            try? await Task.sleep(for: .milliseconds(50))
+            return waitid(P_PID, id_t(pid), &info, WEXITED | WNOHANG | WNOWAIT) == 0 && info.si_pid == pid
         }
-        return false
     }
 
     @Test("Streams output chunks and ends with the exit status")

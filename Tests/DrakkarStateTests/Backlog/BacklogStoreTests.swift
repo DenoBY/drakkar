@@ -38,7 +38,7 @@ private final class HeldBacklogStorage: BacklogStorage {
 }
 
 @MainActor
-@Suite("Backlog store", .timeLimit(.minutes(2)))
+@Suite("Backlog store", .hangGuard)
 struct BacklogStoreTests {
     private static let workspace = "/projects/drakkar/.worktrees/ws-1"
     private static let now = Date(timeIntervalSinceReferenceDate: 800_000_000)

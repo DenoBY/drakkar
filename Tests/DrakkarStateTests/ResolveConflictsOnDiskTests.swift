@@ -7,7 +7,7 @@ import Testing
 
 /// Resolve myself on real repositories: the target merged into the workspace in its own folder, resolved
 /// there, then merged into the target; and a child's Merge while a rebase waits in its parent.
-@Suite("Resolve myself on disk", .serialized, .timeLimit(.minutes(2)))
+@Suite("Resolve myself on disk", .serialized, .hangGuard)
 @MainActor
 struct ResolveConflictsOnDiskTests {
     private func read(_ path: String, in folder: URL) -> String? {

@@ -68,7 +68,7 @@ final class WrittenHooks: Sendable {
 }
 
 @MainActor
-@Suite("Hook server lost and back", .timeLimit(.minutes(2)))
+@Suite("Hook server lost and back", .hangGuard)
 struct HookServerNoticeTests {
     let server = LosingHookServer()
     let written = WrittenHooks()

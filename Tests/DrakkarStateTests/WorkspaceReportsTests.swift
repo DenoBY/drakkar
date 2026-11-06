@@ -9,7 +9,7 @@ import Testing
 /// ends, handed to the agent's waiting `Stop` hook, told at the start of a resumed session and shown by
 /// `workspace_status`.
 @MainActor
-@Suite("Workspace reports", .timeLimit(.minutes(2)))
+@Suite("Workspace reports", .hangGuard)
 struct WorkspaceReportsTests {
     /// A claude tab on the main checkout, its agent working on session `s1`.
     private struct Creator {
@@ -874,7 +874,7 @@ struct WorkspaceReportsTests {
             agentID: creator.agentID
         )
         #expect(!result.isError, "\(result.text)")
-        #expect(await eventuallyOnDisk { root.groupSetupApproval != nil })
+        #expect(await eventually { root.groupSetupApproval != nil })
         let model = try #require(root.workspaces.first { root.toolName(of: $0) == "form" })
         let waiting = try #require(WorkspaceHolds.read(in: [root]).children.first { $0.name == "form" })
         #expect(waiting.isPreparing)
@@ -906,7 +906,7 @@ struct WorkspaceReportsTests {
             agentID: creator.agentID
         )
         #expect(!result.isError, "\(result.text)")
-        #expect(await eventuallyOnDisk { disk.app.workspaceReports.count == 1 })
+        #expect(await eventually { disk.app.workspaceReports.count == 1 })
         let entry = try #require(disk.app.workspaceReports.values.first)
         #expect(entry.report.outcome == .setupFailed)
         #expect(entry.report.text?.contains("SQLSTATE unknown database") == true)

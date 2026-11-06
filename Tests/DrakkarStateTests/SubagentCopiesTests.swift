@@ -123,7 +123,7 @@ struct SubagentCopiesTests {
 
     /// Waits until the store has no pending checks, so "kept" is a result and not a race.
     func settled(_ fixture: Fixture) async -> Bool {
-        await eventuallyOnDisk { fixture.project.subagentCheckTask == nil && fixture.project.refreshTask == nil }
+        await eventually { fixture.project.subagentCheckTask == nil && fixture.project.refreshTask == nil }
     }
 
     // MARK: - Tests
@@ -156,8 +156,8 @@ struct SubagentCopiesTests {
         #expect(fixture.disk.exists(URL(filePath: path)))
 
         send(fixture, .subagentStop, subagent: "a69a147c9ee25803e")
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
-        #expect(await eventuallyOnDisk { copy(fixture, at: path) == nil })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { copy(fixture, at: path) == nil })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/agent-a69a147c9ee25803e"))
     }
@@ -190,7 +190,7 @@ struct SubagentCopiesTests {
 
         try await fixture.disk.git("merge", "--quiet", "--no-edit", "drakkar/agent-a2", in: repo)
         await fixture.project.refreshGit()
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/agent-a2"))
     }
@@ -207,7 +207,7 @@ struct SubagentCopiesTests {
         try await fixture.disk.commitAll("squash", in: repo)
         await fixture.project.refreshGit()
         send(fixture, .subagentStop, subagent: "a3")
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/agent-a3"))
     }
@@ -262,7 +262,7 @@ struct SubagentCopiesTests {
         }
         await project.refreshGit()
         for path in paths {
-            #expect(await eventuallyOnDisk { !disk.exists(URL(filePath: path)) })
+            #expect(await eventually { !disk.exists(URL(filePath: path)) })
         }
         #expect(await settled(fixture))
         #expect(try await disk.git("branch", "--list", "drakkar/agent-*", in: disk.repo()).isEmpty)
@@ -290,14 +290,14 @@ struct SubagentCopiesTests {
         send(fixture, .subagentStop, subagent: "a8d67197de145e85b", cwd: clean)
         send(fixture, .subagentStop, subagent: "a00a5fa5f1cbd3492", cwd: committed)
         // The session goes on: no SessionEnd removes them.
-        #expect(await eventuallyOnDisk { !disk.exists(URL(filePath: clean)) })
+        #expect(await eventually { !disk.exists(URL(filePath: clean)) })
         #expect(await settled(fixture))
         #expect(disk.exists(URL(filePath: committed)))
         #expect(try await !branchExists(fixture, "drakkar/wf_27dbab16-c23-1"))
 
         try await disk.git("merge", "--quiet", "--no-edit", "drakkar/wf_27dbab16-c23-2", in: disk.repo())
         await project.refreshGit()
-        #expect(await eventuallyOnDisk { !disk.exists(URL(filePath: committed)) })
+        #expect(await eventually { !disk.exists(URL(filePath: committed)) })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/wf_27dbab16-c23-2"))
     }
@@ -325,7 +325,7 @@ struct SubagentCopiesTests {
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: path)))
         send(fixture, .postToolUse, subagent: "a3", tool: "Agent", worktreePath: path, status: "completed")
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
     }
 
     @Test("A subagent's finish out of sight rings neither its copy nor the project")
@@ -357,7 +357,7 @@ struct SubagentCopiesTests {
         #expect(copy(fixture, at: path) == nil)
 
         send(fixture, .subagentStop, subagent: "a10", cwd: path)
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/agent-a10"))
     }
@@ -373,7 +373,7 @@ struct SubagentCopiesTests {
         #expect(await settled(fixture))
 
         send(fixture, .subagentStop, subagent: "a11", cwd: inside.path(percentEncoded: false))
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/agent-a11"))
     }
@@ -393,7 +393,7 @@ struct SubagentCopiesTests {
         send(fixture, .subagentStop, subagent: "a12", cwd: dirty)
         send(fixture, .subagentStop, subagent: "a13", cwd: committed)
         // The stop asks for the refresh that lists them; the counts check keeps them.
-        #expect(await eventuallyOnDisk { copy(fixture, at: dirty) != nil && copy(fixture, at: committed) != nil })
+        #expect(await eventually { copy(fixture, at: dirty) != nil && copy(fixture, at: committed) != nil })
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: dirty)))
         #expect(fixture.disk.exists(URL(filePath: committed)))
@@ -438,12 +438,12 @@ struct SubagentCopiesTests {
         // `claude -w mywt` of the live session: no subagent id to follow.
         let entered = try await makeCopy(fixture, name: "mywt")
         await fixture.project.refreshGit()
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: orphan)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: orphan)) })
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: entered)))
 
         send(fixture, .sessionEnd)
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: entered)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: entered)) })
     }
 
     @Test("A copy on a branch its subagent checked out stays when it stops, and that branch is never deleted")
@@ -478,7 +478,7 @@ struct SubagentCopiesTests {
         #expect(fixture.disk.exists(URL(filePath: entered)))
 
         send(fixture, .sessionEnd, session: next, reason: "prompt_input_exit")
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: entered)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: entered)) })
         // The branch goes after the folder, in the same check.
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/mywt"))
@@ -512,7 +512,7 @@ struct SubagentCopiesTests {
 
         send(fixture, .stop, background: [])
         #expect(fixture.project.copyState(of: model) != .working)
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/agent-a11"))
     }
@@ -588,7 +588,7 @@ struct SubagentCopiesTests {
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: path)))
         send(fixture, .subagentStop, subagent: "a16")
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
     }
 
     @Test("Only the Stop of the session that asked for the copy marks it")
@@ -660,7 +660,7 @@ struct SubagentCopiesTests {
         let model = try #require(copy(fixture, at: path))
         #expect(!model.syncsAgentFiles)
         send(fixture, .subagentStop, subagent: "a15")
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(folder) })
+        #expect(await eventually { !fixture.disk.exists(folder) })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/agent-a15"))
         #expect(read(Self.skill, in: fixture.disk.repo()) == "one\ntwo\n")
@@ -686,7 +686,7 @@ struct SubagentCopiesTests {
 
         await project.carryAgentFiles(of: model, .toBase)
         #expect(read(Self.skill, in: fixture.disk.repo()) == "one\ntwo\n")
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(folder) })
+        #expect(await eventually { !fixture.disk.exists(folder) })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/agent-a16"))
     }
@@ -704,7 +704,7 @@ struct SubagentCopiesTests {
         try fixture.disk.write(".claude/routines/.state/run.json", "{}\n", in: folder)
         await fixture.project.refreshGit()
         send(fixture, .subagentStop, subagent: "a17")
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(folder) })
+        #expect(await eventually { !fixture.disk.exists(folder) })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/agent-a17"))
     }
@@ -727,7 +727,7 @@ struct SubagentCopiesTests {
 
         try await fixture.disk.git("merge", "--quiet", "--no-edit", "drakkar/agent-a18", in: repo)
         await fixture.project.refreshGit()
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(folder) })
+        #expect(await eventually { !fixture.disk.exists(folder) })
         #expect(await settled(fixture))
         #expect(read(Self.skill, in: repo) == "one\ntwo\n")
         #expect(try await !branchExists(fixture, "drakkar/agent-a18"))
@@ -1009,7 +1009,7 @@ struct SubagentCopiesTests {
 
         send(fixture, .subagentStart, subagent: "a20")
         send(fixture, .subagentStop, subagent: "a20", background: [])
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
     }
 
     @Test("A copy stays while a copy made inside it lives, and goes once that one is gone")
@@ -1026,8 +1026,8 @@ struct SubagentCopiesTests {
         #expect(fixture.disk.exists(URL(filePath: outer)))
 
         send(fixture, .subagentStop, subagent: "a23")
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: inner)) })
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: outer)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: inner)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: outer)) })
     }
 
     @Test("A clean copy a process left by its stopped subagent keeps goes once that process exits")
@@ -1036,7 +1036,7 @@ struct SubagentCopiesTests {
         fixture.disk.app.busyProcessCheckInterval = .milliseconds(50)
         send(fixture, .subagentStart, subagent: "a67")
         let path = try await makeCopy(fixture, name: "agent-a67")
-        let stray = try startStray(in: path)
+        let stray = try await startStray(in: path)
         defer { kill(stray, SIGKILL) }
         await fixture.project.refreshGit()
         send(fixture, .subagentStop, subagent: "a67")
@@ -1046,19 +1046,16 @@ struct SubagentCopiesTests {
         #expect(fixture.project.copyState(of: model) == .working)
 
         kill(stray, SIGKILL)
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
     }
 
     /// Starts `sleep` in `folder` as a process left behind: launchd's child, not the test's.
-    func startStray(in folder: String) throws -> pid_t {
+    func startStray(in folder: String) async throws -> pid_t {
         let shell = Process()
         shell.executableURL = URL(filePath: "/bin/sh")
         shell.arguments = ["-c", #"cd "$1" && (/bin/sleep 600 </dev/null >/dev/null 2>&1 & echo $!)"#, "sh", folder]
-        let output = Pipe()
-        shell.standardOutput = output
-        try shell.run()
-        shell.waitUntilExit()
-        let text = String(bytes: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        shell.standardOutput = Pipe()
+        let text = String(bytes: try await runToEnd(shell), encoding: .utf8) ?? ""
         return try #require(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
     }
 
@@ -1073,7 +1070,7 @@ struct SubagentCopiesTests {
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: path)))
         send(fixture, .stop, background: [])
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
     }
 
     @Test("A Stop of another session, or one while a workflow runs, ends no subagent it never listed")
@@ -1198,7 +1195,7 @@ struct SubagentCopiesTests {
         let path = try await makeCopy(fixture, name: "agent-a29")
         await fixture.project.refreshGit()
         send(fixture, .sessionEnd, reason: "other")
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
     }
 
     @Test("A copy of an earlier run whose subagent this run never heard of does not work for its resumed session")
@@ -1209,7 +1206,7 @@ struct SubagentCopiesTests {
         try fixture.disk.write("notes.txt", "wip\n", in: URL(filePath: path))
         await fixture.disk.relaunch()
         let reopened = try #require(fixture.disk.app.projects.first)
-        #expect(await eventuallyOnDisk { reopened.refreshTask == nil && !reopened.subagentCopies().isEmpty })
+        #expect(await eventually { reopened.refreshTask == nil && !reopened.subagentCopies().isEmpty })
         // The restored tab resumes the session that asked for the copy.
         let pane = try #require(reopened.tabs.first?.orderedPanes.first)
         fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: Self.session, agentID: pane.agentID))
@@ -1226,7 +1223,7 @@ struct SubagentCopiesTests {
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: closed)))
         fixture.project.removeTab(fixture.tab)
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: closed)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: closed)) })
 
         let tab = fixture.project.addTab(in: fixture.project.main.path, kind: .shell, start: nil)
         let pane = try #require(tab.orderedPanes.first)
@@ -1238,7 +1235,7 @@ struct SubagentCopiesTests {
         #expect(fixture.disk.exists(URL(filePath: died)))
         // The claude typed in the shell was killed: the shell's command finished.
         fixture.project.commandFinished(in: pane)
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: died)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: died)) })
     }
 
     @Test("The copies of a pane's session go once its end is noted, though the pane still shows the session")
@@ -1257,7 +1254,7 @@ struct SubagentCopiesTests {
         #expect(pane.kind == .claude && pane.exit == nil && pane.sessionID == Self.session)
         #expect(!fixture.disk.app.liveAgentSessions.contains(Self.session))
         #expect(
-            await eventuallyOnDisk {
+            await eventually {
                 !fixture.disk.exists(URL(filePath: unheard)) && !fixture.disk.exists(URL(filePath: entered))
             }
         )
@@ -1268,7 +1265,7 @@ struct SubagentCopiesTests {
         let fixture = try await fixture()
         let tab = fixture.project.newTab(.claude)
         let pane = try #require(tab.agentPane)
-        #expect(await eventuallyOnDisk { pane.command != nil })
+        #expect(await eventually { pane.command != nil })
         let session = try #require(pane.sessionID)
         fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
         let entered = try await makeCopy(fixture, name: "own", session: session, tab: tab)
@@ -1279,7 +1276,7 @@ struct SubagentCopiesTests {
             ClaudeHookEvent(name: .sessionEnd, sessionID: session, agentID: pane.agentID, reason: "prompt_input_exit")
         )
         #expect(pane.exit == nil)
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: entered)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: entered)) })
     }
 
     @Test("A claude -w copy that SessionEnd's check kept is checked again when its pane reports the exit")
@@ -1287,7 +1284,7 @@ struct SubagentCopiesTests {
         let fixture = try await fixture()
         let tab = fixture.project.newTab(.claude)
         let pane = try #require(tab.agentPane)
-        #expect(await eventuallyOnDisk { pane.command != nil })
+        #expect(await eventually { pane.command != nil })
         let session = try #require(pane.sessionID)
         fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
         let entered = try await makeCopy(fixture, name: "exiting", session: session, tab: tab)
@@ -1301,7 +1298,7 @@ struct SubagentCopiesTests {
         #expect(fixture.disk.exists(URL(filePath: entered)))
         try FileManager.default.removeItem(at: URL(filePath: entered).appending(path: "notes.txt"))
         fixture.project.paneExited(pane, code: 0)
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: entered)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: entered)) })
     }
 
     @Test("A claude -w copy kept at its claude's exit stays once Restart resumes its session, before SessionStart")
@@ -1309,7 +1306,7 @@ struct SubagentCopiesTests {
         let fixture = try await fixture()
         let tab = fixture.project.newTab(.claude)
         let pane = try #require(tab.agentPane)
-        #expect(await eventuallyOnDisk { pane.command != nil })
+        #expect(await eventually { pane.command != nil })
         let session = try #require(pane.sessionID)
         fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
         fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: session, agentID: pane.agentID))
@@ -1372,7 +1369,7 @@ struct SubagentCopiesTests {
         let shell = try #require(fixture.tab.orderedPanes.first)
         let tab = fixture.project.newTab(.claude)
         let pane = try #require(tab.agentPane)
-        #expect(await eventuallyOnDisk { pane.command != nil })
+        #expect(await eventually { pane.command != nil })
         // `claude -r` of the shell's session in Drakkar's own pane.
         fixture.disk.app.handle(
             ClaudeHookEvent(name: .sessionStart, sessionID: Self.session, agentID: pane.agentID, source: "resume")
@@ -1390,13 +1387,13 @@ struct SubagentCopiesTests {
         #expect(fixture.disk.app.subagentActivity.running.contains("a63"))
         // The shell's claude still runs the session: Restart forks it.
         fixture.project.restart(pane)
-        #expect(await eventuallyOnDisk { pane.sessionID != Self.session })
+        #expect(await eventually { pane.sessionID != Self.session })
         fixture.project.scheduleSubagentCopyChecks(of: fixture.project.subagentCopies().map(\.copy))
         #expect(await settled(fixture))
         #expect(copies.allSatisfy(fixture.disk.exists))
 
         fixture.project.commandFinished(in: shell)
-        #expect(await eventuallyOnDisk { !copies.contains(where: fixture.disk.exists) })
+        #expect(await eventually { !copies.contains(where: fixture.disk.exists) })
     }
 
     @Test(
@@ -1423,7 +1420,7 @@ struct SubagentCopiesTests {
         #expect(disk.exists(URL(filePath: inner)))
         try await disk.git("merge", "--quiet", "--no-edit", "drakkar/agent-a32", in: workspace.path)
         await project.refreshGit()
-        #expect(await eventuallyOnDisk { !disk.exists(URL(filePath: inner)) })
+        #expect(await eventually { !disk.exists(URL(filePath: inner)) })
     }
 
     @Test(
@@ -1473,7 +1470,7 @@ struct SubagentCopiesTests {
 
         await fixture.disk.relaunch()
         let reopened = try #require(fixture.disk.app.projects.first)
-        #expect(await eventuallyOnDisk { reopened.refreshTask == nil && reopened.subagentCheckTask == nil })
+        #expect(await eventually { reopened.refreshTask == nil && reopened.subagentCheckTask == nil })
         #expect(fixture.disk.exists(URL(filePath: path)))
     }
 
@@ -1488,7 +1485,7 @@ struct SubagentCopiesTests {
         try await disk.git("checkout", "--quiet", "-b", "older", "HEAD~1", in: disk.repo())
         await fixture.project.refreshGit()
         send(fixture, .subagentStop, subagent: "a35")
-        #expect(await eventuallyOnDisk { !disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !disk.exists(URL(filePath: path)) })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/agent-a35"))
     }
@@ -1558,9 +1555,9 @@ struct SubagentCopiesTests {
         let path = try await makeCopy(fixture, name: "agent-a5")
         await fixture.disk.relaunch()
         let reopened = try #require(fixture.disk.app.projects.first)
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
         #expect(
-            await eventuallyOnDisk {
+            await eventually {
                 reopened.agentWorktrees.values.joined().allSatisfy { $0.path.lastPathComponent != "agent-a5" }
             }
         )

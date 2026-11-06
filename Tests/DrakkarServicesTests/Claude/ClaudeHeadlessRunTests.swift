@@ -91,7 +91,9 @@ struct ClaudeHeadlessRunTests {
             locator: LoginShellClaudeLocator(runner: FakeProcessRunner()),
             writeHookFiles: { _ in throw PersistenceError.writeFailed(path: "", reason: "not used") },
             statusLineCommand: { nil },
-            runner: SystemProcessRunner(environment: inherited)
+            runner: SystemProcessRunner(environment: inherited),
+            // The fake `claude` is a script, slower to start under a loaded parallel run than the real one.
+            versionTimeout: .seconds(600)
         )
     }
 
@@ -714,10 +716,6 @@ struct ClaudeHeadlessRunTests {
         for try await event in adapter().runHeadless(request) {
             if case .started = event { break }
         }
-        let deadline = ContinuousClock.now + .seconds(10)
-        while FileManager.default.fileExists(atPath: fixture.files.path()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        #expect(!FileManager.default.fileExists(atPath: fixture.files.path()))
+        #expect(await eventually { !FileManager.default.fileExists(atPath: fixture.files.path()) })
     }
 }

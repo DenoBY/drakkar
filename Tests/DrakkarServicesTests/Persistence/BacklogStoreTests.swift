@@ -71,11 +71,12 @@ struct BacklogStoreTests {
         let kept = try Self.backlog()
         disk.store().keep(kept, project: disk.project)
         var read = Backlog()
-        let deadline = ContinuousClock.now + .seconds(20)
-        while read.isUnused, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-            read = await disk.store().load(project: disk.project)
-        }
+        #expect(
+            await eventually {
+                read = await disk.store().load(project: disk.project)
+                return !read.isUnused
+            }
+        )
         #expect(read == kept)
     }
 

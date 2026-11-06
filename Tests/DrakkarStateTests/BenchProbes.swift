@@ -186,13 +186,10 @@ nonisolated final class CountingRunner: ProcessRunner {
         return "\(total) processes: " + parts.joined(separator: ", ")
     }
 
-    /// Waits until no process has run for `quiet`, at most `limit`.
-    func settle(quiet: Duration = .milliseconds(400), limit: Duration = .seconds(120)) async {
-        let deadline = ContinuousClock.now + limit
-        while ContinuousClock.now < deadline {
-            let idle = inFlight.withLock { $0 } == 0 && ContinuousClock.now - lastEnd.withLock { $0 } > quiet
-            if idle { return }
-            try? await Task.sleep(for: .milliseconds(25))
+    /// Waits until no process has run for `quiet`, looking for it about two minutes at most.
+    func settle(quiet: Duration = .milliseconds(400)) async {
+        _ = await eventually(looks: 4800, every: .milliseconds(25)) {
+            inFlight.withLock { $0 } == 0 && ContinuousClock.now - lastEnd.withLock { $0 } > quiet
         }
     }
 }

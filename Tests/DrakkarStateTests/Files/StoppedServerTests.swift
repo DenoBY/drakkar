@@ -363,7 +363,7 @@ final class RestartingServers: LanguageServerProvider, Sendable {
 }
 
 @MainActor
-@Suite("Stopped language servers", .timeLimit(.minutes(2)))
+@Suite("Stopped language servers", .hangGuard)
 struct StoppedServerTests {
     let harness = Harness()
     let files = FakeProjectFiles()

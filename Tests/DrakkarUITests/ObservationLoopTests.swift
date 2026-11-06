@@ -51,13 +51,4 @@ struct ObservationLoopTests {
         try? await Task.sleep(for: .milliseconds(100))
         #expect(log.renders == 4)
     }
-
-    /// Waits until `condition` holds: the loop's next pass starts on a later turn.
-    private func eventually(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<500 {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
-    }
 }

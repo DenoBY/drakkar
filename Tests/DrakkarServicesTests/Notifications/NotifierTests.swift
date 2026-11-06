@@ -6,7 +6,7 @@ import Testing
 
 // The notification center needs an app bundle, which `swift test` does not have; only the
 // content and the count streams are checked here.
-@Suite("User notifier", .timeLimit(.minutes(1)))
+@Suite("User notifier", .hangGuard)
 struct NotifierTests {
     @Test("The content carries the tab, the notice and the badge mark for the click handler")
     func content() {

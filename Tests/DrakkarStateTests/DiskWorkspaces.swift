@@ -382,8 +382,8 @@ final class DiskWorkspaces {
     /// Starts `sleep` with its working directory in `folder`, outside this process's tree, as a server
     /// started in another terminal or a claude run elsewhere would be; it is stopped by its pid when the
     /// test ends.
-    func startProcess(in folder: URL) throws -> Int32 {
-        let pid = try Self.startOutside(in: folder)
+    func startProcess(in folder: URL) async throws -> Int32 {
+        let pid = try await Self.startOutside(in: folder)
         processes.append(pid)
         return pid
     }
@@ -391,25 +391,22 @@ final class DiskWorkspaces {
     /// Starts `sleep` as `startProcess(in:)` does, under another name: `name` is its `argv[0]`, the
     /// command a program such as `node` is started as.
     func startProcess(in folder: URL, named name: String) async throws -> Int32 {
-        let pid = try Self.startOutside(in: folder, named: name)
+        let pid = try await Self.startOutside(in: folder, named: name)
         processes.append(pid)
         try await Self.waitUntilStarted(pid, as: name)
         return pid
     }
 
     /// Starts `sleep 300` in `folder` from a shell that exits at once, so launchd becomes its parent.
-    static func startOutside(in folder: URL, named name: String? = nil) throws -> Int32 {
+    static func startOutside(in folder: URL, named name: String? = nil) async throws -> Int32 {
         let shell = Process()
         shell.executableURL = URL(filePath: "/bin/sh")
         shell.arguments = [
             "-c", #"cd "$1" || exit 1; (exec -a "$2" /bin/sleep 300 </dev/null >/dev/null 2>&1) & echo $!"#, "sh",
             folder.path(percentEncoded: false), name ?? "/bin/sleep",
         ]
-        let output = Pipe()
-        shell.standardOutput = output
-        try shell.run()
-        shell.waitUntilExit()
-        let text = String(bytes: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        shell.standardOutput = Pipe()
+        let text = String(bytes: try await runToEnd(shell), encoding: .utf8) ?? ""
         guard let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             throw CocoaError(.executableLoad)
         }
@@ -482,11 +479,8 @@ final class DiskWorkspaces {
         var environment = ProcessInfo.processInfo.environment
         environment[DrakkarEnvironment.token] = token
         shell.environment = environment
-        let output = Pipe()
-        shell.standardOutput = output
-        try shell.run()
-        shell.waitUntilExit()
-        let text = String(bytes: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        shell.standardOutput = Pipe()
+        let text = String(bytes: try await runToEnd(shell), encoding: .utf8) ?? ""
         let printed = text.split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }
         // A single command is printed twice, as the group's first and last.
         var pids: [Int32] = []
@@ -524,11 +518,9 @@ final class DiskWorkspaces {
 
     /// Waits until `pid` runs as `argv0`: the shell that starts it execs it a moment later.
     private static func waitUntilStarted(_ pid: Int32, as argv0: String) async throws {
-        for _ in 0..<250 {
-            if SystemProcessCommandLines().arguments(of: pid)?.first == argv0 { return }
-            try await Task.sleep(for: .milliseconds(20))
+        guard await eventually({ SystemProcessCommandLines().arguments(of: pid)?.first == argv0 }) else {
+            throw CocoaError(.executableLoad)
         }
-        throw CocoaError(.executableLoad)
     }
 
     /// Stops a process this harness started and waits until it is gone.

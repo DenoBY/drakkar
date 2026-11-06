@@ -6,11 +6,12 @@ struct ClaudeHeadlessRun: Sendable {
     /// The first version with the settings that block reading and writing outside the folders of a run, and with
     /// every sandbox setting of a run with commands.
     static let minimumVersion = "2.1.314"
-    private static let versionTimeout = Duration.seconds(5)
     private static let programName = "claude"
 
     let locator: any AgentLocator
     let runner: any ProcessRunner
+    /// How long `claude --version` may take before the run is refused.
+    let versionTimeout: Duration
 
     /// Starts the run; see ``AgentAdapter/runHeadless(_:)``.
     func stream(_ request: AgentHeadlessRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error> {
@@ -106,7 +107,7 @@ struct ClaudeHeadlessRun: Sendable {
             executable: program.path(percentEncoded: false),
             arguments: ["--version"],
             environment: variables,
-            timeout: Self.versionTimeout
+            timeout: versionTimeout
         )
         request.inheritsEnvironment = false
         let output = try? await runner.run(request)

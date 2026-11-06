@@ -6,7 +6,7 @@ import Testing
 @testable import DrakkarState
 
 /// The backlog tools for the agent of Scratch, which works in no project.
-@Suite("Backlog tools in Scratch", .serialized, .timeLimit(.minutes(2)))
+@Suite("Backlog tools in Scratch", .serialized, .hangGuard)
 @MainActor
 struct BacklogToolBrokerScratchTests {
     private struct Fixture {

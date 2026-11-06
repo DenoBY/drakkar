@@ -18,13 +18,13 @@ struct ClipWidthGitTests {
     func commitFiles() async throws {
         let project = try BenchProject(name: "shop")
         defer { project.remove() }
-        try project.fill(commits: 1, local: 0, remote: 0, tags: 0)
+        try await project.fill(commits: 1, local: 0, remote: 0, tags: 0)
         let folder = project.root.appending(path: "src", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for index in 0..<40 {
             try Data("<?php\n".utf8).write(to: folder.appending(path: "Order\(index).php"))
         }
-        try project.run(["add", "src"])
+        try await project.run(["add", "src"])
         let store = CommitStore(
             project: project.store,
             services: GitScreenServices(details: project.git, files: SystemFileReader()),
@@ -50,7 +50,7 @@ struct ClipWidthGitTests {
     func newBranchBases() async throws {
         let project = try BenchProject(name: "shop")
         defer { project.remove() }
-        try project.fill(commits: 3, local: 12, remote: 1, tags: 1)
+        try await project.fill(commits: 3, local: 12, remote: 1, tags: 1)
         let store = NewBranchStore(project: project.store)
         await store.load()
         let (dialog, _) = NewBranchDialog.make(store: store, onCreate: {}, onCancel: {})

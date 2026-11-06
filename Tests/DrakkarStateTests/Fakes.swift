@@ -1064,16 +1064,6 @@ struct Harness {
     }
 }
 
-/// Waits until `condition` holds, for work the stores start in tasks.
-@MainActor
-func eventually(_ condition: () -> Bool) async -> Bool {
-    for _ in 0..<500 {
-        if condition() { return true }
-        try? await Task.sleep(for: .milliseconds(10))
-    }
-    return condition()
-}
-
 extension ProjectStore {
     /// Done in a Workspace settings card that read the settings just now.
     @discardableResult

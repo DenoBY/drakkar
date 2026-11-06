@@ -7,7 +7,7 @@ import Testing
 @testable import DrakkarUI
 
 @MainActor
-@Suite("Rename… and New file…: the title, the field, the line under it and the keys", .timeLimit(.minutes(2)))
+@Suite("Rename… and New file…: the title, the field, the line under it and the keys", .hangGuard)
 struct FileNameDialogTests {
     private struct Shown {
         let bench: BenchProject

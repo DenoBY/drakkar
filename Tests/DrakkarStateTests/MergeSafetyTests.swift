@@ -7,7 +7,7 @@ import Testing
 
 /// Review's Merge on real repositories where someone else's work could be lost: a rebase under a working
 /// agent or over uncommitted files, and main's changes a merge left in the stash.
-@Suite("Merge keeps others' work", .serialized, .timeLimit(.minutes(2)))
+@Suite("Merge keeps others' work", .serialized, .hangGuard)
 @MainActor
 struct MergeSafetyTests {
     private struct Fixture {
@@ -107,7 +107,7 @@ struct MergeSafetyTests {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(repo)
-        #expect(await eventuallyOnDisk { project.notice != nil })
+        #expect(await eventually { project.notice != nil })
         #expect(
             project.notice
                 == .failure(

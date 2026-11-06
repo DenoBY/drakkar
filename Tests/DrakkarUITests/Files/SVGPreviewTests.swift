@@ -12,14 +12,6 @@ struct SVGPreviewTests {
     private let mark =
         #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 40"><rect width="9" height="9"/></svg>"#
 
-    private func eventually(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<250 {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        return condition()
-    }
-
     private struct Opened {
         let project: BenchProject
         let pane: EditorPane

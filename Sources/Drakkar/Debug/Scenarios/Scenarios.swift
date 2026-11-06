@@ -81,6 +81,7 @@ enum Scenarios {
         ("multi-repo-mcp", MultiRepoMCPScenario.scenario),
         ("multi-repo-git", MultiRepoGitScenario.scenario),
         ("multi-repo-workspace", MultiRepoWorkspaceScenario.scenario),
+        ("delete-dialog-icons", DeleteDialogIconsScenario.scenario),
         ("backlog", BacklogScenario.scenario),
         ("backlog-notices", BacklogNoticesScenario.scenario),
         ("mode-rail", ModeRailScenario.scenario),

@@ -1031,9 +1031,10 @@ struct WorktreeManagerTests {
     func setupCancelled() async throws {
         var project = try await project()
         // The child in the background stands for a dev server the shell started. It acts only once told to,
-        // so however long a loaded machine takes to cancel, only a child still alive can write `late`.
+        // so however long a loaded machine takes to cancel, only a child still alive can write `late`. The
+        // sleep outlasts the hang guard: only a cancel that stops the command lets the test finish.
         project.preferences.setupCommand =
-            "(while [ ! -e go ]; do sleep 0.1; done; touch late) & touch started; sleep 60"
+            "(while [ ! -e go ]; do sleep 0.1; done; touch late) & touch started; sleep 3600"
         let (url, layout, preferences) = (project.url, project.layout, project.preferences)
         let reported = Mutex<String?>(nil)
         let report: @Sendable (String) -> Void = { command in reported.withLock { $0 = command } }
@@ -1049,11 +1050,7 @@ struct WorktreeManagerTests {
         let folder = project.layout.workspacesFolder(project: project.url).appending(path: "ws-1")
         let marker = folder.appending(path: "started")
         // Cancelled before the setup runs, the creation itself is cancelled: wait until the command started.
-        for _ in 0..<600 where !FileManager.default.fileExists(atPath: marker.path()) {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        try #require(FileManager.default.fileExists(atPath: marker.path()))
-        let cancelled = ContinuousClock.now
+        try #require(await eventually { FileManager.default.fileExists(atPath: marker.path()) })
         task.cancel()
         let created = try await task.value
         guard case .cancelled = created.setup else {
@@ -1061,7 +1058,6 @@ struct WorktreeManagerTests {
             return
         }
         #expect(created.workspace.name == "ws-1")
-        #expect(ContinuousClock.now - cancelled < .seconds(30))
         #expect(reported.withLock { $0 } == project.preferences.setupCommand)
         #expect(FileManager.default.createFile(atPath: folder.appending(path: "go").path(), contents: nil))
         try await Task.sleep(for: .seconds(3))
@@ -1084,9 +1080,7 @@ struct WorktreeManagerTests {
                 progress: nil
             )
         }
-        for _ in 0..<600 where !runner.started.withLock({ $0 }) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try #require(await eventually { runner.started.withLock { $0 } })
         task.cancel()
         #expect(try await task.value.setup == .cancelled(output: "ready on :3000\n"))
     }

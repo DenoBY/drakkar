@@ -357,7 +357,7 @@ struct LiveClaudeTests {
             #expect(tab.customTitle == child.branch?.split(separator: "/").last.map(String.init))
             #expect(await eventually { tab.agentPane?.command?.command?.contains(" -- ") == true })
             let mark = URL(filePath: DiskWorkspaces.realPath(child.path) + ".setup-ran")
-            #expect(await eventuallyOnDisk { fixture.disk.exists(mark) })
+            #expect(await eventually { fixture.disk.exists(mark) })
             LiveClaude.report("1: tab \(tab.customTitle ?? "?") task \(task.prefix(80))")
         }
 
@@ -383,7 +383,7 @@ struct LiveClaudeTests {
             ) == 200
         )
         await project.refreshGit()
-        #expect(await eventuallyOnDisk { project.notice != nil })
+        #expect(await eventually { project.notice != nil })
         guard case .removedMerged(let title, _, let undo) = project.notice else {
             Issue.record("expected the removal notice, got \(String(describing: project.notice))")
             return
@@ -1230,8 +1230,8 @@ struct LiveClaudeTests {
         LiveClaude.report("11: copy \(copy.path(percentEncoded: false)); events \(events.map { "\($0.name)" })")
         #expect(PathKey.normalized(copy).hasPrefix(PathKey.normalized(URL(filePath: folder)) + "/agent-"))
         #expect(events.contains { $0.name == .subagentStop })
-        #expect(await eventuallyOnDisk { !disk.exists(copy) })
-        #expect(await eventuallyOnDisk { fixture.project.subagentCheckTask == nil })
+        #expect(await eventually { !disk.exists(copy) })
+        #expect(await eventually { fixture.project.subagentCheckTask == nil })
         let listed = try await disk.listedWorktrees(in: disk.repo())
         #expect(!listed.contains { $0.hasPrefix(folder) })
         let branches = try await disk.git("branch", "--list", "drakkar/agent-*", in: disk.repo())
@@ -1347,7 +1347,7 @@ struct LiveClaudeTests {
         LiveClaude.report("22: subagent copy \(copy.path(percentEncoded: false))")
         #expect(PathKey.normalized(copy).hasPrefix(PathKey.normalized(URL(filePath: folder)) + "/agent-"))
         // Drakkar removes the clean copy once its subagent stops: the copy of each project, with git.
-        #expect(await eventuallyOnDisk { !disk.exists(copy) })
+        #expect(await eventually { !disk.exists(copy) })
         let removed = runner.gitStatuses.withLock { results in
             results.filter { $0.command.starts(with: ["worktree", "remove"]) && $0.status == 0 }.compactMap(
                 \.command.last

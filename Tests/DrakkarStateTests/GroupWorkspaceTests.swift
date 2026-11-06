@@ -349,7 +349,8 @@ struct GroupWorkspaceTests {
         let (disk, root) = try await plainRoot()
         let api = try #require(root.members.first { $0.project.name == "api" })
         let web = try #require(root.members.first { $0.project.name == "web" })
-        api.updatePreferences { $0.setupCommand = "echo started; sleep 20" }
+        // The sleep outlasts the hang guard: only a stop that ends it lets the test finish.
+        api.updatePreferences { $0.setupCommand = "echo started; sleep 3600" }
         web.updatePreferences { $0.setupCommand = "echo ran > ran.txt" }
         var asked = request(disk, ["api", "web"], in: "ivroshe")
         asked.agent = .claude
@@ -363,13 +364,10 @@ struct GroupWorkspaceTests {
         #expect(await eventually { api.runningSetup(at: apiWorktree) != nil })
         let model = try groupModel(in: root)
         // The row offers Stop setup: its × and the menu item.
-        #expect(root.runningSetup(at: model.path) == "echo started; sleep 20")
+        #expect(root.runningSetup(at: model.path) == "echo started; sleep 3600")
 
-        let clock = ContinuousClock()
-        let stopped = clock.now
         await root.stopSetup(at: model.path)
         await creation.value
-        #expect(clock.now - stopped < .seconds(10))
 
         #expect(!disk.exists(webWorktree.appending(path: "ran.txt")))
         #expect(root.runningSetup(at: model.path) == nil)
@@ -552,14 +550,14 @@ struct GroupWorkspaceTests {
         #expect(await eventually { watcher.watched.contains(folder.path(percentEncoded: false)) })
 
         // The refreshes the creation asked for are over: from here only an event reads the worktree again.
-        #expect(await eventuallyOnDisk { ([root] + root.members).allSatisfy { $0.refreshTask == nil } })
+        #expect(await eventually { ([root] + root.members).allSatisfy { $0.refreshTask == nil } })
         try disk.write("shared.txt", "one\ntwo\n", in: api.path)
         try await Task.sleep(for: .milliseconds(500))
         #expect(api.uncommittedCount == 0)
         let file = api.path.appending(path: "shared.txt").path(percentEncoded: false)
         watcher.send([FileEvent(path: file, flags: .modified)], under: folder)
 
-        #expect(await eventuallyOnDisk { api.uncommittedCount == 1 })
+        #expect(await eventually { api.uncommittedCount == 1 })
     }
 
     @Test("An Add whose workspace went meanwhile keeps no record of it: the new worktree is an ordinary one")

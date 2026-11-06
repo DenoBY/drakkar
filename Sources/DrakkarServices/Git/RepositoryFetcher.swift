@@ -20,6 +20,8 @@ package actor RepositoryFetcher {
     private let now: @Sendable () -> ContinuousClock.Instant
     private var running: [URL: Task<Result<FetchOutcome, any Error>, Never>] = [:]
     private var finished: [URL: ContinuousClock.Instant] = [:]
+    /// Callers waiting for the running fetch of each repository, the one that started it included.
+    private(set) var callers: [URL: Int] = [:]
 
     /// Creates a fetcher that runs `git fetch` through `git`; tests pass their own clock as `now`.
     package init(git: any GitClient, now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }) {
@@ -38,7 +40,7 @@ package actor RepositoryFetcher {
     {
         let key = repository.standardizedFileURL
         if let task = running[key] {
-            return try await task.value.get()
+            return try await wait(for: task, of: key).get()
         }
         if let minimumAge, let last = finished[key], now() - last < minimumAge { return .skipped }
         let git = self.git
@@ -55,10 +57,19 @@ package actor RepositoryFetcher {
             return .success(outcome)
         }
         running[key] = task
-        let result = await task.value
+        let result = await wait(for: task, of: key)
         running[key] = nil
         finished[key] = now()
         return try result.get()
+    }
+
+    private func wait(
+        for task: Task<Result<FetchOutcome, any Error>, Never>,
+        of key: URL
+    ) async -> Result<FetchOutcome, any Error> {
+        callers[key, default: 0] += 1
+        defer { callers[key, default: 1] -= 1 }
+        return await task.value
     }
 
     /// The commit of every branch, remote branch and tag, by full name.

@@ -179,8 +179,9 @@ package final class PathIconView: NSView {
 
     override package func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        // From the top-left corner, not centred: a dialog row gives the icon a column wider than it is.
+        // Centred: a dialog row gives the icon a column wider than it is.
         let scale = min(bounds.width, bounds.height) / 24
+        context.translateBy(x: (bounds.width - 24 * scale) / 2, y: (bounds.height - 24 * scale) / 2)
         context.scaleBy(x: scale, y: scale)
         context.addPath(path)
         context.setStrokeColor(color.nsColor.cgColor)

@@ -5,7 +5,7 @@ import Testing
 @testable import DrakkarServices
 
 /// `POST /reports`: the agent's `Stop` hook waits there for reports of the workspaces it created.
-@Suite("Workspace reports route", .timeLimit(.minutes(1)))
+@Suite("Workspace reports route", .hangGuard)
 struct WorkspaceReportsRouteTests {
     /// A provider that holds its waits until ``release()`` and counts those cancelled.
     private final class HeldReports: Sendable {

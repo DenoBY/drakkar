@@ -34,7 +34,7 @@ private final class KeptNotes: ReviewNotesStore {
 }
 
 @MainActor
-@Suite("Review notes kept between launches and on their code", .timeLimit(.minutes(2)))
+@Suite("Review notes kept between launches and on their code", .hangGuard)
 struct ReviewSavedNotesTests {
     private static var repository: ReviewRepository {
         var repository = ReviewRepository()

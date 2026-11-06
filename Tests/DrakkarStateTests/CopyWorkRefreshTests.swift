@@ -228,11 +228,7 @@ struct CopyWorkRefreshTests {
         let fixture = try await fixture()
         try FileManager.default.removeItem(at: fixture.copyPath)
         await fixture.project.refresh(after: .unchanged)
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !fixture.project.agentWorktrees(of: fixture.project.main).isEmpty, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        #expect(fixture.project.agentWorktrees(of: fixture.project.main).isEmpty)
+        #expect(await eventually { fixture.project.agentWorktrees(of: fixture.project.main).isEmpty })
     }
 
     // MARK: - Helpers

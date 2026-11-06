@@ -103,8 +103,11 @@ struct TranscriptDocumentTests {
         let fresh = await TranscriptDocument.find("OUT", in: document.searchLines)
         document.setMatches(fresh, for: "OUT", generation: document.linesGeneration)
         #expect(document.matches.count == 11)
-        let cancelled = Task.detached { await TranscriptDocument.find("OUT", in: lines) }
-        cancelled.cancel()
+        // Cancelled inside the task: one cancelled from here can finish its search before the cancel lands.
+        let cancelled = Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await TranscriptDocument.find("OUT", in: lines)
+        }
         #expect(await cancelled.value.isEmpty)
     }
 

@@ -45,7 +45,7 @@ struct CheckoutListTests {
 
     private func show() async throws -> Shown {
         let project = try BenchProject(name: "shop")
-        try project.fill(commits: 12, local: 3, remote: 2, tags: 2)
+        try await project.fill(commits: 12, local: 3, remote: 2, tags: 2)
         let store = CheckoutStore(project: project.store, details: project.git)
         await store.load()
         try #require(store.error == nil)

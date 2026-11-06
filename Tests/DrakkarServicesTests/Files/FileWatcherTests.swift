@@ -3,7 +3,7 @@ import Testing
 
 @testable import DrakkarServices
 
-@Suite("SystemFileWatcher", .timeLimit(.minutes(1)))
+@Suite("SystemFileWatcher", .hangGuard)
 struct FileWatcherTests {
     let watcher = SystemFileWatcher()
 
@@ -11,33 +11,6 @@ struct FileWatcherTests {
         let folder = FileManager.default.temporaryDirectory.appending(path: "drakkar-fs-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder
-    }
-
-    /// Returns the first element of `sequence` matching `predicate`, `nil` after `limit`.
-    private func first<S: AsyncSequence & Sendable>(
-        in sequence: S,
-        within limit: Duration,
-        where predicate: @escaping @Sendable (S.Element) -> Bool
-    ) async -> S.Element? where S.Element: Sendable {
-        await withTaskGroup(of: S.Element?.self) { group in
-            group.addTask {
-                do {
-                    for try await element in sequence where predicate(element) {
-                        return element
-                    }
-                } catch {
-                    return nil
-                }
-                return nil
-            }
-            group.addTask {
-                try? await Task.sleep(for: limit)
-                return nil
-            }
-            let result = await group.next() ?? nil
-            group.cancelAll()
-            return result
-        }
     }
 
     @Test("Reports a file created inside the watched tree")
@@ -51,14 +24,14 @@ struct FileWatcherTests {
         let writer = Task {
             // FSEvents starts delivering a moment after the stream is created, later on a loaded machine:
             // a fresh file every 300 ms until one is seen.
-            for index in 0..<30 {
+            for index in 0... {
                 try await Task.sleep(for: .milliseconds(300))
                 try Data("x".utf8).write(
                     to: folder.appending(path: "sub/new-\(index).txt", directoryHint: .notDirectory).creatingFolder()
                 )
             }
         }
-        let batch = await first(in: changes, within: .seconds(10)) { batch in batch.contains(where: isNewFile) }
+        let batch = await eventually(first: changes) { batch in batch.contains(where: isNewFile) ? batch : nil }
         writer.cancel()
         // Under load FSEvents may report the path without the item flags (0, not `.created`). The stores
         // need only the path and whether it is a folder, so that is what the watcher must deliver.

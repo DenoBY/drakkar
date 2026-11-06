@@ -96,7 +96,7 @@ struct AgentCopyFilesTests {
         let fixture = try await fixture()
         #expect(read("vendor/lib/a.php", in: fixture.workspace.path) == "lib\n")
         let ranIn = { (self.read("setup-runs.txt", in: fixture.disk.base) ?? "").split(separator: "\n") }
-        #expect(await eventuallyOnDisk { ranIn().count == 1 })
+        #expect(await eventually { ranIn().count == 1 })
         let agentID = try #require(fixture.tab.orderedPanes.first).agentID
 
         let copy = try await runCreateHook(fixture, agentID: agentID, name: "agent-a1234567")

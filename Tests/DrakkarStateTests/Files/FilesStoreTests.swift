@@ -744,6 +744,8 @@ struct FilesStoreTests {
     @Test("Saving… shows only when a write runs longer than half a second")
     func savingAfterDelay() async {
         let (store, _, document) = await openLoaded("a.py", "base\n")
+        // A quick write is quick only against the delay: a loaded run can take half a second for it.
+        store.savingIndicatorDelay = .seconds(600)
         store.edited(document, text: "quick\n")
         let quick = Task { await store.save(document) }
         var states: Set<EditorDocument.SaveState> = []
@@ -754,13 +756,14 @@ struct FilesStoreTests {
         await quick.value
         #expect(!states.contains(.saving))
 
-        // The disk answers only when told: Saving… must come, and not before half a second.
+        // The disk answers only when told: Saving… must come, and not before the delay.
+        store.savingIndicatorDelay = .milliseconds(500)
         files.writesHeld.withLock { $0 = true }
         store.edited(document, text: "slow\n")
         let started = ContinuousClock.now
         let slow = Task { await store.save(document) }
         #expect(await eventually { document.saveState == .saving })
-        #expect(ContinuousClock.now - started >= FilesStore.savingIndicatorDelay)
+        #expect(ContinuousClock.now - started >= store.savingIndicatorDelay)
         files.writesHeld.withLock { $0 = false }
         await slow.value
         #expect(document.saveState == .saved)

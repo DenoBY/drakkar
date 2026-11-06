@@ -65,27 +65,12 @@ private struct Sandbox {
     }
 }
 
-/// Waits for the first event that passes `match`, failing after a deadline.
+/// Waits for the first event that passes `match`.
 private func waitFor<T: Sendable>(
     _ events: AsyncStream<LanguageServerEvent>,
-    timeout: Duration = .seconds(10),
     _ match: @escaping @Sendable (LanguageServerEvent) -> T?
 ) async throws -> T {
-    try await withThrowingTaskGroup(of: T?.self) { group in
-        group.addTask {
-            for await event in events {
-                if let found = match(event) { return found }
-            }
-            return nil
-        }
-        group.addTask {
-            try await Task.sleep(for: timeout)
-            return nil
-        }
-        let first = try await group.next() ?? nil
-        group.cancelAll()
-        return try #require(first, "no matching language server event")
-    }
+    try #require(await eventually(first: events, match), "no matching language server event")
 }
 
 /// Waits for the first diagnostic with exactly these words.
@@ -461,11 +446,7 @@ struct LanguageServerLifecycleTests {
         }
         #expect(failed == session.serial)
         let pid = try #require(Int32(String(contentsOf: pidFile, encoding: .utf8)))
-        let deadline = ContinuousClock.now + .seconds(10)
-        while kill(pid, 0) == 0, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        #expect(kill(pid, 0) != 0)
+        #expect(await eventually { kill(pid, 0) != 0 })
         #expect(await !session.isAlive())
         await pool.stopAll()
     }
@@ -480,9 +461,8 @@ struct LanguageServerLifecycleTests {
         // Several times a pipe buffer, so writes to the server block.
         try await session.synchronize(path: file, text: String(repeating: "x", count: 300_000) + "\n")
         try await session.synchronize(path: file, text: String(repeating: "y", count: 300_000) + "\n")
-        let elapsed = await ContinuousClock().measure { await pool.stopAll() }
-        // Waiting on the blocked writes would never return; the bound only allows for a loaded machine.
-        #expect(elapsed < .seconds(10))
+        // Waiting on the blocked writes would never return: the hang guard fails such a stop.
+        await pool.stopAll()
         #expect(await session.isAlive() == false)
     }
 

@@ -19,9 +19,9 @@ private struct BellFixture {
 
     var center: NoticeCenter { app.noticeCenter }
 
-    init(git: Bool = false) throws {
+    init(git: Bool = false) async throws {
         bench = try BenchProject(name: "drakkar")
-        if git { try bench.fill(commits: 1, local: 1, remote: 0, tags: 0) }
+        if git { try await bench.fill(commits: 1, local: 1, remote: 0, tags: 0) }
         app = AppStore(services: bench.store.services)
         bench.store.app = app
         model = WindowModel()
@@ -69,7 +69,7 @@ private struct BellFixture {
 struct NotificationsBellTests {
     @Test("Without a branch the bell keeps its place: a 28-point square 8 from the right edge, the tabs 12 before it")
     func layoutWithoutBranch() async throws {
-        let fixture = try BellFixture()
+        let fixture = try await BellFixture()
         defer { fixture.remove() }
         await fixture.settle()
         let bell = try #require(fixture.bell)
@@ -86,7 +86,7 @@ struct NotificationsBellTests {
 
     @Test("Missed notices turn the bell orange with their count; it grows leftwards, its right edge stays")
     func missedCount() async throws {
-        let fixture = try BellFixture()
+        let fixture = try await BellFixture()
         defer { fixture.remove() }
         fixture.postMissed("Build finished")
         fixture.postMissed("Tests failed")
@@ -108,7 +108,7 @@ struct NotificationsBellTests {
 
     @Test("An unsolved problem turns the bell and its count red and names itself in the tooltip until it is solved")
     func problemIsRed() async throws {
-        let fixture = try BellFixture()
+        let fixture = try await BellFixture()
         defer { fixture.remove() }
         fixture.postMissed("Build finished")
         fixture.app.isHookServerDown = true
@@ -133,7 +133,7 @@ struct NotificationsBellTests {
 
     @Test("The history opens under the bell, pinned problem first, then groups by project, and closes on Esc")
     func historyPopover() async throws {
-        let fixture = try BellFixture()
+        let fixture = try await BellFixture()
         defer { fixture.remove() }
         fixture.postMissed("Build finished")
         fixture.center.post(.welcome("Welcome back"), category: .app, in: nil)
@@ -169,7 +169,7 @@ struct NotificationsBellTests {
 
     @Test("An empty history says so and what comes into it")
     func emptyHistory() async throws {
-        let fixture = try BellFixture()
+        let fixture = try await BellFixture()
         defer { fixture.remove() }
         await fixture.settle()
         fixture.titleBar.showNotifications()
@@ -202,7 +202,7 @@ struct NotificationsBellTests {
 struct TitleBarLiveButtonsTests {
     @Test("Another button takes the pointer and opens its own menu at one click; its own button closes the menu")
     func switchMenus() async throws {
-        let fixture = try BellFixture(git: true)
+        let fixture = try await BellFixture(git: true)
         defer { fixture.remove() }
         await fixture.settle()
         let bell = try #require(fixture.bell)
@@ -213,7 +213,7 @@ struct TitleBarLiveButtonsTests {
         func historyShown() -> Bool { host.subviews.contains { $0 is NoticeHistoryMenu } }
 
         try fixture.click(on: branch)
-        #expect(await Self.eventually { branchMenuShown() })
+        #expect(await eventually { branchMenuShown() })
         #expect(branch.isOn)
         #expect(try fixture.hit(on: bell) === bell)
         let catcher = try #require(host.subviews.compactMap { $0 as? ClickCatcher }.last)
@@ -228,7 +228,7 @@ struct TitleBarLiveButtonsTests {
 
         #expect(try fixture.hit(on: branch) === branch)
         try fixture.click(on: branch)
-        #expect(await Self.eventually { branchMenuShown() })
+        #expect(await eventually { branchMenuShown() })
         #expect(!historyShown())
         #expect(!bell.isOn)
         #expect(branch.isOn)
@@ -243,7 +243,7 @@ struct TitleBarLiveButtonsTests {
 
     @Test("A click anywhere else closes the menu; under a dialog the buttons take neither the pointer nor clicks")
     func elsewhereAndDialogs() async throws {
-        let fixture = try BellFixture()
+        let fixture = try await BellFixture()
         defer { fixture.remove() }
         await fixture.settle()
         let bell = try #require(fixture.bell)
@@ -264,11 +264,6 @@ struct TitleBarLiveButtonsTests {
         #expect(!bell.isOn)
         #expect(dialog.superview === host)
     }
-
-    private static func eventually(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<300 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
-        return condition()
-    }
 }
 
 @MainActor
@@ -276,7 +271,7 @@ struct TitleBarLiveButtonsTests {
 struct NoticeHistoryRowsTests {
     @Test("A long history opens at its top, with a line between the rows of a group and none under a header")
     func longHistoryOpensAtTheTop() async throws {
-        let fixture = try BellFixture()
+        let fixture = try await BellFixture()
         defer { fixture.remove() }
         for number in 0..<30 { fixture.postMissed("Build \(number)") }
         await fixture.settle()
@@ -301,7 +296,7 @@ struct NoticeHistoryRowsTests {
 
     @Test("The same row twice in a row shows as one with ×2, its time the newest and its ring from either")
     func repeatsFold() async throws {
-        let fixture = try BellFixture()
+        let fixture = try await BellFixture()
         defer { fixture.remove() }
         let source = fixture.tabSource()
         fixture.postFinished(from: source)
@@ -320,7 +315,7 @@ struct NoticeHistoryRowsTests {
 
     @Test("A row with Undo stays a row of its own, however alike")
     func undoDoesNotFold() async throws {
-        let fixture = try BellFixture()
+        let fixture = try await BellFixture()
         defer { fixture.remove() }
         let task = BacklogTask(number: 7, title: "Show the count", createdAt: Date())
         let deleted = NoticeContent.tasksDeleted([BacklogNotice.Item(task: task, index: 0)])
@@ -337,7 +332,7 @@ struct NoticeHistoryRowsTests {
 
     @Test("A merge and the removal of its workspace show as one row, with the removal's time and Undo")
     func mergeTakenIn() async throws {
-        let fixture = try BellFixture()
+        let fixture = try await BellFixture()
         defer { fixture.remove() }
         let batch = UUID()
         fixture.app.trash.keep([fixture.trashed(batch: batch)], batch: batch)
@@ -356,7 +351,7 @@ struct NoticeHistoryRowsTests {
 
     @Test("A merge of another workspace or target stays its own row beside a removal")
     func otherMergeStays() async throws {
-        let fixture = try BellFixture()
+        let fixture = try await BellFixture()
         defer { fixture.remove() }
         fixture.postMerge("login", into: "develop")
         fixture.postMerge("signup", into: "main")
@@ -370,7 +365,7 @@ struct NoticeHistoryRowsTests {
 
     @Test("A failed removal stays its own row beside the merge")
     func notRemovedStays() async throws {
-        let fixture = try BellFixture()
+        let fixture = try await BellFixture()
         defer { fixture.remove() }
         fixture.postMerge("login", into: "main")
         let failure = ProjectNotice.failure(

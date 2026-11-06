@@ -4,7 +4,7 @@ import Testing
 @testable import DrakkarUI
 
 @MainActor
-@Suite("Where the Scratch window opens", .timeLimit(.minutes(2)))
+@Suite("Where the Scratch window opens")
 struct ScratchWindowFrameTests {
     private let laptop = NSRect(x: 0, y: 0, width: 1512, height: 944)
     private let external = NSRect(x: 1512, y: -200, width: 2560, height: 1415)

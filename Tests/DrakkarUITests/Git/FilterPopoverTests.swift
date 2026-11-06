@@ -8,7 +8,7 @@ import Testing
 /// The popovers under the Git log's filter chips: the search, clicks and VoiceOver presses on their drawn
 /// rows, the checks of the Paths filter and the range of the Date filter.
 @MainActor
-@Suite("Git log filter popovers", .timeLimit(.minutes(2)))
+@Suite("Git log filter popovers", .hangGuard)
 struct FilterPopoverTests {
     /// What the popover's choices change, as the Git log's filters would.
     private final class Choices {
@@ -217,14 +217,6 @@ struct FilterPopoverTests {
         shown.settle()
         try #require(shown.isOpen)
         return shown
-    }
-
-    private func eventually(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<500 {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
     }
 
     @Test("Group labels read as text and dividers not at all; each branch is a button reading its note")

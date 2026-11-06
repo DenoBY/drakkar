@@ -7,7 +7,7 @@ import Testing
 
 /// The tasks' links and sessions in main, on fake git.
 @MainActor
-@Suite("Backlog links", .timeLimit(.minutes(2)))
+@Suite("Backlog links", .hangGuard)
 struct BacklogLinksTests {
     private static let title = "Git log keeps the old branch after checkout in a workspace"
 

@@ -22,7 +22,7 @@ private actor Gate {
     }
 }
 
-@Suite("Hook server flow checks", .timeLimit(.minutes(1)))
+@Suite("Hook server flow checks", .hangGuard)
 struct FlowCheckServerTests {
     private let body = Data(#"{"hook_event_name":"Stop","session_id":"s-1","stop_hook_active":false}"#.utf8)
     private let decision = Data(#"{"decision":"block","reason":"Tests fail."}"#.utf8)
@@ -39,15 +39,6 @@ struct FlowCheckServerTests {
         configuration.timeoutIntervalForRequest = 30
         let (data, response) = try await URLSession(configuration: configuration).data(for: request)
         return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
-    }
-
-    private func waitUntil(_ condition: @Sendable () -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(20)
-        while ContinuousClock.now < deadline {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
     }
 
     @Test("A check slower than the request timeout still gets its decision back; no hook event comes out")
@@ -100,9 +91,9 @@ struct FlowCheckServerTests {
         let url = endpoint.flowURL(line: "tests", check: "c0ffee", limit: .seconds(60))
         let first = Task { try await post(url, token: "t0k") }
         let second = Task { try await post(url, token: "t0k") }
-        #expect(await waitUntil { server.openLongRequests == 2 })
+        #expect(await eventually { server.openLongRequests == 2 })
         // Both moved out of the general pool once their heads were read.
-        #expect(await waitUntil { server.openConnections == 0 })
+        #expect(await eventually { server.openConnections == 0 })
 
         #expect(try await post(url, token: "t0k").0 == 503)
         for _ in 0..<6 {
@@ -112,7 +103,7 @@ struct FlowCheckServerTests {
         await gate.release()
         #expect(try await first.value.0 == 200)
         #expect(try await second.value.0 == 200)
-        #expect(await waitUntil { server.openLongRequests == 0 })
+        #expect(await eventually { server.openLongRequests == 0 })
         await server.stop()
     }
 
@@ -127,8 +118,8 @@ struct FlowCheckServerTests {
         }
         let copyURL = endpoint.url.deletingLastPathComponent().appending(path: "copy")
         let copy = Task { try await post(copyURL, token: "t0k", body: Data(#"{"copy":"/tmp/agent-a1"}"#.utf8)) }
-        #expect(await waitUntil { server.openLongRequests == 1 })
-        #expect(await waitUntil { server.openConnections == 0 })
+        #expect(await eventually { server.openLongRequests == 1 })
+        #expect(await eventually { server.openConnections == 0 })
 
         let check = endpoint.flowURL(line: "tests", check: "c0ffee", limit: .seconds(1))
         #expect(try await post(check, token: "t0k").0 == 503)
@@ -136,7 +127,7 @@ struct FlowCheckServerTests {
 
         await gate.release()
         #expect(try await copy.value == (200, Data()))
-        #expect(await waitUntil { server.openLongRequests == 0 })
+        #expect(await eventually { server.openLongRequests == 0 })
         await server.stop()
     }
 

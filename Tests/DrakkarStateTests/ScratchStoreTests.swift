@@ -7,7 +7,7 @@ import Testing
 
 /// The agent of the Scratch window: its starts, sessions, states and notices, outside every project.
 @MainActor
-@Suite("Scratch store", .timeLimit(.minutes(2)))
+@Suite("Scratch store", .hangGuard)
 struct ScratchStoreTests {
     private static let support = URL(filePath: "/support/", directoryHint: .isDirectory)
     private static let defaultFolder = support.appending(path: "scratch", directoryHint: .isDirectory)

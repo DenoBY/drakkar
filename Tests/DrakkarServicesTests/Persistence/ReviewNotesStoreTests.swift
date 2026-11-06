@@ -99,11 +99,12 @@ struct ReviewNotesStoreTests {
         let kept = Self.copyNotes()
         disk.store().keep([disk.workspace: kept], project: disk.project)
         var read: [String: CopyReviewNotes] = [:]
-        let deadline = ContinuousClock.now + .seconds(20)
-        while read.isEmpty, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-            read = await disk.store().load(project: disk.project)
-        }
+        #expect(
+            await eventually {
+                read = await disk.store().load(project: disk.project)
+                return !read.isEmpty
+            }
+        )
         #expect(read == [disk.workspace: kept])
     }
 

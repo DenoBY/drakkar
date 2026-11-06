@@ -7,7 +7,7 @@ import Testing
 
 /// The outcomes Review and projects keep in their slots, read as results and shown by the notice center, on
 /// real repositories.
-@Suite("Notice slots", .serialized, .timeLimit(.minutes(2)))
+@Suite("Notice slots", .serialized, .hangGuard)
 @MainActor
 struct NoticeSlotTests {
     /// The token of the fake hook server: what this Drakkar's agents carry.

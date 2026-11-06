@@ -88,7 +88,7 @@ private nonisolated func hearsEverything(_ session: FakeSession) {
 }
 
 @MainActor
-@Suite("Rename in the Files tree", .timeLimit(.minutes(2)))
+@Suite("Rename in the Files tree", .hangGuard)
 struct FileRenameTests {
     let harness = Harness()
     let files = FakeProjectFiles()

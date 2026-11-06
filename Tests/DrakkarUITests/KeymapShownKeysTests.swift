@@ -20,7 +20,7 @@ struct KeymapShownKeysTests {
     func commitFollowsKeymap() async throws {
         let bench = try BenchProject(name: "keymap")
         defer { bench.remove() }
-        try bench.run(["init", "-q", "-b", "main"])
+        try await bench.run(["init", "-q", "-b", "main"])
         let project = bench.store
         let app = AppStore(services: project.services)
         project.app = app
@@ -39,7 +39,7 @@ struct KeymapShownKeysTests {
         settings.keymap = Keymap.assigning(Shortcut("⌥⌘J"), to: commit, in: settings.keymap)
         await app.saveSettings(settings)
 
-        #expect(await Self.eventually { link.toolTip == "Commit… (⌥⌘J)" })
+        #expect(await eventually { link.toolTip == "Commit… (⌥⌘J)" })
         #expect(Self.commitKey(of: project) == "⌥⌘J")
     }
 
@@ -59,14 +59,5 @@ struct KeymapShownKeysTests {
     private static func button(_ title: String, in view: NSView) -> ChromeButton? {
         if let button = view as? ChromeButton, button.title == title { return button }
         return view.subviews.lazy.compactMap { button(title, in: $0) }.first
-    }
-
-    /// Waits until `condition` holds: an observation loop renders again on a later turn.
-    private static func eventually(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<500 {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
     }
 }

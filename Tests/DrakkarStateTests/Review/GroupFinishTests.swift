@@ -142,7 +142,7 @@ struct GroupFinishTests {
         await refresh(setup.root)
         setup.review.review(setup.model)
         #expect(
-            await eventuallyOnDisk { !setup.review.isLoading && setup.review.projectsWithCommits.count == 2 },
+            await eventually { !setup.review.isLoading && setup.review.projectsWithCommits.count == 2 },
             "\(setup.review.projects.map(\.project.name)) \(String(describing: setup.review.loadError))"
         )
         #expect(setup.review.groupMergeBlock(of: setup.model) == .merged)
