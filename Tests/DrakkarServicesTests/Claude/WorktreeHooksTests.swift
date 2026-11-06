@@ -814,7 +814,8 @@ struct WorktreeHooksTests {
         let text = try String(contentsOfFile: script, encoding: .utf8)
         let deadline = "-m \(WorktreeHooks.copyTimeout) "
         #expect(text.contains(deadline))
-        try text.replacingOccurrences(of: deadline, with: "-m 3600 ").write(toFile: script, atomically: true, encoding: .utf8)
+        try text.replacingOccurrences(of: deadline, with: "-m 3600 ")
+            .write(toFile: script, atomically: true, encoding: .utf8)
         let server = LocalHookServer(token: "t0k", timing: HookServerTiming(copyDeadline: .seconds(1)))
         let endpoint = try await server.start()
         let stopped = Mutex(false)
