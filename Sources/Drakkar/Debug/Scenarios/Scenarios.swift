@@ -164,6 +164,7 @@ enum Scenarios {
         "Sources/DrakkarState/Tabs/",
         "Sources/DrakkarState/Project/ProjectStore+Tabs.swift",
         "Sources/DrakkarUI/Tabs/PaneView.swift",
+        "Sources/DrakkarUI/Tabs/ExitStrip.swift",
         "Sources/DrakkarUI/Tabs/TabContentView.swift",
         "Sources/DrakkarUI/Panes/SplitView.swift",
         "Sources/DrakkarUI/Panes/PaneNavigation.swift",
