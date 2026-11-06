@@ -13,52 +13,21 @@ enum MergeIcon {
     static let viewBox: CGFloat = 14
 }
 
-/// A stroked icon on an 18-point square: in its hover colour and on a selected-surface square while hovered; `×` of
-/// a joined conflict on the result's band only changes colour.
-final class IconButton: PressControl {
-    /// The icon's colour at rest.
-    private let idle: RGBA
-    private let icon: CGPath
-    private let fillsOnHover: Bool
-
-    init(
-        _ icon: String,
-        idle: RGBA = Theme.Color.textBody,
-        fillsOnHover: Bool = true
-    ) {
-        self.icon = SVGPath.path(icon)
-        self.idle = idle
-        self.fillsOnHover = fillsOnHover
-        super.init(frame: .zero)
+extension PathButton {
+    /// A button of the Merge… rows: a ``MergeIcon`` on an 18-point square, in the primary colour and on a
+    /// selected-surface square while hovered; `×` of a joined conflict on the result's band only changes colour.
+    static func mergeRow(_ icon: String, color: RGBA = Theme.Color.textBody, fillsOnHover: Bool = true) -> PathButton {
+        let look = Look(
+            viewBox: MergeIcon.viewBox,
+            stroke: .points(MergeEditorMetrics.rowIconStroke),
+            fill: fillsOnHover ? .whileHovered : .never,
+            fillRadius: CGFloat(DesignTokens.Radius.xs),
+            hoverColor: Theme.Color.textPrimary
+        )
+        let button = PathButton(path: icon, iconSize: MergeEditorMetrics.rowIcon, look: look)
+        button.color = color
+        return button
     }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        if hovering, fillsOnHover {
-            Theme.Color.surfaceSelected.nsColor.setFill()
-            let radius = CGFloat(DesignTokens.Radius.xs)
-            NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
-        }
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let size = MergeEditorMetrics.rowIcon
-        let scale = size / MergeIcon.viewBox
-        context.saveGState()
-        context.translateBy(x: (bounds.width - size) / 2, y: (bounds.height - size) / 2)
-        context.scaleBy(x: scale, y: scale)
-        context.addPath(icon)
-        context.setStrokeColor((hovering ? Theme.Color.textPrimary : idle).nsColor.cgColor)
-        context.setLineWidth(MergeEditorMetrics.rowIconStroke / scale)
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        context.strokePath()
-        context.restoreGState()
-    }
-
-    override func accessibilityLabel() -> String? { toolTip }
 }
 
 /// The controls riding on one column's rows, as tall and wide as the canvas; a click between them goes on to the rows

@@ -656,7 +656,7 @@ private final class MergeEditorCanvas: FlippedView {
     private var gutterRows: [GutterRow] = []
     /// `×` at the right of the result's column on the first row of each conflict Resolve simple joined, its top
     /// in the result's rows.
-    private var undoButtons: [(button: IconButton, top: CGFloat)] = []
+    private var undoButtons: [(button: PathButton, top: CGFloat)] = []
     private var strips: [PlacedStrip] = []
     /// How far down the canvas each column's rows are drawn from where its own layout puts them: the axis's offset
     /// less the column's own; 0 for every column while nothing is scrolled.
@@ -696,10 +696,10 @@ private final class MergeEditorCanvas: FlippedView {
     private struct GutterRow {
         var leftTop: CGFloat
         var rightTop: CGFloat
-        var left: [IconButton]
-        var right: [IconButton]
+        var left: [PathButton]
+        var right: [PathButton]
 
-        func buttons(_ side: MergeEditorModel.Side) -> [IconButton] {
+        func buttons(_ side: MergeEditorModel.Side) -> [PathButton] {
             side == .left ? left : right
         }
 
@@ -1113,7 +1113,7 @@ private final class MergeEditorCanvas: FlippedView {
             guard let index = band.kind.change else { continue }
             gutterRows.append(gutterRow(for: index, leftTop: left[place].lowerBound, rightTop: right[place].lowerBound))
             guard model.changes[index].isMerged else { continue }
-            let undo = IconButton(MergeIcon.ignore, idle: Theme.Color.textMuted, fillsOnHover: false)
+            let undo = PathButton.mergeRow(MergeIcon.ignore, color: Theme.Color.textMuted, fillsOnHover: false)
             undo.toolTip = "Undo Resolve simple"
             undo.onPress = { [weak self] in self?.onUndoMerge?(index) }
             controls[.result]?.addSubview(undo)
@@ -1134,8 +1134,8 @@ private final class MergeEditorCanvas: FlippedView {
     /// conflict waits on appends instead of `»` or `«`.
     private func gutterRow(for index: Int, leftTop: CGFloat, rightTop: CGFloat) -> GutterRow {
         let change = model.changes[index]
-        func buttons(_ side: MergeEditorModel.Side) -> [IconButton] {
-            var result: [IconButton] = []
+        func buttons(_ side: MergeEditorModel.Side) -> [PathButton] {
+            var result: [PathButton] = []
             if change.canTake(side) {
                 let appends = change.takeAppends(side)
                 let icon =
@@ -1143,13 +1143,13 @@ private final class MergeEditorCanvas: FlippedView {
                     case .left: appends ? MergeIcon.appendLeft : MergeIcon.takeLeft
                     case .right: appends ? MergeIcon.appendRight : MergeIcon.takeRight
                     }
-                let take = IconButton(icon)
+                let take = PathButton.mergeRow(icon)
                 take.toolTip = appends ? "Append to Result" : "Accept into Result"
                 take.onPress = { [weak self] in self?.onTake?(side, index) }
                 result.append(take)
             }
             if change.canIgnore(side) {
-                let ignore = IconButton(MergeIcon.ignore)
+                let ignore = PathButton.mergeRow(MergeIcon.ignore)
                 ignore.toolTip = "Ignore"
                 ignore.onPress = { [weak self] in self?.onIgnore?(side, index) }
                 result.append(ignore)

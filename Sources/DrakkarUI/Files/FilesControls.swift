@@ -12,23 +12,53 @@ enum FilesIcon {
     static let alert = "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v6M12 16.5v.5"
 }
 
-/// A small square button that strokes an SVG path, filled while hovered or pressed.
+/// A small square button that strokes an SVG path, by default filled while hovered or pressed.
 final class PathButton: NSControl {
+    /// How the button draws besides its path and size; the default fits a path on 24 points.
+    struct Look {
+        /// When the rounded square behind the path is filled.
+        enum Fill {
+            case whileHoveredOrPressed
+            case whileHovered
+            case never
+        }
+
+        /// How thick the path is stroked.
+        enum Stroke {
+            /// In the path's own units, scaled with it.
+            case viewBox(CGFloat)
+            /// In points, whatever the scale.
+            case points(CGFloat)
+        }
+
+        /// The side of the square the path is drawn on.
+        var viewBox: CGFloat = 24
+        var stroke = Stroke.viewBox(2)
+        var fill = Fill.whileHoveredOrPressed
+        var fillRadius = CGFloat(DesignTokens.Radius.sm)
+        /// The path's colour under the mouse; `nil` keeps ``PathButton/color``.
+        var hoverColor: RGBA?
+    }
+
     var onPress: (() -> Void)?
     var color: RGBA = Theme.Color.textBody {
         didSet { needsDisplay = true }
     }
     private let path: CGPath
     private let iconSize: CGFloat
-    private let lineWidth: CGFloat
+    private let look: Look
     private var hovering = false
     private var pressing = false
 
-    init(path data: String, iconSize: CGFloat, lineWidth: CGFloat = 2) {
+    init(path data: String, iconSize: CGFloat, look: Look) {
         path = SVGPath.path(data)
         self.iconSize = iconSize
-        self.lineWidth = lineWidth
+        self.look = look
         super.init(frame: .zero)
+    }
+
+    convenience init(path data: String, iconSize: CGFloat, lineWidth: CGFloat = 2) {
+        self.init(path: data, iconSize: iconSize, look: Look(stroke: .viewBox(lineWidth)))
     }
 
     @available(*, unavailable)
@@ -39,19 +69,33 @@ final class PathButton: NSControl {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        if isEnabled, hovering || pressing {
+        let filled =
+            switch look.fill {
+            case .whileHoveredOrPressed: hovering || pressing
+            case .whileHovered: hovering
+            case .never: false
+            }
+        if isEnabled, filled {
             Theme.Color.surfaceSelected.nsColor.setFill()
-            let radius = CGFloat(DesignTokens.Radius.sm)
-            NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+            NSBezierPath(roundedRect: bounds, xRadius: look.fillRadius, yRadius: look.fillRadius).fill()
         }
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let scale = iconSize / 24
+        let scale = iconSize / look.viewBox
+        let stroke: RGBA
+        if !isEnabled {
+            stroke = Theme.Color.textDisabled
+        } else {
+            stroke = hovering ? look.hoverColor ?? color : color
+        }
         context.saveGState()
         context.translateBy(x: (bounds.width - iconSize) / 2, y: (bounds.height - iconSize) / 2)
         context.scaleBy(x: scale, y: scale)
         context.addPath(path)
-        context.setStrokeColor((isEnabled ? color : Theme.Color.textDisabled).nsColor.cgColor)
-        context.setLineWidth(lineWidth)
+        context.setStrokeColor(stroke.nsColor.cgColor)
+        switch look.stroke {
+        case .viewBox(let width): context.setLineWidth(width)
+        case .points(let width): context.setLineWidth(width / scale)
+        }
         context.setLineCap(.round)
         context.setLineJoin(.round)
         context.strokePath()
