@@ -79,11 +79,38 @@ extension RGBA {
 }
 
 extension View {
-    /// The shadow of a menu or a dropdown list, as the menus of the other windows cast it.
-    func settingsMenuShadow() -> some View {
+    /// The box of a menu or a dropdown list, `width` wide and as tall as its rows, with the shadow the menus
+    /// of the other windows cast.
+    func settingsMenuChrome(width: CGFloat) -> some View {
         let shadow = DesignTokens.Shadow.menu
-        // One shadow for the whole list: without the group each row's fill and text cast their own.
-        return compositingGroup().shadow(color: shadow.color.color, radius: shadow.radius, y: shadow.y)
+        return frame(width: width, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).fill(Theme.Color.surfaceChrome.color))
+            .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).strokeBorder(Theme.Color.borderControl.color))
+            // One shadow for the whole list: without the group each row's fill and text cast their own.
+            .compositingGroup()
+            .shadow(color: shadow.color.color, radius: shadow.radius, y: shadow.y)
+    }
+}
+
+/// The words under the items of a menu or a dropdown list, lined up with their labels.
+struct SettingsMenuFootnote: View {
+    var text: String
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        Text(text)
+            .font(fonts.small)
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(
+                EdgeInsets(
+                    top: DesignTokens.Space.s6,
+                    leading: SettingsMetrics.menuNoteIndent,
+                    bottom: DesignTokens.Space.s2,
+                    trailing: DesignTokens.Space.s8
+                )
+            )
     }
 }
 
@@ -588,27 +615,12 @@ struct SettingsSelect: View {
                 )
             )
             if let footnote {
-                Text(footnote)
-                    .font(fonts.small)
-                    .foregroundStyle(Theme.Color.textMuted.color)
-                    .padding(
-                        EdgeInsets(
-                            top: DesignTokens.Space.s6,
-                            leading: SettingsMetrics.menuNoteIndent,
-                            bottom: DesignTokens.Space.s2,
-                            trailing: DesignTokens.Space.s8
-                        )
-                    )
-                    .padding(.horizontal, DesignTokens.Space.s6)
+                SettingsMenuFootnote(text: footnote).padding(.horizontal, DesignTokens.Space.s6)
             }
         }
         // The sides belong to the rows: the scroller lies at the menu's edge.
         .padding(.vertical, DesignTokens.Space.s6)
-        .frame(width: listWidth ?? max(width, SettingsMetrics.menuMinWidth), alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
-        .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).fill(Theme.Color.surfaceChrome.color))
-        .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).strokeBorder(Theme.Color.borderControl.color))
-        .settingsMenuShadow()
+        .settingsMenuChrome(width: listWidth ?? max(width, SettingsMetrics.menuMinWidth))
     }
 
     private var labelFont: Font {
