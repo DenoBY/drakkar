@@ -862,7 +862,8 @@ enum AutomationsSettingsScenario {
     /// box turns a list off and only off turns on any command, the last × turns Commands off.
     private static func builtInTools(_ s: ScenarioContext, settings: NSWindow) async throws {
         let automations = s.app.store.automations
-        let anyNote = "Runs anything you can run on this Mac, outside its folders too."
+        let anyNote =
+            "Runs any command; it reads only this automation's folder and the project, and writes only to data/."
         let onlyNote =
             "Read-only commands like ls, cat and grep also run, only inside this automation’s folders and its project."
         func isCommand(_ name: String) -> Bool {
