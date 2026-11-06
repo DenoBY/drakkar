@@ -244,7 +244,7 @@ private struct AutomationRow: View {
                 ui.endEditing()
                 ui.toggleTick(entry)
             }
-                .padding(.trailing, FlowsSettingsMetrics.iconGap)
+            .padding(.trailing, FlowsSettingsMetrics.iconGap)
             VStack(alignment: .leading, spacing: FlowsSettingsMetrics.nameGap) {
                 Text(entry.displayName)
                     .font(fonts.field)
@@ -450,7 +450,12 @@ private struct AutomationFolderTreeRow: View {
             menuTarget: menuTarget,
             select: toggle
         ) {
-            AutomationTreeChevron(ui: ui, isExpanded: isExpanded, height: FlowsSettingsMetrics.rowHeight, toggle: toggle)
+            AutomationTreeChevron(
+                ui: ui,
+                isExpanded: isExpanded,
+                height: FlowsSettingsMetrics.rowHeight,
+                toggle: toggle
+            )
             SettingsIcon(data: Icon.folder.pathData)
                 .icon(size: FilesMetrics.treeIcon, color: Theme.Color.textMuted.color)
                 .padding(.trailing, FileIcon.nameGap)

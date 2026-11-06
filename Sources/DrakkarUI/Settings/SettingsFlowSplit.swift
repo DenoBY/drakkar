@@ -26,8 +26,12 @@ struct FlowFieldsPane<Fields: View, Note: View>: View {
     @ViewBuilder var note: Note
 
     var body: some View {
-        FlowFieldsScroll { fields } note: { note }
-            .drawsLiftedSettingsLists()
+        FlowFieldsScroll {
+            fields
+        } note: {
+            note
+        }
+        .drawsLiftedSettingsLists()
     }
 }
 
@@ -54,7 +58,11 @@ struct FlowFieldsSplit<Fields: View, Note: View, Part: View>: View {
             limits: FlowsSettingsMetrics.fieldsLimits,
             edgeThickness: Metrics.resizeHandleThickness
         ) {
-            FlowFieldsScroll { fields } note: { note }
+            FlowFieldsScroll {
+                fields
+            } note: {
+                note
+            }
             .onGeometryChange(for: CGFloat.self) {
                 $0.size.height
             } action: {

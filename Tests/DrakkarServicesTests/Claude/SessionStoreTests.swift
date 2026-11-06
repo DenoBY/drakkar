@@ -151,9 +151,13 @@ struct SessionStoreTests {
     @Test("A home behind a symlink lists a workspace's session once, found both directly and by prefix")
     func homeBehindSymlink() async throws {
         let fixture = try Fixture()
-        try fixture.transcript("live", in: fixture.worktreePath, lines: [
-            Lines.user("u1", "Work", cwd: fixture.worktreePath)
-        ])
+        try fixture.transcript(
+            "live",
+            in: fixture.worktreePath,
+            lines: [
+                Lines.user("u1", "Work", cwd: fixture.worktreePath)
+            ]
+        )
         let real = fixture.home.projects.deletingLastPathComponent()
         let link = real.deletingLastPathComponent().appending(path: "claude-link", directoryHint: .isDirectory)
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)

@@ -415,8 +415,9 @@ enum AutomationsSettingsScenario {
         }
     }
 
-    /// The arrows go along the rows and show what they reach; a folder only takes the light, and ↵ folds it. In the
-    /// editor the keys are the editor's, and a click on a row brings them back.
+    /// The arrows go along the rows and show what they reach; a folder only takes the light, and ↵ folds it.
+    ///
+    /// In the editor the keys are the editor's, and a click on a row brings them back.
     private static func walkTreeByKeys(_ s: ScenarioContext, settings: NSWindow) async throws {
         try await s.step("Press ↑ on \(dataFile)") {
             s.user.postKey(String(Arrow.up), [], in: settings)

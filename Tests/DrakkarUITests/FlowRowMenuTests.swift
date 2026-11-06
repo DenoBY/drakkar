@@ -87,7 +87,9 @@ struct FlowRowMenuTests {
     @Test("An action reads the same in every menu; … only where it asks for more")
     func menuLabels() {
         #expect(
-            labels(.file(line: "folder", path: "a.md")) == ["New file", "Rename", "History", "Reveal in Finder", "Delete"]
+            labels(.file(line: "folder", path: "a.md")) == [
+                "New file", "Rename", "History", "Reveal in Finder", "Delete",
+            ]
         )
         let main = SettingsFlowsPage.contextItems(
             .file(line: "folder", path: "SKILL.md"),

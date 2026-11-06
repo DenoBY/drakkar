@@ -170,7 +170,9 @@ struct ClaudeHeadlessRunTests {
         request.tools = [.subagents, .webFetch, .webSearch]
         _ = try await run(request)
         #expect(
-            try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill,Glob,Grep,ToolSearch,Agent,WebFetch,WebSearch"]
+            try fixture.values(after: "--tools") == [
+                "Read,Edit,Write,Skill,Glob,Grep,ToolSearch,Agent,WebFetch,WebSearch"
+            ]
         )
         #expect(try fixture.values(after: "--allowedTools").prefix(3) == ["Agent", "WebFetch", "WebSearch"])
     }

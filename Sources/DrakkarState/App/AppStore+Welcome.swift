@@ -59,7 +59,9 @@ extension AppStore {
     }
 
     /// True when a request to show an Inbox item is sure to open: the first window shows a project, or a project
-    /// can open for it. Without either the request would wait for a project with nothing on the screen.
+    /// can open for it.
+    ///
+    /// Without either the request would wait for a project with nothing on the screen.
     package var canShowInbox: Bool {
         windows.first?.selectedProject != nil || projectToOpenForInbox != nil
     }

@@ -161,7 +161,9 @@ package final class AutomationsPageState {
     package var treeWidth = AutomationsPageState.defaultTreeWidth
     package var naming: AutomationFileNaming?
     /// The folder's row the arrows stand on, by ``AutomationTreeRow/id``: it is lit and what shows stays, as a folder has
-    /// nothing to show. Picking any other row ends it.
+    /// nothing to show.
+    ///
+    /// Picking any other row ends it.
     var folderCursor: String?
     /// True once: the shown name takes the focus, as Rename and `+ Add` ask.
     package var focusesName = false
@@ -231,8 +233,9 @@ package final class AutomationsPageState {
         problem = nil
     }
 
-    /// A row's menu opens: what shows stays, a section, a run or a file of any automation. Only a click moves it, and the
-    /// items that show their row do so themselves.
+    /// A row's menu opens: what shows stays, a section, a run or a file of any automation.
+    ///
+    /// Only a click moves it, and the items that show their row do so themselves.
     func menuOpens() {
         folderCursor = nil
     }

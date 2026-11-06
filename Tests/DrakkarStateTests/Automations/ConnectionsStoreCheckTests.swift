@@ -59,7 +59,10 @@ struct ConnectionsStoreCheckTests {
     private func server(_ name: String, in fixture: AutomationsFixture) -> Connection {
         let script = #"echo started >> "$0""#
         let starts = startsFile(of: name, in: fixture).path(percentEncoded: false)
-        return Connection(name: name, kind: .mcpStdio(MCPStdioServer(command: "/bin/sh", args: ["-c", script, starts])))
+        return Connection(
+            name: name,
+            kind: .mcpStdio(MCPStdioServer(command: "/bin/sh", args: ["-c", script, starts]))
+        )
     }
 
     private func startsFile(of name: String, in fixture: AutomationsFixture) -> URL {

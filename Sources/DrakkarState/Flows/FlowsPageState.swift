@@ -107,7 +107,9 @@ package final class FlowsPageState {
     /// What the tree has selected; ``FlowsPage/draftID`` names a new line or set not saved yet.
     package private(set) var selection: FlowSelection?
     /// The folder's row the arrows stand on, by ``FlowTreeNode/id``: it is lit and what shows stays, as a folder has
-    /// nothing to show. Picking any other row ends it.
+    /// nothing to show.
+    ///
+    /// Picking any other row ends it.
     package var folderCursor: String?
     /// The file open in the editor: the path of the skill's file selected, `SKILL.md` for its own text and for any
     /// other selection.
