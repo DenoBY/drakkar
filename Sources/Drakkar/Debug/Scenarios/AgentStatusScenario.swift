@@ -19,7 +19,8 @@ import Foundation
 /// server, which nobody waits for, once it has listened for a while: the turn that ends with only a server
 /// running is done then, with one "Finished". A monitor with a time limit that a subagent armed before it
 /// finished wakes nobody once it is stopped: the agent waits for it until its deadline, then is done with one
-/// "Finished".
+/// "Finished". A claude that ends with `/exit` out of sight takes the idle ring, not the red dot: no unseen ring and
+/// no failure in the status bar; its pane says exited over the strip with Restart, without a code.
 ///
 /// The stand-in claude sends no hooks: its agents' events are sent as the hook server hands them over.
 enum AgentStatusScenario {
@@ -50,7 +51,9 @@ enum AgentStatusScenario {
             + "goes back to tab 1; tab 2 stops with only a dev server running in the background, a real process "
             + "that listens on a port — done, one Finished, nothing waits; ⇧⌘] goes to tab 2, and tab 1 stops waiting "
             + "for the 3 s monitor its finished background agent a3 armed — 1 agent ● waiting, no Finished; past its "
-            + "deadline — done, one Finished"
+            + "deadline — done, one Finished; ⇧⌘[ back to tab 1, and the claude of tab 2 ends with /exit out of sight — "
+            + "the idle ring on its tab with no unseen ring, exited, no failure in the status bar; ⇧⌘] shows its pane: "
+            + "exited by an idle dot, claude exited over Restart, no code"
     ) { s in
         let tabs = try await QuitBusyScenario.twoClaudeTabs(in: "backend", s: s)
         let (repo, window, project, claudes) = (tabs.repo, tabs.window, tabs.project, tabs.claudes)
@@ -428,6 +431,63 @@ enum AgentStatusScenario {
             try s.check(waiting.isEmpty, "nothing waits for the monitor", got: "\(waiting.count) labels")
         }
         await s.shot("monitor-deadline-done", of: window)
+
+        try await cleanExit(of: tabs, s: s)
+    }
+
+    /// The claude of tab 2 of `tabs` ends with `/exit` out of sight, a code of 0 through its `login` wrapper.
+    ///
+    /// ⇧⌘[ goes to tab 1 first. The dots of tab 2 take the idle ring with no unseen ring and the status bar counts
+    /// no failure; ⇧⌘] shows its pane saying exited by the idle dot, over the strip with Restart and no code.
+    private static func cleanExit(of tabs: QuitBusyScenario.TwoClaudeTabs, s: ScenarioContext) async throws {
+        let (window, project, pane) = (tabs.window, tabs.project, tabs.claudes[1])
+        let back = try s.found(project.tab(of: tabs.claudes[0]), "the first claude tab")
+        let tab = try s.found(project.tab(of: pane), "the second claude tab")
+        try await s.step("Press ⇧⌘[ (Previous Tab)") {
+            try s.user.press("{", .command, in: window)
+        } expect: {
+            try s.check(project.activeTab === back, "tab 1 in front", got: "another tab")
+            try requireRings(0, in: window, s: s)
+        }
+        try await s.prepare("The claude of tab 2 ends out of sight (/exit)") {
+            try s.ui.terminal(of: pane).sendText("/exit", submit: true)
+        }
+        try await s.step("Look at tab 2's dots and the status bar") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(pane.exit?.code, 0, "the code tab 2 exited with")
+            try ScenarioCheckFailure.requireEqual(pane.displayStatus, AgentStatus.idle, "the status of tab 2")
+            try ScenarioCheckFailure.requireEqual(pane.statusWord, "exited", "the word of tab 2")
+            try ScenarioCheckFailure.requireEqual(project.unseenEvent(of: tab), nil, "the event of tab 2")
+            try requireRings(0, in: window, s: s)
+            try requireDot(on: stripTab(tab, of: project, in: window, s: s), .idle, ringed: false, s: s)
+            try ScenarioCheckFailure.requireEqual(project.counts.failures, [], "the failures the status bar counts")
+            let bar = try s.found(s.ui.views(in: window).first { $0 is StatusBarView }, "the status bar")
+            let said = UIProbe.subtree(bar).compactMap { ($0 as? NSTextField)?.stringValue }
+            try s.check(!said.contains { $0.contains("exited") }, "no exited in the status bar", got: "\(said)")
+        }
+        try await s.step("Press ⇧⌘] (Next Tab)") {
+            try s.user.press("}", .command, in: window)
+        } expect: {
+            try s.check(project.activeTab === tab, "tab 2 in front", got: "another tab")
+            let view = try s.found(
+                sequence(first: try s.ui.terminal(of: pane) as NSView, next: \.superview).first { $0 is PaneView },
+                "the pane of tab 2"
+            )
+            let word = try s.found(
+                UIProbe.subtree(view).compactMap { $0 as? StatusWordView }.first { !$0.isHiddenOrHasHiddenAncestor },
+                "the status in the pane's header"
+            )
+            _ = try s.ui.label("exited", in: window, inside: word)
+            let dot = try s.found(UIProbe.subtree(word).compactMap { $0 as? StatusDotView }.first, "its dot")
+            try ScenarioCheckFailure.requireEqual(dot.style, DotStyle.idle, "the dot in the pane's header")
+            try s.check(!dot.showsUnseenRing, "no unseen ring in the header", got: "a ring")
+            _ = try s.ui.label("claude exited", in: window, inside: view)
+            _ = try s.ui.button("Restart", in: window, inside: view)
+            let texts = UIProbe.subtree(view).compactMap { ($0 as? NSTextField)?.stringValue }
+            try s.check(!texts.contains { $0.contains("code") }, "no code on the strip", got: "\(texts)")
+            try requireRings(0, in: window, s: s)
+        }
+        await s.shot("exited-clean", of: window)
     }
 
     /// The labels on a tab's row reading `text`.
