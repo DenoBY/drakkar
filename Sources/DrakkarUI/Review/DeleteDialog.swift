@@ -362,7 +362,7 @@ final class DeleteDialog {
         }
         let icon: NSView =
             if case .agent = child.kind {
-                PathIcon(PathIcon.fork, size: ReviewMetrics.forkIcon, color: Theme.Color.textMuted)
+                PathIconView(PathIconView.fork, size: ReviewMetrics.forkIcon, color: Theme.Color.textMuted)
             } else {
                 IconView(.folder, size: ReviewMetrics.dialogIcon, color: Theme.Color.textMuted)
             }
@@ -465,7 +465,7 @@ final class DeleteDialog {
         func row(_ text: RichText, review path: URL? = nil) -> NSView {
             var parts: [BoxRow.Part] = [
                 .init(
-                    view: PathIcon(PathIcon.warning, size: ReviewMetrics.dialogIcon, color: Theme.Color.statusWaiting),
+                    view: PathIconView(PathIconView.warning, size: ReviewMetrics.dialogIcon, color: Theme.Color.statusWaiting),
                     width: ReviewMetrics.iconColumn
                 ),
                 .init(view: text.label(), stretches: true),
@@ -633,7 +633,7 @@ final class DeleteDialog {
             ])
         case .agent:
             return InlineRow([
-                (PathIcon(PathIcon.fork, size: ReviewMetrics.forkIcon, color: Theme.Color.textMuted), 0),
+                (PathIconView(PathIconView.fork, size: ReviewMetrics.forkIcon, color: Theme.Color.textMuted), 0),
                 (label, DesignTokens.Space.s6),
             ])
         case .external:
@@ -652,7 +652,7 @@ final class DeleteDialog {
 
 /// The yellow box over the plan when a worktree of the removal is in use.
 private final class BusyBanner: FlippedView, DialogBody {
-    private let icon = PathIcon(PathIcon.warning, size: ReviewMetrics.dialogIcon, color: Theme.Color.statusWaiting)
+    private let icon = PathIconView(PathIconView.warning, size: ReviewMetrics.dialogIcon, color: Theme.Color.statusWaiting)
     private let label: TextLabel
 
     init(text: NSAttributedString) {
