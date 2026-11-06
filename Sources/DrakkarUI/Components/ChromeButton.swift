@@ -116,6 +116,8 @@ package class ChromeButton: NSControl {
     package let style: Style
     private var hovering = false
     private var pressing = false
+    /// Watches the app's releases while a press that began on this button lasts.
+    private var releaseMonitor: Any?
     /// The name given with `setAccessibilityLabel`, which an icon-only button needs; otherwise the title.
     private var spokenLabel: String?
 
@@ -132,6 +134,10 @@ package class ChromeButton: NSControl {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    isolated deinit {
+        if let releaseMonitor { NSEvent.removeMonitor(releaseMonitor) }
     }
 
     override package var isFlipped: Bool { true }
@@ -349,6 +355,11 @@ package class ChromeButton: NSControl {
         window?.invalidateCursorRects(for: self)
     }
 
+    override package func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        endPress()
+    }
+
     override package func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         window?.invalidateCursorRects(for: self)
@@ -391,9 +402,12 @@ package class ChromeButton: NSControl {
         guard isEnabled, !ignoresRepeatClicks || event.clickCount == 1 else { return }
         pressing = true
         needsDisplay = true
+        watchRelease()
     }
 
     override package func mouseDragged(with event: NSEvent) {
+        // A drag that began elsewhere and passes over the button presses nothing.
+        guard releaseMonitor != nil else { return }
         let inside = bounds.contains(convert(event.locationInWindow, from: nil))
         if inside != pressing {
             pressing = inside
@@ -403,9 +417,26 @@ package class ChromeButton: NSControl {
 
     override package func mouseUp(with event: NSEvent) {
         let fire = pressing && bounds.contains(convert(event.locationInWindow, from: nil))
+        endPress()
+        if fire, isEnabled { onPress?() }
+    }
+
+    // AppKit can hand the release of a press to another view or drop it, and the pressed fill would stay
+    // at rest; the app's own release ends the press too, once it has reached its view.
+    private func watchRelease() {
+        guard releaseMonitor == nil else { return }
+        releaseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
+            DispatchQueue.main.async { self?.endPress() }
+            return event
+        }
+    }
+
+    private func endPress() {
+        if let releaseMonitor { NSEvent.removeMonitor(releaseMonitor) }
+        releaseMonitor = nil
+        guard pressing else { return }
         pressing = false
         needsDisplay = true
-        if fire, isEnabled { onPress?() }
     }
 
     override package func accessibilityRole() -> NSAccessibility.Role? { .button }

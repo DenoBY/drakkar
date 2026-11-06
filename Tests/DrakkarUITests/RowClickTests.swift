@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 import Testing
 
 @testable import DrakkarUI
@@ -95,5 +96,40 @@ struct RowClickTests {
         button.mouseDown(with: try event(.leftMouseDown))
         button.mouseUp(with: try event(.leftMouseUp))
         #expect(presses == 2)
+    }
+
+    @Test("A pressed button drops its fill on a release that misses it, and a drag from elsewhere presses nothing")
+    func releaseElsewhere() async throws {
+        var presses = 0
+        let button = ChromeButton("New workspace", icon: .plus, style: .row) { presses += 1 }
+        button.frame = NSRect(x: 0, y: 0, width: 240, height: 32)
+        let blank = NSPoint(x: 230, y: 16)
+        #expect(try color(of: button, at: blank).alphaComponent == 0)
+
+        button.mouseDown(with: try event(.leftMouseDown))
+        #expect(matches(try color(of: button, at: blank), Theme.Color.surfaceSelected))
+        NSApp.sendEvent(try event(.leftMouseUp))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(try color(of: button, at: blank).alphaComponent == 0)
+
+        button.mouseDragged(with: try event(.leftMouseDragged))
+        #expect(try color(of: button, at: blank).alphaComponent == 0)
+        #expect(presses == 0)
+    }
+
+    /// The colour drawn at `point` (in the view's flipped points), in sRGB.
+    private func color(of view: NSView, at point: NSPoint) throws -> NSColor {
+        let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsWide) / view.bounds.width
+        let pixel = try #require(rep.colorAt(x: Int(point.x * scale), y: Int(point.y * scale)))
+        return try #require(pixel.usingColorSpace(.sRGB))
+    }
+
+    private func matches(_ color: NSColor, _ token: RGBA) -> Bool {
+        let tolerance = 2.0 / 255
+        return abs(color.redComponent - token.red) <= tolerance
+            && abs(color.greenComponent - token.green) <= tolerance
+            && abs(color.blueComponent - token.blue) <= tolerance
     }
 }
