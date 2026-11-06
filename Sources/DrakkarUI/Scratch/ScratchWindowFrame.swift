@@ -23,8 +23,6 @@ package enum ScratchWindowMetrics {
     static let caretX: CGFloat = 18
     static let caretY: CGFloat = 16
     static let caretSize = NSSize(width: 8, height: 16)
-    /// The agent's row in a confirmation.
-    static let agentRowHeight = DesignTokens.Size.controlSm
 }
 
 /// Where the Scratch window opens: where the user left it, unless no screen can reach it any more.

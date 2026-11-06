@@ -182,42 +182,6 @@ package final class ScratchHistoryButton: ChromeButton {
     }
 }
 
-/// The agent's row in a confirmation that it stops: its mark, its session and its status.
-final class ScratchAgentRow: FlippedView {
-    private let mark: TextLabel
-    private let name: TextLabel
-    private let status = StatusWordView()
-
-    init(kind: AgentKind, title: String, status: AgentStatus, word: String) {
-        mark = TextLabel(kind.mark, style: DesignTokens.Text.body, color: kind.markColor)
-        name = TextLabel(title, style: DesignTokens.Text.body, color: Theme.Color.textPrimary)
-        self.status.show(status, word: word)
-        super.init(frame: .zero)
-        [mark, name, self.status].forEach(addSubview)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override var fittingSize: NSSize {
-        NSSize(width: 0, height: ScratchWindowMetrics.agentRowHeight)
-    }
-
-    override func layout() {
-        super.layout()
-        let height = bounds.height
-        let gap = DesignTokens.Space.s8
-        let markWidth = mark.fittingWidth
-        place(mark, x: 0, height: height, width: markWidth)
-        let statusWidth = status.intrinsicContentSize.width
-        status.frame = NSRect(x: bounds.width - statusWidth, y: 0, width: statusWidth, height: height)
-        let nameX = markWidth + gap - PaneMetrics.headerSlack
-        place(name, x: nameX, height: height, width: max(0, status.frame.minX - gap - nameX))
-    }
-}
-
 /// The menu of the sessions of the Scratch window.
 enum ScratchHistoryMenu {
     /// Makes the menu: the current session ticked, the others with room for the tick, then a line when there is

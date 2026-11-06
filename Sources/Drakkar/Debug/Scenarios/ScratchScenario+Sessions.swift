@@ -60,6 +60,7 @@ extension ScratchScenario {
                 in: window,
                 inside: dialog
             )
+            _ = try s.ui.label("scratch", in: window, inside: dialog)
             _ = try s.ui.label("working", in: window, inside: dialog)
             _ = try s.ui.button("Start new", in: window, inside: dialog)
         }

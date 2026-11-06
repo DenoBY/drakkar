@@ -24,6 +24,8 @@ package struct BusyPlace: Sendable, Hashable {
     /// The branch or workspace name, as its sidebar row reads.
     package var name: String
     package var kind: Kind
+    /// The agent there, for its mark: of a project's place, the first busy one.
+    package var agent: AgentKind
     /// Busy agents there, in any of its tabs and splits.
     package var agents: Int
     /// The most important status among them.
@@ -259,6 +261,7 @@ extension AppStore {
                     project: project.project.name,
                     name: workspace.isMain ? project.mainName : workspace.name,
                     kind: Self.placeKind(of: workspace, in: project),
+                    agent: busy[0].kind,
                     agents: busy.count,
                     status: status
                 )

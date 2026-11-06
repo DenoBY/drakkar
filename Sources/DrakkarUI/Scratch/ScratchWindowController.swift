@@ -356,9 +356,10 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
             places: [],
             action: action,
             extra: [
-                ScratchAgentRow(
-                    kind: scratch.pane?.kind ?? .defaultAgent,
-                    title: currentTitle,
+                PlaceLine(
+                    agent: scratch.pane?.kind ?? .defaultAgent,
+                    name: currentTitle,
+                    kind: .scratch,
                     status: scratch.status,
                     word: scratch.statusWord
                 )

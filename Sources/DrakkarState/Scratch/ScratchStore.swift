@@ -480,6 +480,7 @@ package final class ScratchStore {
             project: Self.name,
             name: pane.sessionTitle ?? Self.name,
             kind: .scratch,
+            agent: pane.kind,
             agents: 1,
             status: pane.displayStatus
         )

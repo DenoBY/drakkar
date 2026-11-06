@@ -114,7 +114,14 @@ private final class PlaceList: FlippedView {
                 rows.append(Row(view: header, height: BusyAgentsMetrics.headerHeight, gap: gap))
             }
             project = place.project
-            rows.append(Row(view: PlaceLine(place), height: DesignTokens.Size.controlSm, gap: 0))
+            let line = PlaceLine(
+                agent: place.agent,
+                name: place.name,
+                kind: place.kind,
+                agents: place.agents,
+                status: place.status
+            )
+            rows.append(Row(view: line, height: line.fittingSize.height, gap: 0))
         }
         if places.count > shown.count {
             let more = TextLabel(
@@ -151,26 +158,44 @@ private final class PlaceList: FlippedView {
     }
 }
 
-/// `main   your branch   3 agents        ● needs you` in a busy-agents confirmation.
-private final class PlaceLine: FlippedView {
+/// `✻ main   your branch   3 agents        ● needs you` in a busy-agents confirmation.
+final class PlaceLine: FlippedView {
+    private let mark: TextLabel
     private let name: TextLabel
     private let kind: TextLabel
     private let count: TextLabel?
     private let status = StatusWordView()
 
-    init(_ place: BusyPlace) {
-        name = TextLabel(place.name, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
-        kind = TextLabel(
-            BusyAgentsDialog.kindNote(place.kind),
+    /// Makes the line of a place where agents would stop.
+    ///
+    /// - Parameters:
+    ///   - agent: The agent there, for its mark.
+    ///   - name: The branch, workspace or session, as its own row reads.
+    ///   - kind: What the place is.
+    ///   - agents: Busy agents there; more than one are counted.
+    ///   - status: The most important status among them.
+    ///   - word: The word in place of the status's own, such as "starting".
+    init(
+        agent: AgentKind,
+        name: String,
+        kind: BusyPlace.Kind,
+        agents: Int = 1,
+        status: AgentStatus,
+        word: String? = nil
+    ) {
+        mark = TextLabel(agent.mark, style: DesignTokens.Text.body, color: agent.markColor)
+        self.name = TextLabel(name, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
+        self.kind = TextLabel(
+            BusyAgentsDialog.kindNote(kind),
             style: DesignTokens.Text.small,
             color: Theme.Color.textMuted
         )
         count =
-            place.agents > 1
-            ? TextLabel("\(place.agents) agents", style: DesignTokens.Text.small, color: Theme.Color.textMuted) : nil
+            agents > 1
+            ? TextLabel("\(agents) agents", style: DesignTokens.Text.small, color: Theme.Color.textMuted) : nil
         super.init(frame: .zero)
-        status.show(place.status)
-        [name, kind, count, status].compactMap(\.self).forEach(addSubview)
+        self.status.show(status, word: word)
+        [mark, self.name, self.kind, count, self.status].compactMap(\.self).forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -178,19 +203,26 @@ private final class PlaceLine: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
+    override var fittingSize: NSSize {
+        NSSize(width: 0, height: DesignTokens.Size.controlSm)
+    }
+
     override func layout() {
         super.layout()
         let height = bounds.height
         let gap = DesignTokens.Space.s8
+        let markWidth = mark.fittingWidth
+        place(mark, x: 0, height: height, width: markWidth)
         let statusWidth = status.fittingSize.width
         status.frame = NSRect(x: bounds.width - statusWidth, y: 0, width: statusWidth, height: height)
-        // The name gives way first; the notes keep their words.
+        // The name gives way first; the mark and the notes keep their words.
+        let nameX = markWidth + gap - PaneMetrics.headerSlack
         let notes = [kind, count].compactMap(\.self)
         let notesWidth = notes.reduce(0) { $0 + gap + $1.fittingWidth }
-        let room = bounds.width - statusWidth - gap - notesWidth
+        let room = bounds.width - statusWidth - gap - notesWidth - nameX
         let nameWidth = max(0, min(name.fittingWidth, room))
-        place(name, x: 0, height: height, width: nameWidth)
-        var x = nameWidth
+        place(name, x: nameX, height: height, width: nameWidth)
+        var x = nameX + nameWidth
         for note in notes {
             x += gap
             place(note, x: x, height: height, width: note.fittingWidth)
