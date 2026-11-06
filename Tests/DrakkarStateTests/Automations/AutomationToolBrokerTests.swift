@@ -747,6 +747,30 @@ struct AutomationToolBrokerTests {
         #expect(notText.isError, "\(notText.text)")
     }
 
+    @Test("connection_list names connections in the order of the user's list, not by name")
+    func listsInOrder() async throws {
+        let setup = try await setup()
+        let store = setup.fixture.connections
+        for name in ["ZED", "ALPHA"] {
+            let saved = await setup.call(
+                AutomationMCPTools.connectionSave,
+                ["name": .string(name), "kind": "secret"],
+                agent: setup.mainAgent
+            )
+            #expect(!saved.isError, "\(saved.text)")
+        }
+        func listed() async throws -> [String] {
+            let result = await setup.call(AutomationMCPTools.connectionList, agent: setup.mainAgent)
+            return try json(result)["connections"]?.arrayValue?.compactMap { $0["connection"]?.stringValue } ?? []
+        }
+        #expect(try await listed() == ["ZED", "ALPHA"])
+
+        try await store.addFolder("F", moving: "ZED")
+        #expect(try await listed() == ["ALPHA", "ZED"])
+        try await store.move(.folder("F"), to: ConnectionListPlace(before: .connection("ALPHA")))
+        #expect(try await listed() == ["ZED", "ALPHA"])
+    }
+
     @Test("connection_save renames by new_name with no Allow: values, Allow and automations follow; more waits")
     func renamesConnection() async throws {
         let setup = try await setup()

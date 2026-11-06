@@ -104,13 +104,6 @@ package struct ConnectionFolderNaming: Equatable, Identifiable {
     }
 }
 
-/// Where a connection dragged over the list would go.
-enum ConnectionDropTarget: Equatable {
-    /// Out of folders.
-    case topLevel
-    case folder(String)
-}
-
 /// What Settings › Connections shows besides the connections themselves.
 @Observable
 package final class ConnectionsPageState {
@@ -136,9 +129,15 @@ package final class ConnectionsPageState {
     package var folderNaming: ConnectionFolderNaming?
     /// The folders whose connections are hidden, by name; the page forgets them when it goes.
     package var collapsedFolders: Set<String> = []
-    /// Where a drag over the list is, by the drop zone that says so: one zone may say it is left after the next one
-    /// says it is entered.
-    private var dropsOver: [String: ConnectionDropTarget] = [:]
+    /// The row or folder being dragged in the list, and where a drop would put it.
+    var drag: ConnectionDrag?
+    /// Where the rows of the list lie in the page, by row id, for the drag to find its gaps.
+    @ObservationIgnored var rowFrames: [String: CGRect] = [:]
+    /// Where the list lies in the page.
+    @ObservationIgnored var listFrame: CGRect = .zero
+    /// True from an Esc during a drag until the button goes up: the drag stays cancelled until then.
+    @ObservationIgnored var isDragCancelled = false
+    @ObservationIgnored let dragEscape = ConnectionDragEscape()
     /// False for a screen that sets the statuses itself: the page then asks no server about the row it shows.
     package var checksShownRow = true
 
@@ -163,20 +162,18 @@ package final class ConnectionsPageState {
         folderNaming?.problem = nil
     }
 
-    /// Where a connection dragged over the list would go: a folder lies inside the list, so it wins over it.
-    var dropTarget: ConnectionDropTarget? {
-        let targets = dropsOver.values
-        return targets.first { $0 != .topLevel } ?? (targets.contains(.topLevel) ? .topLevel : nil)
+    /// Forgets a drag as the button goes up or the page goes: the next press starts afresh.
+    func endDrag() {
+        drag = nil
+        isDragCancelled = false
+        dragEscape.stop()
     }
 
-    /// Notes a drag coming over or leaving the drop zone `key`, which takes it to `target`.
-    func noteDrop(over target: ConnectionDropTarget, key: String, isOver: Bool) {
-        dropsOver[key] = isOver ? target : nil
-    }
-
-    /// Forgets every drop zone the drag was over, as it ends.
-    func endDrop() {
-        dropsOver = [:]
+    /// Stops a drag where it is, as Esc does: nothing moves, and the rest of the drag does nothing.
+    func cancelDrag() {
+        drag = nil
+        isDragCancelled = true
+        dragEscape.stop()
     }
 
     /// Keeps JSON that doesn't parse in the panel's editor, with why.

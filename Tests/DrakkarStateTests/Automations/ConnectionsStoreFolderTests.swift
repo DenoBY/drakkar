@@ -38,18 +38,38 @@ struct ConnectionsStoreFolderTests {
         store.stop()
     }
 
-    @Test("Undo of a delete puts the connection back in its folder")
-    func undoKeepsFolder() async throws {
+    @Test("Undo of a delete puts the connection back in its folder, where it stood there")
+    func undoKeepsPlace() async throws {
         let fixture = try AutomationsFixture()
         await fixture.app.start(launchDirectory: nil)
         let store = fixture.connections
+        let logs = Connection(name: "logs", kind: .mcpHTTP(MCPHTTPServer(url: "http://127.0.0.1:1/logs")))
         try await store.save(Self.tracker, replacing: nil)
+        try await store.save(logs, replacing: nil)
         try await store.addFolder("Prod", moving: "tracker")
+        try await store.move("logs", to: "Prod")
 
         try await store.delete("tracker")
-        #expect(store.snapshot.folders == [ConnectionFolder(name: "Prod")])
+        #expect(store.snapshot.folders == [ConnectionFolder(name: "Prod", connections: ["logs"])])
         try await store.undoDelete("tracker")
-        #expect(store.snapshot.folder(of: "tracker") == "Prod")
+        #expect(store.snapshot.folders == [ConnectionFolder(name: "Prod", connections: ["tracker", "logs"])])
+        store.stop()
+    }
+
+    @Test("Remove from Folder puts the row right under its folder; a drag's move reaches the list at once")
+    func outOfFolder() async throws {
+        let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
+        let store = fixture.connections
+        let logs = Connection(name: "logs", kind: .mcpHTTP(MCPHTTPServer(url: "http://127.0.0.1:1/logs")))
+        try await store.save(Self.tracker, replacing: nil)
+        try await store.save(logs, replacing: nil)
+        try await store.addFolder("Prod", moving: "tracker")
+        try await store.move(.folder("Prod"), to: ConnectionListPlace(before: .connection("logs")))
+        #expect(store.snapshot.order == [.folder("Prod"), .connection("logs")])
+
+        try await store.move("tracker", to: nil)
+        #expect(store.snapshot.order == [.folder("Prod"), .connection("tracker"), .connection("logs")])
         store.stop()
     }
 }

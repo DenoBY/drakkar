@@ -3,17 +3,20 @@ import DrakkarState
 import SwiftUI
 import os
 
-/// A folder's row in the list of Settings › Connections: chevron, its outline, its name and how many connections it
-/// holds; a click shows or hides them, a right click opens its menu, a connection dropped on it moves in.
+/// A folder's header in the list of Settings › Connections, as a group of the sidebar: chevron under the rows' dots,
+/// the name in capitals where their names start, how many connections it holds at the right; a click shows or hides
+/// them, a right click opens its menu, a drag moves it with them.
 struct ConnectionFolderRow: View {
     var model: SettingsModel
     var name: String
     var count: Int
     var isExpanded: Bool
+    var drag: ConnectionDragHandlers
     @Environment(\.settingsFonts) private var fonts
 
     private var state: ConnectionsPageState { model.connectionsPage }
-    private var isDropTarget: Bool { state.dropTarget == .folder(name) }
+    private var isDropTarget: Bool { state.drag?.target == .folder(name) }
+    private var isLifted: Bool { state.drag?.item == .folder(name) }
 
     var body: some View {
         let chevron = isExpanded ? Icon.chevronDown : Icon.chevronRight
@@ -25,27 +28,24 @@ struct ConnectionFolderRow: View {
                     lineWidth: chevron.strokeWidth
                 )
                 .frame(width: FlowsSettingsMetrics.chevron)
-                .padding(.trailing, FlowsSettingsMetrics.chevronGap)
-            SettingsIcon(data: Icon.folder.pathData)
-                .icon(size: FilesMetrics.treeIcon, color: Theme.Color.textMuted.color)
-                .padding(.trailing, FileIcon.nameGap)
-            Text(name)
-                .font(fonts.field)
-                .foregroundStyle(Theme.Color.textBody.color)
+                .padding(.trailing, ConnectionsMetrics.headerChevronGap)
+            Text(name.uppercased())
+                .font(fonts.caps)
+                .tracking(DesignTokens.Text.labelCaps.kern)
+                .foregroundStyle(Theme.Color.textMuted.color)
                 .lineLimit(1)
                 .truncationMode(.tail)
-            // The count stands at the row's right edge, as a set's in Settings › Flows.
             Spacer(minLength: DesignTokens.Space.s8)
             Text("\(count)")
-                .font(fonts.monoSmall)
+                .font(fonts.font(DesignTokens.Text.caption))
                 .foregroundStyle(Theme.Color.textMuted.color)
         }
-        .padding(.leading, ConnectionsMetrics.rowInsets.leading)
+        .padding(.leading, ConnectionsMetrics.headerChevronLeading)
         .padding(.trailing, ConnectionsMetrics.rowInsets.trailing)
         .frame(
             maxWidth: .infinity,
-            minHeight: FlowsSettingsMetrics.rowHeight,
-            maxHeight: FlowsSettingsMetrics.rowHeight,
+            minHeight: ConnectionsMetrics.headerHeight,
+            maxHeight: ConnectionsMetrics.headerHeight,
             alignment: .leading
         )
         .background {
@@ -57,9 +57,10 @@ struct ConnectionFolderRow: View {
                 RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.accent.color)
             }
         }
+        .opacity(isLifted ? PaneDragMetrics.fadedAlpha : 1)
         .contentShape(Rectangle())
         .pointerStyle(.link)
-        .onTapGesture(perform: toggle)
+        .connectionDragSource(.folder(name), handlers: drag, click: toggle)
         .overlay {
             GeometryReader { geometry in
                 FlowRowMenuArea(label: "Menu for \(name)") { point in
@@ -77,7 +78,6 @@ struct ConnectionFolderRow: View {
         .accessibilityValue(isExpanded ? "expanded, \(count)" : "collapsed, \(count)")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { toggle() }
-        .modifier(FolderRowDrop(model: model, folder: name, key: "folder \(name)"))
     }
 
     private func toggle() {
@@ -105,34 +105,6 @@ struct ConnectionFolderNameRow: View {
         )
         // Opened again, the field takes the focus again.
         .id(naming.id)
-    }
-}
-
-/// Takes a connection dropped on a row into the row's folder; a row outside folders leaves it to the list's own drop.
-struct FolderRowDrop: ViewModifier {
-    var model: SettingsModel
-    var folder: String?
-    /// Names the drop zone, one per row.
-    var key: String
-
-    func body(content: Content) -> some View {
-        if let folder {
-            content.connectionDrop(model: model, target: .folder(folder), key: key)
-        } else {
-            content
-        }
-    }
-}
-
-extension View {
-    /// Takes connections dropped here to `target`, and says while a drag is over it.
-    func connectionDrop(model: SettingsModel, target: ConnectionDropTarget, key: String) -> some View {
-        dropDestination(for: String.self) { names, _ in
-            model.connectionsPage.endDrop()
-            return model.dropConnections(names, on: target)
-        } isTargeted: { isOver in
-            model.connectionsPage.noteDrop(over: target, key: key, isOver: isOver)
-        }
     }
 }
 
@@ -211,21 +183,18 @@ extension SettingsModel {
         }
     }
 
-    /// Moves the connections dropped on the list to where they were dropped.
-    ///
-    /// - Parameters:
-    ///   - names: What was dropped; text that names no connection is not taken.
-    ///   - target: Where it was dropped.
-    /// - Returns: Whether anything moves.
-    func dropConnections(_ names: [String], on target: ConnectionDropTarget) -> Bool {
+    /// Moves a connection or a folder to another place in the list, as a drop does.
+    func moveInList(_ item: ConnectionListItem, to place: ConnectionListPlace) {
+        let state = connectionsPage
         let store = app.connections
-        let folder: String? =
-            switch target {
-            case .topLevel: nil
-            case .folder(let name): name
+        Task {
+            do throws(AutomationActionError) {
+                try await store.move(item, to: place)
+                if case .connection(let name) = item { state.changeProblems[name] = nil }
+            } catch {
+                if case .connection(let name) = item { state.changeProblems[name] = error.description }
+                Self.foldersLog.error("Move in the list failed: \(error.description, privacy: .private)")
             }
-        let moving = names.filter { store.entry(named: $0) != nil && store.snapshot.folder(of: $0) != folder }
-        for name in moving { moveConnection(name, to: folder) }
-        return !moving.isEmpty
+        }
     }
 }

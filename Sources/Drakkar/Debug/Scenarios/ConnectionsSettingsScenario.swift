@@ -10,7 +10,8 @@ import Foundation
 /// waits for the value of each `${NAME}`, which goes to Keychain and never to the file; a change from outside waits for Allow
 /// with the editor read-only; JSON typed in the panel that doesn't parse stays there and the last valid config works;
 /// Secret and SSH forms; deleting a connection in use asks, and Undo brings it back; Import copies what the agent has;
-/// a folder made from Add takes a connection from its row's menu and collapses, a taken name stays with the reason.
+/// a folder made from Add takes a connection from its row's menu and collapses, a taken name stays with the reason;
+/// a drag onto a folder's header files a row at its end, Esc cancels a drag, a folder dragged to the top stays there.
 ///
 /// The scenario's Keychain is in memory, and every server address here refuses at once.
 enum ConnectionsSettingsScenario {
@@ -44,6 +45,7 @@ enum ConnectionsSettingsScenario {
             "Sources/DrakkarUI/Settings/ConnectionDialogParts.swift",
             "Sources/DrakkarUI/Settings/SettingsConnectionsPage.swift",
             "Sources/DrakkarUI/Settings/SettingsConnectionFolders.swift",
+            "Sources/DrakkarUI/Settings/SettingsConnectionDrag.swift",
             "Sources/DrakkarUI/Settings/SettingsConnectionPane.swift",
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
             "Sources/DrakkarState/App/AllowRow.swift",
@@ -57,7 +59,8 @@ enum ConnectionsSettingsScenario {
         summary:
             "Settings › Connections: only the row shown is checked; JSON with ${NAME} waits for its value; invalid "
             + "JSON gives the reason; a change "
-            + "from outside waits for Allow, read-only; Secret, SSH, delete in use with Undo, Import; folders"
+            + "from outside waits for Allow, read-only; Secret, SSH, delete in use with Undo, Import; folders and "
+            + "dragging rows and folders"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let live = support.appending(path: "connections.json", directoryHint: .notDirectory)
@@ -729,12 +732,13 @@ enum ConnectionsSettingsScenario {
             _ = try rowMenu("edge-logs", s, in: settings)
         }
         await s.shot("folder", of: settings)
+        try await dragInList(s, settings: settings, connections: connections, live: live)
 
         try await s.step("Click Prod") {
             try s.user.press(try folderRow("Prod", s, in: settings))
         } expect: {
             let row = try folderRow("Prod", s, in: settings)
-            try s.check(row.value == "collapsed, 1", "Prod collapsed", got: "\(row.value ?? "")")
+            try s.check(row.value == "collapsed, 2", "Prod collapsed", got: "\(row.value ?? "")")
             try s.check(
                 (try? rowMenu("edge-logs", s, in: settings)) == nil,
                 "edge-logs hidden",
@@ -743,6 +747,81 @@ enum ConnectionsSettingsScenario {
             try s.check(connections.entry(named: "tracker") != nil, "the rest stays", got: "gone")
         }
         await s.shot("folder-collapsed", of: settings)
+    }
+
+    /// Drags in the list: onto Prod's header a row goes to the end of Prod, Esc cancels first; Prod's header dragged
+    /// above the first row puts the folder first.
+    private static func dragInList(
+        _ s: ScenarioContext,
+        settings: NSWindow,
+        connections: ConnectionsStore,
+        live: URL
+    ) async throws {
+        var held: NSView?
+        try await s.step("Drag tracker onto the middle of Prod") {
+            held = try s.user.hold(
+                at: try middle(of: rowMenu("tracker", s, in: settings)),
+                movingTo: try middle(of: rowMenu("Prod", s, in: settings)),
+                in: settings
+            )
+        } expect: {
+            try s.check(s.ui.showsText("Move to Prod", in: settings), "“Move to Prod” on the copy", got: "not shown")
+        }
+        await s.shot("drag-into-folder", of: settings)
+        try await s.step("Press Esc") {
+            s.user.postKey("\u{1b}", [], in: settings)
+        } expect: {
+            try s.check(!s.ui.showsText("Move to Prod", in: settings), "the drag cancelled", got: "the copy still there")
+        }
+        try await s.step("Let go") {
+            try s.user.release(try s.found(held, "the view of the drag"), at: try middle(of: rowMenu("Prod", s, in: settings)), in: settings)
+        } expect: {
+            try s.check(connections.snapshot.folder(of: "tracker") == nil, "tracker where it was", got: "moved")
+        }
+
+        let first = try s.found(
+            connections.snapshot.order.first.flatMap { item -> String? in
+                if case .connection(let name) = item { return name }
+                return nil
+            },
+            "a connection first in the list"
+        )
+        var top = NSPoint.zero
+        try await s.step("Drag Prod above \(first)") {
+            let row = try rowMenu(first, s, in: settings)
+            top = row.convert(NSPoint(x: row.bounds.midX, y: 2), to: nil)
+            held = try s.user.hold(at: try middle(of: rowMenu("Prod", s, in: settings)), movingTo: top, in: settings)
+        } expect: {
+            try s.check(s.ui.showsText("Move here", in: settings), "“Move here” on the copy", got: "not shown")
+        }
+        await s.shot("drag-folder", of: settings)
+        try await s.step("Let go") {
+            try s.user.release(try s.found(held, "the view of the drag"), at: top, in: settings)
+        } expect: {
+            let order = connections.snapshot.order
+            try s.check(order.first == .folder("Prod"), "Prod first", got: "\(order)")
+            try s.check(connections.snapshot.folder(of: "tracker") == nil, "tracker still outside folders", got: "in one")
+        }
+
+        try await s.step("Drag tracker onto the middle of Prod and let go") {
+            try s.user.drag(
+                at: try middle(of: rowMenu("tracker", s, in: settings)),
+                to: try middle(of: rowMenu("Prod", s, in: settings)),
+                in: settings
+            )
+        } expect: {
+            let inside = connections.snapshot.folders.first { $0.name == "Prod" }?.connections
+            try s.check(inside == ["edge-logs", "tracker"], "tracker last in Prod", got: "\(inside ?? [])")
+            let file = try String(contentsOf: live, encoding: .utf8)
+            let compact = file.filter { !$0.isWhitespace }
+            try s.check(compact.contains(#""order":[{"folder":"Prod"}"#), "the order in connections.json", got: file)
+        }
+        await s.shot("dropped-into-folder", of: settings)
+    }
+
+    /// The middle of a row's menu area, which covers the row, in the window.
+    private static func middle(of view: NSView) -> NSPoint {
+        view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
     }
 
     /// New Folder in the menu of Add, the name's field taking the focus in the list.

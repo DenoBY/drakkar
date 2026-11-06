@@ -218,6 +218,32 @@ struct UserInput {
         view.mouseUp(with: try mouseEvent(.leftMouseUp, at: end, in: window))
     }
 
+    /// Drags from `point` of `window` to `end` and lets go, delivered as ``drag(at:by:in:)`` delivers its press.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when nothing in the window is at `point`.
+    func drag(at point: NSPoint, to end: NSPoint, in window: NSWindow) throws(ScenarioCheckFailure) {
+        try drag(at: point, by: NSSize(width: end.x - point.x, height: point.y - end.y), in: window)
+    }
+
+    /// Presses `point` of `window` and moves to `end` with the button still down, as a drag does before it lets
+    /// go; ``release(_:at:in:)`` ends it. Delivered as ``drag(at:by:in:)`` delivers its press.
+    ///
+    /// - Returns: The view that took the press, which takes the rest of the drag.
+    /// - Throws: ``ScenarioCheckFailure`` when nothing in the window is at `point`.
+    func hold(at point: NSPoint, movingTo end: NSPoint, in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
+        let view = try viewAt(point, in: window)
+        view.mouseDown(with: try mouseEvent(.leftMouseDown, at: point, in: window))
+        view.mouseDragged(with: try mouseEvent(.leftMouseDragged, at: end, in: window))
+        return view
+    }
+
+    /// Lets go at `point` of a drag ``hold(at:movingTo:in:)`` began in `view`.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when the event can't be made.
+    func release(_ view: NSView, at point: NSPoint, in window: NSWindow) throws(ScenarioCheckFailure) {
+        view.mouseUp(with: try mouseEvent(.leftMouseUp, at: point, in: window))
+    }
+
     /// Double-clicks `point` of `window`, delivered as ``drag(at:by:in:)`` delivers its press.
     ///
     /// - Throws: ``ScenarioCheckFailure`` when nothing in the window is at `point`.

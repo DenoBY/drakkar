@@ -178,20 +178,6 @@ struct ConnectionsPageTests {
         #expect(cut.hasPrefix("~/.ssh/"))
         #expect(cut.hasSuffix("deploy_ed25519"))
     }
-
-    @Test("The list goes servers, SSH, secrets, each by name whatever the case")
-    func order() {
-        let names = ConnectionsPage.ordered(
-            [
-                entry(Connection(name: "TOKEN", kind: .secret)),
-                entry(Connection(name: "logs", kind: .ssh(SSHServer(host: "h", user: "u", key: .stored)))),
-                entry(Self.open),
-                entry(Self.keyed),
-            ]
-        )
-        .map(\.name)
-        #expect(names == ["chats", "open", "logs", "TOKEN"])
-    }
 }
 
 @MainActor
@@ -214,34 +200,28 @@ struct ConnectionFoldersListTests {
         }
     }
 
-    @Test("Connections outside folders come first, then the folders by name with what they hold, empty ones too")
+    @Test("Rows follow the order, rows and folders mixed, each open folder with what it holds; new folder field last")
     func rows() {
         let entries = [entry("secret-b", kind: .secret), entry("alpha"), entry("bravo"), entry("charlie")]
-        let folders = [
-            ConnectionFolder(name: "stage", connections: ["charlie", "gone"]),
-            ConnectionFolder(name: "Prod", connections: ["secret-b", "bravo"]),
-            ConnectionFolder(name: "Empty"),
-        ]
-        let rows = ConnectionsPage.listRows(of: entries, folders: folders)
+        let layout = ConnectionLayout(
+            order: [.folder("Prod"), .connection("alpha"), .folder("Empty"), .folder("stage")],
+            folders: [
+                ConnectionFolder(name: "stage", connections: ["charlie"]),
+                ConnectionFolder(name: "Prod", connections: ["secret-b", "bravo"]),
+                ConnectionFolder(name: "Empty"),
+            ]
+        )
+        let rows = ConnectionsPage.listRows(of: entries, layout: layout)
         #expect(
             names(rows) == [
-                "alpha", "▾ Empty 0", "▾ Prod 2", "  bravo in Prod", "  secret-b in Prod", "▾ stage 1",
+                "▾ Prod 2", "  secret-b in Prod", "  bravo in Prod", "alpha", "▾ Empty 0", "▾ stage 1",
                 "  charlie in stage",
             ]
         )
 
-        let collapsed = ConnectionsPage.listRows(
-            of: entries,
-            folders: folders,
-            collapsed: ["Prod"],
-            isNamingNew: true
-        )
+        let collapsed = ConnectionsPage.listRows(of: entries, layout: layout, collapsed: ["Prod"], isNamingNew: true)
         #expect(
-            names(collapsed) == ["alpha", "▾ Empty 0", "▸ Prod 2", "▾ stage 1", "  charlie in stage", "new folder"]
-        )
-        #expect(
-            ConnectionsPage.listOrder(of: entries, folders: folders).map(\.name)
-                == ["alpha", "bravo", "secret-b", "charlie"]
+            names(collapsed) == ["▸ Prod 2", "alpha", "▾ Empty 0", "▾ stage 1", "  charlie in stage", "new folder"]
         )
     }
 
@@ -277,5 +257,88 @@ struct ConnectionFoldersListTests {
         let outside = SettingsConnectionsPage.menuItems(of: entry("alpha"), isUsed: false, folders: folders)
         #expect(!outside.contains { $0.label == "Remove from Folder" })
         #expect(outside.filter(\.isCurrent).isEmpty)
+    }
+}
+
+@MainActor
+@Suite("Dragging in the list of Settings › Connections")
+struct ConnectionsDropTests {
+    /// The list of the drawn example, rows 38 and headers 28 tall, 1 apart, from y 0 of a list at x 0.
+    ///
+    /// tracker, ZABBIX_TOKEN, ▾ PRIMROSE (prod, landing), ▾ STAGING (stage).
+    private static let rows: [ConnectionDragRow] = {
+        let kinds: [ConnectionDragRow.Kind] = [
+            .connection("tracker", folder: nil), .connection("ZABBIX_TOKEN", folder: nil),
+            .folder("Primrose", isExpanded: true), .connection("prod", folder: "Primrose"),
+            .connection("landing", folder: "Primrose"), .folder("Staging", isExpanded: true),
+            .connection("stage", folder: "Staging"),
+        ]
+        var y: CGFloat = 0
+        return kinds.map { kind in
+            let height: CGFloat = if case .folder = kind { 28 } else { 38 }
+            defer { y += height + 1 }
+            return ConnectionDragRow(kind: kind, frame: CGRect(x: 8, y: y, width: 284, height: height))
+        }
+    }()
+    private static let list = CGRect(x: 0, y: 0, width: 300, height: 400)
+    private static let nameX: CGFloat = 8 + 26
+
+    private func target(_ item: ConnectionListItem, x: CGFloat = 100, y: CGFloat) -> ConnectionDropTarget? {
+        ConnectionsDrop.target(at: CGPoint(x: x, y: y), dragging: item, rows: Self.rows, list: Self.list, nameX: Self.nameX)
+    }
+
+    private func place(_ target: ConnectionDropTarget?) -> ConnectionListPlace? {
+        target?.place
+    }
+
+    @Test("A row drops between rows, into a folder's gap, on a header's middle, at the end; its own gaps take nothing")
+    func rowTargets() {
+        let landing = ConnectionListItem.connection("landing")
+        // Between tracker (0…38) and ZABBIX_TOKEN (39…77).
+        #expect(place(target(landing, y: 40)) == ConnectionListPlace(before: .connection("ZABBIX_TOKEN")))
+        // The middle of the STAGING header (185…213), its edges the gaps around it.
+        #expect(target(landing, y: 199) == .folder("Staging"))
+        #expect(place(target(landing, y: 186)) == ConnectionListPlace(before: .folder("Staging")))
+        // Between prod and landing, and under landing, are landing's own gaps: a drop there changes nothing.
+        #expect(target(landing, y: 146) == nil)
+        // Its own folder's header is no target.
+        #expect(target(landing, y: 92) != .folder("Primrose"))
+        // Empty space under the list is its end.
+        #expect(place(target(landing, y: 300)) == ConnectionListPlace())
+        #expect(target(landing, x: 320, y: 40) == nil)
+    }
+
+    @Test("Under a folder's last row, left of the header's name goes out of the folder, right of it to its end")
+    func tiedGaps() {
+        let token = ConnectionListItem.connection("ZABBIX_TOKEN")
+        let under = CGFloat(185)
+        #expect(place(target(token, x: Self.nameX - 4, y: under)) == ConnectionListPlace(before: .folder("Staging")))
+        #expect(place(target(token, x: Self.nameX + 4, y: under)) == ConnectionListPlace(folder: "Primrose"))
+    }
+
+    @Test("A folder drops only between top-level items, never beside itself or into a folder")
+    func folderTargets() {
+        let staging = ConnectionListItem.folder("Staging")
+        #expect(place(target(staging, y: 40)) == ConnectionListPlace(before: .connection("ZABBIX_TOKEN")))
+        #expect(target(staging, y: 92) != .folder("Primrose"))
+        let gaps = ConnectionsDrop.gaps(of: Self.rows, dragging: staging)
+        #expect(gaps.allSatisfy { $0.place.folder == nil && $0.level == 0 })
+        #expect(!gaps.contains { $0.place.before == staging || $0.isEnd })
+    }
+
+    @Test("The copy says what a drop does")
+    func hints() {
+        let gapOut = ConnectionDropTarget.gap(ConnectionDropGap(place: ConnectionListPlace(), y: 0, level: 0, index: 0))
+        let gapIn = ConnectionDropTarget.gap(
+            ConnectionDropGap(place: ConnectionListPlace(folder: "Primrose"), y: 0, level: 1, index: 0)
+        )
+        let row = ConnectionListItem.connection("landing")
+        #expect(ConnectionsDrop.hint(for: row, from: "Primrose", target: gapOut) == "Remove from Primrose")
+        #expect(ConnectionsDrop.hint(for: row, from: "Primrose", target: gapIn) == "Move here")
+        #expect(ConnectionsDrop.hint(for: row, from: nil, target: .folder("Primrose")) == "Move to Primrose")
+        #expect(ConnectionsDrop.hint(for: row, from: nil, target: gapOut) == "Move here")
+        #expect(ConnectionsDrop.hint(for: row, from: nil, target: nil) == "Drop between rows or on a folder")
+        #expect(ConnectionsDrop.hint(for: .folder("F"), from: nil, target: nil) == "Drop between rows or folders")
+        #expect(ConnectionsDrop.hint(for: .folder("F"), from: nil, target: gapOut) == "Move here")
     }
 }

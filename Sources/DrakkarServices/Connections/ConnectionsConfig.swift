@@ -81,16 +81,16 @@ package actor ConnectionsConfig {
         let allowed = readableAllowed()
         let current: [Connection]
         let problem: ConnectionConfigError?
-        let folders: [ConnectionFolder]
+        let layout: ConnectionLayout
         switch readLive() {
         case .success(let connections):
             current = connections
             problem = nil
-            folders = liveFolders()
+            layout = self.layout(live: connections, allowed: allowed)
         case .failure(let error):
             current = allowed
             problem = error
-            folders = []
+            layout = ConnectionLayout.resolved(order: nil, folders: [], connections: allowed)
         }
         let names = Set(current.map(\.name)).union(allowed.map(\.name)).sorted()
         return ConnectionsSnapshot(
@@ -99,7 +99,8 @@ package actor ConnectionsConfig {
             },
             fileProblem: problem,
             fileChanged: fileChanged(),
-            folders: folders
+            folders: layout.folders,
+            order: layout.order
         )
     }
 
@@ -184,12 +185,11 @@ package actor ConnectionsConfig {
     package func remove(_ name: String) throws(ConnectionsConfigError) {
         var allowed = try allowedForWriting()
         var live = try liveReplacingBroken(with: allowed)
+        var layout = currentLayout()
+        layout.remove(.connection(name))
         live.removeAll { $0.name == name }
         allowed.removeAll { $0.name == name }
-        let folders = liveFolders().map { folder in
-            ConnectionFolder(name: folder.name, connections: folder.connections.filter { $0 != name })
-        }
-        try write(live, to: liveFile, folders: folders)
+        try write(live, to: liveFile, layout: layout)
         try write(allowed, to: allowedFile)
     }
 
@@ -197,17 +197,18 @@ package actor ConnectionsConfig {
     ///
     /// - Parameters:
     ///   - entry: The connection as it was before ``remove(_:)``.
-    ///   - folder: The folder it was in, which takes it back while it is still there.
+    ///   - place: Where it stood in the list, which takes it back as far as that place is still there; `nil` for
+    ///     the end of the list.
     /// - Throws: `ConnectionsConfigError`; a name taken in the meantime changes nothing.
-    package func restore(_ entry: ConnectionEntry, into folder: String? = nil) throws(ConnectionsConfigError) {
+    package func restore(_ entry: ConnectionEntry, at place: ConnectionListPlace? = nil) throws(ConnectionsConfigError) {
         var allowed = try allowedForWriting()
         var live = try liveReplacingBroken(with: allowed)
         guard live.named(entry.name) == nil, allowed.named(entry.name) == nil else { throw .nameTaken(entry.name) }
+        var layout = currentLayout()
         if let current = entry.current { live.put(current) }
         if let version = entry.allowed { allowed.put(version) }
-        var folders = liveFolders()
-        folders.file(entry.name, in: folder)
-        try write(live, to: liveFile, folders: folders)
+        layout.move(.connection(entry.name), to: place ?? ConnectionListPlace())
+        try write(live, to: liveFile, layout: layout)
         try write(allowed, to: allowedFile)
     }
 
@@ -236,12 +237,11 @@ package actor ConnectionsConfig {
         // Read again: the move let other calls in.
         allowed = try allowedForWriting()
         live = try readableLive()
+        var layout = currentLayout()
+        layout.rename(.connection(name), to: newName)
         live = live.map { $0.name == name ? Connection(name: newName, kind: $0.kind) : $0 }
         allowed = allowed.map { $0.name == name ? Connection(name: newName, kind: $0.kind) : $0 }
-        let folders = liveFolders().map { folder in
-            ConnectionFolder(name: folder.name, connections: folder.connections.map { $0 == name ? newName : $0 })
-        }
-        try write(live, to: liveFile, folders: folders)
+        try write(live, to: liveFile, layout: layout)
         try write(allowed, to: allowedFile)
     }
 
@@ -286,9 +286,9 @@ package actor ConnectionsConfig {
         }
     }
 
-    // MARK: - Folders
+    // MARK: - Folders and order
 
-    /// Adds an empty folder, or one that takes a connection out of where it was.
+    /// Adds a folder at the end of the list, empty or taking a connection out of where it was.
     ///
     /// - Parameters:
     ///   - name: The folder's name, which no other folder has in any case.
@@ -296,16 +296,16 @@ package actor ConnectionsConfig {
     /// - Throws: `ConnectionsConfigError`; an unreadable file is left for the user to fix.
     package func addFolder(_ name: String, moving connection: String? = nil) throws(ConnectionsConfigError) {
         let live = try readableLive()
-        var folders = liveFolders()
+        var layout = currentLayout()
         guard let name = ConnectionFolder.cleanName(name) else { throw .invalidFolderName }
-        guard !ConnectionFolder.isTaken(name, in: folders) else { throw .folderTaken(name) }
+        guard !ConnectionFolder.isTaken(name, in: layout.folders) else { throw .folderTaken(name) }
         if let connection { try checkFiled(connection, live: live) }
-        folders.append(ConnectionFolder(name: name))
-        if let connection { folders.file(connection, in: name) }
-        try write(live, to: liveFile, folders: folders)
+        layout.addFolder(name)
+        if let connection { layout.move(.connection(connection), to: ConnectionListPlace(folder: name)) }
+        try write(live, to: liveFile, layout: layout)
     }
 
-    /// Renames a folder, keeping what it holds.
+    /// Renames a folder, keeping what it holds and where it stands.
     ///
     /// - Parameters:
     ///   - name: The current name.
@@ -313,39 +313,63 @@ package actor ConnectionsConfig {
     /// - Throws: `ConnectionsConfigError`.
     package func renameFolder(_ name: String, to newName: String) throws(ConnectionsConfigError) {
         let live = try readableLive()
-        var folders = liveFolders()
-        guard let index = folders.firstIndex(where: { $0.name == name }) else { throw .noSuchFolder(name) }
+        var layout = currentLayout()
+        guard layout.folders.contains(where: { $0.name == name }) else { throw .noSuchFolder(name) }
         guard let newName = ConnectionFolder.cleanName(newName) else { throw .invalidFolderName }
-        guard !ConnectionFolder.isTaken(newName, in: folders, renaming: name) else { throw .folderTaken(newName) }
-        folders[index].name = newName
-        try write(live, to: liveFile, folders: folders)
+        guard !ConnectionFolder.isTaken(newName, in: layout.folders, renaming: name) else {
+            throw .folderTaken(newName)
+        }
+        layout.rename(.folder(name), to: newName)
+        try write(live, to: liveFile, layout: layout)
     }
 
-    /// Removes a folder; what it held stays, outside folders.
+    /// Removes a folder; what it held stays, outside folders, where the folder stood.
     ///
     /// - Parameter name: The folder.
     /// - Throws: `ConnectionsConfigError`.
     package func removeFolder(_ name: String) throws(ConnectionsConfigError) {
         let live = try readableLive()
-        var folders = liveFolders()
-        guard folders.contains(where: { $0.name == name }) else { throw .noSuchFolder(name) }
-        folders.removeAll { $0.name == name }
-        try write(live, to: liveFile, folders: folders)
+        var layout = currentLayout()
+        guard layout.folders.contains(where: { $0.name == name }) else { throw .noSuchFolder(name) }
+        layout.remove(.folder(name))
+        try write(live, to: liveFile, layout: layout)
     }
 
-    /// Files a connection in a folder, or takes it out of folders with `nil`.
+    /// Files a connection at the end of a folder, or with `nil` takes it out to the top level, right under its folder.
     ///
     /// - Parameters:
     ///   - connection: The connection, from either file.
     ///   - folder: The folder, `nil` for none.
     /// - Throws: `ConnectionsConfigError`.
     package func file(_ connection: String, in folder: String?) throws(ConnectionsConfigError) {
+        let layout = currentLayout()
+        let place =
+            folder.map { ConnectionListPlace(folder: $0) } ?? layout.folder(of: connection).map { layout.place(under: $0) }
+        guard let place else {
+            try checkFiled(connection, live: try readableLive())
+            return
+        }
+        try move(.connection(connection), to: place)
+    }
+
+    /// Moves a connection or a folder to another place in the list.
+    ///
+    /// - Parameters:
+    ///   - item: The connection, from either file, or the folder.
+    ///   - place: Where it goes; a folder only goes to the top level.
+    /// - Throws: `ConnectionsConfigError`.
+    package func move(_ item: ConnectionListItem, to place: ConnectionListPlace) throws(ConnectionsConfigError) {
         let live = try readableLive()
-        var folders = liveFolders()
-        try checkFiled(connection, live: live)
-        if let folder, !folders.contains(where: { $0.name == folder }) { throw .noSuchFolder(folder) }
-        folders.file(connection, in: folder)
-        try write(live, to: liveFile, folders: folders)
+        var layout = currentLayout()
+        switch item {
+        case .connection(let name): try checkFiled(name, live: live)
+        case .folder(let name): guard layout.folders.contains(where: { $0.name == name }) else { throw .noSuchFolder(name) }
+        }
+        if let folder = place.folder, !layout.folders.contains(where: { $0.name == folder }) {
+            throw .noSuchFolder(folder)
+        }
+        guard layout.move(item, to: place) else { return }
+        try write(live, to: liveFile, layout: layout)
     }
 
     /// Fails unless the page shows `connection`: either file may hold it, as when an edit took it out of one.
@@ -355,12 +379,34 @@ package actor ConnectionsConfig {
         }
     }
 
-    /// The folders of `connections.json`; none while it can't be read, as they only sort what it holds.
-    private func liveFolders() -> [ConnectionFolder] {
+    /// The order and folders `connections.json` keeps; none while it can't be read, as they only sort what it holds.
+    private func storedLayout() -> (order: [ConnectionListItem]?, folders: [ConnectionFolder]) {
         guard let data = try? JSONFile.read(liveFile),
             let stored = try? JSONDecoder().decode(StoredConnections.self, from: data)
-        else { return [] }
-        return ConnectionFolder.normalized(stored.folders)
+        else { return (nil, []) }
+        return (stored.order, stored.folders)
+    }
+
+    /// The list's order for what the two files hold.
+    private func layout(live: [Connection], allowed: [Connection]) -> ConnectionLayout {
+        let stored = storedLayout()
+        let names = Set(live.map(\.name))
+        return ConnectionLayout.resolved(
+            order: stored.order,
+            folders: stored.folders,
+            connections: live + allowed.filter { !names.contains($0.name) }
+        )
+    }
+
+    /// The list's order as the files stand before a change: what the change adds is not in it, so it comes last.
+    private func currentLayout() -> ConnectionLayout {
+        let live: [Connection]
+        do throws(PersistenceError) {
+            live = try read(liveFile)
+        } catch {
+            live = []
+        }
+        return layout(live: live, allowed: readableAllowed())
     }
 
     // MARK: - Files
@@ -452,16 +498,22 @@ package actor ConnectionsConfig {
         return stored.connections
     }
 
-    /// Writes a file; `connections.json` keeps its folders unless `folders` gives new ones, the copy has none.
+    /// Writes a file; `connections.json` keeps the list's order unless `layout` gives a new one, the copy has none.
     private func write(
         _ connections: [Connection],
         to file: URL,
-        folders: [ConnectionFolder]? = nil
+        layout: ConnectionLayout? = nil
     ) throws(ConnectionsConfigError) {
-        // Folders only sort the page, so a change to a connection, an agent's too, leaves them as they were.
-        let kept = file == liveFile ? folders ?? liveFolders() : []
+        // The order only sorts the page, so a change to a connection, an agent's too, leaves it as it was. A file
+        // from before the order was kept gets the order its list had, so what this change adds comes last.
+        let kept = file == liveFile ? layout ?? currentLayout() : nil
         do throws(PersistenceError) {
-            let stored = StoredConnections(version: Self.formatVersion, connections: connections, folders: kept)
+            let stored = StoredConnections(
+                version: Self.formatVersion,
+                connections: connections,
+                folders: kept?.folders ?? [],
+                order: kept?.order
+            )
             // Owner only: a value pasted as it is instead of `${NAME}` would otherwise be readable by anyone.
             try JSONFile.write(JSONFile.encode(stored, for: file), to: file, permissions: 0o600)
         } catch {
@@ -495,28 +547,32 @@ package actor ConnectionsConfig {
     }
 }
 
-/// Both files' format; only `connections.json` has `folders`, and only when there is one.
+/// Both files' format; only `connections.json` has `order`, and `folders` only when there is one.
 private struct StoredConnections: Codable {
     var version: Int
     var connections: [Connection]
     var folders: [ConnectionFolder]
+    /// The top level of the list, `nil` in the copy and in a file from before the order was kept.
+    var order: [ConnectionListItem]?
 
     private enum CodingKeys: String, CodingKey {
-        case version, connections, folders
+        case version, connections, folders, order
     }
 
-    init(version: Int, connections: [Connection], folders: [ConnectionFolder] = []) {
+    init(version: Int, connections: [Connection], folders: [ConnectionFolder] = [], order: [ConnectionListItem]? = nil) {
         self.version = version
         self.connections = connections
         self.folders = folders
+        self.order = order
     }
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decode(Int.self, forKey: .version)
         connections = try container.decode([Connection].self, forKey: .connections)
-        // Folders only sort the page: a broken block is dropped rather than stop the connections from working.
+        // Folders and order only sort the page: a broken block is dropped rather than stop the connections working.
         folders = (try? container.decodeIfPresent([ConnectionFolder].self, forKey: .folders)) ?? []
+        order = try? container.decodeIfPresent([ConnectionListItem].self, forKey: .order)
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -524,16 +580,7 @@ private struct StoredConnections: Codable {
         try container.encode(version, forKey: .version)
         try container.encode(connections, forKey: .connections)
         if !folders.isEmpty { try container.encode(folders, forKey: .folders) }
-    }
-}
-
-extension [ConnectionFolder] {
-    /// Takes `connection` out of every folder and puts it at the end of `folder`, if there is one of that name.
-    fileprivate mutating func file(_ connection: String, in folder: String?) {
-        for index in indices {
-            self[index].connections.removeAll { $0 == connection }
-            if self[index].name == folder { self[index].connections.append(connection) }
-        }
+        try container.encodeIfPresent(order, forKey: .order)
     }
 }
 

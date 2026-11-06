@@ -26,6 +26,13 @@ enum ConnectionsMetrics {
         trailing: Scale.length(8)
     )
     static let rowGap = Scale.length(10)
+    /// Where a row's name starts from its left edge: past the dot and the gap after it.
+    static let nameX = rowInsets.leading + Metrics.dotLarge + rowGap
+    /// A folder's header: `size-control` tall, its chevron centred under the rows' dots and its name at their
+    /// names' column.
+    static let headerHeight = DesignTokens.Size.control
+    static let headerChevronLeading = rowInsets.leading + (Metrics.dotLarge - FlowsSettingsMetrics.chevron) / 2
+    static let headerChevronGap = nameX - headerChevronLeading - FlowsSettingsMetrics.chevron
     static let rowLineGap = Scale.length(1)
     static let rowSubSize = Scale.font(11.5)
     static let headDescriptionWidth = Scale.length(560)
@@ -109,14 +116,14 @@ struct SettingsConnectionsPage: View {
     private var rows: [ConnectionListRow] {
         ConnectionsPage.listRows(
             of: entries,
-            folders: folders,
+            layout: store.snapshot.layout,
             collapsed: state.collapsedFolders,
             isNamingNew: state.folderNaming.map { $0.folder == nil } ?? false
         )
     }
 
     /// The page's coordinate space, for the menu opened at the pointer.
-    static let space = "connections.page"
+    nonisolated static let space = "connections.page"
 
     var body: some View {
         VStack(spacing: 0) {
@@ -135,17 +142,20 @@ struct SettingsConnectionsPage: View {
             }
             .frame(maxHeight: .infinity)
         }
+        .overlay(alignment: .topLeading) { dragOverlay }
         .overlay(alignment: .topLeading) { contextMenu }
         .coordinateSpace(.named(Self.space))
         .background(Theme.Color.surfaceChrome.color)
         .onChange(of: shownEntry?.name, initial: true) { _, shown in
             if state.checksShownRow, let shown { store.checkOnce(shown) }
         }
+        // A drag the page leaves mid-way, as ⌘W with the button down, gets no release: it ends here.
+        .onDisappear { state.endDrag() }
     }
 
     /// The entry selected, or the first one of the list while none is.
     private var shownEntry: ConnectionEntry? {
-        store.entry(named: state.selected ?? "") ?? ConnectionsPage.listOrder(of: entries, folders: folders).first
+        store.entry(named: state.selected ?? "") ?? store.snapshot.listed.first
     }
 
     private var head: some View {
@@ -189,20 +199,20 @@ struct SettingsConnectionsPage: View {
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(rows) { row in
                         rowView(row)
+                            .onGeometryChange(for: CGRect.self) {
+                                $0.frame(in: .named(Self.space))
+                            } action: { frame in
+                                state.rowFrames[row.id] = frame
+                            }
                     }
                 }
                 .padding(ConnectionsMetrics.listInsets)
                 .chromeScrollers()
             }
-            // Anywhere in the list but a folder and what it holds takes a connection out of folders.
-            .connectionDrop(model: model, target: .topLevel, key: "list")
-            .overlay {
-                if state.dropTarget == .topLevel {
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                        .strokeBorder(Theme.Color.accent.color)
-                        .padding(DesignTokens.Space.s2)
-                        .allowsHitTesting(false)
-                }
+            .onGeometryChange(for: CGRect.self) {
+                $0.frame(in: .named(Self.space))
+            } action: { frame in
+                state.listFrame = frame
             }
             if !entries.isEmpty || !folders.isEmpty {
                 FlowFooter {
@@ -220,12 +230,18 @@ struct SettingsConnectionsPage: View {
     @ViewBuilder private func rowView(_ row: ConnectionListRow) -> some View {
         switch row {
         case .connection(let entry, let folder):
-            ConnectionRow(model: model, entry: entry, folder: folder, isSelected: entry.name == shownEntry?.name)
+            ConnectionRow(
+                model: model,
+                entry: entry,
+                folder: folder,
+                isSelected: entry.name == shownEntry?.name,
+                drag: dragHandlers
+            )
         case .folder(let name, let count, let isExpanded):
             if let naming = state.folderNaming, naming.folder == name {
                 ConnectionFolderNameRow(model: model, naming: naming)
             } else {
-                ConnectionFolderRow(model: model, name: name, count: count, isExpanded: isExpanded)
+                ConnectionFolderRow(model: model, name: name, count: count, isExpanded: isExpanded, drag: dragHandlers)
             }
         case .newFolder:
             if let naming = state.folderNaming { ConnectionFolderNameRow(model: model, naming: naming) }
@@ -273,6 +289,117 @@ struct SettingsConnectionsPage: View {
         SettingsMenuItem(id: "connection", label: "Add connection", icon: Icon.link.pathData),
         SettingsMenuItem(id: newFolderItem, label: "New Folder", icon: Icon.folder.pathData),
     ]
+
+    // MARK: - Dragging
+
+    private var dragHandlers: ConnectionDragHandlers {
+        ConnectionDragHandlers(move: moveDrag, drop: endDrag)
+    }
+
+    /// The rows as a drag sees them, where they lie now.
+    private var dragRows: [ConnectionDragRow] {
+        rows.compactMap { row in
+            guard let frame = state.rowFrames[row.id] else { return nil }
+            switch row {
+            case .connection(let entry, let folder):
+                return ConnectionDragRow(kind: .connection(entry.name, folder: folder), frame: frame)
+            case .folder(let name, _, let isExpanded):
+                return ConnectionDragRow(kind: .folder(name, isExpanded: isExpanded), frame: frame)
+            case .newFolder:
+                return nil
+            }
+        }
+    }
+
+    private var rowLeft: CGFloat { state.listFrame.minX + ConnectionsMetrics.listInsets.leading }
+
+    private func dropTarget(of item: ConnectionListItem, at point: CGPoint) -> ConnectionDropTarget? {
+        ConnectionsDrop.target(
+            at: point,
+            dragging: item,
+            rows: dragRows,
+            list: state.listFrame,
+            nameX: rowLeft + ConnectionsMetrics.nameX
+        )
+    }
+
+    private func moveDrag(_ item: ConnectionListItem, to point: CGPoint) {
+        guard !state.isDragCancelled else { return }
+        if state.drag == nil {
+            model.openMenu = nil
+            state.dragEscape.start { [weak state] in state?.cancelDrag() }
+        }
+        state.drag = ConnectionDrag(item: item, point: point, target: dropTarget(of: item, at: point))
+    }
+
+    private func endDrag(_ item: ConnectionListItem, at point: CGPoint) {
+        let wasDragging = state.drag != nil
+        state.endDrag()
+        guard wasDragging, let target = dropTarget(of: item, at: point) else { return }
+        model.moveInList(item, to: target.place)
+    }
+
+    @ViewBuilder private var dragOverlay: some View {
+        if let drag = state.drag {
+            // Both from the page's top left: a bare overlay would centre the thinner of the two in the other.
+            ZStack(alignment: .topLeading) {
+                dragMarker(drag)
+                ConnectionDragGhost(hint: hint(of: drag)) { ghostLabel(of: drag.item) }
+                    .offset(
+                        x: drag.point.x + PaneDragMetrics.ghostOffset.x,
+                        y: drag.point.y + PaneDragMetrics.ghostOffset.y
+                    )
+            }
+        }
+    }
+
+    @ViewBuilder private func dragMarker(_ drag: ConnectionDrag) -> some View {
+        if case .gap(let gap) = drag.target {
+                let left = rowLeft + (gap.level == 0 ? 0 : SidebarGridMetrics.levelStep)
+                let right = state.listFrame.maxX - ConnectionsMetrics.listInsets.trailing
+                ConnectionDropMarker(
+                    frame: CGRect(
+                        x: left,
+                        y: gap.y - ConnectionDragMetrics.markerWidth / 2,
+                        width: right - left,
+                        height: ConnectionDragMetrics.markerWidth
+                    )
+                )
+            }
+    }
+
+    private func hint(of drag: ConnectionDrag) -> String {
+        var folder: String?
+        if case .connection(let name) = drag.item { folder = store.snapshot.folder(of: name) }
+        return ConnectionsDrop.hint(for: drag.item, from: folder, target: drag.target)
+    }
+
+    @ViewBuilder private func ghostLabel(of item: ConnectionListItem) -> some View {
+        switch item {
+        case .connection(let name):
+            if let entry = store.entry(named: name) {
+                ConnectionDot(standing: model.standing(of: entry))
+            }
+            Text(name).font(fonts.small).foregroundStyle(Theme.Color.textBody.color).lineLimit(1)
+        case .folder(let name):
+            let chevron = state.collapsedFolders.contains(name) ? Icon.chevronRight : Icon.chevronDown
+            SettingsIcon(data: chevron.pathData)
+                .icon(
+                    size: FlowsSettingsMetrics.chevron,
+                    color: Theme.Color.textMuted.color,
+                    lineWidth: chevron.strokeWidth
+                )
+                .frame(width: FlowsSettingsMetrics.chevron)
+            Text(name.uppercased())
+                .font(fonts.caps)
+                .tracking(DesignTokens.Text.labelCaps.kern)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .lineLimit(1)
+            Text("\(folders.first { $0.name == name }?.connections.count ?? 0)")
+                .font(fonts.font(DesignTokens.Text.caption))
+                .foregroundStyle(Theme.Color.textMuted.color)
+        }
+    }
 
     // MARK: - Menu at the pointer
 
@@ -421,8 +548,15 @@ private struct ConnectionRow: View {
     /// The folder it is in, which puts it a level in; `nil` for none.
     var folder: String?
     var isSelected: Bool
+    var drag: ConnectionDragHandlers
     @State private var isHovered = false
     @Environment(\.settingsFonts) private var fonts
+
+    /// Whether it is dragged, alone or with its folder.
+    private var isLifted: Bool {
+        guard let item = model.connectionsPage.drag?.item else { return false }
+        return item == .connection(entry.name) || folder.map { item == .folder($0) } == true
+    }
 
     var body: some View {
         let standing = model.standing(of: entry)
@@ -443,14 +577,14 @@ private struct ConnectionRow: View {
             Spacer(minLength: 0)
         }
         .padding(ConnectionsMetrics.rowInsets)
-        .padding(.leading, folder == nil ? 0 : FlowsSettingsMetrics.levelStep)
+        .padding(.leading, folder == nil ? 0 : SidebarGridMetrics.levelStep)
         .frame(maxWidth: .infinity, minHeight: ConnectionsMetrics.rowHeight, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(fill))
+        .opacity(isLifted ? PaneDragMetrics.fadedAlpha : 1)
         .contentShape(Rectangle())
         .pointerStyle(.link)
         .onHover { isHovered = $0 }
-        .onTapGesture(perform: select)
-        .draggable(entry.name)
+        .connectionDragSource(.connection(entry.name), handlers: drag, click: select)
         .overlay {
             GeometryReader { geometry in
                 FlowRowMenuArea(label: "Menu for \(entry.name)") { point in
@@ -463,8 +597,6 @@ private struct ConnectionRow: View {
         .accessibilityLabel(entry.name)
         .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
         .accessibilityAction { select() }
-        // What a folder holds takes a drop into that folder; outside folders the list's own drop applies.
-        .modifier(FolderRowDrop(model: model, folder: folder, key: "connection \(entry.name)"))
     }
 
     private var fill: Color {

@@ -149,7 +149,8 @@ package enum AutomationMCPTools {
             ),
             MCPTool(
                 name: connectionList,
-                description: "List the connections automations can use: name, kind, where it points, whether it waits "
+                description: "List the connections automations can use, in the order of the user's list in Settings › "
+                    + "Connections: name, kind, where it points, whether it waits "
                     + "for the user's Allow, the names of its secrets and whether each has a value; `folder` is the "
                     + "folder the user filed it in, if any. `tools` lists what "
                     + "it last offered and is there only for a connection checked since Drakkar started; this call "

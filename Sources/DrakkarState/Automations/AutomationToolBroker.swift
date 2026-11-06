@@ -646,7 +646,8 @@ final class AutomationToolBroker {
     private func listConnections() async -> MCPToolResult {
         guard let store = app?.connections else { return .error(Self.gone) }
         var items: [JSONValue] = []
-        for entry in store.snapshot.entries {
+        // In the order of the user's list, so the agent names them as the user sees them.
+        for entry in store.snapshot.listed {
             items.append(await json(of: entry, in: store))
         }
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: ["connections": .array(items)]))

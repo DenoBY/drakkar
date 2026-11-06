@@ -44,8 +44,8 @@ package final class ConnectionsStore {
 
     private struct PendingDeletion {
         var entry: ConnectionEntry
-        /// The folder it was in, which Undo puts it back in.
-        var folder: String?
+        /// Where it stood in the list, which Undo puts it back in.
+        var place: ConnectionListPlace?
         var forget: Task<Void, Never>
         /// The failures it left in the Inbox, which Undo takes back.
         var records: [UUID]
@@ -340,7 +340,7 @@ package final class ConnectionsStore {
         guard let config = services?.connections, let entry = entry(named: name) else { throw .noSuchAutomation }
         let users = users(of: name)
         let stopped = users.map(\.name)
-        let folder = snapshot.folder(of: name)
+        let place = snapshot.layout.place(of: .connection(name))
         do throws(ConnectionsConfigError) {
             try await config.remove(name)
         } catch {
@@ -351,7 +351,7 @@ package final class ConnectionsStore {
         deleted[name]?.forget.cancel()
         deleted[name] = PendingDeletion(
             entry: entry,
-            folder: folder,
+            place: place,
             forget: forgetValues(of: name, config: config),
             records: records.map(\.id)
         )
@@ -424,7 +424,7 @@ package final class ConnectionsStore {
         pending.forget.cancel()
         deleted[name] = nil
         do throws(ConnectionsConfigError) {
-            try await config.restore(pending.entry, into: pending.folder)
+            try await config.restore(pending.entry, at: pending.place)
         } catch {
             throw .refused(reason: error.description)
         }
@@ -544,7 +544,7 @@ package final class ConnectionsStore {
         try await changeFolders { config throws(ConnectionsConfigError) in try await config.removeFolder(name) }
     }
 
-    /// Moves a connection into a folder, or out of folders with `nil`.
+    /// Moves a connection to the end of a folder, or with `nil` out of folders, right under the one it was in.
     ///
     /// - Parameters:
     ///   - connection: The connection.
@@ -553,6 +553,18 @@ package final class ConnectionsStore {
     package func move(_ connection: String, to folder: String?) async throws(AutomationActionError) {
         try await changeFolders { config throws(ConnectionsConfigError) in
             try await config.file(connection, in: folder)
+        }
+    }
+
+    /// Moves a connection or a folder to another place in the list.
+    ///
+    /// - Parameters:
+    ///   - item: The connection or the folder.
+    ///   - place: Where it goes; a folder only goes to the top level.
+    /// - Throws: `AutomationActionError.refused`.
+    package func move(_ item: ConnectionListItem, to place: ConnectionListPlace) async throws(AutomationActionError) {
+        try await changeFolders { config throws(ConnectionsConfigError) in
+            try await config.move(item, to: place)
         }
     }
 

@@ -21,6 +21,11 @@ package struct ConnectionEntry: Sendable, Hashable {
         self.allowed = allowed
     }
 
+    /// The version the page shows: what the file holds, or what was allowed when an edit took it out.
+    package var shown: Connection? {
+        current ?? allowed
+    }
+
     /// How it waits for Allow, `nil` when it does not.
     package var change: Change? {
         switch (current, allowed) {
@@ -39,19 +44,34 @@ package struct ConnectionsSnapshot: Sendable, Hashable {
     package var fileProblem: ConnectionConfigError?
     /// When `connections.json` last changed, for saying so beside what waits for Allow.
     package var fileChanged: Date?
-    /// The folders the user files connections in, empty ones too, in the order they were made.
+    /// The folders the user files connections in, empty ones too, in the order they were made, each with its
+    /// connections in the list's order.
     package var folders: [ConnectionFolder]
+    /// The top level of the list as the user ordered it, connections outside folders and folders mixed.
+    package var order: [ConnectionListItem]
 
     package init(
         entries: [ConnectionEntry] = [],
         fileProblem: ConnectionConfigError? = nil,
         fileChanged: Date? = nil,
-        folders: [ConnectionFolder] = []
+        folders: [ConnectionFolder] = [],
+        order: [ConnectionListItem] = []
     ) {
         self.entries = entries
         self.fileProblem = fileProblem
         self.fileChanged = fileChanged
         self.folders = folders
+        self.order = order
+    }
+
+    /// The list's order, holding every entry: one the order does not name yet comes last.
+    package var layout: ConnectionLayout {
+        ConnectionLayout.resolved(order: order, folders: folders, connections: entries.compactMap(\.shown))
+    }
+
+    /// The entries in the list's order, every folder open.
+    package var listed: [ConnectionEntry] {
+        layout.connectionNames.compactMap(entry(named:))
     }
 
     /// The entry named `name`.

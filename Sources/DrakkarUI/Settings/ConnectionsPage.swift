@@ -49,50 +49,36 @@ package enum ConnectionsPage {
         + "in Keychain."
     package static let renamedTaken = "Couldn’t save: there is already a connection named "
 
-    /// The entries in the list's order: servers, then SSH, then plain secrets, each by name.
-    static func ordered(_ entries: [ConnectionEntry]) -> [ConnectionEntry] {
-        entries.sorted { left, right in
-            let (leftRank, rightRank) = (rank(of: left), rank(of: right))
-            guard leftRank == rightRank else { return leftRank < rightRank }
-            return left.name.localizedCaseInsensitiveCompare(right.name) == .orderedAscending
-        }
-    }
-
-    /// The rows of the list: connections outside folders, then the folders by name, each with what it holds unless
-    /// it is collapsed; the name field of a new folder last.
+    /// The rows of the list in the user's order, connections and folders mixed, each folder with what it holds
+    /// unless it is collapsed; the name field of a new folder last.
     ///
     /// - Parameters:
     ///   - entries: The connections.
-    ///   - folders: The folders, which name connections that may be gone.
+    ///   - layout: The list's order, which names only connections that are there.
     ///   - collapsed: The folders whose connections are hidden.
     ///   - isNamingNew: Whether a new folder's name is being typed.
     /// - Returns: The rows top to bottom.
     static func listRows(
         of entries: [ConnectionEntry],
-        folders: [ConnectionFolder],
+        layout: ConnectionLayout,
         collapsed: Set<String> = [],
         isNamingNew: Bool = false
     ) -> [ConnectionListRow] {
-        let all = ordered(entries)
-        let filed = Set(folders.flatMap(\.connections))
-        var rows = all.filter { !filed.contains($0.name) }.map { ConnectionListRow.connection($0, folder: nil) }
-        let sorted = folders.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        for folder in sorted {
-            let inside = all.filter { folder.connections.contains($0.name) }
-            let isExpanded = !collapsed.contains(folder.name)
-            rows.append(.folder(name: folder.name, count: inside.count, isExpanded: isExpanded))
-            if isExpanded { rows += inside.map { .connection($0, folder: folder.name) } }
+        let byName = Dictionary(entries.map { ($0.name, $0) }) { first, _ in first }
+        var rows: [ConnectionListRow] = []
+        for item in layout.order {
+            switch item {
+            case .connection(let name):
+                if let entry = byName[name] { rows.append(.connection(entry, folder: nil)) }
+            case .folder(let name):
+                let inside = (layout.folders.first { $0.name == name }?.connections ?? []).compactMap { byName[$0] }
+                let isExpanded = !collapsed.contains(name)
+                rows.append(.folder(name: name, count: inside.count, isExpanded: isExpanded))
+                if isExpanded { rows += inside.map { .connection($0, folder: name) } }
+            }
         }
         if isNamingNew { rows.append(.newFolder) }
         return rows
-    }
-
-    /// The connections in the list's order with every folder open: the first of them shows while none is picked.
-    static func listOrder(of entries: [ConnectionEntry], folders: [ConnectionFolder]) -> [ConnectionEntry] {
-        listRows(of: entries, folders: folders).compactMap { row in
-            if case .connection(let entry, _) = row { return entry }
-            return nil
-        }
     }
 
     /// Why a folder can't take the name typed, `nil` when it can.
@@ -106,17 +92,9 @@ package enum ConnectionsPage {
         ConnectionFolder.isTaken(name, in: folders, renaming: renaming) ? "there is already a folder \(name)" : nil
     }
 
-    private static func rank(of entry: ConnectionEntry) -> Int {
-        switch version(of: entry)?.kind {
-        case .mcpStdio, .mcpHTTP, nil: 0
-        case .ssh: 1
-        case .secret: 2
-        }
-    }
-
     /// The version the page shows: what the file holds, or what was allowed when an edit took it out.
     static func version(of entry: ConnectionEntry) -> Connection? {
-        entry.current ?? entry.allowed
+        entry.shown
     }
 
     /// The muted line of a row whose connection works.
