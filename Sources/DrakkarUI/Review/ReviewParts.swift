@@ -149,6 +149,20 @@ package final class ReviewModeSwitch: Surface {
         override func mouseDown(with event: NSEvent) {
             onPress?()
         }
+
+        override func isAccessibilityElement() -> Bool { true }
+
+        override func accessibilityRole() -> NSAccessibility.Role? { .radioButton }
+
+        override func accessibilityLabel() -> String? { title.stringValue }
+
+        override func accessibilityValue() -> Any? { isSelected }
+
+        override func accessibilityPerformPress() -> Bool {
+            guard let onPress else { return false }
+            onPress()
+            return true
+        }
     }
 }
 
