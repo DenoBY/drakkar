@@ -22,6 +22,7 @@ enum Scenarios {
         ("rebase-in-progress", RebaseInProgressScenario.scenario),
         ("review-rollback", ReviewRollbackScenario.scenario),
         ("review-wide-line", ReviewWideLineScenario.scenario),
+        ("review-fold-steps", ReviewFoldStepsScenario.scenario),
         ("merge-wide-line", MergeWideLineScenario.scenario),
         ("merge-resolve-simple", MergeResolveSimpleScenario.scenario),
         ("merge-fold-steps", MergeFoldStepsScenario.scenario),
