@@ -36,6 +36,7 @@ final class DiffContentView: NSView {
     var rows: [DiffRow] = [] {
         didSet {
             foldIndices = rows.indices.filter { if case .fold = rows[$0] { true } else { false } }
+            litFold = nil
         }
     }
     var layout = DiffLayout(rows: [], rowHeight: 0, foldHeight: 0, topPadding: 0, bottomPadding: 0)
@@ -97,6 +98,15 @@ final class DiffContentView: NSView {
     private var foldIndices: [Int] = []
     /// The visible part the fold labels were last centred in.
     private var foldCentringRect = NSRect.zero
+    /// The fold row under the mouse and the part of it a press would open, drawn bright.
+    private var litFold: (row: Int, part: DiffFoldOpening)? {
+        didSet {
+            guard litFold?.row != oldValue?.row || litFold?.part != oldValue?.part else { return }
+            for row in Set([oldValue?.row, litFold?.row].compactMap(\.self)) where row < layout.rowCount {
+                setNeedsDisplay(NSRect(x: 0, y: layout.top(of: row), width: bounds.width, height: metrics.foldHeight))
+            }
+        }
+    }
     private weak var observedClip: NSClipView?
 
     init(metrics: DiffMetrics) {
@@ -150,6 +160,8 @@ final class DiffContentView: NSView {
     /// or changes width: their text is centred in it, and scrolling only draws the newly exposed strip.
     @objc private func clipViewDidChange(_ notification: Notification) {
         placeGutter()
+        // Rows and steps move under a mouse that stays.
+        if litFold != nil, let window { updateLitFold(at: window.mouseLocationOutsideOfEventStream) }
         let visible = visibleRect
         defer { foldCentringRect = visible }
         guard visible.minX != foldCentringRect.minX || visible.width != foldCentringRect.width else { return }
@@ -209,7 +221,7 @@ final class DiffContentView: NSView {
             switch rows[index] {
             case .line(let line): drawLine(line, index: index, top: top, in: context)
             case .hunkHeader(let text): drawHunkHeader(text, top: top)
-            case .fold(let fold): drawFold(fold, top: top, isCursor: showsCursor && cursorRow == index)
+            case .fold(let fold): drawFold(fold, index: index, top: top)
             }
         }
     }
@@ -322,10 +334,11 @@ final class DiffContentView: NSView {
         (text as NSString).draw(at: textOrigin(x: metrics.bannerInset, top: top), withAttributes: attributes)
     }
 
-    private func drawFold(_ fold: DiffFold, top: CGFloat, isCursor: Bool) {
+    private func drawFold(_ fold: DiffFold, index: Int, top: CGFloat) {
+        let isCursor = showsCursor && cursorRow == index
         foldStrip.draw(
-            fold.label,
-            steps: fold.steps,
+            fold,
+            lit: litFold?.row == index ? litFold?.part : nil,
             in: NSRect(x: 0, y: top, width: bounds.width, height: metrics.foldHeight),
             visible: visibleRect,
             fill: (isCursor ? Theme.Color.diffCursorLine : Theme.Color.surfaceSidebar).nsColor
@@ -412,11 +425,32 @@ final class DiffContentView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        onMouse?(receivesMouse(at: event.locationInWindow) ? .moved : .exited, event)
+        let receives = receivesMouse(at: event.locationInWindow)
+        updateLitFold(at: receives ? event.locationInWindow : nil)
+        onMouse?(receives ? .moved : .exited, event)
     }
 
     override func mouseExited(with event: NSEvent) {
+        updateLitFold(at: nil)
         onMouse?(.exited, event)
+    }
+
+    /// Lights the part of the fold under the mouse that a press would open; only that row redraws.
+    ///
+    /// - Parameter windowPoint: The mouse in the window; `nil` when it left the rows.
+    private func updateLitFold(at windowPoint: NSPoint?) {
+        guard let windowPoint else {
+            litFold = nil
+            return
+        }
+        let point = convert(windowPoint, from: nil)
+        guard visibleRect.contains(point), let index = layout.row(at: point.y),
+            case .fold(_, let part) = hit(at: point)
+        else {
+            litFold = nil
+            return
+        }
+        litFold = (index, part)
     }
 
     override func updateTrackingAreas() {

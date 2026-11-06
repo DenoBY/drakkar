@@ -180,7 +180,7 @@ struct TranscriptBlockBuilderTests {
         // The first hunk ends at new line 43; 44–59 are left out until the second.
         let strip = content.lines[6]
         #expect(strip.diff == .fold(DiffFold(gap: 1, hiddenCount: 16, canExpand: false)))
-        #expect(DiffFold(gap: 1, hiddenCount: 16, canExpand: false).label == "16 lines hidden")
+        #expect(DiffFold(gap: 1, hiddenCount: 16, canExpand: false).label == "16 unchanged lines")
         // Folded: the strip takes one of the five rows from the first change, and is not counted.
         #expect(shown(content).dropFirst(2) == ["a1", "c2", "c3", "", "c0", "… +4 lines"])
     }

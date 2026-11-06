@@ -355,7 +355,7 @@ final class TranscriptCanvas: NSView {
         let geometry = pass.geometry
         let rect = NSRect(x: geometry.paddingLeft, y: rowTop, width: geometry.contentWidth, height: height)
         DiffFoldStrip(dashFont: style.font, labelFont: style.diffFoldFont, inset: geometry.gutterWidth)
-            .draw(fold.label, in: rect, visible: rect, fill: Theme.Color.surfaceSidebar.nsColor)
+            .draw(fold, in: rect, visible: rect, fill: Theme.Color.surfaceSidebar.nsColor)
         // String drawing sets the text matrix, which is not part of the graphics state.
         pass.context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
     }

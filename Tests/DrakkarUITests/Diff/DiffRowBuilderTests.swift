@@ -111,7 +111,7 @@ func expansionStep() {
         return
     }
     #expect(fold.hiddenCount == 58)
-    #expect(fold.label == "58 lines hidden")
+    #expect(fold.label == "58 unchanged lines")
 }
 
 @Test("A gap opens from each end, and the strip stays between the lines until they meet")
@@ -140,12 +140,14 @@ func foldSides() {
     }
     #expect(folds.map(\.sides) == [[.below], [.above, .below], [.above]])
     #expect(folds.allSatisfy { $0.steps.isEmpty })
-    #expect(folds[0].label == "8 lines hidden · ↵ expands")
+    #expect(folds[0].label == "8 unchanged lines · ↵ expands")
     #expect(folds[0].side(preferring: .above) == .below)
     let long = DiffFold(gap: 1, hiddenCount: 78, canExpand: true)
     #expect(long.steps == [.above, .below])
     #expect(DiffFoldSide.above.stepLabel == "↓ 40")
     #expect(DiffFoldSide.below.stepLabel == "↑ 40")
+    #expect(long.label == "78 unchanged lines")
+    #expect(DiffFold(gap: 1, hiddenCount: 1, canExpand: false).label == "1 unchanged line")
 }
 
 @Test("Whole file shows every line of the file and the removed ones, without folds or @@ lines")
@@ -198,7 +200,7 @@ func withoutText() {
     }
     #expect(folds.map(\.hiddenCount) == [8, 5])
     #expect(folds.allSatisfy { !$0.canExpand })
-    #expect(folds[0].label == "8 lines hidden")
+    #expect(folds[0].label == "8 unchanged lines")
 }
 
 @Test("A new file shows every line marked added")
